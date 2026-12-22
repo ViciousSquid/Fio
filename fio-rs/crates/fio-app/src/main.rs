@@ -44,6 +44,8 @@ mod console_io;
 mod console_tests;
 mod console_tools;
 mod console_ui;
+mod edit_tools;
+mod focus_ui;
 #[cfg(test)]
 mod console_ui_tests;
 mod console_view;
@@ -92,7 +94,11 @@ mod savegame_ui_tests;
 mod settings_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
+mod sheet2d;
 mod ui;
+mod view2d_things;
+mod view2d_tools;
+mod view3d_tools;
 mod view_messages;
 mod visgroups_ui;
 
@@ -893,6 +899,7 @@ impl App {
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
+        self.sync_links_3d();
         self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.

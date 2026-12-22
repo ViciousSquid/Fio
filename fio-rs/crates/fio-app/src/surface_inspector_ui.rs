@@ -441,7 +441,7 @@ impl App {
     }
 
     /// `show_surface_inspector(brush, face)`.
-    pub(super) fn show_surface_inspector(&mut self, brush: Handle, face: &str) {
+    pub(crate) fn show_surface_inspector(&mut self, brush: Handle, face: &str) {
         self.ui.surface.target = self.brush_target(brush, face);
         self.ui.surface.raise |= !self.ui.surface.open;
         self.ui.surface.open = true;

@@ -15,6 +15,7 @@ use super::*;
 use egui::{pos2, vec2, Color32, Rect, Sense, Stroke};
 use std::collections::HashMap;
 use fio_app::docks::ToolbarPlace;
+use fio_editor::component::ComponentMode as CM;
 
 /// `TOOLBAR_ICON_SIZES` and `PLAY_BUTTON_LENGTHS`, by big buttons.
 pub(super) fn metrics(big: bool) -> (f32, f32) {
@@ -156,8 +157,14 @@ impl App {
 
     fn tool_on(&self, t: T) -> bool {
         match t {
-            T::Select => self.ui.tool == Tool::Select,
-            T::Brush => self.ui.tool == Tool::Brush,
+            // Of the first five one is lit: a component mode takes the light
+            // off the base tool.
+            T::Select => self.ed.manip.mode == CM::Object && self.ui.tool == Tool::Select,
+            T::Brush => self.ed.manip.mode == CM::Object && self.ui.tool == Tool::Brush,
+            T::Vertex => self.ed.manip.mode == CM::Vertex,
+            T::Edge => self.ed.manip.mode == CM::Edge,
+            T::Face => self.ed.manip.mode == CM::Face,
+            T::Scissor => self.ed.manip.clip.is_some(),
             T::Visgroups => self.ui.visgroups.open,
             T::Procedural => self.ui.terrain.open,
             T::Cutscenes => self.ui.cutscene.open,
@@ -167,13 +174,17 @@ impl App {
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
+        matches!(t, T::Select | T::Brush | T::Vertex | T::Edge | T::Face | T::Scissor | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
     }
 
     fn tool_click(&mut self, t: T) {
         match t {
-            T::Select => self.ui.tool = Tool::Select,
-            T::Brush => self.ui.tool = Tool::Brush,
+            T::Select => self.set_tool(Tool::Select),
+            T::Brush => self.set_tool(Tool::Brush),
+            T::Vertex => self.set_component_mode(CM::Vertex),
+            T::Edge => self.set_component_mode(CM::Edge),
+            T::Face => self.set_component_mode(CM::Face),
+            T::Scissor => self.toggle_clip(),
             T::Clone => self.clone_sel(),
             T::Visgroups => self.toggle_visgroups(),
             T::Procedural => self.toggle_terrain_editor(),

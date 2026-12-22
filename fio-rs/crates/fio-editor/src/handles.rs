@@ -413,7 +413,7 @@ impl Editor {
         let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
         self.bounds.refresh(&mut self.world);
         let mut idx = std::mem::take(&mut self.bounds);
-        let c = crate::pick::candidates_2d_indexed(&self.world, &mut idx, view, p, tol, |o| self.skips_2d(o));
+        let c = crate::pick::candidates_2d_indexed(&self.world, &self.shapes, &mut idx, view, p, tol, |o| self.skips_2d(o));
         self.bounds = idx;
         c.first().copied()
     }

@@ -28,7 +28,7 @@
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
 use super::{Build, ScenePass, Stage, Sync, View};
-use fio_app::models::{GpuMaterial, ModelInstance, Run, FADING};
+use fio_app::models::{GpuMaterial, ModelInstance, Run, EDITOR, FADING};
 
 pub struct Models {
     /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
@@ -40,6 +40,9 @@ pub struct Models {
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
+    /// And its wireframe for the 2D views: corners, edges, how many.
+    wires: Vec<Option<(wgpu::Buffer, wgpu::Buffer, u32)>>,
+    wire_pipe: wgpu::RenderPipeline,
     /// Each mesh's sphere ([`ball_of`]) and each instance's matrix: what is
     /// within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
@@ -82,6 +85,71 @@ fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buf: &wgpu::Buffe
         label: Some("model materials"),
         layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() }],
+    })
+}
+
+/// The models in the 2D views (`_draw_model_wireframe`): every edge a line
+/// over the brushes, in Python's translucent cyan as it looks on the grid;
+/// lines that cross do not add up.
+fn wire_pipe(b: &Build<'_>) -> wgpu::RenderPipeline {
+    use fio_editor::ViewKind;
+    let [a, c, d] = ViewKind::ALL.map(|k| k.axes());
+    let module = b.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("model wires"),
+        source: wgpu::ShaderSource::Wgsl(
+            format!(
+                "struct V {{ cz: vec4<f32>, sg: vec4<f32> }};
+@group(0) @binding(0) var<uniform> v: V;
+@vertex fn vs(@location(0) p: vec3<f32>, @location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>, @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>) -> @builtin(position) vec4<f32> {{
+    let w = m0.xyz * p.x + m1.xyz * p.y + m2.xyz * p.z + m3.xyz;
+    var q = vec2<f32>(w[{}], w[{}]);
+    if (v.sg.w > 1.5) {{ q = vec2<f32>(w[{}], w[{}]); }} else if (v.sg.w > 0.5) {{ q = vec2<f32>(w[{}], w[{}]); }}
+    let s = v.sg.xy * 0.5 + (q - v.cz.xy) * v.cz.z * vec2<f32>(1.0, v.cz.w) + 0.5;
+    return vec4<f32>(s.x / v.sg.x * 2.0 - 1.0, 1.0 - s.y / v.sg.y * 2.0, 0.0, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{ return vec4<f32>(0.0, 0.47, 0.494, 1.0); }}",
+                a.0, a.1, d.0, d.1, c.0, c.1
+            )
+            .into(),
+        ),
+    });
+    let layout = b.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("model wires"),
+        bind_group_layouts: &[Some(b.groups[0])],
+        immediate_size: 0,
+    });
+    let max = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
+    b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("model wires"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: 12,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &VERTEX_ATTRS[..1],
+                }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ModelInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &INSTANCE_ATTRS[..4],
+                }),
+            ],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format: b.scene_format, blend: Some(wgpu::BlendState { color: max, alpha: max }), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::LineList, ..Default::default() },
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
     })
 }
 
@@ -165,6 +233,8 @@ impl Models {
             mat_bind,
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
+            wires: Vec::new(),
+            wire_pipe: wire_pipe(b),
             balls: Vec::new(),
             places: Vec::new(),
             runs: Vec::new(),
@@ -275,6 +345,25 @@ impl ScenePass for Models {
                 self.key += 1;
             }
         }
+        // Their wireframes, for the 2D views.
+        self.wires.resize_with(self.meshes.len(), || None);
+        for (id, wire) in self.wires.iter_mut().enumerate().filter(|(_, w)| w.is_none()) {
+            let Some(shape) = models.cache.shape(id as u32) else { continue };
+            let mut buffer = |data: &[u8], usage: wgpu::BufferUsages| {
+                let b = s.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("model wires"),
+                    size: data.len().max(4) as u64,
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                s.queue.write_buffer(&b, 0, data);
+                s.uploaded += data.len();
+                b
+            };
+            let points = buffer(bytemuck::cast_slice(&shape.points), wgpu::BufferUsages::VERTEX);
+            let edges = buffer(bytemuck::cast_slice(&shape.edges), wgpu::BufferUsages::INDEX);
+            *wire = Some((points, edges, shape.edges.len() as u32 * 2));
+        }
         if self.seen_materials != Some(models.materials_version) {
             self.seen_materials = Some(models.materials_version);
             let data: &[u8] = bytemuck::cast_slice(&models.materials);
@@ -332,6 +421,26 @@ impl ScenePass for Models {
     }
 
     fn key(&self) -> u64 {
+        self.key
+    }
+
+    /// Every model's wireframe; the spawn signs are the overlay's (they are
+    /// not in the runs while the camera is inside one).
+    fn draw_2d(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let mut bound = false;
+        for run in self.runs.iter().filter(|r| r.class != EDITOR) {
+            let Some(Some((points, edges, n))) = self.wires.get(run.model as usize) else { continue };
+            if !std::mem::replace(&mut bound, true) {
+                pass.set_pipeline(&self.wire_pipe);
+                pass.set_vertex_buffer(1, self.inst_buf.slice(..));
+            }
+            pass.set_vertex_buffer(0, points.slice(..));
+            pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..*n, 0, run.instances.clone());
+        }
+    }
+
+    fn key_2d(&self) -> u64 {
         self.key
     }
 

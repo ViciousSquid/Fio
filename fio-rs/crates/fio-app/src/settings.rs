@@ -53,6 +53,18 @@ pub struct Settings {
     /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
     /// icon size and Play length.
     pub big_toolbar_buttons: bool,
+    /// `[Display] show_connections` (fallback True): the I/O, node and
+    /// teleport lines in the views (View > Connection Links, F12).
+    pub show_connections: bool,
+    /// `[Display] animate_connections` (fallback False): arrows travel
+    /// along the I/O lines.
+    pub animate_connections: bool,
+    /// `[Display] click_select_3d` (fallback False): a plain click selects
+    /// in the 3D view, as Shift+click does.
+    pub click_select_3d: bool,
+    /// `[Controls] middle_click_drag` (fallback False): a middle drag pans
+    /// a 2D view.
+    pub middle_click_drag: bool,
     /// `[Display] show_model_collision` (fallback False): the Properties'
     /// collision Show box, drawing a selected model's collision in the 2D
     /// and 3D views.
@@ -103,6 +115,10 @@ pub fn locked_not_selectable_2d(text: &str) -> bool {
 }
 
 /// `config.getboolean('Display', key, fallback=False)`.
+fn shows_connections(text: &str) -> bool {
+    get_ini(text, "Display", "show_connections").and_then(|v| parse_bool(&v)).unwrap_or(true)
+}
+
 pub fn display_bool(text: &str, key: &str) -> bool {
     get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(false)
 }
@@ -254,6 +270,10 @@ impl Settings {
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
+            show_connections: shows_connections(&text),
+            animate_connections: display_bool(&text, "animate_connections"),
+            click_select_3d: get_ini(&text, "Display", "click_select_3d").and_then(|v| parse_bool(&v)).unwrap_or(false),
+            middle_click_drag: get_ini(&text, "Controls", "middle_click_drag").and_then(|v| parse_bool(&v)).unwrap_or(false),
             show_model_collision: display_bool(&text, "show_model_collision"),
             anisotropy: read_anisotropy(&text),
             renderer: crate::renderers::from_settings(&text),
@@ -1109,6 +1129,10 @@ impl Settings {
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");
+        self.show_connections = shows_connections(&out);
+        self.animate_connections = display_bool(&out, "animate_connections");
+        self.click_select_3d = get_ini(&out, "Display", "click_select_3d").and_then(|v| parse_bool(&v)).unwrap_or(false);
+        self.middle_click_drag = get_ini(&out, "Controls", "middle_click_drag").and_then(|v| parse_bool(&v)).unwrap_or(false);
         self.anisotropy = read_anisotropy(&out);
         self.renderer = crate::renderers::from_settings(&out);
         Ok(())

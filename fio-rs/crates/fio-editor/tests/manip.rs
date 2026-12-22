@@ -137,7 +137,7 @@ fn scaling_a_box_keeps_it_a_box_on_the_grid() {
 
 #[test]
 fn a_press_away_from_the_gizmo_is_left_to_the_view_and_a_locked_object_stays() {
-    let mut ed = boxes(&[[0.0, 0.0, 0.0]]);
+    let ed = boxes(&[[0.0, 0.0, 0.0]]);
     let c = lay(&ed).centre_px;
     assert!(!ed.takes_press_3d(&camera(), [c[0] + 250.0, c[1] + 200.0], false));
     assert!(ed.takes_press_3d(&camera(), c, false));
@@ -225,4 +225,62 @@ fn the_wheel_over_a_light_is_one_step_a_run() {
     assert_eq!((get(&ed, "radius"), get(&ed, "intensity")), (r + 96.0, i));
     ed.apply(&Command::Undo);
     assert_eq!(get(&ed, "radius"), r);
+}
+
+/// A click in the 3D view picks the nearest; Alt goes on behind it and
+/// round again, the brush the eye is in last.
+#[test]
+fn a_3d_click_picks_the_nearest_and_alt_what_is_behind() {
+    let mut ed = editor(
+        r#"{"brushes":[
+            {"pos":[0,0,-200],"size":[64,64,64],"id":"far"},
+            {"pos":[0,0,0],"size":[64,64,64],"id":"near"},
+            {"pos":[0,0,0],"size":[2000,2000,2000],"id":"room"}],"things":[]}"#,
+    );
+    let f = DVec3::new(0.0, 0.0, -1.0);
+    let cam = Camera { pos: DVec3::new(0.0, 0.0, 300.0), right: DVec3::new(1.0, 0.0, 0.0), up: DVec3::new(0.0, 1.0, 0.0), forward: f, tan: 1.0, size: [800.0, 600.0] };
+    let mut pick = |cycle: bool| {
+        let Outcome::Picked(Some(ObjectRef::Brush(h))) = ed.apply(&Command::Pick3d { camera: cam, at: [400.0, 300.0], cycle }) else { panic!("a brush") };
+        ed.world.brushes.record(h).unwrap().get("id").and_then(Value::as_str).unwrap().to_string()
+    };
+    assert_eq!(pick(false), "near");
+    assert_eq!([pick(true), pick(true), pick(true)], ["far", "room", "near"]);
+    assert_eq!(ed.nearest_3d(&cam, [400.0, 300.0]).map(|n| n.1), Some(268.0));
+}
+
+/// A portal is clicked by its handle or along its aperture, a model by the
+/// box it shows, an entity's icon by the size it is drawn at.
+#[test]
+fn entities_are_clicked_where_they_show() {
+    let mut ed = editor(
+        r#"{"brushes":[],"things":[
+            {"type":"Portal","pos":[0,0,0],"properties":{"id":"p","type":"portal","rotation":[90,0,0],"width":128,"height":256}},
+            {"type":"Prop","pos":[500,0,0],"properties":{"id":"m","type":"prop","model_path":"m.obj","scale":2.0,"render_mode":"model"}}]}"#,
+    );
+    let portal = ObjectRef::Thing(ed.world.things.handle(0));
+    let prop = ObjectRef::Thing(ed.world.things.handle(1));
+    // Turned a quarter, the aperture runs along Z.
+    assert_eq!(ed.hit_2d(ViewKind::Top, [0.0, 60.0], 1.0), Some(portal));
+    assert_eq!(ed.hit_2d(ViewKind::Top, [60.0, 0.0], 1.0), None);
+    assert_eq!(ed.hit_2d(ViewKind::Top, [560.0, 0.0], 1.0), None);
+    let tri = [[-40.0, 0.0, -5.0], [40.0, 0.0, -5.0], [40.0, 10.0, 5.0]];
+    let shape = fio_editor::marks::ModelShape::of_triangles(tri.into_iter()).unwrap();
+    ed.shapes.models.insert("m.obj".into(), Some(std::sync::Arc::new(shape)));
+    assert_eq!(ed.hit_2d(ViewKind::Top, [575.0, 0.0], 1.0), Some(prop));
+    assert_eq!(ed.hit_2d(ViewKind::Top, [585.0, 0.0], 1.0), None);
+}
+
+/// The wires of one entity: out of it, and into it by id or by name.
+#[test]
+fn an_entitys_wires_are_the_ones_out_and_in() {
+    let ed = editor(
+        r#"{"brushes":[
+            {"pos":[0,0,0],"size":[64,64,64],"id":"t","name":"trig","is_trigger":true,
+             "io_connections":[{"output":"OnTrigger","target":"door","target_id":"d","input":"Open"}]},
+            {"pos":[300,0,0],"size":[64,64,64],"id":"d","name":"door","is_door":true,
+             "io_connections":[{"output":"OnOpen","target":"trig","input":"Disable"}]}],"things":[]}"#,
+    );
+    let at = |r: usize| ObjectRef::Brush(ed.world.brushes.handle(r));
+    let w = fio_editor::link::wires_of(&ed.world, at(0));
+    assert_eq!(w, [(at(1), true, "OnTrigger → Open".to_string()), (at(1), false, "OnOpen → Disable".to_string())]);
 }

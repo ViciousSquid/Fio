@@ -27,8 +27,9 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 
+use fio_editor::marks::ModelShape;
 use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
 
@@ -119,14 +120,23 @@ pub enum Model {
     Failed,
 }
 
+/// A model as the loader hands it over: its id, mesh and shape.
+type Loaded = (u32, Option<(Mesh, Option<Arc<ModelShape>>)>);
+
+/// The most edges a wireframe has (`model_wireframe.MAX_EDGES`).
+const MAX_EDGES: usize = 200_000;
+
 /// Models by `model_path`, loaded on a background thread.
 pub struct ModelCache {
     root: std::path::PathBuf,
     ids: HashMap<String, u32>,
     pub models: Vec<Model>,
     tx: Option<mpsc::Sender<(u32, String)>>,
-    rx: Option<mpsc::Receiver<(u32, Option<Mesh>)>>,
+    rx: Option<mpsc::Receiver<Loaded>>,
     loading: usize,
+    /// Each model's corners and edges, for the 2D views' wireframes and hit
+    /// tests (None: loading, or without a mesh).
+    shapes: Vec<Option<Arc<ModelShape>>>,
     /// The paths whose model file is not there, as the loader found out (the
     /// console's Missing list drains it).
     pub missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -140,6 +150,7 @@ impl ModelCache {
             root: root.to_path_buf(),
             ids: HashMap::new(),
             models: Vec::new(),
+            shapes: Vec::new(),
             tx: None,
             rx: None,
             loading: 0,
@@ -156,6 +167,7 @@ impl ModelCache {
         let id = self.models.len() as u32;
         self.ids.insert(path.to_string(), id);
         self.models.push(Model::Loading);
+        self.shapes.push(None);
         if self.tx.is_none() {
             let (tx, jobs) = mpsc::channel();
             let (done, rx) = mpsc::channel();
@@ -235,9 +247,19 @@ impl ModelCache {
         self.loading > 0
     }
 
-    fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
+    /// Every model asked for: its path and, once loaded, its shape.
+    pub fn shapes(&self) -> impl Iterator<Item = (&str, Option<&Arc<ModelShape>>)> {
+        self.ids.iter().map(|(p, &id)| (p.as_str(), self.shape(id)))
+    }
+
+    pub fn shape(&self, id: u32) -> Option<&Arc<ModelShape>> {
+        self.shapes.get(id as usize)?.as_ref()
+    }
+
+    fn finish(&mut self, id: u32, mesh: Option<(Mesh, Option<Arc<ModelShape>>)>) {
         self.models[id as usize] = match mesh {
-            Some(mesh) => {
+            Some((mesh, shape)) => {
+                self.shapes[id as usize] = shape;
                 let count = mesh.vertices.len() as u32;
                 Model::Ready { mesh, count }
             }
@@ -285,7 +307,7 @@ enum Staged {
 fn loader(
     root: std::path::PathBuf,
     jobs: mpsc::Receiver<(u32, String)>,
-    done: mpsc::Sender<(u32, Option<Mesh>)>,
+    done: mpsc::Sender<Loaded>,
     missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
     enum Read {
@@ -388,7 +410,10 @@ fn loader(
                             })
                         }
                     };
-                    (!mesh.vertices.is_empty()).then_some(mesh)
+                    (!mesh.vertices.is_empty()).then(|| {
+                        let shape = ModelShape::of_triangles(mesh.vertices.iter().map(|v| v.pos));
+                        (mesh, shape.filter(|s| s.edges.len() <= MAX_EDGES).map(Arc::new))
+                    })
                 });
                 (id, mesh)
             })

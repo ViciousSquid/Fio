@@ -128,6 +128,12 @@ pub enum Command {
         origin: DVec3,
         dir: DVec3,
     },
+    /// A click in the 3D view at a pixel; Alt goes on to what is behind.
+    Pick3d {
+        camera: crate::gizmo::Camera,
+        at: [f64; 2],
+        cycle: bool,
+    },
     Nudge {
         view: ViewKind,
         arrow: Arrow,
@@ -507,6 +513,13 @@ impl Editor {
                 )
             }
             C::Click3d { origin, dir } => Outcome::Picked(self.click_3d(*origin, *dir)),
+            C::Pick3d { camera, at, cycle } => {
+                let o = self.under_3d(camera, *at, *cycle);
+                if let Some(o) = o {
+                    self.set_selection([o]);
+                }
+                Outcome::Picked(o)
+            }
             C::Nudge { view, arrow, shift } => {
                 let changed = self.nudge(*view, *arrow, *shift);
                 Outcome::Changed(changed.then(String::new))

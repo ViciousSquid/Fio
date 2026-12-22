@@ -106,15 +106,17 @@ impl Editor {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConvertTargets {
     /// The selected brush under the cursor (`get_brush_at`, then only when
-    /// selected; never a curve): its "Prop Physics" / "Convert back to
-    /// brush", and the brush conversions not ported yet.
+    /// selected; never a curve): its conversions and "Select Inside".
     pub brush: Option<Handle>,
     /// That brush is a prop_physics already.
     pub brush_physics: bool,
     /// Whether that brush is locked (its Terrain entry is not offered).
     pub brush_locked: bool,
-    /// `selected_brushes()` is not empty: Gravity Volume (not ported yet).
-    pub selected_brushes: bool,
+    /// `selected_brushes()`, when no curve is among them: "Gravity
+    /// Volume", or back to plain brushes.
+    pub gravity: Vec<Handle>,
+    /// All of `gravity` are gravity volumes.
+    pub all_gravity: bool,
     /// `prop_conversion_targets`: the selected Props, else the Prop under
     /// the cursor.
     pub props: Vec<Handle>,
@@ -167,7 +169,11 @@ impl Editor {
                 _ => None,
             })
             .collect();
-        t.selected_brushes = !selected_brushes.is_empty();
+        let records = || selected_brushes.iter().filter_map(|&h| self.world.brushes.record(h));
+        if !records().any(fio_geometry::patch::is_curve) {
+            t.all_gravity = !selected_brushes.is_empty() && records().all(fio_geometry::kinds::is_gravity_volume);
+            t.gravity = selected_brushes.clone();
+        }
         t.brush = self.brush_at_2d(view, p).filter(|h| selected_brushes.contains(h));
         if let Some(r) = t.brush.and_then(|h| self.world.brushes.row(h)) {
             let rec = &self.world.brushes.records[r];
@@ -183,7 +189,7 @@ impl Editor {
         self.bounds.refresh(&mut self.world);
         let hit = {
             let mut idx = std::mem::take(&mut self.bounds);
-            let c = crate::pick::candidates_2d_indexed(&self.world, &mut idx, view, p, tol, |o| self.skips_2d(o));
+            let c = crate::pick::candidates_2d_indexed(&self.world, &self.shapes, &mut idx, view, p, tol, |o| self.skips_2d(o));
             self.bounds = idx;
             c.first().copied()
         };

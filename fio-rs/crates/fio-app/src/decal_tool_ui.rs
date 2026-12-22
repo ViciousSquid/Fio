@@ -38,7 +38,7 @@ struct Resize {
     run: u64,
 }
 
-pub(super) struct DecalTool {
+pub(crate) struct DecalTool {
     pub active: bool,
     /// What new decals get: width, height, depth, roll, opacity.
     settings: [f64; 5],

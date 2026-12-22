@@ -9,7 +9,7 @@ use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
-use fio_editor::{Arrow, Command, Editor, Gesture2D, Mods, Tool, ViewKind};
+use fio_editor::{Arrow, Command, Editor, Mods, Tool, ViewKind};
 use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::ObjectRef;
@@ -77,9 +77,9 @@ pub(crate) enum Dialog {
 pub(crate) struct UiState {
     pub tool: Tool,
     pub views: [View2D; 3],
-    framed: [bool; 3],
+    pub(crate) framed: [bool; 3],
     /// The 2D view with the left button down in it.
-    pressing: Option<usize>,
+    pub(crate) pressing: Option<usize>,
     /// The 2D view under the pointer (arrow-key nudges go there).
     hovered_view: Option<usize>,
     /// Snapped right-click point per view (the add-entity menu).
@@ -120,7 +120,7 @@ pub(crate) struct UiState {
     /// The Surface Inspector (T) and the face it is on.
     surface: surface_inspector_ui::SurfaceWin,
     /// The Decal tool.
-    decal: decal_tool_ui::DecalTool,
+    pub(crate) decal: decal_tool_ui::DecalTool,
     /// The GUI Editor windows (`crate::gui_editor_ui`).
     pub(crate) gui_editor: crate::gui_editor_ui::GuiEditors,
     /// Tools > Terrain Generator (`crate::terrain_edit_ui`).
@@ -131,6 +131,24 @@ pub(crate) struct UiState {
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     /// Tools > Cutscenes....
     pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
+    /// What the 2D views show over their image (`view2d_things`).
+    pub things2d: crate::view2d_things::ThingViews,
+    /// The edited brushes' vertex, edge or face handles (`view2d_tools`).
+    pub(crate) handles3: crate::view2d_tools::HandlesCache,
+    /// The brushes flashing after a paste, and until when.
+    pub(crate) flash: Option<(std::time::Instant, Vec<fio_world::Handle>)>,
+    /// Ctrl+K's drag.
+    pub(crate) link: Option<crate::view2d_tools::LinkTool>,
+    /// What the left button holds in the 3D view.
+    pub(crate) press3: Option<crate::view3d_tools::Press3>,
+    /// The wires of what `pick` selected in Play.
+    pub(crate) pick_wires: Option<crate::view3d_tools::PickWires>,
+    /// The open entity inspectors (`focus_ui`).
+    pub(crate) inspectors: Vec<crate::focus_ui::Inspector>,
+    /// The 2D views' smaller sides, as last shown.
+    pub(crate) view2d_least: [f32; 3],
+    /// The right click under way is not for the menu.
+    pub(crate) menu_skip: bool,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -208,6 +226,15 @@ impl UiState {
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
             cutscene: Default::default(),
+            things2d: Default::default(),
+            handles3: Default::default(),
+            flash: None,
+            link: None,
+            press3: None,
+            pick_wires: None,
+            inspectors: Vec::new(),
+            view2d_least: [0.0; 3],
+            menu_skip: false,
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -498,6 +525,7 @@ impl App {
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
         self.pos_window(ui.ctx());
+        self.inspector_windows(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
@@ -551,6 +579,7 @@ impl App {
         self.decal_keys(ui);
         self.surface_keys(ui);
         self.brush_keys(ui);
+        self.tool_keys(ui);
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::SHIFT, Key::Space) {
             self.clone_sel();
@@ -593,6 +622,11 @@ impl App {
             let on = !self.ed.rotate_mode;
             self.edit(Command::SetRotateMode(on));
         }
+        // R alone: the 3D gizmo's next mode.
+        if k(Modifiers::NONE, Key::R) {
+            let next = self.ed.gizmo_mode().next();
+            self.edit(Command::SetGizmoMode(next));
+        }
         if self.ed.rotate_mode && k(Modifiers::NONE, Key::Escape) {
             if self.ed.rotating().is_some_and(|r| r.dragging) {
                 self.edit(Command::CancelRotate);
@@ -605,19 +639,6 @@ impl App {
         }
         if k(Modifiers::NONE, Key::CloseBracket) {
             self.edit(Command::GridDouble);
-        }
-        if k(Modifiers::NONE, Key::Num1) {
-            self.ui.tool = Tool::Select;
-        }
-        if k(Modifiers::NONE, Key::Num2) {
-            self.ui.tool = Tool::Brush;
-        }
-        // The tool strip's shortcuts (Shift+S is the Surface Inspector's).
-        if k(Modifiers::SHIFT, Key::A) {
-            self.ui.tool = Tool::Select;
-        }
-        if k(Modifiers::SHIFT, Key::B) {
-            self.ui.tool = Tool::Brush;
         }
         if let Some(v) = self.ui.hovered_view {
             let view = ViewKind::ALL[v];
@@ -651,7 +672,7 @@ impl App {
 
     fn clone_sel(&mut self) {
         let view = self.ui.hovered_view.map(|v| ViewKind::ALL[v]);
-        self.edit(Command::Clone { view });
+        self.edit(Command::CloneCarry { view });
     }
 
     pub(crate) fn save(&mut self) {
@@ -1117,46 +1138,43 @@ impl App {
                     self.want_grab = true;
                 }
             }
+            self.pick_wires(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
             return;
         }
         // A right drag in the view looks about while the button is held
         // (`_editor_right_mouse_held`); WASD, Space and C then move.
-        if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look {
+        let holding = self.ui.press3.is_some() || self.ui.link.is_some();
+        if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look && !holding {
             self.rmb_look = true;
             self.sync_look();
         }
         self.ui.flying = self.looking();
         if resp.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let f = self.cam.forward();
-                for k in 0..3 {
-                    self.cam.pos[k] += f[k] * scroll * self.fly_speed * 0.01;
-                }
+            // The wheel is the lens (`wheelEvent`), Qt's 120 a notch.
+            let notches = crate::view2d_tools::wheel_notches(ui);
+            if notches != 0.0 {
+                self.cam.fov_y = (self.cam.fov_y - notches * 6.0).clamp(30.0, 120.0);
             }
         }
+        let cam = self.cam;
+        let linking = self.link_over(
+            ui,
+            rect,
+            resp.contains_pointer(),
+            |app, o| {
+                let p = crate::view2d_things::place(&app.ed.world, o)?;
+                app.project(rect, p.into())
+            },
+            |app, p| app.ed.nearest_3d(&crate::view3d_tools::camera(&cam, rect), [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64]).map(|n| n.0),
+        );
         // Face Mode and the middle click's face pick (the Asset Browser);
         // the Decal tool takes the left button first.
         let decals = self.view3d_decals(ui, rect, &resp);
-        if self.view3d_faces(ui, rect, &resp, !decals) || decals || self.view3d_terrain(ui, rect, &resp) {
-            return;
-        }
-        if resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
-                let ndc = [
-                    (p.x - rect.min.x) / rect.width() * 2.0 - 1.0,
-                    1.0 - (p.y - rect.min.y) / rect.height() * 2.0,
-                ];
-                let d = self.cam.ray(ndc, rect.width() / rect.height());
-                let o = self.cam.pos;
-                self.edit(Command::Click3d {
-                    origin: fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64),
-                    dir: fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64),
-                });
-            }
-        }
+        self.view3d_faces(ui, rect, &resp);
+        let sculpting = !decals && self.view3d_terrain(ui, rect, &resp);
+        self.view3d_tools(ui, rect, &resp, !(linking || decals || sculpting));
     }
 
     /// What the GPU draws a 2D view with: its camera at `ppp` physical
@@ -1193,6 +1211,7 @@ impl App {
             }
             self.ui.framed[idx] = true;
         }
+        self.ui.view2d_least[idx] = rect.width().min(rect.height());
         let resp = ui.interact(
             rect,
             ui.scope_id().with(("view2d", idx)),
@@ -1225,44 +1244,13 @@ impl App {
             });
         }
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
-        // inside them, over the image.
+        // inside them, the entities' icons and the lines between objects.
         let font = crate::qt::font(ui).family;
-        type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
+        self.things_2d(ui, &painter, idx, rect, font);
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)
         });
-        match self.ed.gesture() {
-            Some(Gesture2D::Draw {
-                view,
-                start,
-                current,
-            }) if view == kind => {
-                let gr = Rect::from_two_pos(to_s(start), to_s(current));
-                painter.rect_filled(gr, 0.0, Color32::from_rgba_unmultiplied(80, 160, 255, 40));
-                painter.rect_stroke(
-                    gr,
-                    0.0,
-                    Stroke::new(1.5, Color32::from_rgb(80, 160, 255)),
-                    StrokeKind::Middle,
-                );
-            }
-            Some(Gesture2D::Marquee {
-                view,
-                start,
-                current,
-            }) if view == kind => {
-                let gr = Rect::from_two_pos(to_s(start), to_s(current));
-                painter.rect_filled(gr, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 12));
-                painter.rect_stroke(
-                    gr,
-                    0.0,
-                    Stroke::new(1.0, Color32::from_gray(220)),
-                    StrokeKind::Middle,
-                );
-            }
-            _ => {}
-        }
         let grid = self.ed.grid.size;
         let label = &mut self.ui.labels[idx];
         if label.0 != grid || label.1.is_empty() {
@@ -1275,6 +1263,7 @@ impl App {
             egui::FontId::proportional(13.0),
         );
         self.draw_decal_handles(&painter, kind, to_s);
+        self.tools_2d(ui, &painter, kind, rect);
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
         // angle turned so far.
         if self.ed.rotate_mode {
@@ -1327,32 +1316,35 @@ impl App {
         }
 
         // Input.
-        let (ptr, pressed, released, down, m, scroll, sec_pressed) = ui.input(|i| {
+        let notches = crate::view2d_tools::wheel_notches(ui);
+        let (ptr, pressed, released, down, m, sec_pressed) = ui.input(|i| {
             (
                 i.pointer.interact_pos(),
                 i.pointer.primary_pressed(),
                 i.pointer.primary_released(),
                 i.pointer.primary_down(),
                 i.modifiers,
-                i.smooth_scroll_delta.y,
                 i.pointer.secondary_pressed(),
             )
         });
         let mods = Mods {
             shift: m.shift,
-            alt: m.alt, ..Default::default()
+            alt: m.alt,
+            ctrl: m.command || m.ctrl,
         };
         let hovered = resp.hovered() || resp.contains_pointer();
         if hovered {
             self.ui.hovered_view = Some(idx);
             if let Some(p) = ptr {
                 self.ui.pointer_world = Some((kind, to_w(p)));
-                if scroll != 0.0 {
-                    self.ui.views[idx].zoom_at(
-                        c,
-                        [p.x as f64, p.y as f64],
-                        (scroll as f64 * 0.0015).exp(),
-                    );
+                if notches != 0.0 {
+                    if (mods.shift || mods.ctrl) && !self.playing() && self.ed.wheel_light().is_some() {
+                        self.edit(Command::LightWheel { up: notches > 0.0, intensity: !mods.shift });
+                    } else {
+                        // A quarter closer a notch, a fifth back.
+                        let k = if notches > 0.0 { 1.25f64 } else { 0.8 };
+                        self.ui.views[idx].zoom_at(c, [p.x as f64, p.y as f64], k.powf(f64::from(notches.abs())));
+                    }
                 }
                 if sec_pressed {
                     self.ui.menu_at[idx] = self.ed.grid.snap2(to_w(p));
@@ -1361,26 +1353,44 @@ impl App {
                 }
             }
         }
-        if resp.dragged_by(PointerButton::Middle) {
+        // A right drag pans; the middle button too, when Settings say so.
+        if resp.dragged_by(PointerButton::Secondary)
+            || (self.ui.settings.middle_click_drag && resp.dragged_by(PointerButton::Middle))
+        {
             let d = resp.drag_delta();
             self.ui.views[idx].pan_pixels([d.x as f64, d.y as f64]);
         }
         let zoom = self.ui.views[idx].zoom;
+        let (a1, a2) = kind.axes();
+        let linking = self.link_over(
+            ui,
+            rect,
+            hovered,
+            |app, o| crate::view2d_things::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
+            |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
+        );
+        if hovered && !linking && !self.playing() {
+            if sec_pressed && self.carrying() {
+                self.edit(Command::CancelHeld);
+                self.ui.menu_skip = true;
+            } else if let (Some(p), true) = (ptr, self.ed.wants_hover() && !down) {
+                if ui.input(|i| i.pointer.is_moving()) || self.carrying() {
+                    self.edit(Command::Hover2d { view: kind, at: to_w(p), zoom });
+                }
+            }
+            self.tool_cursor(ui, kind, ptr.map(to_w), zoom);
+        }
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
-        if pressed && hovered && self.ui.pressing.is_none() && !resizing {
+        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
             let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));
             if let Some(p) = from {
                 let (tool, at) = (self.ui.tool, to_w(p));
-                self.edit(Command::Press2d {
-                    view: kind,
-                    tool,
-                    at,
-                    mods,
-                    zoom,
-                });
-                self.ui.pressing = Some(idx);
+                if !self.press_terrain_2d(kind, at, mods.shift, zoom) {
+                    self.edit(Command::Press2d { view: kind, tool, at, mods, zoom });
+                    self.ui.pressing = Some(idx);
+                }
             }
         }
         if self.ui.pressing == Some(idx) {
@@ -1398,13 +1408,14 @@ impl App {
         // Python's empty-space menu (`View2D.contextMenuEvent`): the
         // standard Things, then Logic Entities, Nodes and Portal submenus;
         // Fio's orange strip along its top and green along every submenu's
-        // (`CONTEXT_MENU_STYLE`). (label, class; None: not ported yet.)
+        // (`CONTEXT_MENU_STYLE`). (label, class.)
+        const PORTAL_PAIR: &str = "portal pair";
         const THINGS: [(&str, Option<&str>); 11] = [
             ("Light", Some("Light")),
             ("Effect", Some("Effect")),
             ("PlayerStart", Some("PlayerStart")),
             ("Prop", Some("Prop")),
-            ("Prop Physics", None),
+            ("Prop Physics", Some("prop_physics")),
             ("Monster", Some("Monster")),
             ("Speaker", Some("Speaker")),
             ("Spawner", Some("LogicSpawner")),
@@ -1434,7 +1445,7 @@ impl App {
                 "Portal",
                 &[
                     ("Portal (single)", Some("Portal")),
-                    ("Portal Pair (linked)", None),
+                    ("Portal Pair (linked)", Some(PORTAL_PAIR)),
                 ],
             ),
         ];
@@ -1454,12 +1465,16 @@ impl App {
                 ui.close();
             }
         };
+        if self.ui.menu_skip {
+            // That right click put carried copies away.
+            self.ui.menu_skip = ui.input(|i| i.pointer.secondary_down());
+            return;
+        }
         resp.context_menu(|ui| {
             // The object menu first (`contextMenuEvent`): what the selected
             // brush under the cursor, the selected brushes and the Props
             // can become, in one "Convert To:" submenu; back to a plain
-            // brush on the menu itself. (Light Volume, Gravity
-            // Volume and Select Inside are not ported yet: shown disabled.)
+            // brush on the menu itself.
             let t = targets;
             let mut conv = |ui: &mut egui::Ui, label: &str, c: Option<Command>, tip: &str| {
                 let enabled = c.is_some();
@@ -1469,11 +1484,11 @@ impl App {
                 }
             };
             let brush_forward = t.brush.is_some() && !t.brush_physics;
-            let has_convert = t.brush.is_some() || t.selected_brushes || t.any_plain || t.any_physics;
+            let has_convert = t.brush.is_some() || (!t.gravity.is_empty() && !t.all_gravity) || t.any_plain || t.any_physics;
             if has_convert {
                 ui.menu_button("Convert To:", |ui| {
                     if let Some(b) = t.brush {
-                        conv(ui, "Light Volume", None, "Replace this brush with a light that lights exactly its box");
+                        conv(ui, "Light Volume", Some(Command::LightVolumeFromBrush(b)), "Replace this brush with a light that lights exactly its box");
                         if !t.brush_locked {
                             let tip = "Replace this brush with a terrain covering its footprint (whole chunks), its lowest point on the brush's floor";
                             if ui.button("Terrain").on_hover_text(tip).clicked() {
@@ -1490,8 +1505,13 @@ impl App {
                             );
                         }
                     }
-                    if t.selected_brushes {
-                        conv(ui, "Gravity Volume", None, "Make the selected brushes gravity volumes");
+                    if !t.gravity.is_empty() && !t.all_gravity {
+                        conv(
+                            ui,
+                            "Gravity Volume",
+                            Some(Command::ToggleGravityVolumes(t.gravity.clone())),
+                            "Make the selected brushes gravity volumes: inside, the player, monsters and physics objects fall the way the volume says. Invisible and not solid in play; resize and nudge it like any brush.",
+                        );
                     }
                     if t.any_plain {
                         let label = if brush_forward { "Prop Physics (selected props)" } else { "Prop Physics" };
@@ -1521,10 +1541,18 @@ impl App {
                     "Make this brush still scenery again",
                 );
             }
-            if t.brush.is_some() {
-                conv(ui, "Select Inside", None, "");
+            if t.all_gravity {
+                conv(
+                    ui,
+                    "Convert back to brush",
+                    Some(Command::ToggleGravityVolumes(t.gravity.clone())),
+                    "Make the selected gravity volumes plain brushes again",
+                );
             }
-            if has_convert || t.brush.is_some() {
+            if let Some(brush) = t.brush {
+                conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
+            }
+            if has_convert || t.brush.is_some() || t.all_gravity {
                 ui.separator();
             }
             if !t.on_object {
@@ -1550,10 +1578,10 @@ impl App {
             self.edit(c);
         }
         if let Some(class) = place {
-            self.edit(Command::PlaceEntity {
-                class: class.into(),
-                view: kind,
-                at,
+            self.edit(if class == PORTAL_PAIR {
+                Command::PlacePortalPair { view: kind, at }
+            } else {
+                Command::PlaceEntity { class: class.into(), view: kind, at }
             });
         }
     }
@@ -1825,15 +1853,15 @@ impl App {
 /// in white at 180; a mover's or door's tiny arrow beside it for the way
 /// it travels, the first thing left off when the brush is short. Only
 /// brushes in view are placed.
-fn type_labels_2d(
-    painter: &egui::Painter,
+pub(crate) fn type_labels_2d(
+    s: &mut crate::sheet2d::Sheet<'_>,
     labels: &[fio_app::scene::Label2D],
     idx: usize,
-    v: &View2D,
-    c: [f64; 2],
-    rect: Rect,
     family: egui::FontFamily,
 ) {
+    let (v, rect) = (s.v, s.rect);
+    let c = [rect.center().x as f64, rect.center().y as f64];
+    let layout = |text: String, font: egui::FontId, colour: Color32| s.ctx.fonts_mut(|f| f.layout_no_wrap(text, font, colour));
     use fio_app::type_labels::{fit_label, MOTION_ARROW};
     let text_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 180);
     let arrow_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 200);
@@ -1841,7 +1869,7 @@ fn type_labels_2d(
     let font = |points: u32| egui::FontId::new(points as f32 * 4.0 / 3.0, family.clone());
     for l in labels {
         let hull = &l.hulls[idx];
-        if hull.len() < 3 {
+        if hull.len() < 3 || l.text.is_empty() {
             continue;
         }
         let outline: Vec<[f64; 2]> = hull
@@ -1864,13 +1892,13 @@ fn type_labels_2d(
         }
         let motion = l.motion[idx];
         let measure = |points: u32| {
-            let g = painter.layout_no_wrap(l.text.to_string(), font(points), text_colour);
+            let g = layout(l.text.to_string(), font(points), text_colour);
             (g.size().x as f64, g.size().y as f64)
         };
         let Some(fit) = fit_label(&outline, motion.is_some(), measure) else {
             continue;
         };
-        let galley = painter.layout_no_wrap(l.text.to_string(), font(fit.points), text_colour);
+        let galley = layout(l.text.to_string(), font(fit.points), text_colour);
         let (w, h) = (galley.size().x, galley.size().y);
         let a = fit.angle.to_radians() as f32;
         let tc = fit.text_centre();
@@ -1879,23 +1907,23 @@ fn type_labels_2d(
         let half = vec2(w / 2.0, h / 2.0);
         let corner = pos2(tc[0] as f32, tc[1] as f32)
             - vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
-        painter.add(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a));
+        s.out.push(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a).into());
         if let (true, Some(deg)) = (fit.arrow, motion) {
             let ac = fit.arrow_centre();
             let o = pos2(ac[0] as f32, ac[1] as f32);
             let r = (deg as f32).to_radians();
             let turn =
                 |x: f32, y: f32| o + vec2(x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
-            let s = MOTION_ARROW as f32;
-            painter.line_segment(
-                [turn(-s / 2.0, 0.0), turn(s / 2.0 - 2.0, 0.0)],
+            let m = MOTION_ARROW as f32;
+            s.out.push(egui::Shape::line_segment(
+                [turn(-m / 2.0, 0.0), turn(m / 2.0 - 2.0, 0.0)],
                 Stroke::new(1.5, arrow_colour),
-            );
-            painter.add(egui::Shape::convex_polygon(
+            ));
+            s.out.push(egui::Shape::convex_polygon(
                 vec![
-                    turn(s / 2.0, 0.0),
-                    turn(s / 2.0 - 4.0, -3.0),
-                    turn(s / 2.0 - 4.0, 3.0),
+                    turn(m / 2.0, 0.0),
+                    turn(m / 2.0 - 4.0, -3.0),
+                    turn(m / 2.0 - 4.0, 3.0),
                 ],
                 arrow_colour,
                 Stroke::NONE,

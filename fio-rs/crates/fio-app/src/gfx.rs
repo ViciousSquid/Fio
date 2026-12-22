@@ -2715,6 +2715,9 @@ impl Gfx {
                 }
                 ViewJob::D2 { u, pool, .. } => {
                     pool.hash(&mut h);
+                    for p in &self.passes {
+                        p.key_2d().hash(&mut h);
+                    }
                     let s = [size[0] as f32, size[1] as f32];
                     let mut f = vec![
                         u.center[0],
@@ -2724,7 +2727,7 @@ impl Gfx {
                         s[0],
                         s[1],
                         u.grid,
-                        0.0,
+                        *pool as f32,
                     ];
                     f.extend(u.minor);
                     f.extend(u.major);
@@ -2783,7 +2786,12 @@ impl Gfx {
                 pass.set_vertex_buffer(0, f.buf.slice(..));
                 pass.draw(0..f.len, 0..1);
             }
-            for s in [&self.segs[*pool], &self.overlay[*pool]] {
+            for (n, s) in [&self.segs[*pool], &self.overlay[*pool]].into_iter().enumerate() {
+                if n == 1 {
+                    for p in &self.passes {
+                        p.draw_2d(&mut pass);
+                    }
+                }
                 if s.len > 0 {
                     pass.set_pipeline(&self.seg_pipe);
                     pass.set_vertex_buffer(0, s.buf.slice(..));

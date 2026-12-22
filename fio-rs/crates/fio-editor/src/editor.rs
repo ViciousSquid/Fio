@@ -135,6 +135,8 @@ pub struct Editor {
     pub rotate_mode: bool,
     /// Handles, components and the clip tool (`handles.rs`).
     pub manip: crate::handles::Manip,
+    /// The icons and models the app has decoded, for the hit tests.
+    pub shapes: crate::marks::Shapes,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
@@ -190,6 +192,7 @@ impl Editor {
             rotate: None,
             rotate_mode: false,
             manip: Default::default(),
+            shapes: Default::default(),
             saved_serial: 0,
             burst_step: None,
             gui_burst: None,

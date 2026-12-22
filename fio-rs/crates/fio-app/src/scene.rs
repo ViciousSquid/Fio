@@ -18,7 +18,7 @@ use crate::mapview::brush_mesh;
 use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
-use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::journal::{Cursor, Drained, ALL, STATE};
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
 use std::collections::HashSet;
@@ -149,17 +149,6 @@ impl<T: Copy> Pool<T> {
     }
 }
 
-/// How a cached 2D segment reacts to selection.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    /// A brush outline: the highlighted pen when selected.
-    Outline,
-    /// An entity marker: unchanged.
-    Marker,
-    /// Shown only when selected.
-    Ring,
-}
-
 /// A brush's 2D description (`type_labels`): its text, its silhouette in
 /// each view (world, view axes) and, for a mover or door, the way it
 /// travels on each view's screen (degrees clockwise from the right).
@@ -168,6 +157,24 @@ pub struct Label2D {
     pub text: Box<str>,
     pub hulls: [Vec<[f32; 2]>; VIEWS],
     pub motion: [Option<f32>; VIEWS],
+    /// Its box (`_brush_screen_rect`), the tag colour drawn in its corner,
+    /// and which way it pulls or its dolly walk runs in each view, dimmed
+    /// while a gravity volume is off.
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+    pub tag: Option<Box<str>>,
+    pub marks: Vec<DirMarks>,
+    /// A trigger's runtime box, drawn while it is selected
+    /// (`show_aabb_bounds`).
+    pub aabb: bool,
+}
+
+/// A gravity volume's or dolly trigger's direction in each view, and its
+/// colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirMarks {
+    pub views: [crate::type_labels::DirMark; VIEWS],
+    pub colour: [u8; 4],
 }
 
 const VIEWS: usize = 3;
@@ -193,7 +200,7 @@ struct Item {
     /// Untinted derived data.
     tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
-    segs: [Vec<(Seg, Role)>; VIEWS],
+    segs: [Vec<Seg>; VIEWS],
     /// A door's, mover's, trigger's (...) description for the 2D views
     /// (`type_labels`), derived with the brush.
     label: Option<Box<Label2D>>,
@@ -303,22 +310,10 @@ impl Pools {
             );
             it.spans[1 + v] = self.fills[v].place(it.spans[1 + v], fill, |f| *f);
             it.spans[1 + VIEWS + v] =
-                self.segs[v].place(it.spans[1 + VIEWS + v], segs, |&(s, role)| {
-                    tint_seg(s, role, sel)
-                });
-            let over: Vec<(Seg, Role)> = if sel && on {
-                it.segs[v]
-                    .iter()
-                    .copied()
-                    .filter(|x| x.1 == Role::Outline)
-                    .collect()
-            } else {
-                Vec::new()
-            };
+                self.segs[v].place(it.spans[1 + VIEWS + v], segs, |&s| tint_seg(s, sel));
+            let over = if sel && on { &it.segs[v][..] } else { &[] };
             it.spans[1 + 2 * VIEWS + v] =
-                self.overlay[v].place(it.spans[1 + 2 * VIEWS + v], &over, |&(s, role)| {
-                    tint_seg(s, role, true)
-                });
+                self.overlay[v].place(it.spans[1 + 2 * VIEWS + v], over, |&s| tint_seg(s, true));
         }
     }
 }
@@ -393,6 +388,9 @@ pub struct Scene {
     pub models: Option<crate::models::Models>,
     /// Moves whenever a brush or a thing does ([`Scene::sync`]).
     pub objects_version: u64,
+    /// Bumped when a record changed in more than its place (names,
+    /// connections): the link lines' key.
+    pub records_version: u64,
     /// The map's terrains as drawn (`crate::terrain`): brought up to date
     /// by the app, for the camera it draws from.
     pub terrain: crate::terrain::TerrainView,
@@ -464,14 +462,11 @@ fn tint(v: &Vertex, sel: bool) -> Vertex {
     v
 }
 
-fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
-    match (role, sel) {
-        (Role::Outline, true) => {
-            s[4..8].copy_from_slice(&SELECTED_2D);
-            s[8] = 2.0;
-        }
-        (Role::Ring, false) => s[8] = 0.0,
-        _ => {}
+/// A brush outline: the highlighted pen when selected.
+fn tint_seg(mut s: Seg, sel: bool) -> Seg {
+    if sel {
+        s[4..8].copy_from_slice(&SELECTED_2D);
+        s[8] = 2.0;
     }
     s
 }
@@ -512,6 +507,7 @@ impl Scene {
             models: None,
             terrain: Default::default(),
             objects_version: 0,
+            records_version: 0,
             portals: Vec::new(),
             portals_version: 0,
             mirrors: Default::default(),
@@ -657,6 +653,9 @@ impl Scene {
         // flips only re-tint.
         let mut touched: Vec<(Key, bool)> = Vec::new();
         let mut rebuild = false;
+        // Whether anything but a place changed.
+        let mut changed = false;
+        let mut states = |f: u8| changed |= f & STATE != 0;
         match self.brush_cursor {
             None => {
                 self.brush_cursor = Some(world.subscribe_brushes(ALL));
@@ -665,7 +664,10 @@ impl Scene {
             Some(c) => match world.drain_brushes(c) {
                 Drained::Overflow => rebuild = true,
                 Drained::Rows(rows) => {
-                    touched.extend(rows.into_iter().map(|(s, _)| (Key::Brush(s), true)))
+                    touched.extend(rows.into_iter().map(|(s, f)| {
+                        states(f);
+                        (Key::Brush(s), true)
+                    }))
                 }
             },
         }
@@ -677,11 +679,15 @@ impl Scene {
             Some(c) => match world.drain_things(c) {
                 Drained::Overflow => rebuild = true,
                 Drained::Rows(rows) => {
-                    touched.extend(rows.into_iter().map(|(s, _)| (Key::Thing(s), true)))
+                    touched.extend(rows.into_iter().map(|(s, f)| {
+                        states(f);
+                        (Key::Thing(s), true)
+                    }))
                 }
             },
         }
         self.objects_version += u64::from(rebuild || !touched.is_empty());
+        self.records_version += u64::from(rebuild || changed);
         if rebuild {
             self.things_full = true;
         } else {
@@ -1727,11 +1733,20 @@ fn derive_brush(
     let mover_door = crate::type_labels::is_mover_door(rec);
     let text = crate::type_labels::label_text(rec);
     let moving = flag(rec, "is_mover") || flag(rec, "is_door");
-    let mut label = text.map(|text| {
+    let tag = rec.get("color").and_then(Value::as_str).filter(|c| crate::type_labels::TAGS.contains(c));
+    let marks = crate::type_labels::direction_marks(rec);
+    let aabb = flag(rec, "is_trigger") && flag(rec, "show_aabb_bounds");
+    let mut label = (text.is_some() || tag.is_some() || !marks.is_empty()).then(|| {
+        let (lo, hi) = fio_editor::pick::brush_bounds(rec);
         Box::new(Label2D {
-            text: text.into(),
+            text: text.unwrap_or_default().into(),
             hulls: Default::default(),
             motion: [None; VIEWS],
+            lo: lo.map(|v| v as f32),
+            hi: hi.map(|v| v as f32),
+            tag: tag.map(Into::into),
+            marks,
+            aabb,
         })
     });
     let shape = if brush::brush_has_geometry(rec) {
@@ -1794,12 +1809,7 @@ fn derive_brush(
         }
         for j in 0..hull.len() {
             let (a, b) = (p(hull[j]), p(hull[(j + 1) % hull.len()]));
-            it.segs[v].push((
-                [
-                    a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], width,
-                ],
-                Role::Outline,
-            ));
+            it.segs[v].push([a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], width]);
         }
         if let Some(l) = label.as_mut() {
             l.hulls[v] = hull.iter().map(|&q| p(q)).collect();
@@ -1825,13 +1835,8 @@ fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool, editor_only: bool) ->
         }
     }
     it.tris = idx.iter().map(|&i| local[i as usize]).collect();
-    let y = SELECTED_2D;
-    for (v, view) in ViewKind::ALL.into_iter().enumerate() {
-        let (a1, a2) = view.axes();
-        let (px, py) = (p[a1] as f32, p[a2] as f32);
-        it.segs[v].push(([px, py, px, py, y[0], y[1], y[2], y[3], 15.0], Role::Ring));
-        it.segs[v].push(([px, py, px, py, c[0], c[1], c[2], 1.0, 9.0], Role::Marker));
-    }
+    // In the 2D views an entity's icon is the overlay's
+    // (`view2d_things.rs`), its model the model pass's.
     it
 }
 

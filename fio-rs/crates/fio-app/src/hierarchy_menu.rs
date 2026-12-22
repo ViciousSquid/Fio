@@ -6,7 +6,7 @@
 //!
 //! Python's terrain rows have their own menu; the Rust outline has no
 //! terrain rows. Items whose features the native editor lacks (the curve
-//! actions, Focus on, Inspect) are listed disabled.
+//! actions) are listed disabled.
 
 use crate::brush_groups;
 use crate::filters::ViewFilters;
@@ -26,7 +26,7 @@ pub const TAG_KEY: &str = "color";
 pub enum Act {
     /// A curve action (`add_curve_menu_actions`): not in the native editor.
     Curve,
-    /// "Focus on": not in the native editor.
+    /// "Focus on".
     Focus,
     /// "Select Group 'name'": every member of the visgroup `id`, else of
     /// the group `name` (`select_group`).
@@ -55,7 +55,7 @@ pub enum Act {
     Hide(bool),
     /// Tag > None or a colour.
     Tag(Option<&'static str>),
-    /// "Inspect": not in the native editor.
+    /// "Inspect".
     Inspect,
     /// "Properties": select the object, show the Properties panel.
     Properties,
@@ -301,7 +301,7 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
     out.push(act(
         label,
         "Centre the 2D and 3D views on this object",
-        false,
+        true,
         Act::Focus,
     ));
     for (id, name) in groups_of(w, f, &targets) {
@@ -379,7 +379,7 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
         out.push(act(
             "Inspect",
             "Open a live, read-only view of this entity",
-            false,
+            true,
             Act::Inspect,
         ));
     }
@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(
             labels(&build(w, &f, &[b(0)])),
             [
-                "Focus on (off)",
+                "Focus on",
                 "Select Group 'Walls'",
                 "Visgroup > New Visgroup from Selection... | - | Add to 'Walls' (off) | - | Remove from 'Walls' | - | Manage Visgroups...",
                 "Add to Group...",
@@ -595,7 +595,7 @@ mod tests {
         assert_eq!(
             labels(&build(w, &f, &[b(1), b(2)])),
             [
-                "Focus on 2 objects (off)",
+                "Focus on 2 objects",
                 "Select Group 'Lift'",
                 "Visgroup > New Visgroup from Selection... | - | Add to 'Walls' | - | Manage Visgroups...",
                 "Edit Group...",
@@ -609,9 +609,9 @@ mod tests {
                 "Show All",
             ]
         );
-        // An entity: Inspect (not ported) before Properties.
+        // An entity: Inspect before Properties.
         let menu = labels(&build(w, &f, &[t0]));
-        assert_eq!(&menu[menu.len() - 2..], ["Inspect (off)", "Properties"]);
+        assert_eq!(&menu[menu.len() - 2..], ["Inspect", "Properties"]);
 
         // Tag: ticking a colour sets it, unticking the set one clears it,
         // None clears it; an unchanged record is no step.

@@ -70,7 +70,7 @@ impl Editor {
         self.bounds.refresh(&mut self.world);
         let cands = {
             let mut idx = std::mem::take(&mut self.bounds);
-            let c = pick::candidates_2d_indexed(&self.world, &mut idx, view, world, tol, |o| self.skips_2d(o));
+            let c = pick::candidates_2d_indexed(&self.world, &self.shapes, &mut idx, view, world, tol, |o| self.skips_2d(o));
             self.bounds = idx;
             c
         };
@@ -159,18 +159,31 @@ impl Editor {
                 if w < min_world && h < min_world {
                     self.set_selection([]);
                 } else {
-                    self.bounds.refresh(&mut self.world);
-                    let mut idx = std::mem::take(&mut self.bounds);
-                    let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, start, current, mods.alt, |o| {
-                        self.skips_2d(o)
-                    });
-                    self.bounds = idx;
+                    let hits = self.in_box_2d(view, start, current, mods.alt);
                     self.set_selection(hits);
                     self.manip.group_rotate = false;
                 }
                 false
             }
             None => false,
+        }
+    }
+
+    /// What a marquee from `a` to `b` catches (`_objects_in_rect`):
+    /// `enclose`, only what lies wholly within.
+    pub fn in_box_2d(&mut self, view: ViewKind, a: [f64; 2], b: [f64; 2], enclose: bool) -> Vec<ObjectRef> {
+        self.bounds.refresh(&mut self.world);
+        let mut idx = std::mem::take(&mut self.bounds);
+        let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, a, b, enclose, |o| self.skips_2d(o));
+        self.bounds = idx;
+        hits
+    }
+
+    /// `_obj_bounds_2d`'s box: a brush's world bounds, a Thing's point.
+    pub fn object_box(&self, o: ObjectRef) -> Option<([f64; 3], [f64; 3])> {
+        match o {
+            ObjectRef::Brush(h) => self.world.brushes.record(h).map(pick::brush_bounds),
+            ObjectRef::Thing(_) => self.object_bounds(o),
         }
     }
 
@@ -183,5 +196,34 @@ impl Editor {
         })?;
         self.set_selection([o]);
         Some(o)
+    }
+
+    /// The nearest object under the pixel `at` of the 3D view, and how far.
+    pub fn nearest_3d(&mut self, cam: &crate::gizmo::Camera, at: [f64; 2]) -> Option<(ObjectRef, f64)> {
+        self.bounds.refresh(&mut self.world);
+        let (o, d) = cam.ray(at);
+        let mut best: Option<(ObjectRef, f64)> = None;
+        pick::ray_hits(&self.world, &self.bounds, o, d, Some((cam, at)), |o| self.view_hidden.contains(&o), |o, t| {
+            if best.is_none_or(|b| t < b.1) {
+                best = Some((o, t));
+            }
+        });
+        best
+    }
+
+    /// The object under the pixel `at` of the 3D view; `cycle` (Alt) goes on
+    /// to the next one behind the primary.
+    pub fn under_3d(&mut self, cam: &crate::gizmo::Camera, at: [f64; 2], cycle: bool) -> Option<ObjectRef> {
+        self.bounds.refresh(&mut self.world);
+        let (o, d) = cam.ray(at);
+        let found = pick::drill_ray(&self.world, &self.bounds, o, d, Some((cam, at)), |o| self.view_hidden.contains(&o));
+        if cycle {
+            pick::cycle_pick(&found, self.primary())
+        } else {
+            let first = *found.first()?;
+            // Alone, a brush the eye is inside is looked through.
+            let inside = matches!(first, ObjectRef::Brush(h) if self.world.brushes.record(h).is_some_and(|r| pick::brush_ray_entry(r, o, d).is_none()));
+            (!inside).then_some(first)
+        }
     }
 }

@@ -30,6 +30,73 @@ fn flag(rec: &Map, k: &str) -> bool {
 
 pub use fio_geometry::gravity::parse_direction;
 
+/// The tag colours a brush or an entity may wear (`colour_icon_map`), each
+/// `assets/circ_<name>.png`.
+pub const TAGS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "pink", "white"];
+
+/// How a view shows a world direction (`_view_mark`): along the screen (y
+/// down), away from the viewer or towards them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DirMark {
+    Arrow([f32; 2]),
+    Cross,
+    Dot,
+}
+
+fn view_mark(d: [f64; 3], kind: ViewKind) -> DirMark {
+    let (a1, a2) = kind.axes();
+    let (sx, sy) = (d[a1], screen_sign(kind) * d[a2]);
+    if sx.abs() + sy.abs() > 0.5 {
+        let l = sx.hypot(sy);
+        return DirMark::Arrow([(sx / l) as f32, (sy / l) as f32]);
+    }
+    // The viewer looks from +Y in Top, +Z in Front, -X in Side.
+    let towards = match kind {
+        ViewKind::Top => d[1],
+        ViewKind::Front => d[2],
+        ViewKind::Side => -d[0],
+    };
+    if towards > 0.0 {
+        DirMark::Dot
+    } else {
+        DirMark::Cross
+    }
+}
+
+/// The arrows a gravity volume and a dolly zoom trigger show
+/// (`gravity_view_mark`, `dolly_view_mark`).
+pub fn direction_marks(rec: &Map) -> Vec<crate::scene::DirMarks> {
+    let mut out = Vec::new();
+    let mut add = |d: [f64; 3], colour: [u8; 4]| {
+        out.push(crate::scene::DirMarks { views: ViewKind::ALL.map(|k| view_mark(d, k)), colour });
+    };
+    if flag(rec, "is_gravity_volume") {
+        let strength = rec.get("gravity_strength").and_then(py_float).unwrap_or(1.0);
+        if !(strength.is_finite() && strength < fio_physics::gravity_volumes::ZERO_G) {
+            let on = match rec.get("gravity_enabled") {
+                None => true,
+                Some(Value::Str(s)) => !["false", "0", "no", "off", ""].contains(&s.trim().to_lowercase().as_str()),
+                Some(v) => v.truthy(),
+            };
+            let d = parse_direction(rec.get("gravity_direction")).unwrap_or([0.0, -1.0, 0.0]);
+            add(d, [200, 160, 255, if on { 210 } else { 90 }]);
+        }
+    }
+    if flag(rec, "is_trigger") && flag(rec, "dolly_zoom") {
+        let word = rec.get("dolly_direction").and_then(Value::as_str).unwrap_or("auto").trim().to_lowercase();
+        // `dolly_zoom.DIRECTIONS`.
+        let d = match word.as_str() {
+            "east" => [1.0, 0.0, 0.0],
+            "west" => [-1.0, 0.0, 0.0],
+            "north" => [0.0, 0.0, 1.0],
+            "south" => [0.0, 0.0, -1.0],
+            _ => return out,
+        };
+        add(d, [240, 128, 0, 220]);
+    }
+    out
+}
+
 /// `view_2d.gravity_label`: GRAVITY and the way it pulls (ZERO-G below
 /// `gravity_volumes.ZERO_G`), " (OFF)" while disabled.
 pub fn gravity_label(rec: &Map) -> String {

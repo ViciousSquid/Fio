@@ -261,6 +261,45 @@ pub struct Link {
     pub kind: LinkKind,
 }
 
+/// The I/O connections into and out of `me` (the wires of the console's
+/// `pick`): the other end, whether it goes out, and "Output → Input".
+pub fn wires_of(w: &World, me: ObjectRef) -> Vec<(ObjectRef, bool, String)> {
+    let Some(p) = fields(w, me) else { return Vec::new() };
+    let (id, name) = (text(p, "id"), text(p, "name"));
+    let every = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r))).chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))));
+    let find = |want: &str, key: &str| {
+        (!want.is_empty()).then(|| every.clone().find(|o| fields(w, *o).is_some_and(|p| text(p, key) == want))).flatten()
+    };
+    let mut out = Vec::new();
+    for o in every.clone() {
+        for c in connections(w, o) {
+            let (tid, target) = (text(c, "target_id"), text(c, "target"));
+            let mine = if tid.is_empty() { !name.is_empty() && target == name } else { tid == id };
+            if o != me && !mine {
+                continue;
+            }
+            let to = if o == me { find(&tid, "id").or_else(|| find(&target, "name")) } else { Some(me) };
+            let Some(to) = to.filter(|t| *t != o) else { continue };
+            let (output, input) = (text(c, "output"), text(c, "input"));
+            let label = if input.is_empty() { output } else { format!("{output} → {input}") };
+            out.push(if o == me { (to, true, label) } else { (o, false, label) });
+        }
+    }
+    out
+}
+
+/// An object's connection records.
+fn connections(w: &World, o: ObjectRef) -> impl Iterator<Item = &Map> {
+    let io = match o {
+        ObjectRef::Thing(h) => w.things.row(h).map(|r| &w.things.io[r]),
+        ObjectRef::Brush(_) => fields(w, o).and_then(|p| p.get("io_connections").or_else(|| p.get("_io_connections"))).and_then(Value::as_array),
+    };
+    io.into_iter().flatten().filter_map(|c| match c {
+        Value::Object(c) => Some(c),
+        _ => None,
+    })
+}
+
 /// Every line of the map: built when the world changes, not each frame.
 pub fn links(w: &World) -> Vec<Link> {
     let (nb, nt) = (w.brushes.len(), w.things.len());
@@ -291,16 +330,11 @@ pub fn links(w: &World) -> Vec<Link> {
     for o in every() {
         let p = fields(w, o).unwrap();
         let on = |k: &str| p.get(k).is_some_and(Value::truthy);
-        let io = match o {
-            ObjectRef::Thing(h) => Some(&w.things.io[w.things.row(h).unwrap()]),
-            ObjectRef::Brush(_) => p.get("io_connections").or_else(|| p.get("_io_connections")).and_then(Value::as_array),
-        };
         let logic = match o {
             ObjectRef::Brush(_) => ["is_trigger", "is_mover", "is_door", "is_gravity_volume"].iter().any(|k| on(k)),
             ObjectRef::Thing(_) => is(o, "logicgate"),
         };
-        for c in io.into_iter().flatten() {
-            let Value::Object(c) = c else { continue };
+        for c in connections(w, o) {
             let to = by_id.get(&text(c, "target_id")).or_else(|| by_name.get(&text(c, "target")));
             if let Some(&to) = to.filter(|t| **t != o) {
                 out.push(Link { from: o, to, kind: LinkKind::Wire { logic } });

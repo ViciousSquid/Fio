@@ -25,7 +25,10 @@ pub(super) enum A {
     Paste,
     Hide,
     Unhide,
-    ObjectMode,
+    Component(fio_editor::component::ComponentMode),
+    CycleTool,
+    Links,
+    Position,
     SaveLayout,
     RestoreLayout,
     ResetLayout,
@@ -107,6 +110,7 @@ const EDIT: &[Item] = &[
 ];
 
 use fio_editor::area::AreaSelect;
+use fio_editor::component::ComponentMode as CM;
 
 const TIP_TOUCHING: &str = "Select everything whose bounds touch the selected brush (with only curves selected: Thicken)";
 const TIP_INSIDE: &str = "Select everything wholly inside the selected brush (the brush is consumed; with only curves selected: Invert)";
@@ -114,14 +118,14 @@ const TIP_PARTIAL: &str = "Select everything crossing the brush's column in the 
 const TIP_COMPLETE: &str = "Select everything wholly within the brush's column in the active 2D view";
 
 const SELECT: &[Item] = &[
-    check("Object Mode", "Shift+O", A::ObjectMode, ""),
-    todo_check("Vertex Mode", "Shift+V"),
-    todo_check("Edge Mode", "Shift+E"),
-    todo_check("Face Mode (geometry)", "Shift+F"),
+    check("Object Mode", "Shift+O", A::Component(CM::Object), ""),
+    check("Vertex Mode", "Shift+V", A::Component(CM::Vertex), ""),
+    check("Edge Mode", "Shift+E", A::Component(CM::Edge), ""),
+    check("Face Mode (geometry)", "Shift+F", A::Component(CM::Face), ""),
     Item::Sep,
     act("Surface Inspector…", "T", A::SurfaceInspector, "Texture the hovered face, or the selected brush (T)"),
     Item::Sep,
-    todo("Cycle Tool / Component Mode", "Q"),
+    act("Cycle Tool / Component Mode", "Q", A::CycleTool, "Select, Brush, Vertex, Edge, Face"),
     Item::Sep,
     act("Select Touching", "Ctrl+T", A::Area(AreaSelect::Touching), TIP_TOUCHING),
     act("Select Inside", "Ctrl+I", A::Area(AreaSelect::Inside), TIP_INSIDE),
@@ -140,7 +144,7 @@ const VIEW: &[Item] = &[
     Item::Sub("Thumbnail Size", THUMBNAILS),
     check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
-    todo_check("Connection Links", "F1"),
+    check("Connection Links", "F12", A::Links, "Show I/O connection links in the editor views (F12)"),
     todo_check("Show whole world", ""),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
@@ -261,7 +265,7 @@ const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
     todo_check("Sysmon (F3)", "F3"),
-    todo("Position (Ctrl+P)", "Ctrl+P"),
+    act("Position (Ctrl+P)", "Ctrl+P", A::Position, "Open the live camera-position window (Ctrl+P, or the console's pos)"),
     todo("Project Overview…", ""),
     todo("Validate All Connections…", ""),
     Item::Sep,
@@ -407,14 +411,15 @@ impl App {
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
-            A::AssetBrowser | A::Thumb(_) => true,
+            A::AssetBrowser | A::Thumb(_) | A::Links | A::Position => true,
             _ => !playing,
         }
     }
 
     fn checked(&self, a: A) -> bool {
         match a {
-            A::ObjectMode => true,
+            A::Component(m) => self.ed.manip.mode == m,
+            A::Links => self.ui.settings.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
             A::SurfaceInspector => self.ui.surface.open,
@@ -468,7 +473,10 @@ impl App {
             A::Paste => self.edit(fio_editor::Command::Paste),
             A::Hide => self.edit(fio_editor::Command::Hide),
             A::Unhide => self.edit(fio_editor::Command::UnhideAll),
-            A::ObjectMode => {}
+            A::Component(m) => self.set_component_mode(m),
+            A::CycleTool => self.cycle_tool(),
+            A::Links => self.toggle_connections(),
+            A::Position => self.cmd_pos(),
             A::SaveLayout => {
                 self.save_layout();
                 self.ui.status = "Layout saved.".into();
@@ -617,9 +625,17 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("P", "Show or hide Properties"),
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),
-    ("Shift+Space", "Clone the selection"),
+    ("Shift+Space", "Clone the selection: the copies follow the cursor until a click (Esc puts them away)"),
     ("[ / ]", "Grid smaller / larger; the terrain brush's size while it is out (Shift: its strength)"),
     ("1 / 2", "Select tool / Brush tool"),
+    ("3 / 4 / 5", "Edit the selected brushes' vertices / edges / faces (Ctrl on an edge in Vertex mode adds a corner)"),
+    ("R", "The 3D gizmo: Move, Rotate, Scale (Ctrl while dragging: the grid the other way)"),
+    ("Shift+R", "Rotate the selection in a 2D view"),
+    ("X, then Enter / Shift+Enter", "Clip: two points in a 2D view, then cut / split"),
+    ("Ctrl+K", "Link the selected entity: drag to another"),
+    ("Esc", "Back out of a drag, a tool, a mode, then the selection"),
+    ("Shift+Click, Alt+Shift+Click in 3D", "Select, or what is behind"),
+    ("Shift / Ctrl + wheel in 2D", "The selected light's radius / intensity"),
     ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
     ("Shift+S", "Surface Inspector (as T)"),
     ("F", "Face Mode: click a face to texture it"),
