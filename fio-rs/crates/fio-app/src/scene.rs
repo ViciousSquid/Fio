@@ -1174,7 +1174,7 @@ impl Scene {
         });
         let frame = crate::sprites::PickupFrame {
             world,
-            clock: session.map_or(0.0, |s| s.rotations.pickup_clock),
+            clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
             lights: &self.pickup_lights,
             lights_key: self.pickup_lights_version,
             sight: sight

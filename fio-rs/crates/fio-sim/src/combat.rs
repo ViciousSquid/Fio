@@ -38,6 +38,16 @@
 //! to 18 hours) differs from this port at such a boundary and nowhere
 //! else.
 //!
+//! ## What stops a shot
+//!
+//! [`Walls`]: the brushes (a physics brush where its body is), the solid
+//! curves' and Mesh / Simplified Props' meshes, and the Props that collide
+//! as a box. Physics Props stop shots where their body is now
+//! (`PropPhysics::stops_shot`): Python tests the box each was built with,
+//! which stays where the Prop stood at Play start, so its shots stop in the
+//! air there and pass through the crate that was pushed away. A shot meets
+//! a Mesh / Simplified Prop's triangles, as a curve's; Python its box.
+//!
 //! ## Not ported
 //!
 //! * An armed projectile's light (`_light_projectile`, `_carry_lights`) is
@@ -52,8 +62,6 @@
 //!   separate sprite attribute. Sounds, the `player_shoot` / `noise` plugin
 //!   events and gravity-frame aim remain
 //!   outside this port.
-//! * Model collision proxies (`build_model_collision_brushes`) are not in
-//!   the Rust collision world: a shot passes through a solid model Prop.
 //! * The dense (100+) projectile path, which the scalar one stands for
 //!   (projectiles go through portals on the scalar path,
 //!   `transit_projectile_through_portals`).
@@ -365,6 +373,22 @@ impl Cx<'_> {
             },
         )
     }
+}
+
+/// The [`Walls`] of a [`Cx`], leaving its other parts free.
+macro_rules! walls {
+    ($cx:expr) => {
+        Walls {
+            world: &*$cx.parts.world,
+            solver: $cx.parts.solver,
+            runtime: crate::brush_bodies::PlayRuntime {
+                movers: &$cx.gameplay.state.movers,
+                bodies: &$cx.physics.brush_poses,
+            },
+            meshes: $cx.meshes,
+            grid: $cx.grid,
+        }
+    };
 }
 
 /// `_blame(owner_id)`: the player, the monster that fired it, or `None`
@@ -705,13 +729,27 @@ impl Arms {
         // first, then one snapshot of the monsters.
         let mut rays: Vec<(Vec3, f64, Option<Vec3>)> = Vec::with_capacity(pellets);
         {
-            let world = &*cx.parts.world;
-            let movers = &cx.gameplay.state.movers;
+            let walls = walls!(cx);
             for pellet in 0..pellets {
                 let d = scatter(dir, weapon.spread, pellet);
-                let (dist, point) =
-                    trace_brushes(world, cx.parts.solver, movers, cx.meshes, origin, d, reach);
+                let (dist, point) = walls.trace(origin, d, reach);
                 rays.push((d, dist, point));
+            }
+        }
+        // ... and the physics Props, the explosive ones apart (below).
+        if !cx.physics.soma.is_empty() {
+            let past = cx.explosions.explosives(cx.parts.world);
+            let o = [origin.x as f64, origin.y as f64, origin.z as f64];
+            for (d, dist, point) in rays.iter_mut() {
+                let u = [d.x as f64, d.y as f64, d.z as f64];
+                let far = dist.min(reach);
+                if let Some(at) = cx.physics.stops_shot(cx.parts.world, o, u, far, past) {
+                    if at < *dist {
+                        let step = vmul(*d, at);
+                        *dist = at;
+                        *point = Some(origin + step);
+                    }
+                }
             }
         }
         // Explosive Props in the way (none on most maps: one check). A
@@ -885,10 +923,7 @@ impl Arms {
                 blood_serial,
                 weapon,
                 &bleeding,
-                &*cx.parts.world,
-                cx.parts.solver,
-                &cx.gameplay.state.movers,
-                cx.meshes,
+                &walls!(cx),
                 now,
                 gore,
             );
@@ -900,10 +935,7 @@ impl Arms {
                     spurts,
                     &bleeding,
                     &burst,
-                    &*cx.parts.world,
-                    cx.parts.solver,
-                    &cx.gameplay.state.movers,
-                    cx.meshes,
+                    &walls!(cx),
                     now,
                 );
             }
@@ -932,10 +964,7 @@ impl Arms {
             &mut self.spurts,
             &burst,
             &burst,
-            &*cx.parts.world,
-            cx.parts.solver,
-            &cx.gameplay.state.movers,
-            cx.meshes,
+            &walls!(cx),
             cx.now,
         );
     }
@@ -1117,32 +1146,9 @@ impl Arms {
                     continue;
                 }
             }
-            let hit_wall = {
-                let world = &*cx.parts.world;
-                let movers = &cx.gameplay.state.movers;
-                let solver = cx.parts.solver;
-                (0..world.brushes.len()).any(|r| {
-                    let rec = &world.brushes.records[r];
-                    if !stops_shots(rec) {
-                        return false;
-                    }
-                    let b = crate::movers::brush_world_bounds(
-                        world,
-                        solver,
-                        movers,
-                        world.brushes.handle(r),
-                    );
-                    b[0] <= at[0]
-                        && at[0] <= b[3]
-                        && b[1] <= at[1]
-                        && at[1] <= b[4]
-                        && b[2] <= at[2]
-                        && at[2] <= b[5]
-                }) || cx.meshes.proxies.iter().any(|p| {
-                    let (lo, hi) = mesh_bounds64(p.bounds);
-                    (0..3).all(|k| lo[k] <= at[k] && at[k] <= hi[k])
-                })
-            };
+            let past = cx.explosions.explosives(cx.parts.world);
+            let hit_wall =
+                walls!(cx).hold(at) || cx.physics.stops_shot_at(cx.parts.world, at, past);
             if hit_wall {
                 continue;
             }
@@ -1181,7 +1187,7 @@ impl Arms {
 
     /// `_spend_armed`'s centre of row `i`'s blast: where it stopped, or
     /// `BLAST_STANDOFF` in front of the wall its last step met.
-    fn blast_centre(&self, cx: &Cx<'_>, i: usize, delta: f64) -> [f64; 3] {
+    fn blast_centre(&self, cx: &mut Cx<'_>, i: usize, delta: f64) -> [f64; 3] {
         let store = &cx.monsters.combat.projectiles;
         let (pos, vel) = (store.pos[i], store.vel[i]);
         let [ex, ey, ez] = pos.map(|v| v as f64);
@@ -1253,36 +1259,10 @@ impl Arms {
         let u = [dx / length, dy / length, dz / length];
         self.projectile_sweeps += 1;
         let mut best = length;
-        {
-            let world = &*cx.parts.world;
-            let movers = &cx.gameplay.state.movers;
-            for r in 0..world.brushes.len() {
-                let rec = &world.brushes.records[r];
-                if !stops_shots(rec) {
-                    continue;
-                }
-                let b = crate::movers::brush_world_bounds(
-                    world,
-                    cx.parts.solver,
-                    movers,
-                    world.brushes.handle(r),
-                );
-                if let Some(dist) = intersect_ray_aabb(prev, u, &b, best) {
-                    if dist < best {
-                        best = dist;
-                    }
-                }
-            }
-            for p in &cx.meshes.proxies {
-                let (lo, hi) = mesh_bounds64(p.bounds);
-                let b = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
-                if let Some(dist) = intersect_ray_aabb(prev, u, &b, best) {
-                    if dist < best {
-                        best = dist;
-                    }
-                }
-            }
+        if let Some(dist) = first_wall(cx, prev, u, best) {
+            best = best.min(dist);
         }
+        let store = &cx.monsters.combat.projectiles;
         let owner_id = store.owner_id[i];
         if owner_id != PLAYER_PROJECTILE_OWNER && player_can_be_hit {
             if let Some(t) = ray_sphere(prev, u, player_at, PROJECTILE_PLAYER_RADIUS) {
@@ -1367,35 +1347,14 @@ fn jolt(world: &World, physics: &mut dyn BlastPush, prop: Handle, direction: Vec
 
 /// `_first_wall(start, direction, reach, rows, brushes)`: the distance
 /// along the unit ray to the first wall that stops shots within `reach`.
-fn first_wall(cx: &Cx<'_>, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
-    let world = &*cx.parts.world;
-    let movers = &cx.gameplay.state.movers;
-    let mut best: Option<f64> = None;
-    let mut keep = |dist: Option<f64>| {
-        if let Some(d) = dist {
-            if best.is_none_or(|b| d < b) {
-                best = Some(d);
-            }
-        }
-    };
-    for r in 0..world.brushes.len() {
-        if !stops_shots(&world.brushes.records[r]) {
-            continue;
-        }
-        let b = crate::movers::brush_world_bounds(
-            world,
-            cx.parts.solver,
-            movers,
-            world.brushes.handle(r),
-        );
-        keep(intersect_ray_aabb(start, u, &b, reach));
+fn first_wall(cx: &mut Cx<'_>, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
+    let wall = walls!(cx).first(start, u, reach);
+    let past = cx.explosions.explosives(cx.parts.world);
+    let body = cx.physics.stops_shot(cx.parts.world, start, u, reach, past);
+    match (wall, body) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     }
-    for p in &cx.meshes.proxies {
-        let (lo, hi) = mesh_bounds64(p.bounds);
-        let b = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
-        keep(intersect_ray_aabb(start, u, &b, reach));
-    }
-    best.map(|d| d + 0.0)
 }
 
 /// A mesh proxy's `world_bounds`: `_mesh_box`'s centre -/+ half.
@@ -1563,10 +1522,7 @@ fn spawn_blood(
     serial: &mut u64,
     weapon: &WeaponSpec,
     bleeding: &[([f64; 3], Vec3)],
-    world: &World,
-    solver: &GeoCache,
-    movers: &dyn MoverRuntime,
-    meshes: &MeshWorld,
+    walls: &Walls<'_>,
     now: f64,
     gore_level: usize,
 ) {
@@ -1633,7 +1589,7 @@ fn spawn_blood(
         let width = (small + (large - small) * c) * scale;
         let depth = (width * 0.60).max(28.0);
         let height = width * (0.70 + 0.70 * e);
-        let (_, hit, face) = trace_faces(world, solver, movers, meshes, origin, thrown, reach);
+        let (_, hit, face) = walls.trace_faces(origin, thrown, reach);
 
         let decal = if let Some(point) = hit {
             let horizontal = Vec3::new(thrown.x, 0.0, thrown.z);
@@ -1669,7 +1625,7 @@ fn spawn_blood(
                 origin.y + thrown.y * fall as f32,
                 origin.z + thrown.z * fall as f32,
             );
-            let (_, point) = trace_brushes(world, solver, movers, meshes, above, down, 2048.0);
+            let (_, point) = walls.trace(above, down, 2048.0);
             point.map(|point| BloodDecal {
                 centre: [point.x as f64, point.y as f64, point.z as f64],
                 forward: [0.0, -1.0, 0.0],
@@ -1714,10 +1670,7 @@ fn verhoeven(
     spurts: &mut Vec<BloodSpurt>,
     bleeding: &[([f64; 3], Vec3)],
     burst: &[([f64; 3], Vec3)],
-    world: &World,
-    solver: &GeoCache,
-    movers: &dyn MoverRuntime,
-    meshes: &MeshWorld,
+    walls: &Walls<'_>,
     now: f64,
 ) {
     spurts.retain(|s| now - s.born < s.lasts + BloodSpurt::AIR);
@@ -1762,7 +1715,7 @@ fn verhoeven(
             };
             let dir = glm_normalize(dir);
             let reach = if dead { 900.0 } else { 600.0 };
-            let (_, hit, face) = trace_faces(world, solver, movers, meshes, origin, dir, reach);
+            let (_, hit, face) = walls.trace_faces(origin, dir, reach);
             let Some(p) = hit else { continue };
             let width = if pool {
                 110.0 + 130.0 * c
@@ -1816,106 +1769,164 @@ fn verhoeven(
     }
 }
 
-/// `_trace_brushes(rows, ray_origin, ray_dir, reach)`: `(distance, point)`
-/// of the nearest blocking brush, or `(inf, None)`. The world's brushes in
-/// order, then the curves' mesh proxies; the first at the least distance
-/// wins.
-pub fn trace_brushes(
-    world: &World,
-    solver: &GeoCache,
-    movers: &dyn MoverRuntime,
-    meshes: &MeshWorld,
-    origin: Vec3,
-    dir: Vec3,
-    reach: f64,
-) -> (f64, Option<Vec3>) {
-    let (dist, point, _) = trace_faces(world, solver, movers, meshes, origin, dir, reach);
-    (dist, point)
+/// What stops shots and projectiles but the physics Props: the world's
+/// brushes, the mesh proxies of curves and Props, and the Props that
+/// collide as a box (`_collision_brushes_cache`).
+pub struct Walls<'a> {
+    pub world: &'a World,
+    pub solver: &'a GeoCache,
+    /// Where movers and physics brushes are.
+    pub runtime: crate::brush_bodies::PlayRuntime<'a>,
+    pub meshes: &'a MeshWorld,
+    pub grid: &'a SpatialGrid,
 }
 
-/// [`trace_brushes`], and the normal of the face it met; `None` for what is
-/// not a box that stands square.
-fn trace_faces(
-    world: &World,
-    solver: &GeoCache,
-    movers: &dyn MoverRuntime,
-    meshes: &MeshWorld,
-    origin: Vec3,
-    dir: Vec3,
-    reach: f64,
-) -> (f64, Option<Vec3>, Option<Vec3>) {
-    let mut face = None;
-    let o = [origin.x as f64, origin.y as f64, origin.z as f64];
-    let d = [dir.x as f64, dir.y as f64, dir.z as f64];
-    let mut closest = f64::INFINITY;
-    let store = &world.brushes;
-    for r in 0..store.len() {
-        let rec = &store.records[r];
-        if !blocks_hitscan(rec) {
-            continue;
-        }
-        // The brush's derived bounds, corners rounded as `lo32` / `hi32`.
-        let runtime = movers.runtime(store.handle(r));
-        let b = aabb_of(&world_box(rec, solver, runtime.as_ref()));
-        if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
-            if dist < closest {
-                closest = dist;
-                let square = !rec.contains_key("geometry")
-                    && !rec.contains_key("_mesh_bounds")
-                    && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
-                face = square.then_some(r);
-            }
-        }
+impl Walls<'_> {
+    /// The brushes that stop projectiles, by their `world_bounds`.
+    fn solids(&self) -> impl Iterator<Item = [f64; 6]> + '_ {
+        let store = &self.world.brushes;
+        (0..store.len()).filter_map(move |r| {
+            let rec = &store.records[r];
+            stops_shots(rec).then(|| {
+                let runtime = self.runtime.runtime(store.handle(r));
+                fio_geometry::placement::world_bounds(rec, self.solver, runtime.as_ref())
+            })
+        })
     }
-    for proxy in &meshes.proxies {
-        let (lo, hi) = proxy.bounds;
-        let centre_half = [
-            (lo[0] + hi[0]) * 0.5,
-            (lo[1] + hi[1]) * 0.5,
-            (lo[2] + hi[2]) * 0.5,
-            (hi[0] - lo[0]) * 0.5,
-            (hi[1] - lo[1]) * 0.5,
-            (hi[2] - lo[2]) * 0.5,
-        ];
-        let b = aabb_of(&centre_half);
-        if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
-            if dist < closest {
-                // A curve's mesh: its box is only where it may be.
-                let dist = ray_mesh(&proxy.triangles, o, d, reach);
+
+    /// Whether a projectile at the point is in a wall.
+    fn hold(&self, at: [f64; 3]) -> bool {
+        let within = |b: &[f64; 6]| (0..3).all(|k| b[k] <= at[k] && at[k] <= b[k + 3]);
+        self.solids().any(|b| within(&b))
+            || self.meshes.proxies.iter().any(|p| {
+                let (lo, hi) = mesh_bounds64(p.bounds);
+                (0..3).all(|k| lo[k] <= at[k] && at[k] <= hi[k])
+            })
+            || self
+                .grid
+                .scenery_along(at, [0.0; 3], 0.0)
+                .iter()
+                .any(|&row| within(self.grid.row_bounds(row)))
+    }
+
+    /// `_first_wall(start, direction, reach, rows, brushes)`: the distance
+    /// along the unit ray to the first of them within `reach`.
+    fn first(&self, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        let mut keep = |b: &[f64; 6]| {
+            if let Some(d) = intersect_ray_aabb(start, u, b, reach) {
+                if best.is_none_or(|b| d < b) {
+                    best = Some(d);
+                }
+            }
+        };
+        self.solids().for_each(|b| keep(&b));
+        for p in &self.meshes.proxies {
+            let (lo, hi) = mesh_bounds64(p.bounds);
+            keep(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
+        }
+        for row in self.grid.scenery_along(start, u, reach) {
+            keep(self.grid.row_bounds(row));
+        }
+        best.map(|d| d + 0.0)
+    }
+
+    /// `_trace_brushes(rows, ray_origin, ray_dir, reach)`: `(distance,
+    /// point)` of the nearest blocking brush, or `(inf, None)`. The world's
+    /// brushes in order, then the mesh proxies and the Props' boxes; the
+    /// first at the least distance wins.
+    pub fn trace(&self, origin: Vec3, dir: Vec3, reach: f64) -> (f64, Option<Vec3>) {
+        let (dist, point, _) = self.trace_faces(origin, dir, reach);
+        (dist, point)
+    }
+
+    /// [`trace`](Self::trace), and the normal of the face it met; `None`
+    /// for what is not a box that stands square.
+    fn trace_faces(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        reach: f64,
+    ) -> (f64, Option<Vec3>, Option<Vec3>) {
+        // The square box met, centre and half.
+        let mut face: Option<[f64; 6]> = None;
+        let o = [origin.x as f64, origin.y as f64, origin.z as f64];
+        let d = [dir.x as f64, dir.y as f64, dir.z as f64];
+        let mut closest = f64::INFINITY;
+        let store = &self.world.brushes;
+        for r in 0..store.len() {
+            let rec = &store.records[r];
+            if !blocks_hitscan(rec) {
+                continue;
+            }
+            // The brush's derived bounds, corners rounded as `lo32` / `hi32`.
+            let runtime = self.runtime.runtime(store.handle(r));
+            let at = world_box(rec, self.solver, runtime.as_ref());
+            if let Some(dist) = intersect_ray_aabb(o, d, &aabb_of(&at), reach) {
                 if dist < closest {
                     closest = dist;
-                    face = None;
+                    let square = !rec.contains_key("geometry")
+                        && !rec.contains_key("_mesh_bounds")
+                        && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
+                    face = square.then_some(at);
                 }
             }
         }
+        for proxy in &self.meshes.proxies {
+            let (lo, hi) = proxy.bounds;
+            let centre_half = [
+                (lo[0] + hi[0]) * 0.5,
+                (lo[1] + hi[1]) * 0.5,
+                (lo[2] + hi[2]) * 0.5,
+                (hi[0] - lo[0]) * 0.5,
+                (hi[1] - lo[1]) * 0.5,
+                (hi[2] - lo[2]) * 0.5,
+            ];
+            let b = aabb_of(&centre_half);
+            if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
+                if dist < closest {
+                    // A mesh: its box is only where it may be.
+                    let dist = ray_mesh(&proxy.triangles, o, d, reach);
+                    if dist < closest {
+                        closest = dist;
+                        face = None;
+                    }
+                }
+            }
+        }
+        for row in self.grid.scenery_along(o, d, reach) {
+            if let Some(dist) = intersect_ray_aabb(o, d, self.grid.row_aabb(row), reach) {
+                if dist < closest {
+                    closest = dist;
+                    let b = self.grid.row_bounds(row);
+                    let mid = |k: usize| (b[k] + b[k + 3]) * 0.5;
+                    let half = |k: usize| (b[k + 3] - b[k]) * 0.5;
+                    face = self
+                        .grid
+                        .row_shape(row)
+                        .is_none()
+                        .then(|| [mid(0), mid(1), mid(2), half(0), half(1), half(2)]);
+                }
+            }
+        }
+        if closest == f64::INFINITY {
+            return (closest, None, None);
+        }
+        let normal = face.and_then(|b| {
+            // The side toward the ray's start that the point lies on.
+            let side = |k: usize| b[k] - d[k].signum() * b[k + 3];
+            let off = |k: usize| (o[k] + d[k] * closest - side(k)).abs();
+            let k = (0..3)
+                .filter(|&k| d[k] != 0.0)
+                .min_by(|&a, &b| off(a).total_cmp(&off(b)))?;
+            let mut n = [0.0f32; 3];
+            n[k] = -d[k].signum() as f32;
+            (off(k) < 0.01).then_some(Vec3::new(n[0], n[1], n[2]))
+        });
+        // `ray_origin + ray_dir * dist` (PyGLM: the distance becomes `f32`).
+        let step = vmul(dir, closest + 0.0);
+        (closest + 0.0, Some(origin + step), normal)
     }
-    if closest == f64::INFINITY {
-        return (closest, None, None);
-    }
-    let normal = face.and_then(|r| {
-        let runtime = movers.runtime(store.handle(r));
-        let b = world_box(&store.records[r], solver, runtime.as_ref());
-        // The side toward the ray's start that the point lies on.
-        let side = |k: usize| b[k] - d[k].signum() * b[k + 3];
-        let off = |k: usize| (o[k] + d[k] * closest - side(k)).abs();
-        let k = (0..3)
-            .filter(|&k| d[k] != 0.0)
-            .min_by(|&a, &b| off(a).total_cmp(&off(b)))?;
-        let mut n = [0.0f32; 3];
-        n[k] = -d[k].signum() as f32;
-        (off(k) < 0.01).then_some(Vec3::new(n[0], n[1], n[2]))
-    });
-    // `ray_origin + ray_dir * dist` (PyGLM: the distance becomes `f32`).
-    let step = vmul(dir, closest + 0.0);
-    (
-        closest + 0.0,
-        Some(Vec3::new(
-            origin.x + step.x,
-            origin.y + step.y,
-            origin.z + step.z,
-        )),
-        normal,
-    )
 }
 
 /// `hit_sphere(pos, props)`: the sphere player shots and melee test for a

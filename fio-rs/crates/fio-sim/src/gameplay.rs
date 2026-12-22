@@ -9,12 +9,11 @@
 //!
 //! ```text
 //! head (`head`):     _update_movers, _update_doors
-//!                     (the session: Rotate animations, parented portals)
+//!                     (the session: `carried`, parented portals, decals)
 //! then (`timers`):    io_manager.update, update_logic_timers,
 //!                     update_light_fades
 //!                     (the session: the cinematic, the freeze checks)
-//! after the player:   gui_runtime.tick (no screen is ever focused: the GUI
-//!                     runtime is not ported), `interact`
+//! after the player:   (the session: gui_runtime.tick), `interact`
 //!                     (the session: props, the physics step)
 //!                     `triggers`: trigger_runtime._handle_triggers
 //! ```
@@ -169,6 +168,20 @@ impl Gameplay {
                 player.pos.z += d[2] as f32;
             });
         }
+    }
+
+    /// `_update_parented_lights`, `light_path_runtime.update`,
+    /// `prop_runtime.update_rotations`: nothing to do, and next to nothing
+    /// done, on a map without one.
+    pub fn carried(&mut self, parts: Parts<'_>) {
+        let Gameplay { io, state, .. } = self;
+        state
+            .parenting
+            .update_lights(parts.world, parts.writes, &state.movers, parts.solver);
+        let mut host = Host::new(parts, state);
+        crate::light_paths::update(io, &mut host, TICK_DT);
+        crate::model_rotate::update(io, &mut host, TICK_DT);
+        host.flush();
     }
 
     /// `io_manager.update`, `update_logic_timers`, `update_light_fades`.

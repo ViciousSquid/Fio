@@ -532,6 +532,55 @@ impl PropPhysics {
         }
     }
 
+    /// How far a shot along the unit ray gets before a physics Prop, within
+    /// `reach`: the body as it stands now. Not one carried or collected, a
+    /// physics brush (a brush of the world: where its body is) nor one of
+    /// `past` (explosive Props, met by their own box).
+    ///
+    /// Python tests the box a Prop's collision was built with, which stays
+    /// where the Prop stood when Play started.
+    pub fn stops_shot(
+        &self,
+        world: &World,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        reach: f64,
+        past: &[Handle],
+    ) -> Option<f64> {
+        self.soma.first_body(origin, dir, reach, |i| {
+            self.brushes[i].is_none()
+                && !self.soma.held[i]
+                && !past.contains(&self.things[i])
+                && world.things.row(self.things[i]).is_some_and(|r| {
+                    !world.things.props[r]
+                        .get("collect_collected")
+                        .is_some_and(fio_json::Value::truthy)
+                })
+        })
+    }
+
+    /// Whether a projectile at `point` is in a physics Prop
+    /// ([`stops_shot`](Self::stops_shot)'s).
+    pub fn stops_shot_at(&self, world: &World, point: [f64; 3], past: &[Handle]) -> bool {
+        self.stops_shot(world, point, [0.0; 3], 0.0, past).is_some()
+    }
+
+    /// The hard knocks of the last step's bodies that are listened to
+    /// (`Soma.on_impact`), in Python's order: the Prop and the speed.
+    pub fn take_impacts(&mut self) -> Vec<(Handle, f64)> {
+        use fio_physics::soma::after::Notice;
+        if self.soma.notices.is_empty() {
+            return Vec::new();
+        }
+        let told = std::mem::take(&mut self.soma.notices);
+        told.iter()
+            .filter_map(|n| match *n {
+                Notice::Impact { row, speed, .. } => Some((self.things[row], speed)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// `get_body(thing)`: the row of the thing's body.
     pub fn row_of(&self, h: Handle) -> Option<usize> {
         // Every brush body's row holds NO_THING: none of them is "its" row.

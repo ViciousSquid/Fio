@@ -116,6 +116,9 @@ pub struct Explosions {
     pub gibbed: Vec<[f64; 3]>,
     /// Barrels lit whose fire is still to be made (in the order they caught).
     unlit: Vec<Handle>,
+    /// `_heard`: the bodies and the standing explosives when their impacts
+    /// were last listened for.
+    heard: Option<(usize, usize)>,
     bounds: ModelBounds,
     assets: Option<Assets>,
     factory: Option<Box<Factory>>,
@@ -148,6 +151,7 @@ impl Default for Explosions {
             outputs: None,
             gibbed: Vec::new(),
             unlit: Vec::new(),
+            heard: None,
             bounds: ModelBounds::default(),
             assets: None,
             factory: None,
@@ -297,7 +301,8 @@ impl Explosions {
 
     /// Run the explosions inputs the I/O host took, in the order they came:
     /// `effect_explode` (`explode_effect`), `prop_explode` (an explosive
-    /// Prop not yet blown up goes now) and `prop_damage` (`damage_prop`);
+    /// Prop not yet blown up goes now), `prop_damage` (`damage_prop`), an
+    /// Effect's new type and the shakes;
     /// after each, what its chain of connections had still to do.
     pub fn run_requests(&mut self, cx: &mut Cx<'_>) {
         while !cx.gameplay.state.explosion_requests.is_empty() {
@@ -325,6 +330,17 @@ impl Explosions {
                     self.explode_prop(cx, h);
                 }
             }
+            Asked::EffectType(h) => {
+                if let Some(p) = props_of(cx.parts.world, h) {
+                    let kind = authored_type(p);
+                    let rng = &mut cx.monsters.combat.rng;
+                    self.effects.set_type(cx.parts.world, h, &kind, rng);
+                }
+            }
+            Asked::Shake(intensity, duration) => {
+                self.shake.start(intensity, duration, cx.now)
+            }
+            Asked::StopShake => self.shake.stop(),
             Asked::DamageProp(h, amount) => {
                 let now = cx.now;
                 self.damage_prop(cx.parts.world, h, amount, 0.0, now, None);
@@ -660,6 +676,24 @@ impl Explosions {
         true
     }
 
+    /// `_listen_for_impacts(physics)`: hear every standing explosive's hard
+    /// knocks (impact damage); again whenever the bodies or the barrels
+    /// change.
+    fn listen_for_impacts(&mut self, cx: &mut Cx<'_>) {
+        let world = &*cx.parts.world;
+        let key = (cx.physics.count(), self.explosives(world).len());
+        if self.heard == Some(key) {
+            return;
+        }
+        self.heard = Some(key);
+        for &h in self.explosives(world) {
+            let wants = props_of(world, h).is_some_and(|p| flag(p.get("impact_damage"), true));
+            if wants {
+                cx.physics.on_impact(h);
+            }
+        }
+    }
+
     /// `_impact(prop, speed, other)`: a hard knock's damage.
     pub fn impact(&mut self, world: &World, h: Handle, speed: f64, now: f64) {
         if speed <= IMPACT_MIN_SPEED || self.is_exploded(h) {
@@ -848,6 +882,9 @@ impl Explosions {
     pub fn update(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
         let last = self.clock.replace(now);
+        if self.physics_enabled && self.any_standing(cx.parts.world) {
+            self.listen_for_impacts(cx);
+        }
         if !self.burning.is_empty() {
             let elapsed = last.map_or(0.0, |l| (now - l).max(0.0));
             self.burn(cx, elapsed);
@@ -1657,6 +1694,24 @@ impl Explosions {
             if source == Some(Blame::Player) {
                 cx.physics.blame_player(prop);
             }
+        }
+        // Brushes made prop_physics the same.
+        for (brush, [bx, by, bz], pose) in cx.physics.brushes() {
+            let (hx, hy, hz) = (bx - cx_, by - cy, bz - cz);
+            let d = det::powf(hx * hx + hy * hy + hz * hz, 0.5);
+            let Some(rec) = cx.parts.world.brushes.record(brush).filter(|_| d < radius) else {
+                continue;
+            };
+            let push = force * falloff(d) * STANDARD_MASS;
+            let vec = if d > 1e-3 {
+                [hx / d * push, f64::max(hy / d, 0.25) * push, hz / d * push]
+            } else {
+                [0.0, push, 0.0]
+            };
+            let b = fio_geometry::placement::world_bounds(rec, cx.parts.solver, pose.as_ref());
+            let near = [0, 1, 2].map(|i| f64::min(f64::max(centre[i], b[i]), b[i + 3]));
+            let blamed = source == Some(Blame::Player);
+            cx.physics.impulse_brush(brush, vec, near, blamed);
         }
     }
 

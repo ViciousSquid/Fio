@@ -52,6 +52,17 @@ pub trait BlastPush {
     /// and taken away for things removed. `blown`: the things of `present`
     /// blown up this session and not husks (nothing is there).
     fn sync_bodies(&mut self, parts: &mut Parts<'_>, grid: &SpatialGrid, present: &[Handle], gone: &[Handle], blown: &[Handle]);
+    /// `len(physics.bodies)`.
+    fn count(&self) -> usize;
+    /// `physics.on_impact(thing, ...)`: its hard knocks are told from now on
+    /// ([`PropPhysics::take_impacts`]).
+    fn on_impact(&mut self, thing: Handle);
+    /// The brushes made `prop_physics` (`_physics_brushes`) that have a
+    /// body: the brush, its centre and its runtime transform.
+    fn brushes(&self) -> Vec<(Handle, [f64; 3], Option<fio_geometry::placement::Runtime>)>;
+    /// [`impulse`](Self::impulse) and [`blame_player`](Self::blame_player)
+    /// for a brush's body.
+    fn impulse_brush(&mut self, brush: Handle, impulse: [f64; 3], point: [f64; 3], blamed: bool);
 }
 
 impl BlastPush for PropPhysics {
@@ -90,5 +101,31 @@ impl BlastPush for PropPhysics {
     fn sync_bodies(&mut self, parts: &mut Parts<'_>, grid: &SpatialGrid, present: &[Handle], gone: &[Handle], blown: &[Handle]) {
         let mut assets = crate::assets::Assets::new(parts.root);
         self.sync_things(parts.world, grid, parts.writes, &mut assets, present, gone, blown);
+    }
+
+    fn count(&self) -> usize {
+        self.soma.len()
+    }
+
+    fn on_impact(&mut self, thing: Handle) {
+        if let Some(row) = self.row_of(thing) {
+            self.soma.on_impact(row, 0);
+        }
+    }
+
+    fn brushes(&self) -> Vec<(Handle, [f64; 3], Option<fio_geometry::placement::Runtime>)> {
+        let of = |(row, b): (usize, &Option<Handle>)| {
+            b.map(|b| (b, self.soma.rows.position[row], self.brush_poses.get(b)))
+        };
+        self.brushes.iter().enumerate().filter_map(of).collect()
+    }
+
+    fn impulse_brush(&mut self, brush: Handle, impulse: [f64; 3], point: [f64; 3], blamed: bool) {
+        if let Some(row) = self.row_of_brush(brush) {
+            self.soma.impulse(row, impulse, Some(point));
+            if blamed {
+                self.soma.blame_player(row);
+            }
+        }
     }
 }

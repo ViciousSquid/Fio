@@ -1,0 +1,236 @@
+{
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "feb071f2-dba2-58c1-81c7-f877c556b583",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b7650be7-ccdc-5671-9ee0-e85eede80bda",
+   "name": "ceiling",
+   "pos": [
+    0.0,
+    272.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "d6d03636-e844-5d13-a0b0-58e26241d0a0",
+   "name": "north_wall",
+   "pos": [
+    0.0,
+    128.0,
+    816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "bd178891-d211-5667-848a-5c396342dd76",
+   "name": "south_wall",
+   "pos": [
+    0.0,
+    128.0,
+    -816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "674c91a7-2ed0-52db-b513-d16145dfc7d7",
+   "name": "east_wall",
+   "pos": [
+    816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "5dcc782e-2e53-5b31-88ca-706b01ad16f2",
+   "name": "west_wall",
+   "pos": [
+    -816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "8a29b9bc-d908-5a3c-89d8-eeecff1d4b00",
+   "name": "long",
+   "pos": [
+    -200.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    300.0,
+    128.0,
+    400.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_trigger": true,
+   "dolly_zoom": true,
+   "trigger_type": "Multiple",
+   "io_enabled": true,
+   "dolly_strength": 1.5
+  },
+  {
+   "id": "cdb2775a-3cd3-5b1f-a4cf-a0f6874a11cc",
+   "name": "short",
+   "pos": [
+    -560.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    160.0,
+    128.0,
+    400.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_trigger": true,
+   "dolly_zoom": true,
+   "trigger_type": "Multiple",
+   "io_enabled": true,
+   "dolly_direction": "west",
+   "dolly_strength": 3.0,
+   "dolly_max_fov": 150.0,
+   "dolly_ease_in": 0.0,
+   "dolly_return_time": 0.2
+  },
+  {
+   "id": "214e0094-9837-5ab1-bf61-1b2d41d3f661",
+   "name": "end",
+   "pos": [
+    -740.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    40.0,
+    128.0,
+    200.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    0.0
+   ],
+   "properties": {
+    "io_enabled": true,
+    "name": "spawn",
+    "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+    "type": "playerstart",
+    "angle": 0.0,
+    "primary": false
+   },
+   "io_connections": []
+  }
+ ]
+}

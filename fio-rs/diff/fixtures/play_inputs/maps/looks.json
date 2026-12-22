@@ -1,0 +1,325 @@
+{
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "feb071f2-dba2-58c1-81c7-f877c556b583",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b7650be7-ccdc-5671-9ee0-e85eede80bda",
+   "name": "ceiling",
+   "pos": [
+    0.0,
+    272.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "d6d03636-e844-5d13-a0b0-58e26241d0a0",
+   "name": "north_wall",
+   "pos": [
+    0.0,
+    128.0,
+    816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "bd178891-d211-5667-848a-5c396342dd76",
+   "name": "south_wall",
+   "pos": [
+    0.0,
+    128.0,
+    -816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "674c91a7-2ed0-52db-b513-d16145dfc7d7",
+   "name": "east_wall",
+   "pos": [
+    816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "5dcc782e-2e53-5b31-88ca-706b01ad16f2",
+   "name": "west_wall",
+   "pos": [
+    -816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    0.0
+   ],
+   "properties": {
+    "io_enabled": true,
+    "name": "spawn",
+    "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+    "type": "playerstart",
+    "angle": 0.0,
+    "primary": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "effect",
+   "pos": [
+    200.0,
+    60.0,
+    0.0
+   ],
+   "properties": {
+    "effect_type": "FIRE",
+    "io_enabled": true,
+    "name": "fx",
+    "id": "8b8a5e61-db5d-5d51-9b02-128899fdbcad",
+    "type": "effect",
+    "preview": false,
+    "silent": false,
+    "fire_texture": "assets/textures/effects/fire01.gif",
+    "orb_texture": "assets/textures/effects/orb01.gif",
+    "custom_gif": "",
+    "custom_loop": true,
+    "width": 32.0,
+    "height": 46.0,
+    "intensity": 1.0,
+    "colour": [
+     255,
+     110,
+     25
+    ],
+    "lifetime": 0.5,
+    "light_enabled": true,
+    "light_radius": 128.0,
+    "light_intensity": 2.5,
+    "light_colour": [
+     255,
+     165,
+     70
+    ],
+    "emitter": "NONE",
+    "emitter_rate": 1.0,
+    "emitter_scale": 1.0,
+    "emitter_tint": [
+     255,
+     255,
+     255
+    ],
+    "effect_seed": 3834921655
+   },
+   "io_connections": []
+  },
+  {
+   "type": "effect",
+   "pos": [
+    200.0,
+    60.0,
+    90.0
+   ],
+   "properties": {
+    "effect_type": "CUSTOM",
+    "io_enabled": true,
+    "name": "gif",
+    "id": "353388a6-4d95-57e4-b7c2-d22e571d8803",
+    "type": "effect",
+    "preview": false,
+    "silent": false,
+    "fire_texture": "assets/textures/effects/fire01.gif",
+    "orb_texture": "assets/textures/effects/orb01.gif",
+    "custom_gif": "",
+    "custom_loop": true,
+    "width": 32.0,
+    "height": 46.0,
+    "intensity": 1.0,
+    "colour": [
+     255,
+     110,
+     25
+    ],
+    "lifetime": 0.5,
+    "light_enabled": true,
+    "light_radius": 128.0,
+    "light_intensity": 2.5,
+    "light_colour": [
+     255,
+     165,
+     70
+    ],
+    "emitter": "NONE",
+    "emitter_rate": 1.0,
+    "emitter_scale": 1.0,
+    "emitter_tint": [
+     255,
+     255,
+     255
+    ],
+    "effect_seed": 2578475294
+   },
+   "io_connections": []
+  },
+  {
+   "type": "shake",
+   "pos": [
+    0.0,
+    60.0,
+    90.0
+   ],
+   "properties": {
+    "intensity": 0.4,
+    "duration": 0.5,
+    "io_enabled": true,
+    "name": "quake",
+    "id": "86867bf6-4a0a-5a20-9bd1-bf4eb94ee95d",
+    "type": "shake"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "shake",
+   "pos": [
+    0.0,
+    60.0,
+    190.0
+   ],
+   "properties": {
+    "disabled": true,
+    "io_enabled": true,
+    "name": "still",
+    "id": "7444dc55-9c97-527e-926b-54435921a26a",
+    "type": "shake",
+    "intensity": 0.5,
+    "duration": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    0.0,
+    60.0,
+    300.0
+   ],
+   "properties": {
+    "text": "hello",
+    "io_enabled": true,
+    "name": "words",
+    "id": "2d65d0f6-908b-5fb0-a3bb-9761d8ae36f5",
+    "type": "decal",
+    "texture": "Banner01.png",
+    "width": 128.0,
+    "height": 128.0,
+    "depth": 32.0,
+    "yaw": 0.0,
+    "pitch": -90.0,
+    "roll": 0.0,
+    "mirrored": false,
+    "opacity": 1.0,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "font": "Fio UI",
+    "text_colour": "Black",
+    "text_scale": 1.0,
+    "text_offset_x": 0.0,
+    "text_offset_y": 0.0,
+    "emissive": false,
+    "emissive_intensity": 1.0,
+    "emissive_radius": 256.0
+   },
+   "io_connections": []
+  }
+ ]
+}

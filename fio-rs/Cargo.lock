@@ -963,6 +963,7 @@ dependencies = [
  "fio-world",
  "image",
  "miniz_oxide 0.8.9",
+ "ttf-parser",
 ]
 
 [[package]]

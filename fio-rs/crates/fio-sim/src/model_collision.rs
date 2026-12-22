@@ -176,7 +176,8 @@ pub struct Scenery {
     /// The `'mesh'` proxies (Mesh and Simplified), as the player meets them.
     pub meshes: Vec<MeshProxy>,
     /// Each `'aabb'` proxy's record, by its index (what a brush group or
-    /// Rotate turns into a mover: `logic_groups.CarriedModels.carry`).
+    /// Rotate turns into a mover: `logic_groups.CarriedModels.carry`, which
+    /// adds those of the `'mesh'` ones it carries).
     pub records: Vec<(usize, Map)>,
 }
 
@@ -223,7 +224,7 @@ fn rotation_of(props: &Map) -> Option<[f64; 3]> {
 
 /// The proxy record Python builds (the keys the grid's classification
 /// reads).
-fn proxy_record(pos: [f64; 3], size: Vec<Value>, mode: &str) -> Map {
+pub(crate) fn proxy_record(pos: [f64; 3], size: Vec<Value>, mode: &str) -> Map {
     let mut m = Map::new();
     let f = |v: [f64; 3]| Value::Array(v.iter().map(|x| Value::Float(*x)).collect());
     m.insert("pos", f(pos));
