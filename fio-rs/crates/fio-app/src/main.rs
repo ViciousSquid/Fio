@@ -1649,14 +1649,20 @@ impl App {
     /// Play's function keys (`QtGameView.keyPressEvent`), whether the mouse
     /// is taken or not. True when the key was used.
     fn play_function_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        // F11, or the key Settings > Shortcuts gives it.
+        if self.press_names(k).contains(&self.ui.settings.prefs.keys.cycle_renderer) {
+            if !repeat {
+                self.cycle_renderer();
+            }
+            return true;
+        }
         if !self.mods.is_empty() {
             return false;
         }
         match k {
             KeyCode::F1 if !repeat => self.toggle_kiosk(),
             KeyCode::F6 if !repeat => self.toggle_model_collision(),
-            KeyCode::F11 if !repeat => self.cycle_renderer(),
-            KeyCode::F1 | KeyCode::F6 | KeyCode::F11 => {}
+            KeyCode::F1 | KeyCode::F6 => {}
             _ => return false,
         }
         self.request_redraw();

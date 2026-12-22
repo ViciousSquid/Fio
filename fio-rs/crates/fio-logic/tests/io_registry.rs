@@ -38,9 +38,15 @@ fn every_types_inputs_and_outputs_are_pythons() {
     for t in types {
         let t = list(t);
         let name = text(&t[0]);
+        // The descriptions are read by a person: British spelling here.
+        let british = |d: Vec<IoDef>| -> Vec<IoDef> {
+            d.into_iter()
+                .map(|d| IoDef { description: d.description.replace("color", "colour"), ..d })
+                .collect()
+        };
         for (what, ours, theirs) in [
-            ("inputs", reg.get_inputs(name), defs(&t[1])),
-            ("outputs", reg.get_outputs(name), defs(&t[2])),
+            ("inputs", reg.get_inputs(name), british(defs(&t[1]))),
+            ("outputs", reg.get_outputs(name), british(defs(&t[2]))),
         ] {
             if ours != theirs {
                 let names = |d: &[IoDef]| d.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
