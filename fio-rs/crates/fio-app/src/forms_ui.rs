@@ -505,7 +505,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 Some(v) => py_str(v),
             };
             if let Some(text) = text_field(ui, st, key.to_string(), initial, wide, "", enabled, "") {
-                let v = if text.trim().is_empty() { Some(default) } else { text.trim().parse::<f64>().ok() };
+                let v = if text.trim().is_empty() { Some(default) } else { text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) };
                 if let Some(v) = v {
                     put(st.thing, b, key, Value::Float(v), refused);
                 }
@@ -542,7 +542,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             if done {
                 let mut out = v;
                 for (i, o) in out.iter_mut().enumerate() {
-                    if let Some(x) = st.bufs.get(&format!("{key}#{i}")).and_then(|t| t.trim().parse::<f64>().ok()) {
+                    if let Some(x) = st.bufs.get(&format!("{key}#{i}")).and_then(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite())) {
                         *o = x;
                     }
                 }
@@ -1256,7 +1256,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
             });
             if let Some(i) = done {
-                let typed = st.bufs.get(&format!("{key}#{i}")).and_then(|t| t.trim().parse::<f64>().ok());
+                let typed = st.bufs.get(&format!("{key}#{i}")).and_then(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite()));
                 if let Some(x) = typed.filter(|x| Value::Float(*x) != own[i]) {
                     let mut out = own;
                     out[i] = Value::Float(x);
@@ -1558,7 +1558,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             });
             if done {
                 let typed: Option<Vec<f64>> = (0..n)
-                    .map(|i| st.bufs.get(&format!("collision_size#{i}")).and_then(|t| t.trim().parse::<f64>().ok()))
+                    .map(|i| st.bufs.get(&format!("collision_size#{i}")).and_then(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite())))
                     .collect();
                 if let Some(v) = typed.filter(|v| v.len() == 3) {
                     forms::set_collision_size(b, [v[0], v[1], v[2]]);

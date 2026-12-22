@@ -658,10 +658,9 @@ pub fn sprite_size(class: &ClassFacts, bits: u16, props: &Map) -> [f32; 2] {
         return [width as f32, height as f32];
     }
     if class.is(isa::MONSTER) {
-        return [
-            float_property(props, "sprite_width", 128.0) as f32,
-            float_property(props, "sprite_height", 128.0) as f32,
-        ];
+        // (A size past what the renderer can hold: the default.)
+        let side = |key| Some(float_property(props, key, 128.0) as f32).filter(|v| v.is_finite());
+        return ["sprite_width", "sprite_height"].map(|key| side(key).unwrap_or(128.0));
     }
     if class.is(isa::LIGHT) {
         return [16.0, 16.0];
