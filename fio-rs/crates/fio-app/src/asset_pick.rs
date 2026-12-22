@@ -1,7 +1,8 @@
 //! The Browse buttons' list of the project's assets, loose and packed
 //! (`editor/asset_dialog.py`): a filter, the files, and the picture of the
 //! one under the pointer (a model drawn, an image decoded small, on a
-//! worker). Only the rows in view are laid out.
+//! worker). Only the rows in view are laid out. "Other File..." takes one
+//! from anywhere on the disk and brings it into the project.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -9,6 +10,9 @@ use std::sync::{Arc, Mutex};
 use egui::{vec2, Align2, Id, Response, Sense, Ui};
 use fio_app::asset_index::AssetIndex;
 use fio_app::asset_thumbs::{cache_dir, decode_image, model_thumbnail, Picture};
+
+use crate::file_dialog::{Answer, FileDialog, FileKind};
+use crate::qt::ShowDialog;
 
 /// The picture's pane, and the edge an image is decoded to.
 const PANE: f32 = 192.0;
@@ -31,6 +35,25 @@ struct Pick {
     /// One picture is drawn at a time: a sweep over the list asks for the
     /// one it ends on.
     busy: bool,
+    /// "Other File..." of the list with this id, and why the last one was
+    /// not taken.
+    other: Option<(Id, FileDialog)>,
+    refused: Option<(Id, String)>,
+}
+
+/// What "Other File..." may choose, and where a copy of it goes.
+#[derive(Clone, Copy)]
+pub(crate) struct Other<'a> {
+    pub kind: FileKind,
+    pub into: &'a str,
+    /// Where such a file may be: one there already is used in place.
+    pub inside: &'a [&'a str],
+}
+
+impl<'a> Other<'a> {
+    pub fn new(label: &'static str, extensions: &'static [&'static str], into: &'a str) -> Other<'a> {
+        Other { kind: FileKind { label, extensions }, into, inside: &["assets/"] }
+    }
 }
 
 type Shared = Arc<Mutex<Pick>>;
@@ -54,9 +77,9 @@ fn draw(index: &AssetIndex, rel: &str) -> Option<Picture> {
 
 /// The list as a popup of `button`; the file chosen. `strip` is left off
 /// the names shown.
-pub(crate) fn popup(button: &Response, id: Id, root: &std::path::Path, files: &[String], current: &str, strip: &str, empty: &str) -> Option<String> {
+pub(crate) fn popup(button: &Response, id: Id, root: &std::path::Path, files: &[String], current: &str, strip: &str, empty: &str, other: Other) -> Option<String> {
     let ctx = button.ctx.clone();
-    let shared: Shared = ctx.data_mut(|d| d.get_temp_mut_or_default::<Shared>(Id::unique("asset-pick")).clone());
+    let shared = shared(&ctx);
     if button.clicked() {
         // Read again: a file may have changed since it was last open.
         let mut p = shared.lock().unwrap();
@@ -66,21 +89,72 @@ pub(crate) fn popup(button: &Response, id: Id, root: &std::path::Path, files: &[
     egui::Popup::menu(button).id(id).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         if files.is_empty() {
             ui.label(empty);
-            return;
+        } else {
+            let pictures = files.iter().any(|f| is_model(f).is_some());
+            ui.horizontal_top(|ui| {
+                chosen = list(ui, &shared, files, current, strip, button.clicked());
+                if pictures {
+                    ui.add_space(6.0);
+                    pane(ui, &shared, root);
+                }
+            });
         }
-        let pictures = files.iter().any(|f| is_model(f).is_some());
-        ui.horizontal_top(|ui| {
-            chosen = list(ui, &shared, files, current, strip, button.clicked());
-            if pictures {
-                ui.add_space(6.0);
-                pane(ui, &shared, root);
-            }
-        });
-        if chosen.is_some() {
+        let elsewhere = ui.button("Other File...").on_hover_text(OTHER_TIP).clicked();
+        if elsewhere {
+            choose_elsewhere(&ctx, id, root, other);
+        }
+        if chosen.is_some() || elsewhere {
             ui.close();
         }
     });
-    chosen
+    chosen.or_else(|| from_disk(&ctx, id, root, other))
+}
+
+pub(crate) const OTHER_TIP: &str = "Take a file from anywhere: it is copied into the project's assets";
+
+fn shared(ctx: &egui::Context) -> Shared {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Shared>(Id::unique("asset-pick")).clone())
+}
+
+/// "Other File..." of the list `id`: [`from_disk`] has what comes of it.
+pub(crate) fn choose_elsewhere(ctx: &egui::Context, id: Id, root: &std::path::Path, other: Other) {
+    let dir = root.join(other.into);
+    let start = if dir.is_dir() { dir } else { root.join("assets") };
+    shared(ctx).lock().unwrap().other = Some((id, FileDialog::open("Choose a File", &start, &[other.kind], Vec::new())));
+}
+
+/// Whether the list `id` waits for its dialog.
+pub(crate) fn choosing_elsewhere(ctx: &egui::Context, id: Id) -> bool {
+    let shared = shared(ctx);
+    let p = shared.lock().unwrap();
+    p.other.as_ref().is_some_and(|o| o.0 == id) || p.refused.as_ref().is_some_and(|r| r.0 == id)
+}
+
+/// The dialog of "Other File...", and its file brought into the project.
+pub(crate) fn from_disk(ctx: &egui::Context, id: Id, root: &std::path::Path, other: Other) -> Option<String> {
+    let shared = shared(ctx);
+    let taken = shared.lock().unwrap().other.take_if(|(of, _)| *of == id);
+    if let Some((_, mut dialog)) = taken {
+        match dialog.show(ctx) {
+            None => shared.lock().unwrap().other = Some((id, dialog)),
+            Some(Answer::Cancelled) => {}
+            Some(Answer::Chosen(path, _)) => match fio_app::asset_import::bring(root, &path, other.into, other.inside) {
+                Ok(rel) => return Some(rel),
+                Err(why) => shared.lock().unwrap().refused = Some((id, why)),
+            },
+        }
+    }
+    let why = shared.lock().unwrap().refused.clone().filter(|(of, _)| *of == id)?.1;
+    let mut open = true;
+    let mut ok = false;
+    egui::Window::new("Choose a File").id(Id::unique("asset-refused")).open(&mut open).collapsible(false).resizable(false).show_dialog(ctx, |ui| {
+        ui.label(why);
+        ok = ui.button("OK").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+    });
+    if ok || !open {
+        shared.lock().unwrap().refused = None;
+    }
+    None
 }
 
 fn list(ui: &mut Ui, shared: &Shared, files: &[String], current: &str, strip: &str, opened: bool) -> Option<String> {

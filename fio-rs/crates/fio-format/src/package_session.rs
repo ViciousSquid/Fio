@@ -32,7 +32,7 @@ pub fn member_name(path: &str) -> Option<String> {
     (name != "." && !name.is_empty()).then_some(name)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageSession {
     pub path: PathBuf,
     pub title: String,

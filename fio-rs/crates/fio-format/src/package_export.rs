@@ -21,6 +21,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// What the format needs of the rest of the engine.
 pub struct Hooks<'a> {
+    /// Folders of the user's own maps, looked in after the project's
+    /// (`package::collect_with`).
+    pub own_maps: &'a [PathBuf],
     /// `decal_text.font_file(name)`: under `assets/fonts`.
     pub font_file: &'a (dyn Fn(Option<&Value>) -> String + Sync),
     /// `brush_placement.export_world_level(level)`.
@@ -111,7 +114,7 @@ pub fn export(
     }
     let mut errors = Vec::new();
     let mut found = BTreeSet::new();
-    package::collect_map_dependencies(&root, &current, &mut found, &mut errors);
+    package::collect_with(&root, hooks.own_maps, &current, &mut found, &mut errors);
     let paths = package::archive_paths(&root, &current, &found);
     let mut manifest = metadata.clone();
     manifest.insert("map_path", Value::Str(paths[0].1.as_str().into()));

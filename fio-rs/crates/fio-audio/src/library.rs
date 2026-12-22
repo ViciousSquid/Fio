@@ -343,6 +343,14 @@ impl Library {
         None
     }
 
+    /// Every sound but the game's own is read again when next asked for (a
+    /// game package's archive came or went).
+    pub fn forget_level(&mut self) {
+        let core = &self.core;
+        self.pool.retain(|k, _| core.contains(k));
+        self.missing.clear();
+    }
+
     /// `clear_missing()`: a name not found is looked for again when next
     /// asked for, and reported again.
     pub fn forget_missing(&mut self) {

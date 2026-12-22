@@ -317,8 +317,15 @@ impl App {
             });
         });
         if let Some(p) = &mut win.picker {
-            match crate::cutscene_wizard_ui::pick_file(ctx, "Choose file", &p.files, &mut p.filter) {
+            use crate::asset_pick::Other;
+            let sound = p.key == "sound";
+            let other = match sound {
+                true => Other { inside: &["assets/sounds/"], ..Other::new("Sound Files", SOUNDS, "assets/sounds") },
+                false => Other::new("Images", IMAGES, "assets/sprites"),
+            };
+            match crate::cutscene_wizard_ui::pick_file(ctx, "Choose file", &p.files, &mut p.filter, Some((&self.root, other))) {
                 Some(Some(file)) => {
+                    let file = if sound { file.trim_start_matches("assets/sounds/").to_string() } else { file };
                     let (at, key) = (p.at, p.key);
                     win.pages[win.tab].map(at).insert(key, Value::Str(file));
                     win.picker = None;

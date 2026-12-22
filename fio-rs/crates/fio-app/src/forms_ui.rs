@@ -875,7 +875,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
                 let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
                 let id = ui.make_persistent_id(("asset", key));
-                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, strip, &format!("No pictures under {dir}")).map(|f| f.strip_prefix(strip).unwrap_or(&f).to_string());
+                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, strip, &format!("No pictures under {dir}"), crate::asset_pick::Other { kind: crate::file_dialog::FileKind { label: "Images", extensions: exts }, into: dir, inside: if strip.is_empty() { &["assets/"] } else { std::slice::from_ref(&strip) } }).map(|f| f.strip_prefix(strip).unwrap_or(&f).to_string());
                 let clear = ui.add_enabled(enabled && !current.is_empty(), egui::Button::new("Clear").min_size(vec2(50.0, 0.0)));
                 if clear.clicked() {
                     chosen = Some(String::new());
@@ -989,7 +989,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
                 let files = st.assets.get("sky_image").map_or(&[][..], Vec::as_slice);
                 let id = ui.make_persistent_id("sky-browse");
-                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &value, "", "No panoramas under assets/backgrounds");
+                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &value, "", "No panoramas under assets/backgrounds", crate::asset_pick::Other { inside: &["assets/backgrounds/"], ..crate::asset_pick::Other::new("Images", &["png", "jpg", "jpeg", "bmp", "webp", "hdr", "exr"], "assets/backgrounds") });
                 let clear = ui.add_enabled(enabled && custom, egui::Button::new("Clear")).on_hover_text("Clear the selected custom panorama");
                 if clear.clicked() {
                     chosen = Some(String::new());
@@ -1188,7 +1188,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
                 let files = st.assets.get("model_path").map_or(&[][..], Vec::as_slice);
                 let id = ui.make_persistent_id("model-browse");
-                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "assets/models/", "No models under assets/models");
+                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "assets/models/", "No models under assets/models", crate::asset_pick::Other::new("Model Files", &["obj", "glb"], "assets/models"));
                 if let Some(path) = chosen {
                     forms::choose_model(b, &path);
                 }
@@ -1254,7 +1254,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
                 let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
                 let id = ui.make_persistent_id(("file", key));
-                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "", &format!("No pictures under {dir}"));
+                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "", &format!("No pictures under {dir}"), crate::asset_pick::Other::new("Images", exts, dir));
                 if let Some(v) = chosen {
                     put(st.thing, b, key, Value::Str(v), refused);
                 }
@@ -1276,7 +1276,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
                 let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
                 let id = ui.make_persistent_id(("sound", key));
-                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "", "No sounds");
+                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "", "No sounds", crate::asset_pick::Other { inside: &["assets/sounds/", "assets/music/"], ..crate::asset_pick::Other::new("Sound Files", &["wav", "mp3", "ogg"], "assets/sounds") });
                 if let Some(v) = chosen {
                     put(st.thing, b, key, Value::Str(v), refused);
                 }
@@ -1614,7 +1614,7 @@ fn collect_row(ui: &mut egui::Ui, c: forms::Collect, enabled: bool, b: &mut Map,
                 }
                 let files = st.assets.get("collect_custom_sprite").map_or(&[][..], Vec::as_slice);
                 let id = ui.make_persistent_id("collect-sprite");
-                let chosen = crate::asset_pick::popup(&choose, id, &st.root, files, &shown, "", "No pictures under assets/sprites");
+                let chosen = crate::asset_pick::popup(&choose, id, &st.root, files, &shown, "", "No pictures under assets/sprites", crate::asset_pick::Other::new("Images", &["png", "jpg", "jpeg", "bmp", "tga"], "assets/sprites"));
                 if let Some(rel) = chosen {
                     forms::choose_collect_sprite(b, &rel);
                     st.collection = true;

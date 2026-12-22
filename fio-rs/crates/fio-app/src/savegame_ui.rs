@@ -587,7 +587,11 @@ impl App {
             self.log("Warning", "load: save has no map reference; using the currently loaded level.");
             return self.play_save(save, false);
         };
-        let path = self.root.join("maps").join(base_name(&map));
+        let path = match self.find_map(&format!("maps/{}", base_name(&map))) {
+            crate::loading::Source::File(p) => p,
+            // A save on a played package's map: that package, still open.
+            crate::loading::Source::Package(..) => return self.play_save(save, false),
+        };
         if path.is_file() {
             self.guard_unsaved(crate::ui::Pending::LoadSave(path, save));
         } else {
@@ -609,16 +613,16 @@ impl App {
             if self.playing() {
                 self.toggle_play();
             }
-        } else if !self.open(map) {
-            let status = self.ui.status.clone();
-            return self.log("Error", status);
+        } else {
+            self.load(crate::loading::Source::File(map.into()), crate::loading::Then::Save(save));
+            return;
         }
         self.play_save(save, true);
     }
 
     /// Start Play on the open map and load `save` into it. `as_saved`: the
     /// map is as its file has it.
-    fn play_save(&mut self, save: ReadSave, as_saved: bool) {
+    pub(crate) fn play_save(&mut self, save: ReadSave, as_saved: bool) {
         self.sim_home();
         let base = if as_saved { Base::Level(self.ed.level_data()) } else { Base::File(self.ed.path.clone()) };
         if !self.playing() {

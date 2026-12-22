@@ -214,6 +214,10 @@ impl App {
         use Command as C;
         use Outcome as O;
         for (c, o) in outcomes {
+            if let (C::Clone { .. } | C::Paste, O::Made(v)) = (&c, &o) {
+                let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+                self.ui.flash = Some((v.clone(), until));
+            }
             let status = match (&c, &o) {
                 (C::Delete, O::Count(n)) => Some(format!("Deleted {n}")),
                 (C::Copy, O::Count(n)) => Some(format!("Copied {n}")),

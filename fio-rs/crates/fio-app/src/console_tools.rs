@@ -94,6 +94,8 @@ impl App {
     /// a thread and told by [`App::drain_scan`].
     pub(crate) fn scan_missing_files(&mut self) {
         let wants = missing_scan::wants(&self.ed.world);
+        let maps = wants.maps().filter(|m| self.find_map(m).there()).map(String::from).collect();
+        let package = self.package.clone();
         let index = self.ui.assets.index_if_shown();
         let root = self.root.clone();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -104,7 +106,7 @@ impl App {
                 Some(i) => i,
                 None => std::sync::Arc::new(fio_app::asset_index::AssetIndex::scan(&root)),
             };
-            let found = wants.look(&index);
+            let found = wants.look(&index, package.as_deref(), &maps);
             let some = !found.is_empty();
             if tx.send(found).is_ok() && some {
                 ctx.request_repaint();

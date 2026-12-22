@@ -258,6 +258,21 @@ impl Browser {
         self.index()
     }
 
+    /// A map or a package was written: the Maps tab lists them again.
+    pub(crate) fn maps_changed(&mut self) {
+        self.maps = None;
+    }
+
+    /// The archives serving assets changed: look again.
+    pub(crate) fn archives_changed(&mut self, ctx: &egui::Context, root: &std::path::Path) {
+        if self.index.take().is_some() {
+            self.ensure(root, ctx);
+            for t in 0..self.tabs.len() {
+                self.reload(t);
+            }
+        }
+    }
+
     /// The project's assets as they are now, for a check outside the browser.
     pub(crate) fn fresh_index(&self, root: &std::path::Path) -> Arc<AssetIndex> {
         match &self.index {
@@ -1021,9 +1036,9 @@ impl App {
         });
         if let Some(name) = open {
             if self.ui.assets.maps_packages {
-                self.ui.status = "Play Game Package: not in the native editor yet".into();
+                self.guard_unsaved(menus::Pending::Package(folder.join(name)));
             } else {
-                self.guard_unsaved(menus::Pending::Open(folder.join(name)));
+                self.guard_unsaved(menus::Pending::Open(crate::loading::Source::File(folder.join(name))));
             }
         }
     }

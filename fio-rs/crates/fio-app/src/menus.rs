@@ -84,6 +84,8 @@ pub(super) enum A {
     Validate,
     /// Plugins > one > About (`windows_ui::PLUGINS` index).
     AboutPlugin(u8),
+    ExportPackage,
+    PlayPackage,
     /// Not in the native editor yet.
     Todo,
 }
@@ -287,6 +289,8 @@ const TOOLS: &[Item] = &[
     act("Procedural Map Generator…", "", A::Procedural, "Make a map of rooms and corridors at random"),
     check("Decal Tool", "", A::DecalTool, "Place decals from textures/decals on any surface in the 3D view; Shift-click to select, drag or nudge them (as terrain stamps)"),
     Item::Sep,
+    act("Export Game Package...", "Ctrl+Shift+E", A::ExportPackage, "Pack this map, the maps it leads to and all they use into one .fiopak file"),
+    act("Play Game Package...", "", A::PlayPackage, "Play a .fiopak file, read where it is"),
 ];
 
 const DEBUG: &[Item] = &[
@@ -503,7 +507,7 @@ impl App {
         for p in files {
             let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(p.clone());
             if ui.button(name).on_hover_text(&p).clicked() {
-                self.guard_unsaved(Pending::Open(p.into()));
+                self.guard_unsaved(Pending::Open(crate::loading::Source::File(p.into())));
                 ui.close();
             }
         }
@@ -523,9 +527,11 @@ impl App {
             A::ConnectionLinks => self.toggle_connection_links(),
             A::WholeWorld => {}
             A::NewMap => self.guard_unsaved(Pending::New),
-            A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
+            A::Open => self.guard_unsaved(Pending::AskOpen),
+            A::ExportPackage => self.open_export(),
+            A::PlayPackage => self.guard_unsaved(Pending::AskPackage),
             A::Save => self.save(),
-            A::SaveAs => self.save_as(),
+            A::SaveAs => self.save_as(None),
             A::Settings => self.open_settings(),
             A::Procedural => self.toggle_procedural(),
             A::Exit => self.guard_unsaved(Pending::Exit),
@@ -644,6 +650,7 @@ impl App {
                 if self.playing() {
                     self.toggle_play();
                 }
+                self.set_package(None);
                 match Editor::new_map(fio_editor::default_registry(Some(&self.root)), new_context()) {
                     Ok(ed) => {
                         self.ed = ed;
@@ -653,9 +660,12 @@ impl App {
                     Err(e) => self.ui.status = format!("New failed: {e:?}"),
                 }
             }
-            Pending::Open(p) => {
-                self.open(&p);
+            Pending::Open(source) => {
+                self.load(source, crate::loading::Then::Open);
             }
+            Pending::AskOpen => self.ask_open(),
+            Pending::AskPackage => self.ask_package(),
+            Pending::Package(p) => self.play_package(&p),
             Pending::Generated(map) => self.load_generated(*map),
             Pending::LoadSave(map, save) => self.load_onto_map(&map, save),
             Pending::Exit => self.ui.quit = true,
@@ -692,7 +702,12 @@ impl App {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Pending {
     New,
-    Open(std::path::PathBuf),
+    /// File > Open...: ask which.
+    AskOpen,
+    Open(crate::loading::Source),
+    AskPackage,
+    /// Play a game package.
+    Package(std::path::PathBuf),
     /// Open a map the Procedural Map Generator made.
     Generated(Box<fio_json::Value>),
     /// Open the map a save was made on, then play the save (`load` from the

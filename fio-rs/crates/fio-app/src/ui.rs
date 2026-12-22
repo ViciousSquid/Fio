@@ -40,14 +40,8 @@ mod toolbar;
 
 pub(crate) enum Dialog {
     None,
-    Open {
-        filter: String,
-    },
-    SaveAs {
-        path: String,
-        /// "Minified JSON" rather than indented.
-        minified: bool,
-    },
+    /// Which file: to open, to save to.
+    File(Box<crate::file_dialog::FileDialog>, crate::files_ui::FileFor),
     /// View > Reset Layout's question.
     ResetLayout,
     /// "You have unsaved changes." before New, Open or Exit.
@@ -84,6 +78,8 @@ pub(crate) struct UiState {
     pub tool: Tool,
     pub views: [View2D; 3],
     framed: [bool; 3],
+    /// The brushes just pasted or cloned, pink in the 2D views until then.
+    pub flash: Option<(Vec<fio_world::ObjectRef>, std::time::Instant)>,
     /// The 2D view with the left button down in it.
     pressing: Option<usize>,
     /// The 2D view under the pointer (arrow-key nudges go there).
@@ -95,6 +91,7 @@ pub(crate) struct UiState {
     pub status: String,
     filter: String,
     pub(crate) dialog: Dialog,
+    pub(crate) export: crate::packages_ui::ExportUi,
     pub quit: bool,
     pub frame_ms: f64,
     /// Play: wall time of the last batch of ticks on the simulation thread.
@@ -220,6 +217,8 @@ impl UiState {
             status: "Ready".into(),
             filter: String::new(),
             dialog: Dialog::None,
+            export: Default::default(),
+            flash: None,
             quit: false,
             frame_ms: 0.0,
             sim_ms: 0.0,
@@ -434,6 +433,7 @@ impl App {
         unhush(ui.ctx(), quiet);
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
+        self.export_window(ui.ctx());
         self.pos_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
@@ -623,64 +623,41 @@ impl App {
     }
 
     pub(crate) fn save(&mut self) {
+        self.save_then(None);
+    }
+
+    /// Save, then go on with `then` once the map is on the disk (Save As
+    /// may ask where first; cancelled, `then` is dropped).
+    pub(crate) fn save_then(&mut self, then: Option<Pending>) {
         self.sim_home();
         let Some(path) = &self.ed.path else {
-            return self.save_as();
+            return self.save_as(then);
         };
         if fio_app::user_paths::shipped(&self.root, path) {
             // Saving it in place would write inside the install, which the
             // next build replaces (and break a signed Fio.app's signature).
             let text = "Shipped maps are saved as a copy in your maps folder";
             self.ui.console.toast(ToastLevel::Info, text, None);
-            return self.save_as();
+            return self.save_as(then);
         }
         self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
-    }
-
-    /// Save As...: where the user's maps are, under the map's name.
-    pub(crate) fn save_as(&mut self) {
-        let current = self.ed.path.as_deref();
-        let folder = fio_app::user_paths::map_dialog_dir(&self.root, current, true);
-        let name = current.and_then(|p| p.file_name()).unwrap_or("untitled.json".as_ref());
-        self.ui.dialog = Dialog::SaveAs { path: folder.join(name).to_string_lossy().into(), minified: self.ed.minified };
+        if let Some(then) = then.filter(|_| !self.ed.is_modified()) {
+            self.proceed(then);
+        }
     }
 
     /// A map (or a game package) asked for from outside: on the command
     /// line, from Finder, or dropped on the window.
     pub(crate) fn open_asked(&mut self, path: std::path::PathBuf) {
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-            self.guard_unsaved(Pending::Open(path));
+            self.guard_unsaved(Pending::Open(crate::loading::Source::File(path)));
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+            self.guard_unsaved(Pending::Package(path));
         } else {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json)"), None);
-        }
-    }
-
-    /// Open the map at `path`; whether it loaded (a failure leaves the
-    /// editor as it was).
-    pub(crate) fn open(&mut self, path: &std::path::Path) -> bool {
-        self.sim_home();
-        if self.playing() {
-            self.toggle_play();
-        }
-        match Editor::open(
-            path,
-            fio_editor::default_registry(Some(&self.root)),
-            new_context(),
-        ) {
-            Ok(ed) => {
-                self.ed = ed;
-                self.after_load();
-                self.note_recent(path);
-                self.ui.status = format!("Opened {}", path.display());
-                true
-            }
-            Err(e) => {
-                self.ui.status = format!("Open failed: {e:?}");
-                false
-            }
+            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json) and game packages (.fiopak)"), None);
         }
     }
 
@@ -1024,7 +1001,11 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
-            if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
+            let closed = !self.ui.console_overlay && {
+                let ptr = ui.input(|i| i.pointer.latest_pos());
+                self.pick_tip(&painter, rect, ptr, resp.clicked())
+            };
+            if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() && !closed {
                 if self.console_pick.is_some() {
                     if let Some(point) = resp.interact_pointer_pos() {
                         self.console_pick_at(point, rect);
@@ -1230,6 +1211,15 @@ impl App {
             egui::FontId::proportional(13.0),
         );
         self.draw_decal_handles(&painter, kind, to_s);
+        if let Some((copies, until)) = &self.ui.flash {
+            match until.checked_duration_since(std::time::Instant::now()) {
+                Some(left) => {
+                    over.flash(&self.ed.world, copies, &self.ed.selection);
+                    ui.ctx().request_repaint_after(left);
+                }
+                None => self.ui.flash = None,
+            }
+        }
         // The tags last: over every brush, entity and handle.
         tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
@@ -1544,46 +1534,11 @@ impl App {
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         let mut close = false;
-        let mut open: Option<std::path::PathBuf> = None;
-        let mut save_to: Option<(String, bool)> = None;
         match &mut self.ui.dialog {
             Dialog::None => return,
             Dialog::Bind { .. } => return self.bind_dialog(ctx),
             Dialog::BindOver { .. } => return self.bind_over_dialog(ctx),
-            Dialog::Open { filter } => {
-                egui::Window::new("Open map")
-                    .collapsible(false)
-                    .default_size([420.0, 480.0])
-                    .show_dialog(ctx, |ui| {
-                        ui.add(egui::TextEdit::singleline(filter).hint_text("Filter"));
-                        let dir = self.root.join("maps");
-                        let mut files: Vec<_> = std::fs::read_dir(&dir)
-                            .map(|d| {
-                                d.filter_map(|e| e.ok().map(|e| e.path()))
-                                    .filter(|p| p.extension().is_some_and(|x| x == "json"))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        files.sort();
-                        let f = filter.to_lowercase();
-                        egui::ScrollArea::vertical()
-                            .max_height(380.0)
-                            .show(ui, |ui| {
-                                for p in files {
-                                    let name = p.file_name().unwrap().to_string_lossy().to_string();
-                                    if !f.is_empty() && !name.to_lowercase().contains(&f) {
-                                        continue;
-                                    }
-                                    if ui.button(&name).clicked() {
-                                        open = Some(p);
-                                    }
-                                }
-                            });
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
-            }
+            Dialog::File(..) => return self.file_dialog(ctx),
             Dialog::Unsaved(then) => {
                 let then = then.clone();
                 let mut choice = None;
@@ -1614,13 +1569,9 @@ impl App {
                 match choice {
                     Some(0) => {
                         self.ui.dialog = Dialog::None;
-                        self.save();
-                        // A map with no path asks where first (Save As);
-                        // the pending action is dropped, as Python's
-                        // cancelled file dialog does.
-                        if !self.ed.is_modified() {
-                            self.proceed(then);
-                        }
+                        // A map with no path (or a shipped one) asks where
+                        // first, and `then` goes on once it is saved.
+                        self.save_then(Some(then));
                         return;
                     }
                     Some(1) => {
@@ -1727,30 +1678,6 @@ impl App {
                     close = true;
                 }
             }
-            Dialog::SaveAs { path, minified } => {
-                egui::Window::new("Save map as")
-                    .collapsible(false)
-                    .show_dialog(ctx, |ui| {
-                        ui.add(egui::TextEdit::singleline(path).desired_width(380.0));
-                        if crate::props_ui::check(ui, "Minified JSON", *minified, true)
-                            .on_hover_text(
-                                "One line with no spaces: smaller, but not to be read or compared.\n\
-                                 A map saved so is saved so again.",
-                            )
-                            .clicked()
-                        {
-                            *minified = !*minified;
-                        }
-                        ui.horizontal(|ui| {
-                            if ui.button("Save").clicked() {
-                                save_to = Some((path.clone(), *minified));
-                            }
-                            if ui.button("Cancel").clicked() {
-                                close = true;
-                            }
-                        });
-                    });
-            }
             Dialog::ForceDelta(save, refusal) => {
                 // `QMessageBox.question(..., "Base map mismatch", ...)`, No
                 // by default.
@@ -1808,18 +1735,6 @@ impl App {
                     }
                 }
             }
-        }
-        if let Some(p) = open {
-            self.open(&p);
-            close = true;
-        }
-        if let Some((p, minified)) = save_to {
-            self.write_view_filters();
-            let was = std::mem::replace(&mut self.ed.minified, minified);
-            if !matches!(self.edit_now(Command::SaveAs(p.into())), fio_editor::Outcome::Saved(Ok(_))) {
-                self.ed.minified = was;
-            }
-            close = true;
         }
         if close {
             self.ui.dialog = Dialog::None;
