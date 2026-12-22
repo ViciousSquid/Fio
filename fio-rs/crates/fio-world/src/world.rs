@@ -41,6 +41,10 @@ pub struct World {
     /// look for another holder.
     id_collisions: usize,
     pub mode: Mode,
+    /// `[Settings] physics_mode = off`, for the Play that starts next: no
+    /// body is made, and a prop_physics is scenery (`session_runtime.
+    /// physics_enabled`).
+    pub physics_off: bool,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
     /// Records away ([`World::page_out_brush`]).
@@ -93,6 +97,17 @@ pub enum LoadError {
     NotAnObject,
     BadList(&'static str),
     BadRecord(&'static str, usize),
+}
+
+/// A brush record as `_serialize_brushes` writes it: its connections, if
+/// it has any, are the last key.
+pub fn saved_brush(mut rec: Map) -> Map {
+    if let Some(conns) = rec.remove("io_connections") {
+        if conns.as_array().is_none_or(|a| !a.is_empty()) {
+            rec.insert("io_connections", conns);
+        }
+    }
+    rec
 }
 
 impl World {

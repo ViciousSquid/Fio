@@ -98,6 +98,8 @@ impl App {
             return;
         }
         let playing = self.playing();
+        let [r, g, b] = self.ui.settings.colours.header;
+        let header = Color32::from_rgb(r, g, b);
         let m = &mut self.sysmon;
         m.frames.frame(ui.input(|i| i.time));
         let high = if m.expanded { EXPANDED } else { COLLAPSED };
@@ -134,19 +136,19 @@ impl App {
                 return;
             }
         }
-        m.paint(&ui.painter_at(rect), panel);
+        m.paint(&ui.painter_at(rect), panel, header);
     }
 }
 
 impl SysMon {
-    fn paint(&self, p: &Painter, panel: Rect) {
+    fn paint(&self, p: &Painter, panel: Rect, header: Color32) {
         let rgb = Color32::from_rgb;
         let edge = Stroke::new(1.0, rgb(80, 80, 90));
         let font = Font::pt(Face::Ui, 9.0);
         let text = |x: f32, y: f32, s: &str, c: Color32| hud_text::text_at(p, x, y, s, font, c);
         p.rect_filled(panel, 0.0, Color32::from_rgba_unmultiplied(20, 20, 25, 235));
         let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
-        p.rect_filled(head, 0.0, rgb(66, 95, 93));
+        p.rect_filled(head, 0.0, header);
         p.hline(panel.x_range(), head.max.y, edge);
         p.rect_stroke(panel, 0.0, edge, StrokeKind::Inside);
         let mid = |x: f32, a: Align2, s: &str| {

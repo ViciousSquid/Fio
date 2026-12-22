@@ -471,10 +471,10 @@ fn contacts_of(
         }
     }
 
-    // -- shaped brushes: their solid columns (a curve's mesh is not a row
-    // of this grid: it is met triangle by triangle) --
+    // -- shaped brushes: their solid columns (a curve's mesh is a surface
+    // with no inside: met triangle by triangle) --
     for (&q, &r) in pair_q.iter().zip(pair_r.iter()) {
-        if grid.row_kind(r) & row_kind::SHAPED == 0 {
+        if grid.row_kind(r) & row_kind::SHAPED == 0 || grid.row_curve(r) {
             continue;
         }
         let q = q as usize;

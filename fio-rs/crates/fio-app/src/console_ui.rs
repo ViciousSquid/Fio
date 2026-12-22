@@ -318,7 +318,11 @@ impl App {
         } else {
             ui.scope_builder(egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))), |ui| {
                 ui.add_enabled_ui(!playing, |ui| {
-                    egui::ScrollArea::vertical().id_salt("props").auto_shrink(false).show(ui, |ui| self.property_page(ui));
+                    egui::ScrollArea::vertical().id_salt("props").auto_shrink(false).show(ui, |ui| {
+                        let quiet = crate::ui::hush(ui.ctx(), self.ui.settings.prefs.editor_tooltips);
+                        self.property_page(ui);
+                        crate::ui::unhush(ui.ctx(), quiet);
+                    });
                 });
             });
         }

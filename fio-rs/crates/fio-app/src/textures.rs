@@ -82,9 +82,16 @@ pub struct Textures {
     /// the order named; append-only (Advanced's material maps,
     /// `hd_material::Materials::sync`, resolve what is new).
     pub named: Vec<(u32, String)>,
+    /// The images inside models that a model is drawn in, with their files
+    /// (shared with the model); append-only (their maps are made from them).
+    pub pictures: Vec<(u32, std::sync::Arc<[u8]>)>,
+    /// The textures of models listed in either.
+    of_models: BTreeSet<u32>,
     /// Texture names whose file is not there, noted as each was looked for
     /// (with the path looked at): the console's Missing list drains it.
     pub missed: Vec<(String, String)>,
+    /// The animated ones (`gif_textures`).
+    pub gifs: crate::gif_textures::GifTextures,
     /// Image paths (`resolve_path`) whose file is not there.
     absent: std::collections::HashSet<String>,
 }
@@ -145,7 +152,10 @@ impl Textures {
             ready: Vec::new(),
             pending: Vec::new(),
             named: Vec::new(),
+            pictures: Vec::new(),
+            of_models: BTreeSet::new(),
             missed: Vec::new(),
+            gifs: Default::default(),
             absent: Default::default(),
         };
         let side = BUCKETS[0];
@@ -179,11 +189,14 @@ impl Textures {
                 if let (None, Some(p)) = (&bytes, &path) {
                     self.missed.push((name.to_string(), p.clone()));
                 }
-                let decoded = bytes.and_then(|b| decode(&b));
+                let decoded = bytes.as_ref().and_then(|b| decode(b));
                 let id = match decoded {
                     Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d),
                     _ => MISSING,
                 };
+                if let (true, Some(b)) = (id != MISSING, bytes) {
+                    self.note_gif(id, self.layers.len() - 1, b);
+                }
                 self.by_name.insert(name.to_string(), id);
                 if let (true, Some(p)) = (id != MISSING, path) {
                     self.named.push((id, p));
@@ -211,6 +224,18 @@ impl Textures {
         };
         self.by_path.insert(path.to_string(), id);
         id
+    }
+
+    /// A model is drawn in texture `id`, the image at `path` or, inside the
+    /// model, `file`: Advanced looks for its material maps.
+    pub fn note_model(&mut self, id: u32, path: &str, file: Option<&std::sync::Arc<[u8]>>) {
+        if id <= CLEAR || !self.of_models.insert(id) {
+            return;
+        }
+        match file {
+            Some(f) => self.pictures.push((id, f.clone())),
+            None => self.named.push((id, path.to_string())),
+        }
     }
 
     /// Whether the image at `path` was looked for and is not there (one that
@@ -349,6 +374,7 @@ impl Textures {
             Some((bytes, size))
         });
         let mut jobs: Vec<(usize, u32, Vec<u8>)> = Vec::new();
+        let mut gifs: Vec<(usize, u32, Vec<u8>)> = Vec::new();
         let ids = headed
             .into_iter()
             .map(|h| {
@@ -358,6 +384,9 @@ impl Textures {
                     return None;
                 }
                 let (layer, id) = self.allocate(bucket, size, placeholder);
+                if crate::gif_textures::is_gif(&bytes) {
+                    gifs.push((layer, id, bytes.clone()));
+                }
                 jobs.push((layer, id, bytes));
                 Some(id)
             })
@@ -389,7 +418,30 @@ impl Textures {
             left,
             cancel,
         });
+        for (layer, id, bytes) in gifs {
+            self.note_gif(id, layer, bytes);
+        }
         ids
+    }
+
+    /// Texture `id` was just given `layer`: if `bytes` are a GIF's, it plays.
+    fn note_gif(&mut self, id: u32, layer: usize, bytes: Vec<u8>) {
+        if crate::gif_textures::is_gif(&bytes) {
+            let side = BUCKETS[self.layers[layer].bucket];
+            self.gifs.add(id, layer, side, std::sync::Arc::new(bytes));
+        }
+    }
+
+    /// Show each animated texture's frame at `clock` seconds of unpaused
+    /// Play; `None` (not playing): its first.
+    pub fn animate(&mut self, clock: Option<f64>) {
+        for (layer, id, mips) in self.gifs.animate(clock) {
+            // Its still has to be uploaded first.
+            self.layers[layer].mips = mips;
+            if !self.ready.contains(&(layer, id)) {
+                self.ready.push((layer, id));
+            }
+        }
     }
 
     /// The texture of a name already known (`resolve` without loading):
@@ -462,6 +514,11 @@ impl Textures {
         self.means[id as usize] = Some(d.mean);
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
+    }
+
+    /// The source pixel size of texture `id`'s image.
+    pub fn size_of(&self, id: u32) -> (u32, u32) {
+        self.sizes.get(id as usize).copied().unwrap_or((1, 1))
     }
 
     /// The mean colour (0..1) of texture `id`'s pixels; None while they

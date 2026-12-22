@@ -32,8 +32,7 @@
 //!
 //! The scenery models (not bodies) are `crate::model_collision::scenery`,
 //! filed in the grid before the bodies are registered and settled.
-//!
-//! Not ported: `update_rotations`.
+//! `update_rotations` is `crate::model_rotate`.
 
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;
@@ -104,6 +103,16 @@ pub fn body_of(
     let (mut desc, placed) = body_parts(kind, pos, props, assets, bounds, collision)?;
     desc.mesh = placed.and_then(|e| e.columns());
     Some(desc)
+}
+
+/// The type of thing row `r` as [`body_of`] asks it: nothing with the
+/// Physics setting Off, when a prop_physics is the scenery it looks like.
+fn body_kind(world: &World, r: usize) -> &str {
+    if world.physics_off {
+        ""
+    } else {
+        &world.things.kind[r]
+    }
 }
 
 /// [`body_of`] with its mesh not worked out yet: the body with no mesh, and
@@ -294,7 +303,7 @@ impl PropPhysics {
         for r in 0..world.things.len() {
             let t = &world.things;
             body_of(
-                &t.kind[r],
+                body_kind(world, r),
                 t.pos[r].to_array(),
                 &t.props[r],
                 assets,
@@ -310,7 +319,7 @@ impl PropPhysics {
         for r in 0..world.things.len() {
             let t = &world.things;
             if let Some(parts) = body_parts(
-                &t.kind[r],
+                body_kind(world, r),
                 t.pos[r].to_array(),
                 &t.props[r],
                 assets,
@@ -530,6 +539,55 @@ impl PropPhysics {
         if player.physics_enabled && !self.soma.is_empty() {
             self.soma.body_colliders(player, out);
         }
+    }
+
+    /// How far a shot along the unit ray gets before a physics Prop, within
+    /// `reach`: the body as it stands now. Not one carried or collected, a
+    /// physics brush (a brush of the world: where its body is) nor one of
+    /// `past` (explosive Props, met by their own box).
+    ///
+    /// Python tests the box a Prop's collision was built with, which stays
+    /// where the Prop stood when Play started.
+    pub fn stops_shot(
+        &self,
+        world: &World,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        reach: f64,
+        past: &[Handle],
+    ) -> Option<f64> {
+        self.soma.first_body(origin, dir, reach, |i| {
+            self.brushes[i].is_none()
+                && !self.soma.held[i]
+                && !past.contains(&self.things[i])
+                && world.things.row(self.things[i]).is_some_and(|r| {
+                    !world.things.props[r]
+                        .get("collect_collected")
+                        .is_some_and(fio_json::Value::truthy)
+                })
+        })
+    }
+
+    /// Whether a projectile at `point` is in a physics Prop
+    /// ([`stops_shot`](Self::stops_shot)'s).
+    pub fn stops_shot_at(&self, world: &World, point: [f64; 3], past: &[Handle]) -> bool {
+        self.stops_shot(world, point, [0.0; 3], 0.0, past).is_some()
+    }
+
+    /// The hard knocks of the last step's bodies that are listened to
+    /// (`Soma.on_impact`), in Python's order: the Prop and the speed.
+    pub fn take_impacts(&mut self) -> Vec<(Handle, f64)> {
+        use fio_physics::soma::after::Notice;
+        if self.soma.notices.is_empty() {
+            return Vec::new();
+        }
+        let told = std::mem::take(&mut self.soma.notices);
+        told.iter()
+            .filter_map(|n| match *n {
+                Notice::Impact { row, speed, .. } => Some((self.things[row], speed)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// `get_body(thing)`: the row of the thing's body.
@@ -778,7 +836,7 @@ impl PropPhysics {
         let r = world.things.row(h)?;
         let t = &world.things;
         let desc = body_of(
-            &t.kind[r],
+            body_kind(world, r),
             t.pos[r].to_array(),
             &t.props[r],
             assets,
@@ -813,7 +871,7 @@ impl PropPhysics {
             };
             let t = &world.things;
             if let Some(d) = body_of(
-                &t.kind[r],
+                body_kind(world, r),
                 t.pos[r].to_array(),
                 &t.props[r],
                 assets,
@@ -862,7 +920,7 @@ impl PropPhysics {
                 && world.things.row(h).is_some_and(|r| {
                     let t = &world.things;
                     body_of(
-                        &t.kind[r],
+                        body_kind(world, r),
                         t.pos[r].to_array(),
                         &t.props[r],
                         assets,

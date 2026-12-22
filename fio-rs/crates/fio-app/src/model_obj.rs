@@ -97,6 +97,8 @@ pub struct Mesh {
 pub trait AssetSource {
     fn bytes(&mut self, rel: &str) -> Option<Vec<u8>>;
     fn exists(&mut self, rel: &str) -> bool;
+    /// `asset_listdir`: the names in folder `rel`, sorted.
+    fn list(&mut self, rel: &str) -> Vec<String>;
 }
 
 impl AssetSource for fio_sim::assets::Assets {
@@ -105,6 +107,9 @@ impl AssetSource for fio_sim::assets::Assets {
     }
     fn exists(&mut self, rel: &str) -> bool {
         fio_sim::assets::Assets::exists(self, rel)
+    }
+    fn list(&mut self, rel: &str) -> Vec<String> {
+        fio_sim::assets::Assets::list(self, rel)
     }
 }
 
@@ -134,6 +139,12 @@ pub fn join_confined(parts: &[&str]) -> Option<String> {
         }
     }
     (!out.is_empty()).then(|| out.join("/"))
+}
+
+/// `confined_path('assets', *names)`: a path under `assets/` that does not
+/// climb out of it.
+pub fn under_assets(names: &[&str]) -> Option<String> {
+    join_confined(names).map(|p| format!("assets/{p}"))
 }
 
 /// The folders an authored project path may start with
@@ -304,7 +315,7 @@ impl Default for MtlMaterial {
 }
 
 /// `_parse_texture_map(parts)`: the file name after any map options.
-fn parse_texture_map(parts: &[&str]) -> Option<String> {
+pub fn parse_texture_map(parts: &[&str]) -> Option<String> {
     let mut i = 0;
     while i < parts.len() {
         let token = parts[i];
@@ -575,6 +586,70 @@ fn material_of<'a>(materials: &'a [(String, MtlMaterial)], name: &str) -> Option
     materials.iter().find(|(n, _)| n == name).map(|(_, m)| m)
 }
 
+/// `_load_mtl`: the materials of the OBJ at `path`, from its library or,
+/// when that is missing, a base-colour texture found beside the model.
+pub fn load_materials(
+    src: &mut dyn AssetSource,
+    path: &str,
+    d: &ObjData,
+) -> Vec<(String, MtlMaterial)> {
+    let mut materials = Vec::new();
+    if let Some(lib) = &d.mtllib {
+        let mtl_path = join_confined(&[dirname(path), lib]);
+        let text = mtl_path
+            .as_ref()
+            .and_then(|p| src.bytes(p))
+            .and_then(|b| String::from_utf8(b).ok());
+        match (mtl_path, text) {
+            (Some(p), Some(text)) => parse_mtl(&text, dirname(&p), &mut materials),
+            _ => discover_base_colour(src, path, d, &mut materials),
+        }
+    }
+    materials
+}
+
+/// `_discover_base_color_texture`: `<model>_BaseColor.png` in the model's
+/// folder or one just below it, for an OBJ exported without its library.
+fn discover_base_colour(
+    src: &mut dyn AssetSource,
+    path: &str,
+    d: &ObjData,
+    materials: &mut Vec<(String, MtlMaterial)>,
+) {
+    let dir = dirname(path);
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let stem = file.rfind('.').filter(|&i| i > 0).map_or(file, |i| &file[..i]);
+    let expected = format!("{}_basecolor.png", stem.to_lowercase());
+    let mut found = None;
+    for entry in src.list(dir) {
+        let at = format!("{dir}/{entry}");
+        if entry.to_lowercase() == expected && src.exists(&at) {
+            found = Some((dir.to_string(), entry));
+            break;
+        }
+        let below = src.list(&at);
+        let child = below
+            .into_iter()
+            .find(|c| c.to_lowercase() == expected && src.exists(&format!("{at}/{c}")));
+        if let Some(child) = child {
+            found = Some((at, child));
+            break;
+        }
+    }
+    let Some((mtl_dir, name)) = found else { return };
+    let material = MtlMaterial {
+        colour: [1.0; 3],
+        texture: Some(name),
+        mtl_dir,
+        ..Default::default()
+    };
+    let named = d.material_names.iter().flatten().filter(|n| !n.is_empty());
+    materials.extend(named.map(|n| (n.clone(), material.clone())));
+    if materials.is_empty() {
+        materials.push(("default".to_string(), material));
+    }
+}
+
 /// `OBJ(filepath)` then `_model_draw_groups`: the model at project path
 /// `path`, read through `src`. None when it does not load (Python's
 /// `is_loaded` false) or has no triangles to draw.
@@ -585,16 +660,7 @@ pub fn load_obj(src: &mut dyn AssetSource, path: &str) -> Option<Mesh> {
     }
     let text = String::from_utf8(bytes).ok()?;
     let d = parse_obj(&text)?;
-    let mut materials: Vec<(String, MtlMaterial)> = Vec::new();
-    if let Some(lib) = &d.mtllib {
-        if let Some(mtl_path) = join_confined(&[dirname(path), lib]) {
-            if let Some(text) = src.bytes(&mtl_path).and_then(|b| String::from_utf8(b).ok()) {
-                parse_mtl(&text, dirname(&mtl_path), &mut materials);
-            }
-        }
-        // `_discover_base_color_texture` (an OBJ whose MTL is missing) is
-        // not ported: such a model draws in its default colour.
-    }
+    let materials = load_materials(src, path, &d);
     let mesh = build_mesh(&d, &materials, |dir, name| resolve_texture(src, dir, name));
     (!mesh.vertices.is_empty()).then_some(mesh)
 }
@@ -744,6 +810,28 @@ mod tests {
         fn exists(&mut self, rel: &str) -> bool {
             self.0.iter().any(|(p, _)| *p == rel)
         }
+        fn list(&mut self, rel: &str) -> Vec<String> {
+            let below = |p: &&str| Some(p.strip_prefix(rel)?.strip_prefix('/')?.to_string());
+            let names = self.0.iter().filter_map(|(p, _)| below(p));
+            let first = names.map(|n| n.split('/').next().unwrap_or("").to_string());
+            first.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+        }
+    }
+
+    #[test]
+    fn a_base_colour_stands_in_for_a_missing_library() {
+        let obj = "mtllib gone.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nusemtl body\nf 1 2 3\n";
+        let mut files = Files(vec![
+            ("assets/models/Lamp.obj", obj),
+            ("assets/models/a/other_BaseColor.png", ""),
+            ("assets/models/maps/lamp_BaseColor.png", ""),
+        ]);
+        let mesh = load_obj(&mut files, "assets/models/Lamp.obj").unwrap();
+        assert_eq!(mesh.groups[0].colour, [1.0; 3]);
+        assert_eq!(
+            mesh.groups[0].texture.as_ref().unwrap().direct.as_deref(),
+            Some("assets/models/maps/lamp_BaseColor.png")
+        );
     }
 
     #[test]

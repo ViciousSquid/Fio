@@ -128,7 +128,8 @@ pub fn edge_colour(neon: bool, icon: usize) -> [f32; 3] {
 }
 
 /// `PickupLook`: `[Appearance] pickup_style` (Neon or Flat) and
-/// `pickup_rotates`.
+/// `pickup_rotates`. Spinning coins unless the settings say otherwise (the
+/// owner's choice; Python's default is Neon).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PickupLook {
     pub neon: bool,
@@ -138,7 +139,7 @@ pub struct PickupLook {
 impl Default for PickupLook {
     fn default() -> Self {
         PickupLook {
-            neon: true,
+            neon: false,
             rotates: true,
         }
     }
@@ -150,7 +151,7 @@ impl PickupLook {
         let style =
             crate::settings::get_ini(text, "Appearance", "pickup_style").unwrap_or_default();
         // normalize_pickup_style: a name or a label; the default otherwise.
-        let neon = !matches!(style.trim().to_lowercase().as_str(), "flat");
+        let neon = style.trim().eq_ignore_ascii_case("neon");
         let rotates = crate::settings::get_ini(text, "Appearance", "pickup_rotates")
             .and_then(|v| crate::settings::parse_bool(&v))
             .unwrap_or(true);
@@ -1575,6 +1576,8 @@ mod tests {
             }
         );
         assert_eq!(PickupLook::from_ini(""), PickupLook::default());
+        assert_eq!(PickupLook::default().shape(), SPIN_ROUND);
+        assert!(PickupLook::from_ini("[Appearance]\npickup_style = Neon\n").neon);
     }
 
     #[test]

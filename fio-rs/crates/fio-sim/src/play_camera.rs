@@ -250,6 +250,26 @@ impl PlaySession {
         })
     }
 
+    /// The vertical view angle (degrees) to draw this frame with: a
+    /// cinematic's own, or the player's, widened in First Person by the
+    /// dolly zoom triggers they walk through (`render_state.view_fov`).
+    ///
+    /// Deviation: Python culls a cinematic by its shot's angle but draws it
+    /// with the player's; here its shots are drawn as they were set up (the
+    /// Cutscene Wizard shows them so).
+    pub fn view_fov(&self) -> f64 {
+        let own = crate::dolly_zoom::PLAYER_FOV;
+        if let Some(shot) = &self.cutscene.state {
+            return shot.fov.filter(|_| shot.cam_pos.is_some()).unwrap_or(own);
+        }
+        let c = &self.play_camera;
+        if c.mode != CameraMode::FirstPerson || c.tween.is_some() {
+            return own;
+        }
+        let t = (self.accumulator / crate::TICK_DT).clamp(0.0, 1.0);
+        self.gameplay.state.dolly.view_fov(own, t)
+    }
+
     /// Work out this frame's view. A cinematic has the camera to itself; a
     /// zoomed screen takes it from here ([`PlaySession::gui_camera`]).
     pub fn place_camera(&mut self, world: &World) {
@@ -468,7 +488,10 @@ impl PlaySession {
         rows.sort_unstable();
         rows.dedup();
         for row in rows {
-            if grid.row_passes(row) & PASS_SHOTS != 0 {
+            // (A mesh proxy is met by its triangles, below.)
+            if grid.row_passes(row) & PASS_SHOTS != 0
+                || grid.row_kind(row) & fio_physics::grid::kind::PROXY != 0
+            {
                 continue;
             }
             let b = grid.row_aabb(row);

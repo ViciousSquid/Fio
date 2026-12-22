@@ -9,6 +9,7 @@
 use fio_ai::rng::PyRandom;
 use fio_geometry::py;
 use fio_json::{Map, Value};
+use fio_math::det;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -206,7 +207,8 @@ pub enum Rules {
     Python,
     /// Steps and raised floors take the random textures the rest of the map
     /// has, and what would be made inside a staircase (the exit, a monster,
-    /// a pickup) stands on it instead.
+    /// a pickup) stands on it instead. The player starts facing the longest
+    /// open view, never a wall (Python's always faces the same way).
     Fixed,
 }
 
@@ -398,6 +400,61 @@ impl Grid {
             }
         }
     }
+}
+
+/// Which way `angle` (a PlayerStart's, degrees) looks, on the ground.
+fn heading(angle: f64) -> (f64, f64) {
+    let a = angle.to_radians();
+    (-det::cos(a), -det::sin(a))
+}
+
+/// How far one looks at `angle` from `eye` before a brush is in the way,
+/// each a unit bigger all round: a look along a wall's face meets it.
+fn clear(brushes: &[Value], eye: [f64; 3], angle: f64) -> f64 {
+    let (dx, dz) = heading(angle);
+    let dir = [dx, 0.0, dz];
+    let num = |b: &Value, k: &str, i: usize| b.get(k).and_then(|v| v.as_array()?[i].as_f64()).unwrap_or(0.0);
+    let mut near = f64::INFINITY;
+    for b in brushes {
+        let (mut t0, mut t1) = (0.0f64, near);
+        for i in 0..3 {
+            let (centre, half) = (num(b, "pos", i) - eye[i], num(b, "size", i) / 2.0 + 1.0);
+            let (lo, hi) = (centre - half, centre + half);
+            if dir[i] == 0.0 {
+                if lo > 0.0 || hi < 0.0 {
+                    t1 = -1.0;
+                }
+                continue;
+            }
+            let (a, b) = (lo / dir[i], hi / dir[i]);
+            (t0, t1) = (t0.max(a.min(b)), t1.min(a.max(b)));
+        }
+        if t0 < t1 {
+            near = t0;
+        }
+    }
+    near
+}
+
+/// The angle of a PlayerStart with its eyes at `eye` that has the longest
+/// open view: the player never starts facing a wall. The view is as wide as
+/// 20 degrees, so that it is not the slit past a corner.
+fn clearest_angle(brushes: &[Value], eye: [f64; 3]) -> f64 {
+    let view = |a: f64| {
+        [-10.0, 0.0, 10.0]
+            .map(|off| clear(brushes, eye, a + off))
+            .into_iter()
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut best = (0.0, view(0.0));
+    for i in 1..72 {
+        let a = f64::from(i) * 5.0;
+        let far = view(a);
+        if far > best.1 {
+            best = (a, far);
+        }
+    }
+    best.0
 }
 
 const FACES: [&str; 6] = ["north", "south", "east", "west", "top", "down"];
@@ -740,6 +797,10 @@ pub fn create_map(
     let rooms = &grid.rooms;
     let (px, pz) = rooms[0].centre();
     let start = [px.into(), PLAYER_Y.into(), pz.into()];
+    let angle = match rules {
+        Rules::Python => 0.0,
+        Rules::Fixed => clearest_angle(&brushes, [px, PLAYER_Y as f64, pz]),
+    };
     let (gun, gun_name) = if rng.random() < 0.60 {
         ("gun1", "Prop_Gun1")
     } else {
@@ -758,7 +819,7 @@ pub fn create_map(
             object([
                 ("type", "playerstart".into()),
                 ("name", "PlayerStart_1".into()),
-                ("angle", 0.0.into()),
+                ("angle", angle.into()),
                 ("primary", true.into()),
                 ("creation_index", 0.into()),
                 ("id", "player_start".into()),

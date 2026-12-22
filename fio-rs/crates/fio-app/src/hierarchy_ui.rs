@@ -10,9 +10,17 @@ use fio_world::ObjectRef;
 /// Not in the native editor yet (the disabled entries' tooltip).
 const NOT_YET: &str = "Not in the native editor yet";
 
-/// Draw `entries`; the chosen one, with a checkable entry's new tick.
+/// Draw the menu's `entries`, the orange strip along its top and green along
+/// its submenus'; the chosen one, with a checkable entry's new tick.
 pub(crate) fn draw(ui: &mut Ui, entries: &[Entry]) -> Option<(Act, bool)> {
+    let chosen = lines(ui, entries);
+    crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
+    chosen
+}
+
+fn lines(ui: &mut Ui, entries: &[Entry]) -> Option<(Act, bool)> {
     let mut chosen = None;
+    crate::qt::menu(ui);
     for e in entries {
         match e {
             Entry::Sep => {
@@ -20,9 +28,10 @@ pub(crate) fn draw(ui: &mut Ui, entries: &[Entry]) -> Option<(Act, bool)> {
             }
             Entry::Sub { label, entries } => {
                 ui.menu_button(label.as_str(), |ui| {
-                    if let Some(c) = draw(ui, entries) {
+                    if let Some(c) = lines(ui, entries) {
                         chosen = Some(c);
                     }
+                    crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                 });
             }
             Entry::Act {
@@ -47,6 +56,12 @@ pub(crate) fn draw(ui: &mut Ui, entries: &[Entry]) -> Option<(Act, bool)> {
                         true,
                     ),
                 };
+                // A tag's own circle at the end of its line.
+                if let Act::Tag(Some(c)) = act {
+                    if let Some([r, g, b]) = hm::tag_colour(c) {
+                        super::ui_tag(ui.painter(), egui::pos2(ui.max_rect().right() - 10.0, resp.rect.center().y), 5.0, egui::Color32::from_rgb(r, g, b));
+                    }
+                }
                 let resp = if !*enabled {
                     resp.on_disabled_hover_text(NOT_YET)
                 } else if tip.is_empty() {
@@ -68,7 +83,13 @@ impl App {
     /// Run the hierarchy menu's `a` on `targets` (the clicked rows).
     pub(crate) fn run_hierarchy_act(&mut self, targets: Vec<ObjectRef>, a: Act, checked: bool) {
         match &a {
-            Act::Curve | Act::Focus | Act::Inspect => {}
+            Act::Inspect => {}
+            Act::Curve(a) => {
+                if let Some(&ObjectRef::Brush(h)) = targets.first() {
+                    self.run_curve_act(h, *a);
+                }
+            }
+            Act::Focus => self.focus_on(&targets),
             Act::SelectGroup { name, id } => {
                 let members = crate::io_ui::resolve_group(&self.ed.world, name, id)
                     .map(|g| g.members)

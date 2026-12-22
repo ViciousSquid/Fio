@@ -201,6 +201,9 @@ pub struct Frame {
     /// sky is hidden (`_env_reflect_fallback`), linear.
     pub indoor: [f64; 3],
     pub fallback: [f64; 3],
+    /// The reflections' map is a probe's: what its texels are multiplied
+    /// by (`HdEnv::probe_gain`), else 0.
+    pub probe: f64,
 }
 
 impl Frame {
@@ -247,10 +250,10 @@ impl Frame {
                     0.0
                 },
                 if fx.reflections { 1.0 } else { 0.0 },
-                (512f64.log2() - 2.0) as f32,
+                (512f64.log2() - if self.probe > 0.0 { 3.0 } else { 2.0 }) as f32,
                 (fio_app::hd::REFLECTION_MAX_LOD as f64).min(levels) as f32,
             ],
-            [0.0, fx.ssr_steps as f32, 1.0, 0.0],
+            if self.probe > 0.0 { [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0] } else { [0.0, fx.ssr_steps as f32, 1.0, 0.0] },
             [indoor[0], indoor[1], indoor[2], 0.0],
             [fallback[0], fallback[1], fallback[2], 0.0],
             [thr as f32, (thr * 0.5).max(1e-3) as f32, 0.0, 0.0],
@@ -359,10 +362,10 @@ fn level_view(t: &wgpu::Texture, level: u32) -> wgpu::TextureView {
 impl Post {
     pub fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
         hdr_format: wgpu::TextureFormat,
         out_format: wgpu::TextureFormat,
         env: wgpu::TextureView,
+        noise: wgpu::TextureView,
     ) -> Post {
         let tex = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
@@ -489,32 +492,6 @@ impl Post {
                 ..Default::default()
             })
         };
-        // Python's noise texture, byte for byte (`_env_noise`).
-        let size = wgpu::Extent3d {
-            width: 256,
-            height: 256,
-            depth_or_array_layers: 1,
-        };
-        let noise_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("noise"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            noise_tex.as_image_copy(),
-            &fio_app::hd_noise::noise_bytes(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(256 * 4),
-                rows_per_image: Some(256),
-            },
-            size,
-        );
         Post {
             layout,
             pipes,
@@ -526,7 +503,7 @@ impl Post {
             }),
             lin: sampler(wgpu::AddressMode::ClampToEdge),
             rep: sampler(wgpu::AddressMode::Repeat),
-            noise: noise_tex.create_view(&Default::default()),
+            noise,
             env,
             dummy: texture(device, [1, 1], hdr_format, 1).create_view(&Default::default()),
             hdr_format,
@@ -582,6 +559,12 @@ impl Post {
                 },
             ],
         })
+    }
+
+    /// Another map for the reflections: the targets made before still read
+    /// the last one, and must be made again.
+    pub fn set_env(&mut self, env: wgpu::TextureView) {
+        self.env = env;
     }
 
     /// The HD frame's targets for a view of `size`, reading `depth` (the
@@ -911,6 +894,7 @@ mod tests {
             time: 0.0,
             indoor: [0.01; 3],
             fallback: [0.01; 3],
+            probe: 0.0,
         };
         let mut enc = device.create_command_encoder(&Default::default());
         post.begin(queue, &frame);
@@ -999,7 +983,7 @@ mod tests {
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
-        let mut post = Post::new(&device, &queue, HDR, OUT, env);
+        let mut post = Post::new(&device, HDR, OUT, env, crate::hd_env::noise_texture(&device, &queue));
         let all = Effects::new(&fio_app::hd::Look::default(), &fio_app::hd::HD_HIGH);
         let none = Effects {
             bloom: 0.0,

@@ -147,12 +147,6 @@ fn comparable(mut save: Map) -> Value {
             m.remove("patrol_warn_missing");
         }
     });
-    if let Some(t) = runtime
-        .get_mut("texture_lights")
-        .and_then(Value::as_object_mut)
-    {
-        t.remove("lights");
-    }
     Value::Object(save)
 }
 
@@ -227,26 +221,6 @@ impl Play {
     }
 }
 
-/// A map's texture lights write the colour of the lights they feed, which
-/// Rust does not do: those lights are in Python's delta only.
-fn drop_texture_lights(save: &mut Map) {
-    let fed: Vec<String> = save
-        .get("runtime")
-        .and_then(|r| r.get("texture_lights")?.get("lights")?.as_object())
-        .map(|m| m.iter().map(|(k, _)| k.to_string()).collect())
-        .unwrap_or_default();
-    let things = save.get_mut("delta").and_then(|d| {
-        d.as_object_mut()?
-            .get_mut("level")?
-            .as_object_mut()?
-            .get_mut("things")?
-            .as_array_mut()
-    });
-    if let Some(things) = things {
-        things.retain(|t| !doc::thing_record_id(t).is_some_and(|id| fed.iter().any(|f| f == id)));
-    }
-}
-
 /// The save is loaded into a new session, which then plays as Python's does
 /// from the same save.
 fn plays_on_as_python(dir: &str, name: &str) {
@@ -286,7 +260,6 @@ fn plays_on_as_python(dir: &str, name: &str) {
             .and_then(Value::as_object)
             .expect("save")
             .clone();
-        drop_texture_lights(&mut want);
         if to == SAVE_AT && name == "Office_Floor" {
             // A stopped leaf is drawn at its turn from the load on: Python
             // turns it on the next tick.
@@ -320,7 +293,6 @@ fn a_save_is_the_one_python_makes_at_the_same_moment() {
         let mut play = Play::start(name);
         play.play(1, SAVE_AT);
         let mut want = doc::read(fixture(&format!("{name}.fiosave"))).expect("a valid save");
-        drop_texture_lights(&mut want);
         if name == "Office_Floor" {
             // A leaf waiting for the player to move is saved as opening:
             // Python saves it stopped, where it would stay for good.
@@ -1334,4 +1306,33 @@ fn how_long_a_save_holds_the_world() {
         );
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Lights on paths, lights and decals on movers and turning models
+/// (`diff/fixtures/play_inputs`) carry on from a save as if never
+/// interrupted.
+#[test]
+fn journeys_and_what_movers_carry_go_on_after_a_load() {
+    for name in ["light_paths", "parented", "rotates"] {
+        let path = format!("../fio-rs/diff/fixtures/play_inputs/maps/{name}");
+        for save_at in [40, 150] {
+            let mut a = Play::start(&path);
+            a.play(1, save_at);
+            let save = through_text(&a.full());
+            if name == "light_paths" {
+                assert!(runtime(&save, "light_paths").truthy(), "nothing saved");
+            }
+            let mut b = Play::start(&path);
+            assert_eq!(b.load(save), (doc::SAVE_MODE_FULL, ""));
+            for t in save_at..=save_at + 60 {
+                if t > save_at {
+                    a.play(t, t);
+                    b.play(t, t);
+                }
+                assert_same(&format!("{name}@{save_at} tick {t}"), &a.full(), &b.full());
+                let at = |p: &Play| p.world.things.pos.to_vec();
+                assert_eq!(at(&a), at(&b), "{name}@{save_at} tick {t}");
+            }
+        }
+    }
 }

@@ -68,10 +68,24 @@ pub fn bicubic_rgb(rgba: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
     resample::<3>(rgba, sw, sh, w, h)
 }
 
-/// `Image.resize((w, h))` (BICUBIC) of an RGBA image, as RGBA8 (Pillow
-/// resamples the four bands alike, not premultiplied).
+/// `Image.resize((w, h))` (BICUBIC) of an RGBA image, as RGBA8: resampled
+/// premultiplied (`rgbA2rgba`, `rgba2rgbA` of `libImaging/Convert.c`), so
+/// that a transparent pixel's colour does not leak into its neighbours.
 pub fn bicubic_rgba(rgba: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
-    resample::<4>(rgba, sw, sh, w, h)
+    let mut pre = rgba.to_vec();
+    for p in pre.chunks_exact_mut(4).filter(|p| p[3] != 255) {
+        for c in 0..3 {
+            let t = u32::from(p[c]) * u32::from(p[3]) + 128;
+            p[c] = (((t >> 8) + t) >> 8) as u8;
+        }
+    }
+    let mut out = resample::<4>(&pre, sw, sh, w, h);
+    for p in out.chunks_exact_mut(4).filter(|p| p[3] != 255 && p[3] != 0) {
+        for c in 0..3 {
+            p[c] = (255 * u32::from(p[c]) / u32::from(p[3])).min(255) as u8;
+        }
+    }
+    out
 }
 
 /// `Image.reduce((fx, fy))` of an RGBA8 image (`libImaging/Reduce.c`):

@@ -58,6 +58,11 @@ pub enum Command {
         origin: DVec3,
         dir: DVec3,
     },
+    /// Shift+Alt+click in the 3D view: the next object along the ray.
+    Cycle3d {
+        origin: DVec3,
+        dir: DVec3,
+    },
     Nudge {
         view: ViewKind,
         arrow: Arrow,
@@ -146,6 +151,19 @@ pub enum Command {
         label: String,
         commands: Vec<Command>,
     },
+    /// "Leaves flames behind", ticked or not ([`Editor::leave_flames`],
+    /// [`Editor::clear_flames`]), and which fire ([`Editor::set_flames`]).
+    Flames(Handle, bool),
+    FlamesFire(Handle, String),
+    /// CSG Subtract with this brush ([`Editor::subtract`]).
+    Subtract(Handle),
+    /// Hollow a box, or make it a room ([`Editor::hollow`],
+    /// [`Editor::make_room`]).
+    Hollow {
+        brush: Handle,
+        thickness: f64,
+        room: bool,
+    },
     /// Tools > Autocaulk ([`Editor::autocaulk`]).
     Autocaulk,
     /// Top-level map values changed as one undo step (the terrains'; `None`
@@ -226,6 +244,8 @@ pub enum Command {
     CollisionDiscard {
         thing: Handle,
     },
+    /// The curve tools (`curves.rs`).
+    Curve(crate::curves::CurveCommand),
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -283,7 +303,31 @@ impl Editor {
     /// Apply one command: the editor's only way in for an app.
     pub fn apply(&mut self, c: &Command) -> Outcome {
         use Command as C;
+        // A bend in progress has the mouse and the map until it is kept or
+        // cancelled: the 2D views' presses do nothing, and any other edit
+        // keeps the bend first.
+        if self.bend.is_some() {
+            match c {
+                C::Press2d { .. } | C::Move2d { .. } | C::Release2d { .. } => return Outcome::Done,
+                C::Curve(crate::curves::CurveCommand::Bend(_))
+                | C::PruneSelection
+                | C::ShowInPanel
+                | C::GridHalve
+                | C::GridDouble => {}
+                C::Select(o) if *o == self.selection => {}
+                _ => {
+                    self.end_bend(true);
+                }
+            }
+        }
+        // Points held in a view are let go before anything else is done.
+        if self.points.dragging()
+            && !matches!(c, C::Curve(crate::curves::CurveCommand::Points(_)) | C::PruneSelection | C::ShowInPanel)
+        {
+            self.apply(&C::Curve(crate::curves::CurveCommand::Points(crate::curves::PointCommand::Release)));
+        }
         match c {
+            C::Curve(c) => self.curve_command(c),
             C::Select(objs) => {
                 self.set_selection(objs.iter().copied());
                 Outcome::Done
@@ -294,6 +338,7 @@ impl Editor {
             }
             C::PruneSelection => {
                 self.prune_selection();
+                self.check_bend();
                 Outcome::Done
             }
             C::Press2d {
@@ -353,6 +398,7 @@ impl Editor {
                 )
             }
             C::Click3d { origin, dir } => Outcome::Picked(self.click_3d(*origin, *dir)),
+            C::Cycle3d { origin, dir } => Outcome::Picked(self.cycle_3d(*origin, *dir)),
             C::Nudge { view, arrow, shift } => {
                 let changed = self.nudge(*view, *arrow, *shift);
                 Outcome::Changed(changed.then(String::new))
@@ -445,6 +491,15 @@ impl Editor {
                 });
                 Outcome::Changed(changed.then(|| label.clone()))
             }
+            C::Flames(h, true) => Outcome::Toast(self.leave_flames(*h).map_err(|e| e.to_string())),
+            C::Flames(h, false) => Outcome::Changed(self.clear_flames(*h).then(String::new)),
+            C::FlamesFire(h, texture) => Outcome::Changed(self.set_flames(*h, texture).then(String::new)),
+            C::Subtract(h) => Outcome::Changed(self.subtract(*h).map(|_| String::new())),
+            C::Hollow { brush, thickness, room } => Outcome::Toast(if *room {
+                self.make_room(*brush, *thickness).map(|n| format!("Created room with {thickness} unit walls and {n} light(s)"))
+            } else {
+                self.hollow(*brush, *thickness).map(|_| format!("Hollowed with {thickness} unit walls"))
+            }),
             C::Autocaulk => Outcome::Toast(Ok(match self.autocaulk() {
                 0 => "Autocaulk: no occluded faces found".into(),
                 n => format!("Autocaulk applied: caulked {n} face(s)"),
@@ -464,10 +519,12 @@ impl Editor {
             }
             C::GridHalve => {
                 self.grid.halve();
+                self.bend_grid_changed();
                 Outcome::Done
             }
             C::GridDouble => {
                 self.grid.double();
+                self.bend_grid_changed();
                 Outcome::Done
             }
             C::SetConnections { object, label, io } => Outcome::Changed(

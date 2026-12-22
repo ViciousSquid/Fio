@@ -29,11 +29,12 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::mpsc;
 
-use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, KIND_MODEL};
+use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, ENT_MONSTER, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
 
 use crate::model_glb;
 use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
+use crate::model_wire::Wire;
 
 /// One model instance as the shader reads it: the model matrix (its
 /// rotation and scale, the row's position in its last column), the normal
@@ -67,7 +68,10 @@ pub struct GpuMaterial {
     /// is textured.
     pub tex: u32,
     pub textured: u32,
-    pub _pad: [u32; 2],
+    /// The colour a textured group is shaded in where nothing is textured
+    /// (the Solid Lit display), as `unpack4x8unorm` reads it.
+    pub solid: u32,
+    pub _pad: u32,
 }
 
 /// The classes the model pass draws, in draw order.
@@ -124,8 +128,11 @@ pub struct ModelCache {
     root: std::path::PathBuf,
     ids: HashMap<String, u32>,
     pub models: Vec<Model>,
+    /// Each model's edges for the 2D views (None: loading, or it has none
+    /// to draw).
+    pub wires: Vec<Option<std::sync::Arc<Wire>>>,
     tx: Option<mpsc::Sender<(u32, String)>>,
-    rx: Option<mpsc::Receiver<(u32, Option<Mesh>)>>,
+    rx: Option<mpsc::Receiver<Loaded>>,
     loading: usize,
     /// The paths whose model file is not there, as the loader found out (the
     /// console's Missing list drains it).
@@ -140,6 +147,7 @@ impl ModelCache {
             root: root.to_path_buf(),
             ids: HashMap::new(),
             models: Vec::new(),
+            wires: Vec::new(),
             tx: None,
             rx: None,
             loading: 0,
@@ -156,6 +164,7 @@ impl ModelCache {
         let id = self.models.len() as u32;
         self.ids.insert(path.to_string(), id);
         self.models.push(Model::Loading);
+        self.wires.push(None);
         if self.tx.is_none() {
             let (tx, jobs) = mpsc::channel();
             let (done, rx) = mpsc::channel();
@@ -199,8 +208,9 @@ impl ModelCache {
             }
         }
         let any = !got.is_empty();
-        for (id, mesh) in got {
+        for (id, mesh, wire) in got {
             self.finish(id, mesh);
+            self.wires[id as usize] = wire;
         }
         any
     }
@@ -220,8 +230,9 @@ impl ModelCache {
                 }
             }
         }
-        for (id, mesh) in got {
+        for (id, mesh, wire) in got {
             self.finish(id, mesh);
+            self.wires[id as usize] = wire;
         }
         // A model the loader never answered for (it stopped): failed.
         for m in &mut self.models {
@@ -265,6 +276,9 @@ impl Drop for ModelCache {
     }
 }
 
+/// What the loader sends back: the model, and its edges.
+type Loaded = (u32, Option<Mesh>, Option<std::sync::Arc<Wire>>);
+
 /// A model read on the loader thread, before its mesh is laid out.
 enum Staged {
     /// An OBJ: its file, parsed text, materials and their textures.
@@ -285,7 +299,7 @@ enum Staged {
 fn loader(
     root: std::path::PathBuf,
     jobs: mpsc::Receiver<(u32, String)>,
-    done: mpsc::Sender<(u32, Option<Mesh>)>,
+    done: mpsc::Sender<Loaded>,
     missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
     enum Read {
@@ -337,19 +351,7 @@ fn loader(
                 let staged = parsed.map(|p| match p {
                     Err((g, tex)) => Staged::Gltf(g, tex),
                     Ok((file, d)) => {
-                        let mut materials = Vec::new();
-                        if let Some(lib) = &d.mtllib {
-                            let dir = file.rfind('/').map_or("", |i| &file[..i]);
-                            if let Some(mtl) = model_obj::join_confined(&[dir, lib]) {
-                                if let Some(text) =
-                                    assets.bytes(&mtl).and_then(|b| String::from_utf8(b).ok())
-                                {
-                                    let mtl_dir =
-                                        mtl.rfind('/').map_or("", |i| &mtl[..i]).to_string();
-                                    model_obj::parse_mtl(&text, &mtl_dir, &mut materials);
-                                }
-                            }
-                        }
+                        let materials = model_obj::load_materials(&mut assets, &file, &d);
                         let refs: Vec<Option<TexRef>> = materials
                             .iter()
                             .map(|(_, m)| {
@@ -390,7 +392,8 @@ fn loader(
                     };
                     (!mesh.vertices.is_empty()).then_some(mesh)
                 });
-                (id, mesh)
+                let wire = mesh.as_ref().and_then(Wire::of).map(std::sync::Arc::new);
+                (id, mesh, wire)
             })
         });
         for m in meshes {
@@ -433,6 +436,12 @@ fn tinted(c: [f32; 3], tint: Option<[f32; 3]>) -> [f32; 3] {
     }
 }
 
+/// A colour packed for the shader's `unpack4x8unorm`.
+fn unorm8(c: [f32; 3]) -> u32 {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    b(c[0]) | b(c[1]) << 8 | b(c[2]) << 16 | 255 << 24
+}
+
 pub struct Models {
     pub cache: ModelCache,
     /// Scripted runs: wait for every model (and its textures) as soon as
@@ -463,6 +472,8 @@ pub struct Models {
     visible: Vec<bool>,
     pub runs: Vec<Run>,
     pub instances: Vec<ModelInstance>,
+    /// Which instances are monsters (a reflection probe leaves them out).
+    pub monsters: Vec<bool>,
     /// Bumped when the runs (and with them every instance) are rebuilt.
     pub plan_version: u64,
     /// Instances rewritten since the GPU last took them (a plan rebuild
@@ -492,6 +503,7 @@ impl Models {
             row_instance: Vec::new(),
             visible: Vec::new(),
             runs: Vec::new(),
+            monsters: Vec::new(),
             instances: Vec::new(),
             plan_version: 0,
             dirty: Vec::new(),
@@ -519,6 +531,11 @@ impl Models {
         self.dirty.clear();
         self.plan_version += 1;
         self.version += 1;
+    }
+
+    /// The model a recipe draws (`EntityTable::model_recipe_id`).
+    pub fn model_of(&self, recipe: i32) -> Option<u32> {
+        self.recipe_model.get(usize::try_from(recipe).ok()?).copied()
     }
 
     /// Bring the runs and instances up to date with `table` (Play or Edit)
@@ -717,7 +734,11 @@ impl Models {
                     surface: [0.0; 4],
                     tex,
                     textured: 1,
-                    _pad: [0; 2],
+                    solid: unorm8(tinted(
+                        mesh.groups.first().map_or([0.8; 3], |g| g.colour),
+                        tint,
+                    )),
+                    _pad: 0,
                 });
                 self.recipe_draw[r] = Some(RecipeDraw {
                     model,
@@ -738,6 +759,9 @@ impl Models {
                             .as_deref()
                             .and_then(|t| t.lookup_path(&e.key))
                             .unwrap_or(crate::textures::MISSING);
+                        if let Some(t) = textures.as_deref_mut() {
+                            t.note_model(tex, &e.key, Some(&e.bytes));
+                        }
                         (tint.unwrap_or(white), tex, 1)
                     }
                     Some(TexRef {
@@ -747,10 +771,16 @@ impl Models {
                     }) => {
                         let tex = match textures.as_deref_mut() {
                             None => crate::textures::MISSING,
-                            Some(t) => direct
-                                .as_deref()
-                                .and_then(|p| t.resolve_path(p))
-                                .unwrap_or_else(|| t.resolve(name).0),
+                            Some(t) => match direct.as_deref() {
+                                Some(p) => match t.resolve_path(p) {
+                                    Some(id) => {
+                                        t.note_model(id, p, None);
+                                        id
+                                    }
+                                    None => t.resolve(name).0,
+                                },
+                                None => t.resolve(name).0,
+                            },
                         };
                         (tint.unwrap_or(white), tex, 1)
                     }
@@ -766,7 +796,8 @@ impl Models {
                     surface: s.map_or([0.0; 4], |s| [s[0], s[1], 0.0, 0.0]),
                     tex,
                     textured,
-                    _pad: [0; 2],
+                    solid: unorm8(tinted(g.colour, tint)),
+                    _pad: 0,
                 });
             }
             self.recipe_draw[r] = Some(RecipeDraw {
@@ -816,6 +847,7 @@ impl Models {
         self.inside = self.editor_inside(table, eye);
         self.runs.clear();
         self.instances.clear();
+        self.monsters.clear();
         self.dirty.clear();
         for (class, rows) in classes.iter_mut().enumerate() {
             rows.sort_by_key(|&(recipe, _)| recipe);
@@ -830,6 +862,7 @@ impl Models {
                     let first = self.instances.len() as u32;
                     for &(_, row) in &rows[i..j] {
                         self.row_instance[row] = self.instances.len() as u32;
+                        self.monsters.push(table.class_bits(row) & ENT_MONSTER != 0);
                         self.instances.push(instance(
                             table,
                             row,

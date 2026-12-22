@@ -38,6 +38,126 @@ pub struct MeshColumns {
     e2z: Vec<f64>,
     dy2: Vec<f64>,
     inv: Vec<f64>,
+    /// A big mesh's triangles by the square of ground they lie over.
+    squares: Option<Squares>,
+}
+
+/// From this many triangles a mesh's are filed by where they lie, so a
+/// column reads those over its point and not the whole model.
+const SQUARES_FROM: usize = 64;
+
+/// A mesh's triangles by square of the ground under it. A column's lowest
+/// and highest are order-free, so it answers as a walk of all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Squares {
+    x0: f64,
+    z0: f64,
+    /// Squares a unit.
+    per: f64,
+    nx: usize,
+    nz: usize,
+    /// Where each square's triangles start in `tris` (and the end).
+    start: Vec<u32>,
+    tris: Vec<u32>,
+}
+
+impl Squares {
+    fn new(m: &MeshColumns) -> Option<Squares> {
+        let n = m.len();
+        if n < SQUARES_FROM {
+            return None;
+        }
+        // Each triangle's box on the ground, with room for the slack at its
+        // edges and rounding.
+        let spans: Vec<[f64; 4]> = (0..n)
+            .map(|t| {
+                let (x, z) = (m.x0[t], m.z0[t]);
+                let (ax, az) = (x + m.e1x[t], z + m.e1z[t]);
+                let (bx, bz) = (x + m.e2x[t], z + m.e2z[t]);
+                let size = m.e1x[t].abs() + m.e1z[t].abs() + m.e2x[t].abs() + m.e2z[t].abs();
+                let pad = 8.0 * EDGE * size + 1e-9 * (1.0 + x.abs() + z.abs());
+                [
+                    x.min(ax).min(bx) - pad,
+                    z.min(az).min(bz) - pad,
+                    x.max(ax).max(bx) + pad,
+                    z.max(az).max(bz) + pad,
+                ]
+            })
+            .collect();
+        let mut b = spans[0];
+        for s in &spans {
+            b = [b[0].min(s[0]), b[1].min(s[1]), b[2].max(s[2]), b[3].max(s[3])];
+        }
+        let (w, d) = (b[2] - b[0], b[3] - b[1]);
+        // About a triangle a square, the squares square.
+        let side = (w * d / n as f64).sqrt().max(w.max(d) / 256.0);
+        if !(side > 0.0 && side.is_finite()) {
+            return None;
+        }
+        let per = 1.0 / side;
+        let count = |v: f64| ((v * per).floor() as usize + 1).min(257);
+        let mut sq = Squares {
+            x0: b[0],
+            z0: b[1],
+            per,
+            nx: count(w),
+            nz: count(d),
+            ..Squares::default()
+        };
+        let cells = |s: &[f64; 4]| {
+            let (i0, j0) = sq.at(s[0], s[1]);
+            let (i1, j1) = sq.at(s[2], s[3]);
+            (i0, j0, i1, j1)
+        };
+        let ranges: Vec<_> = spans.iter().map(cells).collect();
+        // Triangles lying over most of the model gain nothing by it.
+        let filed: usize = ranges
+            .iter()
+            .map(|&(i0, j0, i1, j1)| (i1 - i0 + 1) * (j1 - j0 + 1))
+            .sum();
+        if filed > 64 * n {
+            return None;
+        }
+        let mut start = vec![0u32; sq.nx * sq.nz + 1];
+        for &(i0, j0, i1, j1) in &ranges {
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    start[j * sq.nx + i + 1] += 1;
+                }
+            }
+        }
+        for k in 1..start.len() {
+            start[k] += start[k - 1];
+        }
+        let mut next = start.clone();
+        let mut tris = vec![0u32; *start.last().unwrap() as usize];
+        for (t, &(i0, j0, i1, j1)) in ranges.iter().enumerate() {
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let k = &mut next[j * sq.nx + i];
+                    tris[*k as usize] = t as u32;
+                    *k += 1;
+                }
+            }
+        }
+        (sq.start, sq.tris) = (start, tris);
+        Some(sq)
+    }
+
+    /// The square over `(x, z)`, the nearest for one outside.
+    fn at(&self, x: f64, z: f64) -> (usize, usize) {
+        let i = |v: f64, n: usize| (v.max(0.0) as usize).min(n - 1);
+        (
+            i((x - self.x0) * self.per, self.nx),
+            i((z - self.z0) * self.per, self.nz),
+        )
+    }
+
+    fn over(&self, x: f64, z: f64) -> &[u32] {
+        let (i, j) = self.at(x, z);
+        let k = j * self.nx + i;
+        &self.tris[self.start[k] as usize..self.start[k + 1] as usize]
+    }
 }
 
 impl MeshColumns {
@@ -67,6 +187,7 @@ impl MeshColumns {
             m.dy2.push(v2[1] - v0[1]);
             m.inv.push(1.0 / det);
         }
+        m.squares = Squares::new(&m);
         (!m.inv.is_empty()).then_some(m)
     }
 
@@ -86,18 +207,24 @@ impl MeshColumns {
         let (px, pz) = (x - shift[0], z - shift[2]);
         let mut low = f64::INFINITY;
         let mut high = f64::NEG_INFINITY;
-        for t in 0..self.inv.len() {
+        let mut meet = |t: usize| {
             let dx = px - self.x0[t];
             let dz = pz - self.z0[t];
             let u = (dx * self.e2z[t] - dz * self.e2x[t]) * self.inv[t];
             let v = (self.e1x[t] * dz - self.e1z[t] * dx) * self.inv[t];
             if !(u >= -EDGE && v >= -EDGE && u + v <= 1.0 + EDGE) {
-                continue;
+                return;
             }
             let height = self.y0[t] + u * self.dy1[t] + v * self.dy2[t];
             // np.minimum / np.maximum: a NaN wins.
             low = if low < height || low.is_nan() { low } else { height };
             high = if high > height || high.is_nan() { high } else { height };
+        };
+        match &self.squares {
+            Some(s) if px.is_finite() && pz.is_finite() => {
+                s.over(px, pz).iter().for_each(|&t| meet(t as usize))
+            }
+            _ => (0..self.inv.len()).for_each(meet),
         }
         if !high.is_finite() {
             return (f64::NAN, f64::NAN);
@@ -130,6 +257,35 @@ mod tests {
         assert_eq!(m.column(10.5, 0.5, [10.0, 3.0, 0.0]), (5.0, 5.0));
         assert!(MeshColumns::prepare(tris[2..].iter()).is_none());
         assert!(MeshColumns::prepare([[[f64::NAN; 3]; 3]].iter()).is_none());
+    }
+
+    /// A big mesh read by squares answers as a walk of every triangle.
+    #[test]
+    fn a_big_mesh_answers_as_its_whole_list() {
+        let mut seed = 7u64;
+        let mut r = |k: f64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / (1u64 << 31) as f64 * k
+        };
+        let tris: Vec<[[f64; 3]; 3]> = (0..900)
+            .map(|i| {
+                let size = if i % 50 == 0 { 300.0 } else { 20.0 };
+                let c = [r(400.0) - 100.0, r(80.0), r(150.0)];
+                std::array::from_fn(|_| std::array::from_fn(|k| c[k] + r(size)))
+            })
+            .collect();
+        let m = MeshColumns::prepare(tris.iter()).unwrap();
+        assert!(m.squares.is_some());
+        let whole = MeshColumns { squares: None, ..m.clone() };
+        let bits = |c: (f64, f64)| (c.0.to_bits(), c.1.to_bits());
+        for k in 0..6000 {
+            // Points anywhere, and exactly on corners.
+            let (x, z) = match k % 3 {
+                0 => (tris[k % 900][k % 3][0], tris[k % 900][k % 3][2]),
+                _ => (r(800.0) - 250.0, r(600.0) - 150.0),
+            };
+            assert_eq!(bits(m.column(x, z, [0.0; 3])), bits(whole.column(x, z, [0.0; 3])), "{x} {z}");
+        }
     }
 
     /// A tetrahedron's column runs from its lowest face to its highest.

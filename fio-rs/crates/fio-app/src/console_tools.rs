@@ -12,9 +12,9 @@ use fio_app::console::ToastLevel;
 use fio_app::debug_draw::{self, Noise, SoundReach};
 use fio_app::key_bindings::{self, Mods};
 use fio_app::missing::{model_path, normalise, MissingFiles, MAX_REQUESTERS};
+use fio_app::missing_scan::{self, brush_label, who_of as who};
 use fio_app::present_stats::{self, PresentStats};
 use fio_json::Value;
-use fio_logic::pystr::py_str;
 use fio_world::{Handle, ObjectRef};
 use std::time::Instant;
 use winit::keyboard::{KeyCode, ModifiersState};
@@ -22,6 +22,8 @@ use winit::keyboard::{KeyCode, ModifiersState};
 /// What these commands keep.
 pub(crate) struct Tools {
     pub(crate) missing: MissingFiles,
+    /// A scan for everything the map and the engine name, under way.
+    scan: Option<std::sync::mpsc::Receiver<Vec<missing_scan::Found>>>,
     /// `[KeyBindings]`: (key, command).
     pub(crate) binds: Vec<(String, String)>,
     /// `pos`'s window is open.
@@ -41,6 +43,7 @@ impl Tools {
     pub(crate) fn new(settings: &fio_app::settings::Settings) -> Tools {
         Tools {
             missing: Default::default(),
+            scan: None,
             binds: key_bindings::load(&settings.read_text()),
             pos: false,
             stats: Default::default(),
@@ -54,14 +57,17 @@ impl Tools {
     }
 }
 
+/// How far from the original a `clone` is put (`PICK_CLONE_OFFSET`).
+const PICK_CLONE_OFFSET: f64 = 32.0;
+
 /// What each kind of picked object takes (`PICK_COMMANDS`, without what
 /// this Fio cannot do: `console::PICK_UNAVAILABLE`).
 fn pick_verbs(kind: &str) -> &'static [&'static str] {
     match kind {
-        "monster" => &["kill", "unkill", "debug"],
+        "monster" => &["kill", "unkill", "debug", "clone"],
         "door" => &["open", "close"],
         "mover" => &["fire"],
-        _ => &["freeze", "unfreeze"],
+        _ => &["freeze", "unfreeze", "save", "clone"],
     }
 }
 
@@ -80,30 +86,52 @@ fn on_off(on: bool) -> &'static str {
     if on { "ON" } else { "OFF" }
 }
 
-/// `_who(thing, props)`: `monster 'imp'`, or its type alone.
-fn who(w: &fio_world::World, r: usize) -> String {
-    let p = &w.things.props[r];
-    let kind = p.get("type").filter(|v| v.truthy()).map(py_str).unwrap_or_else(|| w.things.kind[r].to_string());
-    match p.get("name").filter(|v| v.truthy()) {
-        Some(n) => format!("{kind} '{}'", py_str(n)),
-        None => kind,
-    }
-}
-
-/// `_brush_label(brush, index)`: its name, or its id's first part.
-fn brush_label(w: &fio_world::World, r: usize) -> String {
-    match w.brushes.records[r].get("name").filter(|v| v.truthy()) {
-        Some(n) => format!("brush {}", py_str(n)),
-        None => {
-            let id = w.brushes.ids[r].to_string();
-            let short = if id.len() == 36 { id.split('-').next().unwrap_or(&id) } else { &id };
-            format!("brush {}", if id.is_empty() { r.to_string() } else { short.to_string() })
-        }
-    }
-}
-
 impl App {
     // -- missing ---------------------------------------------------------------
+
+    /// `scan_missing_files()`, as a map is loaded and as Play starts (the
+    /// World home): what is named is read now, the files are looked for on
+    /// a thread and told by [`App::drain_scan`].
+    pub(crate) fn scan_missing_files(&mut self) {
+        let wants = missing_scan::wants(&self.ed.world);
+        let index = self.ui.assets.index_if_shown();
+        let root = self.root.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.tools.scan = Some(rx);
+        let ctx = self.egui_ctx.clone();
+        std::thread::spawn(move || {
+            let index = match index.filter(|i| i.root() == root && !i.stale()) {
+                Some(i) => i,
+                None => std::sync::Arc::new(fio_app::asset_index::AssetIndex::scan(&root)),
+            };
+            let found = wants.look(&index);
+            let some = !found.is_empty();
+            if tx.send(found).is_ok() && some {
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// Tell what the scan found, once it is done; `wait` for it.
+    pub(crate) fn drain_scan(&mut self, wait: bool) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.tools.scan else { return };
+        let found = match rx.try_recv() {
+            Err(TryRecvError::Empty) if wait => rx.recv().unwrap_or_default(),
+            Err(TryRecvError::Empty) => return,
+            found => found.unwrap_or_default(),
+        };
+        self.tools.scan = None;
+        for (path, kind, by) in found {
+            self.tell_missing(&path, Some(kind), &by);
+        }
+    }
+
+    fn tell_missing(&mut self, path: &str, kind: Option<&str>, by: &[String]) {
+        if let Some(line) = self.tools.missing.report(path, kind, by) {
+            self.ui.console.toast(ToastLevel::Warning, line, None);
+        }
+    }
 
     /// What the loaders found not to be there since the last call: recorded
     /// with who names it, and each new one told as a warning toast
@@ -149,14 +177,13 @@ impl App {
             found.push((m.path, Some(m.kind), by));
         }
         for (path, kind, by) in found {
-            if let Some(line) = self.tools.missing.report(&path, kind, &by) {
-                self.ui.console.toast(ToastLevel::Warning, line, None);
-            }
+            self.tell_missing(&path, kind, &by);
         }
     }
 
     /// `cmd_missing`: `missing [clear]`.
     pub(crate) fn cmd_missing(&mut self, a: &str) {
+        self.drain_scan(true);
         self.drain_missing();
         match a.trim().to_lowercase().as_str() {
             "" => {}
@@ -253,17 +280,44 @@ impl App {
         }
     }
 
+    /// `[Shortcuts]`' keys in Play with the mouse taken: Play / Stop, the
+    /// next renderer, the System Monitor, and the console where it was moved from the key below
+    /// Escape (which still opens it).
+    pub(crate) fn play_setting_key(&mut self, k: KeyCode) -> bool {
+        let names = self.press_names(k);
+        let keys = &self.ui.settings.prefs.keys;
+        let is = |key: &String| names.contains(key);
+        if is(&keys.play_mode) {
+            self.toggle_play();
+        } else if is(&keys.cycle_renderer) {
+            self.cycle_renderer();
+        } else if is(&keys.sysmon) {
+            self.toggle_sysmon();
+        } else if is(&keys.console) {
+            self.toggle_console();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// What a press of `k` with the modifiers held is called.
+    fn press_names(&self, k: KeyCode) -> Vec<String> {
+        let Some(key) = code_name(k) else { return Vec::new() };
+        let m = self.mods;
+        let has = |f: ModifiersState| m.contains(f);
+        let mods = Mods { meta: has(ModifiersState::SUPER), ctrl: has(ModifiersState::CONTROL), alt: has(ModifiersState::ALT), shift: has(ModifiersState::SHIFT) };
+        key_bindings::pressed(mods, &key)
+    }
+
     /// The user's keys in Play with the mouse taken (Fio's own Play keys
     /// come first). True when `k` ran something.
     pub(crate) fn play_binding(&mut self, k: KeyCode) -> bool {
         if self.tools.binds.is_empty() {
             return false;
         }
-        let Some(key) = code_name(k) else { return false };
-        let m = self.mods;
-        let has = |f: ModifiersState| m.contains(f);
-        let mods = Mods { meta: has(ModifiersState::SUPER), ctrl: has(ModifiersState::CONTROL), alt: has(ModifiersState::ALT), shift: has(ModifiersState::SHIFT) };
-        self.run_binding(&key_bindings::pressed(mods, &key))
+        let names = self.press_names(k);
+        self.run_binding(&names)
     }
 
     /// `_open_bind_dialog`: the key is the next one pressed.
@@ -654,6 +708,24 @@ impl App {
                 ("debug", ObjectRef::Thing(h)) => {
                     self.show_monster_debug(Some(h));
                     format!("debug '{name}'")
+                }
+                ("clone", ObjectRef::Thing(h)) => {
+                    let Some(s) = self.session.as_mut() else { return };
+                    match s.clone_thing(&mut self.ed.world, h, PICK_CLONE_OFFSET) {
+                        Some((copy, id)) => format!("cloned '{name}' as '{copy}' (UUID {id})"),
+                        None => format!("'{name}' is gone"),
+                    }
+                }
+                ("save", ObjectRef::Thing(h)) => {
+                    let Some(s) = self.session.as_mut() else { return };
+                    match s.save_placement(&mut self.ed.world, h) {
+                        Some(p) => {
+                            self.ed.mark_unsaved();
+                            let [x, y, z] = p.to_array().map(|v| fio_geometry::py::py_round(v, 0) as i64);
+                            format!("'{name}' saved at ({x}, {y}, {z}): the map has unsaved changes")
+                        }
+                        None => format!("'{name}' is gone"),
+                    }
                 }
                 ("freeze" | "unfreeze", ObjectRef::Thing(h)) => self.pick_physics(verb == "freeze", h, &name),
                 _ => {

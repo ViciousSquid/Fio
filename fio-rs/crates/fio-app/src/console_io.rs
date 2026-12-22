@@ -61,12 +61,12 @@ fn f0(x: f64) -> String {
 }
 
 impl App {
-    /// Map-changing commands (adding, removing, relinking) run while
-    /// editing; Python also runs them in Play, which needs entities to come
-    /// and go in a running session (not in this version of Fio yet).
+    /// Commands that take from the map or relink it run while editing only:
+    /// Stop puts the map back as it was, and these would be lost. (In Python
+    /// they run in Play too, and stay.)
     fn edit_only(&mut self, cmd: &str) -> bool {
         if self.playing() {
-            self.log("Warning", format!("'{cmd}' changes the map: stop Play first (in Play it is not in this version of Fio yet)"));
+            self.log("Warning", format!("'{cmd}' changes the map: stop Play first"));
             return false;
         }
         true
@@ -293,18 +293,12 @@ impl App {
                     }
                     _ => {}
                 }
-                if !self.edit_only("spawn") {
-                    return;
-                }
                 let e = NewEntity { class: "Prop".into(), pos: ints([0, 0, 0]), ctor: Some(ctor), props };
                 if self.spawn(vec![e], false) {
                     self.log("Info", format!("Spawned Prop collection: {item} (value={value}) named '{name}'"));
                 }
             }
             "light" => {
-                if !self.edit_only("spawn") {
-                    return;
-                }
                 let name = format!("Light_{n}");
                 let mut props = Map::new();
                 props.insert("name", str_(&name));
@@ -314,9 +308,6 @@ impl App {
                 }
             }
             "levelchanger" => {
-                if !self.edit_only("spawn") {
-                    return;
-                }
                 let name = format!("LevelChanger_{n}");
                 let mut props = Map::new();
                 props.insert("name", str_(&name));
@@ -332,8 +323,26 @@ impl App {
     }
 
     /// Add `entities` as one step; false (and why, logged) when the
-    /// registry could not make one.
+    /// registry could not make one. In Play they are the session's: Stop
+    /// takes them out again (in Python they stay in the map).
     fn spawn(&mut self, entities: Vec<NewEntity>, select: bool) -> bool {
+        if self.playing() {
+            self.whole_world();
+            let Some(s) = self.session.as_mut() else { return false };
+            for e in entities {
+                let at = |i: usize| e.pos.as_array().and_then(|a| a.get(i)?.as_f64()).unwrap_or(0.0);
+                let pos = [at(0), at(1), at(2)];
+                let mut props = e.ctor.unwrap_or_default();
+                for (k, v) in e.props.iter() {
+                    props.insert(k, v.clone());
+                }
+                if let Err(why) = s.spawn_thing(&mut self.ed.world, &e.class, pos, props) {
+                    self.log("Error", format!("spawn failed: {why}"));
+                    return false;
+                }
+            }
+            return true;
+        }
         match self.edit_now(Command::AddEntities { label: "Spawn".into(), entities, select }) {
             Outcome::Made(_) => true,
             Outcome::Placed(Err(e)) => {
@@ -582,7 +591,7 @@ impl App {
             };
             let pos = t.pos[r];
             lines.push(format!(
-                "  '{name}' → '{target}' [{active}] at ({}, {}, {}) color=({}, {}, {})",
+                "  '{name}' → '{target}' [{active}] at ({}, {}, {}) colour=({}, {}, {})",
                 f0(pos.x),
                 f0(pos.y),
                 f0(pos.z),
@@ -707,7 +716,7 @@ impl App {
             self.edit_now(Command::Together { label: "Portal colour".into(), commands });
         }
         for _ in &portals {
-            self.log("Info", format!("Portal '{name}' color set to ({r}, {g}, {b})"));
+            self.log("Info", format!("Portal '{name}' colour set to ({r}, {g}, {b})"));
         }
     }
 

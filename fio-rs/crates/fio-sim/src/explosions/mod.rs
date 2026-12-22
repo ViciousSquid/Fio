@@ -17,27 +17,22 @@
 //! `_spend_armed`, `_set_off_blasts`), a monster's hitscan
 //! (`crate::monsters`: `MonsterAI._shot_hits_barrel`), the I/O inputs
 //! Effect `Explode`, Prop `Explode` / `Damage` (`editor/io_handlers.py`:
-//! queued by the I/O host, run as soon as the phase that delivered them
-//! ends, [`Explosions::run_requests`]), and the tick
+//! taken by the I/O host, which has no physics world; the chain of
+//! connections they are in is held up until [`Explosions::run_requests`],
+//! as the phase that delivered them ends, has run them and what follows),
+//! and the tick
 //! (`LogicThread._tick`'s `finish_explosions` before the play tick,
 //! `explosion_runtime.update()` after the projectiles).
 //!
 //! ## Physics
 //!
 //! Every push of a physics body goes through one seam,
-//! [`seam::BlastPush`], implemented on `crate::props::PropPhysics`: it reads
-//! bodies but moves none yet (see `seam.rs`).
+//! [`seam::BlastPush`], implemented on `crate::props::PropPhysics`. A
+//! barrel's hard knocks (`impact_damage`) are heard from Soma's listeners
+//! after each physics step (`PropPhysics::take_impacts`).
 //!
 //! ## Not ported
 //!
-//! * Impact damage is not heard: Soma reports no impacts
-//!   (`_listen_for_impacts`); [`Explosions::impact`] is `_impact` for the
-//!   caller that will.
-//! * Brushes made `prop_physics` are not shoved (none exist in Rust's Soma).
-//! * A `.glb` model's bounds (the 64-unit fallback box is used, as for a
-//!   model that is not found).
-//! * `runtime.damage_source` (the HUD's hurt direction): Rust's player
-//!   health keeps none.
 //! * The order of side effects in two places: a barrel a monster's shot
 //!   sets burning catches fire (its fire Effect, sound and `OnBurn`) after
 //!   the AI step instead of inside it, and one a player's shot sets burning,
@@ -63,7 +58,7 @@ use crate::monsters::Monsters;
 use crate::pickups::Pickups;
 
 pub use effects::{EffectRow, EffectStore};
-pub use feedback::{Scorch, ShakeRuntime, Wobble};
+pub use feedback::{Scorch, ShakeRuntime, Wobble, SHAKE_DURATION_RANGE};
 pub use runtime::{Burning, Explosions};
 pub use seam::{BlastPush, BodyPose};
 
@@ -132,14 +127,26 @@ pub enum Blame {
 }
 
 /// An explosions input the I/O host took (`effect_explode`,
-/// `prop_explode`, `prop_damage` of `editor/io_handlers.py`), for
-/// [`Explosions::run_requests`].
+/// `prop_explode`, `prop_damage`, `effect_set_type`, `shake_shake`,
+/// `shake_stop` of `editor/io_handlers.py`), for
+/// [`Explosions::run_requests`], and the chain of connections it is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub what: Asked,
+    pub context: fio_logic::manager::ChainContext,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Request {
+pub enum Asked {
     ExplodeEffect(Handle),
     ExplodeProp(Handle),
     /// The amount (`param`, default 10).
     DamageProp(Handle, f64),
+    /// An Effect's `effect_type` was set (`effect_store.set_type`).
+    EffectType(Handle),
+    /// `shake_runtime.start(intensity, duration)`, `shake_runtime.stop()`.
+    Shake(f64, f64),
+    StopShake,
 }
 
 /// What explosions touch, for one call.

@@ -46,15 +46,14 @@
 //! here. The intern tables belong to the table, which Python creates per
 //! editor window: nothing is carried from one map to the next.
 //!
-//! ## Not ported (other lanes' runtime state)
+//! ## Runtime state
 //!
-//! Columns that follow runtime state no Rust system owns yet resolve to
-//! their at-rest values: `render_alpha` (`Prop._respawn_fade_alpha`),
-//! `sprite_fixed_yaw` where no session is given (`Prop._carry_sprite_yaw`;
+//! Columns that follow runtime state resolve to their at-rest values where
+//! no session is given: `render_alpha` (`Prop._respawn_fade_alpha`),
+//! `sprite_fixed_yaw` (`Prop._carry_sprite_yaw`;
 //! a monster's `_sprite_up` gravity code is a property, resolved with its
 //! row) and the Rotate animation's turn in `model_base_matrix`
-//! (`Prop._rotate_angle`, `engine/prop_runtime.py`) where no session is
-//! given. The physics bodies' blended poses written over `pos` /
+//! (`Prop._rotate_angle`, `engine/prop_runtime.py`). The physics bodies' blended poses written over `pos` /
 //! `model_base_matrix` between simulation steps
 //! (`logic_render.overlay_body_positions`) are
 //! `EntityTable::overlay_bodies`.
@@ -253,6 +252,8 @@ pub struct EntityTable {
     turns: Vec<ModelTurn>,
     /// Whether any row is drawn turned (so leaving Play can put them back).
     any_turned: bool,
+    /// A model turned while editing: the panel's Rotate preview.
+    preview: Option<(Handle, ModelTurn)>,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
     prop_states: Vec<fio_world::Handle>,
     /// The things drawn at a blended body pose last frame
@@ -326,6 +327,7 @@ impl Clone for EntityTable {
             sprite_inputs: self.sprite_inputs.clone(),
             turns: self.turns.clone(),
             any_turned: self.any_turned,
+            preview: self.preview,
             prop_states: self.prop_states.clone(),
             blended: self.blended.clone(),
             poses: Poses::default(),
@@ -1045,13 +1047,20 @@ impl EntityTable {
     /// Whether Play has state the table draws that no thing holds (a
     /// Rotate animation turning, a Prop fading or carried), now or last
     /// frame: such a frame refreshes even with no thing changed.
+    /// Turn `turn.0` as the panel's Rotate preview has it now, while not in
+    /// Play; `None`: as placed.
+    pub fn set_preview(&mut self, turn: Option<(Handle, ModelTurn)>) {
+        self.preview = turn;
+    }
+
     pub fn runtime_pending(&self, session: Option<&PlaySession>) -> bool {
         let busy = session.is_some_and(|s| {
-            !s.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
+            !s.gameplay.state.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
         });
         let bodies = session.is_some_and(|s| !s.props.soma.stepped.is_empty());
         busy || bodies
             || self.any_turned
+            || self.preview.is_some()
             || !self.prop_states.is_empty()
             || !self.blended.is_empty()
     }
@@ -1062,12 +1071,21 @@ impl EntityTable {
         let things = &world.things;
         let n = things.len();
         // The Rotate animation's turns (runtime state, not a property).
-        match session.map(|s| s.rotations.items()) {
+        match session.map(|s| s.gameplay.state.rotations.items()) {
             Some(items) if !items.is_empty() => {
                 for item in items {
                     if let Some(row) = things.row(item.handle) {
                         self.turn_row(world, row, item.turn());
                     }
+                }
+                self.any_turned = true;
+            }
+            None if self.preview.is_some() => {
+                let (h, turn) = self.preview.unwrap();
+                let at = things.row(h);
+                for row in 0..n {
+                    let turn = if Some(row) == at { turn } else { ModelTurn::default() };
+                    self.turn_row(world, row, turn);
                 }
                 self.any_turned = true;
             }
@@ -1455,7 +1473,7 @@ mod tests {
         publish(&w, None, &mut frame);
         let placed = frame.get("model_base_matrix").unwrap().to_vec();
         let mut session = PlaySession::start(&mut w).unwrap();
-        assert_eq!(session.rotations.items().len(), 1);
+        assert_eq!(session.gameplay.state.rotations.items().len(), 1);
         session.tick(&mut w, Default::default());
         let mut table = std::mem::take(&mut frame.entity_table);
         table.dirty = 0;

@@ -92,7 +92,8 @@ impl App {
 
     /// What this frame shows of Player 2.
     pub(crate) fn read_player2(&mut self) {
-        let shown = self.session.as_ref().and_then(|s| {
+        // (A cutscene has the whole view.)
+        let shown = self.session.as_ref().filter(|s| !s.cutscene.active()).and_then(|s| {
             let two = s.player2()?;
             Some(Shown {
                 cam: camera_from_eye(&s.player2_eye()?),

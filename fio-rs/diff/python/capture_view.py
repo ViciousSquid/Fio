@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--pitch", type=float, default=None, help="set the camera's pitch (degrees)")
     ap.add_argument("--camera", default=None, help="x,y,z,yaw,pitch as fio-app's --camera (the editor's view)")
     ap.add_argument("--no-grid", action="store_true", help="without the editor's ground grid, which fio-app has not")
+    ap.add_argument("--mode", default="Textured", help="the Display box: Wireframe, Solid Lit, Textured, Overlay")
     a = ap.parse_args()
     w, h = (int(v) for v in a.size.split("x"))
 
@@ -76,6 +77,7 @@ def main():
     if a.hd_preview:
         view.hd_preview = True
     pump(1.0)
+    view.brush_display_mode = a.mode
     if a.no_grid:
         type(view.renderer).draw_grid = lambda *args, **kw: None
     if a.play:

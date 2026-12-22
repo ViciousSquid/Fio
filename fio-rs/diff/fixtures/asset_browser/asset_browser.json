@@ -20532,6 +20532,24 @@
        ]
       },
       {
+       "animated": false,
+       "info": "PNG 564x312",
+       "name": "gui_dark.png",
+       "path": "assets/textures/gui_dark.png",
+       "size": [
+        564,
+        312
+       ],
+       "span": [
+        2,
+        1
+       ],
+       "thumb": [
+        162,
+        90
+       ]
+      },
+      {
        "animated": true,
        "info": "GIF 400x150, animated",
        "name": "led_smoke.gif",
@@ -27301,6 +27319,24 @@
        ],
        "thumb": [
         90,
+        90
+       ]
+      },
+      {
+       "animated": false,
+       "info": "PNG 564x312",
+       "name": "gui_dark.png",
+       "path": "assets/textures/gui_dark.png",
+       "size": [
+        564,
+        312
+       ],
+       "span": [
+        2,
+        1
+       ],
+       "thumb": [
+        162,
         90
        ]
       },

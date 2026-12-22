@@ -122,6 +122,8 @@ pub struct ConvertTargets {
     pub any_plain: bool,
     /// Some of `props` are prop_physics ("Prop" offered).
     pub any_physics: bool,
+    /// The selected curve under the cursor (then not `brush`).
+    pub curve: Option<Handle>,
     /// The click was on an object (a selected brush, or a Thing): the menu
     /// offers no new Things (`on_object`).
     pub on_object: bool,
@@ -155,6 +157,16 @@ impl Editor {
         })
     }
 
+    /// `get_object_at`: the first 2D candidate (a Thing before a brush).
+    pub fn object_at_2d(&mut self, view: crate::ViewKind, p: [f64; 2], zoom: f64) -> Option<ObjectRef> {
+        let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
+        self.bounds.refresh(&mut self.world);
+        let mut idx = std::mem::take(&mut self.bounds);
+        let c = crate::pick::candidates_2d_indexed(&self.world, &mut idx, view, p, tol, |o| self.skips_2d(o));
+        self.bounds = idx;
+        c.first().copied()
+    }
+
     /// The Convert To targets of a right-click at `p` (world, on the view's
     /// axes) at `zoom`.
     pub fn convert_targets(&mut self, view: crate::ViewKind, p: [f64; 2], zoom: f64) -> ConvertTargets {
@@ -167,26 +179,20 @@ impl Editor {
                 _ => None,
             })
             .collect();
-        t.selected_brushes = !selected_brushes.is_empty();
+        let curve = |h: &Handle| self.world.brushes.record(*h).is_some_and(fio_geometry::patch::is_curve);
+        t.selected_brushes = !selected_brushes.is_empty() && !selected_brushes.iter().any(curve);
         t.brush = self.brush_at_2d(view, p).filter(|h| selected_brushes.contains(h));
         if let Some(r) = t.brush.and_then(|h| self.world.brushes.row(h)) {
             let rec = &self.world.brushes.records[r];
             t.brush_physics = brush_body::is_physics_brush(rec);
             t.brush_locked = truthy(rec, "lock");
             if fio_geometry::patch::is_curve(rec) {
-                t.brush = None;
+                t.curve = t.brush.take();
                 t.brush_physics = false;
             }
         }
         // get_object_at: the first 2D candidate (a Thing before a brush).
-        let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
-        self.bounds.refresh(&mut self.world);
-        let hit = {
-            let mut idx = std::mem::take(&mut self.bounds);
-            let c = crate::pick::candidates_2d_indexed(&self.world, &mut idx, view, p, tol, |o| self.skips_2d(o));
-            self.bounds = idx;
-            c.first().copied()
-        };
+        let hit = self.object_at_2d(view, p, zoom);
         t.props = self
             .selection
             .iter()
@@ -207,7 +213,7 @@ impl Editor {
             t.any_physics |= physics;
             t.any_plain |= !physics;
         }
-        t.on_object = t.brush.is_some() || matches!(hit, Some(ObjectRef::Thing(_)));
+        t.on_object = t.brush.is_some() || t.curve.is_some() || matches!(hit, Some(ObjectRef::Thing(_)));
         t
     }
 }

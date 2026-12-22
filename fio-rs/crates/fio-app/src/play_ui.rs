@@ -27,7 +27,6 @@ const ORANGE: Color32 = Color32::from_rgb(240, 128, 0);
 const GREEN: Color32 = Color32::from_rgb(120, 200, 80);
 /// The floating windows' chrome (`floating_windows.DEFAULT_THEME`): the
 /// pause window is drawn focused, so its bar is `header_active`.
-const HEADER_ACTIVE: Color32 = Color32::from_rgb(0x5a, 0x82, 0x80);
 const BACKGROUND: Color32 = Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x19, 235);
 const BORDER: Color32 = Color32::from_rgb(0x50, 0x50, 0x5a);
 
@@ -342,7 +341,8 @@ impl App {
         let painter = ui.painter_at(view);
         painter.rect(win, 0.0, BACKGROUND, Stroke::new(1.0, BORDER), StrokeKind::Inside);
         let header = Rect::from_min_size(win.min, vec2(WIDTH, HEADER_H));
-        painter.rect_filled(header, 0.0, HEADER_ACTIVE);
+        let [r, g, b] = self.ui.settings.colours.header_active();
+        painter.rect_filled(header, 0.0, Color32::from_rgb(r, g, b));
         painter.line_segment(
             [pos2(win.min.x, win.min.y + HEADER_H), pos2(win.max.x, win.min.y + HEADER_H)],
             Stroke::new(1.0, BORDER),

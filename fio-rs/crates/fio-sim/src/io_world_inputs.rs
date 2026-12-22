@@ -1,5 +1,6 @@
-//! The I/O host's portal, gravity volume and LogicSpawner inputs
-//! (`editor/io_handlers.py` portal_* and spawner_spawn / spawner_set_type,
+//! The I/O host's portal, gravity volume, LogicSpawner, Effect, Prop, Shake
+//! and decal inputs (`editor/io_handlers.py` portal_*, spawner_spawn /
+//! spawner_set_type, effect_*, prop_*, shake_*, decal_*;
 //! `engine/gravity_volumes.py` `GravityVolumes.handle_input`).
 //!
 //! Every write goes through the session's write log, so Stop puts the
@@ -73,6 +74,11 @@ impl SpawnFactory {
             Value::Object(rec) => Ok(Some(rec)),
             _ => Err(format!("{class} has no map record")),
         }
+    }
+
+    /// A new thing's `id`.
+    pub(crate) fn new_id(&mut self) -> String {
+        self.cx.ids.new_id()
     }
 
     /// `_spawn_class_name` / the ENTITY_TYPES lookup: the class `text`
@@ -344,6 +350,209 @@ impl Host<'_> {
             "spawn" => self.spawner_spawn(io, target, h, row, &props, &name),
             _ => self.state.unported_inputs += 1,
         }
+    }
+
+    /// An Effect's inputs (`effect_set_type` ... `effect_set_emitter`): the
+    /// setting is written on the Effect and `OnChanged` fires with it.
+    ///
+    /// Deviation: `SetCustomGif` with nothing to set is ignored; Python means
+    /// to (`if not path`), but `normpath('')` is `'.'`, which it stores.
+    pub(crate) fn effect_input(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        input: &str,
+        param: &str,
+    ) {
+        let Some(h) = self.index.thing_handle(target) else {
+            return;
+        };
+        let Some(row) = self.world.things.row(h) else {
+            return;
+        };
+        let word = param.trim().to_uppercase();
+        let had = |key: &str| {
+            let held = self.world.things.props[row].get(key);
+            held.and_then(Value::as_str) == Some(word.as_str())
+        };
+        let text = |s: &str| Value::Str(s.to_string());
+        let mut to: Vec<(&str, Value)> = Vec::new();
+        let changed = match input {
+            "settype" => {
+                const TYPES: [&str; 5] = ["FIRE", "ORB", "EXPLOSION", "CUSTOM", "PARTICLES"];
+                if !TYPES.contains(&word.as_str()) || had("effect_type") {
+                    return;
+                }
+                to.push(("effect_type", text(&word)));
+                to.push(("preview", Value::Bool(false)));
+                if word == "ORB" {
+                    to.push(("width", Value::Float(32.0)));
+                    to.push(("height", Value::Float(32.0)));
+                } else if word == "PARTICLES" {
+                    let emitter = self.world.things.props[row].get("emitter");
+                    if emitter.is_none() || emitter.and_then(Value::as_str) == Some("NONE") {
+                        // PARTICLES is the emitter alone: something to emit.
+                        to.push(("emitter", text("SMOKE")));
+                    }
+                }
+                word
+            }
+            "setfiretexture" | "setorbtexture" => {
+                use crate::effect_render::{FIRE_TEXTURES, ORB_TEXTURES};
+                let (key, textures) = if input == "setfiretexture" {
+                    ("fire_texture", FIRE_TEXTURES)
+                } else {
+                    ("orb_texture", ORB_TEXTURES)
+                };
+                let one = ["1", "2", "3", "4", "5"]
+                    .iter()
+                    .position(|n| *n == word.as_str());
+                let Some(i) = one else { return };
+                to.push((key, text(textures[i])));
+                textures[i].to_string()
+            }
+            "setcustomgif" => {
+                let path = param.trim().replace('\\', "/");
+                if path.is_empty() {
+                    return;
+                }
+                let path = fio_format::pycompat::normpath(&path);
+                to.push(("custom_gif", text(&path)));
+                path
+            }
+            "setloop" => {
+                let on = !matches!(word.as_str(), "0" | "FALSE" | "NO" | "OFF");
+                to.push(("custom_loop", Value::Bool(on)));
+                on.to_string()
+            }
+            "setemitter" => {
+                const EMITTERS: [&str; 6] = ["NONE", "SMOKE", "STEAM", "SPARKS", "SPLASH", "MIST"];
+                if !EMITTERS.contains(&word.as_str()) || had("emitter") {
+                    return;
+                }
+                to.push(("emitter", text(&word)));
+                word
+            }
+            _ => {
+                self.state.unported_inputs += 1;
+                return;
+            }
+        };
+        self.edit_object(ObjectRef::Thing(h), |p| {
+            for (key, value) in to {
+                p.insert(key, value);
+            }
+        });
+        if input == "settype" {
+            self.ask_explosions(io, crate::explosions::Asked::EffectType(h));
+        }
+        io.fire_output(self, target, "OnChanged", Some(&changed), None);
+    }
+
+    /// A Prop's inputs (`prop_enable` ... `prop_set_rotate_speed`; `Explode`
+    /// and `Damage` are the explosions').
+    ///
+    /// Deviations: `Wake` wakes the Prop's body, as the input says (Python
+    /// writes a `_physics_awake` nothing reads), and `Drop` is for the Prop
+    /// in the hands now (Python keeps it on one that is not held, and drops
+    /// that the moment it is next picked up).
+    pub(crate) fn prop_input(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        input: &str,
+        param: &str,
+    ) {
+        use crate::io_host::PropRequest;
+        let Some(h) = self.index.thing_handle(target) else {
+            return;
+        };
+        match input {
+            "enable" | "disable" => {
+                fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
+            }
+            "collect" => self.state.prop_requests.push(PropRequest::Collect(h)),
+            "respawn" => self.state.prop_requests.push(PropRequest::Respawn(h)),
+            "setvalue" => {
+                use fio_logic::pystr::{py_int_parse, PyInt};
+                if let Some(PyInt::Small(v)) = py_int_parse(param) {
+                    if let Ok(v) = i64::try_from(v) {
+                        self.edit_object(ObjectRef::Thing(h), |p| {
+                            p.insert("collect_value", Value::Int(v));
+                        });
+                    }
+                }
+            }
+            "wake" => self.state.bodies_woken.push(h),
+            "drop" => self.state.drop_requested.push(h),
+            "startrotate" | "stoprotate" | "togglerotate" | "reverserotate" | "setrotatespeed" => {
+                crate::model_rotate::input(io, self, h, input, param)
+            }
+            _ => self.state.unported_inputs += 1,
+        }
+    }
+
+    /// `shake_shake`, `shake_stop`: a disabled Shake does nothing; the
+    /// parameter is the intensity, when it is a number.
+    pub(crate) fn shake_input(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        input: &str,
+        param: &str,
+    ) {
+        use crate::explosions::Asked;
+        match input {
+            "stop" => self.ask_explosions(io, Asked::StopShake),
+            "shake" => {
+                let Some(p) = self.props(target) else { return };
+                if p.get("disabled").is_some_and(Value::truthy) {
+                    return;
+                }
+                // `shake_settings(props)`.
+                let number = |key: &str, default: f64, lo: f64, hi: f64| {
+                    let v = p.get(key).and_then(py_float).filter(|v| !v.is_nan());
+                    v.map_or(default, |v| v.clamp(lo, hi))
+                };
+                let duration = number("duration", 1.0, 0.05, 10.0);
+                let asked = fio_logic::pystr::py_float_parse(param).filter(|v| !v.is_nan());
+                let intensity = match asked {
+                    Some(v) => v.clamp(0.0, 1.0),
+                    None => number("intensity", 0.5, 0.0, 1.0),
+                };
+                self.ask_explosions(io, Asked::Shake(intensity, duration));
+                io.fire_output(self, target, "OnShake", None, None);
+            }
+            _ => self.state.unported_inputs += 1,
+        }
+    }
+
+    /// `decal_set_font`, `decal_set_text_colour`, `decal_set_tint` (the words
+    /// themselves are fio-logic's).
+    pub(crate) fn decal_input(&mut self, target: EntityRef, input: &str, param: &str) {
+        use crate::decal_text::{font_name, font_names_cached, text_colour, tint_of};
+        let Some(h) = self.index.thing_handle(target) else {
+            return;
+        };
+        let given = Value::Str(param.to_string());
+        let (key, value) = match input {
+            "setfont" => {
+                let names = font_names_cached(self.root);
+                ("font", Value::Str(font_name(Some(&given), &names)))
+            }
+            "settextcolor" => ("text_colour", Value::Str(text_colour(param).to_string())),
+            "settint" => {
+                let tint = tint_of(Some(&given));
+                ("tint", Value::Array(tint.map(Value::Float).to_vec()))
+            }
+            _ => {
+                self.state.unported_inputs += 1;
+                return;
+            }
+        };
+        self.edit_object(ObjectRef::Thing(h), |p| {
+            p.insert(key, value);
+        });
     }
 
     fn factory(&mut self) -> &mut SpawnFactory {

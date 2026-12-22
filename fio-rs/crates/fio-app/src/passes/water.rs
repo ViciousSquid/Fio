@@ -1,6 +1,8 @@
 //! Water brushes (`draw_water_brushes`, Classic and Advanced alike): after
 //! the trigger volumes and before the sprites, each box of water drawn in
-//! its unit box (`translate * scale` of its AABB) as Python draws it: its
+//! its unit box (`translate * scale` of its AABB) as Python draws it, or
+//! its own faces when it is angled or turned; touching brushes as one
+//! surface (`fio_app::water_joins`): its
 //! four walls (unless `water_plane`), then its surface as a 64 x 64 grid
 //! the Gerstner waves displace (`water.vert`), shaded by `water.frag`:
 //! the frame behind it refracted (copied before the first water, as the
@@ -26,7 +28,7 @@ const GRID: u32 = 64;
 /// Floats a vertex: position, normal, texture coordinates.
 const VERTEX: usize = 8;
 /// Floats a water's record (`WaterB`).
-const RECORD: usize = 24;
+const RECORD: usize = 28;
 /// Effects one water pass reflects (`MAX_REFLECTED_EFFECTS`).
 const MAX_EFFECTS: usize = 4;
 /// How far across the water an effect's reflection is looked for, as a
@@ -70,13 +72,22 @@ pub struct Water {
     pano: Option<wgpu::TextureView>,
     /// The bind group (with each renderer's normal-map sampler).
     bind: Option<[wgpu::BindGroup; 2]>,
-    /// Each water drawn: its centre, record and whether it has walls.
-    waters: Vec<([f64; 3], u32, bool)>,
+    /// The vertices and triangles of water that is no unit box: the walls
+    /// and surface of touching brushes, the faces of angled ones.
+    mesh: Option<wgpu::Buffer>,
+    mesh_index: Option<wgpu::Buffer>,
+    /// The waters drawn: each a brush, or a body of touching ones.
+    /// The probes' pictures, a pair of groups for each, and what their
+    /// waters read (`params`, reflecting a picture); their version taken.
+    probes: Vec<wgpu::TextureView>,
+    probe_binds: Vec<[wgpu::BindGroup; 2]>,
+    probe_params: wgpu::Buffer,
+    probes_seen: u64,
+    waters: Vec<Body>,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
     /// `(see_through.version, filtered_version, sky version)` taken.
     seen: Option<(u64, u64, u64, bool)>,
     reflect_sky: bool,
-    started: std::time::Instant,
     version: u64,
     /// The Effects' animations (the effects pass's), a 1x1 stand-in for an
     /// empty slot, the sampler, and the reflected effects' quads.
@@ -90,6 +101,81 @@ pub struct Water {
     fx_count: usize,
     /// The waters' bounds together (low corner, high corner).
     bounds: ([f32; 3], [f32; 3]),
+}
+
+/// One water: where it stands (for the order back to front) and what it is
+/// drawn of, in order: every wall, then every surface.
+struct Body {
+    centre: [f64; 3],
+    /// Its box, and whether it is of touching brushes.
+    reach: ([f64; 3], [f64; 3], bool),
+    /// The reflection probe it reflects instead of the sky.
+    probe: Option<usize>,
+    parts: Vec<(Part, u32)>,
+}
+
+/// What a draw of a water takes, with its record.
+#[derive(Clone)]
+enum Part {
+    /// The unit box's four walls.
+    Walls,
+    /// Its surface, a grid.
+    Grid,
+    /// Vertices of the mesh.
+    Faces(Range<u32>),
+    /// Triangles of the mesh over the vertices from the second on.
+    Surface(Range<u32>, i32),
+}
+
+/// A record's kind (`WaterB.e.y`): a unit box, a stitched surface, a
+/// stitched brush's walls, an angled brush's faces.
+const BOX: f32 = 0.0;
+const STITCHED: f32 = 1.0;
+const WALLS: f32 = 2.0;
+const ANGLED: f32 = 3.0;
+
+/// `tessellate_geo` for water: an angled brush's faces in its unit box, its
+/// flat top last: the vertices, how many are not the top's, and whether the
+/// top covers the box's whole footprint (the grid is drawn instead).
+fn angled(p: &fio_app::see_through::Pane) -> (Vec<[f32; VERTEX]>, usize, bool) {
+    let unit = |v: &[f32]| [0, 1, 2].map(|a| ((f64::from(v[a]) - p.centre[a]) / p.size[a].max(1e-9)) as f32);
+    let is_top = |t: &[fio_app::see_through::Vertex]| t[0][4] >= 0.999 && t.iter().all(|v| unit(v)[1] > 0.5 - 1.0e-3);
+    let mut out = Vec::with_capacity(p.tris.len());
+    let mut area = 0.0;
+    let mut sides = 0;
+    for top in [false, true] {
+        for t in p.tris.chunks_exact(3).filter(|t| is_top(t) == top) {
+            let n = [t[0][3], t[0][4], t[0][5]];
+            // The coordinate only moves the ripples' noise: across the two
+            // axes the face is widest on.
+            let (a, b) = if n[1].abs() > 0.7 { (0, 2) } else if n[0].abs() > n[2].abs() { (2, 1) } else { (0, 1) };
+            for v in t {
+                let l = unit(v);
+                // The normal the shader's (over the size) turns back.
+                let m = [0, 1, 2].map(|k| n[k] * p.size[k] as f32);
+                out.push([l[0], l[1], l[2], m[0], m[1], m[2], l[a] + 0.5, l[b] + 0.5]);
+            }
+            if top {
+                let l = [unit(&t[0]), unit(&t[1]), unit(&t[2])];
+                area += 0.5 * ((l[1][0] - l[0][0]) * (l[2][2] - l[0][2]) - (l[2][0] - l[0][0]) * (l[1][2] - l[0][2])).abs();
+            }
+        }
+        if !top {
+            sides = out.len();
+        }
+    }
+    (out, sides, area >= 0.999)
+}
+
+/// `waveAmp`: the authored height (a percentage above 2), within the box
+/// and 30 units.
+fn wave_height(p: &fio_app::see_through::Pane) -> f32 {
+    let mut h = p.params[2];
+    if h > 2.0 {
+        h /= 100.0;
+    }
+    let amp = if p.params[3] != 0.0 { h * 30.0 } else { 1.2 };
+    amp.min(p.size[1] as f32 * 0.45).min(30.0)
 }
 
 impl Water {
@@ -191,7 +277,11 @@ impl Water {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(if format == b.hdr_format {
+                            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
+                        } else {
+                            wgpu::BlendState::ALPHA_BLENDING
+                        }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -283,11 +373,21 @@ impl Water {
             records: None,
             pano: None,
             bind: None,
+            probe_params: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("water by a probe"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            probes: Vec::new(),
+            probe_binds: Vec::new(),
+            probes_seen: 0,
+            mesh: None,
+            mesh_index: None,
             waters: Vec::new(),
             sky,
             seen: None,
             reflect_sky: false,
-            started: std::time::Instant::now(),
             version: 0,
             fx,
             no_frames,
@@ -376,8 +476,46 @@ fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
     t.create_view(&Default::default())
 }
 
+/// Write `bytes` to the buffer kept in `held`, made (larger) when it does
+/// not fit. Returns the bytes written.
+fn keep(d: &wgpu::Device, q: &wgpu::Queue, held: &mut Option<wgpu::Buffer>, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]) -> usize {
+    if held.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
+        *held = None;
+    }
+    let buffer = held.get_or_insert_with(|| {
+        d.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: (bytes.len() as u64).next_power_of_two(),
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    });
+    q.write_buffer(buffer, 0, bytes);
+    bytes.len()
+}
+
 impl Water {
     /// The bind group, from what sync holds.
+    /// `_water_probe_textures`: the probe each water reflects, one for a
+    /// body of touching brushes. (Until its picture is taken: the sky.)
+    fn pick_probes(&mut self, s: &Sync<'_>) {
+        use fio_app::water_joins::{body_probe, nearest_probe};
+        let held = &s.probes.held;
+        let probes: Vec<_> = held.iter().map(|h| h.probe).collect();
+        let had = !self.probes.is_empty();
+        self.probes = held.iter().map(|h| h.view.clone()).collect();
+        for b in &mut self.waters {
+            let (lo, hi, touching) = b.reach;
+            b.probe = if touching { body_probe(lo, hi, &probes) } else { nearest_probe(b.centre, &probes) };
+        }
+        if self.waters.iter().all(|b| b.probe.is_none()) {
+            self.probes.clear();
+        }
+        if had || !self.probes.is_empty() {
+            self.rebind(s.device);
+        }
+    }
+
     fn rebind(&mut self, device: &wgpu::Device) {
         self.bind = None;
         let Some(records) = &self.records else { return };
@@ -387,16 +525,16 @@ impl Water {
         let pano = self.pano.as_ref().unwrap_or(&self.no_pano);
         let tv = wgpu::BindingResource::TextureView;
         let frames = |k: usize| tv(self.fx_views[k].as_ref().unwrap_or(&self.no_frames));
-        let bind = |normal_samp: &wgpu::Sampler| device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = |normal_samp: &wgpu::Sampler, pano: &wgpu::TextureView, params: &wgpu::Buffer| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water"),
             layout: &self.own_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 3, resource: tv(&self.normal_map) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(normal_samp) },
-                wgpu::BindGroupEntry { binding: 5, resource: tv(pano) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(pano) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.pano_samp) },
                 wgpu::BindGroupEntry { binding: 7, resource: records.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 8, resource: self.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 9, resource: self.fx_params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 10, resource: frames(0) },
                 wgpu::BindGroupEntry { binding: 11, resource: frames(1) },
@@ -405,7 +543,10 @@ impl Water {
                 wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(&self.fx_samp) },
             ],
         });
-        self.bind = Some([bind(&self.normal_samp[0]), bind(&self.normal_samp[1])]);
+        let [classic, hd] = &self.normal_samp;
+        let pair = |pano: &wgpu::TextureView, params: &wgpu::Buffer| [bind(classic, pano, params), bind(hd, pano, params)];
+        self.bind = Some(pair(pano, &self.params));
+        self.probe_binds = self.probes.iter().map(|p| pair(p, &self.probe_params)).collect();
     }
 }
 
@@ -476,54 +617,112 @@ impl ScenePass for Water {
             (share.pano.clone(), share.version)
         };
         let key = (s.scene.see_through.version, s.scene.filtered_version, sky_version, s.scene.water_cheap);
+        let fresh = self.seen != Some(key);
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.waters.clear();
             let mut data: Vec<f32> = Vec::new();
             let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            let mut mesh: Vec<[f32; VERTEX]> = Vec::new();
+            let mut index: Vec<u32> = Vec::new();
             let filtered = &s.scene.filtered;
-            for p in s.scene.see_through.water.values() {
-                // Water with a convex shape of its own is not drawn yet.
-                if p.convex || filtered.contains(&ObjectRef::Brush(p.handle)) {
-                    continue;
-                }
+            let panes: Vec<&fio_app::see_through::Pane> =
+                s.scene.see_through.water.values().filter(|p| !filtered.contains(&ObjectRef::Brush(p.handle))).collect();
+            let cheap = s.scene.water_cheap;
+            // One draw's record; `frame`: what the surface's own coordinate
+            // runs over (its body's box: low corner, size).
+            let mut record = |p: &fio_app::see_through::Pane, kind: f32, frame: [f32; 4]| -> u32 {
                 let size = p.size.map(|v| v as f32);
-                // `waveAmp`: the authored height (a percentage above 2),
-                // within the box and 30 units.
-                let mut h = p.params[2];
-                if h > 2.0 {
-                    h /= 100.0;
-                }
-                let amp = if p.params[3] != 0.0 { h * 30.0 } else { 1.2 };
-                let amp = amp.min(size[1] * 0.45).min(30.0);
                 let w = &p.water;
-                data.extend([p.centre[0] as f32, p.centre[1] as f32, p.centre[2] as f32, amp]);
+                data.extend([p.centre[0] as f32, p.centre[1] as f32, p.centre[2] as f32, wave_height(p)]);
                 data.extend([size[0], size[1], size[2], w.spread]);
                 data.extend([p.colour[0], p.colour[1], p.colour[2], if w.emissive { 1.0 } else { 0.0 }]);
                 data.extend([p.params[0], p.params[1], p.params[4], p.params[5].max(1.0)]);
-                data.extend([p.params[6].clamp(0.0, 1.0), if w.high_quality && !s.scene.water_cheap { 1.0 } else { 0.0 }, w.flow[0], w.flow[1]]);
-                data.extend([if w.plane { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0]);
-                self.waters.push((p.centre, (data.len() / RECORD - 1) as u32, !w.plane));
+                data.extend([p.params[6].clamp(0.0, 1.0), if w.high_quality && !cheap { 1.0 } else { 0.0 }, w.flow[0], w.flow[1]]);
+                data.extend([if w.plane { 1.0 } else { 0.0 }, kind, 0.0, 0.0]);
+                data.extend(frame);
+                (data.len() / RECORD - 1) as u32
+            };
+            for p in &panes {
                 for k in 0..3 {
-                    lo[k] = lo[k].min(p.centre[k] as f32 - size[k] * 0.5);
-                    hi[k] = hi[k].max(p.centre[k] as f32 + size[k] * 0.5);
+                    lo[k] = lo[k].min((p.centre[k] - p.size[k] * 0.5) as f32);
+                    hi[k] = hi[k].max((p.centre[k] + p.size[k] * 0.5) as f32);
                 }
+            }
+            // Touching brushes: one surface.
+            let boxes: Vec<_> = panes.iter().map(|p| fio_app::water_caustics::box_of(p)).collect();
+            let touching = fio_app::water_joins::contacts(&boxes);
+            let mut joined = vec![false; panes.len()];
+            for body in fio_app::water_joins::bodies(&boxes, touching.iter().map(|c| (c.a, c.b))) {
+                let looks: Vec<_> = panes
+                    .iter()
+                    .map(|p| fio_app::water_joins::Look {
+                        amp: f64::from(wave_height(p)),
+                        spread: f64::from(p.water.spread),
+                        flow: p.water.flow.map(f64::from),
+                    })
+                    .collect();
+                let size = [0, 1, 2].map(|k| body.hi[k] - body.lo[k]);
+                let frame = [body.lo[0] as f32, body.lo[2] as f32, size[0] as f32, size[2] as f32];
+                let (mut walls, mut tops) = (Vec::new(), Vec::new());
+                let parts = fio_app::water_joins::stitch(&boxes, &looks, &touching, &body);
+                for (&k, part) in body.brushes.iter().zip(parts) {
+                    joined[k] = true;
+                    if !panes[k].water.plane && !part.walls.is_empty() {
+                        let first = mesh.len() as u32;
+                        mesh.extend(&part.walls);
+                        walls.push((Part::Faces(first..mesh.len() as u32), record(panes[k], WALLS, frame)));
+                    }
+                    let (vertex, first) = (mesh.len() as i32, index.len() as u32);
+                    mesh.extend(&part.top);
+                    index.extend(&part.index);
+                    tops.push((Part::Surface(first..index.len() as u32, vertex), record(panes[k], STITCHED, frame)));
+                }
+                walls.append(&mut tops);
+                self.waters.push(Body { centre: [0, 1, 2].map(|k| (body.lo[k] + body.hi[k]) * 0.5), reach: (body.lo, body.hi, true), probe: None, parts: walls });
+            }
+            for p in panes.iter().zip(&joined).filter(|(_, j)| !**j).map(|(p, _)| p) {
+                let mut parts = Vec::new();
+                if p.convex || p.water.turned {
+                    let (faces, sides, full) = angled(p);
+                    let first = mesh.len() as u32;
+                    let (split, end) = (first + sides as u32, first + faces.len() as u32);
+                    mesh.extend(&faces);
+                    let r = record(p, ANGLED, [0.0; 4]);
+                    if !p.water.plane && split > first {
+                        parts.push((Part::Faces(first..split), r));
+                    }
+                    if full {
+                        parts.push((Part::Grid, r));
+                    } else if end > split {
+                        parts.push((Part::Faces(split..end), r));
+                    } else if p.water.plane {
+                        parts.push((Part::Faces(first..end), r));
+                    }
+                } else {
+                    let r = record(p, BOX, [0.0; 4]);
+                    if !p.water.plane {
+                        parts.push((Part::Walls, r));
+                    }
+                    parts.push((Part::Grid, r));
+                }
+                let half = p.size.map(|v| v * 0.5);
+                let reach = ([0, 1, 2].map(|k| p.centre[k] - half[k]), [0, 1, 2].map(|k| p.centre[k] + half[k]), false);
+                self.waters.push(Body { centre: p.centre, reach, probe: None, parts });
+            }
+            if !mesh.is_empty() {
+                let usage = wgpu::BufferUsages::VERTEX;
+                s.uploaded += keep(s.device, s.queue, &mut self.mesh, "water mesh", usage, bytemuck::cast_slice(&mesh));
+            }
+            if !index.is_empty() {
+                let usage = wgpu::BufferUsages::INDEX;
+                s.uploaded += keep(s.device, s.queue, &mut self.mesh_index, "water triangles", usage, bytemuck::cast_slice(&index));
             }
             self.bounds = (lo, hi);
             self.bind = None;
             if !data.is_empty() {
                 let bytes: &[u8] = bytemuck::cast_slice(&data);
-                if self.records.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
-                    self.records = Some(s.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("water records"),
-                        size: bytes.len() as u64,
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    }));
-                }
-                let records = self.records.as_ref().expect("water records");
-                s.queue.write_buffer(records, 0, bytes);
-                s.uploaded += bytes.len();
+                s.uploaded += keep(s.device, s.queue, &mut self.records, "water records", wgpu::BufferUsages::STORAGE, bytes);
                 self.reflect_sky = pano.is_some();
                 self.pano = pano;
                 self.rebind(s.device);
@@ -532,17 +731,29 @@ impl ScenePass for Water {
         if self.waters.is_empty() {
             return;
         }
+        if fresh || self.probes_seen != s.probes.version {
+            self.probes_seen = s.probes.version;
+            self.pick_probes(s);
+        }
         self.sync_effects(s);
-        // The water's clock: it moves every frame the water is drawn.
-        let time = fio_app::clock::since(self.started) as f32;
-        let p = [time, if self.reflect_sky { 1.0 } else { 0.0 }, if s.scene.no_reflections { 0.0 } else { 1.0 }, self.fx_count as f32];
-        s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
+        // (Its clock moves every frame: `U.fog_col.w`.)
+        let p = |sky: bool| [0.0, if sky { 1.0 } else { 0.0 }, if s.scene.no_reflections { 0.0 } else { 1.0 }, self.fx_count as f32];
+        s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p(self.reflect_sky)));
         s.uploaded += 16;
+        if !self.probes.is_empty() {
+            s.queue.write_buffer(&self.probe_params, 0, bytemuck::cast_slice(&p(true)));
+            s.uploaded += 16;
+        }
         self.version += 1;
     }
 
     fn key(&self) -> u64 {
         self.version
+    }
+
+    fn shown(&self, display: fio_app::brush_shapes::Display) -> bool {
+        use fio_app::brush_shapes::Display;
+        matches!(display, Display::Textured | Display::Overlay)
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -563,25 +774,49 @@ impl ScenePass for Water {
             return;
         }
         let cam = view.cam.pos.map(f64::from);
-        let mut order: Vec<(f64, u32, bool)> = self
+        let mut order: Vec<(f64, &Body)> = self
             .waters
             .iter()
-            .map(|(c, i, walls)| {
-                let (dx, dz) = (c[0] - cam[0], c[2] - cam[2]);
-                (dx * dx + dz * dz, *i, *walls)
+            .map(|b| {
+                let (dx, dz) = (b.centre[0] - cam[0], b.centre[2] - cam[2]);
+                (dx * dx + dz * dz, b)
             })
             .collect();
         order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         pass.set_pipeline(&self.pipes[view.hd as usize]);
-        pass.set_bind_group(3, &bind[view.hd as usize], &[]);
-        pass.set_vertex_buffer(0, self.geometry.slice(..));
-        pass.set_index_buffer(self.grid_index.slice(..), wgpu::IndexFormat::Uint32);
         let grid: Range<u32> = 0..GRID * GRID * 6;
-        for (_, i, walls) in order {
-            if walls {
-                pass.draw(0..24, i..i + 1);
+        // Which buffers are bound: the unit box's, or the mesh's.
+        let mut own = None;
+        // The sky, or which probe's picture. (A probe's own view: the sky.)
+        let mut reflects: Option<Option<usize>> = None;
+        for (part, record, probe) in order.iter().flat_map(|(_, b)| b.parts.iter().map(|(p, r)| (p, r, b.probe))) {
+            let probe = probe.filter(|&i| !view.probe && i < self.probe_binds.len() && view.probes.held.get(i).is_some_and(|h| h.taken));
+            if reflects != Some(probe) {
+                reflects = Some(probe);
+                let bind = probe.map_or(bind, |i| &self.probe_binds[i]);
+                pass.set_bind_group(3, &bind[view.hd as usize], &[]);
             }
-            pass.draw_indexed(grid.clone(), 36, i..i + 1);
+            let instance = *record..record + 1;
+            let meshed = matches!(part, Part::Faces(_) | Part::Surface(..));
+            if own != Some(meshed) {
+                own = Some(meshed);
+                let (vertices, triangles) = if meshed {
+                    (self.mesh.as_ref(), self.mesh_index.as_ref())
+                } else {
+                    (Some(&self.geometry), Some(&self.grid_index))
+                };
+                let Some(vertices) = vertices else { continue };
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                if let Some(t) = triangles {
+                    pass.set_index_buffer(t.slice(..), wgpu::IndexFormat::Uint32);
+                }
+            }
+            match part {
+                Part::Walls => pass.draw(0..24, instance),
+                Part::Grid => pass.draw_indexed(grid.clone(), 36, instance),
+                Part::Faces(v) => pass.draw(v.clone(), instance),
+                Part::Surface(t, vertex) => pass.draw_indexed(t.clone(), *vertex, instance),
+            }
         }
     }
 }
@@ -593,10 +828,12 @@ const SHADER: &str = r#"
 @group(3) @binding(6) var sky_samp: sampler;
 // One water: centre, wave height; size, wave spacing; tint, emissive;
 // opacity, Fresnel, distortion, refraction index; roughness, high
-// quality, flow velocity (x, z); surface only.
-struct WaterB { c: vec4<f32>, s: vec4<f32>, t: vec4<f32>, p: vec4<f32>, q: vec4<f32>, e: vec4<f32> };
+// quality, flow velocity (x, z); surface only, kind (0 a unit box, 1 a
+// stitched surface, 2 a stitched brush's walls, 3 an angled brush); its
+// body's low corner and size across the ground.
+struct WaterB { c: vec4<f32>, s: vec4<f32>, t: vec4<f32>, p: vec4<f32>, q: vec4<f32>, e: vec4<f32>, f: vec4<f32> };
 @group(3) @binding(7) var<storage, read> waters: array<WaterB>;
-// time, reflect the panorama, reflections of the scene on, effects
+// (free), reflect the panorama, reflections of the scene on, effects
 // reflected.
 @group(3) @binding(8) var<uniform> wu: vec4<f32>;
 // The effects reflected directly, nearest first: centre (world), half
@@ -686,7 +923,7 @@ struct Wave { dy: f32, dxz: vec2<f32>, n: vec3<f32> };
 fn add_wave(w: Wave, dir: vec2<f32>, wavelength: f32, amp: f32, speed: f32, p: vec2<f32>) -> Wave {
     var o = w;
     let k = 6.2831853 / wavelength;
-    let f = k * dot(dir, p) + speed * wu.x;
+    let f = k * dot(dir, p) + speed * u.fog_col.w;
     let s = sin(f);
     let c = cos(f);
     let steep = min(0.8 / (k * max(amp, 0.0001) * 4.0), 1.2);
@@ -704,19 +941,29 @@ fn add_wave(w: Wave, dir: vec2<f32>, wavelength: f32, amp: f32, speed: f32, p: v
     let size = b.s.xyz;
     var world = b.c.xyz + a_pos * size;
     var o: WaterO;
+    let stitched = b.e.y == 1.0;
+    if (stitched) { world = a_pos; }
     o.rest_y = world.y;
-    // No joins: every side is open (water_joins: none shared).
     let side = vec4<f32>((a_pos.x + 0.5) * size.x, (0.5 - a_pos.x) * size.x,
                          (a_pos.z + 0.5) * size.z, (0.5 - a_pos.z) * size.z);
-    let edge = min(min(side.x, side.y), min(side.z, side.w));
+    var edge = min(min(side.x, side.y), min(side.z, side.w));
     let fade_w = clamp(min(size.x, size.z) * 0.25, 4.0, 48.0);
-    let edge_fade = smoothstep(0.0, fade_w, edge);
-    let amp_here = b.c.w;
-    let spread = b.s.w;
-    let flow = b.q.zw * wu.x;
+    var edge_fade = smoothstep(0.0, fade_w, edge);
+    var amp_here = b.c.w;
+    var spread = b.s.w;
+    var flow = b.q.zw * u.fog_col.w;
+    if (stitched) {
+        // Its body's surface here (`water_joins::Stitched`): how far the
+        // shore is, the wave height, spacing and shore fade, the flow.
+        edge = a_n.x;
+        amp_here = a_n.y;
+        spread = floor(a_n.z) / 4095.0;
+        edge_fade = fract(a_n.z) * 2.0;
+        flow = a_uv * u.fog_col.w;
+    }
     o.spread = spread;
     o.flow = flow;
-    let top_vert = step(0.49, a_pos.y);
+    let top_vert = select(step(0.49, a_pos.y), 1.0, stitched);
     let amp = amp_here * edge_fade * top_vert;
     var wv = Wave(0.0, vec2<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0));
     if (amp > 0.001) {
@@ -733,14 +980,14 @@ fn add_wave(w: Wave, dir: vec2<f32>, wavelength: f32, amp: f32, speed: f32, p: v
         world.z += dxz.y;
     }
     // normalMatrix of translate * scale: the normal over the size.
-    let base_n = normalize(a_n / size);
-    let top_face = top_vert * step(0.5, a_n.y);
+    let base_n = select(normalize(a_n / size), vec3<f32>(0.0, 1.0, 0.0), stitched);
+    let top_face = select(top_vert * step(0.5, base_n.y), 1.0, stitched);
     o.n = normalize(mix(base_n, normalize(wv.n), top_face));
     o.wp = world;
-    o.uv = a_uv;
+    o.uv = select(a_uv, (a_pos.xz - b.f.xy) / b.f.zw, stitched);
     o.crest = clamp(wv.dy / max(amp_here * 0.85, 0.001) * 0.5 + 0.5, 0.0, 1.0);
     o.shore = edge;
-    o.local = a_pos;
+    o.local = select(a_pos, vec3<f32>((a_pos.xz - b.c.xz) / size.xz, 0.5).xzy, stitched);
     o.sky_uv = vec2<f32>(0.0);
     if (wu.y > 0.5) {
         let reflected = reflect(normalize(world - u.cam.xyz), o.n);
@@ -753,7 +1000,7 @@ fn add_wave(w: Wave, dir: vec2<f32>, wavelength: f32, amp: f32, speed: f32, p: v
     }
     o.pos = u.vp * vec4<f32>(world, 1.0);
     o.w = wi;
-    o.walls = select(0u, 1u, vi < 36u);
+    o.walls = select(0u, 1u, (b.e.y == 0.0 && vi < 36u) || b.e.y == 2.0);
     return o;
 }
 
@@ -904,7 +1151,7 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
     let distortion = b.p.z;
     let refraction = b.p.w;
     let roughness = b.q.x;
-    let time = wu.x;
+    let time = u.fog_col.w;
     let local_eye = (u.cam.xyz - b.c.xyz) / size;
     let skip_sides = i.walls == 1u && b.q.y > 0.5;
     // Taken here, in uniform control flow, for every fragment.
@@ -1133,6 +1380,16 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
 }
 @fragment fn water_fs_hd(i: WaterO) -> @location(0) vec4<f32> {
     let c = water_colour(i, true);
-    return vec4<f32>(display_to_scene(c.rgb), c.a);
+    // Python's frame holds encoded colours and blends those; this one holds
+    // light. What comes out over the copy is Python's; as much of the light
+    // behind as every colour keeps is left to the blending, so that waters
+    // seen through one another (which the copy has not) darken it in turn.
+    let behind = textureLoad(frame_colour, vec2<i32>(i.pos.xy), 0).rgb;
+    let e = vec3<f32>(1.0 / 2.2);
+    let mixed = mix(pow(max(behind, vec3<f32>(0.0)), e), pow(display_to_scene(c.rgb), e), c.a);
+    let light = pow(mixed, vec3<f32>(2.2));
+    let keep = light / max(behind, vec3<f32>(1.0e-5));
+    let through = min(1.0 - c.a, min(keep.x, min(keep.y, keep.z)));
+    return vec4<f32>(light - behind * through, 1.0 - through);
 }
 "#;

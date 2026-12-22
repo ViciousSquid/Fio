@@ -25,6 +25,7 @@
 
 use std::sync::Arc;
 
+use fio_app::atmosphere::Atmosphere;
 use fio_app::hd::{Look, Sky, PANORAMA_SKY_GAIN, TYPICAL_ALBEDO};
 use fio_app::shadow_maps::Caster;
 use fio_app::skylight::{self, Grid};
@@ -35,13 +36,16 @@ pub const ENV_SIZE: [u32; 2] = [512, 256];
 pub const ENV_LEVELS: u32 = 10;
 /// `ENV_FADE_STEP`: a sky cycle's fade redraws the map in these steps.
 pub const ENV_FADE_STEP: f64 = 1.0 / 64.0;
+/// `ENV_DRIFT_DISTANCE`: the clouds' drift (in features) the map follows.
+pub const ENV_DRIFT: f64 = 0.02;
 /// `SKY_LIGHT_INTERVAL` (seconds).
 pub const SKY_LIGHT_INTERVAL: f64 = 0.25;
 /// `OPENNESS_EVERY` (frames), `OPENNESS_SECONDS`.
 pub const OPENNESS_EVERY: u32 = 4;
 pub const OPENNESS_SECONDS: f64 = 0.9;
 /// Floats this adds to the 3D view's uniform (`U` from `sky_up` on).
-pub const U_FLOATS: usize = 14 * 4;
+/// The clouds' two rows are gfx.rs's to fill, as the sun's.
+pub const U_FLOATS: usize = 16 * 4;
 
 /// f32 to IEEE half, round to nearest even.
 pub fn f16_bits(v: f32) -> u16 {
@@ -79,12 +83,23 @@ pub fn f16_bits(v: f32) -> u16 {
 enum EnvKey {
     Ground(u64),
     Panorama { base: String, next: String, step: u64 },
+    /// A procedural sky, its clouds drifted this many `ENV_DRIFT`s.
+    Atmosphere { sky: Box<Atmosphere>, drift: [i64; 2] },
 }
 
 pub struct HdEnv {
     pub env_tex: wgpu::Texture,
     pub env_view: wgpu::TextureView,
     pub env_samp: wgpu::Sampler,
+    pub noise: wgpu::TextureView,
+    /// Draws a procedural sky into the map (made for the first one).
+    pipes: Option<crate::passes::atmosphere::EnvPipes>,
+    /// A probe's picture as linear light, half the map's size, and which
+    /// one it holds (`_env_reflect_map`); read instead of the map while
+    /// `probe` is set.
+    reflect: Option<(wgpu::Texture, wgpu::TextureView)>,
+    reflect_key: Option<(u64, [u64; 3])>,
+    probe: bool,
     pub vol_view: wgpu::TextureView,
     /// Bumped when the volume's texture is made again: the light group
     /// must be too.
@@ -125,6 +140,37 @@ fn texture3d(device: &wgpu::Device, size: [u32; 3]) -> wgpu::Texture {
     })
 }
 
+/// Python's noise texture, byte for byte (`_env_noise`): the film grain's,
+/// the occlusion's and the clouds'.
+pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width: 256,
+        height: 256,
+        depth_or_array_layers: 1,
+    };
+    let noise_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("noise"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        noise_tex.as_image_copy(),
+        &fio_app::hd_noise::noise_bytes(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(256 * 4),
+            rows_per_image: Some(256),
+        },
+        size,
+    );
+    noise_tex.create_view(&Default::default())
+}
+
 impl HdEnv {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> HdEnv {
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -134,7 +180,7 @@ impl HdEnv {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let env_view = env_tex.create_view(&Default::default());
@@ -154,6 +200,11 @@ impl HdEnv {
             env_tex,
             env_view,
             env_samp,
+            noise: noise_texture(device, queue),
+            pipes: None,
+            reflect: None,
+            reflect_key: None,
+            probe: false,
             vol_view: vol.create_view(&Default::default()),
             bind_version: 0,
             version: 0,
@@ -190,7 +241,7 @@ impl HdEnv {
     pub fn sky(look: &Look, sky: &fio_app::sky::SkyView) -> Sky {
         match look.sky {
             Sky::Panorama if sky.panoramas.get(&sky.frame.base).is_some() => Sky::Panorama,
-            // The procedural sky is not drawn by Rust yet: lit as indoors.
+            Sky::Procedural => Sky::Procedural,
             _ => Sky::None,
         }
     }
@@ -198,7 +249,60 @@ impl HdEnv {
     /// The environment map and the sky's ambient for this frame
     /// (`_env_update_map`). `ambient` is the map's (display, without the
     /// tenth). Returns whether anything changed.
-    pub fn sync_map(&mut self, queue: &wgpu::Queue, look: &Look, sky: &fio_app::sky::SkyView, ambient: [f64; 3]) -> bool {
+    /// `_env_update_reflections`: the probe nearest the view (its picture
+    /// and place, at the probes' `version`), or none. Returns whether what
+    /// [`HdEnv::reflections`] gives is another texture.
+    pub fn set_probe(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, probe: Option<(&wgpu::TextureView, [f64; 3])>, version: u64) -> bool {
+        let was = std::mem::replace(&mut self.probe, probe.is_some());
+        if let Some((picture, at)) = probe {
+            let key = (version, at.map(f64::to_bits));
+            if self.reflect_key != Some(key) {
+                self.reflect_key = Some(key);
+                self.version += 1;
+                let (map, _) = self.reflect.get_or_insert_with(|| {
+                    let t = device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("hd reflection map"),
+                        size: wgpu::Extent3d { width: ENV_SIZE[0] / 2, height: ENV_SIZE[1] / 2, depth_or_array_layers: 1 },
+                        mip_level_count: ENV_LEVELS - 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: self.env_tex.format(),
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    });
+                    let v = t.create_view(&Default::default());
+                    (t, v)
+                });
+                let pipes = self.pipes.get_or_insert_with(|| crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format()));
+                pipes.draw_picture(device, queue, map, picture);
+            }
+        }
+        if was != self.probe {
+            self.version += 1;
+        }
+        was != self.probe
+    }
+
+    /// What reflections fall back on (`_env_reflection_texture`).
+    pub fn reflections(&self) -> &wgpu::TextureView {
+        match &self.reflect {
+            Some((_, v)) if self.probe => v,
+            _ => &self.env_view,
+        }
+    }
+
+    /// `_env_reflection_gain` at the base `exposure`; 0 without a probe.
+    pub fn probe_gain(&self, exposure: f64) -> f64 {
+        if self.probe {
+            fio_app::hd::key_value() / fio_app::hd::MID_GREY / exposure.max(1e-6)
+        } else {
+            0.0
+        }
+    }
+
+    /// `time`: the clouds' clock; `eye`: where the map is seen from.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_map(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, time: f64, eye: [f64; 3], look: &Look, sky: &fio_app::sky::SkyView, ambient: [f64; 3]) -> bool {
         let lifted = ambient.map(|a| a + 0.1);
         let level = TYPICAL_ALBEDO * fio_app::hd::luminance(fio_app::hd::to_linear(lifted));
         self.indoor = level;
@@ -210,7 +314,14 @@ impl HdEnv {
                 let step = if next.is_empty() { 0 } else { (f64::from(f.blend) / ENV_FADE_STEP).round() as u64 };
                 EnvKey::Panorama { base: f.base.clone(), next: if step > 0 { next } else { String::new() }, step }
             }
-            _ => EnvKey::Ground(level.to_bits()),
+            _ => match &look.atmosphere {
+                Some(a) if mode == Sky::Procedural => {
+                    let drifts = a.cloud_cover > 0.0;
+                    let drift = a.drift(time).map(|d| if drifts { (d / ENV_DRIFT).floor() as i64 } else { 0 });
+                    EnvKey::Atmosphere { sky: Box::new(*a), drift }
+                }
+                _ => EnvKey::Ground(level.to_bits()),
+            },
         };
         // The exposure's sky: a sky cycle holds its first keyframe's.
         let gain = PANORAMA_SKY_GAIN;
@@ -227,6 +338,12 @@ impl HdEnv {
                 self.ground = [level; 3];
                 self.write_env_constant(queue, self.ground);
             }
+            EnvKey::Atmosphere { sky, .. } => {
+                self.ambient = sky.light;
+                self.ground = sky.ground;
+                let pipes = self.pipes.get_or_insert_with(|| crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format()));
+                pipes.draw(device, queue, &self.env_tex, &self.noise, sky, time, eye);
+            }
             EnvKey::Panorama { base, next, step } => {
                 let a = sky.panoramas.get(base).expect("decoded").clone();
                 let b = if next.is_empty() { None } else { sky.panoramas.get(next).cloned() };
@@ -241,7 +358,7 @@ impl HdEnv {
                 self.write_env_panorama(queue, &a, b.as_deref(), t as f32, gain as f32);
             }
         }
-        if matches!(key, EnvKey::Ground(_)) || self.sky_up == [0.0; 3] {
+        if !matches!(key, EnvKey::Panorama { .. }) || self.sky_up == [0.0; 3] {
             self.sky_up = self.ambient[0];
         }
         self.env_key = Some(key);
@@ -416,7 +533,7 @@ impl HdEnv {
     }
 
     /// The 3D view's uniform rows from `sky_up` on (see `U` in gfx.rs).
-    pub fn uniforms(&self, sky: Sky, look: &Look, fog_on: bool, reflection_pass: bool) -> [f32; U_FLOATS] {
+    pub fn uniforms(&self, sky: Sky, look: &Look, fog_on: bool, reflection_pass: bool, probe_gain: f64) -> [f32; U_FLOATS] {
         let [up, side, down] = self.ambient;
         let on = if sky == Sky::None { 0.0 } else { 1.0 };
         let (vol_on, origin, scale) = match self.grid.filter(|_| sky != Sky::None) {
@@ -429,21 +546,24 @@ impl HdEnv {
         let fallback = self.fallback(sky);
         let indoor = self.indoor();
         let haze = if fog_on || sky == Sky::None { 0.0 } else { look.haze };
-        let top = (ENV_SIZE[0] as f64).log2() - 2.0;
-        let rows: [[f64; 4]; 14] = [
+        let top = (ENV_SIZE[0] as f64).log2() - if self.probe { 3.0 } else { 2.0 };
+        let rows: [[f64; 4]; 16] = [
             [up[0] * on, up[1] * on, up[2] * on, vol_on],
             [side[0] * on, side[1] * on, side[2] * on, haze],
             [down[0] * on, down[1] * on, down[2] * on, look.haze_falloff],
             origin,
             [scale[0], scale[1], scale[2], top],
             [fallback[0], fallback[1], fallback[2], if reflection_pass { 0.0 } else { 1.0 }],
-            [indoor[0], indoor[1], indoor[2], 1.0],
+            [indoor[0], indoor[1], indoor[2], probe_gain],
             // The sun and its shadow (filled by the sun's shadow map).
             [0.0; 4],
             [0.0; 4],
             [0.0; 4],
             [0.0; 4],
             [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            // The clouds.
             [0.0; 4],
             [0.0; 4],
         ];
@@ -518,9 +638,10 @@ mod tests {
     }
 }
 
-/// The light group's entries for the environment (bindings 10 to 12):
-/// the sky light volume, the environment map and its sampler.
-pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+/// The light group's entries for the environment (bindings 10 to 12
+/// and 15): the sky light volume, the environment map, its sampler and the
+/// noise.
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
     let tex = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -534,6 +655,7 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     [
         tex(10, wgpu::TextureViewDimension::D3),
         tex(11, wgpu::TextureViewDimension::D2),
+        tex(15, wgpu::TextureViewDimension::D2),
         wgpu::BindGroupLayoutEntry {
             binding: 12,
             visibility: wgpu::ShaderStages::FRAGMENT,

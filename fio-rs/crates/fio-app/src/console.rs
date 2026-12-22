@@ -410,14 +410,14 @@ pub const ACCEPTED: &[&str] = &[
     "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql",
     // Soma's controls (`fio_sim::phys_console`).
     "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys",
-    "phys_reset",
+    "phys_reset", "phys_mode",
     "r_viewdistance", "r_culldistance", "r_cullfogdist", "r_cullfogdistance", "viewdistance", "culldistance",
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
     // Advanced's material maps (owner additions, [`RUST_COMMANDS`]).
     "r_parallax", "r_lodbias", "image_lodbias",
-    "r_shadows", "shadows",
+    "r_shadows", "shadows", "r_wireframe", "wireframe",
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
@@ -432,8 +432,6 @@ pub const ACCEPTED: &[&str] = &[
 /// Python's commands this console does not run, and why: each works on a
 /// part of Fio the Rust version does not have. Typed, they say so.
 pub const UNAVAILABLE: &[(&[&str], &str)] = &[
-    (&["phys_mode"], "Play always runs Soma"),
-    (&["r_wireframe", "wireframe"], "there is no wireframe display"),
 ];
 
 /// Why Python's `cmd` does not run here (`None`: it does, or is not one).
@@ -443,8 +441,6 @@ pub fn unavailable(cmd: &str) -> Option<&'static str> {
 
 /// The words Python's `pick` takes that this one does not, and why.
 pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
-    ("clone", "Play cannot copy an object while it runs"),
-    ("save", "a place reached in Play cannot be kept in the map"),
 ];
 
 /// Commands this console has that Python's does not: features of Rust Fio
@@ -595,7 +591,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["portal_list"], "- List all portals and their links"),
         (&["portal_create"], "<name1> <name2> [x y z] - Create a linked portal pair"),
         (&["portal_link"], "<name> <target> - Link an existing portal to another"),
-        (&["portal_color"], "<name> <R> <G> <B> - Set rim color (0-255)"),
+        (&["portal_color"], "<name> <R> <G> <B> - Set rim colour (0-255)"),
         (&["portal_enable"], "<name> - Activate a portal"),
         (&["portal_disable"], "<name> - Deactivate a portal"),
         (&["portal_delete"], "<name> [and_pair] - Remove portal(s)"),

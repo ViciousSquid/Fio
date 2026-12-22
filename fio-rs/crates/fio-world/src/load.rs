@@ -11,7 +11,7 @@
 use crate::World;
 use fio_entities::io::{legacy_model_input, LegacyModelTargets};
 use fio_entities::pyval::py_eq;
-use fio_entities::{EntityContext, Registry};
+use fio_entities::{EntityContext, OutputConnection, Registry};
 use fio_format::level::{
     load_level_data_owned, BrushMigrator, LayoutFlags, LoadError as FormatError,
 };
@@ -165,6 +165,16 @@ pub fn load_map_owned(
                 retarget_brush_connections(&models, &mut b.io_connections);
         }
     }
+    // A brush's connections as Python writes them back (`from_dict` then
+    // `to_dict`; an entity's go through its class). One it could not read
+    // (a delay that is no number) stays as it is: Python refuses the map.
+    for b in loaded.brushes.iter_mut() {
+        for c in b.io_connections.iter_mut() {
+            if let Ok(read) = OutputConnection::from_value(c) {
+                *c = Value::Object(read.to_dict());
+            }
+        }
+    }
     let mut things = Vec::with_capacity(built.len());
     for (i, thing) in built {
         match thing.to_dict() {
@@ -203,6 +213,25 @@ mod tests {
             "2026-01-01T00:00:00".into()
         })
         .unwrap()
+    }
+
+    /// A brush's connections are read and written back as Python does; one
+    /// that cannot be read stays as it is.
+    #[test]
+    fn brush_connections_are_normalised() {
+        let doc = fio_json::parse(
+            r#"{"brushes": [{"id": "b", "pos": [0,0,0], "size": [64,64,64], "io_connections": [
+                {"output": "OnTrigger", "target": "x", "input": "Open", "delay": 1, "odd": 2},
+                {"output": "OnTrigger", "target": "x", "input": "Open", "delay": "soon"}]}],
+              "things": []}"#,
+        )
+        .unwrap();
+        let (w, _) = load(&doc);
+        let conns = w.brushes.records[0].get("io_connections").unwrap();
+        assert_eq!(
+            fio_json::dumps_compact(conns),
+            r#"[{"output":"OnTrigger","target":"x","input":"Open","parameter":"","delay":1.0,"fire_once":false},{"output":"OnTrigger","target":"x","input":"Open","delay":"soon"}]"#
+        );
     }
 
     /// Every shipped map loads through the full pipeline; the canonical

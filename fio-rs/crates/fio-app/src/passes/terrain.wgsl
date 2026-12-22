@@ -206,7 +206,7 @@ struct Ground {
     weights: vec4<f32>,     // the textured layers', or 0
 };
 fn wants_textures(l: u32) -> bool {
-    return tlooks[l].flags.x == 0u && tlooks[l].flags.z != 0u && tframe.misc.y > 0.5;
+    return tlooks[l].flags.x == 0u && tlooks[l].flags.z != 0u && tframe.misc.y > 0.5 && u.up.w < 0.5;
 }
 // terrain.frag down to its lighting. `dp1`, `dp2`: `wp`'s derivatives;
 // `dx`, `dy`: `uv`'s; `px`, `py`: `pc`'s.
@@ -333,8 +333,8 @@ fn terrain_lamps(steps: f32, cell: vec4<u32>, wp: vec3<f32>, n: vec3<f32>, cooki
         let b = lights.l[6 * k + 1];
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
-        var to = a.xyz - wp;
-        var colour = b.rgb * cookie_tint(k, wp, cookie_px);
+        var to = light_from(k, wp);
+        var colour = b.rgb * cookie_tint(k, wp, cookie_px) * source_fade(k, to);
         if (shape.w > 0.0) {
             let off = abs(wp - lights.l[6 * k + 2].xyz);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -447,9 +447,23 @@ fn ground_classic(i: TV, shadows: i32) -> vec4<f32> {
         if (a <= 0.0) { discard; }
     }
     let g = ground_material(i.id.y, i.wp, i.uv, i.pc, i.sn, i.n, i.c, i.id.z, dp1, dp2, dx, dy, px, py);
-    return vec4<f32>(terrain_classic(i.id.y, g.colour, i.wp, g.norm, cell, max(length(dp1), length(dp2)), vec2<f32>(i.pos.x, -i.pos.y), shadows), a);
+    return vec4<f32>(terrain_classic(i.id.y, g.colour, i.wp, g.norm, cell, light_pixel_of(i.wp, dp1, dp2, false), vec2<f32>(i.pos.x, -i.pos.y), shadows), a);
 }
 @fragment fn ground_fs(i: TV) -> @location(0) vec4<f32> { return ground_classic(i, 1); }
+
+// The Wireframe display: its lines coloured by their distance.
+fn ground_wire(i: TV) -> vec3<f32> {
+    if (in_hole(i.id.x, i.wp.xz) || beyond(i.wp)) { discard; }
+    return wire_colour(i.wp);
+}
+@fragment fn ground_wire_fs(i: TV) -> @location(0) vec4<f32> { return vec4<f32>(ground_wire(i), 1.0); }
+@fragment fn ground_wire_fs_hd(i: TV) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(ground_wire(i)), 1.0); }
+fn skirt_wire(i: SV) -> vec3<f32> {
+    if (beyond(i.wall)) { discard; }
+    return wire_colour(i.wall);
+}
+@fragment fn skirt_wire_fs(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(skirt_wire(i), 1.0); }
+@fragment fn skirt_wire_fs_hd(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(skirt_wire(i)), 1.0); }
 
 // A normal map's normal, or the flat one.
 fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
@@ -464,7 +478,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
     let px = dpdx(i.pc);
     let py = dpdy(i.pc);
     let cell = CELLS_OF(cell_bits(i.wp));
-    let cookie_px = max(length(dp1), length(dp2));
+    let cookie_px = light_pixel_of(i.wp, dp1, dp2, true);
     let l = i.id.y;
     let g = ground_material(l, i.wp, i.uv, i.pc, i.sn, i.n, i.c, i.id.z, dp1, dp2, dx, dy, px, py);
     // _TERRAIN_MAIN: the layers' normal maps on the ground's own axes.
@@ -536,7 +550,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         let lin = lights.l[6 * k + 5];
-        let to = la.xyz - i.wp;
+        let to = light_from(k, i.wp);
         var radiance: vec3<f32>;
         var dir: vec3<f32>;
         if (shape.w > 0.0) {
@@ -552,7 +566,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
             }
             let sd = length(to);
             dir = select(vec3<f32>(0.0, 1.0, 0.0), to / sd, sd > 0.0);
-            radiance = lin.rgb * fade;
+            radiance = lin.rgb * fade * pow(source_fade(k, to), 2.2);
         } else {
             let d2 = dot(to, to);
             if (d2 >= fit.w) { continue; }
@@ -560,7 +574,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
             dir = to / dist;
             var att = 1.0 - dist / lights.l[6 * k + 1].w;
             att = att * att;
-            radiance = lin.rgb * pow(max(la.w * att, 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
+            radiance = lin.rgb * pow(max(la.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, dir) <= 0.0) { continue; }
         var lit = 1.0;
@@ -938,7 +952,7 @@ fn skirt_colour(i: SV, shadows: i32) -> vec3<f32> {
     let ground = ground_material(l, i.wp, i.uv, i.pc, up, up, i.c, i.id.y, dg1, dg2, dx, dy, px, py).colour;
     let c = strata(l, p, i.top, ground, dp1, dp2, beds_fw, sw_fw, beds, g, sw);
     let n = normalize(mix(normalize(i.n), up, c.w));
-    return terrain_classic(l, c.rgb, p, n, cell, max(length(dp1), length(dp2)), vec2<f32>(i.pos.x, -i.pos.y), shadows);
+    return terrain_classic(l, c.rgb, p, n, cell, light_pixel_of(p, dp1, dp2, false), vec2<f32>(i.pos.x, -i.pos.y), shadows);
 }
 @fragment fn skirt_fs(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(skirt_colour(i, 1), 1.0); }
 @fragment fn skirt_fs_hd(i: SV) -> HdOut {
@@ -1065,7 +1079,7 @@ fn centre_offset(b: Bend, h: f32) -> vec2<f32> {
 }
 fn grass_colour(i: GV) -> vec3<f32> {
     let cell = CELLS_OF(cell_bits(i.wp));
-    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
+    let cookie_px = light_pixel(i.wp, false);
     let l = i.look;
     // Shaded roots rising through the blade's colour to the tip's.
     let g = smoothstep(0.0, 1.0, i.h);

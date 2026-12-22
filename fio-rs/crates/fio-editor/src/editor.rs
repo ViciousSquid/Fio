@@ -133,6 +133,10 @@ pub struct Editor {
     pub(crate) rotate: Option<crate::rotate::RotateDrag>,
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
+    /// The bend in progress (`curve_bend.rs`).
+    pub(crate) bend: Option<crate::curve_bend::Bend>,
+    /// The control points chosen in the views (`curves.rs`).
+    pub points: crate::curves::CurvePoints,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
@@ -141,6 +145,9 @@ pub struct Editor {
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
+    /// The map is saved as minified JSON (`map_minified`): it was opened
+    /// so, or Save As was asked for it.
+    pub minified: bool,
     /// Bumped on every change to the world made here (undo/redo included),
     /// so views can tell cheaply that something changed.
     pub revision: u64,
@@ -187,10 +194,13 @@ impl Editor {
             gesture: None,
             rotate: None,
             rotate_mode: false,
+            bend: None,
+            points: Default::default(),
             saved_serial: 0,
             burst_step: None,
             gui_burst: None,
             level_dirty: false,
+            minified: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
             grid_prep: Default::default(),
@@ -266,8 +276,11 @@ impl Editor {
             std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         let doc = fio_json::parse_bytes(&bytes)
             .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
+        // `_is_minified_json`: all on one line.
+        let minified = !bytes.trim_ascii().contains(&b'\n');
         drop(bytes);
         let mut ed = Editor::load_doc_owned(doc, registry, cx, now_iso)?;
+        ed.minified = minified;
         ed.path = Some(path.to_path_buf());
         Ok(ed)
     }
@@ -317,6 +330,39 @@ impl Editor {
                 });
             }
         }
+        if let Some(Value::Array(brushes)) =
+            level.as_object_mut().and_then(|l| l.get_mut("brushes"))
+        {
+            for b in brushes.iter_mut().filter_map(Value::as_object_mut) {
+                if b.contains_key("io_connections") {
+                    *b = fio_world::saved_brush(std::mem::take(b));
+                }
+            }
+        }
+        // A visgroup is saved with the members there are; the group itself
+        // keeps the ids of deleted ones, for an undo.
+        if self.world.level_value("visgroups").is_some() {
+            let live: HashSet<String> = level
+                .get("brushes")
+                .into_iter()
+                .chain(level.get("things"))
+                .filter_map(Value::as_array)
+                .flatten()
+                .filter_map(|o| o.get("properties").unwrap_or(o).get("id"))
+                .filter(|v| v.truthy())
+                .map(fio_entities::pyval::py_str)
+                .collect();
+            if let Some(Value::Array(groups)) = level
+                .as_object_mut()
+                .and_then(|l| l.get_mut("visgroups"))
+            {
+                for g in groups.iter_mut().filter_map(Value::as_object_mut) {
+                    if let Some(Value::Array(ids)) = g.get_mut("ids") {
+                        ids.retain(|i| matches!(i, Value::Str(s) if live.contains(s.as_str())));
+                    }
+                }
+            }
+        }
         level
     }
 
@@ -333,7 +379,7 @@ impl Editor {
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), EditorError> {
         self.commit();
         let path = path.as_ref();
-        let (text, stamps) = self.map_text(false)?;
+        let (text, stamps) = self.map_text(self.minified)?;
         keep_backup(path, text.as_bytes());
         fio_format::fileio::commit_map_texts(path, &text, stamps.as_ref())
             .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
@@ -354,6 +400,18 @@ impl Editor {
     /// Unsaved changes since the last save or load.
     pub fn is_modified(&self) -> bool {
         self.level_dirty || self.history.top_serial() != self.saved_serial
+    }
+
+    /// Hold the map as changed: one that was made, not read from a file
+    /// (`unsaved_changes = file_path is None`).
+    pub fn mark_unsaved(&mut self) {
+        self.level_dirty = true;
+    }
+
+    /// The newest undo step's serial (`_undo_top`): any edit or undo
+    /// changes it.
+    pub fn undo_serial(&self) -> u64 {
+        self.history.top_serial()
     }
 
     /// Set (or remove) a top-level map value that is not an undo step
@@ -1908,10 +1966,32 @@ impl Editor {
     /// Replace an entity's properties (the property editor's grouped
     /// edits), as one step named `label`.
     pub fn set_thing_props(&mut self, h: Handle, label: &str, props: Map) -> bool {
+        // The primary PlayerStart owns the map's HD sky and its sky image:
+        // one set or cleared there leaves no other start with one
+        // (`hd_sky_panel.store`, `canonicalize_sky_image_ownership`).
+        let own = (self.primary_start() == Some(h)).then(|| self.world.things.row(h)).flatten().map(|r| {
+            let was = &self.world.things.props[r];
+            (HD_KEYS.iter().any(|k| was.get(k) != props.get(k)), was.get("sky_image") != props.get("sky_image"))
+        });
+        let hd: Vec<(&'static str, Value)> = match own {
+            Some((true, _)) => HD_KEYS.iter().filter_map(|k| props.get(k).map(|v| (*k, v.clone()))).collect(),
+            _ => Vec::new(),
+        };
+        let sky = props.get("sky_image").and_then(Value::as_str).unwrap_or_default().to_string();
         self.begin(label);
         let changed = self.edit_thing(h, |rec| {
             rec.insert("properties", Value::Object(props));
         });
+        match own {
+            Some((true, image)) => {
+                self.canonicalize_hd_sky(&hd);
+                if image {
+                    self.canonicalize_sky(Some(sky));
+                }
+            }
+            Some((_, true)) => self.canonicalize_sky(Some(sky)),
+            _ => {}
+        }
         self.commit();
         changed
     }

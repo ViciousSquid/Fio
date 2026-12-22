@@ -59,16 +59,26 @@ fn creation_key(row_pos: usize, props: &fio_json::Map) -> (u8, i64, usize) {
 /// `pick_start(starts)` without a name: the earliest-created primary, else
 /// the earliest-created start.
 pub fn pick_start(world: &World) -> Option<Start> {
+    pick_start_named(world, None)
+}
+
+/// `pick_start(starts, name)`: with a name, the earliest-created start of
+/// that name, never another in its place.
+pub fn pick_start_named(world: &World, name: Option<&str>) -> Option<Start> {
     let t = &world.things;
-    let starts: Vec<usize> = (0..t.len())
+    let mut starts: Vec<usize> = (0..t.len())
         .filter(|&r| &*t.kind[r] == "playerstart")
         .collect();
+    let name = name.filter(|n| !n.is_empty());
+    if let Some(name) = name {
+        starts.retain(|&r| t.props[r].get("name").and_then(Value::as_str) == Some(name));
+    }
     let primaries: Vec<usize> = starts
         .iter()
         .copied()
         .filter(|&r| matches!(t.props[r].get("primary"), Some(Value::Bool(true))))
         .collect();
-    let pool = if primaries.is_empty() {
+    let pool = if primaries.is_empty() || name.is_some() {
         &starts
     } else {
         &primaries
@@ -235,7 +245,7 @@ pub struct PlaySession {
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
     pub(crate) index: EntityIndex,
-    accumulator: f64,
+    pub(crate) accumulator: f64,
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
@@ -259,8 +269,6 @@ pub struct PlaySession {
     pub pickups: crate::pickups::Pickups,
     /// The player's weapons (`crate::combat`).
     pub arms: crate::combat::Arms,
-    /// The Rotate animations of the session's model Props.
-    pub rotations: crate::model_rotate::Rotations,
     /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
     /// the tick returns before the player and gameplay.
     pub cutscene: crate::cutscene::CutsceneRuntime,
@@ -290,9 +298,10 @@ pub struct PlaySession {
     portal_rows: Vec<fio_physics::soma::query::PortalCandidate>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     pub(crate) root: std::path::PathBuf,
-    /// [`Self::clock`] when the texture lights' clock read 0 (a restored
-    /// save's carries on; nothing else reads it yet).
-    pub(crate) texture_epoch: f64,
+    /// The lights that follow a picture's colour, and the clock Play's
+    /// animated textures show their frames by
+    /// (`logic.texture_light_runtime`).
+    pub texture_lights: crate::texture_light::TextureLights,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`),
     /// then the Mesh / Simplified scenery models'.
     pub(crate) meshes: fio_physics::MeshWorld,
@@ -363,7 +372,9 @@ macro_rules! gui_cx {
             gameplay: &mut $s.gameplay,
             portals: &$s.portals,
             meshes: &$s.meshes,
-            rotations: &$s.rotations,
+            grid: &$s.grid,
+            scenery: &$s.scenery,
+            physics: &$s.props,
             combat: &$s.monsters.combat,
             now: $s.clock,
         }
@@ -422,12 +433,23 @@ impl PlaySession {
         root: &std::path::Path,
         prep: &mut fio_physics::grid_prep::BrushPrep,
     ) -> Option<PlaySession> {
+        Self::start_prepared_at(world, root, prep, None)
+    }
+
+    /// [`PlaySession::start_prepared`] at the PlayerStart named `at` (a
+    /// LevelChanger's `destination_spawn`; None: the map's primary).
+    pub fn start_prepared_at(
+        world: &mut World,
+        root: &std::path::Path,
+        prep: &mut fio_physics::grid_prep::BrushPrep,
+        at: Option<&str>,
+    ) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
             return None;
         }
-        let start = pick_start(world)?;
+        let start = pick_start_named(world, at)?;
         fio_prof::scope!("play start");
         let stage = fio_prof::Scope::new("groups attach");
         let solver = GeoCache::new();
@@ -471,10 +493,19 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("gameplay start");
         let mut gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
         gameplay.state.groups = groups;
+        // `_init_parented_lights()`, `_init_parented_decals()`,
+        // `light_path_runtime.start()`.
+        gameplay.state.parenting =
+            crate::parenting::Parenting::start(world, &gameplay.state.movers, &solver);
+        gameplay.state.light_paths = crate::light_paths::LightPaths::start(world, &index);
+        let mut assets = crate::assets::Assets::new(root).holding();
+        gameplay.state.rotations = crate::model_rotate::Rotations::start(world, &mut assets);
         // `logic_session`: after the movers, parented lights and light
         // paths, the sky cycle reads the lights' authored values and shows
         // its first moment (`sky_cycle_runtime.start()`).
+        let texture_lights = crate::texture_light::TextureLights::start(world, root);
         let mut sky_cycle = crate::sky_cycle::SkyCycleRuntime::default();
+        sky_cycle.tinting = texture_lights.things().collect();
         sky_cycle.start(world, &mut write_log, Some(start.row));
         // `logic_session`: collection is reset, the weapons, then the monsters.
         let pickups = crate::pickups::Pickups::start(world, &mut write_log);
@@ -503,7 +534,6 @@ impl PlaySession {
             monsters,
             pickups,
             arms,
-            rotations: crate::model_rotate::Rotations::start(world),
             cutscene: Default::default(),
             play_camera: Default::default(),
             props: Default::default(),
@@ -519,7 +549,7 @@ impl PlaySession {
             portal_events: Vec::new(),
             portal_rows: Vec::new(),
             root: root.to_path_buf(),
-            texture_epoch: CLOCK_START,
+            texture_lights,
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
             models_off: None,
@@ -538,6 +568,7 @@ impl PlaySession {
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
         // `random` each, in thing order).
         s.explosions.start(world, &mut s.monsters.combat.rng);
+        s.explosions.physics_enabled = !world.physics_off;
         drop(stage);
         let stage = fio_prof::Scope::new("curves, gravity, portals");
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
@@ -562,8 +593,6 @@ impl PlaySession {
         // then `prepare_first_tick`.
         drop(stage);
         let stage = fio_prof::Scope::new("scenery");
-        // Each file is asked about once for the whole start.
-        let mut assets = crate::assets::Assets::new(root).holding();
         // Every model the scenery and the bodies will read, read now on
         // every core into the process's model cache -- none at all when the
         // editor read them ahead (`model_cache::warm`) or an earlier
@@ -583,6 +612,11 @@ impl PlaySession {
             s.grid.cell_size,
         );
         let mut scenery = scenery;
+        let meshes: Vec<_> = scenery
+            .meshes
+            .iter()
+            .map(|m| (m.source, m.shape.clone()))
+            .collect();
         s.meshes.extend(std::mem::take(&mut scenery.meshes));
         // `carry_moving_models()`: the proxies of carried or turning models
         // become movers, before the grid files them.
@@ -596,7 +630,7 @@ impl PlaySession {
             .filter(|(_, r)| r.get("is_mover").is_some_and(Value::truthy))
             .cloned()
             .collect();
-        s.grid.set_scenery_carried(scenery.boxes, carried);
+        s.grid.set_scenery_carried(scenery.boxes, meshes, carried);
         s.scenery = scenery.things;
         // `kill_height()` over the collision list, the models' proxies and
         // the curves' meshes included.
@@ -648,7 +682,7 @@ impl PlaySession {
             s.gameplay.spawn(parts, Some(start));
         }
         let now = s.clock;
-        s.explosions.run_requests(&mut blast_cx!(s, world, now));
+        s.run_requests(world, now);
         if std::mem::take(&mut s.gameplay.state.things_touched) {
             s.props.refresh_flags(world);
         }
@@ -844,13 +878,13 @@ impl PlaySession {
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
     pub(crate) fn follow_models(&mut self, world: &World) {
-        let groups = &mut self.gameplay.state.groups;
-        if groups.models.items.is_empty() {
+        let state = &mut self.gameplay.state;
+        if state.groups.models.items.is_empty() {
             return;
         }
-        let rotations = &self.rotations;
-        groups.models.follow(
-            &mut self.gameplay.state.movers,
+        let rotations = &state.rotations;
+        state.groups.models.follow(
+            &mut state.movers,
             world,
             |t| {
                 rotations
@@ -860,6 +894,7 @@ impl PlaySession {
                     .map(|r| (r.motion.angle, r.axis))
             },
             &mut self.meshes,
+            &mut self.grid,
             &mut self.player,
         );
     }
@@ -1244,9 +1279,8 @@ impl PlaySession {
         self.pickups.hold_through_portal(self.player.angle);
     }
 
-    /// The player's input and movement (`update_primary`); `head` also runs
-    /// the Rotate animations, for the callers that have no tick head.
-    fn player_phase(&mut self, world: &mut World, head: bool) {
+    /// The player's input and movement (`update_primary`).
+    fn player_phase(&mut self, world: &mut World) {
         let input = self.input.consume_tick();
         if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
             self.pending_actions.push_back(input.clone());
@@ -1270,12 +1304,6 @@ impl PlaySession {
         p.kill_height = self.kill_height;
         p.respawn_point = Some(self.start.pos);
         self.prev_eye_pos = self.eye_now().pos;
-        // `_tick_play_mode`: `prop_runtime.update_rotations(delta)`, with the
-        // movers at the head of the tick, before the player moves.
-        if head {
-            self.rotations.update(world, TICK_DT);
-            self.follow_models(world);
-        }
         let held_body = match self.pickups.held {
             Some(o) if !self.portals.rows.is_empty() => {
                 use crate::portals::BodyWorld;
@@ -1308,7 +1336,6 @@ impl PlaySession {
                 zero_g: false,
             };
             self.portals.held_body = held_body;
-            self.portals.update_parented(&scene);
             self.portals.release_player_from_closed_holes(
                 world,
                 &mut self.player,
@@ -1398,6 +1425,8 @@ impl PlaySession {
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
         self.play_tick(world);
+        self.grid
+            .sync(world, &self.gameplay.state.movers, &self.solver);
         // What the streaming has parked far away goes to the disk.
         let Some(streaming) = self.streaming.as_mut() else {
             return;
@@ -1419,6 +1448,8 @@ impl PlaySession {
     fn play_tick(&mut self, world: &mut World) {
         // The tick's `time.perf_counter()` (the clock this tick ends on).
         let now = self.clock + TICK_DT;
+        self.gameplay.state.overhead =
+            self.play_camera.mode() == crate::play_camera::CameraMode::Overhead;
         // `_tick`: explosions that have played go back to their type (a
         // FIRE burns again), before the play tick (`finish_explosions`).
         self.explosions
@@ -1435,9 +1466,19 @@ impl PlaySession {
         // `groups.update()` ends with `models.follow()`.
         self.follow_models(world);
         drop(_span);
-        self.rotations.update(world, TICK_DT);
-        // `update_rotations` -> `groups.follow_models()`.
+        // What movers carry, and what moves by itself: parented lights, the
+        // lights on paths, the Rotate animations (then
+        // `groups.follow_models()`), parented portals and decals.
+        self.gameplay.carried(parts!(self, world));
         self.follow_models(world);
+        self.carry_portals(world);
+        {
+            let state = &mut self.gameplay.state;
+            let (log, solver) = (&mut self.write_log, &self.solver);
+            state
+                .parenting
+                .update_decals(world, log, &state.movers, solver);
+        }
         // A rider turns with what turned under them (owner, 2026-12-16).
         crate::ride_spin::carry(
             spin,
@@ -1452,11 +1493,17 @@ impl PlaySession {
         }
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
+        // The animation clock and the lights that follow a picture: after
+        // the sky cycle, which tints them.
+        for (thing, colour) in self.sky_cycle.tints.drain(..) {
+            self.texture_lights.set_tint(thing, colour);
+        }
+        self.texture_lights
+            .update(world, &mut self.write_log, TICK_DT);
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
         {
@@ -1497,7 +1544,7 @@ impl PlaySession {
             return;
         }
         self.grid
-            .sync(world, &self.gameplay.state.movers, &self.solver);
+            .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
         let _span = fio_prof::Scope::new("player");
         let dead = self.monsters.combat.dead;
         if dead {
@@ -1511,7 +1558,7 @@ impl PlaySession {
             self.ticks += 1;
             self.clock += TICK_DT;
         } else {
-            self.player_phase(world, false);
+            self.player_phase(world);
             self.water_sounds();
         }
         drop(_span);
@@ -1523,8 +1570,7 @@ impl PlaySession {
             self.last_use_key && !taken
         };
         self.gameplay.interact(parts!(self, world), use_key);
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
             let mut cx = crate::pickups::Cx {
@@ -1579,6 +1625,13 @@ impl PlaySession {
             TICK_DT,
         );
         drop(_span);
+        // `ExplosionRuntime._impact`: a barrel knocked hard is hurt by it.
+        for (barrel, speed) in self.props.take_impacts() {
+            let now = self.clock;
+            self.explosions.impact(world, barrel, speed, now);
+            self.explosions
+                .light_fires(&mut blast_cx!(self, world, now));
+        }
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {
             let at = crate::sounds::player_at(&self.player);
@@ -1657,8 +1710,7 @@ impl PlaySession {
             self.props.sync_entity_position(world, h, true);
         }
         drop(_span);
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         self.hurt_player2();
         let at = crate::sounds::player_at(&self.player);
@@ -1872,6 +1924,71 @@ impl PlaySession {
         self.soma_events = events;
     }
 
+    /// `_update_parented_portals()`: each parented portal with its mover, in
+    /// every tick (a cinematic's too).
+    fn carry_portals(&mut self, world: &mut World) {
+        if !self.portals.any_carried() {
+            return;
+        }
+        let scene = Scene {
+            world,
+            grid: Some(&self.grid),
+            movers: &self.movers,
+            doors: &self.doors,
+            runtime: &self.gameplay.state.movers,
+            terrain: None,
+            solver: &self.solver,
+            gravity: None,
+            zero_g: false,
+        };
+        self.portals.update_parented(&scene);
+        self.portals.flush(world, &mut self.write_log);
+    }
+
+    /// What the inputs delivered in the phase just run asked of the systems
+    /// that phase does not hold: explosions, the Effects' clocks, the Shake,
+    /// Props collected and brought back, bodies woken.
+    fn run_requests(&mut self, world: &mut World, now: f64) {
+        // Collecting and coming back fire outputs that may ask again; two
+        // Props that keep each other going take a round each, this many a
+        // tick (`MAX_CHAIN_DEPTH`, which stops them in Python).
+        for _ in 0..fio_logic::manager::MAX_CHAIN_DEPTH {
+            self.explosions
+                .run_requests(&mut blast_cx!(self, world, now));
+            if self.gameplay.state.prop_requests.is_empty() {
+                break;
+            }
+            for request in std::mem::take(&mut self.gameplay.state.prop_requests) {
+                let mut cx = crate::pickups::Cx {
+                    parts: parts!(self, world),
+                    gameplay: &mut self.gameplay,
+                    combat: &mut self.monsters.combat,
+                    arms: &mut self.arms,
+                    grid: &self.grid,
+                    kill_height: self.kill_height,
+                    physics: &mut self.props,
+                    portals: None,
+                };
+                match request {
+                    crate::io_host::PropRequest::Collect(h) => {
+                        self.pickups.collect_prop(&mut cx, h)
+                    }
+                    crate::io_host::PropRequest::Respawn(h) => {
+                        self.pickups.respawn_prop(&mut cx, h)
+                    }
+                };
+            }
+        }
+        for h in self.gameplay.state.bodies_woken.drain(..) {
+            // `_wake_physics_body`: not one the hands or `pick` hold.
+            if let Some(row) = self.props.row_of(h) {
+                if !self.props.soma.kinematic[row] {
+                    self.props.soma.wake(row, None);
+                }
+            }
+        }
+    }
+
     /// Deliver an entity input now (`io_manager._execute_input`): the
     /// console's and the tests' way in.
     pub fn fire_input(&mut self, world: &mut World, target: &str, input: &str, parameter: &str) {
@@ -1879,8 +1996,7 @@ impl PlaySession {
         self.gameplay
             .input(parts!(self, world), target, input, parameter);
         let now = self.clock;
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
     }
 
     /// [`PlaySession::fire_input`] to exactly the object with UUID
@@ -1898,8 +2014,7 @@ impl PlaySession {
         self.gameplay
             .input_to(parts!(self, world), target, target_id, input, parameter);
         let now = self.clock;
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
     }
 
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
@@ -1908,8 +2023,7 @@ impl PlaySession {
         self.gameplay
             .fire_thing_output(parts!(self, world), source, output);
         let now = self.clock;
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
     }
 
     /// `FioTestSession.step`'s tail: after the logic tick and its frame
@@ -1970,9 +2084,9 @@ impl PlaySession {
         }
         // The fires barrels the monsters' shots set burning catch, and any
         // explosions input their outputs delivered.
-        let mut cx = blast_cx!(self, world, now);
-        self.explosions.light_fires(&mut cx);
-        self.explosions.run_requests(&mut cx);
+        self.explosions
+            .light_fires(&mut blast_cx!(self, world, now));
+        self.run_requests(world, now);
     }
 
     /// Project the world into `frame` as the logic thread does after its
@@ -2027,6 +2141,83 @@ impl PlaySession {
             n += 1;
         }
         n
+    }
+
+    /// `add_session_thing`: a new thing of `class` in the running world, for
+    /// this session (Stop takes it out). `Err`: why there is none.
+    pub fn spawn_thing(
+        &mut self,
+        world: &mut World,
+        class: &str,
+        pos: [f64; 3],
+        props: fio_json::Map,
+    ) -> Result<Handle, String> {
+        match self.spawn_factory().build(class, pos, props)? {
+            Some(rec) => Ok(self.add_session_record(world, &rec)),
+            None => Err(format!("unknown type '{class}'")),
+        }
+    }
+
+    fn spawn_factory(&mut self) -> &mut crate::io_world_inputs::SpawnFactory {
+        let root = &self.root;
+        let made = &mut self.gameplay.state.spawn_factory;
+        made.get_or_insert_with(|| Box::new(crate::io_world_inputs::SpawnFactory::new(root)))
+    }
+
+    fn add_session_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
+        self.write_log.flush(world);
+        let h = world.add_thing_record(rec);
+        self.gameplay.state.session_things.push(h);
+        self.gameplay.state.things_touched = true;
+        self.index.rebuild(world);
+        h
+    }
+
+    /// The console's `pick` `clone`: a copy of `h` as it is now, `offset`
+    /// along x, with its own name and id, for this session. Its name and id.
+    pub fn clone_thing(
+        &mut self,
+        world: &mut World,
+        h: Handle,
+        offset: f64,
+    ) -> Option<(String, String)> {
+        self.write_log.flush(world);
+        let row = world.things.row(h)?;
+        let mut pos = world.things.pos[row];
+        pos.x += offset;
+        let mut props = world.things.props[row].clone();
+        let id = self.spawn_factory().new_id();
+        props.insert("id", Value::Str(id.clone()));
+        let base = props
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let mut name = String::new();
+        if !base.is_empty() {
+            let things = (0..world.things.len()).map(|r| world.things.props[r].get("name"));
+            let brushes = world.brushes.records.iter().map(|r| r.get("name"));
+            let taken: std::collections::HashSet<&str> = things
+                .chain(brushes)
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let mut tries = std::iter::once(format!("{base} (copy)"))
+                .chain((2..).map(|n| format!("{base} (copy {n})")));
+            name = tries.find(|n| !taken.contains(n.as_str()))?;
+            props.insert("name", Value::Str(name.clone()));
+        }
+        let rec = world.thing_record_with(row, pos, props);
+        self.add_session_record(world, &rec);
+        Some((name, id))
+    }
+
+    /// The console's `pick` `save` (`save_play_placement`): where `h` stands
+    /// now is its authored place, which Stop leaves it in. Where that is.
+    pub fn save_placement(&mut self, world: &mut World, h: Handle) -> Option<fio_math::DVec3> {
+        self.write_log.flush(world);
+        self.write_log.keep_placement(h);
+        world.things.row(h).map(|r| world.things.pos[r])
     }
 
     /// The console's `pick` `freeze` (`prop_runtime.freeze`): hold a physics
@@ -2282,6 +2473,26 @@ mod tests {
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
         assert_eq!(world.to_level(), authored);
+    }
+
+    #[test]
+    fn with_physics_off_nothing_is_simulated() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[{"id":"crate","pos":[200,300,0],"size":[64,64,64],"is_physics":true}],"things":[{"type":"playerstart","pos":[0,128,0],"properties":{"name":"PlayerStart"}},{"type":"prop_physics","pos":[0,300,200],"properties":{"name":"box","id":"box","model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}}]}"#,
+        )
+        .unwrap();
+        for off in [false, true] {
+            let mut world = World::from_level(&doc).unwrap();
+            world.physics_off = off;
+            let mut session = PlaySession::start(&mut world).unwrap();
+            // The prop_physics and the brush, or neither is a body (one loads
+            // asleep, so nothing need move).
+            assert_eq!(session.props.things.len(), if off { 0 } else { 2 });
+            for _ in 0..5 {
+                session.tick(&mut world, Held::default());
+            }
+            session.stop(&mut world);
+        }
     }
 
     #[test]

@@ -286,6 +286,11 @@ impl ScenePass for PlacedDecals {
             .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
     }
 
+    fn shown(&self, display: fio_app::brush_shapes::Display) -> bool {
+        use fio_app::brush_shapes::Display;
+        display != Display::SolidLit
+    }
+
     fn stages(&self) -> &'static [Stage] {
         &[Stage::Decals, Stage::Effects]
     }

@@ -40,12 +40,12 @@ pub const LOD_BIAS_MAX: f32 = 16.0;
 /// `material_maps.IMAGE_EXTENSIONS`.
 const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".ppm", ".gif"];
 /// The companions' extensions, in the order they are looked for.
-const COMPANION_EXTENSIONS: [&str; 3] = [".png", ".webp", ".jpg"];
-const SIDECAR_SUFFIX: &str = ".mat.json";
+pub(crate) const COMPANION_EXTENSIONS: [&str; 3] = [".png", ".webp", ".jpg"];
+pub(crate) const SIDECAR_SUFFIX: &str = ".mat.json";
 
 /// `os.path.splitext`: (stem, extension) of the last path component
 /// (leading dots are not an extension).
-fn splitext(path: &str) -> (&str, &str) {
+pub(crate) fn splitext(path: &str) -> (&str, &str) {
     let name_at = path.rfind(['/', '\\']).map_or(0, |i| i + 1);
     let name = &path[name_at..];
     let lead = name.len() - name.trim_start_matches('.').len();
@@ -81,7 +81,7 @@ pub fn is_tool_texture(rel: &str) -> bool {
 
 /// `material_maps.is_companion`: a normal, material, height or emission
 /// map, or a sidecar.
-fn is_companion(rel: &str) -> bool {
+pub fn is_companion(rel: &str) -> bool {
     let rel = norm_rel(rel);
     let name = rel.rsplit('/').next().unwrap_or("");
     if name.to_lowercase().ends_with(SIDECAR_SUFFIX) {
@@ -135,8 +135,8 @@ pub enum Found {
     /// No maps, on purpose (a tool texture, a cookie, an effect, a
     /// companion, not a texture under `assets/`).
     Flat,
-    /// No maps beside it: Python generates them from the picture
-    /// (`material_maps.generate`); not ported, drawn flat.
+    /// No maps beside it: they are generated from the picture
+    /// (`crate::material_gen`), without relief.
     Made,
     Maps(Source),
 }
@@ -222,7 +222,13 @@ pub fn decode_maps(normal: &[u8], height: Option<&[u8]>, material: &[u8]) -> Opt
             p.0[3] = luma(q.0[0], q.0[1], q.0[2]);
         }
     }
-    let m = image::load_from_memory(material).ok()?.into_rgba8();
+    maps_from(n, image::load_from_memory(material).ok()?.into_rgba8())
+}
+
+/// The two maps `n` and `m` as they are uploaded: both in the normal
+/// map's size class, with their mips.
+pub fn maps_from(n: image::RgbaImage, m: image::RgbaImage) -> Option<Maps> {
+    let (w, h) = n.dimensions();
     let bucket = bucket_of(w, h);
     let side = BUCKETS[bucket];
     let square = |img: image::RgbaImage| {
@@ -245,6 +251,45 @@ pub struct Ready {
 
 type Job = (u32, Option<Ready>);
 
+/// The files a texture's maps come from, read on the worker thread.
+enum Origin {
+    Maps {
+        normal: Option<fio_sim::assets::Deferred>,
+        height: Option<Option<fio_sim::assets::Deferred>>,
+        material: Option<fio_sim::assets::Deferred>,
+        parallax: f32,
+        emission: f32,
+    },
+    /// The texture's own picture: the maps are made from it. A guessed
+    /// height is not worth relief: no parallax.
+    Picture(Option<fio_sim::assets::Deferred>),
+    /// The same, of an image inside a model.
+    Memory(std::sync::Arc<[u8]>),
+}
+
+impl Origin {
+    fn made(id: u32, picture: &[u8]) -> Option<Ready> {
+        let maps = crate::material_gen::maps_of(picture, &crate::material_gen::cache_dir())?;
+        Some(Ready { id, maps, parallax: 0.0, emission: 1.0 })
+    }
+
+    fn load(self, id: u32) -> Option<Ready> {
+        match self {
+            Origin::Maps { normal, height, material, parallax, emission } => {
+                let normal = normal?.finish()?;
+                let height = match height {
+                    Some(h) => Some(h?.finish()?),
+                    None => None,
+                };
+                let maps = decode_maps(&normal, height.as_deref(), &material?.finish()?)?;
+                Some(Ready { id, maps, parallax, emission })
+            }
+            Origin::Picture(p) => Self::made(id, &p?.finish()?),
+            Origin::Memory(p) => Self::made(id, &p),
+        }
+    }
+}
+
 struct Pending {
     rx: std::sync::mpsc::Receiver<Job>,
     left: usize,
@@ -262,6 +307,7 @@ pub struct Materials {
     assets: fio_sim::assets::Assets,
     /// How much of the texture table's `named` list has been resolved.
     seen: usize,
+    seen_pictures: usize,
     /// Per texture id: what was found (None: not a named brush texture).
     pub found: Vec<Option<Found>>,
     pending: Vec<Pending>,
@@ -274,6 +320,7 @@ impl Materials {
         Materials {
             assets: fio_sim::assets::Assets::new(root),
             seen: 0,
+            seen_pictures: 0,
             found: Vec::new(),
             pending: Vec::new(),
             ready: Default::default(),
@@ -281,10 +328,11 @@ impl Materials {
     }
 
     /// Resolve the textures named since the last call (`named`: the
-    /// texture table's `(id, asset path)` list, append-only) and start
+    /// texture table's `(id, asset path)` list, `pictures` its `(id, file)`
+    /// list of images inside models, both append-only) and start
     /// decoding the maps of those that have them. Nothing new: one compare.
-    pub fn sync(&mut self, named: &[(u32, String)]) {
-        if self.seen >= named.len() {
+    pub fn sync(&mut self, named: &[(u32, String)], pictures: &[(u32, std::sync::Arc<[u8]>)]) {
+        if self.seen >= named.len() && self.seen_pictures >= pictures.len() {
             return;
         }
         let mut jobs = Vec::new();
@@ -292,10 +340,19 @@ impl Materials {
             let key = path.strip_prefix("assets/").unwrap_or(path);
             let assets = std::cell::RefCell::new(&mut self.assets);
             let found = find(key, &mut |p| assets.borrow_mut().exists(p), &mut |p| assets.borrow_mut().bytes(p));
-            if let Found::Maps(s) = &found {
-                let mut read = |p: &str| self.assets.bytes_deferred(p);
-                let (n, h, m) = (read(&s.normal), s.height.as_deref().map(&mut read), read(&s.material));
-                jobs.push((*id, n, h, m, s.parallax as f32, s.emission as f32));
+            match &found {
+                Found::Maps(s) => jobs.push((
+                    *id,
+                    Origin::Maps {
+                        normal: self.assets.bytes_deferred(&s.normal),
+                        height: s.height.as_deref().map(|p| self.assets.bytes_deferred(p)),
+                        material: self.assets.bytes_deferred(&s.material),
+                        parallax: s.parallax as f32,
+                        emission: s.emission as f32,
+                    },
+                )),
+                Found::Made => jobs.push((*id, Origin::Picture(self.assets.bytes_deferred(path)))),
+                Found::Flat => {}
             }
             let i = *id as usize;
             if self.found.len() <= i {
@@ -304,6 +361,10 @@ impl Materials {
             self.found[i] = Some(found);
         }
         self.seen = named.len();
+        for (id, file) in &pictures[self.seen_pictures..] {
+            jobs.push((*id, Origin::Memory(file.clone())));
+        }
+        self.seen_pictures = pictures.len();
         if jobs.is_empty() {
             return;
         }
@@ -315,21 +376,10 @@ impl Materials {
             .name("fio-materials".into())
             .spawn(move || {
                 fio_par::background(|| {
-                    fio_par::map_owned(jobs, 2, |(id, n, h, m, parallax, emission)| {
-                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                            return;
+                    fio_par::map_owned(jobs, 2, |(id, from)| {
+                        if !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            let _ = tx.send((id, from.load(id)));
                         }
-                        let done = (|| {
-                            let n = n?.finish()?;
-                            let h = match h {
-                                Some(h) => Some(h?.finish()?),
-                                None => None,
-                            };
-                            let m = m?.finish()?;
-                            let maps = decode_maps(&n, h.as_deref(), &m)?;
-                            Some(Ready { id, maps, parallax, emission })
-                        })();
-                        let _ = tx.send((id, done));
                     })
                 });
             })

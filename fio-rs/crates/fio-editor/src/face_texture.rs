@@ -13,7 +13,7 @@ use fio_geometry::brush::{self, Solve};
 use fio_geometry::convex::{face_uv_projection_of, natural_repeats};
 use fio_geometry::faces::{self, MaterialEdit};
 use fio_geometry::py::pval;
-use fio_geometry::{kinds, patch, py, tool_textures};
+use fio_geometry::{kinds, py, tool_textures};
 use fio_json::{Map, Value};
 
 /// The texture size a face is measured with when its image cannot be read
@@ -95,12 +95,8 @@ pub fn set_transform(rec: &mut Map, key: &str, set: &Set) -> bool {
 /// `face_extent`: the face's size in world units along its texture axes.
 pub fn face_extent(rec: &Map, key: &str) -> (f64, f64) {
     if brush::is_curve(rec) {
-        if let Some(e) = rec
-            .get(patch::KEY)
-            .and_then(Value::as_object)
-            .and_then(curve_extent)
-        {
-            return e;
+        if let Some(m) = fio_geometry::patch_mesh::mesh_of(rec) {
+            return m.extent;
         }
     } else if faces::has_geometry(rec) {
         if let Some(c) = brush::local_convex(rec, &Solve).filter(|c| c.is_valid()) {
@@ -116,48 +112,6 @@ pub fn face_extent(rec: &Map, key: &str) -> (f64, f64) {
         "down" | "top" => (size.x, size.z),
         _ => (size.x, size.y),
     }
-}
-
-/// `PatchMesh.extent`: the surface's mean length along u and v, or a cap
-/// texture's flat span.
-fn curve_extent(p: &Map) -> Option<(f64, f64)> {
-    let (rows, cols, pos) = patch::surface_points(p)?;
-    let at = |r: usize, c: usize| pos[r * cols + c];
-    if p.get("cap_texture").is_some_and(Value::truthy) {
-        // Flat along the axis its normals face most, over the bounds.
-        let mut n = [0.0f64; 3];
-        for r in 1..rows {
-            for c in 1..cols {
-                let v = (at(r, c) - at(r - 1, c - 1)).cross(at(r - 1, c) - at(r, c - 1));
-                for (n, v) in n.iter_mut().zip([v.x, v.y, v.z]) {
-                    *n += v;
-                }
-            }
-        }
-        let axis = (0..3).fold(0, |b, k| if n[k].abs() > n[b].abs() { k } else { b });
-        let (a, b) = [(1, 2), (0, 2), (0, 1)][axis];
-        let span = |k: usize| {
-            let v = |i: usize| [pos[i].x, pos[i].y, pos[i].z][k];
-            let (lo, hi) = (0..pos.len()).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), i| {
-                (l.min(v(i)), h.max(v(i)))
-            });
-            (hi - lo).max(1e-6)
-        };
-        return Some((span(a), span(b)));
-    }
-    let mut eu = 0.0;
-    for r in 0..rows {
-        for c in 1..cols {
-            eu += (at(r, c) - at(r, c - 1)).length();
-        }
-    }
-    let mut ev = 0.0;
-    for r in 1..rows {
-        for c in 0..cols {
-            ev += (at(r, c) - at(r - 1, c)).length();
-        }
-    }
-    Some(((eu / rows as f64).max(1e-6), (ev / cols as f64).max(1e-6)))
 }
 
 /// `natural_scale`: the repeats that draw one texel per world unit.

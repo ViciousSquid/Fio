@@ -15,6 +15,10 @@ pub mod bounds;
 pub mod collision_edit;
 pub mod command;
 pub mod convert;
+pub mod curve_bend;
+pub mod curves;
+pub mod csg;
+pub mod flames;
 pub mod decal_edit;
 pub mod delta;
 pub mod editor;
@@ -32,6 +36,8 @@ pub mod rotate;
 pub mod temporary;
 
 pub use command::{Command, NewEntity, Outcome};
+pub use curve_bend::{BendCommand, BendPart, BendSettings};
+pub use curves::{CurveCommand, PointCommand};
 pub use editor::{
     sky_cycle_value, Arrow, Clip, Editor, EditorError, HD_KEYS, PLACEABLE, SKY_CYCLE,
 };
