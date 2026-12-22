@@ -67,7 +67,8 @@ fn shift_alt_click_steps_through_what_is_behind() {
         a.ed.selection.iter().map(|o| a.record_of(*o).unwrap().get("name").and_then(Value::as_str).unwrap().to_string()).collect::<Vec<_>>()
     };
     let mut step = |origin: [f64; 3]| {
-        a.edit_now(Command::Cycle3d { origin: DVec3::from_array(origin), dir: DVec3::X });
+        let camera = fio_editor::gizmo::Camera { pos: DVec3::from_array(origin), right: DVec3::Z, up: DVec3::Y, forward: DVec3::X, tan: 0.7, size: [800.0, 600.0] };
+        a.edit_now(Command::Pick3d { camera, at: [400.0, 300.0], cycle: true });
         names(&a).join(" ")
     };
     let far = [-500.0, 0.0, 0.0];

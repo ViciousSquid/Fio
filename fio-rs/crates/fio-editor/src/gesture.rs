@@ -5,7 +5,6 @@
 use crate::editor::Editor;
 use crate::grid::ViewKind;
 use crate::pick;
-use fio_math::DVec3;
 use fio_world::ObjectRef;
 
 /// The base 2D tool (`MainWindow.tool_mode`).
@@ -20,6 +19,7 @@ pub enum Tool {
 pub struct Mods {
     pub shift: bool,
     pub alt: bool,
+    pub ctrl: bool,
 }
 
 /// A 2D gesture in progress (besides an object drag, see `Editor::dragging`).
@@ -69,7 +69,7 @@ impl Editor {
         self.bounds.refresh(&mut self.world);
         let cands = {
             let mut idx = std::mem::take(&mut self.bounds);
-            let c = pick::candidates_2d_indexed(&self.world, &mut idx, view, world, tol, |o| self.skips_2d(o));
+            let c = pick::candidates_2d_indexed(&self.world, &self.shapes, &mut idx, view, world, tol, |o| self.skips_2d(o));
             self.bounds = idx;
             c
         };
@@ -84,8 +84,12 @@ impl Editor {
         }
         match clicked {
             Some(o) if mods.shift => self.toggle_selected(o),
-            Some(o) if self.is_selected(o) && self.selection.len() > 1 => {} // keep the group
-            other => self.set_selection(other),
+            // Keep the group; a click that drags nothing flips its handles.
+            Some(o) if self.is_selected(o) && self.selection.len() > 1 => self.manip.maybe_toggle = true,
+            other => {
+                self.set_selection(other);
+                self.manip.group_rotate = false;
+            }
         }
         match clicked {
             Some(o) if !mods.shift => {
@@ -174,6 +178,7 @@ impl Editor {
                 } else {
                     let hits = self.objects_between(view, start, current, mods.alt);
                     self.set_selection(hits);
+                    self.manip.group_rotate = false;
                 }
                 false
             }
@@ -181,36 +186,32 @@ impl Editor {
         }
     }
 
-    /// A click in the 3D view (`qt_game_view` click select): the nearest
-    /// object under the ray replaces the selection; a miss changes nothing.
-    pub fn click_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
+    /// The nearest object under the pixel `at` of the 3D view, and how far.
+    pub fn nearest_3d(&mut self, cam: &crate::gizmo::Camera, at: [f64; 2]) -> Option<(ObjectRef, f64)> {
         self.bounds.refresh(&mut self.world);
-        let (o, _) = pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir, |o| {
-            self.view_hidden.contains(&o)
-        })?;
-        self.set_selection([o]);
-        Some(o)
-    }
-
-    /// What a click in the 3D view would select, and how far along `dir`.
-    pub fn nearest_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<(ObjectRef, f64)> {
-        self.bounds.refresh(&mut self.world);
-        pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir, |o| {
-            self.view_hidden.contains(&o)
-        })
-    }
-
-    /// Shift+Alt+click in the 3D view (`cycle_pick`): the next object along
-    /// the ray after the selected one, round to the first again.
-    pub fn cycle_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
-        self.bounds.refresh(&mut self.world);
-        let all = pick::along_ray(&self.world, &self.bounds, origin, dir, |o| {
-            self.view_hidden.contains(&o)
+        let (o, d) = cam.ray(at);
+        let mut best: Option<(ObjectRef, f64)> = None;
+        pick::ray_hits(&self.world, &self.bounds, o, d, Some((cam, at)), |o| self.view_hidden.contains(&o), |o, t| {
+            if best.is_none_or(|b| t < b.1) {
+                best = Some((o, t));
+            }
         });
-        let now = self.primary();
-        let at = all.iter().position(|o| Some(*o) == now);
-        let next = *all.get(at.map_or(0, |i| (i + 1) % all.len()))?;
-        self.set_selection([next]);
-        Some(next)
+        best
+    }
+
+    /// The object under the pixel `at` of the 3D view; `cycle` (Alt) goes on
+    /// to the next one behind the primary.
+    pub fn under_3d(&mut self, cam: &crate::gizmo::Camera, at: [f64; 2], cycle: bool) -> Option<ObjectRef> {
+        self.bounds.refresh(&mut self.world);
+        let (o, d) = cam.ray(at);
+        let found = pick::drill_ray(&self.world, &self.bounds, o, d, Some((cam, at)), |o| self.view_hidden.contains(&o));
+        if cycle {
+            pick::cycle_pick(&found, self.primary())
+        } else {
+            let first = *found.first()?;
+            // Alone, a brush the eye is inside is looked through.
+            let inside = matches!(first, ObjectRef::Brush(h) if self.world.brushes.record(h).is_some_and(|r| pick::brush_ray_entry(r, o, d).is_none()));
+            (!inside).then_some(first)
+        }
     }
 }

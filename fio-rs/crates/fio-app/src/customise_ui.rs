@@ -54,19 +54,9 @@ fn path_row(ui: &mut egui::Ui, st: &mut FormState, slot: &'static str, current: 
             st.assets.insert(slot, forms::project_assets(&st.root, dir, &["png"]));
         }
         let files = st.assets.get(slot).map_or(&[][..], Vec::as_slice);
-        egui::Popup::menu(&browse).id(ui.make_persistent_id(("path", slot))).show(|ui| {
-            if files.is_empty() {
-                ui.label(format!("No PNG files under {dir}"));
-            }
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                for f in files {
-                    if ui.selectable_label(f == current, f.as_str()).clicked() {
-                        chosen = Some(f.clone());
-                        ui.close();
-                    }
-                }
-            });
-        });
+        let other = crate::asset_pick::Other { inside: &["assets/sprites/monsters/"], ..crate::asset_pick::Other::new("PNG Images", &["png"], dir) };
+        let id = ui.make_persistent_id(("path", slot));
+        chosen = crate::asset_pick::popup(&browse, id, &st.root, files, current, "", &format!("No PNG files under {dir}"), other);
         let clear = ui.add(egui::Button::new("X").min_size(vec2(28.0, 0.0)));
         if clear.on_hover_text("Clear: use the default sprite").clicked() {
             chosen = Some(String::new());

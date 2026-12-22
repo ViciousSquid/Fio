@@ -173,11 +173,10 @@ pub fn shipped(root: &Path, path: &Path) -> bool {
     is_packaged() && inside(path, root)
 }
 
-/// The version of this build (`editor/version.txt`), as the project folder
-/// says it, else as it was when built (a package does not carry the file).
-pub fn version(root: &Path) -> String {
-    let file = std::fs::read_to_string(root.join("editor/version.txt")).ok();
-    file.as_deref().unwrap_or(include_str!("../../../../editor/version.txt")).trim().to_string()
+/// The version of this build: `fio-rs/version.txt`, which the release
+/// workflow reads too (`editor/version.txt` is the Python Fio's).
+pub fn version() -> &'static str {
+    include_str!("../../../version.txt").trim()
 }
 
 /// `settings_path`: the `settings.ini` to read and save.

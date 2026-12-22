@@ -47,14 +47,14 @@ The picture predates the **Curves** button, which sits between **Procedural Tool
 | --- | --- | --- |
 | 1 | **Select tool** (1 or Shift+A) | Click to select; drag a box in a 2D view to marquee-select; click empty space to deselect. |
 | 2 | **Brush tool** (2 or Shift+B) | Drag in a 2D view to draw a new box brush. A plain click always starts a new brush; **Shift+click** selects one instead. |
-| 3 | **Vertex mode** (3 or Shift+V) | Drag a corner of the selected brush. *Not in 4.0 yet.* |
-| 4 | **Edge mode** (4 or Shift+E) | Drag an edge of the selected brush. *Not in 4.0 yet.* |
-| 5 | **Face mode** (5 or Shift+F) | Drag a face to move its plane; Ctrl-drag shears it. *Not in 4.0 yet.* |
+| 3 | **Vertex mode** (3 or Shift+V) | Drag a corner of the selected brush. |
+| 4 | **Edge mode** (4 or Shift+E) | Drag an edge of the selected brush. |
+| 5 | **Face mode** (5 or Shift+F) | Drag a face to move its plane; Ctrl-drag shears it. |
 | 6 | **Room** | Turns the selected brush into a room: asks for a wall thickness, hollows it into six walls, and hangs lights from the ceiling (one for every 1024 × 1024 units of floor). |
 | 7 | **Hollow** | Turns the selected brush into a hollow shell of the thickness you choose, without lights. |
 | 8 | **Clone** (Shift+Space) | Copies the selection, and selects the copy. |
 | 9 | **Subtract** | Cuts the selected brush out of the brushes it overlaps — for doorways, windows and alcoves — and out of the terrain. |
-| 10 | **Scissor / Clip** (X) | Click two points to draw a cutting line; **Enter** cuts and keeps one side, **Shift+Enter** splits the brush in two. *Not in 4.0 yet.* |
+| 10 | **Scissor / Clip** (X) | Click two points to draw a cutting line; **Enter** cuts and keeps one side, **Shift+Enter** splits the brush in two. |
 | 11 | **Cutscenes** | Opens the cutscene wizard ([Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)). |
 | 12 | **Procedural Tools** | A menu with the terrain editor ([Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)) and the level generator ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
 | 13 | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
@@ -97,19 +97,19 @@ Right-click (without dragging) on empty space in a 2D view to add a **thing** wh
 | **Shaker** | Shakes the screen when its Shake input fires ([Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker)). |
 | **Logic Entities ›** | LogicRelay, LogicTimer, LogicGate, LogicCommand and State Store ([Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities)). |
 | **Nodes ›** | Camera nodes and PathNodes ([PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes), [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)). |
-| **Portal ›** | A single portal ([Portal](https://github.com/ViciousSquid/Fio/wiki/Portal)). The linked pair is not in 4.0 yet: add two and choose each other as **Portal Target**, or use the console's `portal_create`. |
+| **Portal ›** | A single portal, or a pair already linked to each other ([Portal](https://github.com/ViciousSquid/Fio/wiki/Portal)). |
 
 Right-clicking a **selected brush** gives that brush's own menu instead of the list above:
 
 - three buttons along the top that make it a **Cylinder**, a **Bevel** or a **Mesh** curve ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves));
-- **Convert To:** with **Light Volume** (replaces it with a [light that fills exactly its box](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies)), **Terrain** (replaces it with a terrain covering its footprint) and **Prop Physics** (the brush falls and tumbles in Play, and *in 4.0* can be carried). **Gravity Volume** is listed but dimmed: tick **Gravity** on the brush's [General](https://github.com/ViciousSquid/Fio/wiki/Property-editor) tab for a [gravity volume](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes). Turning a brush into a [light volume](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies) is not in 4.0 yet;
-- **Select Inside**: use **Select > Select Inside** (`Ctrl+I`) in 4.0.
+- **Convert To:** with **Light Volume** (replaces it with a [light that fills exactly its box](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies)), **Terrain** (replaces it with a terrain covering its footprint) and **Prop Physics** (the brush falls and tumbles in Play, and *in 4.0* can be carried). **Gravity Volume** (turns the selected brushes into [gravity volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes));
+- **Select Inside**: selects what is inside the brush (also `Ctrl+I`).
 
 A brush that is already a prop_physics offers **Convert back to brush** instead. A brush that is under the cursor but not selected counts as empty space. Right-clicking a Prop offers **Convert To: Prop Physics** (or back to **Prop**).
 
 ## Your first room
 
-**1. Draw a brush.** Pick the **Brush tool** (2) and drag a box out in the Top view. Make it large — 1024 × 1024 units is a good first room. The new brush is selected. (Dragging a brush's edges to resize it is not in 4.0 yet. Draw the room in the Side or Front view instead if you want to set its height, about 256.)
+**1. Draw a brush.** Pick the **Brush tool** (2) and drag a box out in the Top view. Make it large — 1024 × 1024 units is a good first room. The new brush is selected. Drag its top edge in the Side or Front view to set its height, about 256.
 
 <img src="images/getting-started/room-1-brush.png" width="900" alt="A large box brush drawn and selected">
 

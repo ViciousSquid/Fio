@@ -4,7 +4,7 @@
 
 Every file Fio is asked for and does not find goes into one list: textures, sprites, sounds and music, models and their material libraries, fonts, decal images, light cookies, sky panoramas, cutscenes and maps. The first time a path is missed, Fio posts one warning toast in the [Debug Console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) saying what is missing and who wanted it. Later misses of the same path are counted silently. The `missing` console command lists everything recorded.
 
-3.6 also looked for every file the map names when a map was loaded and when Play started. That scan is *not in 4.0 yet*: a file is reported when something asks for it, so one that is only needed late (a level changer's map) is reported late.
+Every file the map names is also looked for when a map is loaded and when Play starts, so one that is only needed late (a level changer's map) is reported at once.
 
 | | |
 | :--- | :--- |

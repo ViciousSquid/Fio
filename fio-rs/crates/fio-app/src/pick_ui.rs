@@ -9,12 +9,13 @@
 
 use std::time::{Duration, Instant};
 
-use egui::{pos2, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 use fio_app::view_links::{wires_of, Wire};
 use fio_world::ObjectRef;
 
 use crate::gfx::Camera;
 use crate::hud::ConsolePickLabel;
+use crate::view_tip::{self, Tip};
 use crate::App;
 
 /// A wire's dots: how fast they run (pixels a second), how wide they are.
@@ -112,12 +113,10 @@ impl App {
             Some(name) => format!("{name} - click to select"),
             None => "Paused: click a monster, door, mover or prop".to_string(),
         };
-        let close = paint_tip(painter, rect, "PICK", &text, "Esc: cancel", point);
-        if clicked && point.is_some_and(|p| close.contains(p)) {
-            pick.tip_closed = true;
-            return true;
-        }
-        false
+        let tip = Tip { title: "PICK", text: &text, hint: "Esc: cancel", top: 24.0, centred: true };
+        let close = view_tip::paint(painter, rect, point, &tip) && clicked;
+        pick.tip_closed = close;
+        close
     }
 
     /// A click in the Play view while the console's `pick` is armed, or on
@@ -192,32 +191,6 @@ impl App {
         };
         Some(ConsolePickLabel { name, uuid })
     }
-}
-
-/// `paint_tip(anchor=TOP_CENTRE, top=24)`: a coloured title, a text, grey
-/// keys under it, and a close button, whose place this returns.
-fn paint_tip(painter: &Painter, rect: Rect, title: &str, text: &str, hint: &str, mouse: Option<Pos2>) -> Rect {
-    let font = FontId::proportional(13.0);
-    let lay = |s: &str, c| painter.layout_no_wrap(s.to_string(), font.clone(), c);
-    let title = lay(&format!("{title}   "), Color32::from_rgb(255, 170, 60));
-    let text = lay(text, Color32::WHITE);
-    let hint = lay(hint, Color32::from_gray(160));
-    let row = text.size().y + 3.0;
-    let across = title.size().x;
-    let size = vec2((across + text.size().x + 26.0).max(hint.size().x) + 20.0, 2.0 * row + 12.0);
-    let r = Rect::from_min_size(pos2((rect.center().x - size.x / 2.0).max(rect.min.x + 8.0), rect.min.y + 24.0), size);
-    painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(20, 20, 20, 210));
-    let at = r.min + vec2(10.0, 6.0);
-    painter.galley(at, title, Color32::WHITE);
-    painter.galley(at + vec2(across, 0.0), text, Color32::WHITE);
-    painter.galley(at + vec2(0.0, row), hint, Color32::WHITE);
-    let close = Rect::from_min_size(pos2(r.max.x - 20.0, at.y + (row - 12.0) / 2.0), Vec2::splat(12.0));
-    let hot = mouse.is_some_and(|p| close.contains(p));
-    painter.rect_filled(close, 0.0, Color32::from_gray(if hot { 70 } else { 40 }));
-    let (x, pen) = (close.shrink(3.5), Stroke::new(1.2, Color32::from_gray(if hot { 230 } else { 140 })));
-    painter.line_segment([x.left_top(), x.right_bottom()], pen);
-    painter.line_segment([x.right_top(), x.left_bottom()], pen);
-    close
 }
 
 /// The segment on the screen from `a` to `b`, cut at the eye's plane; none
@@ -322,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_wire_behind_the_eye_is_cut_at_it() {
-        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 100.0));
+        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(200.0, 100.0));
         let cam = Camera { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, fov_y: 90.0, near: 0.1, view: None, clip: None };
         let (f, s, _) = cam.basis();
         let at = |ahead: f64, across: f64| std::array::from_fn(|k| f64::from(f[k]) * ahead + f64::from(s[k]) * across);

@@ -13,20 +13,6 @@ fn s(m: &Map, key: &str) -> String {
     }
 }
 
-/// The smallest side of a LightVolume's box (`LightVolume.MIN_SIZE`).
-const LIGHT_VOLUME_MIN: f64 = 8.0;
-
-/// `LightVolume.from_bounds`: a LightVolume that fills `brush`'s world box,
-/// its source at the centre.
-pub fn light_volume_filling(brush: &Map) -> NewEntity {
-    let [x, y, z, hx, hy, hz] = fio_geometry::placement::world_box(brush, &fio_geometry::brush::Solve, None);
-    let list = |v: [f64; 3]| Value::Array(v.map(Value::Float).to_vec());
-    let mut props = Map::new();
-    props.insert("volume_size", list([hx, hy, hz].map(|h| (h * 2.0).max(LIGHT_VOLUME_MIN))));
-    props.insert("source_offset", list([0.0; 3]));
-    NewEntity { class: "LightVolume".into(), pos: list([x, y, z]), ctor: None, props }
-}
-
 // ---------------------------------------------------------------------------
 // Key doors
 // ---------------------------------------------------------------------------

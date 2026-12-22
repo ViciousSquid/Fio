@@ -1,0 +1,99 @@
+//! Saving before what waits on it, and game packages exported and played
+//! (`files_ui.rs`, `packages_ui.rs`).
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use crate::files_ui::FileFor;
+use crate::loading::Source;
+use crate::ui::{Dialog, Pending};
+use crate::{headless_app, App};
+use fio_editor::Editor;
+use fio_sim::io_host::LevelChange;
+
+const START: &str = r#"{"brushes": [{"id": "floor", "name": "floor", "pos": [0, -32, 0], "size": [2048, 64, 2048], "textures": {"top": "only.png"}}],
+  "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"name": "start", "id": "s"}},
+             {"type": "level_changer", "pos": [500, 40, 0], "properties": {"type": "level_changer", "name": "on", "id": "c", "target_map": "maps/next.json"}}]}"#;
+const NEXT: &str = r#"{"brushes": [], "things": [{"type": "playerstart", "pos": [100, 40, 0], "properties": {"name": "front", "id": "s1"}}]}"#;
+
+fn app(tag: &str) -> (App, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("fio-files-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("maps")).unwrap();
+    std::fs::create_dir_all(dir.join("assets/textures")).unwrap();
+    std::fs::write(dir.join("maps/start.json"), START).unwrap();
+    std::fs::write(dir.join("maps/next.json"), NEXT).unwrap();
+    std::fs::write(dir.join("assets/textures/only.png"), "only").unwrap();
+    let ed = Editor::open(dir.join("maps/start.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    (headless_app(ed, dir.clone()), dir)
+}
+
+#[test]
+fn an_untitled_map_is_saved_before_the_next_is_opened() {
+    let (mut a, dir) = app("save");
+    let next = Source::File(dir.join("maps/next.json"));
+    a.console_submit("spawn light");
+    a.ed.path = None;
+    a.save_then(Some(Pending::Open(next)));
+    // Where to is asked first; the open map stays until then.
+    let Dialog::File(_, then) = std::mem::replace(&mut a.ui.dialog, Dialog::None) else { panic!("no dialog") };
+    assert!(matches!(then, FileFor::SaveMap(Some(_))));
+    a.file_chosen(dir.join("maps/mine.json"), 0, then);
+    assert!(std::fs::read_to_string(dir.join("maps/mine.json")).unwrap().contains("light"));
+    assert!(a.ed.path.as_ref().unwrap().ends_with("maps/next.json"));
+
+    // One that cannot be written loses nothing.
+    a.console_submit("spawn light");
+    a.file_chosen(dir.join("no/such/folder/x.json"), 0, FileFor::SaveMap(Some(Pending::New)));
+    assert!(a.ed.is_modified() && a.ed.path.as_ref().unwrap().ends_with("maps/next.json"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_package_is_exported_and_played_without_the_project() {
+    let (mut a, dir) = app("package");
+    // The map as it is now, not as it was saved.
+    a.console_submit("spawn light");
+    let file = dir.join("game.fiopak");
+    a.export_package(file.clone());
+    let ctx = egui::Context::default();
+    let since = Instant::now();
+    while a.ui.export.exporting() {
+        assert!(since.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(5));
+        a.poll_export(&ctx);
+    }
+    assert!(file.is_file(), "{}", a.ui.status);
+    assert!(a.ed.is_modified(), "the map itself was not saved");
+
+    let away = dir.join("away");
+    std::fs::create_dir_all(away.join("maps")).unwrap();
+    let ed = Editor::new_map(fio_editor::default_registry(None), crate::new_context()).unwrap();
+    let mut b = headless_app(ed, away.clone());
+    b.play_package(&file);
+    let count = |a: &App| a.ed.world.things.len();
+    assert_eq!((b.ed.path.is_none(), count(&b)), (true, 3), "{}", b.ui.status);
+    let bytes = |rel: &str| fio_sim::assets::Assets::new(&away).bytes(rel);
+    assert_eq!(bytes("assets/textures/only.png").as_deref(), Some(&b"only"[..]));
+
+    // On to its next level, which is in it as well.
+    b.toggle_play();
+    b.follow_level_change(LevelChange {
+        target_map: Some("maps/next.json".into()),
+        destination_spawn: String::new(),
+        generate: false,
+        generator_params: None,
+    });
+    assert!(b.session.is_some() && count(&b) == 1, "{}", b.ui.status);
+    b.toggle_play();
+    // A map of one's own ends it.
+    std::fs::write(away.join("maps/own.json"), NEXT).unwrap();
+    b.file_chosen(away.join("maps/own.json"), 0, FileFor::OpenMap);
+    assert!(b.package.is_none() && bytes("assets/textures/only.png").is_none());
+
+    // What is no package leaves the open map alone.
+    b.play_package(&away.join("maps/own.json"));
+    assert!(b.package.is_none() && b.ed.path.as_ref().unwrap().ends_with("maps/own.json"));
+    assert!(b.ui.status.starts_with("Failed to load game package"), "{}", b.ui.status);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

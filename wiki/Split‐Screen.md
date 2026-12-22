@@ -2,7 +2,13 @@
 
 ## In Fio 4.0
 
-*Not in 4.0 yet.* `ss` and **F9** do nothing, and the setting for player 2's turn speed is saved but not read.
+Split-screen works as below, with these differences:
+
+- Player 2 starts facing the way player 1 does.
+- Keys: the arrow keys, and right `Ctrl` to jump; or a gamepad, which may be plugged in after Play starts. The pad's stick is not inverted.
+- Turn Sensitivity is in degrees a second. Unset, or 30 and below, counts as 150.
+- Player 2 is carried by lifts, goes through portals, sets off triggers, can be hurt and die, and is kept in savegames.
+- Monsters, pickups and the use key still know only player 1, and sound is heard from player 1.
 
 ---
 

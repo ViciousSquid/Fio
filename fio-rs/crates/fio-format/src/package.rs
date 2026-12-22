@@ -207,6 +207,13 @@ pub fn inside(path: &Path, base: &Path) -> bool {
 /// by a level change, with the exporter's error messages for the misses.
 /// Maps that cannot be read or parsed end the walk at them (reported).
 pub fn collect_map_dependencies(root: &Path, map_path: &Path, collected: &mut BTreeSet<PathBuf>, errors: &mut Vec<String>) {
+    collect_with(root, &[], map_path, collected, errors);
+}
+
+/// [`collect_map_dependencies`], a map also looked for by its name in the
+/// folders `own` (the user's maps, which a built Fio keeps outside the
+/// project; Rust-only).
+pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &mut BTreeSet<PathBuf>, errors: &mut Vec<String>) {
     let abs = std::path::absolute(map_path).unwrap_or_else(|_| map_path.to_path_buf());
     if collected.contains(&abs) || !abs.is_file() {
         return;
@@ -229,10 +236,22 @@ pub fn collect_map_dependencies(root: &Path, map_path: &Path, collected: &mut BT
         let base_dir = abs.parent().unwrap_or(root);
         let candidates = [maps_root.join(&target), root.join(&target), base_dir.join(&target)];
         match candidates.iter().find(|c| inside(c, &maps_root) && c.is_file()) {
-            Some(c) => collect_map_dependencies(root, c, collected, errors),
+            Some(c) => collect_with(root, own, c, collected, errors),
+            None if Path::new(&target).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+                && own.iter().any(|d| file_in(d, &target).is_some()) =>
+            {
+                let file = own.iter().find_map(|d| file_in(d, &target)).unwrap_or_default();
+                collect_with(root, own, &file, collected, errors)
+            }
             None => errors.push(format!("Missing dependency: map '{target}' referenced in {shown}")),
         }
     }
+}
+
+/// The file `target` names, in `folder` itself.
+fn file_in(folder: &Path, target: &str) -> Option<PathBuf> {
+    let file = folder.join(Path::new(target).file_name()?);
+    file.is_file().then_some(file)
 }
 
 /// Archive names for the maps: the current map first (keeping its name),

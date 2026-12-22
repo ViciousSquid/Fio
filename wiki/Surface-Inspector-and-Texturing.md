@@ -15,11 +15,11 @@ The **FACE** button in the Asset Browser, or `F`, turns Face Mode on and off.
 In Face Mode:
 
 - A click puts the texture on the face. A small mouse movement during the click (up to 12 pixels) still counts as a click.
-- Dragging a face to move its plane is not in 4.0 yet.
+- To move a face's plane, use **Select > Face Mode (geometry)** (`Shift+F`) and drag it.
 - The face you are editing is orange in the 3D view, and the one under the cursor faintly white.
 - **Esc** leaves Face Mode.
 
-This texturing Face Mode is not **Select > Face Mode (geometry)**, which is for editing the brush's shape and is not in 4.0 yet.
+This texturing Face Mode is not **Select > Face Mode (geometry)**, which is for editing the brush's shape.
 
 ### Clip and nodraw faces
 

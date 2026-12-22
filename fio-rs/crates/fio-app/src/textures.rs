@@ -273,6 +273,15 @@ impl Textures {
         self.absent.clear();
     }
 
+    /// The files `gone` names are other files now (a game package's archive
+    /// came or went), and what was missing may be there: read when next
+    /// asked for.
+    pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
+        self.by_name.retain(|name, _| !asset_path(name).is_some_and(|p| gone(&p)));
+        self.by_path.retain(|path, _| !gone(path));
+        self.forget_missing();
+    }
+
     /// A project file's bytes (loose or in a `.fiopak`): what the effect
     /// pass decodes its animations and sheets from.
     pub fn asset_bytes(&mut self, path: &str) -> Option<Vec<u8>> {

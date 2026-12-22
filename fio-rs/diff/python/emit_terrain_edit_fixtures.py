@@ -187,10 +187,30 @@ def main():
         a.offset_x, a.offset_z = ox, oz
         snaps.append({'offset': [ox, oz], 'by': terrain_set.snap_offset(a, [b, a])})
 
+    # -- the 2D views' handles ------------------------------------------------
+    t = fresh()
+    t.set_bounds(-1, 1, -1, 0)
+    t.apply_sculpt_at(-250.0, 20.0, 60.0, 30.0)
+    t.apply_sculpt_at(500.0, -200.0, 80.0, -12.0)
+    t.apply_sculpt_at(500.0, 250.0, 90.0, 9.0)
+    resizes = [{'record': plain(t.to_dict())}]
+    for op, *args in [('chunks', 1, 0, 0, 0), ('chunks', 0, 2, 0, 1), ('scale', 1.75, -20.0),
+                      ('chunks', -1, 0, 1, -1), ('raise', 24.0), ('chunks', 0, -9, 0, 0),
+                      ('chunks', 1, 1, 1, 1), ('chunks', 0, 0, -20, 0), ('scale', 0.5, 4.0),
+                      ('chunks', 0, 0, 0, 0)]:
+        did = (t.resize_chunks(*args) if op == 'chunks' else
+               t.scale_heights(*args) if op == 'scale' else t.raise_heights(*args))
+        cells = sorted(t.sculpt_offsets.items())
+        rec = plain(t.to_dict())
+        rec.pop('sculpt_tiles', None)
+        resizes.append({'op': op, 'args': args, 'did': bool(did), 'record': rec,
+                        'cells': len(cells), 'sum': math.fsum(v for _, v in cells),
+                        'some': [[k[0], k[1], v] for k, v in cells[::131]]})
+
     out = {'edits': edits, 'sculpt': sculpted,
            'images': [[k, v.shape[1], v.shape[0], v.reshape(-1).tolist()]
                       for k, v in images.items()],
-           'stamps': cases, 'fits': fits, 'snaps': snaps}
+           'stamps': cases, 'fits': fits, 'snaps': snaps, 'resizes': resizes}
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(out, f, separators=(',', ':'))
         f.write('\n')

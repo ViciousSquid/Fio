@@ -10,7 +10,7 @@ use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stro
 use fio_app::console::ToastLevel;
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
-use fio_editor::{Arrow, Command, Editor, Gesture2D, Mods, Tool, ViewKind};
+use fio_editor::{Arrow, Command, Editor, Mods, Tool, ViewKind};
 use fio_json::Value;
 use fio_world::ObjectRef;
 
@@ -40,14 +40,8 @@ mod toolbar;
 
 pub(crate) enum Dialog {
     None,
-    Open {
-        filter: String,
-    },
-    SaveAs {
-        path: String,
-        /// "Minified JSON" rather than indented.
-        minified: bool,
-    },
+    /// Which file: to open, to save to.
+    File(Box<crate::file_dialog::FileDialog>, crate::files_ui::FileFor),
     /// View > Reset Layout's question.
     ResetLayout,
     /// "You have unsaved changes." before New, Open or Exit.
@@ -83,9 +77,9 @@ pub(crate) enum Dialog {
 pub(crate) struct UiState {
     pub tool: Tool,
     pub views: [View2D; 3],
-    framed: [bool; 3],
+    pub(crate) framed: [bool; 3],
     /// The 2D view with the left button down in it.
-    pressing: Option<usize>,
+    pub(crate) pressing: Option<usize>,
     /// The 2D view under the pointer (arrow-key nudges go there).
     hovered_view: Option<usize>,
     /// Snapped right-click point per view (the add-entity menu).
@@ -95,6 +89,7 @@ pub(crate) struct UiState {
     pub status: String,
     filter: String,
     pub(crate) dialog: Dialog,
+    pub(crate) export: crate::packages_ui::ExportUi,
     pub quit: bool,
     pub frame_ms: f64,
     /// Play: wall time of the last batch of ticks on the simulation thread.
@@ -129,7 +124,7 @@ pub(crate) struct UiState {
     /// The Surface Inspector (T) and the face it is on.
     surface: surface_inspector_ui::SurfaceWin,
     /// The Decal tool.
-    decal: decal_tool_ui::DecalTool,
+    pub(crate) decal: decal_tool_ui::DecalTool,
     /// The GUI Editor windows (`crate::gui_editor_ui`).
     pub(crate) gui_editor: crate::gui_editor_ui::GuiEditors,
     /// Tools > Terrain Generator (`crate::terrain_edit_ui`).
@@ -140,6 +135,26 @@ pub(crate) struct UiState {
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     /// Tools > Cutscenes....
     pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
+    /// The models and icons `Editor::shapes` was told of.
+    pub(crate) shapes_seen: Option<(u64, usize)>,
+    /// The edited brushes' vertex, edge or face handles (`view2d_tools`).
+    pub(crate) handles3: crate::view2d_tools::HandlesCache,
+    /// The brushes flashing after a paste, and until when.
+    pub(crate) flash: Option<(std::time::Instant, Vec<fio_world::Handle>)>,
+    /// Ctrl+K's drag.
+    pub(crate) link: Option<crate::view2d_tools::LinkTool>,
+    /// What the left button holds in the 3D view.
+    pub(crate) press3: Option<crate::view3d_tools::Press3>,
+    /// The wires of what `pick` selected in Play.
+    pub(crate) pick_wires: Option<crate::view3d_tools::PickWires>,
+    /// The 2D views' smaller sides, as last shown.
+    pub(crate) view2d_least: [f32; 3],
+    /// The right click under way is not for the menu.
+    pub(crate) menu_skip: bool,
+    /// The terrain's handle being dragged in a 2D view.
+    pub(crate) terrain_pull: Option<crate::view2d_tools::TerrainPull>,
+    /// The selected terrain's height range: (terrains, index, range).
+    pub(crate) terrain_range: std::cell::RefCell<Option<(usize, usize, [f64; 2])>>,
     /// The Curves panel and what of curves the views hold.
     pub curves: crate::curves_ui::CurvesWin,
     /// Tools > Custom Items..., and the reports, Colours and About a
@@ -218,6 +233,7 @@ impl UiState {
             status: "Ready".into(),
             filter: String::new(),
             dialog: Dialog::None,
+            export: Default::default(),
             quit: false,
             frame_ms: 0.0,
             sim_ms: 0.0,
@@ -244,6 +260,16 @@ impl UiState {
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
             cutscene: Default::default(),
+            shapes_seen: None,
+            handles3: Default::default(),
+            flash: None,
+            link: None,
+            press3: None,
+            pick_wires: None,
+            view2d_least: [0.0; 3],
+            menu_skip: false,
+            terrain_pull: None,
+            terrain_range: Default::default(),
             curves: Default::default(),
             items: None,
             windows: Default::default(),
@@ -431,6 +457,7 @@ impl App {
         unhush(ui.ctx(), quiet);
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
+        self.export_window(ui.ctx());
         self.pos_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
@@ -510,11 +537,16 @@ impl App {
         if links {
             self.toggle_connection_links();
         }
+        // An open menu takes the Esc that closes it.
+        if ui.input(|i| i.key_pressed(Key::Escape)) && egui::Popup::is_any_open(ui.ctx()) {
+            return;
+        }
         // The Decal tool's keys and the Surface Inspector's face come first.
         self.decal_keys(ui);
         self.surface_keys(ui);
         self.brush_keys(ui);
         self.curve_keys(ui);
+        self.tool_keys(ui);
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::SHIFT, Key::Space) {
             self.clone_sel();
@@ -557,6 +589,11 @@ impl App {
             let on = !self.ed.rotate_mode;
             self.edit(Command::SetRotateMode(on));
         }
+        // R alone: the 3D gizmo's next mode.
+        if k(Modifiers::NONE, Key::R) {
+            let next = self.ed.gizmo_mode().next();
+            self.edit(Command::SetGizmoMode(next));
+        }
         if self.ed.rotate_mode && k(Modifiers::NONE, Key::Escape) {
             if self.ed.rotating().is_some_and(|r| r.dragging) {
                 self.edit(Command::CancelRotate);
@@ -572,19 +609,6 @@ impl App {
         }
         if k(Modifiers::NONE, Key::CloseBracket) {
             self.edit(Command::GridDouble);
-        }
-        if k(Modifiers::NONE, Key::Num1) {
-            self.ui.tool = Tool::Select;
-        }
-        if k(Modifiers::NONE, Key::Num2) {
-            self.ui.tool = Tool::Brush;
-        }
-        // The tool strip's shortcuts (Shift+S is the Surface Inspector's).
-        if k(Modifiers::SHIFT, Key::A) {
-            self.ui.tool = Tool::Select;
-        }
-        if k(Modifiers::SHIFT, Key::B) {
-            self.ui.tool = Tool::Brush;
         }
         if let Some(v) = self.ui.hovered_view {
             let view = ViewKind::ALL[v];
@@ -618,68 +642,45 @@ impl App {
 
     fn clone_sel(&mut self) {
         let view = self.ui.hovered_view.map(|v| ViewKind::ALL[v]);
-        self.edit(Command::Clone { view });
+        self.edit(Command::CloneCarry { view });
     }
 
     pub(crate) fn save(&mut self) {
+        self.save_then(None);
+    }
+
+    /// Save, then go on with `then` once the map is on the disk (Save As
+    /// may ask where first; cancelled, `then` is dropped).
+    pub(crate) fn save_then(&mut self, then: Option<Pending>) {
         self.sim_home();
         let Some(path) = &self.ed.path else {
-            return self.save_as();
+            return self.save_as(then);
         };
         if fio_app::user_paths::shipped(&self.root, path) {
             // Saving it in place would write inside the install, which the
             // next build replaces (and break a signed Fio.app's signature).
             let text = "Shipped maps are saved as a copy in your maps folder";
             self.ui.console.toast(ToastLevel::Info, text, None);
-            return self.save_as();
+            return self.save_as(then);
         }
         self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
-    }
-
-    /// Save As...: where the user's maps are, under the map's name.
-    pub(crate) fn save_as(&mut self) {
-        let current = self.ed.path.as_deref();
-        let folder = fio_app::user_paths::map_dialog_dir(&self.root, current, true);
-        let name = current.and_then(|p| p.file_name()).unwrap_or("untitled.json".as_ref());
-        self.ui.dialog = Dialog::SaveAs { path: folder.join(name).to_string_lossy().into(), minified: self.ed.minified };
+        if let Some(then) = then.filter(|_| !self.ed.is_modified()) {
+            self.proceed(then);
+        }
     }
 
     /// A map (or a game package) asked for from outside: on the command
     /// line, from Finder, or dropped on the window.
     pub(crate) fn open_asked(&mut self, path: std::path::PathBuf) {
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-            self.guard_unsaved(Pending::Open(path));
+            self.guard_unsaved(Pending::Open(crate::loading::Source::File(path)));
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+            self.guard_unsaved(Pending::Package(path));
         } else {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json)"), None);
-        }
-    }
-
-    /// Open the map at `path`; whether it loaded (a failure leaves the
-    /// editor as it was).
-    pub(crate) fn open(&mut self, path: &std::path::Path) -> bool {
-        self.sim_home();
-        if self.playing() {
-            self.toggle_play();
-        }
-        match Editor::open(
-            path,
-            fio_editor::default_registry(Some(&self.root)),
-            new_context(),
-        ) {
-            Ok(ed) => {
-                self.ed = ed;
-                self.after_load();
-                self.note_recent(path);
-                self.ui.status = format!("Opened {}", path.display());
-                true
-            }
-            Err(e) => {
-                self.ui.status = format!("Open failed: {e:?}");
-                false
-            }
+            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json) and game packages (.fiopak)"), None);
         }
     }
 
@@ -1055,6 +1056,7 @@ impl App {
                     self.want_grab = true;
                 }
             }
+            self.pick_wires(ui, one);
             self.draw_sysmon(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
@@ -1062,61 +1064,39 @@ impl App {
         }
         // A right drag in the view looks about while the button is held
         // (`_editor_right_mouse_held`); WASD, Space and C then move.
-        if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look {
+        let holding = self.ui.press3.is_some() || self.ui.link.is_some();
+        if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look && !holding {
             self.rmb_look = true;
             self.sync_look();
         }
         self.ui.flying = self.looking();
         if resp.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let f = self.cam.forward();
-                for k in 0..3 {
-                    self.cam.pos[k] += f[k] * scroll * self.fly_speed * 0.01;
-                }
+            // The wheel is the lens (`wheelEvent`), Qt's 120 a notch.
+            let notches = crate::view2d_tools::wheel_notches(ui);
+            if notches != 0.0 {
+                self.cam.fov_y = (self.cam.fov_y - notches * 6.0).clamp(30.0, 120.0);
             }
         }
+        let cam = self.cam;
+        let linking = self.link_over(
+            ui,
+            rect,
+            resp.contains_pointer(),
+            |app, o| {
+                let p = crate::view2d_tools::place(&app.ed.world, o)?;
+                app.project(rect, p.into())
+            },
+            |app, p| app.ed.nearest_3d(&crate::view3d_tools::camera(&cam, rect), [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64]).map(|n| n.0),
+        );
         // Face Mode and the middle click's face pick (the Asset Browser);
         // the Decal tool takes the left button first.
         if self.view3d_curves(ui, rect, &resp) {
             return;
         }
         let decals = self.view3d_decals(ui, rect, &resp);
-        if self.view3d_faces(ui, rect, &resp, !decals) || decals || self.view3d_terrain(ui, rect, &resp) {
-            return;
-        }
-        if resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
-                self.click_3d(rect, p, ui.input(|i| i.modifiers));
-            }
-        }
-    }
-
-    /// A click in the 3D view that no tool took: it selects what the ray
-    /// meets first, the ground too (plain where Settings > Click to select
-    /// in 3D view says so; Shift+click always); with Alt as well, the next
-    /// object along the ray.
-    fn click_3d(&mut self, rect: Rect, p: egui::Pos2, m: Modifiers) {
-        let shift = m.shift && !m.command && !m.ctrl;
-        if !(shift || m.is_none() && self.ui.settings.prefs.click_select_3d) {
-            return;
-        }
-        let ndc = [
-            (p.x - rect.min.x) / rect.width() * 2.0 - 1.0,
-            1.0 - (p.y - rect.min.y) / rect.height() * 2.0,
-        ];
-        let d = self.cam.ray(ndc, rect.width() / rect.height()).map(f64::from);
-        let o = self.cam.pos.map(f64::from);
-        let (origin, dir) = (fio_math::DVec3::from_array(o), fio_math::DVec3::from_array(d));
-        if m.alt {
-            return self.edit(Command::Cycle3d { origin, dir });
-        }
-        if let Some((i, ground)) = self.terrain_under(o, d) {
-            if self.ed.nearest_3d(origin, dir).is_none_or(|(_, t)| ground < t * dir.length()) {
-                return self.select_terrain(i);
-            }
-        }
-        self.edit(Command::Click3d { origin, dir });
+        self.view3d_faces(ui, rect, &resp);
+        let sculpting = !decals && self.view3d_terrain(ui, rect, &resp);
+        self.view3d_tools(ui, rect, &resp, !(linking || decals || sculpting));
     }
 
     /// What the GPU draws a 2D view with: its camera at `ppp` physical
@@ -1154,6 +1134,7 @@ impl App {
             }
             self.ui.framed[idx] = true;
         }
+        self.ui.view2d_least[idx] = rect.width().min(rect.height());
         let resp = ui.interact(
             rect,
             ui.scope_id().with(("view2d", idx)),
@@ -1186,7 +1167,7 @@ impl App {
             });
         }
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
-        // inside them, over the image.
+        // inside them and the entities' names, over the image.
         let font = crate::qt::font(ui).family;
         // The ground, a picture's width past the view: made again rarely.
         {
@@ -1204,7 +1185,7 @@ impl App {
         if self.ui.settings.prefs.show_connections {
             over.link_words(&self.scene.marks);
         }
-        over.camera(&self.cam);
+        over.camera(&self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam));
         type_labels_2d(&painter, self.scene.labels_2d().0, idx, &v, c, rect, font.clone());
         if let Some(b) = self.ui.view_filters.cordon_box() {
             over.cordon(b);
@@ -1213,32 +1194,6 @@ impl App {
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)
         });
-        match self.ed.gesture() {
-            Some(Gesture2D::Draw {
-                view,
-                start,
-                current,
-            }) if view == kind => {
-                let gr = Rect::from_two_pos(to_s(start), to_s(current));
-                painter.rect_filled(gr, 0.0, Color32::from_rgba_unmultiplied(80, 160, 255, 40));
-                painter.rect_stroke(
-                    gr,
-                    0.0,
-                    Stroke::new(1.5, Color32::from_rgb(80, 160, 255)),
-                    StrokeKind::Middle,
-                );
-            }
-            Some(Gesture2D::Marquee {
-                view,
-                start,
-                current,
-            }) if view == kind => {
-                let alt = ui.input(|i| i.modifiers.alt);
-                let hits = self.ed.marquee_hits(alt);
-                over.marquee(&self.ed.world, &hits, start, current);
-            }
-            _ => {}
-        }
         let grid = self.ed.grid.size;
         let label = &mut self.ui.labels[idx];
         if label.0 != grid || label.1.is_empty() {
@@ -1251,6 +1206,10 @@ impl App {
             egui::FontId::proportional(13.0),
         );
         self.draw_decal_handles(&painter, kind, to_s);
+        self.tools_2d(ui, &painter, kind, rect);
+        if let Some((from, to, hits)) = self.marquee_2d(kind, ui.input(|i| i.modifiers.alt)) {
+            over.marquee(&self.ed.world, &hits, from, to);
+        }
         // The tags last: over every brush, entity and handle.
         tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
@@ -1305,20 +1264,21 @@ impl App {
         }
 
         // Input.
-        let (ptr, pressed, released, down, m, scroll, sec_pressed) = ui.input(|i| {
+        let notches = crate::view2d_tools::wheel_notches(ui);
+        let (ptr, pressed, released, down, m, sec_pressed) = ui.input(|i| {
             (
                 i.pointer.interact_pos(),
                 i.pointer.primary_pressed(),
                 i.pointer.primary_released(),
                 i.pointer.primary_down(),
                 i.modifiers,
-                i.smooth_scroll_delta.y,
                 i.pointer.secondary_pressed(),
             )
         });
         let mods = Mods {
             shift: m.shift,
             alt: m.alt,
+            ctrl: m.command || m.ctrl,
         };
         let hovered = resp.hovered() || resp.contains_pointer();
         let (curves_press, curves_wheel) = self.view2d_curves(ui, &painter, idx, hovered, &to_s, &to_w);
@@ -1326,12 +1286,14 @@ impl App {
             self.ui.hovered_view = Some(idx);
             if let Some(p) = ptr {
                 self.ui.pointer_world = Some((kind, to_w(p)));
-                if scroll != 0.0 && !curves_wheel {
-                    self.ui.views[idx].zoom_at(
-                        c,
-                        [p.x as f64, p.y as f64],
-                        (scroll as f64 * 0.0015).exp(),
-                    );
+                if notches != 0.0 && !curves_wheel {
+                    if (mods.shift || mods.ctrl) && !self.playing() && self.ed.wheel_light().is_some() {
+                        self.edit(Command::LightWheel { up: notches > 0.0, intensity: !mods.shift });
+                    } else {
+                        // A quarter closer a notch, a fifth back.
+                        let k = if notches > 0.0 { 1.25f64 } else { 0.8 };
+                        self.ui.views[idx].zoom_at(c, [p.x as f64, p.y as f64], k.powf(f64::from(notches.abs())));
+                    }
                 }
                 if sec_pressed {
                     self.ui.menu_at[idx] = self.ed.grid.snap2(to_w(p));
@@ -1341,26 +1303,46 @@ impl App {
                 }
             }
         }
-        if self.ui.settings.prefs.middle_click_drag && resp.dragged_by(PointerButton::Middle) {
+        // A right drag pans; the middle button too, when Settings say so.
+        if resp.dragged_by(PointerButton::Secondary)
+            || (self.ui.settings.prefs.middle_click_drag && resp.dragged_by(PointerButton::Middle))
+        {
             let d = resp.drag_delta();
             self.ui.views[idx].pan_pixels([d.x as f64, d.y as f64]);
         }
         let zoom = self.ui.views[idx].zoom;
+        let (a1, a2) = kind.axes();
+        let linking = self.link_over(
+            ui,
+            rect,
+            hovered,
+            |app, o| crate::view2d_tools::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
+            |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
+        );
+        if hovered && !linking && !self.playing() {
+            if sec_pressed && self.carrying() {
+                self.edit(Command::CancelHeld);
+                self.ui.menu_skip = true;
+            } else if let (Some(p), true) = (ptr, self.ed.wants_hover() && !down) {
+                if ui.input(|i| i.pointer.is_moving()) || self.carrying() {
+                    self.edit(Command::Hover2d { view: kind, at: to_w(p), zoom });
+                }
+            }
+            self.tool_cursor(ui, kind, ptr.map(to_w), zoom);
+        }
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
-        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !curves_press {
+        let fresh = pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press && !self.carrying();
+        let resizing = resizing || self.pull_terrain(ui, kind, ptr.map(to_w), fresh, down, zoom);
+        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
             let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));
             if let Some(p) = from {
                 let (tool, at) = (self.ui.tool, to_w(p));
-                self.edit(Command::Press2d {
-                    view: kind,
-                    tool,
-                    at,
-                    mods,
-                    zoom,
-                });
-                self.ui.pressing = Some(idx);
+                if !self.press_terrain_2d(kind, at, mods.shift, zoom) {
+                    self.edit(Command::Press2d { view: kind, tool, at, mods, zoom });
+                    self.ui.pressing = Some(idx);
+                }
             }
         }
         if self.ui.pressing == Some(idx) {
@@ -1378,13 +1360,14 @@ impl App {
         // Python's empty-space menu (`View2D.contextMenuEvent`): the
         // standard Things, then Logic Entities, Nodes and Portal submenus;
         // Fio's orange strip along its top and green along every submenu's
-        // (`CONTEXT_MENU_STYLE`). (label, class; None: not ported yet.)
+        // (`CONTEXT_MENU_STYLE`). (label, class.)
+        const PORTAL_PAIR: &str = "portal pair";
         const THINGS: [(&str, Option<&str>); 11] = [
             ("Light", Some("Light")),
             ("Effect", Some("Effect")),
             ("PlayerStart", Some("PlayerStart")),
             ("Prop", Some("Prop")),
-            ("Prop Physics", None),
+            ("Prop Physics", Some("prop_physics")),
             ("Monster", Some("Monster")),
             ("Speaker", Some("Speaker")),
             ("Spawner", Some("LogicSpawner")),
@@ -1414,7 +1397,7 @@ impl App {
                 "Portal",
                 &[
                     ("Portal (single)", Some("Portal")),
-                    ("Portal Pair (linked)", None),
+                    ("Portal Pair (linked)", Some(PORTAL_PAIR)),
                 ],
             ),
         ];
@@ -1422,7 +1405,6 @@ impl App {
         let mut convert: Option<Command> = None;
         let mut to_terrain = None;
         let (mut to_curve, mut curve_act) = (None, None);
-        let mut to_light = None;
         let targets = &self.ui.menu_targets;
         let item = |ui: &mut egui::Ui,
                     label: &str,
@@ -1436,12 +1418,17 @@ impl App {
                 ui.close();
             }
         };
+        if self.ui.menu_skip {
+            // That right click put carried copies away.
+            self.ui.menu_skip = ui.input(|i| i.pointer.secondary_down());
+            return;
+        }
         resp.context_menu(|ui| {
             crate::qt::menu(ui);
             // The object menu first (`contextMenuEvent`): what the selected
             // brush under the cursor, the selected brushes and the Props
             // can become, in one "Convert To:" submenu; back to a plain
-            // brush on the menu itself. (Gravity Volume and Select Inside are not ported yet: shown disabled.)
+            // brush on the menu itself.
             let t = targets;
             if let Some(rec) = t.curve.and_then(|h| self.ed.world.brushes.record(h)) {
                 // A curve is only a surface: its own commands.
@@ -1458,16 +1445,12 @@ impl App {
                 }
             };
             let brush_forward = t.brush.is_some() && !t.brush_physics;
-            let has_convert = t.brush.is_some() || t.selected_brushes || t.any_plain || t.any_physics;
+            let has_convert = t.brush.is_some() || (!t.gravity.is_empty() && !t.all_gravity) || t.any_plain || t.any_physics;
             if has_convert {
                 ui.menu_button("Convert To:", |ui| {
                     crate::qt::menu(ui);
                     if let Some(b) = t.brush {
-                        let tip = "Replace this brush with a light that lights exactly its box";
-                        if ui.add_enabled(!t.brush_locked, egui::Button::new("Light Volume")).on_hover_text(tip).clicked() {
-                            to_light = Some(b);
-                            ui.close();
-                        }
+                        conv(ui, "Light Volume", (!t.brush_locked).then_some(Command::LightVolumeFromBrush(b)), "Replace this brush with a light that lights exactly its box");
                         if !t.brush_locked {
                             let tip = "Replace this brush with a terrain covering its footprint (whole chunks), its lowest point on the brush's floor";
                             if ui.button("Terrain").on_hover_text(tip).clicked() {
@@ -1484,8 +1467,13 @@ impl App {
                             );
                         }
                     }
-                    if t.selected_brushes {
-                        conv(ui, "Gravity Volume", None, "Make the selected brushes gravity volumes");
+                    if !t.gravity.is_empty() && !t.all_gravity {
+                        conv(
+                            ui,
+                            "Gravity Volume",
+                            Some(Command::ToggleGravityVolumes(t.gravity.clone())),
+                            "Make the selected brushes gravity volumes: inside, the player, monsters and physics objects fall the way the volume says. Invisible and not solid in play; resize and nudge it like any brush.",
+                        );
                     }
                     if t.any_plain {
                         let label = if brush_forward { "Prop Physics (selected props)" } else { "Prop Physics" };
@@ -1515,10 +1503,18 @@ impl App {
                     "Make this brush still scenery again",
                 );
             }
-            if t.brush.is_some() {
-                conv(ui, "Select Inside", None, "");
+            if t.all_gravity {
+                conv(
+                    ui,
+                    "Convert back to brush",
+                    Some(Command::ToggleGravityVolumes(t.gravity.clone())),
+                    "Make the selected gravity volumes plain brushes again",
+                );
             }
-            if has_convert || t.brush.is_some() {
+            if let Some(brush) = t.brush {
+                conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
+            }
+            if has_convert || t.brush.is_some() || t.all_gravity {
                 ui.separator();
             }
             if !t.on_object {
@@ -1570,9 +1566,6 @@ impl App {
             self.edit_now(Command::Select(vec![ObjectRef::Brush(h)]));
             self.create_curve(kind, (3, 3));
         }
-        if let Some(b) = to_light {
-            self.light_volume_from_brush(b);
-        }
         if let Some(b) = to_terrain {
             self.convert_brush_to_terrain(b);
         }
@@ -1580,56 +1573,21 @@ impl App {
             self.edit(c);
         }
         if let Some(class) = place {
-            self.edit(Command::PlaceEntity {
-                class: class.into(),
-                view: kind,
-                at,
+            self.edit(if class == PORTAL_PAIR {
+                Command::PlacePortalPair { view: kind, at }
+            } else {
+                Command::PlaceEntity { class: class.into(), view: kind, at }
             });
         }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         let mut close = false;
-        let mut open: Option<std::path::PathBuf> = None;
-        let mut save_to: Option<(String, bool)> = None;
         match &mut self.ui.dialog {
             Dialog::None => return,
             Dialog::Bind { .. } => return self.bind_dialog(ctx),
             Dialog::BindOver { .. } => return self.bind_over_dialog(ctx),
-            Dialog::Open { filter } => {
-                egui::Window::new("Open map")
-                    .collapsible(false)
-                    .default_size([420.0, 480.0])
-                    .show_dialog(ctx, |ui| {
-                        ui.add(egui::TextEdit::singleline(filter).hint_text("Filter"));
-                        let dir = self.root.join("maps");
-                        let mut files: Vec<_> = std::fs::read_dir(&dir)
-                            .map(|d| {
-                                d.filter_map(|e| e.ok().map(|e| e.path()))
-                                    .filter(|p| p.extension().is_some_and(|x| x == "json"))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        files.sort();
-                        let f = filter.to_lowercase();
-                        egui::ScrollArea::vertical()
-                            .max_height(380.0)
-                            .show(ui, |ui| {
-                                for p in files {
-                                    let name = p.file_name().unwrap().to_string_lossy().to_string();
-                                    if !f.is_empty() && !name.to_lowercase().contains(&f) {
-                                        continue;
-                                    }
-                                    if ui.button(&name).clicked() {
-                                        open = Some(p);
-                                    }
-                                }
-                            });
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
-            }
+            Dialog::File(..) => return self.file_dialog(ctx),
             Dialog::Unsaved(then) => {
                 let then = then.clone();
                 let mut choice = None;
@@ -1660,13 +1618,9 @@ impl App {
                 match choice {
                     Some(0) => {
                         self.ui.dialog = Dialog::None;
-                        self.save();
-                        // A map with no path asks where first (Save As);
-                        // the pending action is dropped, as Python's
-                        // cancelled file dialog does.
-                        if !self.ed.is_modified() {
-                            self.proceed(then);
-                        }
+                        // A map with no path (or a shipped one) asks where
+                        // first, and `then` goes on once it is saved.
+                        self.save_then(Some(then));
                         return;
                     }
                     Some(1) => {
@@ -1725,7 +1679,7 @@ impl App {
                 close = !open_;
             }
             Dialog::About => {
-                let version = fio_app::user_paths::version(&self.root);
+                let version = fio_app::user_paths::version();
                 egui::Window::new("About Fio")
                     .collapsible(false)
                     .resizable(false)
@@ -1738,7 +1692,7 @@ impl App {
                                     .strong()
                                     .color(Color32::from_gray(0xcc)),
                             );
-                            ui.label(&version);
+                            ui.label(version);
                             ui.hyperlink_to(
                                 "https://github.com/ViciousSquid/Fio",
                                 "https://github.com/ViciousSquid/Fio",
@@ -1772,30 +1726,6 @@ impl App {
                     self.reset_layout();
                     close = true;
                 }
-            }
-            Dialog::SaveAs { path, minified } => {
-                egui::Window::new("Save map as")
-                    .collapsible(false)
-                    .show_dialog(ctx, |ui| {
-                        ui.add(egui::TextEdit::singleline(path).desired_width(380.0));
-                        if crate::props_ui::check(ui, "Minified JSON", *minified, true)
-                            .on_hover_text(
-                                "One line with no spaces: smaller, but not to be read or compared.\n\
-                                 A map saved so is saved so again.",
-                            )
-                            .clicked()
-                        {
-                            *minified = !*minified;
-                        }
-                        ui.horizontal(|ui| {
-                            if ui.button("Save").clicked() {
-                                save_to = Some((path.clone(), *minified));
-                            }
-                            if ui.button("Cancel").clicked() {
-                                close = true;
-                            }
-                        });
-                    });
             }
             Dialog::ForceDelta(save, refusal) => {
                 // `QMessageBox.question(..., "Base map mismatch", ...)`, No
@@ -1854,18 +1784,6 @@ impl App {
                     }
                 }
             }
-        }
-        if let Some(p) = open {
-            self.open(&p);
-            close = true;
-        }
-        if let Some((p, minified)) = save_to {
-            self.write_view_filters();
-            let was = std::mem::replace(&mut self.ed.minified, minified);
-            if !matches!(self.edit_now(Command::SaveAs(p.into())), fio_editor::Outcome::Saved(Ok(_))) {
-                self.ed.minified = was;
-            }
-            close = true;
         }
         if close {
             self.ui.dialog = Dialog::None;

@@ -1185,7 +1185,9 @@ impl App {
 
     fn cutscene_dialogs(&mut self, ctx: &egui::Context) {
         if let Some(mut p) = self.ui.cutscene.picker.take() {
-            match pick_file(ctx, p.title, &p.files, &mut p.filter) {
+            let image = crate::asset_pick::Other::new("Images", &["png", "jpg", "jpeg", "bmp", "webp"], "assets/textures");
+            let other = (p.title != "Load Cutscene").then_some((self.root.as_path(), image));
+            match pick_file(ctx, p.title, &p.files, &mut p.filter, other) {
                 None => self.ui.cutscene.picker = Some(p),
                 Some(None) => {}
                 Some(Some(file)) if p.title == "Load Cutscene" => self.load_cutscene(&file),
@@ -1401,7 +1403,17 @@ fn line_combo(ui: &mut Ui, line: &mut usize) {
 }
 
 /// The file picker: `Some(None)` cancelled, `Some(Some(file))` picked.
-pub(crate) fn pick_file(ctx: &egui::Context, title: &str, files: &[String], typed: &mut String) -> Option<Option<String>> {
+pub(crate) fn pick_file(
+    ctx: &egui::Context,
+    title: &str,
+    files: &[String],
+    typed: &mut String,
+    other: Option<(&std::path::Path, crate::asset_pick::Other)>,
+) -> Option<Option<String>> {
+    let id = sid("elsewhere");
+    if let Some((root, other)) = other.filter(|_| crate::asset_pick::choosing_elsewhere(ctx, id)) {
+        return crate::asset_pick::from_disk(ctx, id, root, other).map(Some);
+    }
     let mut done = None;
     egui::Modal::new(sid("picker")).show_child_dialog(ctx, |ui| {
         ui.set_width(520.0);
@@ -1419,9 +1431,16 @@ pub(crate) fn pick_file(ctx: &egui::Context, title: &str, files: &[String], type
         if rows.is_empty() {
             note(ui, "No files.");
         }
-        if button(ui, "Cancel", false).clicked() {
-            done = Some(None);
-        }
+        ui.horizontal(|ui| {
+            if button(ui, "Cancel", false).clicked() {
+                done = Some(None);
+            }
+            if let Some((root, other)) = other {
+                if button(ui, "Other File...", false).on_hover_text(crate::asset_pick::OTHER_TIP).clicked() {
+                    crate::asset_pick::choose_elsewhere(ctx, id, root, other);
+                }
+            }
+        });
     });
     if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         done = Some(None);

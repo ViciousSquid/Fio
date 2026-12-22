@@ -7,6 +7,7 @@
 //! which Play's end restores. A command Python has and this console does
 //! not says so and why (`console::UNAVAILABLE`), rather than "Unknown command".
 
+use crate::loading::Source;
 use crate::savegame_ui::{Origin, QUICKSAVE_NAME};
 use crate::App;
 use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED};
@@ -360,6 +361,11 @@ impl App {
         let maps = self.root.join("maps");
         let maps_real = std::fs::canonicalize(&maps).unwrap_or(maps.clone());
         let path = maps.join(&name);
+        // The played package's maps come first, then the user's own.
+        let source = match self.find_map(&format!("maps/{name}")) {
+            Source::File(p) if p == path => Source::File(path.clone()),
+            other => return self.map_found(other),
+        };
         // Maps can queue console commands, so the name is not trusted: a
         // file outside maps/ would become the next Save's target.
         let inside = std::fs::canonicalize(&path).map(|p| p.starts_with(&maps_real)).unwrap_or(false);
@@ -369,13 +375,17 @@ impl App {
             }
             return self.log("Error", format!("map: '{name}' not found"));
         }
+        self.map_found(source);
+    }
+
+    fn map_found(&mut self, source: Source) {
         self.sim_home();
         if self.playing() {
             // Play goes on in it (`open_level_file`), a map's own command's
             // only where there is a PlayerStart.
-            self.change_level(crate::level_change::To::File(path), "", self.map_command);
+            self.change_level(crate::level_change::To::Read(source), "", self.map_command);
         } else {
-            self.guard_unsaved(crate::ui::Pending::Open(path));
+            self.guard_unsaved(crate::ui::Pending::Open(source));
         }
     }
 

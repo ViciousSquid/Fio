@@ -814,7 +814,12 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
     }
     let mut out = Vec::new();
     walk(root, &root.join(dir), exts, &mut out);
-    out.sort_by_key(|s| s.to_lowercase());
+    // And the user's own, which a built Fio keeps elsewhere.
+    if let Some(own) = fio_format::user_files::dir(root) {
+        walk(&own, &own.join(dir), exts, &mut out);
+    }
+    out.sort_by_cached_key(|s| (s.to_lowercase(), s.clone()));
+    out.dedup();
     out
 }
 

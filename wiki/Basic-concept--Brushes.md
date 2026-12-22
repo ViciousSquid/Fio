@@ -14,9 +14,9 @@ A **brush** is a convex solid: the building block of walls, floors, doors and vo
 ## Editing
 
 - **Brush tool** (2 or Shift+B): drag in a 2D view to draw. A plain click starts a new brush even on top of one; Shift+click selects.
-- **Move** by dragging; arrow keys nudge by a grid step. (Resizing by dragging an edge is *not in 4.0 yet*.) `G`, `[` and `]` control the grid.
-- **Clip** (X): cut a brush with a plane; Enter keeps one side, Shift+Enter both. *Not in 4.0 yet.*
-- **Component modes** (3, 4, 5 or Shift+V, Shift+E, Shift+F, or Q to step): move vertices, edges and faces. The result stays convex. *Not in 4.0 yet.*
+- **Move** by dragging; arrow keys nudge by a grid step. **Resize** by dragging one of the eight handles, or a side. `G`, `[` and `]` control the grid.
+- **Clip** (X): cut a brush with a plane; Enter keeps one side, Shift+Enter both.
+- **Component modes** (3, 4, 5 or Shift+V, Shift+E, Shift+F, or Q to step): move vertices, edges and faces. The result stays convex.
 - **Subtract**: cuts the selected brush out of the brushes it overlaps (CSG). A brush with `operation: "subtract"` carves the others.
 - **Room** turns the selected brush into six walls of the thickness you choose and hangs lights from the ceiling; **Hollow** makes the same shell without lights.
 - **Textures** per face from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser), adjusted in the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). `tools/nodraw.jpg` hides a face in Play ([Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)).

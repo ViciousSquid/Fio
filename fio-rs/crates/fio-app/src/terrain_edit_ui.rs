@@ -1215,7 +1215,7 @@ impl App {
     }
 
     /// `load_heightmap_image`.
-    fn load_heightmap(&mut self, path: &str) {
+    pub(crate) fn load_heightmap(&mut self, path: &str) {
         let full = self.root.join(path);
         let read = std::fs::read(&full).map_err(|e| e.to_string());
         let image = read.and_then(|b| image::load_from_memory(&b).map_err(|e| e.to_string()));
@@ -1270,20 +1270,14 @@ impl App {
         let Some((what, mut text)) = self.ui.terrain.ask.take() else {
             return;
         };
-        let (title, label, ok) = match what {
-            Ask::Heightmap => (
-                "Load Heightmap Image",
-                "Image (png, jpg, bmp, tga, webp, gif):",
-                "Load",
-            ),
-            Ask::ImportStamps => (
-                "Import Stamp",
-                "Stamp file (.paint, .terrainstamps, .stamp):",
-                "Import",
-            ),
-            Ask::ExportStamps => ("Export Stamp", "Save the stamps as:", "Export"),
-            Ask::Rename => ("Rename Terrain", "Name:", "Rename"),
-        };
+        let name = || std::path::Path::new(&text).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        match what {
+            Ask::Heightmap => return self.ask_heightmap(),
+            Ask::ImportStamps => return self.ask_stamps(None),
+            Ask::ExportStamps => return self.ask_stamps(Some(&name())),
+            Ask::Rename => {}
+        }
+        let (title, label, ok) = ("Rename Terrain", "Name:", "Rename");
         let mut open = true;
         let mut done = None;
         egui::Window::new(title)
@@ -1306,8 +1300,7 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    let named = what == Ask::Rename || !text.trim().is_empty();
-                    if ui.add_enabled(named, egui::Button::new(ok)).clicked() || (enter && named) {
+                    if ui.button(ok).clicked() || enter {
                         done = Some(true);
                     }
                     if ui.button("Cancel").clicked()
@@ -1318,15 +1311,8 @@ impl App {
                 });
             });
         if done == Some(true) {
-            let path = text.trim().to_string();
-            match (what, self.active_terrain()) {
-                (Ask::Heightmap, _) => self.load_heightmap(&path),
-                (Ask::ImportStamps, _) => self.import_stamps(&path),
-                (Ask::ExportStamps, _) => self.export_stamps(&path),
-                (Ask::Rename, Some(i)) => {
-                    self.edit_terrain(i, "Rename Terrain", 0, |r| edit::rename(r, &text))
-                }
-                _ => {}
+            if let Some(i) = self.active_terrain() {
+                self.edit_terrain(i, "Rename Terrain", 0, |r| edit::rename(r, &text));
             }
         } else if open && done.is_none() {
             self.ui.terrain.ask = Some((what, text));

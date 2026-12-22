@@ -402,6 +402,11 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     assert_eq!(run(&mut a, "physics on"), ["[Info] Physics set to ON"]);
     assert_eq!(run(&mut a, "physics"), ["[Info] Physics set to OFF"]);
     assert!(!a.session.as_ref().unwrap().player.physics_enabled);
+    // What is deleted in Play comes back at Stop.
+    assert_eq!(run(&mut a, "delete lamp"), ["[Info] Deleted entity: lamp"]);
+    a.toggle_play();
+    assert_eq!(level(&a), before, "Stop brings back what was deleted in Play");
+    a.toggle_play();
     // What is taken from the map, or wired anew, is so for this Play.
     let (things, wires) = (a.ed.world.things.len(), level(&a));
     assert_eq!(run(&mut a, "connect lamp OnTurnedOn A Disable 1.5")[0], "[Info] Connected lamp.OnTurnedOn → A.Disable (delay=1.5)");

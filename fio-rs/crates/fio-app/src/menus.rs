@@ -26,7 +26,9 @@ pub(super) enum A {
     Paste,
     Hide,
     Unhide,
-    ObjectMode,
+    Component(fio_editor::component::ComponentMode),
+    CycleTool,
+    Position,
     SaveLayout,
     RestoreLayout,
     ResetLayout,
@@ -84,6 +86,8 @@ pub(super) enum A {
     Readiness,
     Overview,
     Validate,
+    ExportPackage,
+    PlayPackage,
     /// Not in the native editor yet.
     Todo,
 }
@@ -105,12 +109,6 @@ const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) 
 }
 const fn check(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
     Item::Act { label, key, act, tip, check: true }
-}
-const fn todo(label: &'static str, key: &'static str) -> Item {
-    Item::Act { label, key, act: A::Todo, tip: "", check: false }
-}
-const fn todo_check(label: &'static str, key: &'static str) -> Item {
-    Item::Act { label, key, act: A::Todo, tip: "", check: true }
 }
 
 const FILE: &[Item] = &[
@@ -139,6 +137,7 @@ const EDIT: &[Item] = &[
 ];
 
 use fio_editor::area::AreaSelect;
+use fio_editor::component::ComponentMode as CM;
 use fio_editor::CurveCommand;
 use fio_geometry::patch_tools::Along;
 
@@ -148,14 +147,14 @@ const TIP_PARTIAL: &str = "Select everything crossing the brush's column in the 
 const TIP_COMPLETE: &str = "Select everything wholly within the brush's column in the active 2D view";
 
 const SELECT: &[Item] = &[
-    check("Object Mode", "Shift+O", A::ObjectMode, ""),
-    todo_check("Vertex Mode", "Shift+V"),
-    todo_check("Edge Mode", "Shift+E"),
-    todo_check("Face Mode (geometry)", "Shift+F"),
+    check("Object Mode", "Shift+O", A::Component(CM::Object), ""),
+    check("Vertex Mode", "Shift+V", A::Component(CM::Vertex), ""),
+    check("Edge Mode", "Shift+E", A::Component(CM::Edge), ""),
+    check("Face Mode (geometry)", "Shift+F", A::Component(CM::Face), ""),
     Item::Sep,
     act("Surface Inspector…", "T", A::SurfaceInspector, "Texture the hovered face, or the selected brush (T)"),
     Item::Sep,
-    todo("Cycle Tool / Component Mode", "Q"),
+    act("Cycle Tool / Component Mode", "Q", A::CycleTool, "Select, Brush, Vertex, Edge, Face"),
     Item::Sep,
     act("Select Touching", "Ctrl+T", A::Area(AreaSelect::Touching), TIP_TOUCHING),
     act("Select Inside", "Ctrl+I", A::Area(AreaSelect::Inside), TIP_INSIDE),
@@ -289,13 +288,15 @@ const TOOLS: &[Item] = &[
     act("Procedural Map Generator…", "", A::Procedural, "Make a map of rooms and corridors at random"),
     check("Decal Tool", "", A::DecalTool, "Place decals from textures/decals on any surface in the 3D view; Shift-click to select, drag or nudge them (as terrain stamps)"),
     Item::Sep,
+    act("Export Game Package...", "Ctrl+Shift+E", A::ExportPackage, "Pack this map, the maps it leads to and all they use into one .fiopak file"),
+    act("Play Game Package...", "", A::PlayPackage, "Play a .fiopak file, read where it is"),
 ];
 
 const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
     check("Sysmon (F3)", "", A::SysMon, "Frame times, GPU memory and what the 3D view draws"),
-    todo("Position (Ctrl+P)", "Ctrl+P"),
+    act("Position (Ctrl+P)", "Ctrl+P", A::Position, "Open the live camera-position window (Ctrl+P, or the console's pos)"),
     act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
     act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
     Item::Sep,
@@ -462,7 +463,7 @@ impl App {
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
-            A::AssetBrowser | A::Thumb(_) => true,
+            A::AssetBrowser | A::Thumb(_) | A::Position => true,
             A::Colours | A::Readiness | A::Overview | A::Validate => true,
             _ => !playing,
         }
@@ -470,7 +471,8 @@ impl App {
 
     fn checked(&self, a: A) -> bool {
         match a {
-            A::ObjectMode | A::WholeWorld => true,
+            A::Component(m) => self.ed.manip.mode == m,
+            A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
             A::ConnectionLinks => self.ui.settings.prefs.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
@@ -501,7 +503,7 @@ impl App {
         for p in files {
             let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(p.clone());
             if ui.button(name).on_hover_text(&p).clicked() {
-                self.guard_unsaved(Pending::Open(p.into()));
+                self.guard_unsaved(Pending::Open(crate::loading::Source::File(p.into())));
                 ui.close();
             }
         }
@@ -521,9 +523,11 @@ impl App {
             A::ConnectionLinks => self.toggle_connection_links(),
             A::WholeWorld => {}
             A::NewMap => self.guard_unsaved(Pending::New),
-            A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
+            A::Open => self.guard_unsaved(Pending::AskOpen),
+            A::ExportPackage => self.open_export(),
+            A::PlayPackage => self.guard_unsaved(Pending::AskPackage),
             A::Save => self.save(),
-            A::SaveAs => self.save_as(),
+            A::SaveAs => self.save_as(None),
             A::Settings => self.open_settings(),
             A::Procedural => self.toggle_procedural(),
             A::Exit => self.guard_unsaved(Pending::Exit),
@@ -533,7 +537,9 @@ impl App {
             A::Paste => self.edit(fio_editor::Command::Paste),
             A::Hide => self.edit(fio_editor::Command::Hide),
             A::Unhide => self.edit(fio_editor::Command::UnhideAll),
-            A::ObjectMode => {}
+            A::Component(m) => self.set_component_mode(m),
+            A::CycleTool => self.cycle_tool(),
+            A::Position => self.cmd_pos(),
             A::SaveLayout => {
                 self.save_layout();
                 self.ui.status = "Layout saved.".into();
@@ -644,6 +650,7 @@ impl App {
                 if self.playing() {
                     self.toggle_play();
                 }
+                self.set_package(None);
                 match Editor::new_map(fio_editor::default_registry(Some(&self.root)), new_context()) {
                     Ok(ed) => {
                         self.ed = ed;
@@ -653,9 +660,12 @@ impl App {
                     Err(e) => self.ui.status = format!("New failed: {e:?}"),
                 }
             }
-            Pending::Open(p) => {
-                self.open(&p);
+            Pending::Open(source) => {
+                self.load(source, crate::loading::Then::Open);
             }
+            Pending::AskOpen => self.ask_open(),
+            Pending::AskPackage => self.ask_package(),
+            Pending::Package(p) => self.play_package(&p),
             Pending::Generated(map) => self.load_generated(*map),
             Pending::LoadSave(map, save) => self.load_onto_map(&map, save),
             Pending::Exit => self.ui.quit = true,
@@ -692,7 +702,12 @@ impl App {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Pending {
     New,
-    Open(std::path::PathBuf),
+    /// File > Open...: ask which.
+    AskOpen,
+    Open(crate::loading::Source),
+    AskPackage,
+    /// Play a game package.
+    Package(std::path::PathBuf),
     /// Open a map the Procedural Map Generator made.
     Generated(Box<fio_json::Value>),
     /// Open the map a save was made on, then play the save (`load` from the
@@ -708,9 +723,17 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("P", "Show or hide Properties"),
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),
-    ("Shift+Space", "Clone the selection"),
+    ("Shift+Space", "Clone the selection: the copies follow the cursor until a click (Esc puts them away)"),
     ("[ / ]", "Grid smaller / larger; the terrain brush's size while it is out (Shift: its strength)"),
     ("1 / 2", "Select tool / Brush tool"),
+    ("3 / 4 / 5", "Edit the selected brushes' vertices / edges / faces (Ctrl on an edge in Vertex mode adds a corner)"),
+    ("R", "The 3D gizmo: Move, Rotate, Scale (Ctrl while dragging: the grid the other way)"),
+    ("Shift+R", "Rotate the selection in a 2D view"),
+    ("X, then Enter / Shift+Enter", "Clip: two points in a 2D view, then cut / split"),
+    ("Ctrl+K", "Link the selected entity: drag to another"),
+    ("Esc", "Back out of a drag, a tool, a mode, then the selection"),
+    ("Shift+Click, Alt+Shift+Click in 3D", "Select, or what is behind"),
+    ("Shift / Ctrl + wheel in 2D", "The selected light's radius / intensity"),
     ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
     ("Shift+S", "Surface Inspector (as T)"),
     ("F", "Face Mode: click a face to texture it"),

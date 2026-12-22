@@ -134,7 +134,7 @@ Every event has `time` (seconds) and `type`. Events are sorted by time and each 
 | `io` (direct input) | `target_id` and/or `target_name`, `input`, optional `parameter` | Executes the input on the target directly. If only `target_id` is given the entity's name is looked up |
 | `io` (legacy output) | `source_id` and/or `source_name`, `output`, optional `parameter` | Used only when the event has none of `target_id`, `target_name`, `input`. Fires that output on the source entity, so the map's own connections run |
 | `fight` | `duration`, `attackers`: [ids], `defenders`: [ids], `style` | For `time ≤ t < time + duration`, every attacker that is a Monster gets `disabled = False` and `awake = True`, and turns on the first defender, handed to the monster AI. The previous values are restored when the window ends or the cutscene finishes. `style` is not read |
-| `image` | `image` (a path under `assets/`), `duration`, `placement`, fades | A picture on the screen. The wizard makes and saves these, but Play does not show them: *not in 4.0 yet*. Its duration still counts |
+| `image` | `image` (a path under `assets/`), `duration`, `placement`, fades | A picture on the screen. |
 
 An `io` event may stop or replace the cutscene; the runtime checks after each one and abandons the rest of the tick if the state changed. Events of any other type are ignored but still count toward the duration.
 

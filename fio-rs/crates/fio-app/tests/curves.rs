@@ -123,7 +123,7 @@ fn the_2d_menu_tells_a_curve_from_a_brush() {
     let (_, _, p) = wire_grid(ed.world.brushes.record(h).unwrap()).unwrap();
     let on = p[p.len() / 2];
     let t = ed.convert_targets(ViewKind::Top, [on.x, on.z], 1.0);
-    assert_eq!((t.curve, t.brush, t.selected_brushes), (Some(h), None, false));
+    assert_eq!((t.curve, t.brush, t.gravity.is_empty()), (Some(h), None, true));
     ed.apply(&Command::Select(Vec::new()));
     let t = ed.convert_targets(ViewKind::Top, [on.x, on.z], 1.0);
     assert_eq!((t.curve, t.brush), (None, None));

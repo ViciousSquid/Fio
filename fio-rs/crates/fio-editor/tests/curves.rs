@@ -253,6 +253,26 @@ fn take_row(ed: &mut Editor, h: fio_world::Handle, row: usize, add: bool) {
     curve(ed, CurveCommand::Points(PointCommand::Box { view: ViewKind::Front, area, add }));
 }
 
+/// Vertex Mode takes a curve's control points; every way out of it lets go.
+#[test]
+fn vertex_mode_is_the_curves_points() {
+    use fio_editor::component::ComponentMode as M;
+    let (mut ed, h) = cylinder();
+    ed.apply(&Command::SetComponentMode(M::Object));
+    assert!(ed.point_curves().is_empty());
+    ed.apply(&Command::SetComponentMode(M::Vertex));
+    assert_eq!(ed.point_curves(), [h]);
+    take_row(&mut ed, h, 0, false);
+    // Choosing it again keeps what is chosen.
+    ed.apply(&Command::SetComponentMode(M::Vertex));
+    assert!(!ed.chosen_points().is_empty());
+    ed.apply(&Command::SetComponentMode(M::Edge));
+    assert!(ed.point_curves().is_empty() && ed.chosen_points().is_empty());
+    ed.apply(&Command::SetComponentMode(M::Vertex));
+    ed.apply(&Command::SetClipMode(true));
+    assert!(ed.point_curves().is_empty());
+}
+
 /// `tests/curves/test_curve_point_marquee.py`.
 #[test]
 fn a_drag_box_takes_rows_and_one_point_moves_them_all() {

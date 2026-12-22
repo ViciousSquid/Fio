@@ -9,7 +9,7 @@ A **Prop** is a world object drawn as a model or a camera-facing sprite. There a
 
 | | |
 | :--- | :--- |
-| Place one | 2D view right-click on empty space → **Prop** (**Prop Physics** on that menu is not in 4.0 yet: add a Prop and convert it); or a model from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser) (a plain Prop) |
+| Place one | 2D view right-click on empty space → **Prop** or **Prop Physics**; or a model from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser) (a plain Prop) |
 | Convert | Right-click a Prop (or select several) → **Convert To:** → **Prop Physics** or **Prop** |
 | Property editor tabs | **Properties**; **Collision** (Prop) or **Physics** (prop_physics); **Animation** (models only); **Advanced** (prop_physics carry settings); **I/O** |
 | Editor icon | `assets/sprites/pickup.png` |

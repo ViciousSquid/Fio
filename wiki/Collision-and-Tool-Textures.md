@@ -136,10 +136,10 @@ A model's collision file is `<model>.collision.json` beside the model (`catwalk_
 The **Collision** tab of a Prop, and the Physics tab of a `prop_physics`, have:
 
 * **Show**: draws the selected model's collision in the 2D and 3D views as Play builds it: Simplified pieces in green outline, Mesh in cyan, AABB in yellow. Changing the choice redraws it at once. It is saved as `[Display] show_model_collision`.
-* **Edit**: puts the model's collision into the scene as clip brushes, one per piece, where the Prop is. The pieces are the collision file's, else the generated ones (even ones Play would not use), else one box around the model. They are ordinary brushes marked `collision_of` with the Prop's id: moving, cloning and deleting work, with undo. (Editing their corners, edges and faces waits for those modes, which are *not in 4.0 yet*.) A copy of a piece is a piece of the same Prop. While any pieces are in the scene, Play collides with them instead of the Prop. While editing, the button reads **Select Pieces**.
+* **Edit**: puts the model's collision into the scene as clip brushes, one per piece, where the Prop is. The pieces are the collision file's, else the generated ones (even ones Play would not use), else one box around the model. They are ordinary brushes marked `collision_of` with the Prop's id: moving, cloning and deleting work, with undo. Their corners, edges and faces can be edited too. A copy of a piece is a piece of the same Prop. While any pieces are in the scene, Play collides with them instead of the Prop. While editing, the button reads **Select Pieces**.
 * **Save**: takes the pieces back into the model's space, writes the model's collision file and takes them out of the scene.
 * **Discard**: takes the pieces out and writes nothing.
 
 Edit, Save and Discard are each one undo step. A selected piece's Properties page has a **Collision** box ("A piece of the collision of *name* ...") with **Save**, **Discard** and **Select Model**.
 
-Corner editing (**Vertex** mode) of any brush is *not in 4.0 yet*.
+The corners of any brush can be moved in **Vertex** mode (`Shift+V`).

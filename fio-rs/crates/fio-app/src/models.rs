@@ -189,6 +189,12 @@ impl ModelCache {
         id
     }
 
+    /// As `Textures::forget`: read again when next asked for.
+    pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
+        let models = &self.models;
+        self.ids.retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
+    }
+
     /// Take the models that finished; whether any did.
     pub fn poll(&mut self) -> bool {
         let mut got = Vec::new();
@@ -244,6 +250,12 @@ impl ModelCache {
 
     pub fn loading(&self) -> bool {
         self.loading > 0
+    }
+
+    /// Every model read: its path and, unless it has too much of one, its
+    /// wireframe.
+    pub fn paths(&self) -> impl Iterator<Item = (&str, Option<&std::sync::Arc<Wire>>)> {
+        self.ids.iter().map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
     }
 
     fn finish(&mut self, id: u32, mesh: Option<Mesh>) {

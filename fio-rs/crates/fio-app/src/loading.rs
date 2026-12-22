@@ -1,0 +1,279 @@
+//! Opening a map: read on a worker while the window goes on drawing, with
+//! the panel that says so (`editor/loading_overlay.py`,
+//! `main_window._load_level`), and what follows once it is read.
+//!
+//! The open map stays as it is until the new one is whole: a file that is
+//! not a map, or a level Play cannot go to, changes nothing. Meanwhile the
+//! window takes no input (an edit would be lost) and Play stands still.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use egui::{pos2, vec2, Color32, FontId, Rect, Stroke, StrokeKind};
+use fio_app::console::ToastLevel;
+use fio_editor::Editor;
+use fio_format::package_session::PackageSession;
+
+use crate::savegame_ui::ReadSave;
+use crate::App;
+
+/// Where a map is read from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Source {
+    File(PathBuf),
+    /// A map in a game package.
+    Package(Arc<PackageSession>, String),
+}
+
+impl Source {
+    pub(crate) fn there(&self) -> bool {
+        match self {
+            Source::File(p) => p.is_file(),
+            Source::Package(..) => true,
+        }
+    }
+
+    /// Its file's name.
+    pub(crate) fn name(&self) -> String {
+        match self {
+            Source::File(p) => p.file_name().unwrap_or_default().to_string_lossy().into(),
+            Source::Package(_, member) => member.rsplit('/').next().unwrap_or(member).into(),
+        }
+    }
+}
+
+/// What it is opened for.
+pub(crate) enum Then {
+    Open,
+    /// A save made on it is played.
+    Save(ReadSave),
+    /// A game package's first map: it is played.
+    Package,
+    /// A level change (`App::change_level`).
+    Level { spawn: String, from_game: bool },
+}
+
+type Read = Result<Editor, String>;
+
+pub(crate) struct Loading {
+    name: String,
+    stage: Arc<Mutex<&'static str>>,
+    since: Instant,
+    rx: Receiver<Read>,
+    read: Option<Read>,
+    what: Option<(Source, Then)>,
+}
+
+/// A map read sooner than this shows no panel: it would only flash.
+const PATIENCE: Duration = Duration::from_millis(150);
+/// Between two pictures of the panel.
+const BEAT: Duration = Duration::from_millis(33);
+
+fn read(source: &Source, root: &Path, say: impl Fn(&'static str)) -> Read {
+    let ed = read_map(source, root, &say)?;
+    // The models' GUI screens, which mean reading every model.
+    say("Reading the models");
+    let props = ed.world.things.props.iter();
+    fio_sim::gui_models::warm(root, props.filter(|p| p.contains_key("model_path")).map(|p| fio_sim::gui_models::model_path_of(p)));
+    Ok(ed)
+}
+
+fn read_map(source: &Source, root: &Path, say: &impl Fn(&'static str)) -> Read {
+    let registry = fio_editor::default_registry(Some(root));
+    let cx = crate::new_context();
+    say("Reading the map");
+    match source {
+        Source::File(path) => Editor::open_staged(path, registry, cx, || say("Building the scene")).map_err(|e| said(&e)),
+        Source::Package(session, member) => {
+            let (level, note) = session.load_map(member)?;
+            say("Building the scene");
+            let now = fio_editor::editor::now_iso;
+            let mut ed = Editor::load_doc_owned(fio_json::Value::Object(level), registry, cx, now).map_err(|e| said(&e))?;
+            ed.load_errors.extend(note);
+            Ok(ed)
+        }
+    }
+}
+
+/// An error as it is told.
+fn said(e: &fio_editor::EditorError) -> String {
+    match e {
+        fio_editor::EditorError::Io(s) | fio_editor::EditorError::Load(s) => s.clone(),
+        e => format!("{e:?}"),
+    }
+}
+
+impl App {
+    /// Open `source`: at once in a test or a scripted run (false: it could
+    /// not be), else on a worker, the rest following in [`App::poll_loading`].
+    pub(crate) fn load(&mut self, source: Source, then: Then) -> bool {
+        if self.loading.is_some() {
+            return false;
+        }
+        self.sim_home();
+        if self.window.is_none() || self.opts.max_frames.is_some() {
+            let read = read(&source, &self.root, |_| {});
+            return self.loaded(read, source, then);
+        }
+        let stage = Arc::new(Mutex::new("Reading the map"));
+        let (tx, rx) = channel();
+        let (at, from, root, ctx) = (stage.clone(), source.clone(), self.root.clone(), self.egui_ctx.clone());
+        let spawned = std::thread::Builder::new().name("fio-load".into()).spawn(move || {
+            let _ = tx.send(read(&from, &root, |s| *at.lock().unwrap() = s));
+            ctx.request_repaint();
+        });
+        if let Err(e) = spawned {
+            self.say(ToastLevel::Error, format!("Failed to load level: {e}"));
+            return false;
+        }
+        self.clear_play_input();
+        self.loading = Some(Loading { name: source.name(), stage, since: Instant::now(), rx, read: None, what: Some((source, then)) });
+        self.request_redraw();
+        true
+    }
+
+    /// Once a frame. A map that took a while has "Refreshing the editor"
+    /// drawn before the editor takes it up, on this thread.
+    pub(crate) fn poll_loading(&mut self) {
+        let Some(l) = self.loading.as_mut() else { return };
+        if l.read.is_none() {
+            l.read = match l.rx.try_recv() {
+                Ok(read) => Some(read),
+                Err(TryRecvError::Disconnected) => Some(Err("the map could not be read".into())),
+                Err(TryRecvError::Empty) => return,
+            };
+            if l.since.elapsed() >= PATIENCE && matches!(l.read, Some(Ok(_))) {
+                *l.stage.lock().unwrap() = "Refreshing the editor";
+                self.request_redraw();
+                return;
+            }
+        }
+        let Some(mut l) = self.loading.take() else { return };
+        if let (Some(read), Some((source, then))) = (l.read.take(), l.what.take()) {
+            self.loaded(read, source, then);
+        }
+        // No tick makes up for the wait.
+        self.last = Instant::now();
+        self.request_redraw();
+    }
+
+    /// The map is read, or is not one.
+    fn loaded(&mut self, read: Read, source: Source, then: Then) -> bool {
+        let ed = match read {
+            Ok(ed) => ed,
+            Err(e) => {
+                let text = format!("Failed to load level: {e}");
+                self.ui.console.log("Error", text.clone());
+                self.say(ToastLevel::Error, text);
+                return false;
+            }
+        };
+        match then {
+            Then::Level { spawn, from_game } => {
+                let name = source.name();
+                self.go_to_level(ed, Some(source), name, &spawn, from_game)
+            }
+            Then::Open => {
+                self.take_up(ed, &source);
+                true
+            }
+            Then::Package => {
+                self.take_up(ed, &source);
+                self.start_package();
+                true
+            }
+            Then::Save(save) => {
+                self.take_up(ed, &source);
+                self.play_save(save, true);
+                true
+            }
+        }
+    }
+
+    fn take_up(&mut self, ed: Editor, source: &Source) {
+        if self.playing() {
+            self.toggle_play();
+        }
+        self.settle_package(source);
+        self.ed = ed;
+        self.after_load();
+        match source {
+            Source::File(path) => {
+                self.note_recent(path);
+                self.ui.status = format!("Opened {}", path.display());
+            }
+            Source::Package(session, _) => self.ui.status = format!("Opened {}", session.title),
+        }
+    }
+
+    /// The panel, over a window that is taking no input.
+    pub(crate) fn loading_panel(&self, ctx: &egui::Context) {
+        let Some(l) = &self.loading else { return };
+        ctx.request_repaint_after(BEAT);
+        if l.since.elapsed() < PATIENCE {
+            ctx.request_repaint_after(PATIENCE - l.since.elapsed());
+            return;
+        }
+        let window = ctx.content_rect();
+        let size = vec2(320.0f32.min((window.width() - 24.0).max(160.0)), 92.0f32.min((window.height() - 24.0).max(60.0)));
+        let panel = Rect::from_center_size(window.center(), size);
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("loading")));
+        p.rect(panel, 0.0, Color32::from_rgba_unmultiplied(24, 24, 28, 245), Stroke::new(1.0, Color32::from_rgb(85, 85, 90)), StrokeKind::Inside);
+        let line = |y: f32, text: &str, f: FontId, colour| {
+            let mut job = egui::text::LayoutJob::simple_singleline(text.into(), f, colour);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(size.x - 24.0);
+            let g = p.layout_job(job);
+            p.galley(pos2(panel.center().x - g.size().x * 0.5, y - g.size().y * 0.5), g, colour);
+        };
+        let bold = FontId::new(15.0, egui::FontFamily::Name("bold".into()));
+        let known = ctx.fonts(|f| f.definitions().families.contains_key(&bold.family));
+        let title = if known { bold } else { FontId::proportional(15.0) };
+        let mid = panel.center().y + 2.0;
+        line(mid - 22.0, &format!("Loading {}", l.name), title, Color32::from_rgb(240, 236, 230));
+        line(mid + 21.0, *l.stage.lock().unwrap(), FontId::proportional(13.0), Color32::from_rgb(190, 188, 184));
+        let track = Rect::from_min_size(pos2(panel.min.x + 22.0, mid), vec2(size.x - 44.0, 2.0));
+        p.rect_filled(track, 0.0, Color32::from_rgb(70, 70, 76));
+        let (a, b) = throbber_span(l.since.elapsed().as_secs_f32(), track.width());
+        let at = Rect::from_min_max(pos2(track.min.x + a, mid - 0.5), pos2(track.min.x + b, mid + 2.5));
+        p.rect_filled(at, 0.0, Color32::from_rgb(240, 128, 0));
+    }
+
+    /// Whether `ev` is kept from everything while a map loads: what would
+    /// edit, or open something else.
+    pub(crate) fn loading_takes(&self, ev: &winit::event::WindowEvent) -> bool {
+        use winit::event::{ElementState::Pressed, WindowEvent as W};
+        self.loading.is_some()
+            && match ev {
+                W::KeyboardInput { event, .. } => event.state == Pressed,
+                W::MouseInput { state, .. } => *state == Pressed,
+                W::MouseWheel { .. } | W::Ime(_) | W::DroppedFile(_) => true,
+                _ => false,
+            }
+    }
+}
+
+/// `throbber_span`: where the line is on a track `width` long, `seconds`
+/// after it started: there and back, eased at the turns.
+fn throbber_span(seconds: f32, width: f32) -> (f32, f32) {
+    let phase = (seconds / 1.6).fract();
+    let travel = 1.0 - (2.0 * phase - 1.0).abs();
+    let travel = travel * travel * (3.0 - 2.0 * travel);
+    let line = width * 0.28;
+    let start = (width - line) * travel;
+    (start, start + line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::throbber_span;
+
+    #[test]
+    fn the_line_goes_there_and_back() {
+        assert_eq!(throbber_span(0.0, 100.0), (0.0, 28.0));
+        assert_eq!(throbber_span(0.8, 100.0), (72.0, 100.0));
+        assert_eq!(throbber_span(0.4, 100.0), (36.0, 64.0));
+        assert!(throbber_span(1.59, 100.0).0 < 0.1);
+    }
+}

@@ -183,7 +183,7 @@ impl App {
     fn open_demo(&mut self, p: &Plugin, d: &plugins::Demo) {
         let path = self.root.join("plugins").join(p.key).join(d.file);
         if path.is_file() {
-            self.guard_unsaved(crate::ui::Pending::Open(path));
+            self.guard_unsaved(crate::ui::Pending::Open(crate::loading::Source::File(path)));
         } else {
             let said = format!("{} is missing from the {} plugin.", d.file, p.name);
             self.ui.console.toast(fio_app::console::ToastLevel::Error, said, None);

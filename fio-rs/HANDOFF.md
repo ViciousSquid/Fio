@@ -223,8 +223,6 @@ fails under platform-libm by design.
 6. **Disk streaming, what is left:** props, parked bodies and assets still
    stay in memory; a map opened for Play alone need not hold it all; an
    editor that holds only what it shows (PARITY.md, "Disk streaming").
-7. **Terrain Editor, what is left:** wireframe, outline handles, properties,
-   brush subtraction.
-8. **Others:** plugin bots under gravity.
+7. **Others:** plugin bots under gravity.
 
 PARITY.md's "partial" and "missing" rows are the full backlog.

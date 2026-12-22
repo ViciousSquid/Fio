@@ -52,7 +52,6 @@ pub(crate) struct DebugTablesUi {
     /// `set_highlight`, so the rows stay free to scroll).
     scrolled: Option<(&'static str, usize)>,
     pub(crate) follow: bool,
-    export_path: String,
     status: String,
 }
 
@@ -67,7 +66,6 @@ impl Default for DebugTablesUi {
             first_row: 0,
             scrolled: None,
             follow: true,
-            export_path: String::new(),
             status: String::new(),
         }
     }
@@ -131,6 +129,14 @@ impl App {
         }
     }
 
+    /// Export, the file chosen.
+    pub(crate) fn debug_tables_to(&mut self, path: &Path) {
+        self.ui.tables.status = match self.export_debug_tables(path) {
+            Ok(n) => format!("EXPORT {} ({n} bytes)", path.display()),
+            Err(e) => format!("EXPORT FAILED — {e}"),
+        };
+    }
+
     /// Export: copy the tables now and write the archive to `path`.
     pub(crate) fn export_debug_tables(&mut self, path: &Path) -> Result<usize, String> {
         self.whole_world();
@@ -149,12 +155,6 @@ impl App {
         }
         // Keep refreshing while open (Python's timer).
         ctx.request_repaint_after(Duration::from_millis(250));
-        if self.ui.tables.export_path.is_empty() {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            self.ui.tables.export_path = self.root.join(format!("fio_debug_tables_{secs}.zip")).to_string_lossy().into();
-        }
         let extras = self.debug_tables_extras();
         let mut open = true;
         let mut export = false;
@@ -173,8 +173,7 @@ impl App {
                     if ui.button("Refresh").clicked() {
                         dt.copied = None;
                     }
-                    ui.text_edit_singleline(&mut dt.export_path);
-                    if ui.button("Export").on_hover_text("Export the complete numerical snapshot for later analysis").clicked() {
+                    if ui.button("Export...").on_hover_text("Export the complete numerical snapshot for later analysis").clicked() {
                         export = true;
                     }
                 });
@@ -215,11 +214,7 @@ impl App {
                 }
             });
         if export {
-            let path = std::path::PathBuf::from(&self.ui.tables.export_path);
-            self.ui.tables.status = match self.export_debug_tables(&path) {
-                Ok(n) => format!("EXPORT {} ({n} bytes)", path.display()),
-                Err(e) => format!("EXPORT FAILED — {e}"),
-            };
+            self.ask_debug_tables();
         }
         self.ui.show_tables = open;
     }

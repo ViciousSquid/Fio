@@ -447,6 +447,14 @@ impl Editor {
 
     // -- control points in the views ---------------------------------------
 
+    /// The views take the selected curves' points, or leave off.
+    pub(crate) fn edit_points(&mut self, on: bool) {
+        if self.points.on != on {
+            self.cancel_point_drag();
+            self.points = CurvePoints { on, ..Default::default() };
+        }
+    }
+
     /// The curves whose points the views offer: selected, and neither
     /// locked nor hidden (`component_drag_targets`).
     pub fn point_curves(&self) -> Vec<Handle> {
@@ -519,10 +527,7 @@ impl Editor {
     fn point_command(&mut self, c: &PointCommand) -> Outcome {
         use PointCommand as P;
         match c {
-            P::Edit(on) => {
-                self.cancel_point_drag();
-                self.points = CurvePoints { on: *on, ..Default::default() };
-            }
+            P::Edit(on) => self.edit_points(*on),
             P::Choose(v) => self.points.chosen = v.clone(),
             P::Press { point, add, axes } => {
                 self.cancel_point_drag();

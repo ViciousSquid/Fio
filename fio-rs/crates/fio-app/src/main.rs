@@ -44,6 +44,7 @@ mod sysmon_ui;
 mod asset_pick;
 mod autosave_ui;
 mod bench_suite;
+mod bigworld_ui;
 mod collision_ui;
 mod console_cmds;
 mod console_io;
@@ -53,6 +54,8 @@ mod console_tests;
 mod page_tests;
 mod console_tools;
 mod console_ui;
+mod edit_tools;
+mod focus_ui;
 #[cfg(test)]
 mod console_ui_tests;
 mod console_view;
@@ -60,6 +63,8 @@ mod cookies;
 mod curves_ui;
 mod debug_tables_ui;
 mod customise_ui;
+mod file_dialog;
+mod files_ui;
 mod forms_ui;
 mod gfx;
 mod gui_editor_canvas;
@@ -82,6 +87,8 @@ mod key_hud;
 mod lens_gfx;
 mod level_change;
 #[cfg(test)]
+mod files_tests;
+#[cfg(test)]
 mod level_change_tests;
 mod marks_gfx;
 mod marks_ui;
@@ -95,15 +102,16 @@ mod cutscene_wizard_ui;
 mod cutscene_wizard_tests;
 #[cfg(test)]
 mod logic_graph_tests;
+mod loading;
+mod inspect_ui;
 mod logic_graph_ui;
 #[cfg(test)]
 mod logic_wizard_tests;
 mod logic_wizard_ui;
 mod owner;
+mod packages_ui;
 mod page_wants;
 mod passes;
-mod bigworld_ui;
-mod inspect_ui;
 mod pick_ui;
 mod play_ui;
 mod preview_ui;
@@ -120,9 +128,13 @@ mod savegame_ui_tests;
 mod settings_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
+mod sheet2d;
 mod ui;
+mod view2d_tools;
+mod view3d_tools;
 mod view_messages;
 mod view_overlay_ui;
+mod view_tip;
 mod visgroups_ui;
 mod windows_ui;
 
@@ -254,6 +266,13 @@ pub(crate) struct App {
     grabbed: bool,
     pub(crate) want_grab: bool,
     closed_down: bool,
+    /// The map being read (`loading.rs`).
+    pub(crate) loading: Option<loading::Loading>,
+    /// A game package named on the command line: played once there is a
+    /// window to play it in.
+    package_at_start: Option<PathBuf>,
+    /// The game package played, if any.
+    pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
@@ -941,6 +960,7 @@ impl App {
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
+        self.sync_shapes();
         self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
@@ -1069,6 +1089,7 @@ impl App {
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
+        self.poll_loading();
         self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
@@ -1100,7 +1121,10 @@ impl App {
             .expect("egui state")
             .take_egui_input(&window);
         let ui_span = fio_prof::Scope::new("ui");
-        let mut full = ctx.run_ui(input, |ui| self.draw_ui(ui));
+        let mut full = ctx.run_ui(input, |ui| {
+            self.draw_ui(ui);
+            self.loading_panel(ui.ctx());
+        });
         drop(ui_span);
         let mut textures = std::mem::take(&mut full.textures_delta);
         self.egui_state
@@ -1362,6 +1386,9 @@ impl ApplicationHandler for App {
         if std::mem::take(&mut self.kiosk.at_start) {
             self.enter_kiosk();
         }
+        if let Some(path) = self.package_at_start.take() {
+            self.open_asked(path);
+        }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
@@ -1376,6 +1403,9 @@ impl ApplicationHandler for App {
         let Some(window) = self.window.clone().filter(|w| w.id() == id) else {
             return;
         };
+        if self.loading_takes(&ev) {
+            return;
+        }
         // Keys the app takes before egui: Play's Esc and pause-menu keys,
         // Z (editor look) and Esc ending it.
         if let WindowEvent::KeyboardInput { event, .. } = &ev {
@@ -1610,9 +1640,8 @@ impl App {
     /// The console's start-up banner (`register_all_input_handlers`), its
     /// last line the graphics driver's (Python's: OpenGL's).
     fn start_banner(&mut self, gpu: &wgpu::AdapterInfo) {
-        let version = std::fs::read_to_string(self.root.join("editor/version.txt"));
-        let version = version.unwrap_or_else(|_| "Unknown".into());
-        let version = version.trim().trim_start_matches("version ");
+        let version = fio_app::user_paths::version();
+        let version = version.trim_start_matches("version ");
         let driver = [&gpu.driver, &gpu.driver_info].map(|s| s.trim()).join(" ");
         let lines = vec![
             "https://github.com/vicioussquid/Fio".into(),
@@ -1651,7 +1680,7 @@ impl App {
     /// `world_paused`: Play stands still (the pause menu, a console pick, a
     /// level being read).
     pub(crate) fn world_paused(&self) -> bool {
-        self.pause.is_some() || self.console_pick.is_some() || self.load_pending()
+        self.pause.is_some() || self.console_pick.is_some() || self.load_pending() || self.loading.is_some()
     }
 
     /// F6: the scenery models are solid, or not (`toggle_model_collision`).
@@ -1832,6 +1861,9 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         grabbed: false,
         want_grab: false,
         closed_down: false,
+        loading: None,
+        package_at_start: None,
+        package: None,
         pause: None,
         pause_fx: Default::default(),
         kiosk: Default::default(),
@@ -2283,6 +2315,9 @@ fn main() {
         grabbed: false,
         want_grab: false,
         closed_down: false,
+        loading: None,
+        package_at_start: None,
+        package: None,
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),
@@ -2392,7 +2427,12 @@ fn main() {
     }
     app.kiosk.at_start = kiosk;
     if let Some(path) = asked_for {
-        app.open_asked(std::path::absolute(&path).unwrap_or(path));
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+            app.package_at_start = Some(path);
+        } else {
+            app.open_asked(path);
+        }
     }
     // (On demand: a plain run would end at once, the splash having ended its own.)
     winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut el, &mut app).expect("run");

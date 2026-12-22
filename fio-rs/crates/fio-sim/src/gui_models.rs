@@ -14,15 +14,14 @@
 //! `properties.gui_faces[material]`.
 //!
 //! Not ported: `.glb` models (no screens, as Python's `read_screens`
-//! answers for anything but `.obj`), `may_have_screens`' shortcut (the
-//! model is read whole once per path), `shared_screen` / `dark_layout` (the
+//! answers for anything but `.obj`), `shared_screen` / `dark_layout` (the
 //! renderer's), and the per-frame `_FRAMES` cache (callers keep frames).
 
 use std::collections::HashMap;
 
 use fio_json::{Map, Value};
 
-use crate::assets::Assets;
+use crate::assets::{Assets, Stamp};
 use crate::gui::{self, FaceFrame};
 
 type V3 = [f64; 3];
@@ -357,35 +356,117 @@ pub fn read_screens_text(text: &str, mut mtl: impl FnMut(&str) -> Option<String>
     out
 }
 
-/// `screens(model_path)`, read once per path for the session.
+/// What [`read_screens_text`] answers, from the file's bytes: a model none
+/// of whose materials is a screen (nearly all of them) is told by its few
+/// `usemtl` and `mtllib` lines (`may_have_screens`), its numbers unread.
+fn read_screens(data: &[u8], mut library: impl FnMut(&str) -> Option<String>) -> Vec<Screen> {
+    let mut names: Vec<String> = Vec::new();
+    let mut lib = None;
+    let mut last: &[u8] = b"";
+    for line in data.split(|b| *b == b'\n') {
+        // `u` and `m` begin none of the lines that make up a model's bulk.
+        if !matches!(line.first(), Some(b'u' | b'm' | b' ' | b'\t')) || line == last {
+            continue;
+        }
+        last = line;
+        let line = String::from_utf8_lossy(line);
+        let mut parts = line.split_whitespace();
+        let word = parts.next();
+        let rest = || parts.collect::<Vec<_>>().join(" ");
+        match word {
+            Some("usemtl") => names.push(rest()),
+            Some("mtllib") => lib = Some(rest()).filter(|l| !l.is_empty()).or(lib),
+            _ => {}
+        }
+    }
+    let text = lib.and_then(|l| library(&l));
+    let materials = text.as_deref().map(read_mtl).unwrap_or_default();
+    if !names.iter().any(|n| is_gui_material(n, materials.get(n).and_then(|m| m.0.as_deref()))) {
+        return Vec::new();
+    }
+    read_screens_text(&String::from_utf8_lossy(data), |_| text.clone())
+}
+
+type Screens = std::sync::Arc<Vec<Screen>>;
+/// A model's screens by its file, with the material library they were read
+/// with: read once for the whole process, for the editor's view and Play.
+type Known = HashMap<Stamp, (Option<(String, Option<Stamp>)>, Screens)>;
+
+fn known() -> std::sync::MutexGuard<'static, Known> {
+    static KNOWN: std::sync::OnceLock<std::sync::Mutex<Known>> = std::sync::OnceLock::new();
+    KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The file `model_path` names, when it is one that can have screens and is
+/// there.
+fn screen_file(assets: &mut Assets, model_path: &str) -> Option<(String, Stamp)> {
+    let path = model_file(model_path, assets);
+    let stamp = path.to_lowercase().ends_with(".obj").then(|| assets.stamp(&path))??;
+    Some((path, stamp))
+}
+
+fn recall(assets: &mut Assets, stamp: &Stamp) -> Option<Screens> {
+    let (library, found) = known().get(stamp).cloned()?;
+    library.is_none_or(|(path, was)| assets.stamp(&path) == was).then_some(found)
+}
+
+/// Read the model at `path`, `data` its bytes, and remember it.
+fn learn(assets: &mut Assets, path: &str, stamp: Stamp, data: &[u8]) -> Screens {
+    let dir = path.rsplit_once('/').map_or(String::new(), |(d, _)| format!("{d}/"));
+    let mut library = None;
+    let found = std::sync::Arc::new(read_screens(data, |lib| {
+        let lib = format!("{dir}{lib}");
+        let text = assets.bytes(&lib).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let stamp = assets.stamp(&lib);
+        library = Some((lib, stamp));
+        text
+    }));
+    known().insert(stamp, (library, found.clone()));
+    found
+}
+
+/// Read the screens of all of `models` that are not known yet, on every
+/// core: called while a map loads, off the main thread, so that neither the
+/// view nor Play's start reads the models one by one.
+pub fn warm(root: &std::path::Path, models: impl IntoIterator<Item = String>) {
+    let mut assets = Assets::new(root).holding();
+    let models: std::collections::BTreeSet<String> = models.into_iter().filter(|m| !m.is_empty()).collect();
+    let files: std::collections::BTreeMap<String, Stamp> = models.iter().filter_map(|m| screen_file(&mut assets, m)).collect();
+    let files: Vec<_> = files.into_iter().filter(|(_, stamp)| recall(&mut assets, stamp).is_none()).collect();
+    // A few at a time: their bytes are held only while they are read.
+    for batch in files.chunks(16) {
+        let read: Vec<_> = batch
+            .iter()
+            .filter_map(|(path, stamp)| Some((path, stamp, assets.bytes_deferred(path)?)))
+            .collect();
+        fio_par::map_owned(read, 2, |(path, stamp, data)| {
+            if let Some(data) = data.finish() {
+                learn(&mut Assets::new(root), path, stamp.clone(), &data);
+            }
+        });
+    }
+}
+
+/// `screens(model_path)`, looked up once per path for the session.
 #[derive(Default)]
 pub struct ModelScreens {
-    cache: HashMap<String, std::sync::Arc<Vec<Screen>>>,
+    cache: HashMap<String, Screens>,
 }
 
 impl ModelScreens {
     /// The screens of the model `model_path` (empty for none, a `.glb`, or
     /// one that does not read).
-    pub fn get(&mut self, assets: &mut Assets, model_path: &str) -> std::sync::Arc<Vec<Screen>> {
+    pub fn get(&mut self, assets: &mut Assets, model_path: &str) -> Screens {
         if let Some(found) = self.cache.get(model_path) {
             return found.clone();
         }
-        let path = model_file(model_path, assets);
-        let found = if path.to_lowercase().ends_with(".obj") {
-            match assets.bytes(&path) {
-                Some(bytes) => {
-                    let text = String::from_utf8_lossy(&bytes).into_owned();
-                    let dir = path.rsplit_once('/').map_or(String::new(), |(d, _)| format!("{d}/"));
-                    read_screens_text(&text, |lib| {
-                        assets.bytes(&format!("{dir}{lib}")).map(|b| String::from_utf8_lossy(&b).into_owned())
-                    })
-                }
-                None => Vec::new(),
-            }
-        } else {
-            Vec::new()
+        let found = match screen_file(assets, model_path) {
+            Some((path, stamp)) => match recall(assets, &stamp) {
+                Some(found) => found,
+                None => assets.bytes(&path).map(|data| learn(assets, &path, stamp, &data)).unwrap_or_default(),
+            },
+            None => Default::default(),
         };
-        let found = std::sync::Arc::new(found);
         self.cache.insert(model_path.to_string(), found.clone());
         found
     }
@@ -558,6 +639,12 @@ mod tests {
         assert!(close(s.normal, [0.0, 0.0, 1.0]));
         assert_eq!(s.hull, vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
         assert!(s.emissive);
+        // Told from its bytes as from its text, by the texture or the name;
+        // and none without one.
+        let library = |lib: &str| (lib == "s.mtl").then(|| MTL.to_string());
+        assert_eq!(read_screens(OBJ.replace('\n', "\r\n").as_bytes(), library), screens);
+        assert_eq!(read_screens(OBJ.replace("usemtl screen", "\tusemtl  tools/gui").as_bytes(), |_| None).len(), 1);
+        assert!(read_screens(OBJ.as_bytes(), |_| None).is_empty());
         // Placed at (10, 0, 0), unturned: a ray from the front meets it.
         let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let f = screen_frame(s, id, [10.0, 0.0, 0.0], None).unwrap();
