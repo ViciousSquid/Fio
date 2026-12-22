@@ -898,7 +898,7 @@ without embedding a developer machine's absolute checkout path.
   fly speed.) Checked with xdotool. The wheel still dollies; Python's
   changes the FOV.
 * Renderer switching (`renderers.rs`, as `editor/renderers.py`): Classic and
-  HD_High. The bottom bar's Renderer box (Python's tooltip) and F11 (the
+  HD_High. View > Renderer (a box on the bottom bar in Python; its tooltip) and F11 (the
   next one; presses within 0.5 s ignored) switch the 3D view at once and
   save `[Renderer] renderer`; Settings > Display > Renderer is the default
   and applies on Save; Low-power Mode reads as Classic. `fio-app --renderer

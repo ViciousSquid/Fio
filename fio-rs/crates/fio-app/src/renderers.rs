@@ -2,7 +2,7 @@
 //! `RENDERERS`, `normalise_renderer`, `renderer_from`, `RENDERER_LABELS`).
 //! Python's HD_High is called Advanced here (the owner's name for it);
 //! settings written by Python, or before the rename, still read as it.
-//! The bottom bar's Renderer box and Settings > Display > Default renderer
+//! View > Renderer and Settings > Display > Default renderer
 //! choose between them; the 3D view switches at once (no restart), in the
 //! editor and in Play.
 
@@ -19,7 +19,7 @@ pub const RENDERERS: [Renderer; 2] = [Renderer::Classic, Renderer::Advanced];
 
 impl Renderer {
     /// The name people use, and `[Renderer] renderer` stores.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Renderer::Classic => "Classic",
             Renderer::Advanced => "Advanced",

@@ -12,7 +12,7 @@ What a map looks like under Advanced is set per map, on the primary PlayerStart:
 
 | Where | What it does |
 |---|---|
-| **Renderer** box on the bottom bar | Classic or Advanced. Changes at once and saves the choice as `[Renderer] renderer`. |
+| **View > Renderer** | Classic or Advanced. Changes at once and saves the choice as `[Renderer] renderer`. |
 | **Settings > Advanced > Default renderer** | The same choice. |
 | **F11** | The next renderer (`[Shortcuts] key_cycle_renderer`), in the editor or in Play. |
 | `r_renderer [name]` (console) | With no name, lists the renderers. With one, swaps live, for this session only. User-only: map logic cannot run it. |
@@ -60,7 +60,7 @@ The exposure follows the view. Indoors it is worked out from the lamps, held wit
 
 | Setting or command | Effect on Advanced |
 |---|---|
-| `[Renderer] renderer` | `Classic` (shipped) or `Advanced`; the bottom bar's Renderer box and Settings write it. Also accepts `HD_High` and `Forward`. |
+| `[Renderer] renderer` | `Classic` (shipped) or `Advanced`; View > Renderer and Settings write it. Also accepts `HD_High` and `Forward`. |
 | **Enable Dynamic Shadows** (`[Renderer] shadows_enabled`) | The lamps' shadow cube maps and the sun's shadow map. |
 | `[Renderer] shadow_map_size` | Lamps' shadow cube maps, as in Classic. The sun's map size is fixed by Advanced (2048). |
 | `[Renderer] anisotropy` | How sharp textures stay at a slant: 8x by default. *New in 4.0.* |

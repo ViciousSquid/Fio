@@ -130,7 +130,7 @@ The host (`QtGameView`) creates the active renderer with `create_renderer(name, 
 | Route | Effect |
 |---|---|
 | `[Renderer] renderer` in `settings.ini` | the renderer the editor starts with: `Classic`, `HD_High` or another registered renderer's name (any case; `Forward` is read as Classic). Anything else, or nothing, is Classic. The shipped `settings.ini` has `renderer = Classic` |
-| bottom bar **Renderer** box, **Settings > Display > Renderer** | the same setting, applied at once (`MainWindow.set_renderer_from_bar`, `apply_renderer_setting`) |
+| **View > Renderer**, **Settings > Display > Renderer** | the same setting, applied at once (`MainWindow.set_renderer_from_bar`, `apply_renderer_setting`) |
 | console `r_renderer [name]` | lists the registered renderers, or swaps to one by its registry name (`Forward`, `HD_High`), in the editor or in Play |
 | code | `view.switch_renderer(name)` (an alias such as `Classic` is resolved) |
 | low-power ARM mode | always Classic, whatever the setting (`hd_graphics.renderer_from`) |

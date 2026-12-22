@@ -402,7 +402,7 @@ impl Settings {
             .unwrap_or("Fullscreen")
     }
 
-    /// The bottom bar's Renderer box (`set_renderer_from_bar`): save `r` as
+    /// View > Renderer (`set_renderer_from_bar`): save `r` as
     /// `[Renderer] renderer`, keeping the rest of the file.
     pub fn save_renderer(&mut self, r: crate::renderers::Renderer) -> std::io::Result<()> {
         let text = read_file(&self.path)?;

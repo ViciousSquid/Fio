@@ -1355,7 +1355,7 @@ pub struct Gfx {
     /// the main thread: a scripted run's frame clock, `fio_app::clock`).
     started: std::time::Instant,
     clock: f64,
-    /// The renderer the 3D view draws with (the bottom bar's Renderer box).
+    /// The renderer the 3D view draws with (View > Renderer).
     renderer: fio_app::renderers::Renderer,
     /// Advanced's exposure: the base (`hd_graphics.base_exposure`, indoor,
     /// worked out when the lights change) times `2 ** EV` of the look.

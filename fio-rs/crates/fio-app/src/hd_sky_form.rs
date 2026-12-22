@@ -5,7 +5,7 @@
 use fio_json::{Map, Value};
 use fio_sim::hd_sky::{self, Default as Shipped, HdSky, Kind, SKY_NONE, SKY_PANORAMA, SKY_PROCEDURAL};
 
-pub const NOTE: &str = "Drawn by the Advanced renderer (the Renderer box on the bottom bar). Classic keeps these with \
+pub const NOTE: &str = "Drawn by the Advanced renderer (View > Renderer). Classic keeps these with \
      the map and changes nothing: it draws the Sky image only.";
 
 /// The sky's kinds as the Sky box lists them (`SKY_LABELS`).

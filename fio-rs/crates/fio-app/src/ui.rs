@@ -363,12 +363,12 @@ fades geometry out before the clip so there is no pop-out.\n\
 Updates live. Console: r_viewdistance / cullfogdist / \
 cullfogdistance / r_fogdistance / r_fogdensity / r_fogcolor.";
 
-/// The Renderer box's tooltip (`editor/ui.py`).
+/// The tooltip of View > Renderer's lines (`editor/ui.py`, its box).
 const CAMERA_TIP: &str = "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
 and above. Overhead: a top-down view (GTA 1 / Alien Swarm style). In Play, the\n\
 console's cam command switches it (cam 1, cam 2, cam 3).";
 
-const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
+pub(crate) const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
 original renderer; Advanced is physically based (sun, sky, HDR);\n\
 any other renderer added to Fio is listed here too.\n\
 Changes at once; a renderer that cannot start or draw leaves the \
@@ -896,24 +896,6 @@ impl App {
                 self.set_camera_mode(pick);
             }
             ui.add_space(8.0);
-            // The renderer (`set_renderer_from_bar`): saved as `[Renderer]
-            // renderer` and switched at once.
-            ui.label("Renderer:");
-            let now = self.renderer;
-            let mut pick = now;
-            egui::ComboBox::from_id_salt("bar-renderer")
-                .selected_text(now.name())
-                .show_ui(ui, |ui| {
-                    for r in fio_app::renderers::RENDERERS {
-                        ui.selectable_value(&mut pick, r, r.name());
-                    }
-                })
-                .response
-                .on_hover_text(RENDERER_TIP);
-            if pick != now {
-                self.choose_renderer(pick);
-            }
-            ui.add_space(8.0);
             ui.add_space(20.0);
             // The notification area: the rest of the bar, centred.
             ui.centered_and_justified(|ui| {
@@ -932,7 +914,7 @@ impl App {
     }
 
     /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
-    /// (the bottom bar's box, F11; what Settings > Display shows).
+    /// (View > Renderer, F11; what Settings > Display shows).
     pub(crate) fn choose_renderer(&mut self, r: fio_app::renderers::Renderer) {
         self.set_renderer(r, None);
         match self.ui.settings.save_renderer(r) {

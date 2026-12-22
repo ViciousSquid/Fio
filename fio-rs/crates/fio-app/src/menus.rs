@@ -9,7 +9,9 @@
 //! platform difference allowed); elsewhere it is drawn in the window.
 
 use super::*;
+use crate::ui::RENDERER_TIP;
 use fio_app::native_menu::{tidy, Node};
+use fio_app::renderers::{Renderer, RENDERERS};
 
 /// What an item does. `Todo` items are shown disabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +61,8 @@ pub(super) enum A {
     /// The Surface Inspector (`toggle_surface_inspector`).
     SurfaceInspector,
     Autocaulk,
+    /// View > Renderer.
+    Renderer(Renderer),
     HdPreview,
     SysMon,
     ConnectionLinks,
@@ -165,7 +169,14 @@ const SELECT: &[Item] = &[
 
 const THUMBNAILS: &[Item] = &[check("Medium", "", A::Thumb(0), ""), check("Small", "", A::Thumb(1), ""), check("Smallest", "", A::Thumb(2), "")];
 
+const fn renderer(r: Renderer) -> Item {
+    check(r.name(), "", A::Renderer(r), RENDERER_TIP)
+}
+const RENDERER: &[Item] = &[renderer(RENDERERS[0]), renderer(RENDERERS[1])];
+
 const VIEW: &[Item] = &[
+    Item::Sub("Renderer", RENDERER),
+    Item::Sep,
     Item::Docks,
     Item::Sep,
     check("HD preview", "", A::HdPreview, "With the Advanced renderer: draw the editor's 3D view with it too. Play always is."),
@@ -417,6 +428,7 @@ impl App {
                         let mut on = self.checked(*act);
                         let resp = ui.add_enabled_ui(enabled, |ui| dock_ui::menu_check(ui, &mut on, &label, &fio_app::platform::shown_keys(key))).inner;
                         let resp = if *act == A::Todo { resp.on_disabled_hover_text(NOT_YET) } else { resp };
+                        let resp = if matches!(act, A::Renderer(_)) { resp.on_hover_text(*tip) } else { resp };
                         if resp.clicked() {
                             self.run(*act);
                             ui.close();
@@ -457,7 +469,7 @@ impl App {
         match a {
             A::Todo | A::WholeWorld => false,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
-            A::SysMon | A::ConnectionLinks => true,
+            A::SysMon | A::ConnectionLinks | A::Renderer(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
             A::Play | A::DebugTables | A::MonsterDebug | A::BotDebug | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
@@ -475,6 +487,7 @@ impl App {
             A::Component(m) => self.ed.manip.mode == m,
             A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
+            A::Renderer(r) => self.renderer == r,
             A::ConnectionLinks => self.ui.settings.prefs.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
@@ -520,6 +533,8 @@ impl App {
         }
         self.stop_cutscene_preview();
         match a {
+            A::Renderer(r) if r == self.renderer => {}
+            A::Renderer(r) => self.choose_renderer(r),
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
             A::SysMon => self.toggle_sysmon(),
             A::ConnectionLinks => self.toggle_connection_links(),
@@ -944,6 +959,12 @@ mod tests {
         assert_eq!(choose("View", "Opaque Triggers"), (true, Some(false)));
         assert_eq!(choose("View", "Properties/Console"), (true, Some(true)));
         assert_eq!(choose("View", "Properties/Console"), (true, Some(false)));
+        // The renderers, first of all, the one in use ticked.
+        assert!(matches!(&at(&menus, "View")[..2], [Node::Sub(t, sub), Node::Sep] if t == "Renderer" && sub.len() == RENDERERS.len()));
+        assert_eq!(choose("View", "Classic"), (true, Some(true)));
+        assert_eq!(choose("View", "Advanced"), (true, Some(false)));
+        assert_eq!(choose("View", "Advanced"), (true, Some(true)));
+        assert_eq!(choose("View", "Classic"), (true, Some(false)));
         assert_eq!(choose("Edit", "Undo"), (false, None));
         // Big World's submenu is the first.
         assert_eq!(choose("Plugins", "Enabled"), (true, Some(false)));

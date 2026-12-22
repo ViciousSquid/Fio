@@ -107,7 +107,7 @@ Console commands bound to keys with the console's `bind` command, one per line: 
 
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `renderer` | name | `Classic` | `Classic` | Settings > Advanced > **Default renderer**; the bottom bar's **Renderer** box; `F11`; console `r_renderer` | `Classic` or `Advanced`. `Advanced` is 3.6's `HD_High`; that name, `hd` and `forward`, in any letter case, still read. Switches at once. Low-power mode always uses Classic. See [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) |
+| `renderer` | name | `Classic` | `Classic` | Settings > Advanced > **Default renderer**; **View > Renderer**; `F11`; console `r_renderer` | `Classic` or `Advanced`. `Advanced` is 3.6's `HD_High`; that name, `hd` and `forward`, in any letter case, still read. Switches at once. Low-power mode always uses Classic. See [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) |
 | `lowpower_mode` | bool | | `False` | Settings > Advanced > **Low-power Mode** | Keeps Fio on the Classic renderer |
 | `shadows_enabled` | bool | `True` | not low-power | Settings > Advanced > **Enable Dynamic Shadows** | Cube-map shadows from lights with `casts_shadows` |
 | `shadow_map_size` | int | `1024` | `1024` | By hand | Resolution of shadow cube maps, clamped to 256–2048. A [Light](https://github.com/ViciousSquid/Fio/wiki/Light) whose own `shadow_map_size` is 0 (Default) uses it |
