@@ -10,10 +10,19 @@ or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
 **Looks, colours and loading (owner, 2026-12-22):** human monsters and the
-players are Default, Brute, Hazmat or Custom (any colour), with a helmet to
-choose (`monster_looks.rs`; eleven looks); glasses are gone. One colour picker
+players are Default (any colour), Brute or Hazmat, with a helmet to
+choose (`monster_looks.rs`; eight looks); glasses are gone. One colour picker
 everywhere. Pictures and models are loaded behind the splash or the Loading
 panel, which say what they are loading (`Scene::waiting`, `Sprites::precache`).
+
+**Tint, question marks, IDs (owner, 2026-12-22):** a brush's colour tints its
+textures; a picture still loading is a question mark; Hollow on the brush
+menu; the Name row is a banner; `[Editor] preload_assets`; an ID that is not a
+UUID is given one as the map opens. **UUIDs are the backbone of I/O: read
+`fio-world/src/ids.rs` and wiki `Stable-UUIDs.md` before touching anything that
+makes, copies or edits an object.** The default human is the suit of any colour,
+green at first, with the old soldier's backpack (Brute and Hazmat have none);
+`custom` is gone. The placeholder is the pickup question mark.
 
 **Edge cases mended (2026-12-22):** twelve faults a dedicated agent found in
 saving, undo, very large maps, `settings.ini`, tiny windows, Play freezes and
