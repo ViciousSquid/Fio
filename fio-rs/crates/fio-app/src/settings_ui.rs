@@ -801,7 +801,7 @@ fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::Textur
     p.rect_filled(r, 0.0, Color32::from_rgb(0x55, 0x56, 0x60));
     let area = Rect::from_min_max(r.min + vec2(4.0, 4.0), r.max - vec2(4.0, 20.0));
     if let Some(t) = picture {
-        let size = t.size_vec2();
+        let size = t.resolution_vec2();
         let k = (area.width() / size.x).min(area.height() / size.y);
         let img = Rect::from_center_size(area.center(), size * k);
         p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);

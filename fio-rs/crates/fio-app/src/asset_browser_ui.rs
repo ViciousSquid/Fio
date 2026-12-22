@@ -1128,6 +1128,10 @@ impl App {
             self.ui.status = why.into();
             return;
         }
+        let glows = record.get("shader").and_then(fio_json::Value::as_str) == Some("Glow");
+        if button.clicked() && !glows && fio_geometry::faces::is_textured(&record) {
+            self.ui.status = "Textured brush: colour has no effect".into();
+        }
         let mut rgb = self.ui.assets.tint.filter(|t| t.0 == h).map_or(held, |t| t.1);
         let shown = crate::qt::colour_popup(button, &mut rgb);
         // Let go, or closed: that is the colour.

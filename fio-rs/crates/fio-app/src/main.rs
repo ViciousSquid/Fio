@@ -2188,6 +2188,11 @@ fn main() {
     let rss_loaded = bench_suite::mem_mb().0;
     if max_frames.is_some() || bench.is_some() || suite_out.is_some() {
         if let Some(t) = scene.textures.as_mut() {
+            if max_frames.is_some() {
+                let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default();
+                let looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
+                fio_app::sprites::Sprites::precache(&ed.world, &looks, t);
+            }
             t.wait();
             t.gifs.wait = true;
         }

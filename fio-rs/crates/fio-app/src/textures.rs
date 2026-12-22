@@ -200,6 +200,9 @@ impl Textures {
         };
         let id = t.add_decoded(clear, MISSING);
         debug_assert_eq!(id, CLEAR);
+        // Its own layer at once: what is asked for before the renderer's
+        // first upload waits as this, and was white boxes until it had come.
+        t.map[CLEAR as usize] = texture_id(0, CLEAR);
         t.by_name.insert(PLAIN.to_string(), MISSING);
         t
     }
@@ -925,6 +928,19 @@ mod tests {
         assert_eq!(a.resolve("default.png").0, MISSING, "white");
         assert_eq!(a.resolve("Dev/256.jpg").1, (256, 256));
         assert_eq!(a.layers.len(), b.layers.len());
+    }
+
+    #[test]
+    fn a_picture_loading_is_unseen_even_before_the_first_upload() {
+        let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
+        let mut t = Textures::new(&root);
+        let l = &t.layers[CLEAR as usize];
+        assert_eq!(t.map[CLEAR as usize], texture_id(l.bucket, l.index));
+        let path = "assets/sprites/monsters/human/idle_1.png";
+        t.preload_paths([path]);
+        let id = t.lookup_path(path).unwrap();
+        assert_eq!(t.map[id as usize], t.map[CLEAR as usize]);
+        assert_ne!(t.map[id as usize], t.map[MISSING as usize]);
     }
 
     #[test]
