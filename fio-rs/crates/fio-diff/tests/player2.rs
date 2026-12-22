@@ -1,4 +1,5 @@
-//! Split screen's Player 2 in Play, against the Python oracle.
+//! A second player in Play, against the Python oracle's Player 2 (split
+//! screen).
 //!
 //! `diff/fixtures/player2` holds Play traces written by
 //! `diff/python/emit_player2_fixtures.py` on small maps embedded in each
@@ -12,8 +13,12 @@
 use fio_diff::{input_of, load_world_doc, workspace_root};
 use fio_json::Value;
 use fio_physics::Player;
+use fio_sim::input::{Action, Actions, PlayerInput};
 use fio_sim::PlaySession;
 use fio_world::{Handle, World};
+
+/// `TURN_SPEED` of Python's Player 2, as the fixtures have it.
+const TURN_SPEED: f64 = 10.0;
 
 fn floats(v: &[f64]) -> Value {
     Value::Array(v.iter().map(|&f| Value::Float(f)).collect())
@@ -53,7 +58,7 @@ fn thing_row(world: &World, h: Handle) -> f64 {
     world.things.row(h).map_or(-1.0, |r| r as f64)
 }
 
-fn state(world: &World, s: &PlaySession) -> [(&'static str, Value); 4] {
+fn state(world: &World, s: &PlaySession, two: Value) -> [(&'static str, Value); 4] {
     let soma = &s.props.soma;
     let bodies = (0..soma.len()).map(|i| {
         Value::Array(vec![
@@ -68,7 +73,7 @@ fn state(world: &World, s: &PlaySession) -> [(&'static str, Value); 4] {
     });
     [
         ("one", body(&s.players.body)),
-        ("two", body(&s.player2().expect("Player 2").body)),
+        ("two", two),
         ("bodies", Value::Array(bodies.collect())),
         ("doors", Value::Array(doors.collect())),
     ]
@@ -90,12 +95,47 @@ fn agree(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn check(name: &str) {
+/// The second player's input in `frame`, as Python's keys and stick give it.
+fn second_input(frame: &Value) -> PlayerInput {
+    let two = frame.get("p2").and_then(Value::as_array).unwrap();
+    let axis = |i: usize| two[i].as_f64().unwrap();
+    let jump = two[4].as_bool().unwrap();
+    PlayerInput {
+        move_x: axis(0),
+        move_z: axis(1),
+        // (Python turns it by the stick: so many radians a second.)
+        look: (0.0, axis(3)),
+        turn: (axis(2) * TURN_SPEED, 0.0),
+        actions: if jump { Actions::NONE.with(Action::Jump) } else { Actions::NONE },
+        ..Default::default()
+    }
+}
+
+/// When the second player moves in the tick. Python moves its Player 2 at the
+/// end of the tick, after the physics bodies' step; here every player moves
+/// together, before it, so what the second pushes moves a tick sooner
+/// (PARITY.md, "Split screen and Player 2").
+#[derive(Clone, Copy, PartialEq)]
+enum Moves {
+    /// Nothing else moves near it: the ticks compare as they are.
+    WithTheOthers,
+    /// Compared as Python orders it: the second player comes in after the
+    /// first tick and does in each what Python's did at the end of the one
+    /// before, so the bodies' steps and its moves come in Python's order.
+    AfterTheBodies,
+}
+
+fn check(name: &str, moves: Moves) {
+    let late = moves == Moves::AfterTheBodies;
     let path = workspace_root().join(format!("diff/fixtures/player2/{name}.json"));
     let fixture = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
     let mut world = load_world_doc(fixture.get("level").expect("level")).unwrap();
     let mut s = PlaySession::start(&mut world).expect("play");
-    s.set_player2(true);
+    s.add_player(&world).unwrap();
+    let spawned = body(&s.players[1].body);
+    if late {
+        s.remove_player(&mut world, 1);
+    }
     let mut frame_out = fio_sim::publish::Frame::default();
     let frames = fixture.get("frames").and_then(Value::as_array).unwrap();
     assert!(frames.len() > 100, "{name}: frames");
@@ -111,22 +151,22 @@ fn check(name: &str) {
                 let text = |i: usize| a[i].as_str().unwrap().to_string();
                 s.fire_input(&mut world, &text(0), &text(1), &text(2));
             }
-            let two = frame.get("p2").and_then(Value::as_array).unwrap();
-            let axis = |i: usize| two[i].as_f64().unwrap();
-            s.player2_mut().unwrap().input = fio_sim::player2::Input {
-                move_x: axis(0),
-                move_z: axis(1),
-                look_dx: axis(2),
-                look_dy: axis(3),
-                jump: two[4].as_bool().unwrap(),
-                crouch: false,
-            };
+            if !late {
+                s.set_input(1, second_input(frame));
+            } else if t > 1 {
+                if t == 2 {
+                    s.add_player(&world).unwrap();
+                }
+                s.set_input(1, second_input(&frames[t - 1]));
+            }
             s.step(&mut world, &input_of(frame));
             PlaySession::publish(&world, Some(&s), &mut frame_out);
             s.step_monster_ai(&mut world);
         }
-        for (key, got) in state(&world, &s) {
-            let want = frame.get(key).unwrap();
+        let two = s.players.get(1).map_or_else(|| spawned.clone(), |p| body(&p.body));
+        for (key, got) in state(&world, &s, two) {
+            let of = if late && key == "two" { &frames[t.saturating_sub(1)] } else { frame };
+            let want = of.get(key).unwrap();
             assert!(
                 agree(&got, want),
                 "{name} tick {t}: {key}:\n  rust   {got:?}\n  python {want:?}"
@@ -136,25 +176,25 @@ fn check(name: &str) {
 }
 
 macro_rules! cases {
-    ($($test:ident: $name:literal,)*) => {$(
+    ($($test:ident: $name:literal, $moves:ident,)*) => {$(
         #[test]
         #[cfg_attr(
             not(feature = "platform-libm"),
             ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
         )]
         fn $test() {
-            check($name);
+            check($name, Moves::$moves);
         }
     )*};
 }
 
 cases! {
-    it_walks_jumps_turns_and_is_put_back_from_the_void: "walk",
-    it_swims: "swim",
-    its_gravity_is_its_own: "ceiling",
-    it_runs_into_physics_bodies: "bodies",
-    it_runs_into_drums_that_touch: "touching",
-    a_door_waits_for_it: "door",
+    it_walks_jumps_turns_and_is_put_back_from_the_void: "walk", WithTheOthers,
+    it_swims: "swim", WithTheOthers,
+    its_gravity_is_its_own: "ceiling", WithTheOthers,
+    it_runs_into_physics_bodies: "bodies", AfterTheBodies,
+    it_runs_into_drums_that_touch: "touching", AfterTheBodies,
+    a_door_waits_for_it: "door", WithTheOthers,
 }
 
 /// A floor, the PlayerStart at the origin facing +z, and `brushes`, `things`.
@@ -178,14 +218,15 @@ fn portal(name: &str, pos: [i32; 3], target: &str, rotation: [i32; 3]) -> String
 }
 
 fn walk(world: &mut World, s: &mut PlaySession, ticks: usize, move_z: f64) {
-    s.player2_mut().unwrap().input.move_z = move_z;
+    s.set_input(1, PlayerInput { move_z, ..Default::default() });
     for _ in 0..ticks {
         s.step(world, &Default::default());
+        s.step_monster_ai(world);
     }
 }
 
 fn two(s: &PlaySession) -> &Player {
-    &s.player2().unwrap().body
+    &s.players[1].body
 }
 
 #[test]
@@ -193,7 +234,7 @@ fn it_goes_through_portals_alone() {
     let things = portal("In", [0, 128, 200], "Out", [180, 0, 0]) + &portal("Out", [-900, 128, -300], "In", [90, 0, 0]);
     let mut world = level("", &things);
     let mut s = PlaySession::start(&mut world).unwrap();
-    s.set_player2(true);
+    s.add_player(&world).unwrap();
     walk(&mut world, &mut s, 110, 1.0);
     assert!(two(&s).pos.x < -400.0, "out of the other portal: {:?}", two(&s).pos);
     assert_eq!((s.players.body.pos.x, s.players.body.pos.z), (0.0, 0.0));
@@ -205,7 +246,7 @@ fn a_lift_carries_it() {
         "is_mover": true, "start_on": true, "move_vec": [0, 200, 0], "speed": 100}"#;
     let mut world = level(lift, "");
     let mut s = PlaySession::start(&mut world).unwrap();
-    s.set_player2(true);
+    s.add_player(&world).unwrap();
     walk(&mut world, &mut s, 90, 0.0);
     let feet = two(&s).pos.y - two(&s).half.y;
     let top = s.gameplay.state.movers.movers[0].pos[1] as f32 + 8.0;
@@ -220,18 +261,18 @@ fn triggers_act_on_it_and_a_save_keeps_it() {
         "trigger_poll_interval": 0.25}"#;
     let mut world = level(trigger, "");
     let mut s = PlaySession::start(&mut world).unwrap();
-    s.set_player2(true);
+    s.add_player(&world).unwrap();
     let health = s.player_health();
     walk(&mut world, &mut s, 90, 1.0);
-    let hurt = s.player2().unwrap().health;
+    let hurt = s.players[1].vitals.health;
     assert!(hurt < 100.0 && hurt > 0.0, "{hurt}");
     let at = two(&s).pos;
     let saved = s.capture_save(&world, "m", "now");
     walk(&mut world, &mut s, 200, 0.0);
-    assert!(s.player2().unwrap().dead);
+    assert!(s.players[1].vitals.dead);
     assert_eq!(s.player_health(), health, "Player 1 is unhurt");
     let plan = fio_format::savegame::plan(saved, None, "m", false).unwrap();
     s.restore_save(&mut world, plan);
-    let p = s.player2().unwrap();
-    assert_eq!((p.body.pos, p.health, p.dead), (at, hurt, false));
+    let p = &s.players[1];
+    assert_eq!((p.body.pos, p.vitals.health, p.vitals.dead), (at, hurt, false));
 }

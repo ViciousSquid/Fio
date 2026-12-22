@@ -172,7 +172,8 @@ fn state(world: &World, s: &mut PlaySession, fired: Vec<String>) -> Vec<(&'stati
     out.push(("bodies", Value::Array(bodies)));
     out.push((
         "held",
-        s.pickups
+        s.players
+            .hands
             .held_thing()
             .map_or(Value::Null, |h| row(world, h)),
     ));

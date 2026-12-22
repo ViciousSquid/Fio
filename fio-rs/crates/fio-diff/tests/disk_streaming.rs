@@ -166,7 +166,7 @@ fn same(at: &str, a: &mut Play, b: &mut Play) {
     let (s, t) = (&mut a.session, &mut b.session);
     assert_eq!(
         format!("{:?}", s.players.body),
-        format!("{:?}", t.player),
+        format!("{:?}", t.players.body),
         "{at}: player"
     );
     assert_eq!(

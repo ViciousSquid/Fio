@@ -213,7 +213,8 @@ fn compare(t: usize, rec: &Value, session: &PlaySession, world: &World) -> Optio
     // recorded by the fixtures that carry by the use key.
     if let Some(py_held) = rec.get("held") {
         let have = session
-            .pickups
+            .players
+            .hands
             .held_thing()
             .and_then(|h| world.things.row(h));
         let want = py_held.as_f64().map(|i| i as usize);

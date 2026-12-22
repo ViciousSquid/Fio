@@ -202,13 +202,12 @@ fn differs(
         }
     }
     let p = session.players.body.pos;
-    let combat = &session.monsters.combat;
     let ours = [
         p.x as f64,
         p.y as f64,
         p.z as f64,
-        combat.health,
-        combat.dead as i64 as f64,
+        session.players.vitals.health,
+        session.players.vitals.dead as i64 as f64,
         ai.portal_route_checks as f64,
     ];
     let mut theirs = nums(get(tick, "player"));

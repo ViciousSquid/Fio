@@ -140,11 +140,11 @@ fn state(s: &PlaySession, world: &World) -> Map {
     out.insert("collected", sorted(collected.collect()));
     out.insert(
         "keys",
-        sorted(game.collected_keys.iter().cloned().collect()),
+        sorted(s.players.keys.iter().cloned().collect()),
     );
-    out.insert("dolly", f(game.dolly.extra()));
+    out.insert("dolly", f(s.players.dolly.extra()));
     let marks = s
-        .arms
+        .gunfire
         .marks
         .iter()
         .map(|m| floats(m.pos.to_array().map(f64::from)));
