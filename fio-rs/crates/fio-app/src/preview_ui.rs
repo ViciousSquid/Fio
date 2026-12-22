@@ -7,7 +7,7 @@ use egui::{pos2, Color32, Rect, Stroke};
 use fio_app::console::ToastLevel;
 use fio_app::forms::{Flames, Preview};
 use fio_app::preview::{BrushPreview, ModelPreview};
-use fio_app::radii::{self, Reach};
+use fio_app::radii;
 use fio_app::view2d::View2D;
 use fio_editor::{Command, ViewKind};
 use fio_json::Value;
@@ -24,8 +24,6 @@ pub(crate) struct Previews {
     last: Option<std::time::Instant>,
     /// Whose reach the eye shows.
     pub eye: Option<Handle>,
-    /// The switched-on reaches, and the scene version they were read at.
-    reaches: (u64, Vec<Reach>),
 }
 
 impl Previews {
@@ -172,25 +170,21 @@ impl App {
         }
     }
 
-    /// The circles over a 2D view.
+    /// The circle of the entity whose eye is open, over a 2D view.
     pub(crate) fn draw_reaches(&mut self, painter: &egui::Painter, kind: ViewKind, v: &View2D, centre: [f64; 2], rect: Rect) {
-        let version = self.scene.objects_version;
-        let p = &mut self.ui.previews;
-        if p.reaches.0 != version {
-            p.reaches = (version, radii::shown(&self.ed.world));
-        }
-        let eyed = p.eye.and_then(|h| radii::eyed(&self.ed.world, h));
+        // Those shown always are the views' own marks (`view_marks`).
+        let eyed = self.ui.previews.eye.and_then(|h| radii::eyed(&self.ed.world, h));
         let (a, b) = kind.axes();
-        for reach in p.reaches.1.iter().chain(&eyed) {
+        if let Some(reach) = &eyed {
             if self.ed.view_hidden.contains(&ObjectRef::Thing(reach.thing)) {
-                continue;
+                return;
             }
             let s = v.to_screen(centre, [reach.pos[a], reach.pos[b]]);
             let edge = v.to_screen(centre, [reach.pos[a] + reach.radius, reach.pos[b]]);
             let r = (edge[0] - s[0]).abs() as f32;
             let at = pos2(s[0] as f32, s[1] as f32);
             if !rect.intersects(Rect::from_center_size(at, egui::Vec2::splat(r * 2.0 + 160.0))) {
-                continue;
+                return;
             }
             let [x, y, z, w] = reach.fill;
             painter.circle_filled(at, r, Color32::from_rgba_unmultiplied(x, y, z, w));

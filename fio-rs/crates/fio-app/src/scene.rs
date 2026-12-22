@@ -39,7 +39,7 @@ pub type Fill = [f32; 6];
 pub type Seg = [f32; 9];
 
 #[derive(Clone, Copy, Debug)]
-struct Span {
+pub(crate) struct Span {
     start: u32,
     cap: u32,
 }
@@ -62,7 +62,7 @@ pub enum Uploads {
 }
 
 impl<T: Copy> Pool<T> {
-    fn new(null: T) -> Self {
+    pub(crate) fn new(null: T) -> Self {
         Pool {
             data: Vec::new(),
             dirty: Vec::new(),
@@ -72,7 +72,7 @@ impl<T: Copy> Pool<T> {
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.data.clear();
         self.dirty.clear();
         self.retired = 0;
@@ -85,7 +85,7 @@ impl<T: Copy> Pool<T> {
         }
     }
 
-    fn retire(&mut self, s: Span) {
+    pub(crate) fn retire(&mut self, s: Span) {
         let r = s.start as usize..(s.start + s.cap) as usize;
         let null = self.null;
         self.data[r.clone()].fill(null);
@@ -94,7 +94,7 @@ impl<T: Copy> Pool<T> {
     }
 
     /// Write `src` (mapped) into `span` if it fits, else into a new span.
-    fn place<S>(&mut self, span: Option<Span>, src: &[S], map: impl Fn(&S) -> T) -> Option<Span> {
+    pub(crate) fn place<S>(&mut self, span: Option<Span>, src: &[S], map: impl Fn(&S) -> T) -> Option<Span> {
         let n = src.len();
         if n == 0 {
             if let Some(s) = span {
@@ -154,10 +154,6 @@ impl<T: Copy> Pool<T> {
 enum Role {
     /// A brush outline: the highlighted pen when selected.
     Outline,
-    /// An entity marker: unchanged.
-    Marker,
-    /// Shown only when selected.
-    Ring,
 }
 
 /// A brush's 2D description (`type_labels`): its text, its silhouette in
@@ -427,6 +423,9 @@ pub struct Scene {
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
     pub debug: crate::debug_draw::DebugDraw,
+    /// The entities' icons, wireframes, radii and names, the portals, the
+    /// light volumes and the links, for the editor's views.
+    pub marks: crate::view_marks::ViewMarks,
     /// `waterquality cheap`: every water draws cheap, its brush's High
     /// quality or not.
     pub water_cheap: bool,
@@ -485,13 +484,9 @@ fn tint(v: &Vertex, sel: bool) -> Vertex {
 }
 
 fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
-    match (role, sel) {
-        (Role::Outline, true) => {
-            s[4..8].copy_from_slice(&SELECTED_2D);
-            s[8] = 2.0;
-        }
-        (Role::Ring, false) => s[8] = 0.0,
-        _ => {}
+    if sel && role == Role::Outline {
+        s[4..8].copy_from_slice(&SELECTED_2D);
+        s[8] = 2.0;
     }
     s
 }
@@ -538,6 +533,7 @@ impl Scene {
             mirrors: Default::default(),
             mirror_slots: Default::default(),
             collision: Default::default(),
+            marks: Default::default(),
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
@@ -955,14 +951,14 @@ impl Scene {
                     let (group, bits) = self.thing_class(kind, &world.things.props[row]);
                     // The sprite and model passes draw it from the entity
                     // table, the Effects pass an Effect (`effects`), the
-                    // decals' pass a Decal (`placed`); a row of a pass not
-                    // ported yet (path nodes, portals) is still a marker
-                    // box.
+                    // decals' pass a Decal (`placed`), the marks' a Portal
+                    // (its outline); a path node is a cube.
                     let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
                         & (fio_sim::entity_rows::KIND_SPRITE | fio_sim::entity_rows::KIND_MODEL)
                         != 0
                         || &**kind == fio_sim::explosions::effects::EFFECT_KIND
-                        || &**kind == fio_editor::decal_edit::KIND;
+                        || &**kind == fio_editor::decal_edit::KIND
+                        || &**kind == "portal";
                     // What Play would draw it with: nothing makes its
                     // marker an editor-only one, hidden while playing.
                     let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
@@ -1047,6 +1043,24 @@ impl Scene {
         let class = class_of(reg, kind, props);
         let bits = class_bits(&class, props);
         (crate::filters::entity_group(&class, bits), bits)
+    }
+
+    /// Bring the views' marks up to date (after [`Scene::sync_entities_picked`],
+    /// whose table says where the models are). `groups` moves when the
+    /// visgroups change.
+    pub fn sync_marks(&mut self, world: &mut World, selection: &[ObjectRef], groups: u64) -> bool {
+        self.marks.sync(
+            world,
+            crate::view_marks::Sources {
+                table: &self.entities,
+                models: self.models.as_ref(),
+                textures: self.textures.as_mut(),
+                selection,
+                filtered: &self.filtered,
+                filtered_version: self.filtered_version,
+                groups_version: groups,
+            },
+        )
     }
 
     /// Refresh entity rendering without a console-picked target.
@@ -1856,13 +1870,7 @@ fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool, editor_only: bool) ->
         }
     }
     it.tris = idx.iter().map(|&i| local[i as usize]).collect();
-    let y = SELECTED_2D;
-    for (v, view) in ViewKind::ALL.into_iter().enumerate() {
-        let (a1, a2) = view.axes();
-        let (px, py) = (p[a1] as f32, p[a2] as f32);
-        it.segs[v].push(([px, py, px, py, y[0], y[1], y[2], y[3], 15.0], Role::Ring));
-        it.segs[v].push(([px, py, px, py, c[0], c[1], c[2], 1.0, 9.0], Role::Marker));
-    }
+    // (The 2D views' icon, wireframe and name: `view_marks`.)
     it
 }
 
@@ -1880,6 +1888,8 @@ pub fn thing_half(kind: &str) -> [f64; 3] {
 pub fn thing_colour(kind: &str) -> [f32; 3] {
     match kind {
         "playerstart" => [0.2, 0.9, 0.3],
+        // Python's cubes (`draw_path_node_cubes`).
+        "pathnode" => [1.0, 0.5, 0.0],
         "monster" => [0.9, 0.25, 0.25],
         "light" | "dlight" | "spotlight" => [1.0, 0.95, 0.5],
         _ => {

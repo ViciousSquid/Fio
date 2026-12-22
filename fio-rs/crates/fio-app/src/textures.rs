@@ -464,6 +464,11 @@ impl Textures {
         self.ready.push((layer, id));
     }
 
+    /// The source pixel size of texture `id`'s image.
+    pub fn size_of(&self, id: u32) -> (u32, u32) {
+        self.sizes.get(id as usize).copied().unwrap_or((1, 1))
+    }
+
     /// The mean colour (0..1) of texture `id`'s pixels; None while they
     /// decode, or when they do not.
     pub fn mean(&self, id: u32) -> Option<[f64; 3]> {

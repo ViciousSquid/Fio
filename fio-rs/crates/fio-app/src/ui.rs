@@ -991,6 +991,7 @@ impl App {
         View2DUniform {
             center: [v.center[0] as f32, v.center[1] as f32],
             zoom: (v.zoom * ppp as f64) as f32,
+            ppp,
             ysign: if kind.y_up() { -1.0 } else { 1.0 },
             grid,
             background: hex(self.ui.settings.colours.background),
@@ -1046,6 +1047,7 @@ impl App {
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
+        crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
         let (labels, _) = self.scene.labels_2d();
         type_labels_2d(&painter, labels, idx, &v, c, rect, font);
         self.draw_reaches(&painter, kind, &v, c, rect);
