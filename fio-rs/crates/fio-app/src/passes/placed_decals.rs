@@ -356,7 +356,7 @@ fn pd_corner(vi: u32) -> vec3<f32> {
                      @location(4) i0: vec4<f32>, @location(5) i1: vec4<f32>, @location(6) i2: vec4<f32>, @location(7) i3: vec4<f32>,
                      @location(8) params: vec4<f32>, @location(9) tint: vec4<f32>, @location(10) scale: vec4<f32>) -> PDO {
     var o: PDO;
-    o.pos = u.vp * mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pd_corner(vi), 1.0);
+    o.pos = clip_of((mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pd_corner(vi), 1.0)).xyz);
     o.i0 = i0; o.i1 = i1; o.i2 = i2; o.i3 = i3;
     o.params = params;
     o.tint = tint;
@@ -459,7 +459,7 @@ fn pd_hash3(v: vec3<f32>) -> vec3<f32> {
 }
 fn pd_frame(uv: vec2<f32>) -> vec3<f32> { return textureSampleLevel(frame_colour, frame_samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb; }
 fn pd_uv(p: vec3<f32>) -> vec3<f32> {
-    let c = u.vp * vec4<f32>(p, 1.0);
+    let c = clip_of(p);
     return vec3<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5, c.w);
 }
 // `marchReflection`: how far along `dir` the ray from `origin` meets

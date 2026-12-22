@@ -264,9 +264,9 @@ fn a_key_opens_a_door_for_who_has_it() {
 fn each_works_screens_by_their_own_aim_and_key() {
     for zoom in [false, true] {
         let panel = format!(
-            r#"{{"id":"panel","name":"Panel","pos":[0,88,-120],"size":[160,120,3],"textures":{{"south":"tools/gui.png"}},
+            r#"{{"id":"panel","name":"Panel","pos":[0,88,-80],"size":[160,120,3],"textures":{{"north":"tools/gui.png"}},
             "io_connections":[{{"output":"OnGo","target":"gate","input":"Open","parameter":"","delay":0,"fire_once":false}}],
-            "gui_faces":{{"south":{{"size":[512,384],"enabled":true,"zoom":{zoom},"needs_key":true,"key_name":"red_key",
+            "gui_faces":{{"north":{{"size":[512,384],"enabled":true,"zoom":{zoom},"needs_key":true,"key_name":"red_key",
             "elements":[{{"type":"button","name":"Go","rect":[0,0,512,384],"text":"GO","enabled":true}}]}}}}}}"#
         );
         let gate = r#"{"name":"gate","id":"gate","pos":[2000,88,0],"size":[256,176,8],"is_door":true}"#;
@@ -281,7 +281,8 @@ fn each_works_screens_by_their_own_aim_and_key() {
         assert_eq!(focused(&s), [false; 3], "locked");
         s.players[1].input.press(Action::Use);
         run(&mut s, &mut w, 2);
-        assert_eq!(focused(&s), [true, true, false], "unlocked for all");
+        // Unlocked for all: a plain screen is worked by aiming at it.
+        assert_eq!(focused(&s), [!zoom, !zoom, false]);
         assert_eq!(door(&s), fio_sim::movers::CLOSED);
         s.players[2].input.press(Action::Use);
         run(&mut s, &mut w, 2);
@@ -289,6 +290,7 @@ fn each_works_screens_by_their_own_aim_and_key() {
         s.players[1].input.press(Action::Use);
         run(&mut s, &mut w, 40);
         assert_eq!(door(&s) == fio_sim::movers::CLOSED, zoom);
+        assert_eq!(focused(&s), [!zoom, true, false]);
         // Zoomed, they stand still; the others do not.
         let from = [0, 1, 2].map(|i| s.players[i].body.pos);
         for i in 0..3 {

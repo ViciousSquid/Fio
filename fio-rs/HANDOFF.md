@@ -303,6 +303,77 @@ Agreed 2026-12-22; nothing of it is built except where said.
   spells, bounties, rumours, the storyteller and the like stay MiniWind's.
   **Ask the owner first** (their words): show the design of the Monster's new
   settings, and of each of the features below, before building any of it.
+* **Explained as it is built** (owner: "needs proper documentation/tooltips";
+  tooltips "can be disabled"). Nothing below is done without:
+  a tooltip on every new row, input, output and target, in plain words with an
+  example (`Compare`: "Is one value bigger than another? gold >= price"); a
+  "?" that opens its help page inside Fio, offline; a wiki page that starts
+  with a worked example; a small demo map to open and take apart; and errors
+  in the console that say how to put it right. Simple things stay simple:
+  common choices first, the rest in a closed section.
+  Settings > Editor > Tooltips turns them off. Today its None covers the
+  toolbar, the property editor and Debug Console only: make it silence every
+  window's (`ui::hush`), GUI, terrain and Logic Graph editors too.
+* **"Make a game like MiniWind"** (owner asked): when the pieces are in, a wiki
+  tutorial from New Game to Export Game, each step done in the real program
+  with a picture, ending in one village, one shop, one quest and one dungeon;
+  its finished project ships as a sample. A step that needs code or is
+  awkward is a fault in Fio, to fix before the tutorial is called done.
+* **The I/O system is the code** (owner: reluctant to have a full scripting
+  language, "because I want the IO system to be the code"). Wires are the
+  program, the Logic Graph is where it is read and written, JSON is its data,
+  templates are its functions. So: no script files, no text form of the
+  graph to program in; JSON never holds an action, it only names an output to
+  fire, and its one kind of condition is the GUI's ("Visible if"). Whatever
+  happens in a game can be seen as a wire. When a game cannot be wired, the
+  answer is a new input, output or property on an entity.
+* **The Logic Graph as a proper code editor** (approved): in Play wires light
+  up as they fire, with the value carried; pause when a chosen wire fires and
+  step wire by wire; from anything that happened back to what caused it;
+  templates as single boxes that open; notes and coloured frames; every wire
+  drawn (to groups, `!self`, tags); fire one output by hand. Play and Stop
+  leave the graph as it was.
+* **Debug Console, IO filter: its main purpose** (owner): every I/O event, who
+  activated what, with the value and why one did nothing. The graph's tracing
+  and the console show one and the same record of events.
+* **A game's items, conversations and quests are JSON files in its project**
+  (owner's idea): `data/items.json`, `data/conversations/*.json`,
+  `data/quests/*.json`; written by an editor window or by hand, checked on
+  load with the file and line of a mistake, read again without a restart,
+  packed in the `.fiopak`. A quest file says what (stages, goals, words,
+  rewards); wires say when, into and out of it. Entities are meant by UUID
+  or by tag, never by name alone. Data only: no expressions beyond
+  LogicState's own.
+* **Smarter wire targets** (approved): in a wire's target list, beside names,
+  groups and UUIDs: `!activator` (who began the chain; each delivery already
+  carries it), `!self` (whose output it is), `!caller` (who sent the last
+  wire), `!player` (the nearest), `#tag` (all with a text tag; not the
+  hierarchy's coloured tags). Resolved on delivery, delayed wires too; in the
+  Logic Graph as targets of their own; checked by Validate All Connections.
+  Ordinary wires keep their UUIDs and behave bit for bit as now.
+* **LogicState for games** (approved), all optional; a store that uses none of
+  it behaves as Python's:
+  1. `{store.key}` in any wire's parameter (today only a GUI's text has it);
+  2. `Compare` one value with another;
+  3. how long a store lasts: this Play, this game, for ever (kept in a file).
+     Unset: as now, until Fio closes, past Stop too;
+  4. whose it is: the world's, each player's, each team's, each template
+     copy's;
+  5. chance: a random number, one picked from a list (seeded, saved, the same
+     on every machine);
+  6. lists: add, remove, count, contains, next;
+  7. tables: rows and columns, sorted, shown by a GUI;
+  8. `OnReached`: a value meets a limit;
+  9. values that count down, refill or fade with time;
+  10. one-line formulas.
+  No loops and no functions: it is not to become a scripting language.
+  Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
+* **Suggested, not yet approved:** items as data with an inventory,
+  conversations, actions and keys per game, a game clock, damage types,
+  vehicles and seats, sound fades and music by state, text input and sliders
+  on GUIs, objectives, checkpoints and lasting progress, subtitles and
+  translation, more cameras, animated models. Build what one of the three
+  games needs first.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.

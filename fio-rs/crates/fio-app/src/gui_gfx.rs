@@ -30,7 +30,7 @@ struct GO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @loca
             @location(2) shade: f32 };
 @vertex fn gui_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) shade: f32) -> GO {
     var o: GO;
-    o.pos = u.vp * vec4<f32>(p, 1.0);
+    o.pos = clip_of(p);
     o.uv = uv;
     o.wp = p;
     o.shade = shade;

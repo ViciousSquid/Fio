@@ -64,7 +64,9 @@ fn mips(p: &Picture, side: u32) -> Mips {
     } else {
         p.resized(side, side).px
     };
-    crate::textures::mip_chain(px, side)
+    let mut mips = crate::textures::mip_chain(px, side);
+    crate::textures::unstretch(&mut mips, side, (p.w, p.h));
+    mips
 }
 
 fn start() -> Worker {

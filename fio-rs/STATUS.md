@@ -3215,3 +3215,13 @@ The generator's window and level changes (`procedural_ui.rs`,
 glowing brushes and screens (`aux_lights.rs`, measured on a thread of their
 own); lights coloured by a texture in Play.
 Fixtures: `diff/fixtures/{aux_lights,texture_light,editor_windows}`.
+
+## 2026-12-22: the last port branches are in
+
+The Plugins menu, Tidy in Play, Inspect, `pick`'s wires; GUI elements that
+move in Play, Big World's comings and goings, clipped Mesh brushes; depth
+worked out from the eye in every 3D pass, lamp shadows on maps with Effects,
+Advanced's sky light that follows the view. Whole workspace: 167 test
+programs, 1815 tests, none failing (Ubuntu, 4 cores). Left: see HANDOFF.md
+"Next candidates" and the "partial" rows of PARITY.md; frame times are to be
+measured on a real GPU.

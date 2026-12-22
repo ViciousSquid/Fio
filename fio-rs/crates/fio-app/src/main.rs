@@ -904,6 +904,9 @@ impl App {
             Some(s) => s.view().eye.pos,
             None => self.cam.pos.map(f64::from),
         };
+        if let Some(g) = self.gfx.as_mut() {
+            g.last_cam = eye;
+        }
         // Split screen: the same for the second player's.
         let second = self.session.as_ref().filter(|s| s.players.len() > 1);
         self.scene.eye2 = second.map(|s| s.view_of(1).eye.pos);
