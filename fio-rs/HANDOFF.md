@@ -243,6 +243,14 @@ Agreed 2026-12-22; nothing of it is built except where said.
   `&'static str` compiled in: they must also come from a project's files. Any
   added key round-trips through maps, saves and packages, and a map opened
   without its project keeps what it does not know. No project: no change.
+  MiniWind (`game/host.py` `register`, `game/editor_ui.py`) shows what is
+  needed. As data already: rows with type, default, range, choices from a
+  list, group, help; extra rows on a Fio entity; one-per-map types; LogicState
+  key suggestions; an Inspect page. Hand-drawn there, to be field types here:
+  a table of rows (inventory, loot, schedule, spells), a picker from a data
+  table with icons, a reference to an entity picked in the view (UUID), a
+  branching tree with conditions and actions (dialogue), rows that hold rows
+  (quests), a row's choices filtered by another's.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
