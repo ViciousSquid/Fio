@@ -84,6 +84,7 @@ mod logic_wizard_ui;
 mod owner;
 mod passes;
 mod play_ui;
+mod preview_ui;
 mod portal_gfx;
 mod profiler;
 mod props_ui;
@@ -696,6 +697,7 @@ impl App {
     /// F5: enter Play on the editor's own World, or stop and restore it.
     pub(crate) fn toggle_play(&mut self) {
         self.clear_console_pick();
+        self.ui.previews.stop();
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
@@ -837,14 +839,17 @@ impl App {
                 selection.push(target);
             }
         }
+        self.preview_frame();
         self.scene.sync(&mut self.ed.world, &selection);
+        self.scene.entities.set_preview(self.ui.previews.turn());
         // Play's movers, doors and brush bodies drawn where they are now.
         let runtime = self.session.as_ref().map(|s| s.brush_runtime());
         self.scene.sync_brush_poses(
             &self.ed.world,
             runtime
                 .as_ref()
-                .map(|r| r as &dyn fio_physics::MoverRuntime),
+                .map(|r| r as &dyn fio_physics::MoverRuntime)
+                .or(self.ui.previews.brush().map(|r| r as &dyn fio_physics::MoverRuntime)),
         );
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
@@ -1197,6 +1202,8 @@ impl App {
             || self.saves.busy()
             // An Effect animates (a fire, a fireball, particles).
             || self.scene.effects.animating
+            // A mover, door or model previews its motion.
+            || self.ui.previews.running()
             // A GIF plays on a GUI screen.
             || self.gui_screens.animating
             || self.opts.max_frames.is_some()

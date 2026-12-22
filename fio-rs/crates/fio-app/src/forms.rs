@@ -238,6 +238,19 @@ pub enum Field {
     CollisionButtons,
     /// `self._section(text)`: an orange heading across the form.
     Heading(&'static str),
+    /// A button that plays the object in the 3D view (`_preview_button`,
+    /// the Effect panel's "Play explosion").
+    Preview(Preview),
+    /// A [`Field::Spin`] with an eye beside it that shows its reach in the
+    /// 2D views (`_sight_preview_thing`, `_explosion_preview_thing`).
+    Eye { spin: &'static Field, colour: [u8; 3], tip: &'static str },
+    /// "Leaves flames behind", "Select fire spawner" and "Fires:"
+    /// (`_leaves_flames_rows`).
+    Flames(&'static str),
+    /// A LevelChanger's Destination Spawn (`_build_destination_spawn`).
+    Destination,
+    /// A Speaker's sound (`add_sound_file_widget`).
+    Sound { key: &'static str },
     /// One of a prop_physics's Interaction and Collection controls
     /// (`_build_collect_ui`).
     Collect(Collect),
@@ -272,6 +285,23 @@ pub enum Field {
 
 /// A prop_physics's Interaction and Collection controls
 /// (`_build_collect_ui`).
+/// What a [`Field::Preview`] button plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Preview {
+    Mover,
+    Door,
+    Rotate,
+    Explosion,
+}
+
+/// What the flames rows ask for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flames {
+    Leave(bool),
+    Select,
+    Fire(&'static str),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Collect {
     /// Carryable and Collectible, side by side.
@@ -554,6 +584,40 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
                 set_spawned(p, |sp| remove(sp, &["monster_type", "variant", "random"]));
             }
         }
+        // effect_type_changed: the type's own size, light and emitter.
+        "effect_type" if ty == "effect" => {
+            let kind = value.as_str().unwrap_or_default().to_uppercase();
+            p.insert(key, value);
+            let bare = text_of(p, "emitter", "NONE") == "NONE";
+            let emitter = match kind.as_str() {
+                "ORB" => {
+                    p.insert("width", Value::Float(32.0));
+                    p.insert("height", Value::Float(32.0));
+                    None
+                }
+                "PARTICLES" => {
+                    p.insert("width", Value::Float(32.0));
+                    p.insert("height", Value::Float(8.0));
+                    p.insert("light_enabled", Value::Bool(false));
+                    Some("SMOKE")
+                }
+                "EXPLOSION" => {
+                    if number(p, "lifetime", 0.5) < 0.05 {
+                        p.insert("lifetime", Value::Float(0.5));
+                    }
+                    Some("SPARKS")
+                }
+                _ => None,
+            };
+            if let Some(e) = emitter.filter(|_| bare) {
+                p.insert("emitter", Value::Str(e.into()));
+            }
+        }
+        // Kept in step for anything that still reads it.
+        "explosion_volume" if ty == "effect" => {
+            p.insert("silent", Value::Bool(value.as_f64() == Some(0.0)));
+            p.insert(key, value);
+        }
         // _on_patrol: no patrol, no target.
         "patrol" => {
             let on = value.truthy();
@@ -745,6 +809,18 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
     let mut out = Vec::new();
     walk(root, &root.join(dir), exts, &mut out);
     out.sort_by_key(|s| s.to_lowercase());
+    out
+}
+
+/// [`asset_files`] with what the project's packs hold under `dir`
+/// (`asset_dialog.get_open_asset_file`): read when a list is opened.
+pub fn project_assets(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<String> {
+    let mut out = asset_files(root, dir, exts);
+    let packed = crate::asset_index::AssetIndex::scan(root).pack_assets(&format!("{}/", dir.trim_end_matches('/')));
+    let known = |p: &str| p.rsplit_once('.').is_some_and(|(_, e)| exts.contains(&e.to_lowercase().as_str()));
+    out.extend(packed.into_iter().flat_map(|(_, held)| held).filter(|p| known(p)));
+    out.sort_by_cached_key(|s| (s.to_lowercase(), s.clone()));
+    out.dedup();
     out
 }
 
@@ -992,6 +1068,7 @@ pub const TRIGGER: &[Field] = &[
 
 /// `_create_mover_tab`.
 pub const MOVER: &[Field] = &[
+    Field::Preview(Preview::Mover),
     Field::Enabled {
         cond: Cond::Off("rotate", false),
         fields: &[
@@ -1036,6 +1113,7 @@ pub const KEYS: &[(&str, &str)] =
 
 /// `_create_door_tab`.
 pub const DOOR: &[Field] = &[
+    Field::Preview(Preview::Door),
     Field::Choice {
         key: "door_mode",
         label: "Mode",
@@ -1468,17 +1546,21 @@ pub const MONSTER: &[Field] = &[
         title: "AI",
         colour: ORANGE,
         fields: &[
-            Field::Spin {
-                key: "sight",
-                label: "Hearing range",
-                min: 0.0,
-                max: 9999.0,
-                step: 1.0,
-                decimals: 0,
-                suffix: " u",
-                default: 512.0,
-                store: Store::Int,
-                tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units.",
+            Field::Eye {
+                spin: &Field::Spin {
+                    key: "sight",
+                    label: "Hearing range",
+                    min: 0.0,
+                    max: 9999.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: " u",
+                    default: 512.0,
+                    store: Store::Int,
+                    tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units.",
+                },
+                colour: [0xF0, 0x80, 0x00],
+                tip: "",
             },
             Field::Check { key: "can_hear", label: "Can hear gunfire", default: false, invert: false, tip: "" },
             Field::Pick {
@@ -1812,7 +1894,10 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::SpriteSize => out.push("sprite_size"),
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
             Field::CollisionShow | Field::CollisionStatus | Field::CollisionButtons => {}
-            Field::Heading(_) => {}
+            Field::Heading(_) | Field::Preview(_) | Field::Flames(_) => {}
+            Field::Eye { spin, .. } => keys_of(std::slice::from_ref(spin), out),
+            Field::Destination => out.push("destination_spawn"),
+            Field::Sound { key } => out.push(key),
             Field::Collect(c) => out.extend(match c {
                 Collect::Interaction => &["carry_enabled", "collect_enabled"][..],
                 Collect::Kind => &["collect_type"],
@@ -2805,6 +2890,209 @@ pub const EXPLOSIVE_KEYS: [&str; 13] = [
     "impact_damage",
 ];
 
+/// The blast radius eye, on, and its tooltip.
+const BLAST: [u8; 3] = [0xB3, 0x47, 0x00];
+const EYE_TIP: &str = "Show the blast radius in the 2D views";
+const PUSH_TIP: &str = "How hard the blast pushes at its centre, falling to nothing at the radius. Monsters, the player and props with Physics on are shoved away; a prop with Physics off is never moved, nor is any when physics is off in Settings. 0: no push.";
+const DAMAGE_TIP: &str = "Damage dealt to everything within the radius that the blast can see (walls stop it): the player, monsters, explosive props. 0: none.";
+
+const EFFECT_TYPES: &[(&str, &str)] =
+    &[("FIRE", "FIRE"), ("ORB", "ORB"), ("EXPLOSION", "EXPLOSION"), ("CUSTOM", "CUSTOM"), ("PARTICLES", "PARTICLES")];
+const EFFECT_FIRES: &[(&str, &str)] = &[
+    (FIRE_VARIANTS[0].1, FIRE_VARIANTS[0].0),
+    (FIRE_VARIANTS[1].1, FIRE_VARIANTS[1].0),
+    (FIRE_VARIANTS[2].1, FIRE_VARIANTS[2].0),
+    (FIRE_VARIANTS[3].1, FIRE_VARIANTS[3].0),
+    (FIRE_VARIANTS[4].1, FIRE_VARIANTS[4].0),
+];
+const EFFECT_ORBS: &[(&str, &str)] = &[
+    ("assets/textures/effects/orb01.gif", "Orb 01"),
+    ("assets/textures/effects/orb02.gif", "Orb 02"),
+    ("assets/textures/effects/orb03.gif", "Orb 03"),
+    ("assets/textures/effects/orb04.gif", "Orb 04"),
+    ("assets/textures/effects/orb05.gif", "Orb 05"),
+];
+const EMITTERS: &[(&str, &str)] =
+    &[("NONE", "NONE"), ("SMOKE", "SMOKE"), ("STEAM", "STEAM"), ("SPARKS", "SPARKS"), ("SPLASH", "SPLASH"), ("MIST", "MIST")];
+
+/// A slider over hundredths (`add_scaled_slider`).
+const fn hundredths(key: &'static str, label: &'static str, lo: i64, hi: i64, default: f64, decimals: usize, tip: &'static str) -> Field {
+    Field::Slider { key, label, lo, hi, scale: 100.0, default, decimals, tip }
+}
+
+const fn returns(label: &'static str) -> Field {
+    Field::Check {
+        key: "return_after_explosion",
+        label,
+        default: true,
+        invert: false,
+        tip: "When sent Explode, play the explosion and then go back to this type (a FIRE burns again). Off: it becomes an EXPLOSION for good.",
+    }
+}
+
+const fn kind(name: &'static str) -> Cond {
+    Cond::Is("effect_type", name, "FIRE")
+}
+
+/// An Effect's rows (`_build_effect_ui`).
+pub const EFFECT: &[Field] = &[
+    Field::Choice { key: "effect_type", label: "Type", items: EFFECT_TYPES, default: "FIRE", tip: "" },
+    Field::Check {
+        key: "preview",
+        label: "Preview",
+        default: false,
+        invert: false,
+        tip: "Editor-only preview and billboard AABB. Runtime behavior is unchanged.",
+    },
+    Field::Loudness {
+        key: "explosion_volume",
+        label: "Volume",
+        tip: "How loud its explosion is. The sound always plays from the explosion itself, panned and fading with distance; 0 % is silent.",
+    },
+    Field::Loudness {
+        key: "explosion_shake",
+        label: "Shake",
+        tip: "How hard its explosion shakes the screen, felt in full at the explosion and fading with the player's distance from it; 0 % does not shake. Purely visual: aim and the world are unmoved.",
+    },
+    Field::Heading("Blast"),
+    whole("explosion_damage", "Damage", 9999.0, "", 0.0, Store::Int, DAMAGE_TIP),
+    Field::Eye {
+        spin: &whole("explosion_radius", "Radius", 4096.0, " u", 192.0, Store::Float, "How far the blast reaches, from the middle of its fireball."),
+        colour: BLAST,
+        tip: EYE_TIP,
+    },
+    whole("explosion_force", "Push", 5000.0, "", 0.0, Store::Float, PUSH_TIP),
+    Field::Heading("Look"),
+    Field::When {
+        cond: kind("fire"),
+        fields: &[
+            Field::Choice { key: "fire_texture", label: "Fire", items: EFFECT_FIRES, default: FIRE_VARIANTS[0].1, tip: "" },
+            Field::Check {
+                key: "heat_haze",
+                label: "Heat haze",
+                default: true,
+                invert: false,
+                tip: "Hot air shimmers over the flame, bending what is seen through it.",
+            },
+        ],
+    },
+    Field::When {
+        cond: kind("explosion"),
+        fields: &[Field::Check {
+            key: "heat_haze",
+            label: "Heat haze",
+            default: true,
+            invert: false,
+            tip: "The air over and around the fireball shimmers, bending what is seen through it, and settles as the fireball burns out.",
+        }],
+    },
+    Field::When {
+        cond: kind("orb"),
+        fields: &[Field::Choice { key: "orb_texture", label: "Orb", items: EFFECT_ORBS, default: EFFECT_ORBS[0].0, tip: "" }],
+    },
+    Field::When {
+        cond: kind("custom"),
+        fields: &[
+            Field::File { key: "custom_gif", label: "GIF", dir: "assets/textures", exts: &["gif"] },
+            Field::Check {
+                key: "custom_loop",
+                label: "Loop",
+                default: true,
+                invert: false,
+                tip: "Loop the CUSTOM GIF. Enabled by default, like FIRE and ORB.",
+            },
+        ],
+    },
+    hundredths("width", "Width", 400, 25600, 32.0, 1, ""),
+    hundredths("height", "Height", 400, 25600, 46.0, 1, ""),
+    hundredths("intensity", "Intensity", 0, 300, 1.0, 2, ""),
+    Field::Rgb255 { key: "colour", label: "Colour", default: [255, 110, 25] },
+    Field::Heading("Light"),
+    Field::Check { key: "light_enabled", label: "Enable intrinsic light", default: true, invert: false, tip: "" },
+    hundredths("light_radius", "Light Radius", 1600, 51200, 128.0, 1, ""),
+    hundredths("light_intensity", "Brightness", 0, 800, 2.5, 2, ""),
+    Field::Rgb255 { key: "light_colour", label: "Light Colour", default: [255, 165, 70] },
+    Field::Heading("Explosion"),
+    hundredths(
+        "lifetime",
+        "Lifetime",
+        5,
+        300,
+        0.5,
+        2,
+        "How long its explosion plays, in seconds: an EXPLOSION's, or any Effect's when it is sent Explode.",
+    ),
+    Field::Preview(Preview::Explosion),
+    Field::When { cond: kind("fire"), fields: &[returns("Burns again after exploding")] },
+    Field::When { cond: kind("orb"), fields: &[returns("Back to ORB after exploding")] },
+    Field::When { cond: kind("custom"), fields: &[returns("Back to CUSTOM after exploding")] },
+    Field::When { cond: kind("particles"), fields: &[returns("Back to PARTICLES after exploding")] },
+    Field::Flames("this Effect"),
+    Field::Heading("Particles"),
+    Field::Choice {
+        key: "emitter",
+        label: "Emitter",
+        items: EMITTERS,
+        default: "NONE",
+        tip: "Stateless GPU particles drawn with this Effect. On a PARTICLES Effect, Width and Height are the emitter's extent.",
+    },
+    Field::Enabled {
+        cond: Cond::Isnt("emitter", "none", "NONE"),
+        fields: &[
+            hundredths("emitter_rate", "Rate", 0, 100, 1.0, 2, "Fraction of the emitter's particles alive at once."),
+            hundredths("emitter_scale", "Particle Scale", 10, 800, 1.0, 2, "Scales particle size, speed and spread."),
+            Field::Rgb255 { key: "emitter_tint", label: "Particle Tint", default: [255, 255, 255] },
+        ],
+    },
+];
+
+/// The names of `target_map`'s PlayerStarts, primary first, then as they
+/// were made (`start_names`), read from its file under `root`; the last
+/// map's are kept while its file is unchanged.
+pub fn start_names(root: &std::path::Path, target_map: &str) -> Vec<String> {
+    use std::sync::Mutex;
+    type Kept = Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(None);
+    let Some(path) = fio_sim::io_host::map_path(target_map).map(|p| root.join(p)) else { return Vec::new() };
+    let Ok(when) = std::fs::metadata(&path).and_then(|m| m.modified()) else { return Vec::new() };
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, names)) = kept.as_ref().filter(|(p, w, _)| *p == path && *w == when) {
+        return names.clone();
+    }
+    let names = std::fs::read(&path).ok().and_then(|b| fio_json::parse_bytes(&b).ok()).map(|doc| starts_in(&doc)).unwrap_or_default();
+    *kept = Some((path, when, names.clone()));
+    names
+}
+
+fn starts_in(doc: &Value) -> Vec<String> {
+    let things = doc.get("things").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]);
+    let mut starts: Vec<((u8, i64, usize), &Map)> = things
+        .iter()
+        .filter(|t| t.get("type").and_then(Value::as_str).is_some_and(|k| k.eq_ignore_ascii_case("playerstart")))
+        .filter_map(|t| t.get("properties").and_then(Value::as_object))
+        .enumerate()
+        .map(|(i, p)| match p.get("creation_index") {
+            Some(Value::Int(n)) => ((0, *n, i), p),
+            _ => ((1, 0, i), p),
+        })
+        .collect();
+    starts.sort_by_key(|(k, _)| *k);
+    // The primary, else the first made, leads.
+    if let Some(i) = starts.iter().position(|(_, p)| p.get("primary") == Some(&Value::Bool(true))) {
+        let primary = starts.remove(i);
+        starts.insert(0, primary);
+    }
+    let mut names: Vec<String> = Vec::new();
+    for (_, p) in starts {
+        if let Some(n) = p.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+            if !names.iter().any(|m| m == n) {
+                names.push(n.to_string());
+            }
+        }
+    }
+    names
+}
+
 const fn whole(key: &'static str, label: &'static str, max: f64, suffix: &'static str, default: f64, store: Store, tip: &'static str) -> Field {
     Field::Spin { key, label, min: 0.0, max, step: 1.0, decimals: 0, suffix, default, store, tip }
 }
@@ -2839,7 +3127,11 @@ pub const EXPLOSIVE: &[Field] = &[
                 Store::Int,
                 "Damage dealt to everything within the radius that the blast can see (walls stop it): the player, monsters, explosive props. 0: none.",
             ),
-            whole("explosion_radius", "Radius", 4096.0, " u", 192.0, Store::Float, "How far the blast reaches, from the prop's centre."),
+            Field::Eye {
+                spin: &whole("explosion_radius", "Radius", 4096.0, " u", 192.0, Store::Float, "How far the blast reaches, from the prop's centre."),
+                colour: BLAST,
+                tip: EYE_TIP,
+            },
             whole(
                 "explosion_force",
                 "Push",
@@ -2936,6 +3228,7 @@ pub const EXPLOSIVE: &[Field] = &[
                 invert: false,
                 tip: "A hard hit -- a long drop, or being hurled into a wall -- damages it by how hard it hit, and can set it off.",
             },
+            Field::Flames("this prop"),
         ],
     },
 ];
@@ -3102,6 +3395,7 @@ pub const ANIMATION: &[Field] = &[Field::Section {
                 Field::Hint(
                     "In Play, the I/O inputs StartRotate, StopRotate, ToggleRotate, ReverseRotate and SetRotateSpeed control it, and the outputs OnRotateStarted and OnRotateStopped fire as it starts and comes to rest.",
                 ),
+                Field::Preview(Preview::Rotate),
             ],
         },
     ],
@@ -3134,6 +3428,7 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
         Class::LightVolume => TEXTURE_ROWS,
         Class::Portal => PORTAL,
         Class::Other if token(kind) == "decal" => &[Field::AttachMover],
+        Class::Other if token(kind) == "effect" => EFFECT,
         _ => &[],
     }
 }
@@ -3145,6 +3440,7 @@ pub fn row_fields(kind: &str, key: &str) -> Option<&'static [Field]> {
         (Class::Light, "cookie_texture") => Some(COOKIE),
         (Class::Portal, "shimmer") => Some(&[Field::Shimmer]),
         (Class::Other, key) if token(kind) == "decal" => decal_row(key),
+        (Class::Other, "sound_file") if token(kind) == "speaker" => Some(&[Field::Sound { key: "sound_file" }]),
         _ => None,
     }
 }
@@ -3160,6 +3456,7 @@ pub fn thing_groups(kind: &str) -> &'static [Field] {
         Class::LogicSpawner => SPAWNER,
         Class::LogicState => LOGIC_STATE,
         Class::Other if crate::props::token(kind) == "playerstart" => PLAYER_START,
+        Class::Other if crate::props::token(kind) == "levelchanger" => &[Field::Destination],
         _ => &[],
     }
 }
@@ -3195,6 +3492,38 @@ mod tests {
             m.insert(*k, v.clone());
         }
         m
+    }
+
+    #[test]
+    fn an_effects_type_brings_its_size_light_and_emitter() {
+        let s = |t: &str| Value::Str(t.into());
+        let mut p = map(&[("type", s("effect")), ("effect_type", s("FIRE")), ("lifetime", Value::Float(0.01))]);
+        set_thing(&mut p, "effect_type", s("PARTICLES"));
+        assert_eq!((p.get("height"), p.get("light_enabled"), p.get("emitter")), (Some(&Value::Float(8.0)), Some(&Value::Bool(false)), Some(&s("SMOKE"))));
+        // An emitter of its own stays.
+        set_thing(&mut p, "effect_type", s("EXPLOSION"));
+        assert_eq!((p.get("lifetime"), p.get("emitter")), (Some(&Value::Float(0.5)), Some(&s("SMOKE"))));
+        set_thing(&mut p, "explosion_volume", Value::Float(0.0));
+        assert_eq!(p.get("silent"), Some(&Value::Bool(true)));
+        // Every authored key has a row: none is lost with the flat list.
+        let mut keys = Vec::new();
+        keys_of(EFFECT, &mut keys);
+        for k in ["custom_gif", "custom_loop", "orb_texture", "emitter_tint", "light_colour", "return_after_explosion", "heat_haze"] {
+            assert!(keys.contains(&k), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_level_changer_lists_the_target_maps_starts() {
+        let doc = fio_json::parse(
+            r#"{"things":[{"type":"playerstart","properties":{"name":"b","creation_index":2}},
+            {"type":"light","properties":{"name":"x"}},
+            {"type":"PlayerStart","properties":{"name":"new"}},
+            {"type":"playerstart","properties":{"name":"a","creation_index":1}},
+            {"type":"playerstart","properties":{"name":"b","creation_index":3,"primary":true}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(starts_in(&doc), ["b", "a", "new"]);
     }
 
     #[test]

@@ -145,6 +145,7 @@ pub(crate) struct UiState {
     pub hd_preview: bool,
     /// Hollow and Room (`crate::csg_ui`).
     pub csg: crate::csg_ui::Csg,
+    pub previews: crate::preview_ui::Previews,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -225,6 +226,7 @@ impl UiState {
             items: None,
             windows: Default::default(),
             csg: Default::default(),
+            previews: Default::default(),
             sysmon: Default::default(),
             ground_grid: true,
             world_size: 2048,
@@ -1263,6 +1265,7 @@ impl App {
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
         type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
+        self.draw_reaches(&painter, kind, &v, c, rect);
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)

@@ -149,10 +149,10 @@ impl ItemsWin {
         if choose {
             let files = if key == "sound" {
                 // Stored by name inside `assets/sounds`.
-                let all = fio_app::forms::asset_files(root, "assets/sounds", SOUNDS);
+                let all = fio_app::forms::project_assets(root, "assets/sounds", SOUNDS);
                 all.into_iter().map(|f| f.trim_start_matches("assets/sounds/").to_string()).collect()
             } else {
-                fio_app::forms::asset_files(root, "assets/sprites", IMAGES)
+                fio_app::forms::project_assets(root, "assets/sprites", IMAGES)
             };
             self.picker = Some(Picker { at, key, files, filter: String::new() });
         }
