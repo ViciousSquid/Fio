@@ -310,6 +310,16 @@ impl Ground {
         self.source = Some(new);
     }
 
+    /// Every chunk is to be built again.
+    pub fn rebuild(&mut self) {
+        let Some(src) = &self.source else {
+            return;
+        };
+        for (t, table) in src.set.terrains.iter().zip(&mut self.tables) {
+            table.mark(&Dirty::All, t);
+        }
+    }
+
     /// The terrains while one of them is sculpted or painted: what is drawn
     /// as it was (the ranges the look is spread over with it), but for the
     /// ground inside `rects` and the grass on the painted tiles that
@@ -398,10 +408,11 @@ impl Ground {
             .any(|t| t.chunks.values().any(|c| c.held > 0))
     }
 
-    /// Take in what `job` made. Dropped when its chunk has gone. Where the
-    /// chunk has changed since, its new build is due already: what came is
-    /// shown until then if it is newer than what is there, so that ground
-    /// that changes every frame (a stroke, a slider) is seen to change.
+    /// Take in what `job` made. Dropped when its chunk has gone, or its
+    /// ground changed since: its new build is due already, and a chunk a
+    /// step ahead of its neighbour would part from it (a seam). Grass only
+    /// stands on the ground: a field newer than what grows there is shown
+    /// until its own next comes, so that it follows a stroke.
     pub fn store(&mut self, job: &Job, made: Product) {
         let Some(chunk) = self
             .tables
@@ -426,11 +437,10 @@ impl Ground {
                 });
             }
             (ground, What::Ground { res }) => {
-                if chunk.asked == Some((res, job.edits)) {
-                    chunk.asked = None;
-                } else if !newer(job.edits, chunk.built_at, chunk.edits) {
+                if chunk.asked != Some((res, job.edits)) {
                     return;
                 }
+                chunk.asked = None;
                 chunk.built_at = Some(job.edits);
                 chunk.res = res;
                 match ground {
@@ -467,8 +477,8 @@ impl Ground {
     }
 }
 
-/// Whether a build of the chunk's edit `made` is worth showing where `held`
-/// is shown and `now` is due.
+/// Whether grass of the chunk's edit `made` is worth showing where `held` is
+/// shown and `now` is due.
 fn newer(made: u32, held: Option<u32>, now: u32) -> bool {
     made < now && held.is_none_or(|h| h < made)
 }

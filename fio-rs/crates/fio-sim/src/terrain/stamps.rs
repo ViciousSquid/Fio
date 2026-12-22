@@ -563,8 +563,8 @@ impl PaintEdit {
     }
 
     /// `move_paint_stamps`: each of `to` (a stamp's id and its new centre)
-    /// moved, the tiles left and entered composed again.
-    pub fn place(&mut self, rec: &Map, to: &[(String, [f64; 2])], images: &Images) {
+    /// moved, the tiles left and entered composed again. Whether any moved.
+    pub fn place(&mut self, rec: &Map, to: &[(String, [f64; 2])], images: &Images) -> bool {
         self.base(rec);
         let mut keys = BTreeSet::new();
         for (id, [x, z]) in to {
@@ -578,6 +578,7 @@ impl PaintEdit {
             }
         }
         self.compose(&keys, images);
+        !keys.is_empty()
     }
 
     /// Take stamps away.
@@ -715,8 +716,11 @@ fn pack_tiles<'a>(
 
 /// Bytes as the map keeps them: base64 of their zlib stream, level 1.
 pub(super) fn pack(raw: &[u8]) -> String {
+    base64(&miniz_oxide::deflate::compress_to_vec_zlib(raw, 1))
+}
+
+pub(super) fn base64(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let bytes = miniz_oxide::deflate::compress_to_vec_zlib(raw, 1);
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {
         let b = |i: usize| c.get(i).copied().unwrap_or(0) as u32;

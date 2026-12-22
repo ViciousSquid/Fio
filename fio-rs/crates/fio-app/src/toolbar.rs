@@ -88,7 +88,7 @@ const SLOTS: &[Slot] = &[
     ),
     Slot::Sep,
     Slot::Button("assets/sprites/logic_camera.png", "Cutscenes", T::Cutscenes, true),
-    Slot::Button("assets/terrain.png", "Procedural Tools", T::Procedural, false),
+    Slot::Button("assets/terrain.png", "Procedural Tools", T::Procedural, true),
     Slot::Button("assets/curves.png", "Curves\nMake and edit curved surfaces (patches)", T::Curves, false),
     Slot::Button("assets/eye.png", "Visgroups & Cordon", T::Visgroups, true),
     Slot::Button("assets/b_grid.png", "Toggle 3D Grid (G)", T::Grid3D, true),
@@ -159,13 +159,14 @@ impl App {
             T::Select => self.ui.tool == Tool::Select,
             T::Brush => self.ui.tool == Tool::Brush,
             T::Visgroups => self.ui.visgroups.open,
+            T::Procedural => self.ui.terrain.open,
             _ => false,
         }
     }
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Clone | T::Visgroups)
+        matches!(t, T::Select | T::Brush | T::Clone | T::Visgroups | T::Procedural)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -174,6 +175,7 @@ impl App {
             T::Brush => self.ui.tool = Tool::Brush,
             T::Clone => self.clone_sel(),
             T::Visgroups => self.toggle_visgroups(),
+            T::Procedural => self.toggle_terrain_editor(),
             _ => {}
         }
     }

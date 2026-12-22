@@ -33,6 +33,7 @@ pub(super) enum A {
     DebugTables,
     Profiler,
     Visgroups,
+    Terrain,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -236,7 +237,7 @@ const TOOLS: &[Item] = &[
     todo("Logic Wizard…", "Ctrl+Shift+W"),
     todo("HD Readiness Report...", ""),
     Item::Sep,
-    todo("Terrain Generator…", ""),
+    act("Terrain Generator…", "", A::Terrain, "Open the terrain editor (low‑poly terrain generator)"),
     todo("Procedural Map Generator…", ""),
     todo_check("Decal Tool", ""),
     Item::Sep,
@@ -472,6 +473,7 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
+            A::Terrain => self.open_terrain_editor(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {
@@ -592,7 +594,7 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),
     ("Shift+Space", "Clone the selection"),
-    ("[ / ]", "Grid smaller / larger"),
+    ("[ / ]", "Grid smaller / larger; the terrain brush's size while it is out (Shift: its strength)"),
     ("1 / 2", "Select tool / Brush tool"),
     ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
     ("Right drag + WASD/QE", "Fly the 3D view"),

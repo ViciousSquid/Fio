@@ -143,6 +143,113 @@ pub fn dab(
     [cx - reach, cx + reach, cz - reach, cz + reach]
 }
 
+/// A brush drawn over the ground, the button held.
+///
+/// Where it is pressed it does what a click does ([`dab`]). Dragged, Raise
+/// and Lower lay a ridge as high as the click's peak along the way, however
+/// fast it went: a cell takes the highest the brush was over it since the
+/// brush came to it. Flatten and Smooth work the ground again every quarter
+/// of the radius.
+pub struct Stroke {
+    tool: Tool,
+    res: f64,
+    radius: f64,
+    strength: f64,
+    last: Option<[f64; 2]>,
+    /// Cells under the brush: as they were when it came, and the most of
+    /// it they have had.
+    under: HashMap<(i64, i64), (f64, f64)>,
+    pub touched: BTreeSet<(i64, i64)>,
+}
+
+impl Stroke {
+    pub fn new(tool: Tool, res: f64, radius: f64, strength: f64) -> Stroke {
+        Stroke {
+            tool,
+            res,
+            radius,
+            strength,
+            last: None,
+            under: HashMap::new(),
+            touched: BTreeSet::new(),
+        }
+    }
+
+    /// The brush moved to `to`; the world rectangles `[x0, x1, z0, z1]`
+    /// whose ground it changed.
+    pub fn to(&mut self, cells: &mut Cells, to: [f64; 2]) -> Vec<[f64; 4]> {
+        let ridge = matches!(self.tool, Tool::Raise | Tool::Lower);
+        let step = self.radius * if ridge { 0.125 } else { 0.25 };
+        let mut places = Vec::new();
+        match self.last {
+            None => {
+                places.push(to);
+                self.last = Some(to);
+            }
+            // Whole steps: what is left of the way waits for the next move.
+            Some([x, z]) => {
+                let (dx, dz) = (to[0] - x, to[1] - z);
+                let far = (dx * dx + dz * dz).sqrt();
+                let n = (far / step).floor().min(4096.0);
+                for i in 1..=n as i64 {
+                    let t = i as f64 * step / far;
+                    places.push([x + dx * t, z + dz * t]);
+                }
+                if let Some(&p) = places.last() {
+                    self.last = Some(p);
+                }
+            }
+        }
+        let mut rects = Vec::new();
+        for at in places {
+            let r = if ridge {
+                self.ridge(cells, at)
+            } else {
+                dab(cells, self.res, self.tool, at, self.radius, self.strength)
+            };
+            self.touched.extend(tiles_of(r));
+            // A cell reaches the samples a cell either side of it.
+            let at = |v: i64| v as f64 * self.res;
+            rects.push([at(r[0] - 1), at(r[1] + 1), at(r[2] - 1), at(r[3] + 1)]);
+        }
+        rects
+    }
+
+    fn ridge(&mut self, cells: &mut Cells, [x, z]: [f64; 2]) -> [i64; 4] {
+        let (res, radius) = (self.res, self.radius);
+        let reach = (radius / res).ceil() as i64 + 1;
+        let (cx, cz) = ((x / res).floor() as i64, (z / res).floor() as i64);
+        let strength = if self.tool == Tool::Raise {
+            self.strength
+        } else {
+            -self.strength
+        };
+        let mut under = HashMap::with_capacity(self.under.len());
+        for gx in cx - reach..=cx + reach {
+            for gz in cz - reach..=cz + reach {
+                let (dx, dz) = (gx as f64 * res - x, gz as f64 * res - z);
+                let dist = (dx * dx + dz * dz).sqrt();
+                if dist > radius {
+                    continue;
+                }
+                let falloff = 1.0 - dist / radius;
+                let share = falloff * falloff;
+                let key = (gx, gz);
+                let (base, most) = match self.under.get(&key) {
+                    Some(&held) => held,
+                    None => (cells.get(&key).copied().unwrap_or(0.0), -1.0),
+                };
+                if share > most {
+                    cells.insert(key, base + strength * share);
+                }
+                under.insert(key, (base, share.max(most)));
+            }
+        }
+        self.under = under;
+        [cx - reach, cx + reach, cz - reach, cz + reach]
+    }
+}
+
 /// The tiles cells `[x0, x1, z0, z1]` lie in.
 pub fn tiles_of(r: [i64; 4]) -> impl Iterator<Item = (i64, i64)> {
     let z = (r[2] >> SHIFT)..=(r[3] >> SHIFT);

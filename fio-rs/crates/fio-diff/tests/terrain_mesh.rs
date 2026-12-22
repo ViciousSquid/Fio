@@ -16,6 +16,7 @@ use fio_format::gltf::base64_decode;
 use fio_json::{Map, Value};
 use fio_sim::terrain::mesh::Grid;
 use fio_sim::terrain::paint::Paint;
+use fio_sim::terrain::sculpt::{self, Stroke, Tool};
 use fio_sim::terrain::table::{build, build_all, Ground, Job, Product, Source, What};
 use fio_sim::terrain::{grass, kept, records, TerraceMode, TerrainSet};
 
@@ -590,4 +591,105 @@ fn build_times() {
             );
         }
     }
+}
+
+/// Draw a brush over `set`'s first terrain through `way`, the view following
+/// each move as the editor's does; the ground, its set, and the jobs.
+fn stroke(
+    set: TerrainSet,
+    tool: Tool,
+    way: &[[f64; 2]],
+) -> (Ground, TerrainSet, BTreeSet<(usize, (i64, i64))>) {
+    let mut ground = Ground::default();
+    ground.adopt(Some(source(set.clone(), &[])));
+    settle(&mut ground);
+    let mut cells = set.terrains[0].sculpt_cells().clone();
+    let mut stroke = Stroke::new(tool, 4.0, 60.0, 30.0);
+    let mut built = BTreeSet::new();
+    for &at in way {
+        let rects = stroke.to(Arc::make_mut(&mut cells), at);
+        let now = ground.source().unwrap().set.sculpted(0, cells.clone());
+        ground.retouch(Arc::new(now), None, &rects);
+        built.extend(settle(&mut ground).into_keys().map(|k| (k.0, k.1)));
+    }
+    (ground, set.sculpted(0, cells), built)
+}
+
+#[test]
+fn a_stroke_leaves_the_ground_a_fresh_build_makes() {
+    for (name, make) in sets() {
+        // Over a chunk's corner, and for the welded pair over their border.
+        let way: Vec<[f64; 2]> = match name {
+            "welded" => (0..12).map(|i| [700.0 + 10.0 * i as f64, 250.0]).collect(),
+            _ => (0..12).map(|i| [200.0 + 10.0 * i as f64, 250.0]).collect(),
+        };
+        let run = |threads| fio_par::with_threads(threads, || stroke(make(""), Tool::Raise, &way));
+        let (live, sculpted, built) = run(4);
+        let total: usize = live.tables.iter().map(|t| t.chunks.len()).sum();
+        assert!(!built.is_empty() && built.len() <= 8, "{name}: {built:?} of {total}");
+        // As a new view of the same terrains with the ranges the stroke
+        // began with: every float, so no chunk is left behind its
+        // neighbour (a seam).
+        let mut fresh = Ground::default();
+        fresh.adopt(Some(source(make(""), &[])));
+        let all = [[-1e6, 1e6, -1e6, 1e6]];
+        fresh.retouch(Arc::new(sculpted), None, &all);
+        settle(&mut fresh);
+        assert!(contents(&live) == contents(&fresh), "{name}");
+        assert!(contents(&live) == contents(&run(1).0), "{name}: one core");
+    }
+}
+
+#[test]
+fn neighbours_share_their_edges_after_a_stroke() {
+    let way = [[256.0, 256.0], [300.0, 200.0], [256.0, 90.0]];
+    let (g, _, _) = stroke(set(&[small("a", "")]), Tool::Raise, &way);
+    let chunks = &g.tables[0].chunks;
+    let mut met = 0;
+    for (&(x, z), c) in chunks {
+        let (Some(a), Some(b)) = (
+            &c.grid,
+            chunks.get(&(x + 1, z)).and_then(|c| c.grid.as_ref()),
+        ) else {
+            continue;
+        };
+        let (a, b) = (&a.data, &b.data);
+        if a.res != b.res {
+            continue;
+        }
+        // Rows of `res + 3` samples, the outer ones past the edge.
+        let w = a.res as usize + 3;
+        assert_eq!(a.heights.len(), w * w);
+        for i in 1..w - 1 {
+            let rows = a.heights[(w - 2) * w + i] == b.heights[w + i];
+            let columns = a.heights[i * w + w - 2] == b.heights[i * w + 1];
+            assert!(rows || columns, "{x} {z} {i}");
+            met += 1;
+        }
+    }
+    assert!(met > 200, "{met}");
+}
+
+#[test]
+fn a_drag_is_the_same_however_often_it_is_looked_at() {
+    let run = |n: usize| {
+        let mut cells = sculpt::Cells::new();
+        let mut s = Stroke::new(Tool::Raise, 4.0, 40.0, 25.0);
+        for i in 0..=n {
+            s.to(&mut cells, [300.0 * i as f64 / n as f64, 12.0]);
+        }
+        cells
+    };
+    // The ridge is as high as a click's peak, along the whole way.
+    let (few, many) = (run(3), run(60));
+    for x in 0..70 {
+        let (a, b) = (few[&(x, 3)], many[&(x, 3)]);
+        assert!(a <= 25.0 && a > 21.0 && (a - b).abs() < 3.0, "{x}: {a} {b}");
+    }
+    let mut click = sculpt::Cells::new();
+    let mut s = Stroke::new(Tool::Raise, 4.0, 40.0, 25.0);
+    s.to(&mut click, [10.0, 12.0]);
+    let mut dab = sculpt::Cells::new();
+    sculpt::dab(&mut dab, 4.0, Tool::Raise, [10.0, 12.0], 40.0, 25.0);
+    assert!(click == dab);
 }

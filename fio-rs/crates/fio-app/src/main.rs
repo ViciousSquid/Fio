@@ -76,6 +76,8 @@ mod savegame_ui;
 #[cfg(test)]
 mod savegame_ui_tests;
 mod settings_ui;
+mod terrain_brush;
+mod terrain_edit_ui;
 mod ui;
 mod view_messages;
 mod visgroups_ui;

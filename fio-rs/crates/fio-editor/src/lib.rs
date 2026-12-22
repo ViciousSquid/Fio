@@ -21,6 +21,7 @@ pub mod gesture;
 pub mod grid;
 pub mod history;
 pub mod io_edit;
+pub mod level_delta;
 pub mod pick;
 pub mod placement;
 pub mod pynum;

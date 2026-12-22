@@ -109,6 +109,8 @@ pub(crate) struct UiState {
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
+    /// Tools > Terrain Generator (`crate::terrain_edit_ui`).
+    pub terrain: crate::terrain_edit_ui::TerrainUi,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -179,6 +181,7 @@ impl UiState {
             tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
+            terrain: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -345,7 +348,7 @@ fn outline_status(ed: &Editor, o: ObjectRef) -> (bool, bool, Option<Color32>) {
     (hidden, locked, tag)
 }
 
-fn paint_outline_status(
+pub(crate) fn paint_outline_status(
     painter: &egui::Painter,
     rect: Rect,
     hidden: bool,
@@ -473,6 +476,7 @@ impl App {
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
+        self.terrain_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -507,6 +511,8 @@ impl App {
         if self.playing() {
             return;
         }
+        self.brush_keys(ui);
+        let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::SHIFT, Key::Space) {
             self.clone_sel();
         }
@@ -835,6 +841,7 @@ impl App {
     fn outliner(&mut self, ui: &mut egui::Ui) {
         ui.add(egui::TextEdit::singleline(&mut self.ui.filter).hint_text("Filter"));
         ui.separator();
+        self.terrain_rows(ui);
         self.ui.outline.refresh(&mut self.ed, &self.ui.filter);
         let rows = &self.ui.outline.rows;
         let h = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
@@ -1076,7 +1083,7 @@ impl App {
             }
         }
         // Face Mode and the middle click's face pick (the Asset Browser).
-        if self.view3d_faces(ui, rect, &resp) {
+        if self.view3d_faces(ui, rect, &resp) || self.view3d_terrain(ui, rect, &resp) {
             return;
         }
         if resp.clicked() {
@@ -1371,6 +1378,7 @@ impl App {
         ];
         let mut place: Option<&'static str> = None;
         let mut convert: Option<Command> = None;
+        let mut to_terrain = None;
         let targets = &self.ui.menu_targets;
         let item = |ui: &mut egui::Ui,
                     label: &str,
@@ -1388,7 +1396,7 @@ impl App {
             // The object menu first (`contextMenuEvent`): what the selected
             // brush under the cursor, the selected brushes and the Props
             // can become, in one "Convert To:" submenu; back to a plain
-            // brush on the menu itself. (Light Volume, Terrain, Gravity
+            // brush on the menu itself. (Light Volume, Gravity
             // Volume and Select Inside are not ported yet: shown disabled.)
             let t = targets;
             let mut conv = |ui: &mut egui::Ui, label: &str, c: Option<Command>, tip: &str| {
@@ -1405,7 +1413,11 @@ impl App {
                     if let Some(b) = t.brush {
                         conv(ui, "Light Volume", None, "Replace this brush with a light that lights exactly its box");
                         if !t.brush_locked {
-                            conv(ui, "Terrain", None, "Replace this brush with a terrain covering its footprint (whole chunks), its lowest point on the brush's floor");
+                            let tip = "Replace this brush with a terrain covering its footprint (whole chunks), its lowest point on the brush's floor";
+                            if ui.button("Terrain").on_hover_text(tip).clicked() {
+                                to_terrain = Some(b);
+                                ui.close();
+                            }
                         }
                         if !t.brush_physics {
                             conv(
@@ -1469,6 +1481,9 @@ impl App {
             }
             crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         });
+        if let Some(b) = to_terrain {
+            self.convert_brush_to_terrain(b);
+        }
         if let Some(c) = convert {
             self.edit(c);
         }

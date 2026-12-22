@@ -231,6 +231,11 @@ impl Browser {
         self.filters = ab::Filters::from_ini(text);
     }
 
+    /// Show the Textures tab.
+    pub fn show_textures(&mut self) {
+        self.tab = 0;
+    }
+
     /// The selected texture's path, when the Textures tab is shown with one
     /// selected (`get_selected_filepath`).
     pub fn selected_texture(&self) -> Option<String> {
@@ -985,7 +990,7 @@ impl App {
     // -- what it does --------------------------------------------------------
 
     /// `toggle_face_mode`.
-    pub(super) fn toggle_face_mode(&mut self, on: bool) {
+    pub(crate) fn toggle_face_mode(&mut self, on: bool) {
         if self.playing() {
             return;
         }
@@ -1252,7 +1257,7 @@ impl App {
     }
 
     /// The editor camera's ray through `p` in the 3D view at `rect`.
-    pub(super) fn ray_3d(&self, rect: Rect, p: egui::Pos2) -> (fio_math::DVec3, fio_math::DVec3) {
+    pub(crate) fn ray_3d(&self, rect: Rect, p: egui::Pos2) -> (fio_math::DVec3, fio_math::DVec3) {
         let ndc = [(p.x - rect.min.x) / rect.width() * 2.0 - 1.0, 1.0 - (p.y - rect.min.y) / rect.height() * 2.0];
         let d = self.cam.ray(ndc, rect.width() / rect.height());
         let o = self.cam.pos;
@@ -1304,7 +1309,7 @@ impl App {
     }
 
     /// A world point on the 3D view at `rect`, or None behind the camera.
-    fn project(&self, rect: Rect, v: fio_math::DVec3) -> Option<egui::Pos2> {
+    pub(crate) fn project(&self, rect: Rect, v: fio_math::DVec3) -> Option<egui::Pos2> {
         let (f, s, u) = self.cam.basis();
         let rel = [v.x as f32 - self.cam.pos[0], v.y as f32 - self.cam.pos[1], v.z as f32 - self.cam.pos[2]];
         let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

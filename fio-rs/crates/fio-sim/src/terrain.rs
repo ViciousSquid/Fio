@@ -86,6 +86,7 @@ pub mod edit;
 pub mod frame;
 pub mod grass;
 mod heightmap;
+pub use heightmap::encode as encode_heightmap;
 pub mod look;
 pub mod mesh;
 pub mod paint;
@@ -896,6 +897,11 @@ impl Terrain {
             look: Arc::new(look::Look::from_dict(data)),
             features: Features::new(seed),
         })
+    }
+
+    /// The heightmap image's width and height.
+    pub fn heightmap_size(&self) -> Option<[usize; 2]> {
+        self.heightmap.as_ref().map(|h| [h.w, h.h])
     }
 
     /// The sculpt itself.
