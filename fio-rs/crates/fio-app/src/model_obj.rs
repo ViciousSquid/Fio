@@ -259,9 +259,11 @@ pub fn detect_up_axis(vertices: &[[f64; 3]], tag: Option<char>) -> char {
     }
 }
 
-/// Python's `float(text)` for the forms OBJ files hold.
+/// Python's `float(text)` for the forms OBJ files hold; what is no finite
+/// `f32` is 0 (Rust only), as for collision.
 fn py_float(text: &str) -> Option<f64> {
-    text.parse::<f64>().ok()
+    let v = text.parse::<f64>().ok()?;
+    Some(if (v as f32).is_finite() { v } else { 0.0 })
 }
 
 /// `OBJLoader._resolve_index`: a 1-based (or negative, relative) index

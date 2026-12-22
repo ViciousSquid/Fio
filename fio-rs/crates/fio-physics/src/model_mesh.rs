@@ -164,7 +164,9 @@ pub fn obj_faces(text: &str) -> Option<(Vec<V3>, Vec<[i64; 3]>)> {
                 return None;
             }
         }
-        let float = |s: &str| fio_geometry::py::py_float_str(s);
+        // "nan", "inf" and what is too large for the mesh are 0 (Rust only).
+        let finite = |v: f64| if (v as f32).is_finite() { v } else { 0.0 };
+        let float = |s: &str| fio_geometry::py::py_float_str(s).map(finite);
         match keyword {
             "v" if parts.len() >= 4 => {
                 vertices.push(match (float(parts[1]), float(parts[2]), float(parts[3])) {

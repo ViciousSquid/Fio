@@ -119,6 +119,9 @@ pub struct History {
     pub(crate) undo: VecDeque<Step>,
     pub(crate) redo: Vec<Step>,
     next_serial: u64,
+    /// The serial of the last step dropped at the [`UNDO_STEPS`] limit: what
+    /// the map is at with everything left undone.
+    dropped: u64,
 }
 
 impl History {
@@ -144,9 +147,10 @@ impl History {
     pub fn redo_label(&self) -> Option<&str> {
         self.redo.last().map(|s| s.label.as_str())
     }
-    /// Serial of the newest undoable step (0: none): the "saved here" marker.
+    /// Serial of the newest step still done, dropped ones included (0: none
+    /// was made): the "saved here" marker.
     pub fn top_serial(&self) -> u64 {
-        self.undo.back().map_or(0, |s| s.serial)
+        self.undo.back().map_or(self.dropped, |s| s.serial)
     }
 
     /// Goes up with every step made.
@@ -168,7 +172,7 @@ impl History {
         self.undo.push_back(step);
         self.redo.clear();
         while self.undo.len() > UNDO_STEPS {
-            self.undo.pop_front();
+            self.dropped = self.undo.pop_front().map_or(self.dropped, |s| s.serial);
         }
     }
 }

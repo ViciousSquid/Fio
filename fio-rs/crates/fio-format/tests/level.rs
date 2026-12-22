@@ -241,7 +241,8 @@ fn ids_backfilled_and_deduped() {
 }
 
 /// io_connections are held beside the brush and written back last; an
-/// empty list is dropped; runtime keys never reach the file.
+/// empty list is dropped; runtime keys never reach the file. A top-level key
+/// this build does not know does (Rust only).
 #[test]
 fn save_layout() {
     let doc = j(r#"{"version": 4, "created": "2025-01-01T10:00:00", "things": [
@@ -267,7 +268,7 @@ fn save_layout() {
         "visgroups": [{"id": "00000000-0000-4000-8000-000000000001", "name": "G", "visible": true, "ids": ["b", "l"]}],
         "cordon": {"enabled": false, "min": [-512.0, -512.0, -512.0], "max": [512.0, 512.0, 512.0]},
         "lightmap_scene_hash": "abc",
-        "logic_graph": {"node_positions": {"b": [1, 2]}}}"#);
+        "logic_graph": {"node_positions": {"b": [1, 2]}}, "unknown": 1}"#);
     assert_eq!(saved, expected);
     assert_eq!(
         dumps(&saved, &map_layout(true)),

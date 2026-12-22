@@ -899,9 +899,13 @@ impl IoManager {
                     more
                 ),
             );
-            if conn.delay > 0.0 {
+            // A delay the clock cannot tell from none is none: due at once, a
+            // loop of such wires would keep `update` going for ever. As a
+            // zero delay it meets the loop guard (Rust only).
+            let fire_time = self.current_time + conn.delay;
+            if fire_time > self.current_time {
                 self.pending.push(PendingEvent {
-                    fire_time: self.current_time + conn.delay,
+                    fire_time,
                     target_name: conn.target_name.clone(),
                     input_name: conn.input_name.clone(),
                     parameter: effective,

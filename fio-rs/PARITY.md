@@ -858,3 +858,45 @@ follows its entity by UUID through Stop.
   tints do not glow (`passes::NO_BLOOM`: they mark the frame's alpha, and the
   bloom leaves marked pixels out). Their own colours are as before. A rocket's
   glow, fires, explosions and GUI screens still do.
+
+## Edge cases mended (2026-12-22)
+
+Found by a hunt for what breaks the port; each has a test (`edge_*.rs`). In all
+of them Python does the worse thing or has the fault too, unless it says so.
+
+* **Rust only**: Save, Undo and Redo in the middle of a drag or a turn end it
+  first, as one step (the port's own fault: it stopped the edit, or left a
+  change nothing could undo).
+* **Rust only**: with more steps made than are kept, undoing them all does not
+  make the map look saved.
+* **Rust only**: a brush that would be over 10,000,000 units out or large, or
+  cover more than 262,144 cells, is refused where it is drawn, moved or
+  resized; Save refuses a map that could not be opened again, names the brush
+  or entity at fault, and leaves the old file.
+* **Rust only**: `settings.ini` in Windows-1252 (Python on Windows writes the
+  system's encoding) is read, and written back in it. A file that cannot be
+  read is never written over.
+* **Rust only**: a floating panel in a window smaller than its title bar stays
+  at the edge (the port's own fault: it stopped the program).
+* **Rust only**: a wire's delay too small for the clock to tell from none is
+  none, so a loop of them meets the loop guard; the game stood still.
+* **Rust only**: a light whose radius is over 128 of Big World's cells is
+  always live, not filed in every cell it reaches (memory ran out).
+* **Rust only**: a save's player over 10,000,000 units out, or faster than
+  1,000,000 units a second, keeps the map's place or no speed.
+* **Rust only**: Subtract leaves locked brushes, and says so with the angled
+  ones. What Subtract, Hollow and Make Room cut keeps its hiding, brush group
+  and visgroups in every piece, and the first piece is the brush still: its
+  UUID, its name (Python: `wall_left`) and its connections, so that wires from
+  and to it work.
+* **Rust only**: a curve or a clip brush is refused as a cutter: loading its
+  map took that away again.
+* **Rust only**: Make Room puts at most 32 lights along a side, further apart in
+  a room over 32,768 units wide.
+* **Rust only**: top-level keys of a map this build does not know are kept when
+  it is saved.
+* **Rust only**: an entity with no type is no part of the scene, as in Python
+  (which means to skip it), but the editor writes it back, after the others,
+  where Python loses it.
+* **Rust only**: an OBJ's coordinate that is no finite number is 0;
+  simplifying the model for collision stopped at one.

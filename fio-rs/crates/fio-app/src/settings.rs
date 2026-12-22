@@ -249,6 +249,46 @@ pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
     out
 }
 
+/// Windows-1252 from 0x80 to 0x9F; its other bytes are Latin-1's. The five
+/// it leaves out stand for themselves, as Windows reads them.
+const WINDOWS_1252: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+];
+
+fn from_windows_1252(bytes: &[u8]) -> String {
+    let char_of = |&b: &u8| match b {
+        0x80..=0x9f => WINDOWS_1252[usize::from(b - 0x80)],
+        _ => char::from(b),
+    };
+    bytes.iter().map(char_of).collect()
+}
+
+/// `None`: `text` has a character it does not know.
+fn to_windows_1252(text: &str) -> Option<Vec<u8>> {
+    let byte_of = |c: char| match WINDOWS_1252.iter().position(|w| *w == c) {
+        Some(i) => Some(0x80 + i as u8),
+        None => u8::try_from(u32::from(c)).ok().filter(|b| !(0x80..=0x9f).contains(b)),
+    };
+    text.chars().map(byte_of).collect()
+}
+
+/// A settings file's text ("" when there is none). Python writes it in the
+/// machine's own encoding, which on Windows is not UTF-8 but Windows-1252
+/// (or near it): a file that is no UTF-8 is read as that.
+pub fn read_file(path: &Path) -> std::io::Result<String> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(String::from_utf8(b).unwrap_or_else(|e| from_windows_1252(e.as_bytes()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// [`read_file`], "" when it cannot be read either: to read settings only.
+pub fn read_ini(path: &Path) -> String {
+    read_file(path).unwrap_or_default()
+}
+
 impl Settings {
     /// The `settings.ini` to use (`user_paths.settings_path`): the
     /// project's own (the Python editor's file) in a checkout; in a built
@@ -259,7 +299,7 @@ impl Settings {
 
     /// Read the native editor's keys; a missing file or key is the default.
     pub fn load(path: &Path) -> Settings {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let text = read_ini(path);
         let layout = get_ini(&text, VIEW_SECTION, LAYOUT_KEY)
             .and_then(|v| ViewLayout::parse(&v))
             .unwrap_or_default();
@@ -292,16 +332,12 @@ impl Settings {
     pub const KIOSK_WINDOW_MODES: [&'static str; 3] = ["Fullscreen", "Borderless", "Windowed"];
 
     pub fn read_text(&self) -> String {
-        std::fs::read_to_string(&self.path).unwrap_or_default()
+        read_ini(&self.path)
     }
 
     /// Write `[section] key = value`, keeping the rest of the file.
     pub fn save_key(&self, section: &str, key: &str, value: &str) -> std::io::Result<()> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
-        };
+        let text = read_file(&self.path)?;
         let out = set_ini(&text, section, key, value);
         if out == text {
             return Ok(());
@@ -309,10 +345,18 @@ impl Settings {
         self.write_text(&out)
     }
 
-    /// The whole file, written beside it and moved into place.
+    /// The whole file, written beside it and moved into place, in the
+    /// encoding it has. A file there that cannot be read is left alone:
+    /// `text` was made without what it holds.
     pub fn write_text(&self, text: &str) -> std::io::Result<()> {
+        let now = match std::fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        let western = std::str::from_utf8(&now).is_err().then(|| to_windows_1252(text)).flatten();
         let tmp = self.path.with_extension("ini.tmp");
-        std::fs::write(&tmp, text)?;
+        std::fs::write(&tmp, western.as_deref().unwrap_or(text.as_bytes()))?;
         std::fs::rename(&tmp, &self.path)
     }
 
@@ -361,30 +405,18 @@ impl Settings {
     /// The bottom bar's Renderer box (`set_renderer_from_bar`): save `r` as
     /// `[Renderer] renderer`, keeping the rest of the file.
     pub fn save_renderer(&mut self, r: crate::renderers::Renderer) -> std::io::Result<()> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
-        };
+        let text = read_file(&self.path)?;
         let out = set_ini(&text, "Renderer", "renderer", r.name());
-        let tmp = self.path.with_extension("ini.tmp");
-        std::fs::write(&tmp, &out)?;
-        std::fs::rename(&tmp, &self.path)?;
+        self.write_text(&out)?;
         self.renderer = crate::renderers::from_settings(&out);
         Ok(())
     }
 
     /// Write the native editor's keys back, keeping the rest of the file.
     pub fn save(&self) -> std::io::Result<()> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
-        };
+        let text = read_file(&self.path)?;
         let out = set_ini(&text, VIEW_SECTION, LAYOUT_KEY, self.layout.as_str());
-        let tmp = self.path.with_extension("ini.tmp");
-        std::fs::write(&tmp, out)?;
-        std::fs::rename(&tmp, &self.path)
+        self.write_text(&out)
     }
 }
 
@@ -1134,21 +1166,15 @@ impl Form {
 impl Settings {
     /// The Settings window's values, from the file as it is now.
     pub fn form(&self) -> Form {
-        Form::load(&std::fs::read_to_string(&self.path).unwrap_or_default())
+        Form::load(&read_ini(&self.path))
     }
 
     /// OK: write the form into the file (keeping every other line) and take
     /// what this editor uses from it.
     pub fn save_form(&mut self, form: &Form) -> std::io::Result<()> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
-        };
-        let tmp = self.path.with_extension("ini.tmp");
+        let text = read_file(&self.path)?;
         let out = form.apply(&text);
-        std::fs::write(&tmp, &out)?;
-        std::fs::rename(&tmp, &self.path)?;
+        self.write_text(&out)?;
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");

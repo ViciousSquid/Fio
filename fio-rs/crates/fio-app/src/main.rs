@@ -740,8 +740,7 @@ impl App {
             if self.session.is_some() {
                 // Play's opening hint, where `[Display] prompt` puts it.
                 let ini =
-                    std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root))
-                        .unwrap_or_default();
+                    fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&self.root));
                 let place = fio_app::settings::get_ini(&ini, "Display", "prompt");
                 self.key_hud
                     .start(key_hud::PromptPlace::parse(place.as_deref()));
@@ -2156,8 +2155,7 @@ fn main() {
     // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
     scene.sky.panoramas.set_root(&root);
     scene.sky.cube_size = fio_app::sky::read_cube_size(
-        &std::fs::read_to_string(fio_app::settings::Settings::default_path(&root))
-            .unwrap_or_default(),
+        &fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&root)),
     );
     scene.sync(&mut ed.world, &ed.selection);
     if !scripted {

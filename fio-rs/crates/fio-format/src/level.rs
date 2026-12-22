@@ -443,6 +443,9 @@ impl Default for Cordon {
 /// A scene as `load_from_data` leaves it, in document terms.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadedLevel {
+    /// Top-level keys this build does not know, kept for the next save (Rust
+    /// only: Python drops them).
+    pub unknown: Map,
     pub flags: LayoutFlags,
     pub brushes: Vec<LoadedBrush>,
     /// Thing records (kilograms), in file order.
@@ -691,8 +694,14 @@ pub fn load_level_data_owned(
         Some(_) => Map::new(),
     };
     let lightmap_scene_hash = doc.get("lightmap_scene_hash").filter(|v| v.truthy()).cloned();
+    let unknown = doc
+        .iter()
+        .filter(|(k, _)| !LEVEL_KEYS.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     Ok(LoadedLevel {
         flags,
+        unknown,
         brushes,
         things,
         terrains,
@@ -705,6 +714,12 @@ pub fn load_level_data_owned(
         warnings,
     })
 }
+
+/// The top-level keys of a map this build reads and writes itself.
+const LEVEL_KEYS: [&str; 12] = [
+    "version", "mass_unit", "brushes", "things", "created", "items", "terrain_data", "additional_terrains",
+    "visgroups", "cordon", "lightmap_scene_hash", "logic_graph",
+];
 
 /// `_serialize_brushes` for one brush: runtime keys stripped, a non-empty
 /// I/O list written back as the record's last key.
@@ -795,6 +810,9 @@ impl LoadedLevel {
             let mut lg = Map::new();
             lg.insert("node_positions", Value::Object(self.logic_graph_positions.clone()));
             data.insert("logic_graph", Value::Object(lg));
+        }
+        for (k, v) in self.unknown.iter() {
+            data.insert(k.clone(), v.clone());
         }
         data
     }

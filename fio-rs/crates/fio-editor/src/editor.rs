@@ -21,7 +21,7 @@ use fio_math::DVec3;
 use fio_world::journal;
 
 /// `brush_groups.GROUP_KEY`.
-const GROUP_KEY: &str = "brush_group";
+pub(crate) const GROUP_KEY: &str = "brush_group";
 use fio_world::{Handle, ObjectRef, World};
 use std::collections::{HashMap, HashSet};
 
@@ -152,6 +152,11 @@ pub struct Editor {
     pub points: crate::curves::CurvePoints,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
+    /// See [`Editor::take_refusal`].
+    refused: Option<String>,
+    /// The map file's entities with no type: no part of the world, kept so
+    /// that a save does not lose them (Python drops them).
+    untyped: Vec<Value>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
     pub(crate) gui_burst: Option<(u64, u64)>,
     pub(crate) saved_serial: u64,
@@ -216,6 +221,8 @@ impl Editor {
             points: Default::default(),
             saved_serial: 0,
             burst_step: None,
+            refused: None,
+            untyped: Vec::new(),
             gui_burst: None,
             level_dirty: false,
             minified: false,
@@ -269,6 +276,7 @@ impl Editor {
         now: impl FnOnce() -> String,
     ) -> Result<Self, EditorError> {
         let mut ids = fio_format::ids::OsUuids;
+        let untyped = fio_world::load::untyped_things(&doc);
         let (world, report) =
             fio_world::load::load_map_owned(doc, &registry, &mut cx, &mut ids, now)
                 .map_err(|e| EditorError::Load(format!("{e:?}")))?;
@@ -276,6 +284,7 @@ impl Editor {
             eprintln!("map warning: {w}");
         }
         let mut ed = Editor::new(world, registry, cx);
+        ed.untyped = untyped;
         ed.load_notices = report
             .massless
             .iter()
@@ -364,6 +373,11 @@ impl Editor {
                 });
             }
         }
+        if let Some(Value::Array(things)) =
+            level.as_object_mut().and_then(|l| l.get_mut("things"))
+        {
+            things.extend(self.untyped.iter().cloned());
+        }
         if let Some(Value::Array(brushes)) =
             level.as_object_mut().and_then(|l| l.get_mut("brushes"))
         {
@@ -411,8 +425,9 @@ impl Editor {
 
     /// Save to `path` (`MainWindow._write_map`): atomic, paint file first.
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), EditorError> {
-        self.commit();
+        self.end_operation();
         let path = path.as_ref();
+        self.opens_again()?;
         let (text, stamps) = self.map_text(self.minified)?;
         keep_backup(path, text.as_bytes());
         if let Some(stamps) = &stamps {
@@ -424,6 +439,30 @@ impl Editor {
         self.saved_serial = self.history.top_serial();
         self.level_dirty = false;
         Ok(())
+    }
+
+    /// Whether the map as it is would be taken when opened: a file that
+    /// would not be is never written over one that is. The brush or entity
+    /// at fault is named.
+    fn opens_again(&self) -> Result<(), EditorError> {
+        let level = self.level_data();
+        let Err(e) = fio_format::validation::validate_map(&level) else {
+            return Ok(());
+        };
+        let mut why = e.message;
+        for kind in ["brushes", "things"] {
+            let row = why
+                .strip_prefix(kind)
+                .and_then(|s| s.strip_prefix('[')?.split(']').next()?.parse::<usize>().ok());
+            let Some(rec) = row.and_then(|r| level.get(kind)?.as_array()?.get(r)) else {
+                continue;
+            };
+            let props = rec.get("properties").unwrap_or(rec);
+            if let Some(name) = props.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+                why = format!("'{name}': {why}");
+            }
+        }
+        Err(EditorError::Save(format!("not saved, as the map could not be opened again: {why}")))
     }
 
     pub fn save(&mut self) -> Result<(), EditorError> {
@@ -650,6 +689,32 @@ impl Editor {
         self.txn.is_some()
     }
 
+    /// Every write below is part of an operation: checked before the world
+    /// is touched, so a change is never left with no step to undo it.
+    fn in_step(&self) {
+        assert!(self.txn.is_some(), "world edits happen inside an operation");
+    }
+
+    /// Whether `after` is too far out or too large for its map to be opened
+    /// again, where `before` was not: the edit is refused, and why kept for
+    /// [`Editor::take_refusal`].
+    fn too_far(&mut self, before: Option<&Map>, after: &Map, is_brush: bool) -> bool {
+        use fio_format::validation::beyond_world;
+        let Some(why) = beyond_world(after, is_brush) else {
+            return false;
+        };
+        if before.is_some_and(|b| beyond_world(b, is_brush).is_some()) {
+            return false;
+        }
+        self.refused = Some(why);
+        true
+    }
+
+    /// Why the last edit was refused, once.
+    pub fn take_refusal(&mut self) -> Option<String> {
+        self.refused.take()
+    }
+
     fn log(&mut self, c: Change) {
         self.revision += 1;
         let t = self
@@ -723,9 +788,10 @@ impl Editor {
         let before = self.world.brushes.records[row].clone();
         let mut after = before.clone();
         f(&mut after);
-        if after == before {
+        if after == before || self.too_far(Some(&before), &after, true) {
             return false;
         }
+        self.in_step();
         self.write_brush(row, after.clone());
         self.log(Change::Edit {
             kind: Kind::Brush,
@@ -744,9 +810,10 @@ impl Editor {
         let before = self.world.thing_record(row);
         let mut after = before.clone();
         f(&mut after);
-        if after == before {
+        if after == before || self.too_far(Some(&before), &after, false) {
             return false;
         }
+        self.in_step();
         self.world.replace_thing_record(h, &after);
         self.log(Change::Edit {
             kind: Kind::Thing,
@@ -757,6 +824,7 @@ impl Editor {
     }
 
     pub(crate) fn insert_brush(&mut self, row: usize, rec: Map) -> Handle {
+        self.in_step();
         let row = row.min(self.world.brushes.len());
         let h = self.world.insert_brush_at(row, rec.clone());
         self.log(Change::Insert {
@@ -768,6 +836,7 @@ impl Editor {
     }
 
     pub(crate) fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
+        self.in_step();
         let row = row.min(self.world.things.len());
         let h = self.world.insert_thing_record_at(row, &rec);
         self.log(Change::Insert {
@@ -784,6 +853,7 @@ impl Editor {
                 let Some(row) = self.world.brushes.row(h) else {
                     return false;
                 };
+                self.in_step();
                 let rec = self.world.remove_brush(h).unwrap();
                 self.log(Change::Remove {
                     kind: Kind::Brush,
@@ -795,6 +865,7 @@ impl Editor {
                 let Some(row) = self.world.things.row(h) else {
                     return false;
                 };
+                self.in_step();
                 let rec = self.world.remove_thing(h).unwrap();
                 self.log(Change::Remove {
                     kind: Kind::Thing,
@@ -865,8 +936,7 @@ impl Editor {
 
     /// `undo()`: back to the scene and selection before the last operation.
     pub fn undo(&mut self) -> bool {
-        self.drag = None;
-        self.commit_all();
+        self.end_operation();
         let Some(mut step) = self.history.undo.pop_back() else {
             return false;
         };
@@ -884,8 +954,7 @@ impl Editor {
 
     /// `redo()`.
     pub fn redo(&mut self) -> bool {
-        self.drag = None;
-        self.commit_all();
+        self.end_operation();
         let Some(step) = self.history.redo.pop() else {
             return false;
         };
@@ -898,9 +967,11 @@ impl Editor {
         true
     }
 
-    /// End whatever operation is open (a drag's, a nudge's).
+    /// End whatever operation is open (a drag's, a turn's, a nudge's): what
+    /// it did so far is its step, and moving on does nothing.
     pub(crate) fn end_operation(&mut self) {
         self.drag = None;
+        self.commit_rotate();
         self.commit_all();
     }
 
@@ -1127,6 +1198,9 @@ impl Editor {
         // Python gives it an id at the next checkpoint or save; same key order.
         let id = self.new_id();
         rec.insert("id", Value::Str(id));
+        if self.too_far(None, &rec, true) {
+            return None;
+        }
         self.begin("Draw brush");
         let row = self.world.brushes.len();
         let hdl = self.insert_brush(row, rec);

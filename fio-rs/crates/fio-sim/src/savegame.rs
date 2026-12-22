@@ -25,6 +25,7 @@ use fio_ai::host::NoiseEvent;
 use fio_ai::projectile::{owner_handle, owner_key};
 use fio_ai::state::MonsterState;
 use fio_format::savegame::{self as doc, Plan};
+use fio_format::validation::WORLD_COORDINATE_LIMIT;
 use fio_geometry::placement;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
@@ -46,6 +47,9 @@ pub const RUST_KEY: &str = "rust";
 
 /// From this many records the level is copied on every core.
 const PARALLEL_MIN: usize = 512;
+
+/// The fastest a saved player may be going on any axis, in units a second.
+const MAX_SAVED_SPEED: f64 = 1.0e6;
 
 const PARKED: [(&str, &str); 2] = [
     ("hidden", "_bw_parked_hidden"),
@@ -288,10 +292,13 @@ fn text_set(data: &Map, key: &str) -> std::collections::BTreeSet<String> {
 
 /// `_apply_player`.
 fn apply_player(p: &mut fio_physics::Player, data: &Map) {
-    if let Some(at) = point(data, "pos") {
+    // A place or a speed no game has comes from a damaged file (Rust only):
+    // it is left as it is, where walking the cells between would never end.
+    let within = |key: &str, most: f64| point(data, key).filter(|v| v.iter().all(|c| c.abs() <= most));
+    if let Some(at) = within("pos", WORLD_COORDINATE_LIMIT) {
         p.pos = DVec3::from_array(at).as_vec3();
     }
-    if let Some(v) = point(data, "velocity") {
+    if let Some(v) = within("velocity", MAX_SAVED_SPEED) {
         p.velocity = DVec3::from_array(v).as_vec3();
     }
     p.angle = number(data, "angle").unwrap_or(p.angle);

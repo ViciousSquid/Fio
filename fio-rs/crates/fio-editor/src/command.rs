@@ -367,6 +367,15 @@ fn err(e: EditorError) -> String {
 impl Editor {
     /// Apply one command: the editor's only way in for an app.
     pub fn apply(&mut self, c: &Command) -> Outcome {
+        self.take_refusal();
+        let done = self.perform(c);
+        match (self.take_refusal(), &done) {
+            (Some(why), Outcome::Done | Outcome::Changed(None)) => Outcome::Toast(Err(why)),
+            _ => done,
+        }
+    }
+
+    fn perform(&mut self, c: &Command) -> Outcome {
         use Command as C;
         // A bend in progress has the mouse and the map until it is kept or
         // cancelled: the 2D views' presses do nothing, and any other edit

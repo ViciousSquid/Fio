@@ -1180,7 +1180,7 @@ impl App {
             fio_editor::placement::placement_ahead(c, (self.cam.yaw as f64).to_degrees(), &self.ed.world.brushes.records, grid)
         });
         let index = self.ui.assets.index();
-        let ini = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        let ini = fio_app::settings::read_ini(&self.ui.settings.path);
         let e = ab::model_entity(&index, rel, pos, ab::simplified_collision(&ini));
         let name = e.props.get("name").and_then(Value::as_str).unwrap_or("").to_string();
         self.edit(Command::AddEntities { label: "Add model".into(), entities: vec![e], select: true });

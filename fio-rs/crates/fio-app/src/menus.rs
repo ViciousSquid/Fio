@@ -491,7 +491,7 @@ impl App {
     }
 
     fn recent_list(&self) -> Vec<String> {
-        let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        let text = fio_app::settings::read_ini(&self.ui.settings.path);
         fio_app::settings::recent_files(&text).into_iter().filter(|p| std::path::Path::new(p).exists()).collect()
     }
 
@@ -547,7 +547,7 @@ impl App {
                 self.ui.status = "Layout saved.".into();
             }
             A::RestoreLayout => {
-                let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+                let text = fio_app::settings::read_ini(&self.ui.settings.path);
                 if fio_app::settings::get_ini(&text, fio_app::docks::LAYOUT_SECTION, fio_app::docks::DOCKS_KEY).is_none() {
                     self.ui.status = "No saved layout found. Save a layout first.".into();
                 } else {
@@ -677,12 +677,10 @@ impl App {
     /// Note `path` in File > Recent (`add_recent_file`).
     pub(crate) fn note_recent(&mut self, path: &std::path::Path) {
         let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        let file = &self.ui.settings.path;
-        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let text = self.ui.settings.read_text();
         let out = fio_app::settings::with_recent(&text, &abs.to_string_lossy());
         if out != text {
-            let tmp = file.with_extension("ini.tmp");
-            if let Err(e) = std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, file)) {
+            if let Err(e) = self.ui.settings.write_text(&out) {
                 eprintln!("fio-app: recent files not saved: {e}");
             }
         }

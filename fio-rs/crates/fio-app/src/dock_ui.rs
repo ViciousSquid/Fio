@@ -370,19 +370,10 @@ impl App {
     /// Python's `closeEvent`; before a restart, so the new process reads
     /// it). Other keys and sections are kept.
     pub(crate) fn save_layout(&mut self) {
-        let path = &self.ui.settings.path;
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => {
-                eprintln!("fio-app: layout not saved: {e}");
-                return;
-            }
-        };
+        let text = self.ui.settings.read_text();
         let out = self.ui.docks.store_ini(&text);
         if out != text {
-            let tmp = path.with_extension("ini.tmp");
-            if let Err(e) = std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, path)) {
+            if let Err(e) = self.ui.settings.write_text(&out) {
                 eprintln!("fio-app: layout not saved: {e}");
             }
         }
@@ -403,8 +394,9 @@ pub(crate) const FLOAT_HINT: &str = "Floating - hold Shift while dragging to doc
 fn fit_float(r: Rect, screen: Rect) -> Rect {
     let size = r.size().max(MIN_FLOAT).min(screen.size());
     let min = pos2(
-        r.min.x.clamp(screen.min.x - size.x + 80.0, screen.max.x - 80.0),
-        r.min.y.clamp(screen.min.y, screen.max.y - TITLE_H),
+        // `max` last: a window too small for both keeps the title bar's start.
+        r.min.x.min(screen.max.x - 80.0).max(screen.min.x - size.x + 80.0),
+        r.min.y.min(screen.max.y - TITLE_H).max(screen.min.y),
     );
     Rect::from_min_size(min, size)
 }
@@ -468,3 +460,7 @@ pub(crate) fn menu_check(ui: &mut egui::Ui, on: &mut bool, label: &str, key: &st
     })
     .inner
 }
+
+#[cfg(test)]
+#[path = "edge_dock_tests.rs"]
+mod edge_dock_tests;

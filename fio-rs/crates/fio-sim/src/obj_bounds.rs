@@ -98,7 +98,8 @@ pub fn obj_vertex_bounds(text: &str) -> Option<Bounds> {
             x.parse::<f64>().ok()?,
             y.parse::<f64>().ok()?,
             z.parse::<f64>().ok()?,
-        ];
+        ]
+        .map(|c| if (c as f32).is_finite() { c } else { 0.0 });
         any = true;
         for k in 0..3 {
             lo[k] = lo[k].min(v[k]);
