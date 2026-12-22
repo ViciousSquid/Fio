@@ -783,8 +783,9 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         label: "Pickup style:",
                         section: "Appearance",
                         key: "pickup_style",
-                        default: "neon",
-                        options: &[("neon", "Neon"), ("flat", "Flat")],
+                        // The owner's choice (Python: Neon first, and "Flat").
+                        default: "flat",
+                        options: &[("flat", "Coins"), ("neon", "Neon")],
                     },
                     check("Rotates", "Appearance", "pickup_rotates", true),
                 ],

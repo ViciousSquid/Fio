@@ -30,6 +30,7 @@ use fio_sim::PlaySession;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{ObjectRef, World};
 
+use crate::aux_lights::{self, GuiEmitter};
 use crate::gui_bake::{self, Baker, Picture};
 use crate::gui_film::Films;
 
@@ -124,6 +125,8 @@ struct Face {
     /// The layout as the face was derived (its own GUI only).
     layout: Option<Arc<Map>>,
     frame: FaceFrame,
+    /// An emissive screen's light: its strength and reach (`aux_lights`).
+    light: Option<(f64, f64)>,
     /// Its triangles in `verts`: first vertex, count.
     range: (u32, u32),
 }
@@ -157,6 +160,7 @@ pub struct GuiScreens {
     baker: Baker,
     dark: Arc<Map>,
     terminal: Arc<Map>,
+    terminal_views: Arc<Vec<ElementView>>,
     empty: Arc<Vec<ElementView>>,
     /// The views of every lock screen ([`gui::lock_screen`]).
     lock_views: Arc<Vec<ElementView>>,
@@ -171,6 +175,10 @@ pub struct GuiScreens {
     began: HashMap<PictureKey, (i64, f64)>,
     /// Pictures no screen shows any more, for the renderer to free.
     pub forget: Vec<PictureKey>,
+    /// The emissive screens with a GUI on, however far; `emitters_version`
+    /// moves when one changed.
+    pub emitters: Vec<GuiEmitter>,
+    pub emitters_version: u64,
     /// This frame's screens.
     pub draws: Vec<Draw>,
     /// Moves when anything drawn changed.
@@ -199,6 +207,7 @@ impl GuiScreens {
             baker,
             dark: parse_layout(DARK_LAYOUT),
             terminal: parse_layout(TERMINAL_LAYOUT),
+            terminal_views: Arc::new(gui::resolve(&parse_layout(TERMINAL_LAYOUT), &gui::NoLookup)),
             empty: Arc::new(Vec::new()),
             lock_views: Arc::new(gui::resolve(
                 &gui::lock_screen(&Map::new(), ""),
@@ -207,6 +216,8 @@ impl GuiScreens {
             baked: HashMap::new(),
             uploads: Vec::new(),
             forget: Vec::new(),
+            emitters: Vec::new(),
+            emitters_version: 0,
             draws: Vec::new(),
             version: 0,
         }
@@ -277,6 +288,7 @@ impl GuiScreens {
                                 shows: Shows::Dark,
                                 layout: None,
                                 frame,
+                                light: None,
                                 range: (0, 0),
                             });
                         }
@@ -285,6 +297,7 @@ impl GuiScreens {
                 if !gui::carries_layouts(rec) {
                     return out;
                 }
+                let light = aux_lights::brush_screens_emit(rec).then(|| aux_lights::screen_settings(rec));
                 for face in gui::brush_gui_faces(rec) {
                     let layout = gui::layout_for(rec, &face);
                     let Some(frame) =
@@ -299,6 +312,7 @@ impl GuiScreens {
                         shows: Shows::Own,
                         layout,
                         frame,
+                        light,
                         range: (0, 0),
                     });
                 }
@@ -352,6 +366,7 @@ impl GuiScreens {
                         shows,
                         layout,
                         frame,
+                        light: aux_lights::prop_emits(props, s.emissive).then(|| aux_lights::screen_settings(props)),
                         range: (0, 0),
                     });
                 }
@@ -553,6 +568,46 @@ impl GuiScreens {
                 (&self.editor_views, None)
             }
         };
+        // The emissive ones, for the light they give.
+        let mut seen = 0;
+        let mut fresh = changed;
+        for f in self.order.iter().filter_map(|s| self.carriers.get(s)).flatten() {
+            let Some(settings) = f.light else { continue };
+            let (layout, views) = match f.shows {
+                Shows::Dark => continue,
+                Shows::Terminal => (self.terminal.clone(), self.terminal_views.clone()),
+                Shows::Own => {
+                    let Some(layout) = f.layout.clone() else { continue };
+                    let views = shown_views(&layout, play, &self.empty, &self.lock_views, || {
+                        views.faces.get(&(f.carrier, f.face.clone())).map(|v| v.views.clone())
+                    });
+                    (layout, views)
+                }
+            };
+            if !layout.get("enabled").is_none_or(Value::truthy) {
+                continue;
+            }
+            let kept = self.emitters.get_mut(seen).filter(|_| !changed);
+            match kept {
+                Some(e) if Arc::ptr_eq(&e.layout, &layout) => {
+                    if !Arc::ptr_eq(&e.views, &views) {
+                        e.views = views;
+                        fresh = true;
+                    }
+                }
+                _ => {
+                    fresh = true;
+                    self.emitters.truncate(seen);
+                    self.emitters.push(GuiEmitter { frame: f.frame.clone(), settings, layout, views });
+                }
+            }
+            seen += 1;
+        }
+        if self.emitters.len() > seen {
+            self.emitters.truncate(seen);
+            fresh = true;
+        }
+        self.emitters_version += fresh as u64;
         // Which screens show, and what.
         struct Shown {
             key: PictureKey,
@@ -574,7 +629,7 @@ impl GuiScreens {
                 Shows::Terminal => (
                     PictureKey::Terminal,
                     self.terminal.clone(),
-                    self.empty.clone(),
+                    self.terminal_views.clone(),
                 ),
                 Shows::Own => {
                     let reach = near + 0.5 * (fr.width + fr.height);
@@ -584,17 +639,9 @@ impl GuiScreens {
                         let Some(layout) = f.layout.clone() else {
                             continue;
                         };
-                        let v = if play && gui::full_image(&layout).is_some() {
-                            self.empty.clone()
-                        } else if play && gui::key_needed(&layout).is_some() {
-                            self.lock_views.clone()
-                        } else {
-                            views
-                                .faces
-                                .get(&(f.carrier, f.face.clone()))
-                                .map(|v| v.views.clone())
-                                .unwrap_or_else(|| self.empty.clone())
-                        };
+                        let v = shown_views(&layout, play, &self.empty, &self.lock_views, || {
+                            views.faces.get(&(f.carrier, f.face.clone())).map(|v| v.views.clone())
+                        });
                         (PictureKey::Face(f.carrier, f.face.clone()), layout, v)
                     }
                 }
@@ -708,6 +755,24 @@ impl GuiScreens {
             self.draws = draws;
             self.version += 1;
         }
+    }
+}
+
+/// The values a face with [`shown_layout`]'s `layout` shows: `own` unless an
+/// image fills it or it is locked.
+fn shown_views(
+    layout: &Map,
+    play: bool,
+    empty: &Arc<Vec<ElementView>>,
+    lock: &Arc<Vec<ElementView>>,
+    own: impl FnOnce() -> Option<Arc<Vec<ElementView>>>,
+) -> Arc<Vec<ElementView>> {
+    if play && gui::full_image(layout).is_some() {
+        empty.clone()
+    } else if play && gui::key_needed(layout).is_some() {
+        lock.clone()
+    } else {
+        own().unwrap_or_else(|| empty.clone())
     }
 }
 

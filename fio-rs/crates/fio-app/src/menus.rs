@@ -15,6 +15,7 @@ use super::*;
 pub(super) enum A {
     NewMap,
     Open,
+    Procedural,
     Save,
     SaveAs,
     Settings,
@@ -262,7 +263,7 @@ const TOOLS: &[Item] = &[
     act("HD Readiness Report...", "", A::Readiness, "List each texture the open map uses and where its HD material maps come from: hand-made, generated and committed, or generated at load."),
     Item::Sep,
     act("Terrain Generator…", "", A::Terrain, "Open the terrain editor (low‑poly terrain generator)"),
-    todo("Procedural Map Generator…", ""),
+    act("Procedural Map Generator…", "", A::Procedural, "Make a map of rooms and corridors at random"),
     check("Decal Tool", "", A::DecalTool, "Place decals from textures/decals on any surface in the 3D view; Shift-click to select, drag or nudge them (as terrain stamps)"),
     Item::Sep,
 ];
@@ -357,6 +358,7 @@ impl App {
     }
 
     fn menu_items(&mut self, ui: &mut egui::Ui, items: &'static [Item]) {
+        crate::qt::menu(ui);
         for it in items {
             match it {
                 Item::Sep => {
@@ -445,6 +447,7 @@ impl App {
     }
 
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
+        crate::qt::menu(ui);
         let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
         let files: Vec<String> = fio_app::settings::recent_files(&text)
             .into_iter()
@@ -483,6 +486,7 @@ impl App {
                 self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into() };
             }
             A::Settings => self.open_settings(),
+            A::Procedural => self.toggle_procedural(),
             A::Exit => self.guard_unsaved(Pending::Exit),
             A::Undo => self.undo(),
             A::Redo => self.redo(),
@@ -597,6 +601,7 @@ impl App {
             Pending::Open(p) => {
                 self.open(&p);
             }
+            Pending::Generated(map) => self.load_generated(*map),
             Pending::LoadSave(map, save) => self.load_onto_map(&map, save),
             Pending::Exit => self.ui.quit = true,
         }
@@ -633,6 +638,8 @@ impl App {
 pub(crate) enum Pending {
     New,
     Open(std::path::PathBuf),
+    /// Open a map the Procedural Map Generator made.
+    Generated(Box<fio_json::Value>),
     /// Open the map a save was made on, then play the save (`load` from the
     /// editor).
     LoadSave(std::path::PathBuf, crate::savegame_ui::ReadSave),

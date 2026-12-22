@@ -769,6 +769,11 @@ pub struct SkyCycleRuntime {
     written: Vec<Option<([f64; 3], f64)>>,
     skies: Vec<String>,
     hd_base: Map,
+    /// The lights that follow a picture (`texture_light_runtime.follows`):
+    /// the cycle tints those instead of writing their colour.
+    pub tinting: Vec<Handle>,
+    /// The tints not handed to the texture lights yet (`set_tint`).
+    pub tints: Vec<(Handle, [f64; 3])>,
 }
 
 impl Default for SkyCycleRuntime {
@@ -786,6 +791,8 @@ impl Default for SkyCycleRuntime {
             written: Vec::new(),
             skies: Vec::new(),
             hd_base: Map::new(),
+            tinting: Vec::new(),
+            tints: Vec::new(),
         }
     }
 }
@@ -818,7 +825,8 @@ impl SkyCycleRuntime {
     /// map has a cycle.
     pub fn start(&mut self, world: &mut World, writes: &mut WriteLog, primary: Option<usize>) -> bool {
         let version = self.look_version;
-        *self = SkyCycleRuntime { look_version: version, ..Default::default() };
+        let tinting = std::mem::take(&mut self.tinting);
+        *self = SkyCycleRuntime { look_version: version, tinting, ..Default::default() };
         let t = &world.things;
         let empty = Map::new();
         let primary_props = primary.map_or(&empty, |r| &t.props[r]);
@@ -913,10 +921,15 @@ impl SkyCycleRuntime {
                 continue;
             }
             self.written[index] = Some(value);
-            // (`texture_light_runtime.set_tint`: lights that follow a
-            // picture are not ported; the colour is always written.)
-            writes.write_keys(world, ObjectRef::Thing(light.thing), &["colour", "intensity"], true, |m| {
-                m.insert("colour", Value::Array(value.0.iter().map(|&c| Value::Float(c)).collect()));
+            let tinted = self.tinting.contains(&light.thing);
+            if tinted {
+                self.tints.push((light.thing, value.0));
+            }
+            let keys: &[&str] = if tinted { &["intensity"] } else { &["colour", "intensity"] };
+            writes.write_keys(world, ObjectRef::Thing(light.thing), keys, true, |m| {
+                if !tinted {
+                    m.insert("colour", Value::Array(value.0.iter().map(|&c| Value::Float(c)).collect()));
+                }
                 m.insert("intensity", Value::Float(value.1));
             });
         }

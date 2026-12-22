@@ -170,6 +170,21 @@ pub struct Label2D {
     pub motion: [Option<f32>; VIEWS],
 }
 
+/// A tagged object, for the circle the 2D views draw on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tag2D {
+    /// A brush's bounds; an entity's place, twice.
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+    pub colour: [u8; 3],
+    pub thing: bool,
+}
+
+/// The colour of the tag a record keeps under `key`.
+pub fn tag_of(rec: &Map, key: &str) -> Option<[u8; 3]> {
+    rec.get(key).and_then(Value::as_str).and_then(crate::hierarchy_menu::tag_colour)
+}
+
 const VIEWS: usize = 3;
 const SPANS: usize = 1 + 3 * VIEWS;
 
@@ -197,6 +212,8 @@ struct Item {
     /// A door's, mover's, trigger's (...) description for the 2D views
     /// (`type_labels`), derived with the brush.
     label: Option<Box<Label2D>>,
+    /// Its tag's colour (`hierarchy_menu::TAG_KEY`), while it is drawn.
+    tag: Option<[u8; 3]>,
     /// A brush Play may move (a mover, a door, a brush made prop_physics:
     /// `brush_table`'s dynamic rows): the authored centre its runtime
     /// transform carries it from (`placed_box`); `tris` stay authored.
@@ -364,6 +381,8 @@ pub struct Scene {
     /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
     /// lit light that casts shadows; journalled with `lights_version`.
     pub light_shadows: Vec<Option<[f32; 3]>>,
+    /// The emissive brushes' and screens' lights, after all the others.
+    pub aux_lights: crate::aux_lights::AuxLights,
     /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
     /// index + 1, written into a light's row (`cookie_code`). Only grows.
     pub cookies: Vec<String>,
@@ -386,7 +405,7 @@ pub struct Scene {
     /// The lights the weapon pickups are lit by, the key they were gathered
     /// under and a version bumped with it.
     pickup_lights: Vec<crate::sprites::PickupLight>,
-    pickup_lights_key: Option<(u64, u64, u64, Option<u64>)>,
+    pickup_lights_key: Option<(u64, u64, (u64, u64), Option<u64>)>,
     pickup_lights_version: u64,
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
@@ -440,6 +459,7 @@ pub struct Scene {
     /// The drawn brushes' 2D descriptions, gathered again only when the
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
+    tags: Vec<Tag2D>,
     labels_gen: Option<u64>,
     /// Brush slots drawn away from where they were authored (Play's
     /// runtime transforms), and the (runtime generation, scene generation)
@@ -500,6 +520,7 @@ impl Scene {
             lights: Vec::new(),
             lights_version: 0,
             light_shadows: Vec::new(),
+            aux_lights: Default::default(),
             cookies: Vec::new(),
             effects: Default::default(),
             placed: Default::default(),
@@ -532,6 +553,7 @@ impl Scene {
             see_through: Default::default(),
             sky_map: (None, String::new()),
             labels: Vec::new(),
+            tags: Vec::new(),
             labels_gen: None,
             posed: HashSet::new(),
             pose_seen: None,
@@ -946,6 +968,7 @@ impl Scene {
                     let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
                     let mut it = derive_thing(kind, [p.x, p.y, p.z], !sprite, editor_only);
                     it.group = group;
+                    it.tag = tag_of(&world.things.props[row], crate::hierarchy_menu::THING_TAG_KEY);
                     it
                 }
             };
@@ -1090,7 +1113,7 @@ impl Scene {
         let key = (
             self.lights_version,
             self.effects.lights_version,
-            self.sprites.rocket_lights_version,
+            (self.sprites.rocket_lights_version, self.aux_lights.version),
             if play {
                 Some(self.entities.version())
             } else {
@@ -1124,6 +1147,7 @@ impl Scene {
                 self.sprites
                     .rocket_lights
                     .iter()
+                    .chain(&self.aux_lights.rows)
                     .map(|r| crate::sprites::PickupLight::of_row(r, false)),
             );
             self.pickup_lights = lights;
@@ -1407,7 +1431,7 @@ impl Scene {
     /// The drawn brushes' 2D descriptions (the filters' hidden left out),
     /// gathered again only after the scene changed: a view places them
     /// each frame, it does not derive them.
-    pub fn labels_2d(&mut self) -> &[Label2D] {
+    pub fn labels_2d(&mut self) -> (&[Label2D], &[Tag2D]) {
         if self.labels_gen != Some(self.generation) {
             self.labels_gen = Some(self.generation);
             self.labels = self
@@ -1417,8 +1441,13 @@ impl Scene {
                 .filter(|it| !it.filtered)
                 .filter_map(|it| it.label.as_deref().cloned())
                 .collect();
+            let tag = |it: &Item, thing| it.tag.map(|colour| Tag2D { lo: it.lo, hi: it.hi, colour, thing });
+            let drawn = |i: &&Item| !i.filtered;
+            self.tags = (self.brushes.iter().flatten().filter(drawn).filter_map(|i| tag(i, false)))
+                .chain(self.things.iter().flatten().filter(drawn).filter_map(|i| tag(i, true)))
+                .collect();
         }
-        &self.labels
+        (&self.labels, &self.tags)
     }
 
     /// One 2D view's live fill triangles and segments, overlay included
@@ -1677,6 +1706,7 @@ fn empty_item() -> Item {
         fill: Default::default(),
         segs: Default::default(),
         label: None,
+        tag: None,
         home: None,
         spans: [None; SPANS],
         caster: None,
@@ -1715,6 +1745,7 @@ fn derive_brush(
     if flags & bf::HIDDEN != 0 || brush::is_curve(rec) {
         return it;
     }
+    it.tag = tag_of(rec, crate::hierarchy_menu::TAG_KEY);
     let (pen, fill) = brush_style_2d(rec);
     // A trigger's, fog's or gravity volume's pen is dashed while unselected
     // (a negative width; the selected pen is solid); a mover door is filled

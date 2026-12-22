@@ -70,6 +70,7 @@ mod hud_text;
 mod io_ui;
 mod items_ui;
 mod key_hud;
+mod level_change;
 mod mirror_gfx;
 mod mirror_ui;
 mod csg_ui;
@@ -87,6 +88,7 @@ mod passes;
 mod play_ui;
 mod preview_ui;
 mod portal_gfx;
+mod procedural_ui;
 mod profiler;
 mod props_ui;
 mod qt;
@@ -171,6 +173,11 @@ pub(crate) struct ConsolePick {
 pub(crate) struct App {
     pub(crate) ed: Editor,
     pub(crate) root: PathBuf,
+    /// The PlayerStart the next Play starts at (a level change's
+    /// destination spawn; none: the map's primary).
+    pub(crate) next_spawn: Option<String>,
+    /// Whether the console command being run is the map's own.
+    pub(crate) map_command: bool,
     pub(crate) scene: Scene,
     pub(crate) ui: ui::UiState,
     /// Play's session, here while the frame reads it; on the simulation
@@ -731,7 +738,7 @@ impl App {
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
             self.session =
-                PlaySession::start_prepared(&mut self.ed.world, &self.root, &mut self.ed.grid_prep);
+                PlaySession::start_prepared_at(&mut self.ed.world, &self.root, &mut self.ed.grid_prep, self.next_spawn.take().as_deref());
             self.stream_play();
             if let Some(s) = self.session.as_mut() {
                 s.set_camera_mode(self.ui.camera_mode);
@@ -920,6 +927,18 @@ impl App {
         };
         self.gui_screens
             .sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near, now);
+        // The light the emissive brushes and screens give, GIFs by the
+        // clock Play's texture lights keep (their first frame in the editor).
+        let clock = self.session.as_ref().map_or(0.0, |s| s.texture_lights.clock);
+        let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        self.scene.aux_lights.sync(
+            &self.root,
+            &mut self.ed.world,
+            runtime.as_ref().map(|r| r as &dyn fio_physics::MoverRuntime),
+            &self.gui_screens.emitters,
+            self.gui_screens.emitters_version,
+            clock,
+        );
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
@@ -1207,6 +1226,7 @@ impl App {
             || self.ui.previews.running()
             // A GIF plays on a GUI screen.
             || self.gui_screens.animating
+            || self.scene.aux_lights.measuring()
             || self.opts.max_frames.is_some()
             || self.ui.flying
             || full
@@ -1592,6 +1612,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     App {
         ed,
         root,
+        next_spawn: None,
+        map_command: false,
         scene,
         ui: ui::UiState::new(settings),
         session: None,
@@ -1994,6 +2016,8 @@ fn main() {
     let mut app = App {
         ed,
         root,
+        next_spawn: None,
+        map_command: false,
         scene,
         ui: ui::UiState::new(settings),
         session: None,

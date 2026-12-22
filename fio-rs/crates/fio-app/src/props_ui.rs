@@ -527,7 +527,7 @@ impl App {
     /// The page's tab bar (`_Style.TAB_BAR`).
     fn page_tabs(&mut self, ui: &mut egui::Ui) {
         let f = crate::qt::font(ui);
-        let h = (f.size * 1.35 + 10.0).round();
+        let h = crate::qt::tab_height(ui);
         let avail = ui.available_width();
         let mut x = 0.0;
         let tabs = self.page.tabs.clone();

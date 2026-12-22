@@ -53,7 +53,6 @@ impl App {
 
     /// Write the open map to its autosave file now, and wait for it
     /// (`_write_autosave()`); the file, or `None` if it could not be written.
-    #[allow(dead_code)] // for `keep_unsaved_work`
     pub(crate) fn autosave_now(&mut self) -> Option<PathBuf> {
         self.wait_for_autosave();
         self.write_view_filters();
@@ -74,7 +73,6 @@ impl App {
     /// holds what the author built, not what the game did to it. Call it
     /// before the scene is replaced; `None` when there was nothing to keep
     /// or it could not be written (said either way).
-    #[allow(dead_code)] // called where a level change in Play lands
     pub(crate) fn keep_unsaved_work(&mut self) -> Option<PathBuf> {
         self.sim_home();
         if self.session.is_some() {

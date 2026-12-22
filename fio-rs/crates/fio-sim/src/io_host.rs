@@ -59,6 +59,8 @@ pub struct LevelChange {
     pub target_map: Option<String>,
     pub destination_spawn: String,
     pub generate: bool,
+    /// `generator_params`: the generator's settings for a generated level.
+    pub generator_params: Option<Map>,
 }
 
 /// Gameplay state owned by the session besides the player and the grid.
@@ -879,12 +881,14 @@ pub fn level_change(props: &Map, parameter: &str) -> LevelChange {
             target_map: None,
             destination_spawn: String::new(),
             generate: true,
+            generator_params: props.get("generator_params").and_then(Value::as_object).cloned(),
         };
     }
     LevelChange {
         target_map: target,
         destination_spawn: spawn,
         generate: false,
+        generator_params: None,
     }
 }
 

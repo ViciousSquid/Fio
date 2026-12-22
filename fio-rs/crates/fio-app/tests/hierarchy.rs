@@ -13,7 +13,7 @@ fn fixture(name: &str) -> Value {
 }
 
 fn map(name: &str) -> World {
-    let maps = fio_diff::workspace_root().parent().unwrap().join("maps");
+    let maps = fio_diff::workspace_root().join("../maps");
     load_world(maps.join(name).to_str().unwrap()).unwrap()
 }
 

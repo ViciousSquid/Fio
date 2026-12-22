@@ -198,7 +198,7 @@ pub fn build(w: &World, sort: Sort) -> Rows {
     let group: Vec<String> = w.things.props.iter().map(group_name).collect();
     let order = sorted(sort, &labels, |r| {
         let p = &w.things.props[r];
-        let place = if p.contains_key("color") { 2u8 } else { u8::from(on(p, "hidden")) };
+        let place = if p.contains_key("color") || p.contains_key(crate::hierarchy_menu::THING_TAG_KEY) { 2u8 } else { u8::from(on(p, "hidden")) };
         (w.things.kind[r].to_lowercase(), place)
     });
     let order = grouped(order, &group);
