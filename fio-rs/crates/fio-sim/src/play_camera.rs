@@ -331,6 +331,16 @@ impl PlaySession {
         }
     }
 
+    /// The player as a mirror shows them, whatever the camera.
+    pub fn reflected_body(&self) -> Option<Body> {
+        let eye = self.render_eye();
+        let away = Eye {
+            pos: add(eye.pos, [0.0, 4.0 * HIDE_NEAR, 0.0]),
+            ..eye
+        };
+        self.marine(&eye, &away)
+    }
+
     fn firing(&self) -> bool {
         (0.0..SHOOT_HOLD).contains(&(self.clock - self.arms.last_shot))
     }

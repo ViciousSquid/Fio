@@ -323,6 +323,7 @@ type BuiltFor = (
     u64,
     Option<u32>,
     Option<SpriteInstance>,
+    (u64, bool),
     u64,
 );
 
@@ -340,12 +341,48 @@ const WALK_JUMP: f64 = 48.0;
 const PLAYER_SLOT: u32 = u32::MAX;
 
 /// The four walk pictures beside a soldier's `idle_<view>.png` (Rust-only;
-/// `tools/make_walk_frames.py`): `walk_<1..4>_<view>.png`.
+/// `tools/make_walk_frames.py`): `walk_<1..4>_<view>.png`; beside its
+/// `shoot_<view>.png`, shooting as it walks: `shoot_walk_<1..4>_<view>.png`.
 pub fn walk_images(idle: &str) -> Option<[String; 4]> {
     let (folder, name) = idle.rsplit_once('/')?;
-    let view = name.strip_prefix("idle_")?.strip_suffix(".png")?;
+    let name = name.strip_suffix(".png")?;
+    let (view, walk) = match name.strip_prefix("idle_") {
+        Some(view) => (view, "walk"),
+        None => (name.strip_prefix("shoot_")?, "shoot_walk"),
+    };
     matches!(view, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8")
-        .then(|| std::array::from_fn(|n| format!("{folder}/walk_{}_{view}.png", n + 1)))
+        .then(|| std::array::from_fn(|n| format!("{folder}/{walk}_{}_{view}.png", n + 1)))
+}
+
+/// What a monster wearing `path` looks like from straight above (Rust-only;
+/// `tools/make_overhead_sprites.py`): the picture beside it standing still
+/// and, for one with legs, its four steps. `None`: not a monster's own
+/// standing, shooting or dead picture.
+pub fn top_images(path: &str) -> Option<(String, Option<[String; 4]>)> {
+    let (folder, name) = path.rsplit_once('/')?;
+    let monster = folder.strip_prefix("assets/sprites/monsters/")?;
+    let pose = name.strip_suffix(".png")?;
+    let pose = pose.split_once('_').map_or(pose, |(pose, _)| pose);
+    let walk = match pose {
+        "idle" => Some("walk"),
+        "shoot" => Some("shoot_walk"),
+        "dead" => None,
+        _ => return None,
+    };
+    let steps = walk
+        .filter(|_| monster.starts_with("human"))
+        .map(|w| std::array::from_fn(|n| format!("{folder}/top_{w}_{}.png", n + 1)));
+    Some((format!("{folder}/top_{pose}.png"), steps))
+}
+
+/// A sprite recipe's pictures from above, loaded once Overhead first shows
+/// it and worn once all can be drawn.
+#[derive(Clone, Debug)]
+struct Top {
+    paths: Vec<String>,
+    /// The still picture, then the steps.
+    ids: Vec<u32>,
+    ready: bool,
 }
 
 /// A sprite recipe's walk pictures. They load after every other picture and
@@ -398,9 +435,9 @@ fn body_images(pose: Pose) -> Vec<String> {
             .flat_map(|v| {
                 let idle = format!("{MARINE}/idle_{v}.png");
                 let walk = walk_images(&idle).unwrap();
-                [idle, format!("{MARINE}/shoot_{v}.png")]
-                    .into_iter()
-                    .chain(walk)
+                let shoot = format!("{MARINE}/shoot_{v}.png");
+                let firing = walk_images(&shoot).unwrap();
+                [idle, shoot].into_iter().chain(walk).chain(firing)
             })
             .chain([format!("{MARINE}/dead.png")])
             .collect(),
@@ -426,7 +463,8 @@ fn body_image(b: &Body, eye: [f64; 3], walk: Option<u8>) -> String {
         Pose::Marine { firing, .. } => {
             let view = view_rotation(b.pos, b.angle.to_degrees(), eye) + 1;
             match walk {
-                _ if firing => format!("{MARINE}/shoot_{view}.png"),
+                Some(n) if firing => format!("{MARINE}/shoot_walk_{}_{view}.png", n + 1),
+                None if firing => format!("{MARINE}/shoot_{view}.png"),
                 Some(n) => format!("{MARINE}/walk_{}_{view}.png", n + 1),
                 None => format!("{MARINE}/idle_{view}.png"),
             }
@@ -459,6 +497,16 @@ pub struct Sprites {
     /// The player, where the play camera shows them (`play_camera`): drawn
     /// among the sprites.
     player: Option<SpriteInstance>,
+    /// The mirrors the view may show (`mirror_views`): the eye behind each
+    /// glass and the player's body as it sees it; a version that moves with
+    /// them.
+    mirrors: Vec<([f64; 3], Option<SpriteInstance>)>,
+    mirrors_version: u64,
+    /// The instances as each mirror sees them, one list after the other, and
+    /// a version that moves with those.
+    pub mirrored: Vec<SpriteInstance>,
+    pub mirror_ranges: Vec<std::ops::Range<u32>>,
+    pub mirrored_version: u64,
     /// Which bodies' pictures are loaded (marine, ground).
     bodies: [bool; 2],
     /// The soldiers' steps by slot, the walk picture each wears now, and a
@@ -468,6 +516,10 @@ pub struct Sprites {
     walking_version: u64,
     /// The walk pictures of each sprite recipe.
     walk_by_recipe: Vec<Walk>,
+    /// Seen from straight above (Overhead): the monsters lie flat, in their
+    /// pictures from above, by recipe.
+    above: bool,
+    top_by_recipe: Vec<Option<Top>>,
     /// The `[Appearance]` pickup look the rows are drawn under.
     pub look: PickupLook,
     /// Each sprite row's pickup columns, by slot (None: not a pickup), made
@@ -525,6 +577,7 @@ impl Sprites {
         textures: Option<&mut crate::textures::Textures>,
     ) {
         let mut walk = None;
+        self.above = body.is_some_and(|b| matches!(b.pose, Pose::Ground { .. }));
         if let Some(b) = body {
             let grounded = matches!(b.pose, Pose::Marine { grounded: true, .. });
             let at = [b.pos[0], b.pos[2]];
@@ -535,7 +588,8 @@ impl Sprites {
             };
             let gait = self.gaits.entry(PLAYER_SLOT).or_insert(new);
             walk = gait.step(at, grounded, now);
-        } else {
+        } else if self.mirrors.is_empty() {
+            // (A mirror may show them walking all the same.)
             self.gaits.remove(&PLAYER_SLOT);
         }
         self.player = body.zip(textures).and_then(|(b, t)| {
@@ -555,9 +609,40 @@ impl Sprites {
         });
     }
 
+    /// The reflections the view may show, and the player as they show them.
+    /// After [`Sprites::set_player`], whose steps the body in them takes.
+    pub fn set_mirrors(
+        &mut self,
+        nodes: &[crate::mirror_views::Node],
+        body: Option<&Body>,
+        now: f64,
+        mut textures: Option<&mut crate::textures::Textures>,
+    ) {
+        if nodes.is_empty() && self.mirrors.is_empty() {
+            return;
+        }
+        let (shown, above) = (std::mem::take(&mut self.player), self.above);
+        let mirrors: Vec<_> = nodes
+            .iter()
+            .map(|n| {
+                let eye = n.eye;
+                self.set_player(body, eye, now, textures.as_deref_mut());
+                (eye, self.player.take())
+            })
+            .collect();
+        (self.player, self.above) = (shown, above);
+        if mirrors != self.mirrors {
+            self.mirrors = mirrors;
+            self.mirrors_version += 1;
+        }
+    }
+
     /// Start loading the walk pictures of recipes resolved since the last
     /// call, and take those that have arrived.
     pub fn load_walks(&mut self, textures: &mut crate::textures::Textures) {
+        if self.above {
+            self.load_tops(textures);
+        }
         let mut named = Vec::new();
         for walk in &mut self.walk_by_recipe {
             match walk {
@@ -584,6 +669,42 @@ impl Sprites {
                     [Some(a), Some(b), Some(c), Some(d)] => Walk::Loading([a, b, c, d]),
                     _ => Walk::None,
                 };
+            }
+        }
+    }
+
+    /// The same for the pictures from above.
+    fn load_tops(&mut self, textures: &mut crate::textures::Textures) {
+        let mut named = Vec::new();
+        for top in &mut self.top_by_recipe {
+            match top {
+                Some(t) if t.ready => {}
+                Some(t) if t.ids.is_empty() => {
+                    if t.paths.iter().all(|p| textures.has(p)) {
+                        named.extend(t.paths.iter().cloned());
+                    } else {
+                        *top = None;
+                    }
+                }
+                Some(t) if t.ids.iter().all(|&id| textures.is_shown(id)) => {
+                    t.ready = true;
+                    self.walking_version += 1;
+                }
+                _ => {}
+            }
+        }
+        if named.is_empty() {
+            return;
+        }
+        textures.preload_paths(named.iter().map(String::as_str));
+        for top in &mut self.top_by_recipe {
+            let Some(t) = top.as_mut().filter(|t| t.ids.is_empty()) else {
+                continue;
+            };
+            let ids: Option<Vec<u32>> = t.paths.iter().map(|p| textures.lookup_path(p)).collect();
+            match ids {
+                Some(ids) => t.ids = ids,
+                None => *top = None,
             }
         }
     }
@@ -690,7 +811,8 @@ impl Sprites {
             lights_key,
             picked_slot,
             self.player,
-            self.walking_version,
+            (self.walking_version, self.above),
+            self.mirrors_version,
         );
         if self.built_for == Some(key) {
             return false;
@@ -706,9 +828,21 @@ impl Sprites {
                     return Some((t, None));
                 }
                 let path = sprite_path(name, folder)?;
-                Some((load(&path)?, walk_images(&path)))
+                Some((load(&path)?, Some(path)))
             });
-            let (tex, walk) = tex.map_or((None, None), |(t, w)| (Some(t), w));
+            let (tex, path) = tex.map_or((None, None), |(t, p)| (Some(t), p));
+            let walk = path.as_deref().and_then(walk_images);
+            self.top_by_recipe
+                .push(path.as_deref().and_then(top_images).map(|(still, steps)| {
+                    Top {
+                        paths: [still]
+                            .into_iter()
+                            .chain(steps.into_iter().flatten())
+                            .collect(),
+                        ids: Vec::new(),
+                        ready: false,
+                    }
+                }));
             self.walk_by_recipe
                 .push(walk.map_or(Walk::None, Walk::Named));
             // No picture at all: the first it names, for the Missing list.
@@ -717,6 +851,44 @@ impl Sprites {
             }
             self.tex_by_recipe.push(tex);
         }
+        let player = self.player;
+        let above = self.above;
+        let instances = self.rows_from(table, eye, above, frame, picked_slot, player, &mut load);
+        // The same as each mirror sees them, one list after the other.
+        let mut mirrored = Vec::new();
+        self.mirror_ranges.clear();
+        for i in 0..self.mirrors.len() {
+            let (eye, player) = self.mirrors[i];
+            let from = mirrored.len() as u32;
+            let rows = self.rows_from(table, eye, false, frame, picked_slot, player, &mut load);
+            mirrored.extend(rows);
+            self.mirror_ranges.push(from..mirrored.len() as u32);
+        }
+        if mirrored != self.mirrored {
+            self.mirrored = mirrored;
+            self.mirrored_version += 1;
+        }
+        if instances != self.instances {
+            self.instances = instances;
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// The rows as `eye` sees them, back to front, with the player's body;
+    /// `above`: the monsters lying flat, from straight above.
+    #[allow(clippy::too_many_arguments)]
+    fn rows_from(
+        &mut self,
+        table: &EntityTable,
+        eye: [f64; 3],
+        above: bool,
+        frame: Option<&PickupFrame<'_>>,
+        picked_slot: Option<u32>,
+        player: Option<SpriteInstance>,
+        load: &mut impl FnMut(&str) -> Option<u32>,
+    ) -> Vec<SpriteInstance> {
         let mut rows: Vec<(f64, SpriteInstance)> = Vec::with_capacity(self.sprite_rows.len());
         for &slot in &self.sprite_rows {
             let slot = slot as usize;
@@ -738,6 +910,23 @@ impl Sprites {
                 if let Some(Walk::Ready(ids)) = walk {
                     tex = Some(ids[usize::from(n)]);
                 }
+            }
+            let (mut size, mut yaw) = (table.sprite_size(slot), table.sprite_fixed_yaw(slot));
+            // One standing along another up (a gravity volume) stays so.
+            let top = usize::try_from(key)
+                .ok()
+                .filter(|_| above && yaw > -20001.0)
+                .and_then(|k| self.top_by_recipe.get(k)?.as_ref())
+                .filter(|t| t.ready);
+            if let Some(t) = top {
+                let step = self.walking.get(&(slot as u32));
+                let step = step.and_then(|&n| t.ids.get(1 + usize::from(n)));
+                tex = Some(*step.unwrap_or(&t.ids[0]));
+                // As wide as it is tall: a soldier's shoulders fill the
+                // picture as the player's do.
+                size = [size[1]; 2];
+                let turn = table.monster_angle(slot).to_radians();
+                yaw = (-40000.0 - 1000.0 * turn.rem_euclid(std::f64::consts::TAU)) as f32;
             }
             let (mut spin, mut edge, mut light) = ([0.0f32; 4], [0.0f32; 3], [0.0f32; 3]);
             if let Some(p) = pickup {
@@ -778,8 +967,8 @@ impl Sprites {
                 -d,
                 SpriteInstance {
                     pos: pos.map(|v| v as f32),
-                    size: table.sprite_size(slot),
-                    fixed_yaw: table.sprite_fixed_yaw(slot),
+                    size,
+                    fixed_yaw: yaw,
                     alpha: table.render_alpha(slot) + table.sprite_wound(slot),
                     tex,
                     spin,
@@ -793,20 +982,14 @@ impl Sprites {
                 },
             ));
         }
-        if let Some(p) = self.player {
+        if let Some(p) = player {
             let d = (f64::from(p.pos[0]) - eye[0]).powi(2) + (f64::from(p.pos[2]) - eye[2]).powi(2);
             rows.push((-d, p));
         }
         // Back to front by XZ distance; a stable sort keeps table order
         // among equals, as Python's.
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let instances: Vec<SpriteInstance> = rows.into_iter().map(|(_, i)| i).collect();
-        if instances != self.instances {
-            self.instances = instances;
-            self.version += 1;
-            return true;
-        }
-        false
+        rows.into_iter().map(|(_, i)| i).collect()
     }
 
     /// The image each recipe not resolved yet tries first: decoded together
@@ -1338,19 +1521,39 @@ mod tests {
         let w = walk_images("assets/sprites/monsters/human/variant1/idle_5.png").unwrap();
         assert_eq!(w[2], "assets/sprites/monsters/human/variant1/walk_3_5.png");
         assert_eq!(walk_images("assets/sprites/monsters/human/idle.png"), None);
-        assert_eq!(
-            walk_images("assets/sprites/monsters/human/shoot_1.png"),
-            None
-        );
+        let w = walk_images("assets/sprites/monsters/human/shoot_1.png").unwrap();
+        assert_eq!(w[0], "assets/sprites/monsters/human/shoot_walk_1_1.png");
+        assert_eq!(walk_images("assets/sprites/monsters/human/dead.png"), None);
         // Every soldier has all of them.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         for folder in ["human", "human/variant1"] {
             for v in 1..=8 {
-                let idle = format!("assets/sprites/monsters/{folder}/idle_{v}.png");
-                for p in walk_images(&idle).unwrap() {
-                    assert!(root.join(&p).is_file(), "{p}");
+                for pose in ["idle", "shoot"] {
+                    let still = format!("assets/sprites/monsters/{folder}/{pose}_{v}.png");
+                    for p in walk_images(&still).unwrap() {
+                        assert!(root.join(&p).is_file(), "{p}");
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_monster_has_its_pictures_from_above() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for folder in ["human", "human/variant1", "flying", "flying/variant1"] {
+            for name in ["idle_3", "shoot_8", "dead"] {
+                let own = format!("assets/sprites/monsters/{folder}/{name}.png");
+                let (still, steps) = top_images(&own).unwrap();
+                let walks = folder.starts_with("human") && name != "dead";
+                assert_eq!(steps.is_some(), walks);
+                for p in [still].iter().chain(steps.iter().flatten()) {
+                    assert!(root.join(p).is_file(), "{p}");
+                }
+            }
+        }
+        // A picture of the mapper's own stands up as it did.
+        assert_eq!(top_images("assets/sprites/mine/idle_1.png"), None);
+        assert_eq!(top_images("assets/sprites/monsters/projectile.png"), None);
     }
 }

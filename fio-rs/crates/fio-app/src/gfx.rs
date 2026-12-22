@@ -258,7 +258,7 @@ fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>,
     var o: VO;
     o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
     o.tex_id = tex_map[u32(layer + 0.5)];
-    o.unlit = select(0u, 1u, bits > 1.5);
+    o.unlit = select(0u, 1u, bits > 1.5 && bits < 3.5);
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     // An editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
     if (abs(bits - 3.0) < 0.5 && u.ambient.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
@@ -877,6 +877,16 @@ impl Camera {
             f[2] + s[2] * a + u[2] * b,
         ]
     }
+    /// What a cut view's (`clip`) depth `d` at `(x, y)` (-1..1, y up) stands
+    /// for: `r[3] / (d - (r[0] * x + r[1] * y + r[2]))` along the view. Zeros:
+    /// the view is not cut.
+    pub(crate) fn cut_depth(&self, aspect: f32, far: f32) -> [f32; 4] {
+        if self.clip.is_none() {
+            return [0.0; 4];
+        }
+        let p = self.projection(aspect, far);
+        [p[2] / p[0], p[6] / p[5], -p[10], p[14]]
+    }
     /// Column-major view-projection (right-handed, Y up, depth 0..1).
     pub(crate) fn view_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
         let (f, s, u) = self.basis();
@@ -900,6 +910,16 @@ impl Camera {
             dot(f, e),
             1.0,
         ];
+        let proj = self.projection(aspect, far);
+        let mut out = [0.0f32; 16];
+        for c in 0..4 {
+            for r in 0..4 {
+                out[c * 4 + r] = (0..4).map(|k| proj[k * 4 + r] * view[c * 4 + k]).sum();
+            }
+        }
+        out
+    }
+    fn projection(&self, aspect: f32, far: f32) -> [f32; 16] {
         let (near, t) = (self.near, (self.fov_y.to_radians() / 2.0).tan());
         let mut proj = [
             1.0 / (t * aspect),
@@ -924,8 +944,10 @@ impl Camera {
             // replaced so its near plane is that one and its far plane goes
             // through the frustum's far corner on the plane's side (depth
             // 0..1: the row is `C / (C . Q)`, `Q` that corner).
+            let (f, s, u) = self.basis();
+            let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
             let n = [nx, ny, nz];
-            let c = [dot(s, n), dot(u, n), -dot(f, n), dot(n, e) + d];
+            let c = [dot(s, n), dot(u, n), -dot(f, n), dot(n, self.pos) + d];
             let q = [
                 if c[0] >= 0.0 { 1.0 } else { -1.0 } / proj[0],
                 if c[1] >= 0.0 { 1.0 } else { -1.0 } / proj[5],
@@ -939,13 +961,7 @@ impl Camera {
                 }
             }
         }
-        let mut out = [0.0f32; 16];
-        for c in 0..4 {
-            for r in 0..4 {
-                out[c * 4 + r] = (0..4).map(|k| proj[k * 4 + r] * view[c * 4 + k]).sum();
-            }
-        }
-        out
+        proj
     }
 }
 
@@ -1015,6 +1031,9 @@ struct FrameStandIn {
 /// The first target slot of the portal views, and how many there are.
 const PORTAL_SLOT: usize = 4;
 const MAX_PORTALS: usize = fio_app::portal_views::MAX_PORTALS;
+/// The first target slot of the mirrors' views, and how many there are.
+const MIRROR_SLOT: usize = PORTAL_SLOT + MAX_PORTALS;
+const MAX_MIRRORS: usize = fio_app::mirror_views::MAX_MIRRORS;
 
 /// The HDR target's format.
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -1154,13 +1173,23 @@ pub struct Gfx {
     overlay: [GpuPool; 3],
     /// 0: the 3D view, 1..=3 the 2D views, then the portal views
     /// ([`PORTAL_SLOT`]..).
-    targets: [Option<Target>; PORTAL_SLOT + MAX_PORTALS],
+    targets: [Option<Target>; MIRROR_SLOT + MAX_MIRRORS],
     /// Play's portal views (portal_gfx.rs), the portals' rows as the scene
     /// last gave them and their version, whether apertures are drawn
     /// depth-clamped.
     portal: crate::portal_gfx::PortalPass,
     portal_rows: Vec<fio_app::portal_views::PortalRow>,
     portal_rows_seen: Option<u64>,
+    /// The mirrors (mirror_gfx.rs): those the 3D view may show, as the
+    /// scene last gave them, and which of them each mirror slot now draws.
+    mirror: crate::mirror_gfx::MirrorPass,
+    mirrors: Vec<fio_app::mirror_views::Mirror>,
+    mirror_nodes: Vec<fio_app::mirror_views::Node>,
+    /// The part of the target drawn (x, y, width, height): of a mirror's
+    /// picture, what shows; `None`: all.
+    view_part: Option<[u32; 4]>,
+    mirrors_seen: Option<u64>,
+    mirror_slots: [usize; MAX_MIRRORS],
     depth_clamp: bool,
     /// egui texture updates not yet applied (kept across a lost frame).
     pending: egui::TexturesDelta,
@@ -1734,9 +1763,9 @@ impl Gfx {
         });
         let mut ubufs = Vec::new();
         let mut binds = Vec::new();
-        // The 3D view, the 2D views, then the portal views (3D).
+        // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
-        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS));
+        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS));
         for size in sizes {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2024,6 +2053,17 @@ impl Gfx {
             DEPTH_FORMAT,
             depth_clamp,
         );
+        let mirror = crate::mirror_gfx::MirrorPass::new(
+            &device,
+            &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("mirrors"),
+                source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", prelude, crate::mirror_gfx::MIRROR_WGSL).into()),
+            }),
+            [&bgl, &tex_layout, &light_layout],
+            [SCENE_FORMAT, HDR_FORMAT],
+            DEPTH_FORMAT,
+            depth_clamp,
+        );
         let post = crate::hd_post::Post::new(&device, &queue, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone());
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
@@ -2133,6 +2173,12 @@ impl Gfx {
             portal,
             portal_rows: Vec::new(),
             portal_rows_seen: None,
+            mirror,
+            mirrors: Vec::new(),
+            mirror_nodes: Vec::new(),
+            view_part: None,
+            mirrors_seen: None,
+            mirror_slots: [0; MAX_MIRRORS],
             depth_clamp,
             pending: Default::default(),
             tex_layout,
@@ -2212,6 +2258,13 @@ impl Gfx {
         if self.portal_rows_seen != Some(scene.portals_version) {
             self.portal_rows_seen = Some(scene.portals_version);
             self.portal_rows.clone_from(&scene.portals);
+        }
+        // The mirrors in reach (copied when one changed).
+        if self.mirrors_seen != Some(scene.mirrors.version) {
+            self.mirrors_seen = Some(scene.mirrors.version);
+            self.mirrors.clone_from(&scene.mirrors.near);
+            self.mirror_nodes.clone_from(&scene.mirrors.nodes);
+            self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
@@ -2655,6 +2708,7 @@ impl Gfx {
                             self.clock.to_bits().hash(&mut h);
                         }
                     }
+                    self.mirrors_seen.hash(&mut h);
                     let (u, clear) = self.view_uniform(cam, size);
                     (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
                     (u, clear)
@@ -2696,9 +2750,10 @@ impl Gfx {
             t.drawn = Some(key);
             self.views_drawn_last += 1;
             if let ViewJob::D3(cam) = job {
-                // Play's portal views, each into its own target, before
-                // the view that shows them.
+                // Play's portal views and the mirrors', each into its own
+                // target, before the view that shows them.
                 self.draw_portal_views(enc, cam, size, clear);
+                self.draw_mirror_views(enc, cam, size, clear);
             }
 
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
@@ -2776,16 +2831,7 @@ impl Gfx {
                 clip: Some(v.clip.map(|x| x as f32)),
                 ..*cam
             };
-            let (u, _) = self.view_uniform(&vcam, size);
-            self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
-            if self.tris.len > 0 {
-                let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
-                let [x, y, z] = vcam.pos;
-                self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
-            }
-            self.draw_3d(enc, slot, &vcam, clear, hd);
-            let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
-            self.queue.submit([done.finish()]);
+            self.draw_inner_view(enc, slot, &vcam, size, clear, hd);
         }
         let pictures: Vec<&wgpu::TextureView> = (0..views.len())
             .map(|i| {
@@ -2808,7 +2854,89 @@ impl Gfx {
         });
     }
 
-    /// Portal view target `slot` at `size`: colour and depth as the 3D
+    /// The world from `cam` into portal or mirror target `slot`, submitted:
+    /// the next view writes the buffers the views share.
+    fn draw_inner_view(&mut self, enc: &mut wgpu::CommandEncoder, slot: usize, cam: &Camera, size: [u32; 2], clear: wgpu::Color, hd: bool) {
+        let (u, _) = self.view_uniform(cam, size);
+        self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
+        if self.tris.len > 0 {
+            let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+            let [x, y, z] = cam.pos;
+            self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
+        }
+        self.draw_3d(enc, slot, cam, clear, hd);
+        let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
+        self.queue.submit([done.finish()]);
+    }
+
+    /// The mirrors in view and those seen in them (`mirror_views::in_view`):
+    /// the world from the eye's place behind each glass, with the glass as
+    /// the near plane, into a target of its own ([`MIRROR_SLOT`]..), what is
+    /// seen in it first; a target is free again once the view that shows it
+    /// is drawn. A portal seen in a mirror, or a mirror in a portal, shows
+    /// no picture.
+    fn draw_mirror_views(&mut self, enc: &mut wgpu::CommandEncoder, cam: &Camera, size: [u32; 2], clear: wgpu::Color) {
+        self.mirror.clear();
+        if self.mirror_nodes.is_empty() {
+            return;
+        }
+        fio_prof::scope!("mirror views");
+        let aspect = size[0] as f32 / size[1] as f32;
+        let far = self.fog.far;
+        let (f, _, up) = cam.basis();
+        let v32 = |v: [f64; 3]| v.map(|x| x as f32);
+        let at = |[eye, f, up]: [[f64; 3]; 3], clip: Option<[f64; 4]>| Camera {
+            pos: v32(eye),
+            view: Some([v32(f), v32(up)]),
+            clip: clip.map(|c| c.map(|x| x as f32)),
+            ..*cam
+        };
+        let look = [cam.pos, f, up].map(|v| v.map(f64::from));
+        let shown = fio_app::mirror_views::in_view(&self.mirrors, &self.mirror_nodes, look, |look, clip| {
+            at(look, clip).view_proj(aspect, far).map(f64::from)
+        });
+        let hd = self.renderer == fio_app::renderers::Renderer::Advanced;
+        // Every view comes after those it is seen in: backwards, before them.
+        let mut slot_of = [0; MAX_MIRRORS];
+        let mut free: Vec<usize> = (0..MAX_MIRRORS).rev().collect();
+        for (i, s) in shown.iter().enumerate().rev() {
+            let inner: Vec<usize> = (0..shown.len()).filter(|&k| shown[k].within == Some(i)).collect();
+            self.hang_mirrors(&inner, &shown, &slot_of, hd);
+            let slot = free.pop().expect("a target for each");
+            slot_of[i] = slot;
+            self.mirror_slots[slot] = s.node;
+            self.portal_target(MIRROR_SLOT + slot, size);
+            // Only the part of it that shows, a pixel over.
+            let [w, h] = size.map(f64::from);
+            let px = |v: f64, n: f64| ((v * 0.5 + 0.5) * n).clamp(0.0, n);
+            let (x0, x1) = (px(s.part[0], w).floor() - 1.0, px(s.part[2], w).ceil() + 1.0);
+            let (y0, y1) = (px(-s.part[3], h).floor() - 1.0, px(-s.part[1], h).ceil() + 1.0);
+            let (x0, y0) = (x0.max(0.0) as u32, y0.max(0.0) as u32);
+            let (x1, y1) = ((x1 as u32).min(size[0]), (y1 as u32).min(size[1]));
+            self.view_part = Some([x0, y0, x1 - x0, y1 - y0]);
+            self.draw_inner_view(enc, MIRROR_SLOT + slot, &at(s.look, Some(s.clip)), size, clear, hd);
+            self.view_part = None;
+            free.extend(inner.iter().map(|&k| slot_of[k]));
+        }
+        let outer: Vec<usize> = (0..shown.len()).filter(|&k| shown[k].within.is_none()).collect();
+        self.hang_mirrors(&outer, &shown, &slot_of, hd);
+    }
+
+    /// The mirrors the next view shows: `which` of `shown`, with the pictures
+    /// drawn for them.
+    fn hang_mirrors(&mut self, which: &[usize], shown: &[fio_app::mirror_views::Shown], slot_of: &[usize; MAX_MIRRORS], hd: bool) {
+        let pictures = which.iter().map(|&k| {
+            let t = self.targets[MIRROR_SLOT + slot_of[k]].as_ref().expect("mirror target");
+            let picture = match (hd, t.hd.as_ref()) {
+                (true, Some(x)) => &x.hdr,
+                _ => &t.view,
+            };
+            (shown[k].node, picture)
+        });
+        self.mirror.prepare(&self.device, pictures);
+    }
+
+    /// Portal or mirror view target `slot` at `size`: colour and depth as the 3D
     /// view's (Advanced's targets made by its first frame).
     fn portal_target(&mut self, slot: usize, size: [u32; 2]) {
         if self.targets[slot].as_ref().is_some_and(|t| t.size == size) {
@@ -2885,11 +3013,13 @@ impl Gfx {
             }
         }
         let size = self.targets[slot].as_ref().expect("target").size;
+        let mirror = slot.checked_sub(MIRROR_SLOT).map(|k| self.mirror_slots[k]);
         {
             fio_prof::scope!("shadow maps");
             let view = crate::passes::View {
                 hd,
                 cam,
+                mirror,
                 size,
                 groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
                 far: self.fog.far,
@@ -2966,6 +3096,7 @@ impl Gfx {
         let view = crate::passes::View {
             hd,
             cam,
+            mirror,
             size,
             far: self.fog.far,
             groups: [&self.binds[slot], &self.textures.bind, lights],
@@ -3003,6 +3134,9 @@ impl Gfx {
                     pass.set_bind_group(0, &self.binds[slot], &[]);
                     pass.set_bind_group(1, &self.textures.bind, &[]);
                     pass.set_bind_group(2, &self.light_bind, &[]);
+                    if let Some([x, y, w, h]) = self.view_part {
+                        pass.set_scissor_rect(x, y, w, h);
+                    }
                     if self.tris.len > 0 {
                         // The material maps (hd_material_gpu.rs).
                         pass.set_bind_group(3, &self.hd_materials.bind, &[]);
@@ -3149,6 +3283,10 @@ impl Gfx {
         // read-only, so kept), or Advanced's shafts read it at the finish.
         let keep = plan.splits() || hd.is_some_and(|(_, f)| f.sun().is_some());
         let mut pass = begin_view(enc, colour, Some(depth), clear, DepthUse::Write { keep });
+        let part = self.view_part;
+        if let Some([x, y, w, h]) = part {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         work.passes += 1;
         pass.set_bind_group(0, &self.binds[slot], &[]);
         pass.set_bind_group(1, &self.textures.bind, &[]);
@@ -3201,6 +3339,9 @@ impl Gfx {
                     work.colour_copies += 1;
                 }
                 pass = begin_view(enc, colour, Some(depth), None, DepthUse::Read);
+                if let Some([x, y, w, h]) = part {
+                    pass.set_scissor_rect(x, y, w, h);
+                }
                 work.passes += 1;
                 lights = view.groups[2];
                 pass.set_bind_group(0, &self.binds[slot], &[]);
@@ -3218,6 +3359,9 @@ impl Gfx {
                 // The portal views over their apertures, the opaque world
                 // drawn: depth still written here.
                 self.portal.draw_views(&mut pass, hd.is_some());
+            }
+            if (slot == 0 || slot >= MIRROR_SLOT) && st == Stage::Opaque {
+                self.mirror.draw(&mut pass, hd.is_some());
             }
         }
         resolved
@@ -3352,3 +3496,36 @@ impl Gfx {
 #[cfg(test)]
 #[path = "gui_gfx_test.rs"]
 mod gui_gfx_test;
+
+#[cfg(test)]
+mod tests {
+    use super::Camera;
+
+    /// A cut view's depth gives back the distance it was drawn at, all over
+    /// the view (blood, scorches and explosions in a mirror or a portal).
+    #[test]
+    fn a_cut_views_depth_gives_back_the_distance() {
+        let cam = Camera {
+            pos: [40.0, 60.0, 500.0],
+            yaw: 0.4,
+            pitch: -0.2,
+            fov_y: 90.0,
+            near: 0.1,
+            view: None,
+            clip: Some([0.8, 0.1, 0.59, -400.0]),
+        };
+        let (aspect, far) = (1.5, 4096.0);
+        let (r, vp) = (cam.cut_depth(aspect, far), cam.view_proj(aspect, far));
+        for (x, y) in [(0.0, 0.0), (-0.9, 0.4), (0.7, -0.8), (0.95, 0.95)] {
+            let ray = cam.ray([x, y], aspect);
+            for t in [150.0, 700.0, 2500.0f32] {
+                let p = [0, 1, 2].map(|k| cam.pos[k] + ray[k] * t);
+                let row = |k: usize| vp[k] * p[0] + vp[4 + k] * p[1] + vp[8 + k] * p[2] + vp[12 + k];
+                let d = row(2) / row(3);
+                let back = r[3] / (d - (r[0] * x + r[1] * y + r[2]));
+                assert!((back - t).abs() < t * 0.01, "{x} {y} {t}: {back}");
+            }
+        }
+        assert_eq!(Camera { clip: None, ..cam }.cut_depth(aspect, far), [0.0; 4]);
+    }
+}

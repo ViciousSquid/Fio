@@ -64,6 +64,8 @@ mod hud;
 mod hud_text;
 mod io_ui;
 mod key_hud;
+mod mirror_gfx;
+mod mirror_ui;
 mod owner;
 mod passes;
 mod play_ui;
@@ -856,6 +858,9 @@ impl App {
             Some(s) => s.view().eye.pos,
             None => self.cam.pos.map(f64::from),
         };
+        // The mirrors it may see, then the entities, as they are seen in them.
+        self.scene
+            .sync_mirrors(eye, self.ui.view_distance.far_plane());
         self.scene
             .sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
         // A scripted run's render clocks are its frames (`fio_app::clock`).

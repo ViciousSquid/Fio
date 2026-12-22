@@ -188,6 +188,8 @@ struct Item {
     id: Box<str>,
     lo: [f64; 3],
     hi: [f64; 3],
+    /// Has a mirror face, and its own Fade Distance (`mirror_views`).
+    mirror: Option<Option<f64>>,
     /// Untinted derived data.
     tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
@@ -395,6 +397,10 @@ pub struct Scene {
     /// version moved whenever a row changes ([`Scene::sync_portals`]).
     pub portals: Vec<crate::portal_views::PortalRow>,
     pub portals_version: u64,
+    /// The mirrors, as the 3D view may show them.
+    pub mirrors: crate::mirror_views::Mirrors,
+    /// The brushes with a mirror face (some may have lost theirs since).
+    mirror_slots: std::collections::BTreeSet<u32>,
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
@@ -504,6 +510,8 @@ impl Scene {
             objects_version: 0,
             portals: Vec::new(),
             portals_version: 0,
+            mirrors: Default::default(),
+            mirror_slots: Default::default(),
             collision: Default::default(),
             debug: Default::default(),
             water_cheap: false,
@@ -732,6 +740,7 @@ impl Scene {
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
         self.posed.clear();
+        self.mirror_slots.clear();
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -956,6 +965,9 @@ impl Scene {
             match k {
                 Key::Brush(_) => {
                     it.id = world.brushes.ids[row].clone();
+                    if it.mirror.is_some() {
+                        self.mirror_slots.insert(h.slot);
+                    }
                     let rec = &world.brushes.records[row];
                     (it.lo, it.hi) = if world.brushes.is_away(row) {
                         // Parked and on the disk (disk streaming): its box.
@@ -1120,6 +1132,12 @@ impl Scene {
             session.map_or(0.0, |s| s.render_clock()),
             textures.as_mut(),
         );
+        self.sprites.set_mirrors(
+            &self.mirrors.nodes,
+            session.and_then(|s| s.reflected_body()).as_ref(),
+            session.map_or(0.0, |s| s.render_clock()),
+            textures.as_mut(),
+        );
         let sprites = self.sprites.update_with_pick(
             &self.entities,
             play,
@@ -1140,6 +1158,29 @@ impl Scene {
             );
         }
         sprites
+    }
+
+    /// The mirror faces drawn, where their brushes are now.
+    pub(crate) fn mirror_triangles(&mut self) -> Vec<crate::mirror_views::Tri> {
+        let mut out = Vec::new();
+        let (brushes, tris) = (&self.brushes, &self.pools.tris.data);
+        self.mirror_slots.retain(|&slot| {
+            let item = brushes.get(slot as usize).and_then(Option::as_ref);
+            let Some((it, fade)) = item.and_then(|it| Some((it, it.mirror?))) else {
+                return false;
+            };
+            if let Some(s) = it.spans[0] {
+                let drawn = &tris[s.start as usize..(s.start + s.cap) as usize];
+                for t in drawn.chunks_exact(3) {
+                    if t[0][crate::mapview::V_BITS] == crate::mapview::FACE_MIRROR {
+                        let corner = |v: &Vertex| ([v[0], v[1], v[2]], [v[3], v[4], v[5]]);
+                        out.push(([corner(&t[0]), corner(&t[1]), corner(&t[2])], fade));
+                    }
+                }
+            }
+            true
+        });
+        out
     }
 
     /// Play's portals for this frame (`EntityTable`'s portal columns):
@@ -1604,6 +1645,7 @@ fn empty_item() -> Item {
         group: 0,
         filtered: false,
         all_nodraw: false,
+        mirror: None,
         id: Box::from(""),
         lo: [0.0; 3],
         hi: [0.0; 3],
@@ -1629,10 +1671,13 @@ fn derive_brush(
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     if brush_mesh(rec, flags, &mut local, &mut idx, tex) {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();
-        it.all_nodraw = it
+        let bits = |v: &Vertex, b: f32| v[crate::mapview::V_BITS] == b;
+        it.mirror = it
             .tris
             .iter()
-            .all(|v| v[crate::mapview::V_BITS] == crate::mapview::FACE_NODRAW);
+            .any(|v| bits(v, crate::mapview::FACE_MIRROR))
+            .then(|| crate::mirror_views::fade_of(rec));
+        it.all_nodraw = it.tris.iter().all(|v| bits(v, crate::mapview::FACE_NODRAW));
         for v in &local {
             for a in 0..3 {
                 bounds.0[a] = bounds.0[a].min(v[a] as f64);

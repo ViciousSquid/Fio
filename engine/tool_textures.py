@@ -30,7 +30,10 @@ GRAVITY = 'tools/gravity.jpg'
 #: A GUI surface (engine.gui_surface): unlike the others a face texture
 #: that is drawn -- the GUI the brush holds for the face shows over it.
 GUI = 'tools/gui.png'
-ALL = (CLIP, NODRAW, TRIGGER, GRAVITY, GUI)
+#: A mirror: the Rust renderer draws the world reflected in the face
+#: (fio-rs/PARITY.md, "Mirrors"); here it is a texture like any other.
+MIRROR = 'tools/mirror.jpg'
+ALL = (CLIP, NODRAW, TRIGGER, GRAVITY, GUI, MIRROR)
 
 #: Never listed by the asset browser: a trigger or gravity volume is made by
 #: its checkbox or menu, which gives it its texture (engine.brush_kinds), not

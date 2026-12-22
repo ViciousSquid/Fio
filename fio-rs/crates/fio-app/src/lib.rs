@@ -39,6 +39,7 @@ pub mod models;
 pub mod pause_menu;
 pub mod pil_resize;
 pub mod play;
+pub mod mirror_views;
 pub mod portal_views;
 pub mod present_stats;
 pub mod props;

@@ -19990,6 +19990,24 @@
       {
        "animated": false,
        "info": "JPG 128x128",
+       "name": "mirror.jpg",
+       "path": "assets/textures/tools/mirror.jpg",
+       "size": [
+        128,
+        128
+       ],
+       "span": [
+        1,
+        1
+       ],
+       "thumb": [
+        90,
+        90
+       ]
+      },
+      {
+       "animated": false,
+       "info": "JPG 128x128",
        "name": "nodraw.jpg",
        "path": "assets/textures/tools/nodraw.jpg",
        "size": [
@@ -20030,6 +20048,24 @@
        "info": "PNG 128x128",
        "name": "gui.png",
        "path": "assets/textures/tools/gui.png",
+       "size": [
+        128,
+        128
+       ],
+       "span": [
+        1,
+        1
+       ],
+       "thumb": [
+        90,
+        90
+       ]
+      },
+      {
+       "animated": false,
+       "info": "JPG 128x128",
+       "name": "mirror.jpg",
+       "path": "assets/textures/tools/mirror.jpg",
        "size": [
         128,
         128
@@ -31377,6 +31413,24 @@
        "info": "PNG 128x128",
        "name": "gui.png",
        "path": "assets/textures/tools/gui.png",
+       "size": [
+        128,
+        128
+       ],
+       "span": [
+        1,
+        1
+       ],
+       "thumb": [
+        90,
+        90
+       ]
+      },
+      {
+       "animated": false,
+       "info": "JPG 128x128",
+       "name": "mirror.jpg",
+       "path": "assets/textures/tools/mirror.jpg",
        "size": [
         128,
         128
