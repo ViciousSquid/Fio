@@ -627,6 +627,6 @@ Save, Play and quit: no file in it changed.
   log-out ask about unsaved changes (`fio-app::platform`), and a map opened
   from Finder or dropped on the Dock icon or the window is opened. The bundle
   must name the document types in `Info.plist` for Finder to offer Fio.
-* Shortcuts are Cmd on a Mac as Qt's are, and written so (⇧⌘S); console
+* Shortcuts are Cmd on a Mac as Qt's are, and written so (Shift+Cmd+S); console
   key binds take Cmd for `Ctrl` and Control for `Meta`, as Qt does.
 * **Deviation**: a map named on the command line without `--map` is opened.
