@@ -45,10 +45,10 @@ impl App {
                             } else {
                                 resp.on_hover_text("This face has no GUI yet: Edit GUI... makes one.");
                             }
-                            if on.is_some() {
-                                key_row(ui, face, gui_props::key_of(rec, face), &mut key);
-                            }
                         });
+                        if on.is_some() {
+                            key_row(ui, face, gui_props::key_of(rec, face), &mut key);
+                        }
                     }
                 });
             }
@@ -84,11 +84,13 @@ impl App {
                         if resp.on_hover_text(gui_props::ZOOM_TIP).clicked() {
                             wanted = Some((name.clone(), !zoom.unwrap_or(false)));
                         }
-                        key_row(ui, name, keys[pick].clone(), &mut key);
                     } else {
                         resp.on_hover_text("This screen has no GUI to zoom to (it is dark in Play).");
                     }
                 });
+                if screens[pick].1.is_some() {
+                    key_row(ui, &names[pick], keys[pick].clone(), &mut key);
+                }
                 ui.data_mut(|d| d.insert_temp(id, pick));
             }
         }
@@ -111,16 +113,18 @@ impl App {
 /// "Requires key" and, when ticked, which: as a door's.
 fn key_row(ui: &mut egui::Ui, face: &str, needs: Option<String>, wanted: &mut Option<(String, Option<&'static str>)>) {
     use fio_app::forms::KEYS;
-    ui.add_space(12.0);
-    if check(ui, "Requires key", needs.is_some(), true).on_hover_text(gui_props::KEY_TIP).clicked() {
-        *wanted = Some((face.to_string(), needs.is_none().then_some(KEYS[0].0)));
-    }
-    if let Some(name) = needs {
-        let labels: Vec<&str> = KEYS.iter().map(|k| k.1).collect();
-        let mut pick = KEYS.iter().position(|k| k.0 == name).unwrap_or(KEYS.len() - 1);
-        let (r, _) = ui.allocate_exact_size(vec2(110.0, 24.0), Sense::hover());
-        if crate::qt::combo(ui, r, ui.scope_id().with(("gui_key", face)), &mut pick, &labels) {
-            *wanted = Some((face.to_string(), Some(KEYS[pick].0)));
+    ui.horizontal(|ui| {
+        ui.allocate_exact_size(vec2(LABEL_W, 24.0), Sense::hover());
+        if check(ui, "Requires key", needs.is_some(), true).on_hover_text(gui_props::KEY_TIP).clicked() {
+            *wanted = Some((face.to_string(), needs.is_none().then_some(KEYS[0].0)));
         }
-    }
+        if let Some(name) = needs {
+            let labels: Vec<&str> = KEYS.iter().map(|k| k.1).collect();
+            let mut pick = KEYS.iter().position(|k| k.0 == name).unwrap_or(KEYS.len() - 1);
+            let (r, _) = ui.allocate_exact_size(vec2(110.0, 24.0), Sense::hover());
+            if crate::qt::combo(ui, r, ui.scope_id().with(("gui_key", face)), &mut pick, &labels) {
+                *wanted = Some((face.to_string(), Some(KEYS[pick].0)));
+            }
+        }
+    });
 }

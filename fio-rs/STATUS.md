@@ -3172,3 +3172,12 @@ save never catches a pose.
 Play spawns a cutscene's own actors and runs its fights (see "Portals for
 monsters and physics brushes, cutscene fights"). Still to do in Play:
 on-screen images.
+
+## GUI keys, window places, Verhoeven (2026-12-22)
+
+A GUI face can need a key; tool windows open beside the 3D view; gore level 3
+throws blood everywhere (all three in PARITY.md, at the end). Marks upon marks
+no longer go black.
+
+Tests: 1,617 passed, 0 failed, with the GUI Editor, the Terrain Editor, the Logic
+Graph and the wizards merged.

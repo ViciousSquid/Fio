@@ -431,3 +431,42 @@ What is held that does not fit a portal's aperture, as it is turned now, sticks
 on the frame, still in the hands, and the player cannot go through until they
 let go of it, or turn it so that it fits (`Portals::jammed`,
 `hold_player_back`). Python drops it at the portal and lets the player go on.
+
+Blood marks, scorches too, tint the surface as it was before any mark (the
+frame's copy), so marks upon marks keep the blood's colour; Python multiplies
+them, and many together go black. One mark alone looks the same. Wet blood's
+reflection finds its hit by halving the last step, darkens by its own mark and
+fades at the end of its reach.
+
+## Gore level 3, "Verhoeven" (Rust-only)
+
+Python's level 3 is more and larger marks. Here it also has
+(`combat::verhoeven`):
+
+* marks thrown every way, back at the shooter and up at a ceiling too, a pool
+  under the victim, far more of both at a kill, and brighter blood;
+* blood in the air (`BloodSpurt`): out of both sides of a hit; at a kill a
+  burst every way and a fountain that beats for three seconds. A drop's place
+  is worked out from the clock, so nothing is stepped. Drops are drawn after
+  the sprites, stop at no wall (the world hides them) and are not kept in a
+  savegame;
+* a monster that a blast kills bursts as well (`Arms::bleed_blasted`); at the
+  other levels, as in Python, blasts leave no blood.
+
+It keeps 384 marks, the other levels 128. Levels 0 to 2 are as they were.
+`--blood-demo=0..3` shows a level.
+
+## A GUI that needs a key (Rust-only)
+
+`needs_key` and `key_name` on a GUI face, as on a door. Until the player uses
+the screen with that key in hand it shows a lock screen, the key's picture and
+"needed", and takes no presses. `OnUnlocked` and `OnLockedUse` fire. Only in
+Play: the editor shows the GUI itself.
+
+## Tool windows open beside the 3D view (Rust-only)
+
+`App::beside_3d` (`window_place.rs`): Surface Inspector, Decal, Visgroups,
+Debug Tables, Profiler, Terrain Editor, Logic Graph and Cutscenes open clear
+of the 3D view, or over as little of it as the window's size lets them. Not
+the GUI Editor (owner's choice), nor dialogs that must be answered, such as
+the Logic Wizard.

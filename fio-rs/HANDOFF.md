@@ -198,6 +198,11 @@ fails under platform-libm by design.
 * **Monsters and physics brushes through portals**, cutscene fights.
 * **Blood round corners; a held body too big for a portal sticks** (Rust-only).
 * **Surface Inspector, Decal tool, placed decals, Autocaulk.**
+* **GUI Editor** (and split-flap boards that turn, with their clatter),
+  **Terrain Editor, Logic Graph, Logic Wizard, Cutscene Wizard.**
+* **A GUI can need a key**; **tool windows open beside the 3D view**: a new
+  tool window takes its place from `App::beside_3d` (not the GUI Editor);
+  **gore level 3** (PARITY.md, at the end; all Rust-only).
 
 ## Next candidates
 
@@ -208,8 +213,10 @@ fails under platform-libm by design.
 2. **Soma, what is left** at 1,000 bodies: writing the poses back
    (`PropPhysics::apply`, on the World's thread), separation, rest and the
    shapes' points, all still on one core.
-3. **PortalSight** for monsters (seeing through portals). Brush bodies
-   through portals.
+3. **Procedural Map Generator** (opens beside the 3D view), HD Readiness,
+   Custom Items, vertex/edge/face modes, curve drawing, Ctrl+K drag-link: the
+   menus' `todo(...)` rows are the list. The Surface Inspector's GUI button is
+   still disabled, though the GUI Editor is there now.
 4. **Console, what is left:** 9 of Python's 141 command names, each waiting
    for a part of Fio that Rust does not have: wireframe display (2), split screen, player glasses,
    the bot and monster debug windows, kiosk mode, wet decals' reflections,
@@ -221,9 +228,9 @@ fails under platform-libm by design.
 6. **Disk streaming, what is left:** props, parked bodies and assets still
    stay in memory; a map opened for Play alone need not hold it all; an
    editor that holds only what it shows (PARITY.md, "Disk streaming").
-7. **The Terrain Editor** (`terrain_editor.py`, `terrain_brush_*.py`): the
-   drawing side is ready for it.
-8. **Others:** split-flap clatter, player glasses, curve drawing, caustic
+7. **Terrain Editor, what is left:** wireframe, outline handles, properties,
+   brush subtraction. **Cutscenes:** on-screen images.
+8. **Others:** player glasses, caustic
    lights (then on terrain too), plugin bots under gravity.
 
 PARITY.md's "partial" and "missing" rows are the full backlog.

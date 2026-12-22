@@ -132,6 +132,8 @@ pub(crate) struct Opts {
     /// `--film FILE`: every second frame of the 3D view, PPM pictures
     /// one after another (a pipe to `ffmpeg -f image2pipe` will do).
     film: Option<std::cell::RefCell<std::fs::File>>,
+    /// `--blood-demo` with `--film`: its shots are fired on film.
+    demo_shots: bool,
     /// `--turn N`: mouse travel per frame in Play (right is positive).
     turn: f64,
     walk: bool,
@@ -604,7 +606,8 @@ impl App {
             s.add_mouse(dx, dy);
             // A click goes in only when the tick can do something with it
             // (`PlaySession::click`: Python's view gate, plus a held body).
-            if std::mem::take(&mut self.shot) {
+            let filmed = self.opts.demo_shots && matches!(self.frames, 60 | 130 | 200);
+            if std::mem::take(&mut self.shot) || filmed {
                 s.click();
             }
             if let Some(slot) = self.slot.take() {
@@ -1592,6 +1595,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
             screenshot: None,
             view_shot: None,
             film: None,
+            demo_shots: false,
             turn: 0.0,
             walk: false,
             bench: None,
@@ -1991,6 +1995,7 @@ fn main() {
             max_frames,
             screenshot,
             view_shot,
+            demo_shots: blood_demo.is_some() && film.is_some(),
             film,
             turn,
             walk,
@@ -2061,6 +2066,9 @@ fn main() {
                 panic!("--blood-demo map must award the shotgun as starting_weapon");
             }
             s.arms.set_gore_level(gore);
+        }
+        if let (Some(gore), false) = (blood_demo, app.opts.demo_shots) {
+            let s = app.session.as_mut().expect("the demo's session");
             // Give the scene the same settling ticks used by the gameplay
             // integration tests, then fire three real shotgun hits. This
             // exercises hitscan, wound state, world projection and rendering.
