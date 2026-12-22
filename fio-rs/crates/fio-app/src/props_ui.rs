@@ -132,6 +132,7 @@ impl App {
         }
         self.page.form.previewing = self.ui.previews.of(o);
         self.page.form.eye = matches!(o, ObjectRef::Thing(h) if self.ui.previews.eye == Some(h));
+        self.page.form.cycle_at = self.beside_3d(ui.ctx(), crate::forms_ui::CYCLE_SIZE);
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);

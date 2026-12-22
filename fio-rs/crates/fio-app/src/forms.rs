@@ -819,6 +819,8 @@ pub fn project_assets(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<S
     let packed = crate::asset_index::AssetIndex::scan(root).pack_assets(&format!("{}/", dir.trim_end_matches('/')));
     let known = |p: &str| p.rsplit_once('.').is_some_and(|(_, e)| exts.contains(&e.to_lowercase().as_str()));
     out.extend(packed.into_iter().flat_map(|(_, held)| held).filter(|p| known(p)));
+    // A texture's material maps are not pictures to pick.
+    out.retain(|p| !crate::hd_material::is_companion(p));
     out.sort_by_cached_key(|s| (s.to_lowercase(), s.clone()));
     out.dedup();
     out

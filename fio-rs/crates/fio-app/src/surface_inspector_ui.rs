@@ -54,6 +54,10 @@ impl Run {
     }
 }
 
+fn sid(part: &str) -> egui::Id {
+    egui::Id::unique(("surface-inspector", part))
+}
+
 /// A face: its brush (and the brush's id, by which it is found again when an
 /// undo made the brush anew) and its key.
 #[derive(Clone, Debug, PartialEq)]
@@ -818,9 +822,10 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .order(egui::Order::Foreground)
+            .id(sid("window"))
             .default_pos(self.beside_3d(ctx, vec2(W, PANEL_H)));
         if std::mem::take(&mut self.ui.surface.raise) {
+            ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, sid("window")));
             window = window.current_pos(self.beside_3d(ctx, vec2(W, PANEL_H)));
         }
         let win = &mut self.ui.surface;

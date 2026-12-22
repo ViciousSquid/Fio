@@ -36,6 +36,7 @@
 // testing, then goes nowhere unless redirected).
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
+mod asset_pick;
 mod autosave_ui;
 mod bench_suite;
 mod collision_ui;
