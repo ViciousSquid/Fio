@@ -50,7 +50,7 @@ fn text(p: &Map, key: &str, default: &str) -> String {
 }
 
 impl App {
-    fn models(&mut self) -> &mut ModelCollision {
+    pub(crate) fn models(&mut self) -> &mut ModelCollision {
         let root = &self.root;
         self.collision.models.get_or_insert_with(|| ModelCollision::new(root))
     }

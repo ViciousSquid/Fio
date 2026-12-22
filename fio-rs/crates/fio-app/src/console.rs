@@ -422,7 +422,7 @@ pub const ACCEPTED: &[&str] = &[
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
     "bind", "missing", "pos", "r_presentation", "r_vsync", "vsync", "r_waterquality", "waterquality",
-    "reflections", "sg", "hitboxes", "debugsounds",
+    "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
 ];
 
 /// Python's commands this console does not run, and why: each works on a
@@ -435,7 +435,6 @@ pub const UNAVAILABLE: &[(&[&str], &str)] = &[
     (&["monsterdebug"], "there is no monster debug window"),
     (&["r_nativekiosk"], "there is no kiosk mode"),
     (&["r_wireframe", "wireframe"], "there is no wireframe display"),
-    (&["decalfade"], "wet decals draw no screen-space reflections"),
 ];
 
 /// Why Python's `cmd` does not run here (`None`: it does, or is not one).

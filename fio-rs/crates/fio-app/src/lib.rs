@@ -38,6 +38,7 @@ pub mod model_obj;
 pub mod models;
 pub mod pause_menu;
 pub mod pil_resize;
+pub mod placed_decals;
 pub mod play;
 pub mod portal_views;
 pub mod present_stats;

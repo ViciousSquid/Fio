@@ -454,6 +454,23 @@ impl App {
         self.request_redraw();
     }
 
+    /// `cmd_decalfade`: how far from the camera wet decals reflect.
+    pub(crate) fn cmd_decalfade(&mut self, a: &str) {
+        let a = a.trim();
+        if a.is_empty() {
+            let now = self.scene.placed.fade.map_or(1536.0, f64::from);
+            return self.log("Info", format!("Decal reflection fade: {} units", App::g(now)));
+        }
+        let Some(v) = a.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0) else {
+            return self.log("Error", "Usage: decalfade <distance>  (0 = no decal reflections)");
+        };
+        self.scene.placed.fade = Some(v as f32);
+        let text = if v == 0.0 { "off".into() } else { format!("{} units", App::g(v)) };
+        self.ui.status = format!("Decal reflections fade: {text}");
+        self.log("Info", format!("Decal reflection fade set to {text}"));
+        self.request_redraw();
+    }
+
     // -- the debug drawing -------------------------------------------------------
 
     /// `cmd_spatial_grid`.

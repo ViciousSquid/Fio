@@ -1024,37 +1024,16 @@ use fio_json::{Map, Value};
 
 /// `apply_texture_to_specific_face`: `rec` with `texture` (a file path) on
 /// face `key`, then `settle_clip_brushes` (a brush now clip or nodraw on
-/// every face drops the kinds such a brush cannot have: their names).
+/// every face drops the kinds such a brush cannot have) and what that says.
 /// None when the face no longer exists.
-pub fn with_texture(rec: &Map, key: &str, texture_path: &str) -> Option<(Map, Vec<String>)> {
+pub fn with_texture(rec: &Map, key: &str, texture_path: &str) -> Option<(Map, Option<String>)> {
     let mut out = rec.clone();
     let edit = fio_geometry::faces::MaterialEdit::default().texture(texture_name(texture_path));
     if !fio_geometry::faces::set_face_material(&mut out, key, &edit) {
         return None;
     }
-    let removed = fio_geometry::kinds::make_clip(&mut out);
-    Some((out, removed))
-}
-
-/// `fit_textures` on a brush (no face picked): `apply_fit` on every face,
-/// the textures left as they are; tool faces (clip, nodraw, trigger) are
-/// left alone.
-pub fn fitted(rec: &Map) -> Map {
-    use fio_geometry::faces;
-    let mut out = rec.clone();
-    for key in faces::face_keys(rec) {
-        if faces::face_record(&out, &key).texture.as_deref().is_some_and(faces::is_tool_texture) {
-            continue;
-        }
-        let pair = |a: f64, b: f64| Value::Array(vec![Value::Float(a), Value::Float(b)]);
-        let edit = faces::MaterialEdit::default()
-            .uv_shift(pair(0.0, 0.0))
-            .uv_scale(pair(1.0, 1.0))
-            .uv_angle(Value::Float(0.0))
-            .uv_natural(Value::Bool(false));
-        faces::set_face_material(&mut out, &key, &edit);
-    }
-    out
+    let said = fio_editor::face_texture::settle_clip(&mut out);
+    Some((out, said))
 }
 
 /// `brush_colour(brush)`: its tint if one was set, else its colour (0-1).

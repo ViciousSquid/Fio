@@ -143,7 +143,6 @@ pub(crate) struct Browser {
     pub texture_pick: Option<(fio_world::Handle, String)>,
     /// The face under the cursor in Face Mode (outlined).
     pub hover_face: Option<(fio_world::Handle, String)>,
-    decal: bool,
     before_decals: Option<(String, Option<String>, bool)>,
     tree_open: bool,
     /// The toolbar strip's scroll and its buttons' whole length.
@@ -182,7 +181,6 @@ impl Default for Browser {
             face_mode: false,
             texture_pick: None,
             hover_face: None,
-            decal: false,
             before_decals: None,
             tree_open: false,
             strip_scroll: 0.0,
@@ -251,6 +249,15 @@ impl Browser {
 
     fn index(&self) -> Arc<AssetIndex> {
         self.index.clone().expect("the browser's index")
+    }
+
+    /// [`Browser::load`], or once the dock has been shown and has its index.
+    fn show(&mut self, t: usize, folder: String, pack: Option<String>, loose: bool) {
+        if self.index.is_some() {
+            return self.load(t, folder, pack, loose);
+        }
+        let tab = &mut self.tabs[t];
+        (tab.folder, tab.pack, tab.loose, tab.stale) = (folder, pack, loose, true);
     }
 
     /// `load_directory(folder, pack, loose)` on asset tab `t`.
@@ -588,9 +595,9 @@ impl App {
                 // The Inspector first (owner's order), then FACE and FIT:
                 // square icons, their names in the tooltips.
                 let r = next(ui, "", 3.0);
-                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("insp"), "", false, true, INSPECTOR_TIP);
+                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("insp"), "", self.ui.surface.open, !playing, INSPECTOR_TIP);
                 if resp.clicked() {
-                    self.ui.status = "Surface Inspector: not in the native editor yet".into();
+                    self.toggle_surface_inspector();
                 }
                 magnifier(ui.painter(), r.center(), w * 0.28);
                 let on = self.ui.assets.face_mode;
@@ -607,10 +614,10 @@ impl App {
                     self.open_tint();
                 }
                 tint_icon(ui.painter(), r.center(), w * 0.32);
-                let d = self.ui.assets.decal;
+                let d = self.ui.decal.active;
                 let r = next(ui, "", 3.0);
-                if crate::qt::vertical_button(ui, r, id.with("decal"), "", d, true, DECAL_TIP).0.clicked() {
-                    self.show_decal_folder(!d);
+                if crate::qt::vertical_button(ui, r, id.with("decal"), "", d, !playing, DECAL_TIP).0.clicked() {
+                    self.set_decal_tool(!d);
                 }
                 decal_icon(ui.painter(), r.center(), w * 0.3);
             }
@@ -991,7 +998,7 @@ impl App {
         }
         self.ui.assets.face_mode = on;
         if on {
-            self.ui.status = "FACE MODE: Select a face to texture (Orange)".into();
+            self.ui.status = "FACE MODE: Select a face to texture (Orange) — Shift+arrows or Page Up/Down rotate it".into();
             self.edit(Command::Select(Vec::new()));
         } else {
             self.ui.status = "FACE MODE: OFF".into();
@@ -1009,6 +1016,10 @@ impl App {
             }
             Some((h, face)) => {
                 self.ui.status = format!("Picked {face}: click a texture to apply it");
+                self.remember_face(h, &face);
+                if self.ui.surface.open {
+                    self.show_surface_inspector(h, &face);
+                }
                 self.ui.assets.texture_pick = Some((h, face));
             }
         }
@@ -1033,42 +1044,12 @@ impl App {
         let Some(r) = self.ed.world.brushes.row(h) else { return };
         match ab::with_texture(&self.ed.world.brushes.records[r], face, &path) {
             None => self.ui.status = "That face no longer exists".into(),
-            Some((record, removed)) => {
+            Some((record, said)) => {
                 self.edit(Command::SetBrushRecord { brush: h, label: "Apply texture".into(), record });
-                self.ui.status = if removed.is_empty() {
-                    format!("Applied to {face}")
-                } else {
-                    format!("Applied to {face}; a clip brush has no {}", removed.join(", "))
-                };
+                self.remember_face(h, face);
+                self.ui.status = said.unwrap_or_else(|| format!("Applied to {face}"));
             }
         }
-    }
-
-    /// FIT (`fit_textures`, no face picked): every face of every selected
-    /// brush, one undo step.
-    fn fit_textures(&mut self) {
-        let brushes: Vec<fio_world::Handle> = self
-            .ed
-            .selection
-            .iter()
-            .filter_map(|o| match o {
-                ObjectRef::Brush(h) => Some(*h),
-                _ => None,
-            })
-            .collect();
-        if brushes.is_empty() {
-            self.ui.status = "Fit: select a brush or pick a face first".into();
-            return;
-        }
-        let commands: Vec<Command> = brushes
-            .iter()
-            .filter_map(|&h| {
-                let r = self.ed.world.brushes.row(h)?;
-                Some(Command::SetBrushRecord { brush: h, label: "Fit".into(), record: ab::fitted(&self.ed.world.brushes.records[r]) })
-            })
-            .collect();
-        self.edit(Command::Together { label: "Fit".into(), commands });
-        self.ui.status = if brushes.len() == 1 { "Fit: all faces".into() } else { format!("Fit: all faces of {} brushes", brushes.len()) };
     }
 
     fn primary_brush(&self) -> Option<fio_world::Handle> {
@@ -1121,21 +1102,25 @@ impl App {
         }
     }
 
-    /// DECAL: the Decal tool is not ported; the button shows textures/decals
-    /// (remembering the folder shown before) and goes back.
-    fn show_decal_folder(&mut self, on: bool) {
+    /// `show_decal_folder`: textures/decals while the Decal tool is on
+    /// (remembering the folder shown before), then back.
+    pub(super) fn show_decal_folder(&mut self, on: bool) {
+        if on {
+            self.ui.docks.set_visible(DockId::Assets, true);
+        }
         let b = &mut self.ui.assets;
-        b.decal = on;
+        if on {
+            b.tab = 0;
+        }
         let decals = format!("{}/decals", b.tabs[0].spec.root);
         if on {
             if b.tabs[0].folder != decals {
                 b.before_decals = Some((b.tabs[0].folder.clone(), b.tabs[0].pack.clone(), b.tabs[0].loose));
             }
-            b.load(0, decals, None, false);
-            self.ui.status = "Decal Tool: placing decals is not in the native editor yet".into();
+            b.show(0, decals, None, false);
         } else if let Some((f, p, l)) = b.before_decals.take() {
             if b.tabs[0].folder == decals {
-                b.load(0, f, p, l);
+                b.show(0, f, p, l);
             }
         }
     }
@@ -1264,9 +1249,11 @@ impl App {
 
     /// Face Mode in the 3D view: the face under the cursor outlined in
     /// orange; a click textures it. A middle click (any mode) picks the face
-    /// the next texture clicked goes on. Returns whether the view's own
-    /// click handling is to be skipped.
-    pub(super) fn view3d_faces(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response) -> bool {
+    /// the next texture clicked goes on. The Surface Inspector's face stays
+    /// outlined whatever the cursor is over. `clicks`: whether the left
+    /// button is Face Mode's. Returns whether the view's own click handling
+    /// is to be skipped.
+    pub(super) fn view3d_faces(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response, clicks: bool) -> bool {
         self.ui.assets.view3d_rect = rect;
         if resp.clicked_by(PointerButton::Middle) {
             if let Some(p) = resp.interact_pointer_pos() {
@@ -1276,47 +1263,23 @@ impl App {
             }
         }
         if !self.ui.assets.face_mode {
+            self.draw_face_highlights(&ui.painter_at(rect), rect, None);
             return false;
         }
         let hover = resp.hover_pos().and_then(|p| {
             let (o, d) = self.ray_3d(rect, p);
             fio_editor::pick::pick_face(&self.ed.world, o, d, |_| false)
         });
-        if let Some((h, key)) = &hover {
-            if let Some(r) = self.ed.world.brushes.row(*h) {
-                let ring = fio_editor::pick::face_outline(&self.ed.world.brushes.records[r], key);
-                let pts: Vec<egui::Pos2> = ring.iter().filter_map(|v| self.project(rect, *v)).collect();
-                if pts.len() == ring.len() && pts.len() >= 3 {
-                    let painter = ui.painter_at(rect);
-                    painter.add(egui::Shape::convex_polygon(pts.clone(), ORANGE.gamma_multiply(0.25), Stroke::NONE));
-                    painter.add(egui::Shape::closed_line(pts, Stroke::new(2.0, ORANGE)));
-                }
-            }
-        }
+        self.draw_face_highlights(&ui.painter_at(rect), rect, hover.as_ref());
         self.ui.assets.hover_face = hover.clone();
-        if resp.clicked() {
+        if clicks && resp.clicked() {
             if let Some((h, key)) = hover {
                 self.apply_texture_to_face(h, &key, None);
+                self.show_surface_inspector(h, &key);
             }
             return true;
         }
         false
-    }
-
-    /// A world point on the 3D view at `rect`, or None behind the camera.
-    fn project(&self, rect: Rect, v: fio_math::DVec3) -> Option<egui::Pos2> {
-        let (f, s, u) = self.cam.basis();
-        let rel = [v.x as f32 - self.cam.pos[0], v.y as f32 - self.cam.pos[1], v.z as f32 - self.cam.pos[2]];
-        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let z = dot(rel, f);
-        if z <= self.cam.near.max(0.01) {
-            return None;
-        }
-        let t = (self.cam.fov_y.to_radians() / 2.0).tan();
-        let aspect = rect.width() / rect.height();
-        let x = dot(rel, s) / (z * t * aspect);
-        let y = dot(rel, u) / (z * t);
-        Some(pos2(rect.min.x + (x + 1.0) * 0.5 * rect.width(), rect.min.y + (1.0 - y) * 0.5 * rect.height()))
     }
 
     /// View > Asset Browser.
@@ -1602,10 +1565,10 @@ fn house(p: &egui::Painter, c: egui::Pos2, col: Color32) {
     p.rect_stroke(Rect::from_min_max(c + vec2(-4.0, -1.0), c + vec2(4.0, 6.0)), 0.0, s, StrokeKind::Middle);
 }
 
-const FACE_TIP: &str = "Toggle Face Selection Mode\nClick a face in the 3D view to texture it\n(F); a middle click picks a face for the next texture clicked";
-const FIT_TIP: &str = "Fit (Shift+5)\nStretch the texture to span the face exactly -- every face of\nthe selected brushes.";
-const INSPECTOR_TIP: &str = "Open the Surface Inspector (T)\n(not in the native editor yet)";
-const DECAL_TIP: &str = "Decal Tool\nShows textures/decals. Click again to go back to the folder you were in.";
+const FACE_TIP: &str = "Toggle Face Selection Mode\nClick a face in the 3D view to texture it\n(F); a middle click picks a face for the next texture clicked\nShift+arrows or Page Up / Page Down rotate its texture";
+const FIT_TIP: &str = "Fit (Shift+5)\nStretch the texture to span the face exactly -- the Surface\nInspector's face, or every face of the selected brushes.";
+const INSPECTOR_TIP: &str = "Open the Surface Inspector (T)";
+const DECAL_TIP: &str = "Decal Tool\nShows textures/decals: click a surface in the 3D view to place the\nselected image. Click again to go back to the folder you were in.";
 const ADD_TIP: &str = "Add the selected model to the scene\n(double-clicking a model does the same)";
 const SPEAKER_ADD_TIP: &str = "Add a Speaker playing the selected sound\nahead of the 3D view, where it looks";
 /// The Speaker thing's sprite (`sprites.rs`), the Give to Speaker icon.

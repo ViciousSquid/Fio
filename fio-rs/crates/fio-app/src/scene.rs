@@ -368,6 +368,9 @@ pub struct Scene {
     /// The Effects' rows, scorch decals and lights (`effects`): synced by
     /// [`Scene::sync_effects`].
     pub effects: crate::effects::Effects,
+    /// The placed decals' rows and images (`placed_decals`): synced with
+    /// the entities.
+    pub placed: crate::placed_decals::PlacedDecals,
     /// The brush textures (None: untextured, as in tests without assets).
     pub textures: Option<crate::textures::Textures>,
     /// Entity classes for the filter groups (made on first use).
@@ -493,6 +496,7 @@ impl Scene {
             light_shadows: Vec::new(),
             cookies: Vec::new(),
             effects: Default::default(),
+            placed: Default::default(),
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
@@ -816,6 +820,14 @@ impl Scene {
         };
         if let (Key::Thing(s), true) = (k, geometry) {
             let mut l = live.and_then(|(row, _)| light_of(world, row));
+            // An emissive decal's.
+            if let Some((row, _)) = live.filter(|(r, _)| &*world.things.kind[*r] == "decal") {
+                let p = world.things.pos[row];
+                let props = &world.things.props[row];
+                l = self
+                    .placed
+                    .light_of([p.x, p.y, p.z], props, self.textures.as_mut());
+            }
             // A Light's cookie (`cookie_of`): its image's id and shadow
             // floor in the row's spare float.
             if let (Some(r), Some((row, _))) = (l.as_mut(), live) {
@@ -911,13 +923,15 @@ impl Scene {
                     let kind = &world.things.kind[row];
                     let (group, bits) = self.thing_class(kind, &world.things.props[row]);
                     // The sprite and model passes draw it from the entity
-                    // table, the Effects pass an Effect (`effects`); a row of
-                    // a pass not ported yet (path nodes, portals) is still a
-                    // marker box.
+                    // table, the Effects pass an Effect (`effects`), the
+                    // decals' pass a Decal (`placed`); a row of a pass not
+                    // ported yet (path nodes, portals) is still a marker
+                    // box.
                     let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
                         & (fio_sim::entity_rows::KIND_SPRITE | fio_sim::entity_rows::KIND_MODEL)
                         != 0
-                        || &**kind == fio_sim::explosions::effects::EFFECT_KIND;
+                        || &**kind == fio_sim::explosions::effects::EFFECT_KIND
+                        || &**kind == fio_editor::decal_edit::KIND;
                     // What Play would draw it with: nothing makes its
                     // marker an editor-only one, hidden while playing.
                     let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
@@ -1035,6 +1049,11 @@ impl Scene {
         // The Effects read the same journal (at `sync_effects`).
         self.effects
             .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
+        self.placed
+            .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
+        let selected = &self.selected;
+        self.placed
+            .sync(world, play, |o| selected.contains(&o), self.textures.as_mut());
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);
@@ -1436,7 +1455,8 @@ pub type LightRow = [f32; 16];
 /// source_offset`, box `volume_size` (each at least 8, 256 by default),
 /// radius its reach: source to farthest corner, + 1). None when off
 /// (`state`) or neither. In the editor a hidden light still lights, as in
-/// Python. Emissive decals and effects light nothing here yet.
+/// Python. (An emissive decal's is `PlacedDecals::light_of`, an Effect's
+/// `effects`.)
 fn light_of(world: &World, row: usize) -> Option<LightRow> {
     let kind = &*world.things.kind[row];
     let volume = match kind {

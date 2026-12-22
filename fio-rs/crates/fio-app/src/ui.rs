@@ -16,6 +16,8 @@ use fio_world::ObjectRef;
 
 #[path = "asset_browser_ui.rs"]
 mod asset_browser_ui;
+#[path = "decal_tool_ui.rs"]
+mod decal_tool_ui;
 #[path = "dock_ui.rs"]
 mod dock_ui;
 #[path = "hierarchy_ui.rs"]
@@ -23,6 +25,8 @@ mod hierarchy_ui;
 #[path = "menus.rs"]
 mod menus;
 pub(crate) use menus::Pending;
+#[path = "surface_inspector_ui.rs"]
+mod surface_inspector_ui;
 #[path = "toolbar.rs"]
 mod toolbar;
 
@@ -109,6 +113,10 @@ pub(crate) struct UiState {
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
+    /// The Surface Inspector (T) and the face it is on.
+    surface: surface_inspector_ui::SurfaceWin,
+    /// The Decal tool.
+    decal: decal_tool_ui::DecalTool,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -179,6 +187,8 @@ impl UiState {
             tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
+            surface: Default::default(),
+            decal: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -473,6 +483,8 @@ impl App {
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
+        self.surface_inspector_window(ui.ctx());
+        self.decal_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -507,6 +519,10 @@ impl App {
         if self.playing() {
             return;
         }
+        // The Decal tool's keys and the Surface Inspector's face come first.
+        self.decal_keys(ui);
+        self.surface_keys(ui);
+        let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::SHIFT, Key::Space) {
             self.clone_sel();
         }
@@ -1075,8 +1091,10 @@ impl App {
                 }
             }
         }
-        // Face Mode and the middle click's face pick (the Asset Browser).
-        if self.view3d_faces(ui, rect, &resp) {
+        // Face Mode and the middle click's face pick (the Asset Browser);
+        // the Decal tool takes the left button first.
+        let decals = self.view3d_decals(ui, rect, &resp);
+        if self.view3d_faces(ui, rect, &resp, !decals) || decals {
             return;
         }
         if resp.clicked() {
@@ -1210,6 +1228,7 @@ impl App {
             &label.1,
             egui::FontId::proportional(13.0),
         );
+        self.draw_decal_handles(&painter, kind, to_s);
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
         // angle turned so far.
         if self.ed.rotate_mode {
@@ -1301,8 +1320,12 @@ impl App {
             self.ui.views[idx].pan_pixels([d.x as f64, d.y as f64]);
         }
         let zoom = self.ui.views[idx].zoom;
-        if pressed && hovered && self.ui.pressing.is_none() {
-            if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(ptr) {
+        // A selected decal's edge in hand owns the mouse until it is let go.
+        let resizing = self.decal_resize(idx, ptr.map(to_w), down);
+        if pressed && hovered && self.ui.pressing.is_none() && !resizing {
+            let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
+            let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));
+            if let Some(p) = from {
                 let (tool, at) = (self.ui.tool, to_w(p));
                 self.edit(Command::Press2d {
                     view: kind,

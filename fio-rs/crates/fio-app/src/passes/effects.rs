@@ -203,7 +203,7 @@ fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
 
 /// An image as a texture (array of `layers` frames, top row first), with
 /// its mip chain made on the CPU (box filter), as GL's glGenerateMipmap.
-fn upload(
+pub(super) fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     size: (u32, u32),

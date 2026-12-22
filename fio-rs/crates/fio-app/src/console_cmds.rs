@@ -32,7 +32,7 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "fogdensity" | "fogcolor" | "fogcolour" | "fogvolumetric" | "ambient" | "noclip" | "cam" | "camera" | "phys" | "god"
                 | "buddha" | "notarget" | "setpos" | "teleport" | "image_lodbias" | "tip" | "pick" | "hudstyle"
                 | "hudtext" | "hudopacity" | "hudfade" | "fps" | "message" | "message2" | "message3" | "bind"
-                | "pos" | "vsync" | "waterquality" | "reflections" | "debugsounds"
+                | "pos" | "vsync" | "waterquality" | "reflections" | "decalfade" | "debugsounds"
         )
 }
 
@@ -192,6 +192,7 @@ impl App {
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
+            "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
             "debugsounds" => self.cmd_debug_sounds(a),
@@ -774,7 +775,7 @@ impl App {
     }
 
     /// Python's `f"{value:g}"` for the opacities the HUD takes.
-    fn g(v: f64) -> String {
+    pub(crate) fn g(v: f64) -> String {
         if v == v.trunc() && v.abs() < 1e16 { format!("{}", v as i64) } else { format!("{v}") }
     }
 

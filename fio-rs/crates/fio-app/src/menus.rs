@@ -44,6 +44,10 @@ pub(super) enum A {
     AssetBrowser,
     /// View > Thumbnail Size (`THUMBNAIL_SIZES` index).
     Thumb(u8),
+    /// The Surface Inspector (`toggle_surface_inspector`).
+    SurfaceInspector,
+    Autocaulk,
+    DecalTool,
     /// Not in the native editor yet.
     Todo,
 }
@@ -109,7 +113,7 @@ const SELECT: &[Item] = &[
     todo_check("Edge Mode", "Shift+E"),
     todo_check("Face Mode (geometry)", "Shift+F"),
     Item::Sep,
-    todo("Surface Inspector…", "T"),
+    act("Surface Inspector…", "T", A::SurfaceInspector, "Texture the hovered face, or the selected brush (T)"),
     Item::Sep,
     todo("Cycle Tool / Component Mode", "Q"),
     Item::Sep,
@@ -128,7 +132,7 @@ const VIEW: &[Item] = &[
     Item::Sep,
     check("Asset Browser", "", A::AssetBrowser, "Toggle Asset Browser"),
     Item::Sub("Thumbnail Size", THUMBNAILS),
-    todo("Surface Inspector (T)", ""),
+    check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
     todo_check("Connection Links", "F1"),
     todo_check("Show whole world", ""),
@@ -229,7 +233,7 @@ const CURVE: &[Item] = &[
 const TOOLS: &[Item] = &[
     todo("GUI Editor", ""),
     Item::Sep,
-    todo("Autocaulk", ""),
+    act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
     todo("Cutscenes...", "Ctrl+Shift+C"),
     todo("Custom Items…", ""),
     todo("Logic Graph Editor…", "Ctrl+L"),
@@ -238,7 +242,7 @@ const TOOLS: &[Item] = &[
     Item::Sep,
     todo("Terrain Generator…", ""),
     todo("Procedural Map Generator…", ""),
-    todo_check("Decal Tool", ""),
+    check("Decal Tool", "", A::DecalTool, "Place decals from textures/decals on any surface in the 3D view; Shift-click to select, drag or nudge them (as terrain stamps)"),
     Item::Sep,
 ];
 
@@ -402,6 +406,8 @@ impl App {
             A::ObjectMode => true,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
+            A::SurfaceInspector => self.ui.surface.open,
+            A::DecalTool => self.ui.decal.active,
             A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
             A::Thumb(k) => fio_app::asset_browser::THUMBNAIL_SIZES.get(k as usize).is_some_and(|(n, _)| *n == self.ui.assets.thumb_name),
             _ => false,
@@ -483,6 +489,9 @@ impl App {
                 self.ui.view_filters.show_all();
             }
             A::Area(op) => self.area_select(op),
+            A::SurfaceInspector => self.toggle_surface_inspector(),
+            A::Autocaulk => self.edit(fio_editor::Command::Autocaulk),
+            A::DecalTool => self.set_decal_tool(!self.ui.decal.active),
             A::AssetBrowser => self.toggle_asset_browser(),
             A::Thumb(k) => self.set_thumbnail_size(k as usize),
             A::Todo => {}
@@ -595,6 +604,11 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("[ / ]", "Grid smaller / larger"),
     ("1 / 2", "Select tool / Brush tool"),
     ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
+    ("Shift+S", "Surface Inspector (as T)"),
+    ("F", "Face Mode: click a face to texture it"),
+    ("Page Up / Page Down", "Rotate the face's or the brush's textures"),
+    ("Shift+5", "Fit the textures"),
+    ("Arrows, Shift+Arrows", "Nudge, rotate the Surface Inspector's face"),
     ("Right drag + WASD/QE", "Fly the 3D view"),
 ];
 
