@@ -171,7 +171,7 @@ keep running after Python is gone.
 | Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
 | Procedural map generator | `procedural_map_gen.py`, `procedural_generator.py` | `fio_app::procedural`, `procedural_ui`, `level_change` | done | the generator to the last value for a seed (`tests/procedural.rs`), with `Rules::Fixed` for the maps the app makes; its window beside the 3D view (Tools menu, toolbar). Rust-only (owner, 2026-12-22): the player starts facing the longest open view, never a wall (Python: always angle 0) |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
-| macOS native menu bar | Qt | `fio-app::native_menu`, `menus.rs` | done | the one platform difference allowed |
+| macOS native menu bar | Qt | `fio-app::native_menu`, `menus.rs` | done | the one platform difference allowed; its menus show their shortcuts and the window answers them |
 | A built Fio's own files | `user_paths.py`, `main_window._map_dialog_dir`, `save_level` | `fio-app::user_paths`, `fio-format::user_files` | done | nothing is written inside the install; see "A built Fio, and macOS" |
 
 ## Object identity (UUIDs)
