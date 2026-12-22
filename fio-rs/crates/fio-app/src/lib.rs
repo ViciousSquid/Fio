@@ -55,6 +55,7 @@ pub mod logic_graph;
 pub mod logic_wizard;
 pub mod mapview;
 pub mod missing;
+pub mod native_menu;
 pub mod missing_scan;
 pub mod model_collision;
 pub mod model_glb;

@@ -1744,7 +1744,7 @@ mod tests {
         assert_eq!(walk_images("assets/sprites/monsters/human/dead.png"), None);
         // Every soldier has all of them.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        for folder in ["human", "human/variant1"] {
+        for folder in ["human", "human/variant1", "human/red", "human/blue", "human/yellow"] {
             for v in 1..=8 {
                 for pose in ["idle", "shoot"] {
                     let still = format!("assets/sprites/monsters/{folder}/{pose}_{v}.png");
@@ -1759,7 +1759,7 @@ mod tests {
     #[test]
     fn every_monster_has_its_pictures_from_above() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        for folder in ["human", "human/variant1", "flying", "flying/variant1"] {
+        for folder in ["human", "human/variant1", "human/red", "human/blue", "human/yellow", "flying", "flying/variant1"] {
             for name in ["idle_3", "shoot_8", "dead"] {
                 let own = format!("assets/sprites/monsters/{folder}/{name}.png");
                 let (still, steps) = top_images(&own).unwrap();

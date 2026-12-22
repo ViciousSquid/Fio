@@ -420,6 +420,9 @@ pub struct IoManager {
     pub triggers: TriggerRuntime,
     /// `IO_DEBUG_ENABLED`.
     pub debug_enabled: bool,
+    /// Rust only: the I/O lines also say the value carried, who began the
+    /// chain, and why a wire did nothing (its I/O off, no such input).
+    pub explain: bool,
 }
 
 impl Default for IoManager {
@@ -454,6 +457,7 @@ impl IoManager {
             timing: LogicTiming::default(),
             triggers: TriggerRuntime::default(),
             debug_enabled: true,
+            explain: false,
         }
     }
 
@@ -662,6 +666,25 @@ impl IoManager {
         }
     }
 
+    /// [`IoManager::explain`]'s words after a wire's: ` = value`, ` by who`.
+    fn explained(&self, host: &dyn IoHost, value: &str, source_id: &str, activator_id: &str) -> String {
+        if !self.explain {
+            return String::new();
+        }
+        let mut s = String::new();
+        if !value.is_empty() {
+            s.push_str(" = ");
+            s.push_str(value);
+        }
+        if !activator_id.is_empty() && activator_id != source_id {
+            if let Some(name) = host.find_by_id(activator_id).map(|e| Self::entity_name(host, e)).filter(|n| !n.is_empty()) {
+                s.push_str(" by ");
+                s.push_str(&name);
+            }
+        }
+        s
+    }
+
     /// `_get_entity_name(entity)`.
     pub fn entity_name(host: &dyn IoHost, e: EntityRef) -> String {
         match host.kind(e) {
@@ -727,6 +750,10 @@ impl IoManager {
         }
         host.on_output(source, output_name, value);
         if !io_enabled(host.props(source)) {
+            if self.explain {
+                let name = Self::entity_name(host, source);
+                self.io_log(host, &format!("{name}.{output_name}: nothing sent, its I/O is switched off"));
+            }
             return;
         }
         let source_name = Self::entity_name(host, source);
@@ -827,9 +854,18 @@ impl IoManager {
             } else {
                 String::new()
             };
+            let more = self.explained(host, &effective, &source_id, &activator_id);
             self.io_log(
                 host,
-                &format!("{}.{} -> {}.{}{}", source_name, output_name, conn.target_name, conn.input_name, delay_str),
+                &format!(
+                    "{}.{} -> {}.{}{}{}",
+                    source_name,
+                    output_name,
+                    conn.target_name,
+                    conn.input_name,
+                    delay_str,
+                    more
+                ),
             );
             if conn.delay > 0.0 {
                 self.pending.push(PendingEvent {
@@ -889,9 +925,16 @@ impl IoManager {
             };
             i += 1;
             if self.current_time >= event.fire_time {
+                let more = self.explained(host, &event.parameter, &event.source_id, &event.activator_id);
                 self.io_log(
                     host,
-                    &format!("[Delayed] {}.{} (from {})", event.target_name, event.input_name, event.source_name),
+                    &format!(
+                        "[Delayed] {}.{} (from {}){}",
+                        event.target_name,
+                        event.input_name,
+                        event.source_name,
+                        more
+                    ),
                 );
                 self.execute_input(
                     host,
@@ -1014,6 +1057,10 @@ impl IoManager {
             return;
         }
         if !io_enabled(host.props(target)) {
+            if self.explain {
+                let name = Self::entity_name(host, target);
+                self.io_log(host, &format!("{name}.{input_name}: ignored, its I/O is switched off"));
+            }
             return;
         }
         if self.chain_aborted {
@@ -1083,7 +1130,12 @@ impl IoManager {
                     host.log("Error", &format!("{}.{} handler failed: {}", entity_type, input_name, e));
                 }
             }
-            None => self.try_generic_input(host, target, input_name, parameter),
+            // A group's members ignore what they do not know: not told.
+            None => {
+                if !self.try_generic_input(host, target, input_name, parameter) && self.explain && !target_name.is_empty() {
+                    self.io_log(host, &format!("{shown_name}.{input_name}: nothing done, a {entity_type} has no such input"));
+                }
+            }
         }
 
         host.touch(target);
@@ -1104,14 +1156,15 @@ impl IoManager {
     }
 
     /// `_try_generic_input(entity, input_name, parameter)`.
-    pub fn try_generic_input(&mut self, host: &mut dyn IoHost, e: EntityRef, input_name: &str, parameter: &str) {
+    /// `false`: no entity has an input of this name.
+    pub fn try_generic_input(&mut self, host: &mut dyn IoHost, e: EntityRef, input_name: &str, parameter: &str) -> bool {
         let lower = input_name.to_lowercase();
         match host.entity_input(self, e, &lower, parameter) {
-            Ok(true) => return,
+            Ok(true) => return true,
             Ok(false) => {}
             Err(err) => {
                 host.log("Error", &format!("{} handler failed: {}", input_name, err));
-                return;
+                return true;
             }
         }
         match lower.as_str() {
@@ -1154,8 +1207,9 @@ impl IoManager {
                     p.remove("tint");
                 }
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     /// `query_keyvalue(store_name, key)`: the entity's value when a store

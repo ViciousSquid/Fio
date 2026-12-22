@@ -16,6 +16,9 @@ pub const SHADOW_BIAS_DEFAULT: f64 = 1.0;
 /// `engine.monster_constants`.
 pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
 pub const MONSTER_VARIANTS: [&str; 1] = ["variant1"]; // the same for both types
+/// Rust only (owner): the soldier in other colours. Not among those a
+/// spawner draws at random, which are Python's.
+pub const HUMAN_COLOURS: [&str; 3] = ["red", "blue", "yellow"];
 pub fn monster_sprite_size(t: &str) -> (i64, i64) {
     match t {
         "human" => (128, 192),
@@ -383,6 +386,7 @@ pub fn monster_init(c: &mut Ctor<'_>) {
     let variant = match c.get("variant") {
         None => "<None>".to_string(),
         Some(Value::Str(v)) if v == "<None>" || MONSTER_VARIANTS.contains(&v.as_str()) => v.clone(),
+        Some(Value::Str(v)) if monster_type == "human" && HUMAN_COLOURS.contains(&v.as_str()) => v.clone(),
         Some(_) => "<None>".to_string(),
     };
     c.set("variant", Value::Str(variant));

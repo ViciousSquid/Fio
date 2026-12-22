@@ -19,6 +19,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Generated levels** start the player facing the longest open view, never a wall. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Terrain:** every change can be undone, and dragging sculpts. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Tool windows** open beside the 3D view, not over it.
+- **Soldiers** come in red, blue and yellow (Variant). [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+- **The console** shows each output's value, who set it off, and why an input did nothing. [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)
+- **macOS** has its menus along the top of the screen.
 - **Procedural sky:** its clouds drift in Play, and so do their shadows. [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)
 
 ## CHANGED

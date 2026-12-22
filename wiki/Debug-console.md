@@ -38,7 +38,7 @@ Every message has a category, shown as a `[Category]` prefix and used for colour
 
 | Category | Colour | Typical source |
 | --- | --- | --- |
-| `IO` | light blue | I/O dispatch: outputs fired, inputs executed |
+| `IO` | light blue | I/O dispatch: outputs fired, inputs executed. See [Following the I/O](#following-the-io) |
 | `Speaker` | light green | Speaker entities |
 | `Trigger` | orange | Trigger brushes |
 | `Door` | purple | Door brushes |
@@ -63,12 +63,25 @@ Other things you see in the log:
 * **File names** in a message are drawn bold; the folders in front of them are not. Links are bold too, and nothing else is.
 * **Groups**: the `missing` command's listing is drawn as one group in an outline.
 
+### Following the I/O
+
+During Play the console says what set off what. Choose **IO** in **Filter** to see nothing else. *New in 4.0:* each line also gives the value that was sent and who set it off, and an input that did nothing says why.
+
+| Line | Meaning |
+| --- | --- |
+| `Trigger_1 entered by the player` | Something walked into a trigger (`left by` when it goes) |
+| `button.OnTrigger -> door.Fire = 5 by walker` | An output reached its target: the input, its value, and who began it |
+| `lamp.OnTurnedOff -> bell.PlaySound (delay 2s)` | The same, to happen in two seconds. A `[Delayed]` line follows when it does |
+| `door.OnOpened (no connections)` | The output fired, and nothing is wired to it. **Filter Empty** hides these |
+| `door.Opne: nothing done, a door has no such input` | The wire names an input that type does not have |
+| `relay.OnTrigger: nothing sent, its I/O is switched off` | The entity's I/O is disabled |
+
 Toolbar controls:
 
 | Control | Behaviour |
 | --- | --- |
 | **Filter** | `All` or one category from the table above. Selecting an `Entity: <name>` entry (added by clicking an entity name) shows only messages containing that name. |
-| **Filter Empty** | Hide messages containing `(0 connections)` or `(no connections for output` (on by default). |
+| **Filter Empty** | Hide messages containing `(0 connections)` or `(no connections` (on by default). |
 | **Clear** | Empties the view and the logger's buffer. Same as the `clear` command. *In 4.0* the text size follows **Settings > Display > UI Font Size**. |
 | **☰** | Shows or hides the **Hide** column on the right: Movers, Triggers, Doors, Monsters, Pathfinding, Cutscenes, Plugins. |
 

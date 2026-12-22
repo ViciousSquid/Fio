@@ -167,7 +167,7 @@ impl Sprites {
         let alpha = wgpu::BlendState::ALPHA_BLENDING;
         Sprites {
             classic: pipe("sprite_fs", b.scene_format, alpha),
-            hd: pipe("sprite_fs_hd", b.hdr_format, alpha),
+            hd: pipe("sprite_fs_hd", b.hdr_format, super::NO_BLOOM),
             buf: vertex_buffer(b.device, "sprites", 128),
             count: 0,
             seen: None,

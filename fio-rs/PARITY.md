@@ -171,7 +171,7 @@ keep running after Python is gone.
 | Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
 | Procedural map generator | `procedural_map_gen.py`, `procedural_generator.py` | `fio_app::procedural`, `procedural_ui`, `level_change` | done | the generator to the last value for a seed (`tests/procedural.rs`), with `Rules::Fixed` for the maps the app makes; its window beside the 3D view (Tools menu, toolbar). Rust-only (owner, 2026-12-22): the player starts facing the longest open view, never a wall (Python: always angle 0) |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
-| macOS native menu bar | Qt | — | missing | the one platform difference allowed |
+| macOS native menu bar | Qt | `fio-app::native_menu`, `menus.rs` | done | the one platform difference allowed |
 | A built Fio's own files | `user_paths.py`, `main_window._map_dialog_dir`, `save_level` | `fio-app::user_paths`, `fio-format::user_files` | done | nothing is written inside the install; see "A built Fio, and macOS" |
 
 ## Object identity (UUIDs)
@@ -805,3 +805,35 @@ mover, whose words do nothing to it). `spawn`, `delete`, `connect`,
 The Inspect window (`fio-app::inspect`) shows Python's rows (`diff/python/
 emit_inspect_fixtures.py`), read again four times a second in Play too, and
 follows its entity by UUID through Stop.
+
+## The console's I/O, the toolbar's room, a Mac's menus (2026-12-22)
+
+* The Debug Console has Play's I/O (its main purpose, says the owner): every
+  output that fires and input that runs, from the first `OnPlayerSpawn` on.
+  Until now the port's Play kept none (`World::log_io`; the tests and benches
+  still keep none). **Rust only**: a line ends with its value and who set it
+  off (`button.OnTrigger -> door.Fire = 5 by walker`); a touched volume says
+  who came and went; and what did nothing says why (its I/O switched off, no
+  such input on that type). Filter Empty also hides `(no connections)`,
+  which Python writes and its own filter misses.
+* **Rust only** (owner): the tool strip always has every button on screen
+  (`toolbar.rs` `Strip::fitted`). The window has a least size; large buttons
+  shrink to fit, never below the default size; where default buttons do not fit
+  from top to bottom, the strip lies along the top until they do. The setting
+  itself is not changed.
+* macOS: the menus are the system's (`native_menu.rs`), from the one table in
+  `menus.rs`. About, Settings and Quit are in the application menu; Services,
+  Hide and a Window menu are the system's. The keys are shown there and acted
+  on by the window, so typing into a field is never taken for a shortcut.
+  `tests/macos_menu.rs` drives it on a real Mac in CI.
+* `fio-diff` puts Big World's marker back before it compares a trace (Python
+  draws it in Play, this port does not), so both maps are still held to every
+  other bit.
+* **Rust only** (owner): the soldier's variants `red`, `blue` and `yellow`
+  (`assets/sprites/monsters/human/<colour>`: every picture, its green armour in
+  the other colour). Fio 3.6 shows them green. A spawner's Random does not draw
+  them, as its choices are Python's.
+* **Rust only** (owner): in Advanced, sprites and the editor's lines, icons and
+  tints do not glow (`passes::NO_BLOOM`: they mark the frame's alpha, and the
+  bloom leaves marked pixels out). Their own colours are as before. A rocket's
+  glow, fires, explosions and GUI screens still do.

@@ -100,6 +100,8 @@ fn view_pos(uv: vec2<f32>, d: f32) -> vec3<f32> {
     return vec3<f32>((uv * 2.0 - 1.0) / u.proj.xy * -z, z);
 }
 fn view_at(uv: vec2<f32>) -> vec3<f32> { return view_pos(uv, depth_at(uv)); }
+// Without what does not shine (passes.rs `NO_BLOOM`: alpha below nought).
+fn unmarked(t: vec4<f32>) -> vec3<f32> { return enc(t.rgb * clamp(1.0 + 2.0 * t.a, 0.0, 1.0)); }
 // A bilinear read of t0 (linear light) as Python's filter reads its
 // gamma-encoded frame: four texels encoded, then blended (uv as wgpu's).
 fn enc_bilinear(uv: vec2<f32>) -> vec3<f32> {
@@ -109,10 +111,10 @@ fn enc_bilinear(uv: vec2<f32>) -> vec3<f32> {
     let f = x - b;
     let q = vec2<i32>(b);
     let last = size - 1;
-    let a = enc(textureLoad(t0, clamp(q, vec2<i32>(0), last), 0).rgb);
-    let c = enc(textureLoad(t0, clamp(q + vec2<i32>(1, 0), vec2<i32>(0), last), 0).rgb);
-    let d = enc(textureLoad(t0, clamp(q + vec2<i32>(0, 1), vec2<i32>(0), last), 0).rgb);
-    let e = enc(textureLoad(t0, clamp(q + vec2<i32>(1, 1), vec2<i32>(0), last), 0).rgb);
+    let a = unmarked(textureLoad(t0, clamp(q, vec2<i32>(0), last), 0));
+    let c = unmarked(textureLoad(t0, clamp(q + vec2<i32>(1, 0), vec2<i32>(0), last), 0));
+    let d = unmarked(textureLoad(t0, clamp(q + vec2<i32>(0, 1), vec2<i32>(0), last), 0));
+    let e = unmarked(textureLoad(t0, clamp(q + vec2<i32>(1, 1), vec2<i32>(0), last), 0));
     return mix(mix(a, c, f.x), mix(d, e, f.x), f.y);
 }
 "#;

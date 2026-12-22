@@ -76,10 +76,18 @@ libc = "0.2"
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 gilrs = "0.11"
 
-[dev-dependencies]
-fio-diff = { path = "../fio-diff" }
-
-# The application delegate's answers (quit, files opened from Finder); the
-# version wgpu and egui use.
+# The application delegate's answers (quit, files opened from Finder), and the
+# menu bar along the top of the screen (native_menu.rs); the versions wgpu and
+# egui use.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "NSArray", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSResponder", "objc2-core-foundation"] }
+
+# Runs on the main thread, which the system's menus need.
+[[test]]
+name = "macos_menu"
+harness = false
+
+[dev-dependencies]
+fio-diff = { path = "../fio-diff" }

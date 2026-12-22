@@ -426,7 +426,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
     return o;
 }
 @fragment fn lines_fs(i: VO) -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
-@fragment fn lines_fs_hd(i: VO) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(vec3<f32>(1.0)), 1.0); }
+@fragment fn lines_fs_hd(i: VO) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(vec3<f32>(1.0)), -1.0); }
 // The Wireframe display's colour of a point (`wireframe/distance.py`):
 // red and orange up close, through yellow, green and cyan to blue.
 fn wire_colour(wp: vec3<f32>) -> vec3<f32> {

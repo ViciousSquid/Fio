@@ -86,6 +86,29 @@ mod sprites;
 mod terrain;
 mod water;
 
+/// Blending for what shines in no one's eye in Advanced: sprites, and the
+/// editor's lines, icons and tints. Its colour as ever; the frame's alpha
+/// (a surface's reflectance, 0 to 1, used up by the resolve) goes below
+/// nought as far as it covers, which the bloom leaves out
+/// (`hd_post.rs` `enc_bilinear`).
+pub const NO_BLOOM: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendState::ALPHA_BLENDING.color,
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::ReverseSubtract,
+    },
+};
+
+/// [`NO_BLOOM`] into Advanced's frame, plain blending into any other.
+pub fn mark_blend(b: &Build<'_>, format: wgpu::TextureFormat) -> wgpu::BlendState {
+    if format == b.hdr_format {
+        NO_BLOOM
+    } else {
+        wgpu::BlendState::ALPHA_BLENDING
+    }
+}
+
 /// Where in the 3D view's pass a pass draws, in draw order (the order of
 /// the variants).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

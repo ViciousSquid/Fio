@@ -22,7 +22,7 @@ The Scene Hierarchy can also collapse to a narrow strip; see [Scene Hierarchy](h
 
 The tool toolbar can be docked at the top, the bottom or the right of the window, or float. On the right it turns vertical. It cannot be docked on the left. Drag it by its grip, or right-click the grip and choose **Top** or **Right**.
 
-**Large Toolbar Buttons** in **File > Settings… > Display** makes its buttons bigger. The Toolbar Zoom of 3.6 is not in 4.0.
+**Large Toolbar Buttons** in **File > Settings… > Display** makes its buttons bigger. Every button is always on screen: the window cannot be made too small for them, large buttons shrink towards the default size when there is less room, and on a screen too short for a vertical toolbar it lies along the top instead. The Toolbar Zoom of 3.6 is not in 4.0.
 
 ### The 2D views
 
@@ -45,6 +45,8 @@ The layout is the place and size of every panel and of the toolbar, and the Scen
 The layout is also saved when Fio closes, so the editor opens as you left it. It is kept in `[Layout]` in `settings.ini`, apart from the layout of Fio 3.6, so the two do not disturb each other. The keys are fixed.
 
 ## Menu bar
+
+On macOS the menus are in the menu bar at the top of the screen, and **About**, **Settings…** and **Quit** are in the **Fio** menu there. On Windows and Linux they are in the window.
 
 The menus are, in order: **File**, **Edit**, **Select**, **View**, **Filter**, **Curve**, **Tools**, **Debug**, **Plugins** and **Help**.
 

@@ -134,25 +134,80 @@ pub(crate) struct GripDrag {
 /// The grip's depth along the strip (Qt's toolbar handle).
 const GRIP: f32 = 10.0;
 
-impl App {
-    /// The strip's thickness across its run for the current button size.
-    pub(super) fn tool_strip_width(&self) -> f32 {
-        let (icon, _) = metrics(self.ui.settings.big_toolbar_buttons);
-        icon + 16.0 + 2.0
+/// The strip as drawn: where, and its buttons' and Play's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Strip {
+    pub place: ToolbarPlace,
+    icon: f32,
+    play_len: f32,
+}
+
+/// A strip's length along its run.
+fn run_length(icon: f32, play_len: f32, vertical: bool) -> f32 {
+    let mut n = GAP + GRIP;
+    for slot in SLOTS {
+        n += match slot {
+            Slot::Sep => SEPARATOR,
+            // A button is icon + 8 tall and icon + 4 wide.
+            Slot::Button(..) => icon + if vertical { 8.0 } else { 4.0 } + GAP,
+        };
+    }
+    n + play_len + GAP
+}
+
+/// The least room, along its run, a strip needs with default-size buttons.
+pub(crate) fn least_run(vertical: bool) -> f32 {
+    let (icon, play) = metrics(false);
+    run_length(icon, play, vertical)
+}
+
+impl Strip {
+    /// The strip asked for, made to fit `room` with every button in it:
+    /// large buttons shrink, never below the default size; a strip whose
+    /// default buttons do not fit runs the other way (a docked one along
+    /// the top). Where neither fits it lies down, and Play gives up its label's room.
+    pub(super) fn fitted(asked: ToolbarPlace, big: bool, room: egui::Vec2) -> Strip {
+        let along = |vertical: bool| if vertical { room.y } else { room.x };
+        let fits = |vertical: bool| least_run(vertical) <= along(vertical);
+        let v = asked.vertical();
+        let place = if fits(v) || (!v && !fits(true)) {
+            asked
+        } else {
+            match asked {
+                ToolbarPlace::Right => ToolbarPlace::Top,
+                ToolbarPlace::Top | ToolbarPlace::Bottom => ToolbarPlace::Right,
+                ToolbarPlace::Floating { x, y, vertical } => ToolbarPlace::Floating { x, y, vertical: !vertical },
+            }
+        };
+        let v = place.vertical();
+        let (small, large) = (metrics(false), metrics(big));
+        let (lo, hi) = (least_run(v), run_length(large.0, large.1, v));
+        let t = if hi > lo { ((along(v) - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
+        let icon = (small.0 + (large.0 - small.0) * t).floor();
+        let play = small.1 + (large.1 - small.1) * t;
+        let play_len = play.min(along(v) - run_length(icon, 0.0, v)).max(icon + 8.0).floor();
+        Strip { place, icon, play_len }
     }
 
-    /// The strip's length along its run (for a floating strip's window).
-    fn tool_strip_length(&self, vertical: bool) -> f32 {
-        let (icon, play_len) = metrics(self.ui.settings.big_toolbar_buttons);
-        let mut n = GAP + GRIP;
-        for slot in SLOTS {
-            n += match slot {
-                Slot::Sep => SEPARATOR,
-                // A button is icon + 8 tall and icon + 4 wide.
-                Slot::Button(..) => icon + if vertical { 8.0 } else { 4.0 } + GAP,
-            };
-        }
-        n + play_len + GAP
+    /// Its thickness across its run.
+    fn width(&self) -> f32 {
+        self.icon + 16.0 + 2.0
+    }
+
+    /// Its size as a window of its own.
+    fn size(&self) -> egui::Vec2 {
+        let v = self.place.vertical();
+        let l = run_length(self.icon, self.play_len, v);
+        if v { vec2(self.width(), l) } else { vec2(l, self.width()) }
+    }
+}
+
+impl App {
+    /// The strip as it is drawn in `area` (between the menu and status bars;
+    /// a floating one has the whole window).
+    pub(super) fn strip(&self, asked: ToolbarPlace, area: Rect, ctx: &egui::Context) -> Strip {
+        let room = if matches!(asked, ToolbarPlace::Floating { .. }) { ctx.content_rect() } else { area };
+        Strip::fitted(asked, self.ui.settings.big_toolbar_buttons, room.size())
     }
 
     fn tool_on(&self, t: T) -> bool {
@@ -201,11 +256,11 @@ impl App {
 
     /// The strip where `docks.toolbar` puts it: a panel along the right,
     /// top or bottom (called in Qt's panel order), or a floating window.
-    pub(super) fn tool_strip_panel(&mut self, ui: &mut egui::Ui, edge: ToolbarPlace) {
-        if self.ui.docks.toolbar != edge {
+    pub(super) fn tool_strip_panel(&mut self, ui: &mut egui::Ui, edge: ToolbarPlace, strip: Strip) {
+        if strip.place != edge {
             return;
         }
-        let w = self.tool_strip_width();
+        let w = strip.width();
         let panel = match edge {
             ToolbarPlace::Right => egui::Panel::right("tools"),
             ToolbarPlace::Top => egui::Panel::top("tools"),
@@ -219,17 +274,16 @@ impl App {
             .show_separator_line(false)
             .show(ui, |ui| {
                 let r = ui.available_rect_before_wrap();
-                self.tool_strip(ui, r, edge.vertical());
+                self.tool_strip(ui, r, strip);
             });
     }
 
     /// A floating strip: its own small window, moved by its grip.
-    pub(super) fn tool_strip_floating(&mut self, ctx: &egui::Context) {
-        let ToolbarPlace::Floating { x, y, vertical } = self.ui.docks.toolbar else {
+    pub(super) fn tool_strip_floating(&mut self, ctx: &egui::Context, strip: Strip) {
+        let ToolbarPlace::Floating { x, y, .. } = strip.place else {
             return;
         };
-        let (w, l) = (self.tool_strip_width(), self.tool_strip_length(vertical));
-        let size = if vertical { vec2(w, l) } else { vec2(l, w) };
+        let size = strip.size();
         let screen = ctx.content_rect();
         // Kept on screen.
         let min = pos2(x.clamp(screen.left(), (screen.right() - size.x).max(screen.left())), y.clamp(screen.top(), (screen.bottom() - size.y).max(screen.top())));
@@ -241,14 +295,15 @@ impl App {
                 ui.painter().rect_filled(r, 0.0, crate::qt::p().backdrop);
                 ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, crate::qt::p().popup_border), egui::StrokeKind::Inside);
                 ui.allocate_rect(r, Sense::hover());
-                self.tool_strip(ui, r, vertical);
+                self.tool_strip(ui, r, strip);
             });
     }
 
     /// The strip's buttons along `full` (top to bottom, or left to right).
-    fn tool_strip(&mut self, ui: &mut egui::Ui, full: Rect, vertical: bool) {
+    fn tool_strip(&mut self, ui: &mut egui::Ui, full: Rect, strip: Strip) {
         let q = crate::qt::p();
-        let (icon, play_len) = metrics(self.ui.settings.big_toolbar_buttons);
+        let Strip { place, icon, play_len } = strip;
+        let vertical = place.vertical();
         let (bw, bh) = (icon + 4.0, icon + 8.0);
         // Along the run (a) and across it (c).
         let c_mid = if vertical { full.center().x } else { full.center().y };
@@ -360,12 +415,16 @@ impl App {
         let resp = ui.interact(r, egui::Id::NULL.with(egui::IdSalt::new("tool-play")), Sense::click());
         let (base, hover) = if playing { (STOP_RED, STOP_RED_HOVER) } else { (PLAY_GREEN, PLAY_GREEN_HOVER) };
         ui.painter().rect_filled(r, 0.0, if resp.hovered() { hover } else { base });
-        let label = if playing { "Stop" } else { "Play" };
+        let label = match playing {
+            _ if play_len < metrics(false).1 * 0.8 => "",
+            true => "Stop",
+            false => "Play",
+        };
         let font = egui::FontId::new(icon * 0.6, egui::FontFamily::Name("bold".into()));
         let font = if ctx.fonts(|f| f.families().contains(&font.family)) { font } else { egui::FontId::proportional(icon * 0.6) };
         let galley = ui.painter().layout_no_wrap(label.into(), font, Color32::WHITE);
         let icon_len = icon * 0.8;
-        let gap = 6.0;
+        let gap = if label.is_empty() { 0.0 } else { 6.0 };
         let total = icon_len + gap + galley.size().x;
         let tex = self.ui.icons.get(&ctx, &self.root, PLAY_ICON);
         if vertical {
@@ -406,15 +465,13 @@ impl App {
         let Some(p) = ctx.pointer_latest_pos() else { return };
         let was = self.ui.docks.toolbar;
         let target = ToolbarPlace::drop_at(p, area, was);
-        let w = self.tool_strip_width();
-        let ghost = match target {
+        let strip = self.strip(target, area, ctx);
+        let w = strip.width();
+        let ghost = match strip.place {
             ToolbarPlace::Right => Rect::from_min_max(pos2(area.right() - w, area.top()), area.max),
             ToolbarPlace::Top => Rect::from_min_max(area.min, pos2(area.right(), area.top() + w)),
             ToolbarPlace::Bottom => Rect::from_min_max(pos2(area.left(), area.bottom() - w), area.max),
-            ToolbarPlace::Floating { vertical, .. } => {
-                let l = self.tool_strip_length(vertical);
-                Rect::from_min_size(p - drag.grab, if vertical { vec2(w, l) } else { vec2(l, w) })
-            }
+            ToolbarPlace::Floating { .. } => Rect::from_min_size(p - drag.grab, strip.size()),
         };
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::NULL.with(egui::IdSalt::new("tools-ghost"))));
         painter.rect_stroke(ghost, 0.0, Stroke::new(2.0, crate::qt::p().accent), egui::StrokeKind::Inside);
@@ -432,3 +489,44 @@ impl App {
 }
 
 const NOT_YET_TOOL: &str = "Not in the native editor yet";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RIGHT: ToolbarPlace = ToolbarPlace::Right;
+
+    /// Every button inside the room, none smaller than the default.
+    #[track_caller]
+    fn all_in(s: Strip, room: egui::Vec2) {
+        let size = s.size();
+        assert!(size.x <= room.x && size.y <= room.y, "{s:?} is {size:?} in {room:?}");
+        assert!(s.icon >= metrics(false).0, "{s:?}");
+    }
+
+    #[test]
+    fn a_strip_always_fits_its_room() {
+        for big in [false, true] {
+            for place in [RIGHT, ToolbarPlace::Top, ToolbarPlace::Bottom, ToolbarPlace::Floating { x: 0.0, y: 0.0, vertical: true }] {
+                for w in (600..2600).step_by(37) {
+                    for h in (300..1600).step_by(31) {
+                        let room = vec2(w as f32, h as f32);
+                        all_in(Strip::fitted(place, big, room), room);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn large_buttons_shrink_then_the_strip_lies_down() {
+        let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h));
+        assert_eq!((at(true, 1200.0).icon, at(true, 1200.0).play_len), metrics(true));
+        let mid = at(true, 900.0);
+        assert!(mid.place == RIGHT && mid.icon > 26.0 && mid.icon < 40.0, "{mid:?}");
+        let least = least_run(true);
+        assert_eq!(at(true, least), at(false, least));
+        assert_eq!(at(false, least).place, RIGHT);
+        assert_eq!(at(false, least - 1.0).place, ToolbarPlace::Top);
+    }
+}

@@ -58,9 +58,10 @@ impl Gameplay {
         let mut io = IoManager::new();
         fio_logic::register_all_input_handlers(&mut io);
         fio_logic::register_plugin_input_handlers(&mut io);
-        // The log lines cost a format per output and nothing reads them.
-        io.debug_enabled = false;
-        let mut state = GameState::default();
+        // The log lines cost a format per output: only for who reads them.
+        io.debug_enabled = world.log_io;
+        io.explain = world.log_io;
+        let mut state = GameState { log: world.log_io.then(Vec::new), ..GameState::default() };
         state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
         state.brush_cursor = Some(world.subscribe_brushes(ALL));

@@ -1007,6 +1007,19 @@ impl IoManager {
         }
     }
 
+    /// `explain`: who went into or out of a trigger.
+    fn tell_touch<H: TriggerHost>(&self, host: &mut H, brush: EntityRef, what: &str, c: Contact) {
+        if !self.explain {
+            return;
+        }
+        let who = match (c.category, c.entity) {
+            (ActorCategory::Player, _) | (_, None) => "the player".to_string(),
+            (_, Some(e)) => Self::entity_name(host, e),
+        };
+        let name = Self::entity_name(host, brush);
+        host.log("IO", &format!("{name} {what} {who}"));
+    }
+
     /// `_on_trigger_enter(brush, trigger_id, activator_type, activator)`.
     pub fn on_trigger_enter<H: TriggerHost>(
         &mut self,
@@ -1035,6 +1048,7 @@ impl IoManager {
             other => py_str(other),
         };
         let activator = Self::activator_entity(host, c);
+        self.tell_touch(host, brush, "entered by", c);
         match action_value {
             Value::Str(ref s) if s == "teleport" => {
                 let node = host
@@ -1111,6 +1125,7 @@ impl IoManager {
             return;
         }
         let activator = Self::activator_entity(host, c);
+        self.tell_touch(host, brush, "left by", c);
         self.fire_output(host, brush, "OnEndTouch", None, activator);
         host.trigger_event(TriggerEvent::Exit {
             trigger: brush,

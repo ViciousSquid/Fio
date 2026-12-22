@@ -729,6 +729,8 @@ impl App {
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
             self.ed.world.physics_off = !self.ui.settings.prefs.physics;
+            // The logic's `debug_log` lines go to the console.
+            self.ed.world.log_io = true;
             self.session =
                 PlaySession::start_prepared_at(&mut self.ed.world, &self.root, &mut self.ed.grid_prep, self.next_spawn.take().as_deref());
             self.stream_play();
@@ -757,9 +759,7 @@ impl App {
                     self.play_hud.start(&ini, s);
                 }
             }
-            if let Some(s) = self.session.as_mut() {
-                // The logic's `debug_log` lines go to the console.
-                s.gameplay.state.log = Some(Vec::new());
+            if self.session.is_some() {
                 self.tab_before_play = Some(self.ui.console_tab);
                 self.ui.console_tab = true;
             }
@@ -1083,6 +1083,8 @@ impl App {
             return;
         }
         fio_prof::scope!("frame");
+        #[cfg(target_os = "macos")]
+        self.native_menus_frame();
         self.answer_asked();
         let now = Instant::now();
         self.audit_input();
@@ -1129,6 +1131,9 @@ impl App {
             self.loading_panel(ui.ctx());
         });
         drop(ui_span);
+        if self.opts.max_frames.is_none() && self.opts.bench.is_none() && self.suite.is_none() {
+            self.keep_strip_room(&window, &ctx);
+        }
         let mut textures = std::mem::take(&mut full.textures_delta);
         self.egui_state
             .as_mut()
@@ -1349,6 +1354,8 @@ impl ApplicationHandler for App {
             .with_window_icon(window_icon(&self.root))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         let window = Arc::new(el.create_window(attrs).expect("create window"));
+        #[cfg(target_os = "macos")]
+        self.install_native_menus(window.clone());
         let mut gfx = Gfx::new(window.clone());
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
