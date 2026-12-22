@@ -70,8 +70,28 @@ struct TV {
 fn height_at(r: vec4<u32>, i: i32, k: i32) -> f32 {
     return theights[r.y + u32((i + 1) * (i32(r.x) + 3) + k + 1)];
 }
+// A height on a chunk's side whose neighbour is at another detail: both
+// draw the side through the points they share, so no crack opens (Rust-only).
+// `across`: the side runs along x.
+fn side_height(r: Rec, p: vec2<i32>, step: i32, across: bool) -> f32 {
+    let at = select(p.y, p.x, across);
+    let a = (at / step) * step;
+    let b = min(a + step, i32(r.c.x));
+    let ha = height_at(r.c, select(p.x, a, across), select(a, p.y, across));
+    if (a == at) { return ha; }
+    let hb = height_at(r.c, select(p.x, b, across), select(b, p.y, across));
+    return mix(ha, hb, f32(at - a) / f32(step));
+}
 fn grid_point(r: Rec, p: vec2<i32>) -> vec3<f32> {
-    return vec3<f32>(r.at.x + f32(p.x) * r.at.z, height_at(r.c, p.x, p.y), r.at.y + f32(p.y) * r.at.z);
+    let res = i32(r.c.x);
+    let steps = vec4<i32>((vec4<u32>(r.d.w) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(255u));
+    var h: f32;
+    if (p.x == 0 && steps.x > 1) { h = side_height(r, p, steps.x, false); }
+    else if (p.x == res && steps.y > 1) { h = side_height(r, p, steps.y, false); }
+    else if (p.y == 0 && steps.z > 1) { h = side_height(r, p, steps.z, true); }
+    else if (p.y == res && steps.w > 1) { h = side_height(r, p, steps.w, true); }
+    else { h = height_at(r.c, p.x, p.y); }
+    return vec3<f32>(r.at.x + f32(p.x) * r.at.z, h, r.at.y + f32(p.y) * r.at.z);
 }
 fn gradient_colour(l: u32, h: f32) -> vec3<f32> {
     let n = i32(tlooks[l].flags.w);
@@ -114,9 +134,9 @@ fn gradient_colour(l: u32, h: f32) -> vec3<f32> {
     } else {
         let mean = (pa.y + pb.y + pc.y) / 3.0;
         let norm = clamp((mean - r.at.w) / r.more.x, 0.0, 1.0);
-        let seed = select((ix * 1000 + iz) % 100, ((ix + 1000) * 1000 + iz + 1000) % 100, second);
-        let variation = (f32(seed) / 100.0 - 0.5) * 0.08;
-        o.c = clamp(gradient_colour(l, norm) + variation, vec3<f32>(0.0), vec3<f32>(1.0));
+        // Python darkens each triangle by its row in the chunk, a ramp that
+        // starts again at every chunk's side; here all by the ramp's middle.
+        o.c = max(gradient_colour(l, norm) - 0.021, vec3<f32>(0.0));
     }
     let gx = (height_at(r.c, i + 1, k) - height_at(r.c, i - 1, k)) / (2.0 * r.at.z);
     let gz = (height_at(r.c, i, k + 1) - height_at(r.c, i, k - 1)) / (2.0 * r.at.z);

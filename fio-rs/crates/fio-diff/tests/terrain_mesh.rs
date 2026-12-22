@@ -318,7 +318,7 @@ fn empty(job: &Job) -> Product {
             low: 0.0,
             high: 0.0,
         }),
-        What::Grass { .. } => Product::Grass(Vec::new()),
+        What::Grass => Product::Grass(Vec::new()),
     }
 }
 
@@ -387,7 +387,7 @@ fn settle(ground: &mut Ground) -> BTreeMap<(usize, (i64, i64), bool), usize> {
         }
         let src = ground.source().unwrap().clone();
         for (j, made) in jobs.iter().zip(build_all(&src, &jobs)) {
-            let grass = matches!(j.what, What::Grass { .. });
+            let grass = matches!(j.what, What::Grass);
             *out.entry((j.terrain, j.coord, grass)).or_insert(0) += 1;
             ground.store(j, made);
         }

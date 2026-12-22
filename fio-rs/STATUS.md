@@ -2991,3 +2991,24 @@ Python differential 26 passed, 0 failed.
 
 Merged with the terrain and the fog: 1528 passed, 0 failed; the Python
 differential passes.
+
+## No seams in terrain (2026-12-22)
+
+By the owner's word; Python shows all of these.
+
+* A biome's colours were spread over each chunk's own lowest and highest
+  ground, so neighbours differed along their border (BigWorld_streaming_test).
+  They now go by the whole terrain's range, as textures and palettes did, and
+  untextured grass with them. A map in biome colours looks a little different
+  from Python's: colours follow true height.
+* Python darkens a chunk's triangles by their row, up to 10 levels of 255,
+  starting again at the next chunk. Now an even tone.
+* Chunks at different details (past 4608 units) left pinholes along their
+  border. Each now draws that side through the points both have
+  (`side_step`, `grid_point`). Seen with the detail distances shortened for a
+  test: 10 background pixels before, none after.
+
+The figures against Python under "Terrain drawn in both renderers" are from
+before this; maps in biome colours differ more now, on purpose.
+
+Tests: 1529 passed, 0 failed.

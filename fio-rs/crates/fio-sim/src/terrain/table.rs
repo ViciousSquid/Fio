@@ -111,11 +111,8 @@ pub enum What {
     Ground {
         res: u32,
     },
-    /// Its grass; the chunk's own lowest and highest ground.
-    Grass {
-        low: f64,
-        high: f64,
-    },
+    /// Its grass.
+    Grass,
 }
 
 /// What a [`Job`] made.
@@ -185,9 +182,11 @@ pub fn build(src: &Source, job: &Job) -> Product {
             Product::Blocks(mesh, if y[0] <= y[1] { y } else { [0.0; 2] })
         }
         What::Ground { res } => Product::Grid(t.grid(job.coord, res)),
-        What::Grass { low, high } => Product::Grass(t.grass_blades(
+        What::Grass => Product::Grass(t.grass_blades(
             job.coord,
-            [low, high],
+            // No range of the chunk's own (Python's): untextured blades take
+            // the ground's colour, and that is by the whole terrain's.
+            [0.0; 2],
             &grass::Ground {
                 frame,
                 paint: &src.paint[job.terrain],
@@ -570,10 +569,6 @@ impl Table {
         let size = t.chunk_size;
         let blocks = t.shape.mode == TerraceMode::Blocks;
         let grass_reach = grass::MAX_DISTANCE + GRASS_AHEAD;
-        // Untextured ground blades take their chunk's own range of heights.
-        let by_chunk = frame.grass
-            && t.look.appearance.color_mode == ColorMode::Natural
-            && !t.look.textures_active();
         for (&coord, c) in &mut self.chunks {
             let origin = t.chunk_origin(coord);
             let real = nearest_sq(origin, size, cam);
@@ -631,17 +626,12 @@ impl Table {
                 c.asked = Some((target, c.edits));
             }
             if grass_due && c.grass_asked != Some(c.grass_edits) {
-                let (low, high) = if by_chunk {
-                    (c.low, c.high)
-                } else {
-                    (0.0, 0.0)
-                };
                 due.push((
                     key(true),
                     Job {
                         terrain,
                         coord,
-                        what: What::Grass { low, high },
+                        what: What::Grass,
                         edits: c.grass_edits,
                     },
                 ));

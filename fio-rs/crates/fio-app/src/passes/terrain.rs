@@ -175,9 +175,20 @@ struct Rec {
     more: [f32; 4],
     /// Resolution, first height, its terrain's look, the look drawn.
     c: [u32; 4],
-    /// Paint layer + 1, weld pass, side.
+    /// Paint layer + 1, weld pass, side, [`side_step`] of each side (a byte
+    /// each).
     d: [u32; 4],
 }
+/// Of a chunk's `res` quads along a side, how many lie between the points it
+/// shares with a neighbour of `next` quads (0: none there).
+fn side_step(res: u32, next: u32) -> u32 {
+    let (mut a, mut b) = (res, next);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    res / a.max(1)
+}
+
 const REC_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![8 => Float32x4, 9 => Float32x4, 10 => Uint32x4, 11 => Uint32x4];
 const BLOCK_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2, 4 => Float32x3];
@@ -785,9 +796,14 @@ impl Terrain {
                     .tiles
                     .get(&coord)
                     .and_then(|p| self.paints.held.get(&(Arc::as_ptr(p) as usize)));
-                // Its own range of heights, or its weld group's: a biome's
-                // colours meet along a join.
-                let range = if f.welded { f.range } else { [c.low, c.high] };
+                // How many of its quads lie between the points each side
+                // (low x, high x, low z, high z) shares with the next chunk.
+                let mut steps = 0;
+                for (n, (dx, dz)) in [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().enumerate() {
+                    let next = table.chunks.get(&(coord.0 + dx, coord.1 + dz));
+                    let res = next.filter(|c| c.is_built()).map_or(0, |c| c.res);
+                    steps |= side_step(c.res, res) << (8 * n);
+                }
                 let span = |[lo, hi]: [f64; 2]| {
                     (
                         lo as f32,
@@ -798,7 +814,10 @@ impl Terrain {
                         },
                     )
                 };
-                let (lo, wide) = span(range);
+                // The whole terrain's range of heights (its weld group's), where
+                // Python takes the chunk's own: a biome's colours meet along
+                // every chunk's side.
+                let (lo, wide) = span(f.range);
                 let own_rec = Rec {
                     at: [
                         origin[0] as f32,
@@ -808,7 +827,7 @@ impl Terrain {
                     ],
                     more: [wide, 0.0, 0.0, 0.0],
                     c: [c.res, base, i as u32, i as u32],
-                    d: [paint.map_or(0, |p| p.1 + 1), 0, 0, 0],
+                    d: [paint.map_or(0, |p| p.1 + 1), 0, 0, steps],
                 };
                 let first = recs.len() as u32;
                 recs.push(own_rec);
@@ -1106,6 +1125,24 @@ impl ScenePass for Terrain {
 
 #[cfg(test)]
 mod tests {
+    use super::side_step;
+    use fio_sim::terrain::table::LOD_RESOLUTIONS;
+
+    /// Two chunks at different details draw their shared side through the
+    /// same points.
+    #[test]
+    fn details_meet_at_shared_points() {
+        for a in LOD_RESOLUTIONS {
+            assert_eq!(side_step(a, a), 1);
+            assert_eq!(side_step(a, 0), 1);
+            for b in LOD_RESOLUTIONS {
+                let (s, t) = (side_step(a, b), side_step(b, a));
+                assert_eq!((a % s, b % t, a / s), (0, 0, b / t));
+            }
+        }
+        assert_eq!((side_step(48, 32), side_step(32, 48)), (3, 2));
+    }
+
     /// The pass's shader parses and validates, with and without subgroups.
     #[test]
     fn the_terrain_shader_validates() {
