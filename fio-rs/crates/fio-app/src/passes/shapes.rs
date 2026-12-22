@@ -142,7 +142,7 @@ impl Tools {
             }],
         });
         let layout = b.layout("tool brushes", &[&own_layout]);
-        let pipe = |fs: &str, format, topology, cull| pipeline(b, &module, &layout, ["shape_vs", fs], format, topology, cull, false);
+        let pipe = |fs: &str, format, topology, cull| pipeline(b, &module, &layout, [if fs.starts_with("clip") { "clip_vs" } else { "shape_vs" }, fs], format, topology, cull, false);
         use wgpu::PrimitiveTopology::{LineList, TriangleList};
         let near = Some(wgpu::Face::Back);
         let own = b.device.create_buffer(&wgpu::BufferDescriptor {
@@ -371,8 +371,12 @@ fn volume(i: VO) -> vec4<f32> {
     let c = volume(i);
     return vec4<f32>(display_to_scene(c.rgb), c.a);
 }
+@vertex fn clip_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>,
+                   @location(3) uv: vec2<f32>) -> VO {
+    return vs_common(p, n, c.rgb, 0.0, uv, f32(tool.clip));
+}
 fn clip_colour(i: VO) -> vec4<f32> {
-    let t = texel(i.uv, tex_map[tool.clip], dpdx(i.uv), dpdy(i.uv));
+    let t = texel(i.uv, i.tex_id, dpdx(i.uv), dpdy(i.uv));
     if (beyond(i.wp)) { discard; }
     return vec4<f32>(t.rgb, tool.opacity);
 }

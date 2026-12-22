@@ -2462,6 +2462,7 @@ impl Gfx {
             self.mirror_nodes.clone_from(&scene.mirrors.nodes);
             self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
+        scene.sync_caustics();
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2485,7 +2486,6 @@ impl Gfx {
         }
         // The lights, packed only when one changed: the first MAX_LIGHTS
         // enabled ones in slot order (the editor's whole light list).
-        scene.sync_caustics();
         if !scene.see_through.water.is_empty() {
             self.water_time = fio_app::clock::since(self.water_started) as f32;
         }

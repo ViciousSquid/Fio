@@ -105,10 +105,12 @@ pub fn kind(rec: &Map, flags: u16) -> Option<Kind> {
         return None;
     }
     let special = kinds::is_water_brush(rec)
-        || matches!(
-            rec.get("shader").and_then(Value::as_str),
-            Some("Glass" | "Glow")
-        );
+        || match rec.get("shader").and_then(Value::as_str) {
+            Some("Glass") => true,
+            // Switched off, it is an ordinary brush.
+            Some("Glow") => !rec.get("glow_off").is_some_and(Value::truthy),
+            _ => false,
+        };
     if !special && flags & bf::TRIGGER != 0 {
         return Some(Kind::Trigger);
     }
@@ -374,7 +376,9 @@ mod tests {
         );
         assert_eq!(k("{}", bf::HIDDEN), None);
         assert_eq!(k(r#"{"shader": "Glass"}"#, t), Some(Kind::Body));
-        let all = r#"{"textures": {"top": "tools/clip.jpg", "bottom": "tools/clip.jpg", "north": "tools/clip.jpg", "south": "tools/clip.jpg", "east": "tools/clip.jpg", "west": "tools/clip.jpg"}}"#;
+        let glow = |off| k(&format!(r#"{{"shader": "Glow", "glow_off": {off}}}"#), t);
+        assert_eq!((glow(false), glow(true)), (Some(Kind::Body), Some(Kind::Trigger)));
+        let all = r#"{"textures": {"top": "tools/clip.jpg", "down": "tools/clip.jpg", "north": "tools/clip.jpg", "south": "tools/clip.jpg", "east": "tools/clip.jpg", "west": "tools/clip.jpg"}}"#;
         assert_eq!(k(all, 0), Some(Kind::Clip));
     }
 

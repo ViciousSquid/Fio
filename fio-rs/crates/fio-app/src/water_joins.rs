@@ -206,7 +206,9 @@ pub fn stitch(boxes: &[WaterBox], looks: &[Look], contacts: &[Contact], body: &B
     let mut shore: Vec<([f64; 2], [f64; 2])> = Vec::new();
     let mut walls: Vec<Vec<[f32; 8]>> = vec![Vec::new(); n];
     for i in 0..n {
-        for (side, &(_, _, along)) in SIDES.iter().enumerate() {
+        // (In the box's own order: they are blended over one another.)
+        for side in [2, 3, 0, 1] {
+            let along = SIDES[side].2;
             let along = along / 2;
             let (lo, hi) = (rects[i].0[along], rects[i].1[along]);
             let beyond: Vec<(f64, f64, f64)> = mine
@@ -328,8 +330,10 @@ fn wall(out: &mut Vec<[f32; 8]>, b: &WaterBox, side: usize, span: [f64; 2], up: 
         v[1] = unit(1, up[t]);
         v[along] = unit(along, span[s]);
         v[3 + axis] = way as f32;
-        v[6] = v[along] + 0.5;
-        v[7] = v[1] + 0.5;
+        (v[6], v[7]) = match along {
+            2 => (v[1] + 0.5, 0.5 - v[2]),
+            _ => (v[0] + 0.5, v[1] + 0.5),
+        };
         v
     };
     out.extend([corner(0, 0), corner(1, 0), corner(1, 1), corner(1, 1), corner(0, 1), corner(0, 0)]);

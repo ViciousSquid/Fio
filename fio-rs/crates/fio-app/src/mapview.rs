@@ -308,7 +308,7 @@ pub fn solid_mesh(
     for face in shape.faces().filter(|f| f.indices.len() >= 3) {
         let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
         let first = verts.len() as u32;
-        for &i in &face.indices {
+        for &i in face.indices {
             let p = shape.mesh.verts[i as usize];
             let mut v = [0.0; 16];
             v[..3].copy_from_slice(&[p.x as f32, p.y as f32, p.z as f32]);

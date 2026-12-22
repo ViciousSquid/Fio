@@ -814,17 +814,6 @@ impl App {
                 self.set_cull_distance(distance as f64);
             }
             ui.add_space(8.0);
-            let combo = |ui: &mut egui::Ui, label: &str, id: &str, text: &str| {
-                ui.label(label);
-                ui.add_enabled_ui(false, |ui| {
-                    egui::ComboBox::from_id_salt(id)
-                        .selected_text(text)
-                        .show_ui(ui, |_| {});
-                })
-                .response
-                .on_disabled_hover_text(not_yet);
-                ui.add_space(8.0);
-            };
             ui.label("Display:");
             egui::ComboBox::from_id_salt("bar-display")
                 .selected_text(self.ui.display.name())
