@@ -35,15 +35,18 @@ use fio_world::{Handle, World};
 use crate::constants::*;
 use crate::debug::name_of;
 use crate::facing::face_direction;
-use crate::host::{MonsterHost, PlayerView, ProjectileSpawn};
+use crate::host::{MonsterHost, PlayerView, ProjectileSpawn, MONSTER_KIND};
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
 use crate::projectile::{owner_handle, owner_key};
-use crate::props::{get_f64_or, monster_type, py_eq, py_int, team, truthy, truthy_or};
+use crate::props::{
+    get_f64_or, hostile, hunts_player, monster_type, py_eq, py_int, side, team, truthy, truthy_or,
+    Side, Whom,
+};
 use crate::state::{MonsterState, StuckRec};
 use crate::table::{
     MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH, MODE_WAITING,
-    TARGET_PLAYER,
+    TARGET_NONE, TARGET_PLAYER,
 };
 
 /// `MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE`.
@@ -501,6 +504,9 @@ impl MonsterAi {
             let mut woke: Vec<bool> = watching
                 .iter()
                 .map(|&row| {
+                    if !hostile(self.table.side(row), Whom::Player) {
+                        return false; // the player is no enemy of an ally
+                    }
                     let p = pos32[row];
                     let d = [player32.x - p[0], player32.y - p[1], player32.z - p[2]];
                     ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]) <= SIGHT_SQ as f32
@@ -519,17 +525,9 @@ impl MonsterAi {
                     }
                     woke[i] = match &nearest {
                         Some(near) => near[row] >= 0,
-                        None => {
-                            let name =
-                                team(props(cx.world, self.table.monsters[row])).map(String::from);
-                            self.find_closest_enemy(
-                                cx,
-                                self.table.monsters[row],
-                                name.as_deref(),
-                                MONSTER_SIGHT_RANGE,
-                            )
-                            .is_some()
-                        }
+                        None => self
+                            .find_closest_enemy(cx, self.table.monsters[row], MONSTER_SIGHT_RANGE)
+                            .is_some(),
                     };
                 }
             }
@@ -843,7 +841,8 @@ impl MonsterAi {
             }
         }
 
-        // ---- Target: aggro monster, nearest enemy, else the player ----
+        // ---- Target: aggro monster, nearest enemy, else the player (an ally:
+        // nobody) ----
         let player32 = [cx.player.pos.x, cx.player.pos.y, cx.player.pos.z];
         let mut target = vec![TARGET_PLAYER; k];
         let mut target_pos = vec![player32; k];
@@ -851,6 +850,10 @@ impl MonsterAi {
             if aggro_row[row] >= 0 {
                 target[i] = aggro_row[row] as i32;
             } else if self.table.team[row] >= 0 {
+                if !hostile(self.table.side(row), Whom::Player) {
+                    target[i] = TARGET_NONE;
+                    target_pos[i] = p32[i];
+                }
                 if !nearest_asked {
                     *nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE, true);
                     nearest_asked = true;
@@ -863,10 +866,7 @@ impl MonsterAi {
                     }
                     None => {
                         let h = self.table.monsters[row];
-                        let name = team(props(cx.world, h)).map(String::from);
-                        if let Some(found) =
-                            self.find_closest_enemy(cx, h, name.as_deref(), MONSTER_SIGHT_RANGE)
-                        {
+                        if let Some(found) = self.find_closest_enemy(cx, h, MONSTER_SIGHT_RANGE) {
                             if let Some(&enemy) = self.table.row_of.get(&found) {
                                 target[i] = enemy as i32;
                             }
@@ -924,6 +924,9 @@ impl MonsterAi {
                 p32[i][2] - target_pos[i][2],
             ];
             dist_sq[i] = (d[0] * d[0] + d[1] * d[1]) + d[2] * d[2];
+            if target[i] == TARGET_NONE {
+                dist_sq[i] = f32::INFINITY; // nobody: never in sight
+            }
             self.table.dist_sq[row] = dist_sq[i];
             in_sight[i] = dist_sq[i] <= SIGHT_SQ as f32;
             self.sight_changed[row] = in_sight[i] != self.table.in_sight[row];
@@ -1376,13 +1379,11 @@ impl MonsterAi {
                     .set_thing_property(thing, "awake", Value::Bool(true));
             } else {
                 let diff = cx.player.pos - pos32(cx.world, thing);
-                let mut woke = (gdot(diff, diff) as f64) <= SIGHT_SQ;
+                let mut woke = hunts_player(p) && (gdot(diff, diff) as f64) <= SIGHT_SQ;
                 if !woke {
-                    if let Some(my_team) = team(p).map(String::from) {
-                        woke = self
-                            .find_closest_enemy(cx, thing, Some(&my_team), MONSTER_SIGHT_RANGE)
-                            .is_some();
-                    }
+                    woke = self
+                        .find_closest_enemy(cx, thing, MONSTER_SIGHT_RANGE)
+                        .is_some();
                 }
                 if !woke && self.hear(cx, thing).is_some() {
                     woke = true;
@@ -1482,6 +1483,7 @@ impl MonsterAi {
         }
 
         // ---- Target name override (set via I/O settarget input) ----
+        let ally = !hunts_player(props(cx.world, thing));
         let mut override_target: Option<Vec3> = None;
         let mut target_entity: Option<Handle> = None;
         match props(cx.world, thing).get("target_name") {
@@ -1510,6 +1512,21 @@ impl MonsterAi {
 
         // ---- Resolve target (player or aggro monster for infighting) ----
         let mut aggro_monster: Option<Handle> = None;
+        // An ally fights the monster a `settarget` names until it is dead,
+        // and only walks to anything else (Python shoots at the player).
+        if let Some(named) = target_entity.filter(|&h| ally && h != thing) {
+            let row = cx.world.things.row(named).expect("found");
+            let p = &cx.world.things.props[row];
+            if &*cx.world.things.kind[row] == MONSTER_KIND && !truthy(p, "hidden") {
+                if truthy(p, "dead") {
+                    pop_prop(cx.world, thing, "target_name");
+                    override_target = None;
+                    target_entity = None;
+                } else {
+                    aggro_monster = Some(named);
+                }
+            }
+        }
         let mut target_pos = match override_target {
             Some(t) => t,
             None => {
@@ -1532,17 +1549,15 @@ impl MonsterAi {
                 match aggro_monster {
                     Some(a) => pos32(cx.world, a),
                     None => {
-                        let my_team = team(props(cx.world, thing)).map(String::from);
-                        let enemy = match &my_team {
-                            Some(name) => {
-                                self.find_closest_enemy(cx, thing, Some(name), MONSTER_SIGHT_RANGE)
-                            }
-                            None => None,
-                        };
-                        match enemy {
+                        match self.find_closest_enemy(cx, thing, MONSTER_SIGHT_RANGE) {
                             Some(e) => {
                                 aggro_monster = Some(e);
                                 pos32(cx.world, e)
+                            }
+                            None if ally => {
+                                // Nobody to fight.
+                                self.out_of_sight(cx, thing, flying, delta, None);
+                                return;
                             }
                             None => cx.player.pos,
                         }
@@ -1550,6 +1565,9 @@ impl MonsterAi {
                 }
             }
         };
+
+        // An ally on its way to a place, with nobody to shoot at.
+        let place = ally && aggro_monster.is_none();
 
         // ---- Line of sight check ----
         let (monster_eye, mut target_eye) = match g {
@@ -1621,7 +1639,11 @@ impl MonsterAi {
             // ---- Entered sight range ----
             if !self.states[&thing].in_sight {
                 self.states.get_mut(&thing).expect("state").in_sight = true;
-                self.sight_gained(cx, thing, aggro_monster);
+                if place {
+                    self.end_investigation(cx, thing);
+                } else {
+                    self.sight_gained(cx, thing, aggro_monster);
+                }
             }
 
             // ---- Move toward target ----
@@ -1690,6 +1712,11 @@ impl MonsterAi {
                 self.chase_stuck_pop(thing); // not stepping: not stuck
             }
 
+            if place {
+                set_render_flag(cx.world, thing, "is_shooting", Value::Bool(false));
+                return;
+            }
+
             // ---- Shooting ----
             let shoot_timer = {
                 let st = self.states.get_mut(&thing).expect("state");
@@ -1729,22 +1756,33 @@ impl MonsterAi {
             };
             set_render_flag(cx.world, thing, "is_shooting", Value::Bool(shooting));
         } else {
-            // ---- Out of sight ----
-            if self.states[&thing].in_sight {
-                self.states.get_mut(&thing).expect("state").in_sight = false;
-                self.sight_lost(cx, thing, aggro_monster);
-            }
-            set_render_flag(cx.world, thing, "is_shooting", Value::Bool(false));
-            if let Some(st) = self.states.get_mut(&thing) {
-                st.anim_timer = 0.0;
-            }
-            // An aggro target out of range is dropped.
-            if aggro_monster.is_some() {
-                pop_prop(cx.world, thing, "_aggro_target");
-            }
-            self.chase_stuck_pop(thing);
-            self.search(cx, thing, flying, delta);
+            self.out_of_sight(cx, thing, flying, delta, aggro_monster);
         }
+    }
+
+    /// `_update_monster`'s "Out of sight" (or nobody to see).
+    fn out_of_sight(
+        &mut self,
+        cx: &mut Cx,
+        thing: Handle,
+        flying: bool,
+        delta: f64,
+        aggro_monster: Option<Handle>,
+    ) {
+        if self.states[&thing].in_sight {
+            self.states.get_mut(&thing).expect("state").in_sight = false;
+            self.sight_lost(cx, thing, aggro_monster);
+        }
+        set_render_flag(cx.world, thing, "is_shooting", Value::Bool(false));
+        if let Some(st) = self.states.get_mut(&thing) {
+            st.anim_timer = 0.0;
+        }
+        // An aggro target out of range is dropped.
+        if aggro_monster.is_some() {
+            pop_prop(cx.world, thing, "_aggro_target");
+        }
+        self.chase_stuck_pop(thing);
+        self.search(cx, thing, flying, delta);
     }
 
     // ---------------------------------------------------------------------
@@ -1796,7 +1834,9 @@ impl MonsterAi {
     /// `_sight_lost(thing, aggro_monster, distance_sq)`.
     fn sight_lost(&mut self, cx: &mut Cx, thing: Handle, aggro_monster: Option<Handle>) {
         self.sight_changed_alert(cx, thing, false, aggro_monster);
-        if aggro_monster.is_none() {
+        if !hunts_player(props(cx.world, thing)) {
+            self.back_to_post(cx, thing);
+        } else if aggro_monster.is_none() {
             cx.host.fire_output(cx.world, thing, "OnLostPlayer");
         }
         self.note(|| format!("{} lost target", name_of(cx.world, thing)));
@@ -1907,7 +1947,10 @@ impl MonsterAi {
         cx.host.fire_output(cx.world, thing, "OnAttack");
         self.note(|| {
             let foe = aggro_monster.map_or("player".into(), |a| name_of(cx.world, a));
-            format!("{} attacks {foe} for {damage} damage (LOS clear)", name_of(cx.world, thing))
+            format!(
+                "{} attacks {foe} for {damage} damage (LOS clear)",
+                name_of(cx.world, thing)
+            )
         });
     }
 
@@ -1963,19 +2006,17 @@ impl MonsterAi {
         &mut self,
         cx: &mut Cx,
         thing: Handle,
-        my_team: Option<&str>,
         max_range: f64,
     ) -> Option<Handle> {
-        let my_team = my_team.filter(|t| !t.is_empty())?;
+        if side(props(cx.world, thing)) == Side::None {
+            return None; // takes no side
+        }
         if self.enemy_batch(cx, max_range, false).is_some() {
             if let Some(&row) = self.table.row_of.get(&thing) {
-                let code = self
-                    .table
-                    .team_names
-                    .iter()
-                    .position(|n| n == my_team)
-                    .map_or(-1, |c| c as i32);
-                if self.table.team[row] == code && self.enemy_answered[row] {
+                let same = usize::try_from(self.table.team[row]).is_ok_and(|code| {
+                    team(props(cx.world, thing)) == Some(self.table.team_names[code].as_str())
+                });
+                if same && self.enemy_answered[row] {
                     let nearest = self.enemy_nearest.as_ref().map_or(-1, |n| n[row]);
                     return if nearest >= 0 {
                         Some(self.table.monsters[nearest as usize])
@@ -1985,7 +2026,7 @@ impl MonsterAi {
                 }
             }
         }
-        self.find_closest_enemy_scalar(cx, thing, my_team, max_range)
+        self.find_closest_enemy_scalar(cx.world, thing, max_range)
     }
 
     fn signature(&self, world: &World) -> Signature {
@@ -2083,9 +2124,11 @@ impl MonsterAi {
         let t = &self.table;
         let alive: Vec<bool> = (0..count).map(|r| !(t.dead[r] || t.hidden[r])).collect();
         self.enemy_answered = (0..count).map(|r| alive[r] && t.team[r] >= 0).collect();
+        let sides: Vec<Side<i32>> = (0..count).map(|r| t.side(r)).collect();
         self.enemy_nearest = Some(nearest_enemy_rows(
             &t.pos[..count],
-            &t.team[..count],
+            &sides,
+            &t.non_hostile[..count],
             &alive,
             max_range,
         ));
@@ -2096,12 +2139,15 @@ impl MonsterAi {
     /// `_find_closest_enemy_scalar(thing, my_team, max_range)`.
     pub(crate) fn find_closest_enemy_scalar(
         &self,
-        cx: &Cx,
+        world: &World,
         thing: Handle,
-        my_team: &str,
         max_range: f64,
     ) -> Option<Handle> {
-        let my_pos = pos32(cx.world, thing);
+        let me = side(props(world, thing));
+        if me == Side::None {
+            return None;
+        }
+        let my_pos = pos32(world, thing);
         let mut best_dist_sq = f64::INFINITY;
         let mut best = None;
         let max_range_sq = max_range * max_range;
@@ -2109,15 +2155,18 @@ impl MonsterAi {
             if t == thing {
                 continue;
             }
-            let p = props(cx.world, t);
+            let p = props(world, t);
             if truthy(p, "dead") || truthy(p, "hidden") {
                 continue;
             }
-            let Some(other) = team(p) else { continue };
-            if other == my_team {
+            let whom = Whom::Monster {
+                side: side(p),
+                non_hostile: truthy(p, "non_hostile"),
+            };
+            if !hostile(me, whom) {
                 continue;
             }
-            let diff = my_pos - pos32(cx.world, t);
+            let diff = my_pos - pos32(world, t);
             let dist_sq = gdot(diff, diff) as f64;
             if dist_sq > max_range_sq {
                 continue;
@@ -2200,7 +2249,9 @@ impl MonsterAi {
         self.note(|| {
             let from = attacker.map_or("?".into(), |a| name_of(cx.world, a));
             let v = name_of(cx.world, victim);
-            format!("Infighting: {v} took {damage} dmg from {from} (health {health} -> {new_health})")
+            format!(
+                "Infighting: {v} took {damage} dmg from {from} (health {health} -> {new_health})"
+            )
         });
         if new_health <= 0 {
             set_render_flag(cx.world, victim, "dead", Value::Bool(true));
@@ -2624,18 +2675,22 @@ impl Candidates {
 /// evaluates, and the first minimum is kept exactly, so the answer does not
 /// depend on how the work is laid out: with few teams each team searches a
 /// packed list of its enemies only; with many, one list with the own team
-/// masked. Rows are split across cores from [`NEAREST_PARALLEL_MIN_ROWS`];
+/// masked (and the player's allies, who fight the teamless too, their own
+/// list). Who is whose enemy is [`hostile`]'s to say. Rows are split across cores from [`NEAREST_PARALLEL_MIN_ROWS`];
 /// each row's answer is computed alone, so the result is the same on any
 /// number of threads.
 pub fn nearest_enemy_rows(
     pos: &[[f64; 3]],
-    team: &[i32],
+    side: &[Side<i32>],
+    non_hostile: &[bool],
     alive: &[bool],
     max_range: f64,
 ) -> Vec<i32> {
     let count = pos.len();
     let mut nearest = vec![-1i32; count];
-    let active: Vec<usize> = (0..count).filter(|&r| alive[r] && team[r] >= 0).collect();
+    let active: Vec<usize> = (0..count)
+        .filter(|&r| alive[r] && side[r] != Side::None)
+        .collect();
     if active.is_empty() {
         return nearest;
     }
@@ -2653,44 +2708,46 @@ pub fn nearest_enemy_rows(
         NEAREST_MONOLITHIC_TEAM_RATIO,
         NEAREST_MONOLITHIC_MAX_COUNT,
     );
-    let mut teams: Vec<i32> = active.iter().map(|&r| team[r]).collect();
-    teams.sort_unstable();
-    teams.dedup();
-    if teams.len() < 2 {
+    let mut sides: Vec<Side<i32>> = active.iter().map(|&r| side[r]).collect();
+    sides.sort_unstable();
+    sides.dedup();
+    let allies = sides.contains(&Side::Player);
+    if sides.len() < 2 && !allies {
         return nearest; // nobody has an enemy
     }
-    let n = active.len();
-    let answer: Vec<i32> = if teams.len() <= LANES {
-        // Few teams: one packed list per team, of its enemies only.
-        let lists: Vec<Candidates> = teams
-            .iter()
-            .map(|&t| {
-                Candidates::of(
-                    active.iter().copied().filter(|&c| team[c] != t),
-                    &p,
-                    team,
-                    n,
-                )
-            })
-            .collect();
-        fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
-            let k = teams.iter().position(|&t| t == team[r]).unwrap();
-            let list = &lists[k];
-            match list.nearest(p[r], None) {
-                Some(i) if best_within(list, i, p[r], limit) => list.row[i] as i32,
-                _ => -1,
-            }
-        })
-    } else {
-        // Many teams: one list, the own team masked.
-        let list = Candidates::of(active.iter().copied(), &p, team, n);
-        fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
-            match list.nearest(p[r], Some(team[r])) {
-                Some(i) if best_within(&list, i, p[r], limit) => list.row[i] as i32,
-                _ => -1,
-            }
-        })
+    let team: Vec<i32> = side
+        .iter()
+        .map(|s| if let Side::Team(t) = s { *t } else { -1 })
+        .collect();
+    let enemies_of = |me: Side<i32>| {
+        let foe = |&r: &usize| {
+            let whom = Whom::Monster {
+                side: side[r],
+                non_hostile: non_hostile[r],
+            };
+            alive[r] && hostile(me, whom)
+        };
+        Candidates::of((0..count).filter(foe), &p, &team, active.len())
     };
+    // Few teams: one packed list per side, of its enemies only. Many: one
+    // list of what any team fights (code -1 is no team's), the own team
+    // masked, and the allies' own.
+    let shared = (sides.len() > LANES).then(|| enemies_of(Side::Team(-1)));
+    if shared.is_some() {
+        sides.retain(|&s| s == Side::Player);
+    }
+    let lists: Vec<Candidates> = sides.iter().map(|&s| enemies_of(s)).collect();
+    let answer: Vec<i32> = fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
+        let (list, skip) = match (sides.iter().position(|&s| s == side[r]), &shared) {
+            (Some(k), _) => (&lists[k], None),
+            (None, Some(list)) => (list, Some(team[r])),
+            (None, None) => unreachable!("every side has a list"),
+        };
+        match list.nearest(p[r], skip) {
+            Some(i) if best_within(list, i, p[r], limit) => list.row[i] as i32,
+            _ => -1,
+        }
+    });
     for (k, &r) in active.iter().enumerate() {
         nearest[r] = answer[k];
     }
@@ -2712,10 +2769,18 @@ mod tests {
 
     /// The original loop: every active row against every active row in row
     /// order, `d < best`.
-    fn reference(pos: &[[f64; 3]], team: &[i32], alive: &[bool], max_range: f64) -> Vec<i32> {
+    fn reference(
+        pos: &[[f64; 3]],
+        side: &[Side<i32>],
+        non_hostile: &[bool],
+        alive: &[bool],
+        max_range: f64,
+    ) -> Vec<i32> {
         let count = pos.len();
         let mut nearest = vec![-1i32; count];
-        let active: Vec<usize> = (0..count).filter(|&r| alive[r] && team[r] >= 0).collect();
+        let active: Vec<usize> = (0..count)
+            .filter(|&r| alive[r] && side[r] != Side::None)
+            .collect();
         let limit = max_range as f32 * max_range as f32;
         let p: Vec<[f32; 3]> = pos
             .iter()
@@ -2723,8 +2788,13 @@ mod tests {
             .collect();
         for &r in &active {
             let (mut best, mut best_row, mut first) = (f32::INFINITY, -1i32, false);
-            for &c in &active {
-                if team[c] == team[r] {
+            for c in (0..count).filter(|&c| alive[c]) {
+                let foe = if side[r] == Side::Player {
+                    side[c] != Side::Player && !non_hostile[c]
+                } else {
+                    side[c] != Side::None && side[c] != side[r]
+                };
+                if !foe {
                     continue;
                 }
                 first = true;
@@ -2767,16 +2837,26 @@ mod tests {
                     v
                 })
                 .collect();
-            let team: Vec<i32> = (0..n).map(|_| (next() % (teams + 1)) as i32 - 1).collect();
+            // Every other round of the cases with the player's allies.
+            let allies = case / 10 % 2 == 1;
+            let side: Vec<Side<i32>> = (0..n)
+                .map(|_| match (next() % (teams + 1)) as i32 - 1 {
+                    -1 => Side::None,
+                    0 if allies => Side::Player,
+                    t => Side::Team(t),
+                })
+                .collect();
+            let calm: Vec<bool> = (0..n).map(|_| next() % 5 == 0).collect();
             let alive: Vec<bool> = (0..n).map(|_| next() % 7 != 0).collect();
             let range = [1e9, 64.0, 0.0, f64::INFINITY][case % 4];
-            let want = reference(&pos, &team, &alive, range);
+            let want = reference(&pos, &side, &calm, &alive, range);
             assert_eq!(
-                nearest_enemy_rows(&pos, &team, &alive, range),
+                nearest_enemy_rows(&pos, &side, &calm, &alive, range),
                 want,
                 "case {case}"
             );
-            let four = fio_par::with_threads(4, || nearest_enemy_rows(&pos, &team, &alive, range));
+            let four =
+                fio_par::with_threads(4, || nearest_enemy_rows(&pos, &side, &calm, &alive, range));
             assert_eq!(four, want, "case {case}, 4 threads");
         }
     }
@@ -2790,9 +2870,8 @@ mod tests {
             [5.0, 0.0, 0.0],
             [5000.0, 0.0, 0.0],
         ];
-        let team = [0, 1, 1, 0, 1];
-        let alive = [true; 5];
-        let near = nearest_enemy_rows(&pos, &team, &alive, 1024.0);
+        let side = [0, 1, 1, 0, 1].map(Side::Team);
+        let near = nearest_enemy_rows(&pos, &side, &[false; 5], &[true; 5], 1024.0);
         assert_eq!(near, vec![1, 3, 0, 1, -1]);
     }
 
@@ -2828,14 +2907,15 @@ mod nearest_cost {
             let pos: Vec<[f64; 3]> = (0..n)
                 .map(|i| [(i % 37) as f64 * 40.0, 160.0, (i / 37) as f64 * 40.0])
                 .collect();
-            let team: Vec<i32> = (0..n).map(|i| (i % 2) as i32).collect();
+            let side: Vec<Side<i32>> = (0..n).map(|i| Side::Team((i % 2) as i32)).collect();
+            let calm = vec![false; n];
             let alive = vec![true; n];
             let time = |threads: usize| {
                 fio_par::with_threads(threads, || {
                     let mut best = f64::INFINITY;
                     for _ in 0..30 {
                         let t = std::time::Instant::now();
-                        std::hint::black_box(nearest_enemy_rows(&pos, &team, &alive, 1e9));
+                        std::hint::black_box(nearest_enemy_rows(&pos, &side, &calm, &alive, 1e9));
                         best = best.min(t.elapsed().as_secs_f64() * 1e3);
                     }
                     best

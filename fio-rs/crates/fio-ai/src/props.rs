@@ -49,7 +49,11 @@ pub fn py_int(v: &Value) -> Option<i64> {
     match v {
         Value::Int(i) => Some(*i),
         // Beyond 64 bits: as far as it goes (nothing here counts further).
-        Value::BigInt(s) => Some(if s.starts_with('-') { i64::MIN } else { i64::MAX }),
+        Value::BigInt(s) => Some(if s.starts_with('-') {
+            i64::MIN
+        } else {
+            i64::MAX
+        }),
         Value::Float(f) if f.is_finite() => Some(f.trunc() as i64),
         Value::Bool(b) => Some(*b as i64),
         Value::Str(s) => s.trim().replace('_', "").parse::<i64>().ok(),
@@ -77,6 +81,56 @@ pub fn team(props: &Map) -> Option<&str> {
         Some(Value::Str(s)) if !s.is_empty() => Some(s),
         _ => None,
     }
+}
+
+/// The team of the player's own side: its monsters are the player's allies
+/// (Rust only; in Python it is a team like any other).
+pub const TEAM_PLAYER: &str = "player";
+
+/// Which side a monster is on. `T` is how a team is told apart: by name, or
+/// by the table's code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Side<T> {
+    /// No team: hostile to the player, and takes no side among monsters.
+    None,
+    Team(T),
+    /// [`TEAM_PLAYER`].
+    Player,
+}
+
+/// Somebody a monster may be hostile to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whom<T> {
+    Player,
+    Monster { side: Side<T>, non_hostile: bool },
+}
+
+/// The rule of who is whose enemy: whether a monster of side `me` goes for
+/// `whom` of its own accord (one that hurts it, or that a `SetTarget` names,
+/// it may fight all the same). A monster that is itself `non_hostile` goes
+/// for nobody; the AI does not ask.
+pub fn hostile<T: PartialEq>(me: Side<T>, whom: Whom<T>) -> bool {
+    match (me, whom) {
+        (me, Whom::Player) => me != Side::Player,
+        (Side::None, _) => false,
+        // An ally: whoever hunts the player.
+        (Side::Player, Whom::Monster { side, non_hostile }) => side != Side::Player && !non_hostile,
+        (me, Whom::Monster { side, .. }) => side != Side::None && side != me,
+    }
+}
+
+/// The side of the monster with these properties.
+pub fn side(props: &Map) -> Side<&str> {
+    match team(props) {
+        None => Side::None,
+        Some(TEAM_PLAYER) => Side::Player,
+        Some(name) => Side::Team(name),
+    }
+}
+
+/// Whether the monster goes for the player.
+pub fn hunts_player(props: &Map) -> bool {
+    hostile(side(props), Whom::Player)
 }
 
 /// Python `==` between a stored value and a wanted one, for the flags the
@@ -138,6 +192,31 @@ mod tests {
         // IEEE-754 rounds 360.0 - 1e-20 back to exactly 360.0,
         // matching Python's float modulo result for this input.
         assert_eq!(py_mod(-1e-20, 360.0), 360.0);
+    }
+
+    #[test]
+    fn who_is_whose_enemy() {
+        use Side::{None, Player, Team};
+        let at = |side, non_hostile| Whom::Monster { side, non_hostile };
+        for me in [None, Team(1), Team(2)] {
+            assert!(hostile(me, Whom::Player));
+        }
+        assert!(!hostile(Side::<i32>::Player, Whom::Player));
+        for (me, foes) in [
+            (None, [false, false, false, false]),
+            (Team(1), [false, false, true, true]),
+            (Player, [true, true, true, false]),
+        ] {
+            let all = [None, Team(1), Team(2), Player];
+            assert_eq!(all.map(|s| hostile(me, at(s, false))), foes, "{me:?}");
+        }
+        // A non-hostile one is nobody an ally fights; to other teams it is
+        // of its team, as in Python.
+        for s in [None, Team(1), Player] {
+            assert!(!hostile(Player, at(s, true)));
+        }
+        assert!(hostile(Team(2), at(Team(1), true)));
+        assert!(!hostile(Team(2), at(None, true)));
     }
 
     #[test]
