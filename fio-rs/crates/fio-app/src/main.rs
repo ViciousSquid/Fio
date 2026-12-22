@@ -110,6 +110,7 @@ mod terrain_brush;
 mod terrain_edit_ui;
 mod ui;
 mod view_messages;
+mod view_overlay_ui;
 mod visgroups_ui;
 mod windows_ui;
 
@@ -841,6 +842,15 @@ impl App {
         self.audio.set_volumes(sound, music);
     }
 
+    /// Where the arrows on the animated links are (`_animating_links`): they
+    /// go 0.9 of a link a second. None: they are off, or in Play.
+    fn links_travel(&self) -> Option<f32> {
+        let s = &self.ui.settings;
+        let on = s.show_connections && s.animate_connections && !self.playing() && self.scene.marks.has_io_links();
+        let t = fio_app::clock::since(self.underwater_clock);
+        on.then(|| (t * 0.9).fract() as f32)
+    }
+
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
@@ -942,8 +952,27 @@ impl App {
         self.scene
             .sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
         // The 2D views' icons, wireframes and links, from the same table.
+        let eye_on = self.ui.previews.eye.map(fio_world::ObjectRef::Thing);
+        self.scene.marks.previews = fio_app::view_marks::Previews { sight: eye_on, blast: eye_on };
         self.scene
             .sync_marks(&mut self.ed.world, &selection, self.ui.view_filters.level_version);
+        let links = self.ui.settings.show_connections;
+        self.scene.sync_aids(
+            &self.ed.world,
+            &fio_app::view_aids::Want {
+                playing,
+                links,
+                // The ground grid (G, the toolbar's Grid 3D).
+                grid: (self.ui.ground_grid && self.opts.view_shot.is_none()).then_some((self.ed.grid.size, self.ui.world_size)),
+                selection: &selection,
+                objects_version: self.scene.objects_version,
+            },
+        );
+        let travel = self.links_travel();
+        if let Some(g) = self.gfx.as_mut() {
+            g.marks.show_links = links;
+            g.marks.travel = travel;
+        }
         // A scripted run's render clocks are its frames (`fio_app::clock`).
         if self.opts.max_frames.is_some() {
             fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
@@ -1260,6 +1289,7 @@ impl App {
             return;
         }
         let again = self.playing()
+            || self.links_travel().is_some()
             || self.looking()
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())

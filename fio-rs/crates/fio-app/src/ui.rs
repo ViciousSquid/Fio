@@ -1080,10 +1080,27 @@ impl App {
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
+        // The ground, a picture's width past the view: made again rarely.
+        {
+            let (a, b) = (to_w(rect.left_top()), to_w(rect.right_bottom()));
+            let (lo, hi) = ([0, 1].map(|k| a[k].min(b[k])), [0, 1].map(|k| a[k].max(b[k])));
+            if self.scene.marks.sync_ground(&self.ed.world, idx, lo, hi, v.zoom) {
+                ui.ctx().request_repaint();
+            }
+        }
+        let over = crate::view_overlay_ui::Over { painter: &painter, view: &v, centre: c, rect, family: &font };
+        over.terrain_names(&self.scene.marks.ground[idx].labels);
         crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
-        let (labels, _) = self.scene.labels_2d();
-        type_labels_2d(&painter, labels, idx, &v, c, rect, font);
-        self.draw_reaches(&painter, kind, &v, c, rect);
+        over.directions(self.scene.labels_2d().0);
+        over.trigger_boxes(&self.ed.world, &self.ed.selection);
+        if self.ui.settings.show_connections {
+            over.link_words(&self.scene.marks);
+        }
+        over.camera(&self.cam);
+        type_labels_2d(&painter, self.scene.labels_2d().0, idx, &v, c, rect, font.clone());
+        if let Some(b) = self.ui.view_filters.cordon_box() {
+            over.cordon(b);
+        }
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)
@@ -1108,14 +1125,9 @@ impl App {
                 start,
                 current,
             }) if view == kind => {
-                let gr = Rect::from_two_pos(to_s(start), to_s(current));
-                painter.rect_filled(gr, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 12));
-                painter.rect_stroke(
-                    gr,
-                    0.0,
-                    Stroke::new(1.0, Color32::from_gray(220)),
-                    StrokeKind::Middle,
-                );
+                let alt = ui.input(|i| i.modifiers.alt);
+                let hits = self.ed.marquee_hits(alt);
+                over.marquee(&self.ed.world, &hits, start, current);
             }
             _ => {}
         }

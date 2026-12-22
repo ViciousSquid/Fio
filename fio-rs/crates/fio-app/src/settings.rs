@@ -50,6 +50,11 @@ pub struct Settings {
     /// fallback False): locked objects are left out of 2D picking, the
     /// marquee and the area selections.
     pub locked_not_selectable_2d: bool,
+    /// `[Display] show_connections` (fallback True): the links between
+    /// objects in the editor's views (F12); `animate_connections` (fallback
+    /// False): arrows travel along the I/O ones.
+    pub show_connections: bool,
+    pub animate_connections: bool,
     /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
     /// icon size and Play length.
     pub big_toolbar_buttons: bool,
@@ -120,6 +125,11 @@ pub fn tool_opacity(text: &str) -> f32 {
 /// `config.getboolean('Display', key, fallback=False)`.
 pub fn display_bool(text: &str, key: &str) -> bool {
     get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(false)
+}
+
+/// `[Display] show_connections`, on when absent.
+fn show_connections(text: &str) -> bool {
+    get_ini(text, "Display", "show_connections").and_then(|v| parse_bool(&v)).unwrap_or(true)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -268,6 +278,8 @@ impl Settings {
             layout,
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
+            show_connections: show_connections(&text),
+            animate_connections: display_bool(&text, "animate_connections"),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             show_model_collision: display_bool(&text, "show_model_collision"),
             anisotropy: read_anisotropy(&text),
@@ -314,6 +326,12 @@ impl Settings {
     pub fn set_show_model_collision(&mut self, on: bool) -> std::io::Result<()> {
         self.show_model_collision = on;
         self.save_key("Display", "show_model_collision", if on { "True" } else { "False" })
+    }
+
+    /// Connection Links on or off (`_set_connection_links`), saved.
+    pub fn set_show_connections(&mut self, on: bool) -> std::io::Result<()> {
+        self.show_connections = on;
+        self.save_key("Display", "show_connections", if on { "True" } else { "False" })
     }
 
     /// `[Display] vsync` as Python's console reads it (on when absent).
@@ -1125,6 +1143,8 @@ impl Settings {
         std::fs::rename(&tmp, &self.path)?;
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
+        self.show_connections = show_connections(&out);
+        self.animate_connections = display_bool(&out, "animate_connections");
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");
         self.anisotropy = read_anisotropy(&out);

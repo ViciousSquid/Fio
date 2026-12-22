@@ -131,6 +131,24 @@ impl Editor {
         }
     }
 
+    /// What the marquee drawn from `start` to `current` takes: what it
+    /// touches, or (`enclosed`) only what is wholly in it.
+    fn objects_between(&mut self, view: ViewKind, start: [f64; 2], current: [f64; 2], enclosed: bool) -> Vec<ObjectRef> {
+        self.bounds.refresh(&mut self.world);
+        let mut idx = std::mem::take(&mut self.bounds);
+        let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, start, current, enclosed, |o| self.skips_2d(o));
+        self.bounds = idx;
+        hits
+    }
+
+    /// What letting go of the marquee now would select (`marquee_hits`).
+    pub fn marquee_hits(&mut self, enclosed: bool) -> Vec<ObjectRef> {
+        match self.gesture {
+            Some(Gesture2D::Marquee { view, start, current }) => self.objects_between(view, start, current, enclosed),
+            _ => Vec::new(),
+        }
+    }
+
     /// Left release. Returns whether the scene changed.
     pub fn release_2d(&mut self, mods: Mods, zoom: f64) -> bool {
         if self.dragging().is_some() {
@@ -154,12 +172,7 @@ impl Editor {
                 if w < min_world && h < min_world {
                     self.set_selection([]);
                 } else {
-                    self.bounds.refresh(&mut self.world);
-                    let mut idx = std::mem::take(&mut self.bounds);
-                    let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, start, current, mods.alt, |o| {
-                        self.skips_2d(o)
-                    });
-                    self.bounds = idx;
+                    let hits = self.objects_between(view, start, current, mods.alt);
                     self.set_selection(hits);
                 }
                 false

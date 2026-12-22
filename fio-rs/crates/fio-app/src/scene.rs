@@ -164,6 +164,8 @@ pub struct Label2D {
     pub text: Box<str>,
     pub hulls: [Vec<[f32; 2]>; VIEWS],
     pub motion: [Option<f32>; VIEWS],
+    /// The way it pulls, or its dolly zoom's walk runs.
+    pub directions: Vec<crate::type_labels::DirectionMark>,
 }
 
 /// A tagged object, for the circle the 2D views draw on it.
@@ -426,6 +428,8 @@ pub struct Scene {
     /// The entities' icons, wireframes, radii and names, the portals, the
     /// light volumes and the links, for the editor's views.
     pub marks: crate::view_marks::ViewMarks,
+    /// The 3D view's floor grid, outlines and links (passes/aids.rs).
+    pub aids: crate::view_aids::Aids,
     /// `waterquality cheap`: every water draws cheap, its brush's High
     /// quality or not.
     pub water_cheap: bool,
@@ -559,6 +563,7 @@ impl Scene {
             collision: Default::default(),
             seams: Default::default(),
             marks: Default::default(),
+            aids: Default::default(),
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
@@ -1160,6 +1165,11 @@ impl Scene {
                 groups_version: groups,
             },
         )
+    }
+
+    /// The 3D view's aids, after [`Scene::sync_marks`].
+    pub fn sync_aids(&mut self, world: &World, want: &crate::view_aids::Want<'_>) -> bool {
+        self.aids.sync(world, &self.marks, want)
     }
 
     /// Refresh entity rendering without a console-picked target.
@@ -1929,6 +1939,7 @@ fn derive_brush(
             text: text.into(),
             hulls: Default::default(),
             motion: [None; VIEWS],
+            directions: crate::type_labels::direction_marks(rec),
         })
     });
     let shape = if brush::brush_has_geometry(rec) {

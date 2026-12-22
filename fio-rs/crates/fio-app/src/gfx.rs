@@ -3018,7 +3018,7 @@ impl Gfx {
                     f.extend(u.minor);
                     f.extend(u.major);
                     f.extend(u.origin);
-                    f.extend([*pool as f32, u.ppp, 0.0, 0.0]);
+                    f.extend([*pool as f32, u.ppp, self.marks.travel.filter(|_| self.marks.show_links).unwrap_or(-1.0), 0.0]);
                     let b = u.background;
                     (
                         f,
@@ -3072,6 +3072,7 @@ impl Gfx {
                 pass.set_pipeline(&self.grid_pipe);
                 pass.draw(0..3, 0..1);
             }
+            self.marks.draw_ground(&mut pass, &self.textures.bind, *pool);
             let f = &self.fills[*pool];
             if f.len > 0 {
                 pass.set_pipeline(&self.fill_pipe);

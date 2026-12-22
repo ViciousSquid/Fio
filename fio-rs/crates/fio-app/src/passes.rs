@@ -70,6 +70,7 @@ use fio_app::scene::Scene;
 use crate::gfx::Camera;
 
 pub mod atmosphere;
+mod aids;
 mod collision;
 mod debug_draw;
 mod effects;
@@ -437,6 +438,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(water::Water::new(b, sky, fx)),
         Box::new(glass::Glass::new(b)),
         Box::new(fog_volumes::FogVolumes::new(b)),
+        Box::new(aids::Aids::new(b)),
         Box::new(collision::Collision::new(b)),
         Box::new(debug_draw::DebugDraw::new(b)),
     ]
