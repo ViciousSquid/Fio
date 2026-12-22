@@ -18,6 +18,10 @@ Fio, so they are left out (see "Not measured").
   commands and the Play tick, `fio_sim::runner`), the renderer
   (`fio-app/src/render_thread.rs`), audio output, and two `fio_par` pools: the
   work pool (all cores) and the background pool (`fio-bg`, cores - 1).
+* In Play on a Big World map, `fio-paging` (`fio-sim::streaming::page_store`):
+  writes parked objects' records to its file and reads them back, decoding on
+  the background pool. The tick only sends and receives; what it needs and
+  has not come yet it waits for, so results do not depend on this thread.
 * On the pools, in input order (the same result on any core count): map
   load (brush meshes and 2D outlines), texture decode and mips, models
   loaded for drawing, model bounds and collision files read at Play start,

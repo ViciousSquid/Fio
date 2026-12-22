@@ -20,6 +20,8 @@ pub const SAVE_MODE_DELTA: &str = "delta";
 pub const SAVE_MODE_BOTH: &str = "both";
 pub const VALID_SAVE_MODES: [&str; 3] = [SAVE_MODE_FULL, SAVE_MODE_DELTA, SAVE_MODE_BOTH];
 pub const WORLD_MODE_BIGWORLD: &str = "bigworld";
+/// The side of a Big World streaming cell (`plugins/bigworld/cell.py`).
+pub const BIGWORLD_CELL: f64 = 512.0;
 pub const BASE_EXACT: &str = "exact";
 pub const BASE_RELATED: &str = "related";
 pub const BASE_INCOMPATIBLE: &str = "incompatible";
@@ -140,15 +142,19 @@ pub fn write(path: impl AsRef<Path>, snapshot: &Map) -> std::io::Result<()> {
 
 /// `_flatten_cell_deltas(cell_deltas)`: every cell's records in one partial level.
 pub fn flatten_cell_deltas(cell_deltas: &Map) -> Map {
-    let mut things = Vec::new();
-    let mut brushes = Vec::new();
-    for cell in cell_deltas.values() {
-        let Some(c) = cell.as_object() else { continue };
-        if let Some(Value::Array(t)) = c.get("things").filter(|v| v.truthy()) {
-            things.extend(t.iter().cloned());
-        }
-        if let Some(Value::Array(b)) = c.get("brushes").filter(|v| v.truthy()) {
-            brushes.extend(b.iter().cloned());
+    flatten_cells_owned(cell_deltas.clone())
+}
+
+fn flatten_cells_owned(cells: Map) -> Map {
+    let (mut things, mut brushes) = (Vec::new(), Vec::new());
+    for (_, cell) in cells {
+        let Value::Object(mut cell) = cell else {
+            continue;
+        };
+        for (key, out) in [("things", &mut things), ("brushes", &mut brushes)] {
+            if let Some(Value::Array(records)) = cell.remove(key) {
+                out.extend(records);
+            }
         }
     }
     let mut out = Map::new();
@@ -157,39 +163,32 @@ pub fn flatten_cell_deltas(cell_deltas: &Map) -> Map {
     out
 }
 
-fn thing_ids(level: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = level
-        .get("things")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|t| t.get("properties").and_then(|p| p.get("id")).and_then(Value::as_str))
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    ids.sort();
-    ids
-}
-
 /// `_base_map_identity(base_level, map_name)`: name, a 16-hex SHA-1
 /// fingerprint over the sorted thing and brush ids, and their counts.
 /// (Ids are assumed to be strings, as every saved id is.)
 pub fn base_map_identity(base_level: &Value, map_name: &str) -> Map {
-    let thing_ids = thing_ids(base_level);
-    let mut brush_ids: Vec<String> = base_level
-        .get("brushes")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|b| b.get("id").and_then(Value::as_str))
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    brush_ids.sort();
+    let things: Vec<&str> = records(base_level, "things")
+        .iter()
+        .filter_map(thing_record_id)
+        .collect();
+    let brushes: Vec<&str> = records(base_level, "brushes")
+        .iter()
+        .filter_map(brush_record_id)
+        .collect();
+    identity_of_ids(things, brushes, map_name)
+}
+
+/// [`base_map_identity`] from the base's ids alone, in any order (empty
+/// ones are nobody's).
+pub fn identity_of_ids<'a>(
+    mut thing_ids: Vec<&'a str>,
+    mut brush_ids: Vec<&'a str>,
+    map_name: &str,
+) -> Map {
+    for ids in [&mut thing_ids, &mut brush_ids] {
+        ids.retain(|i| !i.is_empty());
+        ids.sort_unstable();
+    }
     let raw = format!("{}\0{}", thing_ids.join("\n"), brush_ids.join("\n"));
     let digest = sha1(raw.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
@@ -204,11 +203,18 @@ pub fn base_map_identity(base_level: &Value, map_name: &str) -> Map {
 
 /// `classify_base_map(data, current_level, current_map_name)`.
 pub fn classify_base_map(data: &Map, current_level: &Value, current_map_name: &str) -> &'static str {
+    let current = base_map_identity(current_level, current_map_name);
+    classify_identity(data, &current, current_level)
+}
+
+/// [`classify_base_map`] with the current map's identity worked out
+/// already. `current_level` is only asked for its ids, and only by a save
+/// with a whole level in it (`both`).
+fn classify_identity(data: &Map, current: &Map, current_level: &Value) -> &'static str {
     let base = match data.get("base_map") {
         Some(Value::Object(b)) if !b.is_empty() => b,
         _ => return BASE_RELATED,
     };
-    let current = base_map_identity(current_level, current_map_name);
     if let Some(fp) = base.get("fingerprint").filter(|v| v.truthy()) {
         if Some(fp) == current.get("fingerprint") {
             return BASE_EXACT;
@@ -523,12 +529,103 @@ pub fn with_mode(full: Map, mode: &str, base: Option<&Value>) -> Map {
     out
 }
 
+/// `cell_key_for_pos(pos)`: the registry key of the streaming cell a
+/// position is in.
+fn cell_key(pos: Option<&Value>) -> String {
+    let at = |i: usize| {
+        pos.and_then(Value::as_array)?
+            .get(i)?
+            .as_f64()
+            .filter(|v| v.is_finite())
+    };
+    let cell = |v: f64| (v / BIGWORLD_CELL).floor() as i64;
+    match (at(0), at(2)) {
+        (Some(x), Some(z)) => format!("{},{}", cell(x), cell(z)),
+        _ => "0,0".into(),
+    }
+}
+
+/// `build_cell_delta_registry(base, live)`: the delta filed by streaming
+/// cell. `live` may be a partial level, as long as it holds every record
+/// that differs from `base`.
+pub fn cell_deltas(base: &Value, live: &Value) -> Map {
+    use std::collections::HashMap;
+    let delta = compute_delta_level(base, live);
+    let mut cells = Map::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut file = |key: String, kind: &str, record: Value| {
+        let next = at.len();
+        let i = *at.entry(key).or_insert_with_key(|key| {
+            let mut cell = Map::new();
+            cell.insert("things", Value::Array(Vec::new()));
+            cell.insert("brushes", Value::Array(Vec::new()));
+            cells.insert(key.as_str(), Value::Object(cell));
+            next
+        });
+        let list = cells
+            .value_at_mut(i)
+            .as_object_mut()
+            .and_then(|c| c.get_mut(kind));
+        list.and_then(Value::as_array_mut)
+            .expect("a cell's list")
+            .push(record);
+    };
+    let Value::Object(mut delta) = delta else {
+        unreachable!("a level")
+    };
+    let mut take = |key: &str| match delta.remove(key) {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    for t in take("things") {
+        file(cell_key(t.get("pos")), "things", t);
+    }
+    let places: HashMap<&str, &Value> = records(live, "brushes")
+        .iter()
+        .filter_map(|b| Some((brush_record_id(b)?, b.get("pos")?)))
+        .collect();
+    for b in take("brushes") {
+        let pos = brush_record_id(&b).and_then(|id| places.get(id)).copied();
+        file(cell_key(pos), "brushes", b);
+    }
+    cells
+}
+
+/// `build_snapshot(world_mode="bigworld")`: `full` as a Big World save, its
+/// level replaced by what differs from `base`, filed by cell. A Big World
+/// save is always a delta, whatever the save mode. `identity` is the base
+/// world's ([`identity_of_ids`]); `base` and the level of `full` may leave
+/// out what is the same in both.
+pub fn bigworld_save(mut full: Map, base: &Value, mut identity: Map) -> Map {
+    let level = full.remove("level").unwrap_or(Value::Null);
+    identity.insert("world_mode", Value::Str(WORLD_MODE_BIGWORLD.into()));
+    let mut take = |k: &str| full.remove(k).unwrap_or(Value::Null);
+    let mut out = Map::new();
+    out.insert(MAGIC, Value::Bool(true));
+    out.insert("save_version", Value::Int(SAVE_VERSION));
+    out.insert(MASS_UNIT_KEY, Value::Str(MASS_UNIT_KG.into()));
+    out.insert("save_mode", Value::Str(SAVE_MODE_DELTA.into()));
+    out.insert("world_mode", Value::Str(WORLD_MODE_BIGWORLD.into()));
+    out.insert("saved_at", take("saved_at"));
+    out.insert("map", take("map"));
+    out.insert("base_map", Value::Object(identity));
+    out.insert("cell_deltas", Value::Object(cell_deltas(base, &level)));
+    for k in ["player", "player2", "runtime"] {
+        out.insert(k, take(k));
+    }
+    out
+}
+
 /// What [`plan`] decided a save restores.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     /// The partial or whole levels to overlay, in order: a delta's base
     /// records it does not mention, then the delta, or the full level.
     pub levels: Vec<Value>,
+    /// A Big World save: the session puts back as authored whatever it has
+    /// changed and `levels` does not mention, from what it knows itself
+    /// (the base map is not needed for it).
+    pub rest_authored: bool,
     pub player: Option<Value>,
     pub runtime: Map,
     /// The ids of the saved level's brushes, in its order (a save that has
@@ -539,14 +636,67 @@ pub struct Plan {
     pub warning: &'static str,
 }
 
-/// What a Big World save (per-cell deltas) is told: the cell delta registry
-/// is not in this build.
-pub const BIGWORLD_REFUSED: &str =
-    "this is a Big World save (its changes are kept per cell), which this version of Fio cannot load yet";
-
 /// The words in a refused delta's message that ask for the prompt
 /// (`_load_from_editor` looks for them).
 pub const DIFFERENT_BASE: &str = "different base map";
+/// The same words of a Big World save's refusal.
+pub const DIFFERENT_WORLD: &str = "different world";
+
+/// Whether a refusal is one the player may overrule ([`plan`]'s `force`).
+pub fn can_be_forced(refusal: &str) -> bool {
+    refusal.contains(DIFFERENT_BASE) || refusal.contains(DIFFERENT_WORLD)
+}
+
+/// Whether `data` is a Big World save (its changes kept per cell).
+pub fn is_bigworld(data: &Map) -> bool {
+    data.get("world_mode").and_then(Value::as_str) == Some(WORLD_MODE_BIGWORLD)
+}
+
+/// `_restore_bigworld` up to the point where it changes anything: every
+/// cell's records in one level, or why the save is refused. `identity` is
+/// the current world's ([`base_map_identity`]); `force` takes the save
+/// whatever its world, and nothing it does not mention is put back.
+pub fn plan_bigworld(mut data: Map, identity: &Map, force: bool) -> Result<Plan, SaveError> {
+    if !data.get(MAGIC).is_some_and(Value::truthy) {
+        return Err(invalid("not a Fio save file".into()));
+    }
+    migrate_masses(&mut data);
+    let class = if force {
+        BASE_EXACT
+    } else {
+        classify_identity(&data, identity, &Value::Null)
+    };
+    if class == BASE_INCOMPATIBLE {
+        let name = data
+            .get("base_map")
+            .and_then(|b| b.get("name"))
+            .map_or("?".into(), pycompat::str_of);
+        return Err(invalid(format!(
+            "this Big World save was made on a {DIFFERENT_WORLD} ('{name}'); load that world first"
+        )));
+    }
+    let level = match data.remove("cell_deltas") {
+        Some(Value::Object(cells)) => flatten_cells_owned(cells),
+        _ => Map::new(),
+    };
+    Ok(Plan {
+        levels: vec![Value::Object(level)],
+        rest_authored: !force,
+        player: data.remove("player").filter(Value::truthy),
+        runtime: match data.remove("runtime") {
+            Some(Value::Object(m)) => m,
+            _ => Map::new(),
+        },
+        brush_ids: None,
+        mode: SAVE_MODE_DELTA,
+        warning: match class {
+            BASE_RELATED => {
+                "base world changed since this save; applied by UUID, missing entities skipped"
+            }
+            _ => "",
+        },
+    })
+}
 
 /// `restore_auto` up to the point where it changes anything: which levels to
 /// overlay, or why the save is refused. `base` is the map as loaded; `force`
@@ -556,10 +706,15 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
     if !data.get(MAGIC).is_some_and(Value::truthy) {
         return Err(invalid("not a Fio save file".into()));
     }
-    migrate_masses(&mut data);
-    if data.get("world_mode").and_then(Value::as_str) == Some(WORLD_MODE_BIGWORLD) {
-        return Err(invalid(BIGWORLD_REFUSED.into()));
+    if is_bigworld(&data) {
+        let nothing = Value::Null;
+        return plan_bigworld(
+            data,
+            &base_map_identity(base.unwrap_or(&nothing), map_name),
+            force,
+        );
     }
+    migrate_masses(&mut data);
     let mode = match data.get("save_mode") {
         None | Some(Value::Null) => SAVE_MODE_FULL.to_string(),
         Some(Value::Str(s)) => s.clone(),
@@ -576,6 +731,7 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
     let done = |mut data: Map, levels: Vec<Value>, mode, warning| Plan {
         brush_ids: brush_ids.clone(),
         levels,
+        rest_authored: false,
         player: data.remove("player").filter(Value::truthy),
         runtime: object(data.remove("runtime")),
         mode,

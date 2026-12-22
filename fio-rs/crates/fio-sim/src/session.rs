@@ -272,6 +272,8 @@ pub struct PlaySession {
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
     pub streaming: Option<crate::streaming::Streaming>,
+    /// Why the map does not stream from the disk, until it is told.
+    disk_notice: Option<String>,
     /// The map's terrain as collision sees it (`world_runtime.terrain`).
     /// Shared with the grid (`spatial_grid.set_terrain`), which answers
     /// physics' batch queries from it.
@@ -478,6 +480,7 @@ impl PlaySession {
             scenery: Vec::new(),
             portals: crate::portals::Portals::default(),
             streaming: None,
+            disk_notice: None,
             terrain: crate::terrain::TerrainSet::shared(world),
             sky_cycle,
             gui: crate::gui_runtime::GuiRuntime::new(root),
@@ -636,6 +639,113 @@ impl PlaySession {
         Some(s)
     }
 
+    /// Big World: from now on what is parked far from the player is on the
+    /// disk and not in memory (`crate::streaming::paging`). Play goes on
+    /// exactly as without it. Whether it does: not on a map that does not
+    /// stream or keeps itself in memory, nor when no file can be made (a
+    /// console message says so, and the world stays in memory).
+    pub fn stream_from_disk(
+        &mut self,
+        world: &World,
+        options: &crate::streaming::paging::PagingOptions,
+    ) -> bool {
+        let at = self.player.pos;
+        let at = [at.x as f64, at.y as f64, at.z as f64];
+        let Some(streaming) = self.streaming.as_mut().filter(|s| !s.config.keep_in_memory) else {
+            return false;
+        };
+        match crate::streaming::paging::Paging::new(
+            world,
+            &streaming.cells,
+            &self.root,
+            options,
+            at,
+        ) {
+            Ok(paging) => {
+                streaming.paging = Some(paging);
+                true
+            }
+            Err(e) => {
+                self.disk_notice = Some(format!(
+                    "Disk streaming is off: no file could be made in {} ({e}). The world is kept in memory.",
+                    options.store.dir.display()
+                ));
+                false
+            }
+        }
+    }
+
+    /// What disk streaming has done, while it runs.
+    pub fn paging(&self, world: &World) -> Option<crate::streaming::paging::PagingCounts> {
+        Some(self.streaming.as_ref()?.paging.as_ref()?.counts(world))
+    }
+
+    /// Whether disk streaming has nothing left to take out or read.
+    pub fn paging_settled(&self) -> bool {
+        let paging = self.streaming.as_ref().and_then(|s| s.paging.as_ref());
+        paging.is_none_or(|p| p.settled())
+    }
+
+    /// Every record back in memory, for whoever reads or writes the World
+    /// from outside the tick (a console command, an edit, a load, a map
+    /// save). What is far away goes out again over the next ticks.
+    pub fn whole_world(&mut self, world: &mut World) {
+        self.bring(world, None);
+        if let Some(paging) = self.streaming.as_mut().and_then(|s| s.paging.as_mut()) {
+            paging.edited();
+        }
+    }
+
+    /// The editor's selection: these objects, and no longer the ones held
+    /// before, are in memory and stay there.
+    pub fn hold(&mut self, world: &mut World, objects: &[fio_world::ObjectRef]) {
+        let Some(streaming) = self.streaming.as_mut() else {
+            return;
+        };
+        if let Some(paging) = streaming.paging.as_mut().filter(|p| !p.holds(objects)) {
+            paging.hold(&streaming.cells, objects);
+            self.bring(world, Some(objects.to_vec()));
+        }
+    }
+
+    /// Every record that differs from the map back in memory: before
+    /// [`PlaySession::capture_cells`].
+    pub fn changes_here(&mut self, world: &mut World) {
+        let paging = self.streaming.as_ref().and_then(|s| s.paging.as_ref());
+        if let Some(changed) = paging.map(|p| p.changed()) {
+            self.bring(world, Some(changed));
+        }
+    }
+
+    /// Something outside the map has named an object (the console, a script,
+    /// a test): it is in memory now, and stays there.
+    fn stays(&mut self, world: &mut World, name: &str) {
+        let found = self
+            .index
+            .find_by_id(name)
+            .or_else(|| self.index.find_by_name(name));
+        let object = found.and_then(|e| self.index.object(e));
+        let paging = self.streaming.as_mut().and_then(|s| s.paging.as_mut());
+        if let (Some(paging), Some(o)) = (paging, object) {
+            paging.stays(name);
+            self.bring(world, Some(vec![o]));
+        }
+    }
+
+    fn bring(&mut self, world: &mut World, objects: Option<Vec<fio_world::ObjectRef>>) {
+        let Some(streaming) = self.streaming.as_mut() else {
+            return;
+        };
+        let Some(paging) = streaming.paging.as_mut() else {
+            return;
+        };
+        match objects {
+            Some(o) => paging.bring(world, &mut self.write_log, &streaming.cells, &o),
+            None => paging.bring_all(world, &mut self.write_log, &streaming.cells),
+        }
+        self.monsters.paged(paging.take_monsters());
+    }
+
     /// The player lets go of a Zoom screen at once.
     pub(crate) fn leave_screen(&mut self, world: &mut World) {
         let mut cx = gui_cx!(self, world);
@@ -702,6 +812,7 @@ impl PlaySession {
         // Commit any in-place mutation whose caller has opened a write-log
         // transaction but has not explicitly flushed it yet.
         self.write_log.flush(world);
+        self.whole_world(world);
         // `explosion_runtime.stop()`: the fires' sounds stop; the barrels'
         // records come back with the write log, the fires, fireballs and
         // debris with the session's things.
@@ -1176,6 +1287,26 @@ impl PlaySession {
     /// `advance`) runs exactly this.
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
+        self.play_tick(world);
+        // What the streaming has parked far away goes to the disk.
+        let Some(streaming) = self.streaming.as_mut() else {
+            return;
+        };
+        if let Some(paging) = streaming.paging.as_mut() {
+            let (log, grid) = (&mut self.write_log, &mut self.grid);
+            paging.page_out(
+                world,
+                log,
+                &streaming.cells,
+                grid,
+                &self.monsters,
+                &self.root,
+            );
+            self.monsters.paged(paging.take_monsters());
+        }
+    }
+
+    fn play_tick(&mut self, world: &mut World) {
         // The tick's `time.perf_counter()` (the clock this tick ends on).
         let now = self.clock + TICK_DT;
         // `_tick`: explosions that have played go back to their type (a
@@ -1383,7 +1514,11 @@ impl PlaySession {
             if let Some(streaming) = self.streaming.as_mut() {
                 let at = self.player.pos;
                 let at = [at.x as f64, at.y as f64, at.z as f64];
-                if streaming.refile_things(world, &mut self.write_log, &crossed, at) {
+                let filed = streaming.refile_things(world, &mut self.write_log, &crossed, at);
+                if let Some(paging) = streaming.paging.as_mut() {
+                    self.monsters.paged(paging.take_monsters());
+                }
+                if filed {
                     self.grid
                         .sync(world, &self.gameplay.state.movers, &self.solver);
                 }
@@ -1413,7 +1548,11 @@ impl PlaySession {
         if let Some(streaming) = self.streaming.as_mut() {
             let at = self.player.pos;
             let at = [at.x as f64, at.y as f64, at.z as f64];
-            if streaming.tick(world, &mut self.write_log, at) {
+            let switched = streaming.tick(world, &mut self.write_log, at);
+            if let Some(paging) = streaming.paging.as_mut() {
+                self.monsters.paged(paging.take_monsters());
+            }
+            if switched {
                 self.grid
                     .sync(world, &self.gameplay.state.movers, &self.solver);
             }
@@ -1536,7 +1675,12 @@ impl PlaySession {
     /// The debug console toasts the simulation queued since the last call
     /// (a physics body given the standard mass for want of its own).
     pub fn take_notices(&mut self) -> Vec<String> {
-        self.props.take_notices()
+        let mut out: Vec<String> = self.disk_notice.take().into_iter().collect();
+        if let Some(paging) = self.streaming.as_mut().and_then(|s| s.paging.as_mut()) {
+            out.extend(paging.take_notices());
+        }
+        out.extend(self.props.take_notices());
+        out
     }
 
     /// [`PlaySession::take_sounds`] into `out` (no allocation once warm).
@@ -1587,6 +1731,7 @@ impl PlaySession {
     /// Deliver an entity input now (`io_manager._execute_input`): the
     /// console's and the tests' way in.
     pub fn fire_input(&mut self, world: &mut World, target: &str, input: &str, parameter: &str) {
+        self.stays(world, target);
         self.gameplay
             .input(parts!(self, world), target, input, parameter);
         let now = self.clock;
@@ -1604,6 +1749,8 @@ impl PlaySession {
         input: &str,
         parameter: &str,
     ) {
+        self.stays(world, target_id);
+        self.stays(world, target);
         self.gameplay
             .input_to(parts!(self, world), target, target_id, input, parameter);
         let now = self.clock;

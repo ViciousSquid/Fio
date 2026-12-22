@@ -40,14 +40,19 @@
 //!   activation radius (`bound_view_horizon`), so with a first-person camera
 //!   the authored radii stand, which is what is used here.
 //! * Deferred model collision (`on_play_prepare`, `_queue_builds`,
-//!   `_drain_builds`), disk streaming (`streaming.py`), the cell delta
-//!   registry / savegames (`persistence.py`, `commit_cell`), `sync_world`
-//!   for things spawned during Play, and the debug overlay.
+//!   `_drain_builds`), `sync_world` for things spawned during Play, and the
+//!   debug overlay. Python's disk session (`streaming.py`) is replaced by
+//!   [`paging`], and its cell delta registry (`persistence.py`,
+//!   `commit_cell`) by the write log each record takes with it; savegames
+//!   have Python's per-cell shape (`crate::savegame`).
 //! * Terrain chunk streaming (`terrain_stream`, `terrain_stream_radius`):
 //!   chunks are a renderer's; `terrain_fill` re-bounds the terrain
 //!   ([`Streaming::terrain_extent`]), which is what collision sees.
 //! * Two things sharing one `id` are one object to Python's index and two
 //!   here (objects are identified by store slot).
+
+pub mod page_store;
+pub mod paging;
 
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 
@@ -177,7 +182,13 @@ pub struct Config {
     pub terrain_infinite: bool,
     pub terrain_stream_radius: f64,
     pub terrain_stream: bool,
+    /// Python's switch for its experimental disk session. Every map Python
+    /// saves carries its default (`false`), so it says nothing about what
+    /// the map wants, and is read by nothing here.
     pub disk_streaming: bool,
+    /// Rust-only: keep the whole world in memory in Play. Without it what
+    /// is far from the player is on the disk ([`paging`]).
+    pub keep_in_memory: bool,
 }
 
 impl Default for Config {
@@ -194,6 +205,7 @@ impl Default for Config {
             terrain_stream_radius: 0.0,
             terrain_stream: false,
             disk_streaming: false,
+            keep_in_memory: false,
         }
     }
 }
@@ -223,6 +235,7 @@ impl Config {
             terrain_stream_radius: f("terrain_stream_radius", d.terrain_stream_radius),
             terrain_stream: b("terrain_stream", d.terrain_stream),
             disk_streaming: b("disk_streaming", d.disk_streaming),
+            keep_in_memory: b("keep_in_memory", d.keep_in_memory),
         }
     }
 
@@ -917,13 +930,15 @@ pub fn edit_view(world: &World) -> Option<World> {
 }
 
 /// Play-time streaming (`BigWorldSession`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Streaming {
     pub config: Config,
     pub cells: Cells,
     pub tiers: Tiers,
     delta: Delta,
     moved: Delta,
+    /// What is parked far away is on the disk ([`paging`]).
+    pub(crate) paging: Option<paging::Paging>,
 }
 
 fn truthy(m: &Map, k: &str) -> Value {
@@ -1020,6 +1035,7 @@ impl Streaming {
             tiers,
             delta: Delta::default(),
             moved: Delta::default(),
+            paging: None,
         };
         // Python parks everything, switches on the cells round the player,
         // then stamps their tiers. Neither the active cells nor the tiers
@@ -1130,6 +1146,16 @@ impl Streaming {
 
     /// `_apply_delta(delta)`: switch the world on and off for one delta.
     fn apply(&mut self, world: &mut World, log: &mut WriteLog, delta: &Delta) {
+        // What is switched on is back in memory first.
+        if let Some(paging) = self.paging.as_mut() {
+            let cells = &self.cells;
+            let brushes = delta.brushes_entering.iter().filter_map(|&s| cells.brush_handle(s));
+            let things = delta.things_entering.iter().chain(&delta.lights_entering);
+            let things = things.filter_map(|&s| cells.thing_handle(s));
+            let coming: Vec<ObjectRef> =
+                brushes.map(ObjectRef::Brush).chain(things.map(ObjectRef::Thing)).collect();
+            paging.bring(world, log, cells, &coming);
+        }
         for &slot in &delta.brushes_leaving {
             if let Some(h) = self.cells.brush_handle(slot) {
                 self.set_brush_active(world, log, h, false);
@@ -1158,6 +1184,18 @@ impl Streaming {
         for &slot in &delta.lights_entering {
             if let Some(h) = self.cells.thing_handle(slot) {
                 self.set_light_active(world, log, h, true);
+            }
+        }
+        if let Some(paging) = self.paging.as_mut() {
+            for &slot in &delta.brushes_leaving {
+                if let Some(h) = self.cells.brush_handle(slot) {
+                    paging.parked(&self.cells, ObjectRef::Brush(h));
+                }
+            }
+            for &slot in delta.things_leaving.iter().chain(&delta.lights_leaving) {
+                if let Some(h) = self.cells.thing_handle(slot) {
+                    paging.parked(&self.cells, ObjectRef::Thing(h));
+                }
             }
         }
     }
@@ -1233,6 +1271,12 @@ impl Streaming {
     /// Returns whether anything was switched.
     pub fn tick(&mut self, world: &mut World, log: &mut WriteLog, player: [f64; 3]) -> bool {
         let (px, pz) = (player[0], player[2]);
+        if let Some(paging) = self.paging.as_mut() {
+            if paging.failed() {
+                paging.bring_all(world, log, &self.cells);
+            }
+            paging.look(&self.cells, player);
+        }
         if !self.cells.crossed(px, pz) {
             return false;
         }
@@ -1612,7 +1656,7 @@ mod tests {
         let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
         cells.index_world(world, solver, &PERSISTENT_TYPES);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
-        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default() };
+        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default(), paging: None };
         for r in 0..world.brushes.len() {
             let h = world.brushes.handle(r);
             s.set_brush_active(world, log, h, false);

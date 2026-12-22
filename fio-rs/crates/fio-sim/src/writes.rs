@@ -22,22 +22,31 @@ use fio_world::{Handle, ObjectRef, World};
 
 /// One key's history in this session.
 #[derive(Clone, Debug)]
-struct KeyWrite {
+pub(crate) struct KeyWrite {
     /// The authored value (`None`: the key was absent).
-    original: Option<Value>,
+    pub(crate) original: Option<Value>,
     /// What the session last wrote (`None`: it removed the key).
-    last: Option<Value>,
+    pub(crate) last: Option<Value>,
     /// A session-internal write (group followers, carried entities): put
     /// back under every [`StopPolicy`].
-    internal: bool,
+    pub(crate) internal: bool,
 }
 
 #[derive(Clone, Debug)]
-struct ObjectWrites {
+pub(crate) struct ObjectWrites {
     /// The record's keys, in order, before the session's first write (what
     /// Stop restores the order from; the values are in `keys`).
-    order: Vec<fio_json::Key>,
-    keys: Vec<(fio_json::Key, KeyWrite)>,
+    pub(crate) order: Vec<fio_json::Key>,
+    pub(crate) keys: Vec<(fio_json::Key, KeyWrite)>,
+}
+
+impl ObjectWrites {
+    /// The entry of an object written once, from `was` to `now`.
+    pub(crate) fn between(was: &Map, now: &Map) -> ObjectWrites {
+        let mut keys = Vec::new();
+        diff_keys(&mut keys, was, now, false);
+        ObjectWrites { order: was.keys().cloned().collect(), keys }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -476,6 +485,50 @@ impl WriteLog {
                 Store::Things => world.commit_thing_flags(r, columns, w.flags),
             }
         }
+    }
+
+    /// Every object the session has written to, in no order worth anything.
+    pub fn written(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        let moved = self.positions.keys().map(|h| ObjectRef::Thing(*h));
+        self.objects.keys().copied().chain(moved)
+    }
+
+    /// Take `o`'s entry out of the log, its place in the order kept: the
+    /// object's record is going away with it (`crate::paging`). It must be
+    /// put back ([`WriteLog::put_writes`]) before the object is written to
+    /// again, and before [`WriteLog::restore`].
+    pub(crate) fn take_writes(&mut self, o: ObjectRef) -> Option<ObjectWrites> {
+        self.objects.remove(&o)
+    }
+
+    pub(crate) fn writes(&self, o: ObjectRef) -> Option<&ObjectWrites> {
+        self.objects.get(&o)
+    }
+
+    /// The entry [`WriteLog::take_writes`] took, back.
+    pub(crate) fn put_writes(&mut self, o: ObjectRef, writes: ObjectWrites) {
+        self.objects.insert(o, writes);
+    }
+
+    /// Whether the session has moved thing `h` from where it was authored.
+    pub(crate) fn has_moved(&self, h: Handle) -> bool {
+        self.positions.contains_key(&h)
+    }
+
+    /// `o`'s record as authored: what Stop would make of it now.
+    pub fn authored(&self, world: &World, o: ObjectRef) -> Option<Map> {
+        let now = props_of(world, o)?.clone();
+        Some(match self.objects.get(&o) {
+            Some(w) => restored(now, w, StopPolicy::RestoreAuthored).0,
+            None => now,
+        })
+    }
+
+    /// Where a thing was authored: where Stop would put it now.
+    pub fn authored_pos(&self, world: &World, h: Handle) -> Option<DVec3> {
+        let now = world.things.pos[world.things.row(h)?];
+        let moved = self.positions.get(&h).filter(|w| w.last == now);
+        Some(moved.map_or(now, |w| w.original))
     }
 
     /// The session moves a thing (a carried entity): journalled, logged.

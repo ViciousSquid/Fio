@@ -1,0 +1,390 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "save_mode": "delta",
+  "world_mode": "bigworld",
+  "saved_at": "2026-12-22T00:03:35",
+  "map": "BigWorld_streaming_test.json",
+  "base_map": {
+    "name": "BigWorld_streaming_test.json",
+    "fingerprint": "cf1b4d79c0d9efda",
+    "thing_count": 44,
+    "brush_count": 3604,
+    "world_mode": "bigworld"
+  },
+  "cell_deltas": {
+    "-10,10": {
+      "things": [
+        {
+          "type": "monster",
+          "pos": [
+            -5060.4,
+            200.2,
+            5131.9
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "grunt_1",
+            "io_enabled": true,
+            "id": "e472f215-1c47-48e8-9cad-0020c4efee19",
+            "monster_type": "human",
+            "monster_id": 0,
+            "health": 11,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": true,
+            "awake": true,
+            "patrol": false,
+            "patrol_target": "",
+            "patrol_mode": "loop",
+            "variant": "<None>",
+            "sprite_width": 128,
+            "sprite_height": 192,
+            "angle": 267.4756405582591,
+            "portal_aware": false,
+            "alert_icon": 2,
+            "is_shooting": false
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    },
+    "-9,10": {
+      "things": [
+        {
+          "type": "monster",
+          "pos": [
+            -4207.2,
+            180.6,
+            5409.6
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "grunt_17",
+            "io_enabled": true,
+            "id": "36e5a82c-69bb-4bcf-88ac-f72cc446b874",
+            "monster_type": "human",
+            "monster_id": 0,
+            "health": 100,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": true,
+            "awake": true,
+            "patrol": false,
+            "patrol_target": "",
+            "patrol_mode": "loop",
+            "variant": "<None>",
+            "sprite_width": 128,
+            "sprite_height": 192,
+            "angle": 252.98724348991476,
+            "portal_aware": false,
+            "alert_icon": 2,
+            "is_shooting": false
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    },
+    "-4,-1": {
+      "things": [
+        {
+          "type": "monster",
+          "pos": [
+            -1696.6,
+            145.0,
+            -116.0
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "grunt_19",
+            "io_enabled": true,
+            "id": "828a8cdc-98c4-41d6-90e7-7f74b28db17c",
+            "monster_type": "human",
+            "monster_id": 0,
+            "health": 0,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": true,
+            "awake": false,
+            "patrol": false,
+            "patrol_target": "",
+            "patrol_mode": "loop",
+            "variant": "<None>",
+            "sprite_width": 128,
+            "sprite_height": 192,
+            "angle": 0.0,
+            "portal_aware": false,
+            "dead": true,
+            "_vel_y": 0.0
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    },
+    "-3,-3": {
+      "things": [
+        {
+          "type": "monster",
+          "pos": [
+            -1118.5,
+            136.8,
+            -1426.1
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "grunt_28",
+            "io_enabled": true,
+            "id": "871a30f9-8577-4933-87b3-f77bffd63e36",
+            "monster_type": "human",
+            "monster_id": 0,
+            "health": 7,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": true,
+            "awake": false,
+            "patrol": false,
+            "patrol_target": "",
+            "patrol_mode": "loop",
+            "variant": "<None>",
+            "sprite_width": 128,
+            "sprite_height": 192,
+            "angle": 0.0,
+            "portal_aware": false
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    },
+    "0,0": {
+      "things": [
+        {
+          "type": "prop_physics",
+          "pos": [
+            0.0,
+            160,
+            0.0
+          ],
+          "properties": {
+            "type": "prop_physics",
+            "io_enabled": true,
+            "name": "Prop_1",
+            "id": "1bd707ee-0abf-4cc3-9ef9-51eca5979d10",
+            "model_path": "assets/models/Oil_Drum.obj",
+            "render_mode": "billboard",
+            "sprite_path": "assets/sprites/gun1.png",
+            "sprite_size": [
+              32.0,
+              32.0
+            ],
+            "carry_enabled": false,
+            "carry_reach": 110.0,
+            "carry_distance": 55.0,
+            "carry_offset": [
+              0.0,
+              -6.0,
+              0.0
+            ],
+            "drop_velocity": 0.0,
+            "drop_angular_velocity": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "collect_enabled": true,
+            "collect_type": "item",
+            "collect_value": 25,
+            "collect_activation": "walk_over",
+            "collect_collected": true,
+            "collect_respawns": false,
+            "collect_respawn_time": 20.0,
+            "collect_key_name": "blue_key",
+            "collect_item": "gun1",
+            "collect_custom_sprite": "",
+            "mass": 20.0,
+            "collision_size": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "physics_enabled": true,
+            "no_collision": true,
+            "collision_shape": "simple",
+            "gravity": false,
+            "friction": 0.55,
+            "linear_damping": 0.08,
+            "angular_damping": 0.12,
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "rotate_enabled": false,
+            "rotate_mode": "continuous",
+            "rotate_axis": "auto",
+            "rotate_speed": 90.0,
+            "rotate_angle": 90.0,
+            "rotate_ease": 0.6,
+            "rotate_autostart": false,
+            "collect_lit": true,
+            "topples": false
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    },
+    "-11,9": {
+      "things": [],
+      "brushes": [
+        {
+          "id": "dac10c69-10d9-45f6-bd68-45ef6bb0bb8f",
+          "hidden": true
+        }
+      ]
+    },
+    "-1,-1": {
+      "things": [],
+      "brushes": [
+        {
+          "id": "21ff32d5-cf79-409c-8011-dd9f80bac4c3",
+          "hidden": true
+        }
+      ]
+    },
+    "-1,0": {
+      "things": [],
+      "brushes": [
+        {
+          "id": "2fe7b2b3-dddb-422d-a358-bc3c980436de",
+          "tint": [
+            0.25,
+            0.5,
+            0.75
+          ]
+        }
+      ]
+    }
+  },
+  "player": {
+    "pos": [
+      -5127.31689453125,
+      213.3333282470703,
+      5128.947265625
+    ],
+    "angle": 4.520388980384682,
+    "pitch": 0.0,
+    "velocity": [
+      -201.9822235107422,
+      -266.6666259765625,
+      -9.062287330627441
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": false,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": "gun1",
+    "weapons": [
+      "gun1"
+    ],
+    "player_ammo": 0,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {
+      "21": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 128.0,
+        "distance": 128.0,
+        "direction": [
+          0,
+          1,
+          0
+        ]
+      },
+      "145": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 128.0,
+        "distance": 128.0,
+        "direction": [
+          0,
+          1,
+          0
+        ]
+      },
+      "197": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 128.0,
+        "distance": 128.0,
+        "direction": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    "mover_states": {},
+    "monster_states": {},
+    "timer_states": {},
+    "pending_io_events": [],
+    "moving_brushes": {
+      "172d4fd6-09d0-478c-82d1-af7284a8e47b": {
+        "pos": [
+          -1100.0,
+          149.5,
+          2484.0
+        ],
+        "rot": 0.0,
+        "start_on": false
+      }
+    },
+    "light_paths": {},
+    "sky_cycle": {},
+    "texture_lights": {
+      "clock": 0.7333333333326664,
+      "lights": {}
+    },
+    "rotations": {},
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {}
+  }
+}

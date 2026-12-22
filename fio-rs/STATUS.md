@@ -308,8 +308,7 @@ generated for textures without any, models' and terrain's maps.
   `tests/corpus.rs`, `fio-diff/tests/entity_classes.rs`).
 * World streaming (`fio-sim/src/streaming.rs`), not ported: the overhead
   camera fit and visual-horizon widening (headless Python keeps the authored
-  radii, which is what the traces exercise), deferred model collision, disk
-  streaming of cells, the cell delta registry and savegames, `sync_world`
+  radii, which is what the traces exercise), deferred model collision, `sync_world`
   for objects created during Play, the debug overlay, terrain chunk
   streaming, and aliasing of duplicate ids. The streaming tick runs after
   the portal update inside `PlaySession::step`; Python runs it between
@@ -2940,3 +2939,55 @@ to capture here.
 Advanced first scattered the lamps' scene light, which crushed their glow
 beside Classic's; at the owner's word both renderers now light the fog the
 same way, in display colours, and Advanced turns the sum into scene light.
+
+## 2026-12-22: Big World streams from the disk, and saves per cell
+
+**Per-cell saves** both ways with Python; **disk streaming on by default** in
+Play. What leaves memory, what stays and every deviation: PARITY.md, "Disk
+streaming in detail" and "Savegames in detail".
+
+**How.** `streaming/paging.rs` decides what may go and when it must be back;
+`streaming/page_store.rs` keeps it: a thread (`fio-paging`) and one file in the
+user's cache folder (`user_paths::user_cache_dir`; `~/.cache/Fio`), unlinked as
+soon as it is open (deleted on close on Windows), checksummed, compacted when
+mostly dead. Rows, handles and order never change, so `World` gained
+`page_out_*` / `page_in_*` and `is_away(row)`: a debug build stops at any write
+to, or whole-map read of, a record that is away. After a tick, up to 512
+parked objects go; reading is asked for 512 units ahead of the largest radius,
+and a second ahead along a fast player's way. `Paging::bring` waits if an
+object is needed before it has come, so the disk's speed can cost time but
+never change a result. Code that reads records outside the tick calls
+`App::whole_world` (console commands, edits in Play, picking, the export) or
+`PlaySession::changes_here` (a save).
+
+If no file can be made, or the disk fills, the world is kept in memory and the
+console says so once.
+
+**Measured** (`fio-diff/examples/world_memory.rs`, release, 4 shared cores;
+memory mode / disk): the tour is 1,200 units a second over a square of up to
+10,000 units a side.
+
+| | BigWorld_streaming_test (3.6k brushes) | Office_1970s (9.4k, 10k things) | generated (101k brushes, 6k things) |
+| --- | --- | --- | --- |
+| Heap in Play | 11.6 / 7.5 MB | 123 / 116 MB | 299 / 157 MB |
+| Process (RSS) in Play | 27 / 34 MB | 247 / 171-261 MB | 547 / 254-290 MB |
+| F5, added by disk streaming | 0.8 ms | 12 ms | 13 ms of about 530 |
+| Crossing a cell, mean | 0.39 / 0.44 ms | 3.3 / 4.3 ms | 1.1 / 1.4 ms |
+| Crossing a cell, worst | 1.9 / 0.8 ms | 10.9 / 16.5 ms | 3.5 / 6.5 ms |
+| Tick, worst on the tour | 3.1 / 1.6 ms | 20 / 18 ms | 7.3 / 7.7 ms |
+| Save, Play held | 14 / 3 ms | 115 / 122 ms | 338 / 55 ms |
+| Load | 14 / 22 ms | 295 / 211 ms | 628 / 785 ms |
+| Stop | 6 / 16 ms | 77 / 80 ms | 153 / 404 ms |
+
+No crossing waited for the disk. The gain is on big worlds of plain brushes; on
+a small map it is a few megabytes, and none of it reaches the system; Office's
+weight is props, which stay. Freed memory is handed back to Linux
+once (`malloc_trim`) when paging has been quiet for half a second: on the
+101k map one tick of 22-33 ms about four seconds into Play. A console command
+that may name anything brings the whole world back for a moment.
+
+Tests: the whole workspace 1513 passed, 0 failed (23 ignored); the
+Python differential 26 passed, 0 failed.
+
+Merged with the terrain and the fog: 1528 passed, 0 failed; the Python
+differential passes.

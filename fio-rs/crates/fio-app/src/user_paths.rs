@@ -37,6 +37,27 @@ pub fn user_data_dir() -> PathBuf {
     base.join(APP_NAME)
 }
 
+/// The per-user folder for what can be made again at any time (disk
+/// streaming's page file; Rust-only): `~/Library/Caches/Fio`,
+/// `%LOCALAPPDATA%/Fio/Cache`, `$XDG_CACHE_HOME/Fio` (`~/.cache/Fio`).
+pub fn user_cache_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    if cfg!(target_os = "macos") {
+        home.join("Library").join("Caches").join(APP_NAME)
+    } else if cfg!(windows) {
+        match std::env::var_os("LOCALAPPDATA") {
+            Some(d) => PathBuf::from(d).join(APP_NAME).join("Cache"),
+            None => user_data_dir().join("Cache"),
+        }
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".cache"))
+            .join(APP_NAME)
+    }
+}
+
 /// `_can_write`: whether a file can actually be created (and removed) in
 /// `dir` (on Windows only trying tells: a read-only flag on a folder means
 /// nothing there).

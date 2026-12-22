@@ -249,14 +249,22 @@ fn apply_player(p: &mut fio_physics::Player, data: &Map) {
 impl PlaySession {
     /// `get_level_data()` in Play: every record as it is now.
     fn capture_level(&self, world: &World) -> Value {
-        let (nb, nt) = (world.brushes.len(), world.things.len());
-        let brushes = fio_par::map_range(nb, PARALLEL_MIN, |r| {
-            let mut rec = world.brushes.records[r].clone();
+        let all = |n: usize| (0..n).collect::<Vec<usize>>();
+        let (brushes, things) = (all(world.brushes.len()), all(world.things.len()));
+        let (brushes, things) = self.capture_rows(world, &brushes, &things);
+        world.level_with(brushes, things)
+    }
+
+    /// The records of some rows as they are now.
+    fn capture_rows(&self, world: &World, brushes: &[usize], things: &[usize]) -> (Value, Value) {
+        let brushes = fio_par::map_range(brushes.len(), PARALLEL_MIN, |i| {
+            let mut rec = world.brushes.records[brushes[i]].clone();
             unparked(&mut rec);
             Value::Object(rec)
         });
         let index = &self.index;
-        let things = fio_par::map_range(nt, PARALLEL_MIN, |r| {
+        let things = fio_par::map_range(things.len(), PARALLEL_MIN, |i| {
+            let r = things[i];
             let live = &world.things.props[r];
             if truthy(live, "_cutscene_temporary") {
                 return None;
@@ -279,7 +287,113 @@ impl PlaySession {
             Some(Value::Object(rec))
         });
         let things = things.into_iter().flatten().collect();
-        world.level_with(Value::Array(brushes), Value::Array(things))
+        (Value::Array(brushes), Value::Array(things))
+    }
+
+    /// The rows a save of changes has to look at, ascending: what the
+    /// session wrote to or added, and the stores, whose values are kept
+    /// outside the records.
+    fn changed_rows(&self, world: &World) -> (Vec<usize>, Vec<usize>) {
+        let (mut brushes, mut things) = (Vec::new(), Vec::new());
+        for o in self.write_log.written() {
+            match o {
+                ObjectRef::Brush(h) => brushes.extend(world.brushes.row(h)),
+                ObjectRef::Thing(h) => things.extend(world.things.row(h)),
+            }
+        }
+        let added = &self.gameplay.state.session_things;
+        things.extend(added.iter().filter_map(|&h| world.things.row(h)));
+        let store = |r: &usize| &*world.things.kind[*r] == "logicstate";
+        things.extend((0..world.things.len()).filter(store));
+        for rows in [&mut brushes, &mut things] {
+            rows.sort_unstable();
+            rows.dedup();
+        }
+        (brushes, things)
+    }
+
+    /// The rows of the things play has added: in no map.
+    fn added_things(&self, world: &World) -> std::collections::HashSet<usize> {
+        let added = self.gameplay.state.session_things.iter();
+        let added = added.filter_map(|&h| world.things.row(h));
+        let temporary = |r: &usize| truthy(&world.things.props[*r], "_cutscene_temporary");
+        added
+            .chain((0..world.things.len()).filter(temporary))
+            .collect()
+    }
+
+    /// Whether this session streams a Big World, whose saves keep what
+    /// changed by cell.
+    pub fn saves_by_cell(&self) -> bool {
+        self.streaming.is_some()
+    }
+
+    /// The identity of the world as authored (`base_identity`): what play
+    /// adds is no part of it.
+    pub fn world_identity(&self, world: &World, map: &str) -> Map {
+        let added = self.added_things(world);
+        let things = world.things.ids.iter().enumerate();
+        let things = things.filter(|(r, _)| !added.contains(r));
+        let brushes = world.brushes.ids.iter().map(|i| &**i).collect();
+        doc::identity_of_ids(things.map(|(_, i)| &**i).collect(), brushes, map)
+    }
+
+    /// A Big World save in two halves, for [`doc::bigworld_save`]: the
+    /// session as [`PlaySession::capture_save`] has it but with only the
+    /// records play may have changed, and those records as authored. No map
+    /// file is needed, and the cost is that of the changes, not the world's.
+    /// With the map streaming from the disk, [`PlaySession::changes_here`]
+    /// comes first.
+    pub fn capture_cells(&mut self, world: &World, map: &str, saved_at: &str) -> (Map, Value, Map) {
+        fio_prof::scope!("capture save");
+        self.write_log_is_whole();
+        debug_assert!(
+            self.streaming
+                .as_ref()
+                .and_then(|s| s.paging.as_ref())
+                .is_none_or(|p| p.changed().is_empty()),
+            "changes are still on the disk"
+        );
+        let (brushes, things) = self.changed_rows(world);
+        let added = self.added_things(world);
+        let log = &self.write_log;
+        let was: Vec<Value> = brushes
+            .iter()
+            .filter_map(|&r| log.authored(world, ObjectRef::Brush(world.brushes.handle(r))))
+            .map(Value::Object)
+            .collect();
+        let things_was: Vec<Value> = things
+            .iter()
+            .filter(|r| !added.contains(r))
+            .filter_map(|&r| self.authored_thing(world, r))
+            .map(Value::Object)
+            .collect();
+        let mut base = Map::new();
+        base.insert("things", Value::Array(things_was));
+        base.insert("brushes", Value::Array(was));
+        let (brushes, things) = self.capture_rows(world, &brushes, &things);
+        let mut level = Map::new();
+        level.insert("things", things);
+        level.insert("brushes", brushes);
+        let out = self.capture_document(world, map, saved_at, Value::Object(level));
+        (out, Value::Object(base), self.world_identity(world, map))
+    }
+
+    /// One thing's whole record as authored.
+    fn authored_thing(&self, world: &World, r: usize) -> Option<Map> {
+        let h = world.things.handle(r);
+        let props = self.write_log.authored(world, ObjectRef::Thing(h))?;
+        let mut rec = world.thing_record_with(r, self.write_log.authored_pos(world, h)?, props);
+        // A store's base is its authored values.
+        rec.remove("runtime_data");
+        Some(rec)
+    }
+
+    fn write_log_is_whole(&self) {
+        debug_assert!(
+            !self.write_log.has_pending(),
+            "a save is taken between ticks"
+        );
     }
 
     /// `build_snapshot(save_mode="full")`: the session as a document.
@@ -288,6 +402,11 @@ impl PlaySession {
     /// [`doc::with_mode`].
     pub fn capture_save(&mut self, world: &World, map: &str, saved_at: &str) -> Map {
         fio_prof::scope!("capture save");
+        let level = self.capture_level(world);
+        self.capture_document(world, map, saved_at, level)
+    }
+
+    fn capture_document(&mut self, world: &World, map: &str, saved_at: &str, level: Value) -> Map {
         let mut out = Map::new();
         out.insert(doc::MAGIC, Value::Bool(true));
         out.insert("save_version", Value::Int(doc::SAVE_VERSION));
@@ -298,7 +417,7 @@ impl PlaySession {
         out.insert("save_mode", Value::Str(doc::SAVE_MODE_FULL.into()));
         out.insert("saved_at", Value::Str(saved_at.into()));
         out.insert("map", Value::Str(map.into()));
-        out.insert("level", self.capture_level(world));
+        out.insert("level", level);
         out.insert("player", capture_player(&self.player));
         out.insert("player2", Value::Null);
         out.insert("runtime", Value::Object(self.capture_runtime(world)));
@@ -662,10 +781,16 @@ impl PlaySession {
             player,
             runtime,
             brush_ids,
+            rest_authored,
             ..
         } = plan;
         self.write_log.flush(world);
+        self.whole_world(world);
         self.release_the_moment(world);
+        if rest_authored {
+            let rest = self.authored_but(world, &levels);
+            self.overlay_level(world, &rest);
+        }
         for level in &levels {
             self.overlay_level(world, level);
         }
@@ -715,6 +840,37 @@ impl PlaySession {
         combat.projectile_owner = None;
         combat.damage_marks.clear();
         combat.noise.events.clear();
+    }
+
+    /// What the session has changed and `levels` say nothing about, as
+    /// authored: a partial level.
+    fn authored_but(&self, world: &World, levels: &[Value]) -> Value {
+        let named = |key: &str, id: fn(&Value) -> Option<&str>| {
+            let records = levels.iter().filter_map(move |l| l.get(key)?.as_array());
+            records
+                .flatten()
+                .filter_map(id)
+                .collect::<std::collections::HashSet<_>>()
+        };
+        let named_things = named("things", doc::thing_record_id);
+        let named_brushes = named("brushes", |b| b.get("id")?.as_str());
+        let added = self.added_things(world);
+        let (brushes, things) = self.changed_rows(world);
+        let things = things
+            .into_iter()
+            .filter(|r| !added.contains(r) && !named_things.contains(&*world.things.ids[*r]))
+            .filter_map(|r| self.authored_thing(world, r).map(Value::Object));
+        let brushes = brushes
+            .into_iter()
+            .filter(|r| !named_brushes.contains(&*world.brushes.ids[*r]))
+            .filter_map(|r| {
+                let o = ObjectRef::Brush(world.brushes.handle(r));
+                self.write_log.authored(world, o).map(Value::Object)
+            });
+        let mut out = Map::new();
+        out.insert("things", Value::Array(things.collect()));
+        out.insert("brushes", Value::Array(brushes.collect()));
+        Value::Object(out)
     }
 
     /// `_overlay_entities(level, complete=True)`.

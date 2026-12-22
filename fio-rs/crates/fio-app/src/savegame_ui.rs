@@ -60,6 +60,9 @@ enum Base {
     File(Option<PathBuf>),
     /// The map just opened, not read again.
     Level(Value),
+    /// A Big World session's own account of what it changed, as authored,
+    /// with the world's identity: its save needs no map file.
+    World(Value, Map),
 }
 
 enum Job {
@@ -67,7 +70,18 @@ enum Job {
     /// Read a save, whose map is not open yet.
     Read { path: PathBuf, serial: u64 },
     /// Decide what a save restores, reading it first if need be.
-    Plan { path: PathBuf, data: Option<Map>, base: Base, root: PathBuf, map: String, serial: u64, origin: Origin, ask: bool },
+    /// `world`: the identity of the Big World being played, if it is one.
+    Plan {
+        path: PathBuf,
+        data: Option<Map>,
+        base: Base,
+        world: Option<Map>,
+        root: PathBuf,
+        map: String,
+        serial: u64,
+        origin: Origin,
+        ask: bool,
+    },
 }
 
 enum Done {
@@ -226,8 +240,13 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             let (mut full, mut warning, mut used) = (Some(full), None, String::new());
             let result = caught(&mut || {
                 let full = full.take().expect("the snapshot");
+                if let Base::World(base, identity) = &base {
+                    let save = doc::bigworld_save(full, base, identity.clone());
+                    used = format!("{}/{}", doc::SAVE_MODE_DELTA, doc::WORLD_MODE_BIGWORLD);
+                    return doc::write(&path, &save).map_err(|e| e.to_string());
+                }
                 let level = match &base {
-                    Base::Level(l) => Some(l),
+                    Base::Level(l) | Base::World(l, _) => Some(l),
                     Base::File(_) if mode == doc::SAVE_MODE_FULL => None,
                     Base::File(p) => bases.get(p.as_deref(), &root).unwrap_or_else(|e| {
                         warning = Some(e);
@@ -250,7 +269,7 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             let result = result.map(|_| data.expect("a save read"));
             Done::Read { path, serial, result }
         }
-        Job::Plan { path, mut data, base, root, map, serial, origin, ask } => {
+        Job::Plan { path, mut data, base, world, root, map, serial, origin, ask } => {
             let (mut plan, mut warning, mut other) = (None, None, None);
             let missing = format!("Save file not found: {}", path.display());
             let result = caught(&mut || {
@@ -261,12 +280,12 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                         e => format!("Load failed: {e}"),
                     })?,
                 };
-                // A Big World save is never compared with the map.
-                let world = data.get("world_mode").and_then(Value::as_str) == Some(doc::WORLD_MODE_BIGWORLD);
+                // A Big World save asks only which world is being played.
+                let world = world.as_ref().filter(|_| doc::is_bigworld(&data));
                 let mut own;
                 let level = match &base {
-                    _ if world => None,
-                    Base::Level(l) => {
+                    _ if world.is_some() => None,
+                    Base::Level(l) | Base::World(l, _) => {
                         own = l.clone();
                         doc::forget_runtime_data(&mut own);
                         Some(&own)
@@ -279,9 +298,13 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 // Kept for the question, should there be one.
                 let delta = data.get("save_mode").and_then(Value::as_str) == Some(doc::SAVE_MODE_DELTA);
                 let copy = (ask && delta).then(|| data.clone());
-                plan = Some(doc::plan(data, level, &map, false).map_err(|e| {
+                let decided = match world {
+                    Some(identity) => doc::plan_bigworld(data, identity, false),
+                    None => doc::plan(data, level, &map, false),
+                };
+                plan = Some(decided.map_err(|e| {
                     let e = format!("Load failed: {e}");
-                    other = copy.filter(|_| e.contains(doc::DIFFERENT_BASE));
+                    other = copy.filter(|_| doc::can_be_forced(&e));
                     e
                 })?);
                 Ok(())
@@ -394,9 +417,17 @@ impl App {
             self.log("Error", "save: no active play session.");
             return false;
         };
-        let full = s.capture_save(&self.ed.world, &map, &saved_at);
+        let (full, base) = if s.saves_by_cell() {
+            s.changes_here(&mut self.ed.world);
+            let (full, base, identity) = s.capture_cells(&self.ed.world, &map, &saved_at);
+            (full, Base::World(base, identity))
+        } else {
+            (
+                s.capture_save(&self.ed.world, &map, &saved_at),
+                Base::File(self.ed.path.clone()),
+            )
+        };
         self.saves.writing.push(path.clone());
-        let base = Base::File(self.ed.path.clone());
         self.saves.send(Job::Write { path, full, mode, base, root: self.root.clone(), origin });
         true
     }
@@ -411,14 +442,23 @@ impl App {
         }
         let serial = self.saves.start_load();
         let job = if self.playing() {
-            let base = Base::File(self.ed.path.clone());
-            Job::Plan { path, data: None, base, root: self.root.clone(), map: self.map_file_name(), serial, origin, ask: false }
+            let (base, world) = (Base::File(self.ed.path.clone()), self.world_identity());
+            let (root, map) = (self.root.clone(), self.map_file_name());
+            Job::Plan { path, data: None, base, world, root, map, serial, origin, ask: false }
         } else {
             Job::Read { path, serial }
         };
         self.saves.send(job);
         self.request_redraw();
         true
+    }
+
+    /// The identity of the Big World being played, if it is one.
+    fn world_identity(&mut self) -> Option<Map> {
+        self.sim_home();
+        let map = self.map_file_name();
+        let s = self.session.as_ref().filter(|s| s.saves_by_cell())?;
+        Some(s.world_identity(&self.ed.world, &map))
     }
 
     /// Whether Play waits for a load, or for the question about one.
@@ -590,7 +630,8 @@ impl App {
         let serial = self.saves.start_load();
         let (path, map, root) = (save.path.clone(), self.map_file_name(), self.root.clone());
         let data = Some(save.into_data());
-        self.saves.send(Job::Plan { path, data, base, root, map, serial, origin: Origin::Console, ask: true });
+        let world = self.world_identity();
+        self.saves.send(Job::Plan { path, data, base, world, root, map, serial, origin: Origin::Console, ask: true });
         self.request_redraw();
     }
 

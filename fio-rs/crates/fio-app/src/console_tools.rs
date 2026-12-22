@@ -599,7 +599,7 @@ impl App {
         if pick.queue.is_empty() {
             return;
         }
-        self.sim_home();
+        self.whole_world();
         let name = self.console_pick_label(target).map(|l| l.name).unwrap_or_default();
         for verb in pick.queue {
             let said = match (verb, target) {

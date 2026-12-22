@@ -62,7 +62,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1509 tests, all passing at handoff.
+Portable maths: about 1528 tests, all passing at handoff.
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases --test savegame -- --include-ignored
@@ -179,6 +179,17 @@ fails under platform-libm by design.
   chunks that differ (`Ground::adopt`); nothing else has to be told.
   `emit_terrain_mesh_fixtures.py` writes its fixture and `capture_view.py`
   takes `--camera` and `--no-grid`.
+* **Big World from the disk, and per-cell saves** (STATUS.md, last section;
+  PARITY.md, "Disk streaming in detail"): `fio-sim/src/streaming/paging.rs`
+  and `page_store.rs`. In Play on a streamed map a far object's record may be
+  a stub: `world.brushes.is_away(row)`. New code run in a tick that reads
+  records of parked objects, a new brush key that makes a brush more than a
+  shape, or a new way for one object to name another has to be looked at with
+  `Paging::may_go` in mind; `fio-diff/tests/disk_streaming.rs` compares both
+  modes (`FIO_MAPS=a.json,b.json ... --ignored given_maps` for other maps), and
+  `keep_in_memory` on the entity rules paging out as a cause. Code outside the
+  tick calls `App::whole_world` first. Per-cell save fixtures:
+  `emit_bigworld_save_fixtures.py` (commands at its top).
 
 ## Next candidates
 
@@ -198,12 +209,14 @@ fails under platform-libm by design.
    and `phys_mode` (Play always runs Soma). `console::UNAVAILABLE` holds the
    list and the reasons. Also `pick`'s clone, save, debug and I/O wires, and
    map-changing commands in Play.
-5. **Savegames, what is left:** Big World per-cell saves (they need the cell
-   delta registry), and a Prop body's speed, which Python does not keep
-   either.
-6. **The Terrain Editor** (`terrain_editor.py`, `terrain_brush_*.py`): the
+5. **Savegames, what is left:** a Prop body's speed, which Python does not
+   keep either.
+6. **Disk streaming, what is left:** props, parked bodies and assets still
+   stay in memory; a map opened for Play alone need not hold it all; an
+   editor that holds only what it shows (PARITY.md, "Disk streaming").
+7. **The Terrain Editor** (`terrain_editor.py`, `terrain_brush_*.py`): the
    drawing side is ready for it.
-7. **Others:** split-flap clatter, player glasses, curve drawing, caustic
+8. **Others:** split-flap clatter, player glasses, curve drawing, caustic
    lights (then on terrain too), plugin bots under gravity.
 
 PARITY.md's "partial" and "missing" rows are the full backlog.

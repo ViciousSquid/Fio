@@ -91,9 +91,16 @@ pub struct BrushStore {
     pub flags: Vec<u16>,
     /// Bumped on every write; caches key on `(handle, revision)`.
     pub revision: Vec<u32>,
+    /// The record is away (`World::page_out_brush`): `records[row]` is a
+    /// stand-in, and the columns still say what the whole record says.
+    pub(crate) away: Vec<bool>,
 }
 
 impl BrushStore {
+    /// Whether the row's record is away, a stand-in in its place.
+    pub fn is_away(&self, row: usize) -> bool {
+        self.away[row]
+    }
     pub fn len(&self) -> usize {
         self.records.len()
     }
@@ -127,6 +134,7 @@ impl BrushStore {
         self.size.push(vec3_of(&record, "size"));
         self.flags.push(brush_flags_of(&record));
         self.revision.push(0);
+        self.away.push(false);
         self.records.push(record);
         journal.record(h.slot, STATE | MOVED);
         h
@@ -146,6 +154,7 @@ impl BrushStore {
         self.size.pop();
         self.flags.pop();
         self.revision.pop();
+        self.away.pop();
         journal.record(h.slot, STATE);
         self.records.pop()
     }
@@ -168,6 +177,7 @@ impl BrushStore {
         self.size.swap(a, b);
         self.flags.swap(a, b);
         self.revision.swap(a, b);
+        self.away.swap(a, b);
     }
 
     /// Write one authored field and keep the hot columns in step.
@@ -181,6 +191,7 @@ impl BrushStore {
         let Some(r) = self.slots.row(h) else {
             return false;
         };
+        debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let rec = &mut self.records[r];
         rec.insert(key, value);
         self.refresh_row(r);
@@ -196,6 +207,7 @@ impl BrushStore {
         journal: &mut Journal,
     ) -> Option<Value> {
         let r = self.slots.row(h)?;
+        debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let old = self.records[r].remove(key);
         self.refresh_row(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
@@ -217,6 +229,7 @@ impl BrushStore {
     }
 
     fn refresh_row(&mut self, r: usize) {
+        debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let rec = &self.records[r];
         mirror_str(&mut self.ids[r], rec.get("id"));
         self.pos[r] = vec3_of(rec, "pos");
@@ -277,6 +290,9 @@ pub struct ThingStore {
     /// `io_connections` as placeholders, the authored `type` and `pos`
     /// spellings, and any extra keys. Used only to write the record back.
     pub shape: Vec<Map>,
+    /// The properties and layout are away (`World::page_out_thing`):
+    /// `props[row]` is a stand-in.
+    pub(crate) away: Vec<bool>,
 }
 
 pub fn type_token(t: &str) -> String {
@@ -284,6 +300,10 @@ pub fn type_token(t: &str) -> String {
 }
 
 impl ThingStore {
+    /// Whether the row's properties are away, a stand-in in their place.
+    pub fn is_away(&self, row: usize) -> bool {
+        self.away[row]
+    }
     pub fn len(&self) -> usize {
         self.props.len()
     }
@@ -312,6 +332,7 @@ impl ThingStore {
     ) -> Handle {
         let h = self.slots.alloc();
         self.shape.push(shape);
+        self.away.push(false);
         self.kind.push(type_token(kind).into());
         self.pos.push(pos);
         self.ids
@@ -334,6 +355,7 @@ impl ThingStore {
     fn swap_rows(&mut self, a: usize, b: usize) {
         self.slots.swap_rows(a, b);
         self.shape.swap(a, b);
+        self.away.swap(a, b);
         self.kind.swap(a, b);
         self.pos.swap(a, b);
         self.props.swap(a, b);
@@ -366,6 +388,7 @@ impl ThingStore {
             return false;
         }
         self.shape.pop();
+        self.away.pop();
         self.kind.pop();
         self.pos.pop();
         self.props.pop();
@@ -404,6 +427,7 @@ impl ThingStore {
         let Some(r) = self.slots.row(h) else {
             return false;
         };
+        debug_assert!(!self.away[r], "a write to a thing whose record is away");
         let p = &self.props[r];
         mirror_str(&mut self.ids[r], p.get("id"));
         mirror_str(&mut self.names[r], p.get("name"));
@@ -423,6 +447,7 @@ impl ThingStore {
         let Some(r) = self.slots.row(h) else {
             return false;
         };
+        debug_assert!(!self.away[r], "a write to a thing whose record is away");
         self.props[r].insert(key, value);
         let p = &self.props[r];
         mirror_str(&mut self.ids[r], p.get("id"));
@@ -437,6 +462,7 @@ impl ThingStore {
     /// was present. Returns the old value.
     pub(crate) fn remove(&mut self, h: Handle, key: &str, journal: &mut Journal) -> Option<Value> {
         let r = self.slots.row(h)?;
+        debug_assert!(!self.away[r], "a write to a thing whose record is away");
         let old = self.props[r].remove(key)?;
         let p = &self.props[r];
         mirror_str(&mut self.ids[r], p.get("id"));

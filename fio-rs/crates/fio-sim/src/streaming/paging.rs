@@ -1,0 +1,1006 @@
+//! Disk streaming: what Big World has parked far from the player is taken
+//! out of memory, and is back before the player can be near it.
+//!
+//! Streaming ([`super`]) parks what is outside the cells round the player;
+//! by itself that switches objects off and keeps every record. With a
+//! [`Paging`] attached (every Big World map in Play, unless its switch
+//! entity says `keep_in_memory`), a parked object's record, its entry in
+//! the write log and (a monster) the AI's copy of it go to a file
+//! ([`super::page_store`]) and are freed. The contract is that **Play is
+//! the same, bit for bit, as with everything in memory**:
+//!
+//! * An object goes only while it is parked, and comes back exactly as it
+//!   went (record, key order, write log) before the streaming switches it
+//!   on. Its row in the World, its handle, its place in every order and its
+//!   columns (position, size, flags, id, name) never go: nothing that lists,
+//!   counts, finds or measures objects by those can tell.
+//! * What reads a parked object's *record* must read the same from the
+//!   stand-in left behind. So only objects whose record says nothing to
+//!   anyone while parked may go ([`Paging::may_go`]): brushes made of
+//!   nothing but shape and looks, lights, and monsters (whose stand-in
+//!   keeps what the AI's table reads of a parked one). A door, a mover, a
+//!   trigger, water, a gravity volume, a GUI screen, a path node, a logic
+//!   entity, a physics body, a scenery model, a group's member: these stay.
+//! * An object something else names (an I/O target, a parent, a patrol, a
+//!   visgroup, a cutscene's actor: any string of the map or of a cutscene
+//!   it plays that is its name or id) stays, so I/O never finds a stand-in.
+//! * Parked solids still stand in the way of sight, bodies and distant
+//!   monsters, as with everything in memory: the collision grid keeps its
+//!   compact rows for them.
+//! * Timing cannot show. Reading and decoding happen on the store's thread,
+//!   asked for [`AHEAD`] units before an object can be switched on; one
+//!   that is late is waited for. What a tick computes does not depend on
+//!   when the disk answered.
+//!
+//! The rows stay because the editor's World is the one Play runs on: Stop
+//! puts every record back.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+
+use fio_json::{Key, Map, Value};
+use fio_physics::SpatialGrid;
+use fio_world::fasthash::{FastMap, FastSet};
+use fio_world::spatial::{cells_within, Cell, PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY};
+use fio_world::{Handle, ObjectRef, World};
+
+use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
+use super::{park_brush, park_light, park_thing, Cells, Filing, Streaming, NONE};
+use crate::entity_table::SPRITE_INPUTS;
+use crate::monsters::Monsters;
+use crate::writes::{ObjectWrites, WriteLog};
+
+/// How far beyond the cells that can be live records are read ahead.
+pub const AHEAD: f64 = 512.0;
+/// How much further one read stays.
+const SLACK: f64 = 512.0;
+/// The player's position is looked at again each time it has moved this far.
+const STRIDE: f64 = 128.0;
+/// A speed (units a second) from which where the player is heading is read
+/// ahead too, and one above which the move was no movement but a teleport.
+const FAST: f64 = 600.0;
+const TELEPORT: f64 = 12_000.0;
+/// Objects looked at to be taken out a tick: the world empties over the
+/// first seconds of Play, not in one long tick.
+const OUT_PER_TICK: usize = 512;
+/// Objects asked for in one request.
+const ASK: usize = 1024;
+
+/// How the store is made, and where the map came from.
+#[derive(Clone, Debug, Default)]
+pub struct PagingOptions {
+    pub store: StoreOptions,
+    /// The map's file: where a record the store cannot give back is read
+    /// again.
+    pub map: Option<PathBuf>,
+}
+
+/// Where a record is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Here,
+    /// In the store.
+    Away,
+    /// In the store, and asked for.
+    Asked,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct State {
+    phase: Phase,
+    /// In `queue`.
+    queued: bool,
+    /// The number the answer to the last question carries.
+    asked: u32,
+}
+
+/// What paging has done, for tests and measurements.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PagingCounts {
+    /// Records away now.
+    pub away: usize,
+    /// Records ever taken out, and brought back.
+    pub out: u64,
+    pub back: u64,
+    /// Times the simulation waited for a record that was late.
+    pub waits: u64,
+    /// Records the store could not give back.
+    pub lost: u64,
+    /// Bytes written and read, and the file's size.
+    pub written: u64,
+    pub read: u64,
+    pub file: u64,
+}
+
+#[derive(Debug)]
+pub(crate) struct Paging {
+    store: PageStore,
+    map: Option<PathBuf>,
+    names: Names,
+    /// The World has been edited from outside: `names` is gathered again
+    /// before anything more goes.
+    stale: bool,
+    /// Objects someone outside the simulation holds (the editor's
+    /// selection), and names it has used: they stay.
+    held: FastSet<ObjectRef>,
+    kept: Vec<Box<str>>,
+    /// The sky cycle drives lights by patterns of their names: all stay.
+    lights_stay: bool,
+    brushes: Vec<State>,
+    things: Vec<State>,
+    /// How many of the wanted cells each brush is filed in, by slot.
+    brush_want: Vec<u16>,
+    /// The cells whose objects are kept or brought to memory.
+    wanted: FastSet<Cell>,
+    near: f64,
+    far: f64,
+    /// Where `wanted` was worked out for.
+    at: Option<[i64; 4]>,
+    last: Option<[f64; 2]>,
+    /// Objects that may be ready to go.
+    queue: VecDeque<ObjectRef>,
+    arrived: FastMap<ObjectRef, Paged>,
+    /// Objects away that differ from how they were authored.
+    changed: FastSet<ObjectRef>,
+    /// The monsters taken out or brought back since the AI was last told.
+    monsters: Vec<(Handle, Map)>,
+    notices: Vec<String>,
+    /// The disk refused: everything comes back and stays.
+    failed: bool,
+    counts: PagingCounts,
+}
+
+/// The names and ids the map's strings may mean.
+#[derive(Debug, Default)]
+struct Names {
+    words: FastSet<Box<str>>,
+    /// Strings of more than one word, for names that have spaces.
+    phrases: Vec<Box<str>>,
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '-'
+}
+
+impl Names {
+    fn add(&mut self, s: &str) {
+        if s.is_empty() || self.words.contains(s) {
+            return;
+        }
+        self.words.insert(s.into());
+        if !s.contains(|c| !is_word(c)) {
+            return;
+        }
+        for part in s.split(|c| !is_word(c)).filter(|p| !p.is_empty()) {
+            if !self.words.contains(part) {
+                self.words.insert(part.into());
+            }
+        }
+        self.phrases.push(s.into());
+    }
+
+    fn holds(&self, name: &str) -> bool {
+        !name.is_empty()
+            && (self.words.contains(name)
+                || name.contains(|c| !is_word(c)) && self.phrases.iter().any(|p| p.contains(name)))
+    }
+}
+
+fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    match v {
+        Value::Str(s) => out.push(s),
+        Value::Array(a) => a.iter().for_each(|v| strings(v, out)),
+        Value::Object(m) => m.iter().for_each(|(k, v)| {
+            // An object may be keyed by names.
+            out.push(k);
+            strings(v, out);
+        }),
+        _ => {}
+    }
+}
+
+/// Keys of a brush that is nothing but a shape and its looks: what one that
+/// may go is made of. A key not here may mean anything, so it stays.
+const PLAIN_BRUSH_KEYS: [&str; 33] = [
+    "id",
+    "name",
+    "pos",
+    "size",
+    "geometry",
+    "operation",
+    "lock",
+    "texture",
+    "textures",
+    "texture_scale",
+    "texture_tiling",
+    "plain_face_textures",
+    "tint",
+    "colour",
+    "color",
+    "shader",
+    "uv_angle",
+    "uv_natural",
+    "uv_scale",
+    "uv_shift",
+    "original_pos",
+    "glass_color",
+    "glass_distortion",
+    "glass_fresnel",
+    "glass_opacity",
+    "glass_refraction",
+    "glass_roughness",
+    "glow_color",
+    "glow_intensity",
+    "hidden",
+    "disabled",
+    "bw_active",
+    PARKED_HIDDEN_KEY,
+];
+
+/// Keys that keep a light or a monster here when they say anything: what
+/// moves it, groups it or makes it more than one of its kind.
+const THING_STAYS: [&str; 11] = [
+    "model_path",
+    "parent",
+    "parent_mover",
+    "path_target",
+    "brush_group",
+    "group",
+    "gui_faces",
+    "bw_persistent",
+    "cookie_enabled",
+    "_cutscene_temporary",
+    "io_connections",
+];
+
+/// What of a parked monster is still read: the AI's table (its team, dead or
+/// not, its size), and whoever lists monsters by name.
+const MONSTER_KEEPS: [&str; 21] = [
+    "angle",
+    "_sprite_up",
+    "_wounds",
+    "type",
+    "name",
+    "id",
+    "lock",
+    "team",
+    "monster_type",
+    "sprite_width",
+    "sprite_height",
+    "dead",
+    "awake",
+    "triggered",
+    "wake_on_sight",
+    "can_hear",
+    "health",
+    "hidden",
+    "disabled",
+    PARKED_HIDDEN_KEY,
+    PARKED_DISABLED_KEY,
+];
+
+const LIGHT_KEEPS: [&str; 9] = [
+    "sprite_size",
+    "type",
+    "name",
+    "id",
+    "lock",
+    "state",
+    "hidden",
+    "disabled",
+    PARKED_HIDDEN_KEY,
+];
+
+fn truthy(m: &Map, k: &str) -> bool {
+    m.get(k).is_some_and(Value::truthy)
+}
+
+fn plain_brush(rec: &Map) -> bool {
+    rec.iter().all(|(k, v)| {
+        PLAIN_BRUSH_KEYS.contains(&k.as_str())
+            // `is_trigger: false` and its like: written by tools, meaning
+            // nothing (the key's presence means something for these two).
+            || (k.starts_with("is_") && !matches!(k.as_str(), "is_mover" | "is_door") && !v.truthy())
+    }) && rec.get("shader").and_then(Value::as_str) != Some("Water")
+}
+
+/// What a thing's stand-in keeps: `keys`, and what its sprite is chosen by
+/// (the entity table is read whether or not a thing is drawn).
+fn stand_in(rec: &Map, keys: &[&str]) -> Map {
+    part_of(rec, &[keys, &SPRITE_INPUTS].concat())
+}
+
+fn part_of(rec: &Map, keys: &[&str]) -> Map {
+    let kept: Vec<(Key, Value)> = rec
+        .iter()
+        .filter(|(k, _)| keys.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    Map::from_unique_entries(kept)
+}
+
+/// The strings of the cutscene files the map's strings name.
+fn add_cutscenes(names: &mut Names, root: &Path) {
+    let files: Vec<Box<str>> = names
+        .words
+        .iter()
+        .filter(|w| w.len() > 5 && w[w.len() - 5..].eq_ignore_ascii_case(".json"))
+        .cloned()
+        .collect();
+    for f in files {
+        for path in [root.join(&*f), root.join("cutscenes").join(&*f)] {
+            let Some(doc) = std::fs::read(path)
+                .ok()
+                .and_then(|b| fio_json::parse_bytes(&b).ok())
+            else {
+                continue;
+            };
+            let mut found = Vec::new();
+            strings(&doc, &mut found);
+            found.into_iter().for_each(|s| names.add(s));
+        }
+    }
+}
+
+impl Paging {
+    /// Every parked object far from `player` is set to go over the coming
+    /// ticks. An error when no file can be made.
+    pub fn new(
+        world: &World,
+        cells: &Cells,
+        root: &Path,
+        options: &PagingOptions,
+        player: [f64; 3],
+    ) -> std::io::Result<Paging> {
+        fio_prof::scope!("paging start");
+        let store = PageStore::new(&options.store)?;
+        let mut p = Paging {
+            store,
+            map: options.map.clone(),
+            names: Names::default(),
+            stale: false,
+            held: FastSet::default(),
+            kept: Vec::new(),
+            lights_stay: false,
+            brushes: vec![State::default(); cells.brush_handles.len()],
+            things: vec![State::default(); cells.thing_handles.len()],
+            brush_want: vec![0; cells.brush_handles.len()],
+            wanted: FastSet::default(),
+            near: 0.0,
+            far: 0.0,
+            at: None,
+            last: None,
+            queue: VecDeque::new(),
+            arrived: FastMap::default(),
+            changed: FastSet::default(),
+            monsters: Vec::new(),
+            notices: Vec::new(),
+            failed: false,
+            counts: PagingCounts::default(),
+        };
+        p.near = cells.deactivation_radius.max(0.0) + AHEAD;
+        p.far = p.near + SLACK;
+        p.gather_names(world, root);
+        p.look(cells, player);
+        p.queue_all(cells);
+        Ok(p)
+    }
+
+    /// Everything the map's strings may mean, with the whole World here.
+    fn gather_names(&mut self, world: &World, root: &Path) {
+        fio_prof::scope!("paging names");
+        let mut names = Names::default();
+        // What any record says, but a thing's own name, id and kind. A
+        // brush that may go names nothing.
+        let mut found = Vec::new();
+        for v in world.level_values() {
+            strings(v, &mut found);
+        }
+        // Read on every core, a run of rows at a time.
+        const RUN: usize = 2048;
+        let (nt, nb) = (world.things.len(), world.brushes.len());
+        let runs = |n: usize| n.div_ceil(RUN);
+        let read = fio_par::map_range(runs(nt) + runs(nb), 2, |i| {
+            let mut found = Vec::new();
+            if let Some(i) = i.checked_sub(runs(nt)) {
+                for rec in &world.brushes.records[i * RUN..nb.min((i + 1) * RUN)] {
+                    if plain_brush(rec) {
+                        continue;
+                    }
+                    for (k, v) in rec.iter() {
+                        if !matches!(k.as_str(), "name" | "id") {
+                            strings(v, &mut found);
+                        }
+                    }
+                }
+            } else {
+                for r in i * RUN..nt.min((i + 1) * RUN) {
+                    for (k, v) in world.things.props[r].iter() {
+                        if !matches!(k.as_str(), "name" | "id" | "type") {
+                            strings(v, &mut found);
+                        }
+                    }
+                    let io = world.things.io[r].iter();
+                    io.for_each(|v| strings(v, &mut found));
+                }
+            }
+            found.sort_unstable();
+            found.dedup();
+            found
+        });
+        found.extend(read.into_iter().flatten());
+        found.sort_unstable();
+        found.dedup();
+        found.into_iter().for_each(|s| names.add(s));
+        add_cutscenes(&mut names, root);
+        let sky = |r: usize| world.things.props[r].contains_key(crate::sky_cycle::PROPERTY);
+        self.lights_stay = (0..world.things.len()).any(sky);
+        self.kept.iter().for_each(|k| names.add(k));
+        self.names = names;
+        self.stale = false;
+    }
+
+    /// Queue every object no wanted cell holds, a cell's objects together
+    /// (they lie together in the file, and are read together).
+    fn queue_all(&mut self, cells: &Cells) {
+        let mut order: Vec<usize> = (0..cells.coords.len()).collect();
+        order.sort_unstable_by_key(|&i| cells.coords[i]);
+        for i in order {
+            for &s in &cells.cell_brushes[i] {
+                if let Some(h) = cells.brush_handle(s) {
+                    self.left(cells, ObjectRef::Brush(h));
+                }
+            }
+            for &s in cells.cell_things[i].iter().chain(&cells.cell_lights[i]) {
+                if let Some(h) = cells.thing_handle(s) {
+                    self.left(cells, ObjectRef::Thing(h));
+                }
+            }
+        }
+    }
+
+    fn state(&mut self, o: ObjectRef) -> Option<&mut State> {
+        match o {
+            ObjectRef::Brush(h) => self.brushes.get_mut(h.slot as usize),
+            ObjectRef::Thing(h) => self.things.get_mut(h.slot as usize),
+        }
+    }
+
+    fn phase(&self, o: ObjectRef) -> Phase {
+        let s = match o {
+            ObjectRef::Brush(h) => self.brushes.get(h.slot as usize),
+            ObjectRef::Thing(h) => self.things.get(h.slot as usize),
+        };
+        s.map_or(Phase::Here, |s| s.phase)
+    }
+
+    /// Whether some wanted cell holds `o`.
+    fn is_wanted(&self, cells: &Cells, o: ObjectRef) -> bool {
+        match o {
+            ObjectRef::Brush(h) => self.brush_want.get(h.slot as usize).is_none_or(|&n| n > 0),
+            ObjectRef::Thing(h) => match cells.filing.get(h.slot as usize) {
+                Some(Filing::Point) => {
+                    let id = cells.thing_cell[h.slot as usize];
+                    id == NONE || self.wanted.contains(&cells.coords[id as usize])
+                }
+                Some(Filing::Light) => {
+                    let filed = cells.light_cells.get(&h.slot);
+                    filed.is_none_or(|(in_cells, ..)| {
+                        in_cells.iter().any(|c| self.wanted.contains(c))
+                    })
+                }
+                _ => true,
+            },
+        }
+    }
+
+    /// `o` may have left the wanted cells: it is queued to go, or what was
+    /// asked for is no longer waited for.
+    fn left(&mut self, cells: &Cells, o: ObjectRef) {
+        if self.is_wanted(cells, o) {
+            return;
+        }
+        let Some(s) = self.state(o) else { return };
+        match s.phase {
+            Phase::Here if !s.queued => {
+                s.queued = true;
+                self.queue.push_back(o);
+            }
+            Phase::Asked => {
+                s.phase = Phase::Away;
+                s.asked = s.asked.wrapping_add(1);
+                self.arrived.remove(&o);
+            }
+            _ => {}
+        }
+    }
+
+    /// Ask the store for what of `objects` is away.
+    fn ask(&mut self, objects: impl IntoIterator<Item = ObjectRef>) {
+        let mut batch = Vec::new();
+        for o in objects {
+            let Some(s) = self.state(o) else { continue };
+            if s.phase != Phase::Away {
+                continue;
+            }
+            s.phase = Phase::Asked;
+            s.asked = s.asked.wrapping_add(1);
+            batch.push((o, s.asked));
+            if batch.len() == ASK {
+                self.store.send(Request::Get(std::mem::take(&mut batch)));
+            }
+        }
+        if !batch.is_empty() {
+            self.store.send(Request::Get(batch));
+        }
+    }
+
+    /// Once a tick: when the player has moved, work out again which cells
+    /// are wanted; what comes into them is asked for, what leaves is queued.
+    pub fn look(&mut self, cells: &Cells, player: [f64; 3]) {
+        while let Some(reply) = self.store.poll() {
+            self.take(reply);
+        }
+        let (px, pz) = (player[0], player[2]);
+        // Where a fast player will be in a second.
+        let (mut ax, mut az) = (px, pz);
+        if let Some([x, z]) = self.last.replace([px, pz]) {
+            let (vx, vz) = (
+                (px - x) / crate::session::TICK_DT,
+                (pz - z) / crate::session::TICK_DT,
+            );
+            let speed = fio_physics::num::py_hypot(vx, vz);
+            if speed > FAST && speed < TELEPORT {
+                (ax, az) = (px + vx, pz + vz);
+            }
+        }
+        let step = |v: f64| (v / STRIDE).floor() as i64;
+        let at = [step(px), step(pz), step(ax), step(az)];
+        if self.at == Some(at) || self.failed {
+            return;
+        }
+        self.at = Some(at);
+        let within = |x, z, r| cells_within(&cells.ids, x, z, r, cells.cell_size);
+        let mut now = within(px, pz, self.near);
+        if (ax, az) != (px, pz) {
+            now.extend(within(ax, az, self.near));
+        }
+        now.extend(
+            within(px, pz, self.far)
+                .into_iter()
+                .filter(|c| self.wanted.contains(c)),
+        );
+        let mut coming: Vec<Cell> = now.difference(&self.wanted).copied().collect();
+        let mut going: Vec<Cell> = self.wanted.difference(&now).copied().collect();
+        coming.sort_unstable();
+        going.sort_unstable();
+        self.wanted = now;
+        let mut ask = Vec::new();
+        for c in coming {
+            let id = cells.ids[&c] as usize;
+            for &s in &cells.cell_brushes[id] {
+                self.brush_want[s as usize] += 1;
+                ask.extend(cells.brush_handle(s).map(ObjectRef::Brush));
+            }
+            let things = cells.cell_things[id].iter().chain(&cells.cell_lights[id]);
+            ask.extend(
+                things
+                    .filter_map(|&s| cells.thing_handle(s))
+                    .map(ObjectRef::Thing),
+            );
+        }
+        self.ask(ask);
+        for c in going {
+            let id = cells.ids[&c] as usize;
+            for &s in &cells.cell_brushes[id] {
+                self.brush_want[s as usize] -= 1;
+                if let Some(h) = cells.brush_handle(s) {
+                    self.left(cells, ObjectRef::Brush(h));
+                }
+            }
+            for &s in cells.cell_things[id].iter().chain(&cells.cell_lights[id]) {
+                if let Some(h) = cells.thing_handle(s) {
+                    self.left(cells, ObjectRef::Thing(h));
+                }
+            }
+        }
+    }
+
+    /// What is called `name` (or has it for its id) stays from now on.
+    pub fn stays(&mut self, name: &str) {
+        self.kept.push(name.into());
+        self.names.add(name);
+    }
+
+    /// `objects`, and nothing else, are held from outside: they stay here.
+    pub fn hold(&mut self, cells: &Cells, objects: &[ObjectRef]) {
+        let was = std::mem::replace(&mut self.held, objects.iter().copied().collect());
+        for o in was {
+            self.left(cells, o);
+        }
+    }
+
+    pub fn holds(&self, objects: &[ObjectRef]) -> bool {
+        self.held.len() == objects.len() && objects.iter().all(|o| self.held.contains(o))
+    }
+
+    /// The World is about to be changed by someone else than the
+    /// simulation, all of it here.
+    pub fn edited(&mut self) {
+        self.stale = true;
+    }
+
+    /// The streaming has parked `o`, wherever it went.
+    pub fn parked(&mut self, cells: &Cells, o: ObjectRef) {
+        self.left(cells, o);
+    }
+
+    fn take(&mut self, reply: Reply) {
+        match reply {
+            Reply::Failed(why) => {
+                self.failed = true;
+                self.notices.push(format!(
+                    "Disk streaming stopped: the disk would not take more ({why}). The world is kept in memory."
+                ));
+            }
+            Reply::Got(found) => {
+                for (o, asked, paged) in found {
+                    let current = self
+                        .state(o)
+                        .is_some_and(|s| s.phase == Phase::Asked && s.asked == asked);
+                    if current {
+                        // One that did not read back whole is found by its
+                        // absence of a write log entry and record: see
+                        // `install`.
+                        self.arrived.insert(
+                            o,
+                            paged.unwrap_or(Paged {
+                                rec: Map::new(),
+                                shape: None,
+                                writes: None,
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether the record of the parked object `o` says nothing to anyone
+    /// until it is switched on again.
+    fn may_go(&self, world: &World, o: ObjectRef) -> bool {
+        if self.held.contains(&o) {
+            return false;
+        }
+        match o {
+            ObjectRef::Brush(h) => {
+                let Some(r) = world.brushes.row(h) else {
+                    return false;
+                };
+                let rec = &world.brushes.records[r];
+                rec.contains_key(PARKED_HIDDEN_KEY)
+                    && plain_brush(rec)
+                    && !self.names.holds(&world.brushes.ids[r])
+                    && !rec
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|n| self.names.holds(n))
+            }
+            ObjectRef::Thing(h) => {
+                let t = &world.things;
+                let Some(r) = t.row(h) else { return false };
+                let p = &t.props[r];
+                let kind = match &*t.kind[r] {
+                    "light" => !self.lights_stay,
+                    fio_ai::host::MONSTER_KIND => true,
+                    _ => false,
+                };
+                kind && p.contains_key(PARKED_HIDDEN_KEY)
+                    && t.io[r].is_empty()
+                    && !THING_STAYS.iter().any(|k| truthy(p, k))
+                    && !self.names.holds(&t.ids[r])
+                    && !self.names.holds(&t.names[r])
+            }
+        }
+    }
+
+    /// Take out what is ready to go, some of it a tick. Between ticks.
+    pub fn page_out(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        cells: &Cells,
+        grid: &mut SpatialGrid,
+        monsters: &Monsters,
+        root: &Path,
+    ) {
+        if self.failed || self.queue.is_empty() || log.has_pending() {
+            return;
+        }
+        if self.stale {
+            if world.away() > 0 {
+                return; // the next change from outside brings them back
+            }
+            self.gather_names(world, root);
+        }
+        fio_prof::scope!("page out");
+        let mut batch = Vec::new();
+        for _ in 0..OUT_PER_TICK.min(self.queue.len()) {
+            let Some(o) = self.queue.pop_front() else {
+                break;
+            };
+            if let Some(s) = self.state(o) {
+                s.queued = false;
+            }
+            if self.phase(o) != Phase::Here || self.is_wanted(cells, o) || !self.may_go(world, o) {
+                continue;
+            }
+            let own = |k: &str| match o {
+                ObjectRef::Brush(_) => Streaming::BRUSH_KEYS.contains(&k),
+                ObjectRef::Thing(_) => Streaming::THING_KEYS.contains(&k),
+            };
+            let written = log.writes(o).map_or(&[][..], |w| &w.keys);
+            let only_parked = written.iter().all(|(k, _)| own(k));
+            let mut changed = written.iter().any(|(k, w)| !own(k) && w.original != w.last);
+            let paged = match o {
+                ObjectRef::Brush(h) => {
+                    let Some(rec) = world.brushes.record(h) else {
+                        continue;
+                    };
+                    grid.settle(h, rec, only_parked);
+                    let stand_in = part_of(rec, &["name", "hidden", "lock"]);
+                    world.page_out_brush(h, stand_in).map(|rec| (rec, None))
+                }
+                ObjectRef::Thing(h) => {
+                    let Some(r) = world.things.row(h) else {
+                        continue;
+                    };
+                    let p = &world.things.props[r];
+                    changed |= log.has_moved(h);
+                    let monster = &*world.things.kind[r] == fio_ai::host::MONSTER_KIND;
+                    if monster && !monsters.settled(h, p) {
+                        self.left(cells, o); // next time
+                        continue;
+                    }
+                    let stand_in = stand_in(
+                        p,
+                        if monster {
+                            &MONSTER_KEEPS
+                        } else {
+                            &LIGHT_KEEPS
+                        },
+                    );
+                    if monster {
+                        self.monsters.push((h, stand_in.clone()));
+                    }
+                    world
+                        .page_out_thing(h, stand_in)
+                        .map(|(p, shape)| (p, Some(shape)))
+                }
+            };
+            let Some((rec, shape)) = paged else { continue };
+            if changed {
+                self.changed.insert(o);
+            }
+            if let Some(s) = self.state(o) {
+                s.phase = Phase::Away;
+            }
+            let writes = log.take_writes(o);
+            batch.push((o, Paged { rec, shape, writes }));
+        }
+        self.counts.out += batch.len() as u64;
+        if !batch.is_empty() {
+            self.store.send(Request::Put(batch));
+        }
+    }
+
+    /// Bring back what of `objects` is away, waiting for the store where it
+    /// has not answered yet.
+    pub fn bring(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        cells: &Cells,
+        objects: &[ObjectRef],
+    ) {
+        if world.away() == 0 {
+            return;
+        }
+        self.ask(objects.iter().copied());
+        let mut waited = None;
+        for &o in objects {
+            if self.phase(o) != Phase::Asked {
+                continue;
+            }
+            let paged = loop {
+                if let Some(p) = self.arrived.remove(&o) {
+                    break p;
+                }
+                if waited.is_none() {
+                    waited = Some(fio_prof::Scope::new("waiting for the disk"));
+                    self.counts.waits += 1;
+                }
+                let reply = self.store.wait();
+                self.take(reply);
+            };
+            self.install(world, log, o, paged);
+            // One brought back for itself (a save), not for the player.
+            self.left(cells, o);
+        }
+    }
+
+    fn install(&mut self, world: &mut World, log: &mut WriteLog, o: ObjectRef, paged: Paged) {
+        let paged = if paged.rec.is_empty() {
+            self.recover(world, o)
+        } else {
+            paged
+        };
+        let monster = match o {
+            ObjectRef::Brush(h) => {
+                world.page_in_brush(h, paged.rec);
+                None
+            }
+            ObjectRef::Thing(h) => {
+                let monster = world
+                    .things
+                    .row(h)
+                    .is_some_and(|r| &*world.things.kind[r] == fio_ai::host::MONSTER_KIND);
+                let copy = monster.then(|| (h, paged.rec.clone()));
+                world.page_in_thing(h, paged.rec, paged.shape.unwrap_or_default());
+                copy
+            }
+        };
+        self.monsters.extend(monster);
+        if let Some(w) = paged.writes {
+            log.put_writes(o, w);
+        }
+        self.changed.remove(&o);
+        if let Some(s) = self.state(o) {
+            s.phase = Phase::Here;
+        }
+        self.counts.back += 1;
+    }
+
+    /// The store could not give `o` back (a damaged file): as the map file
+    /// has it, parked; failing that, what the World's columns still say.
+    fn recover(&mut self, world: &World, o: ObjectRef) -> Paged {
+        self.counts.lost += 1;
+        if self.counts.lost == 1 {
+            self.notices.push(
+                "Disk streaming: part of the parked world could not be read back; what is missing is put back as the map file has it. Check the disk."
+                    .into(),
+            );
+        }
+        let (key, id) = match o {
+            ObjectRef::Brush(h) => (
+                "brushes",
+                world.brushes.row(h).map(|r| world.brushes.ids[r].clone()),
+            ),
+            ObjectRef::Thing(h) => (
+                "things",
+                world.things.row(h).map(|r| world.things.ids[r].clone()),
+            ),
+        };
+        let id = id.unwrap_or_default();
+        let doc = self
+            .map
+            .as_ref()
+            .and_then(|m| std::fs::read(m).ok())
+            .and_then(|b| fio_json::parse_bytes(&b).ok());
+        let id_of = |v: &Value| -> Option<String> {
+            let v = if key == "things" {
+                v.get("properties")?
+            } else {
+                v
+            };
+            v.get("id")?.as_str().map(String::from)
+        };
+        let saved = doc
+            .as_ref()
+            .and_then(|d| {
+                d.get(key)?
+                    .as_array()?
+                    .iter()
+                    .find(|v| !id.is_empty() && id_of(v).as_deref() == Some(&*id))
+            })
+            .and_then(Value::as_object);
+        let (was, shape) = match (o, saved) {
+            (ObjectRef::Brush(_), Some(rec)) => (rec.clone(), None),
+            (ObjectRef::Thing(_), Some(rec)) => {
+                let (props, shape) = World::split_record(rec);
+                (props, Some(shape))
+            }
+            (ObjectRef::Brush(h), None) => {
+                let r = world
+                    .brushes
+                    .row(h)
+                    .expect("only a live brush is brought back");
+                let mut m = world.brushes.records[r].clone();
+                m.remove("hidden");
+                m.insert("id", Value::Str(id.into()));
+                m.insert("pos", Value::vec3(world.brushes.pos[r].to_array()));
+                m.insert("size", Value::vec3(world.brushes.size[r].to_array()));
+                (m, None)
+            }
+            (ObjectRef::Thing(h), None) => {
+                let r = world
+                    .things
+                    .row(h)
+                    .expect("only a live thing is brought back");
+                let mut m = world.things.props[r].clone();
+                for k in [PARKED_HIDDEN_KEY, PARKED_DISABLED_KEY, "hidden", "disabled"] {
+                    m.remove(k);
+                }
+                let mut shape = Map::new();
+                shape.insert("type", Value::Str(world.things.kind[r].to_string()));
+                (m, Some(shape))
+            }
+        };
+        let mut rec = was.clone();
+        match o {
+            ObjectRef::Brush(_) => park_brush(&mut rec),
+            ObjectRef::Thing(h) => match world.things.row(h) {
+                Some(r) if &*world.things.kind[r] == "light" => park_light(&mut rec),
+                _ => park_thing(&mut rec),
+            },
+        }
+        Paged {
+            writes: Some(ObjectWrites::between(&was, &rec)),
+            rec,
+            shape,
+        }
+    }
+
+    /// Bring everything back (Stop, an edit, a load, a console command).
+    pub fn bring_all(&mut self, world: &mut World, log: &mut WriteLog, cells: &Cells) {
+        if world.away() == 0 {
+            return;
+        }
+        fio_prof::scope!("page in all");
+        let brushes = (0..world.brushes.len())
+            .filter(|&r| world.brushes.is_away(r))
+            .map(|r| ObjectRef::Brush(world.brushes.handle(r)));
+        let things = (0..world.things.len())
+            .filter(|&r| world.things.is_away(r))
+            .map(|r| ObjectRef::Thing(world.things.handle(r)));
+        let all: Vec<ObjectRef> = brushes.chain(things).collect();
+        self.bring(world, log, cells, &all);
+        debug_assert_eq!(world.away(), 0);
+    }
+
+    /// The objects away that differ from how they were authored: what a
+    /// save has to see.
+    pub fn changed(&self) -> Vec<ObjectRef> {
+        self.changed.iter().copied().collect()
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    pub fn take_monsters(&mut self) -> Vec<(Handle, Map)> {
+        std::mem::take(&mut self.monsters)
+    }
+
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
+    }
+
+    /// Nothing is queued to go, and the store has worked off everything.
+    pub fn settled(&self) -> bool {
+        self.queue.is_empty() && self.store.idle()
+    }
+
+    pub fn counts(&self, world: &World) -> PagingCounts {
+        let s = &self.store.stats;
+        PagingCounts {
+            away: world.away(),
+            written: s.written.load(Ordering::Relaxed),
+            read: s.read.load(Ordering::Relaxed),
+            file: s.file.load(Ordering::Relaxed),
+            ..self.counts
+        }
+    }
+}

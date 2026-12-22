@@ -517,6 +517,14 @@ impl SpatialGrid {
         }
     }
 
+    /// Brush `h`'s record is about to go away (`World::page_out_brush`):
+    /// what the grid keeps of it is made to stand for it as it is now.
+    pub fn settle(&mut self, h: Handle, rec: &Map, parked: bool) {
+        if let Some(p) = self.prep.as_mut() {
+            p.settle(h, rec, parked);
+        }
+    }
+
     /// Give the kept per-brush data back (Stop: the editor keeps it).
     pub fn take_prep(&mut self) -> Option<BrushPrep> {
         self.prep.take()
@@ -583,7 +591,7 @@ impl SpatialGrid {
                     // a write that bypassed the journal shows up here, not
                     // as a physics difference later.
                     #[cfg(debug_assertions)]
-                    {
+                    if !store.is_away(r) {
                         let fresh = crate::grid_prep::prepare(h, rec, solver);
                         debug_assert_eq!(
                             format!("{k:?}"),
