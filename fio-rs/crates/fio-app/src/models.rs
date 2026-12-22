@@ -34,6 +34,7 @@ use fio_sim::entity_table::EntityTable;
 
 use crate::model_glb;
 use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
+use crate::model_wire::Wire;
 
 /// One model instance as the shader reads it: the model matrix (its
 /// rotation and scale, the row's position in its last column), the normal
@@ -124,8 +125,11 @@ pub struct ModelCache {
     root: std::path::PathBuf,
     ids: HashMap<String, u32>,
     pub models: Vec<Model>,
+    /// Each model's edges for the 2D views (None: loading, or it has none
+    /// to draw).
+    pub wires: Vec<Option<std::sync::Arc<Wire>>>,
     tx: Option<mpsc::Sender<(u32, String)>>,
-    rx: Option<mpsc::Receiver<(u32, Option<Mesh>)>>,
+    rx: Option<mpsc::Receiver<Loaded>>,
     loading: usize,
     /// The paths whose model file is not there, as the loader found out (the
     /// console's Missing list drains it).
@@ -140,6 +144,7 @@ impl ModelCache {
             root: root.to_path_buf(),
             ids: HashMap::new(),
             models: Vec::new(),
+            wires: Vec::new(),
             tx: None,
             rx: None,
             loading: 0,
@@ -156,6 +161,7 @@ impl ModelCache {
         let id = self.models.len() as u32;
         self.ids.insert(path.to_string(), id);
         self.models.push(Model::Loading);
+        self.wires.push(None);
         if self.tx.is_none() {
             let (tx, jobs) = mpsc::channel();
             let (done, rx) = mpsc::channel();
@@ -199,8 +205,9 @@ impl ModelCache {
             }
         }
         let any = !got.is_empty();
-        for (id, mesh) in got {
+        for (id, mesh, wire) in got {
             self.finish(id, mesh);
+            self.wires[id as usize] = wire;
         }
         any
     }
@@ -220,8 +227,9 @@ impl ModelCache {
                 }
             }
         }
-        for (id, mesh) in got {
+        for (id, mesh, wire) in got {
             self.finish(id, mesh);
+            self.wires[id as usize] = wire;
         }
         // A model the loader never answered for (it stopped): failed.
         for m in &mut self.models {
@@ -265,6 +273,9 @@ impl Drop for ModelCache {
     }
 }
 
+/// What the loader sends back: the model, and its edges.
+type Loaded = (u32, Option<Mesh>, Option<std::sync::Arc<Wire>>);
+
 /// A model read on the loader thread, before its mesh is laid out.
 enum Staged {
     /// An OBJ: its file, parsed text, materials and their textures.
@@ -285,7 +296,7 @@ enum Staged {
 fn loader(
     root: std::path::PathBuf,
     jobs: mpsc::Receiver<(u32, String)>,
-    done: mpsc::Sender<(u32, Option<Mesh>)>,
+    done: mpsc::Sender<Loaded>,
     missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
     enum Read {
@@ -390,7 +401,8 @@ fn loader(
                     };
                     (!mesh.vertices.is_empty()).then_some(mesh)
                 });
-                (id, mesh)
+                let wire = mesh.as_ref().and_then(Wire::of).map(std::sync::Arc::new);
+                (id, mesh, wire)
             })
         });
         for m in meshes {
@@ -519,6 +531,11 @@ impl Models {
         self.dirty.clear();
         self.plan_version += 1;
         self.version += 1;
+    }
+
+    /// The model a recipe draws (`EntityTable::model_recipe_id`).
+    pub fn model_of(&self, recipe: i32) -> Option<u32> {
+        self.recipe_model.get(usize::try_from(recipe).ok()?).copied()
     }
 
     /// Bring the runs and instances up to date with `table` (Play or Edit)

@@ -1171,6 +1171,7 @@ impl App {
         View2DUniform {
             center: [v.center[0] as f32, v.center[1] as f32],
             zoom: (v.zoom * ppp as f64) as f32,
+            ppp,
             ysign: if kind.y_up() { -1.0 } else { 1.0 },
             grid,
             background: GRID_BG,
@@ -1226,6 +1227,7 @@ impl App {
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
+        crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
         type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {

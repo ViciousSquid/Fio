@@ -795,6 +795,8 @@ pub struct View2DUniform {
     pub center: [f32; 2],
     /// Pixels per world unit (physical pixels).
     pub zoom: f32,
+    /// Physical pixels a point (the marks' sizes).
+    pub ppp: f32,
     /// -1 when world up is screen up.
     pub ysign: f32,
     /// Grid spacing in world units; 0 hides the grid.
@@ -1039,9 +1041,9 @@ const MAX_MIRRORS: usize = fio_app::mirror_views::MAX_MIRRORS;
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A GPU copy of one scene pool.
-struct GpuPool {
-    buf: wgpu::Buffer,
-    len: u32,
+pub(crate) struct GpuPool {
+    pub(crate) buf: wgpu::Buffer,
+    pub(crate) len: u32,
     usage: wgpu::BufferUsages,
     /// The element ranges the last sync wrote (the whole pool on a full
     /// upload).
@@ -1049,7 +1051,7 @@ struct GpuPool {
 }
 
 impl GpuPool {
-    fn new(device: &wgpu::Device, usage: wgpu::BufferUsages) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, usage: wgpu::BufferUsages) -> Self {
         GpuPool {
             buf: buffer(device, 4, usage),
             len: 0,
@@ -1061,7 +1063,7 @@ impl GpuPool {
     /// Upload what changed: the dirty ranges, or everything when the pool
     /// was rebuilt or outgrew the buffer (which grows geometrically).
     /// Returns the bytes written.
-    fn sync<T: bytemuck::Pod>(
+    pub(crate) fn sync<T: bytemuck::Pod>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1116,6 +1118,8 @@ pub struct Gfx {
     hd_materials: crate::hd_material_gpu::HdMaterials,
     /// The GUI screens' pass (gui_gfx.rs).
     gui: crate::gui_gfx::GuiPass,
+    /// The 2D views' icons, wireframes and links (marks_gfx.rs).
+    pub marks: crate::marks_gfx::Marks2D,
     /// The scene passes (passes.rs), in draw order within each stage.
     passes: Vec<Box<dyn crate::passes::ScenePass>>,
     /// The shadow maps (passes/shadows.rs): held here, since the world's
@@ -1765,7 +1769,7 @@ impl Gfx {
         let mut binds = Vec::new();
         // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
-        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS));
+        let sizes = [u3d, 96, 96, 96].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS));
         for size in sizes {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2119,6 +2123,7 @@ impl Gfx {
             })],
         );
         let grid_pipe = pipe2("grid2d", "grid_vs", &[]);
+        let marks = crate::marks_gfx::Marks2D::new(&device, [&bgl, &tex_layout], SCENE_FORMAT);
         let egui = egui_wgpu::Renderer::new(
             &device,
             config.format,
@@ -2130,6 +2135,7 @@ impl Gfx {
         let segs = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let overlay = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let mut g = Self {
+            marks,
             passes,
             surface,
             device,
@@ -2378,6 +2384,7 @@ impl Gfx {
             n += self.segs[v].sync(d, q, &mut p.segs[v]);
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
+        n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
         let materials = advanced.then_some(&self.hd_materials);
         let mut s = crate::passes::Sync { device: d, queue: q, scene, materials, uploaded: 0 };
@@ -2714,7 +2721,7 @@ impl Gfx {
                     (u, clear)
                 }
                 ViewJob::D2 { u, pool, .. } => {
-                    pool.hash(&mut h);
+                    (pool, self.marks.key(), self.textures.map_seen).hash(&mut h);
                     let s = [size[0] as f32, size[1] as f32];
                     let mut f = vec![
                         u.center[0],
@@ -2729,6 +2736,7 @@ impl Gfx {
                     f.extend(u.minor);
                     f.extend(u.major);
                     f.extend(u.origin);
+                    f.extend([*pool as f32, u.ppp, 0.0, 0.0]);
                     let b = u.background;
                     (
                         f,
@@ -2790,6 +2798,7 @@ impl Gfx {
                     pass.draw(0..6, 0..s.len);
                 }
             }
+            self.marks.draw(&self.device, &self.queue, &mut pass, &self.textures.bind, *pool, u, size);
         }
     }
 

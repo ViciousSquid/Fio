@@ -67,6 +67,8 @@ mod hud;
 mod hud_text;
 mod io_ui;
 mod key_hud;
+mod marks_gfx;
+mod marks_ui;
 mod mirror_gfx;
 mod mirror_ui;
 mod cutscene_wizard_ui;
@@ -880,6 +882,9 @@ impl App {
             .sync_mirrors(eye, self.ui.view_distance.far_plane());
         self.scene
             .sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
+        // The 2D views' icons, wireframes and links, from the same table.
+        self.scene
+            .sync_marks(&mut self.ed.world, &selection, self.ui.view_filters.level_version);
         // A scripted run's render clocks are its frames (`fio_app::clock`).
         if self.opts.max_frames.is_some() {
             fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
