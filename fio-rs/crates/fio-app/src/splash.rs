@@ -1,0 +1,188 @@
+//! The start-up splash (`ProgressSplashScreen` in `main.py`): the picture, a
+//! thin bar and the stage under way, in a frameless window in the middle of
+//! the screen while the map is read and the renderer made ready. Drawn on
+//! the CPU: there is no GPU device yet. Whatever fails, Fio starts without.
+
+use ab_glyph::{Font, FontVec, ScaleFont};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+use winit::window::{Window, WindowId, WindowLevel};
+
+/// `BAR_HEIGHT`, and the line of text beneath the bar.
+const BAR: u32 = 10;
+const TEXT: u32 = 22;
+
+struct Picture {
+    size: [u32; 2],
+    rgba: Vec<u8>,
+    font: Option<FontVec>,
+}
+
+type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
+
+pub struct Splash {
+    window: Rc<Window>,
+    surface: Surface,
+    picture: Picture,
+}
+
+/// Opens the window, and is done once it has been drawn.
+struct Opening {
+    picture: Option<Picture>,
+    splash: Option<Splash>,
+    until: Instant,
+}
+
+impl Opening {
+    fn open(&mut self, el: &ActiveEventLoop) -> Option<Splash> {
+        let picture = self.picture.take()?;
+        let size = LogicalSize::new(picture.size[0], picture.size[1] + BAR + TEXT);
+        let mut attrs = Window::default_attributes()
+            .with_title("Fio")
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_window_level(WindowLevel::AlwaysOnTop)
+            .with_inner_size(size);
+        let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        if let Some(m) = screen {
+            let size = size.to_physical::<i32>(m.scale_factor());
+            let (at, all) = (m.position(), m.size());
+            let mid = |at: i32, all: u32, size: i32| at + (all as i32 - size) / 2;
+            attrs = attrs.with_position(PhysicalPosition::new(
+                mid(at.x, all.width, size.width),
+                mid(at.y, all.height, size.height),
+            ));
+        }
+        let window = Rc::new(el.create_window(attrs).ok()?);
+        let context = softbuffer::Context::new(window.clone()).ok()?;
+        let surface = Surface::new(&context, window.clone()).ok()?;
+        window.request_redraw();
+        Some(Splash { window, surface, picture })
+    }
+}
+
+impl ApplicationHandler for Opening {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        self.splash = self.open(el);
+        if self.splash.is_none() {
+            el.exit();
+        }
+        el.set_control_flow(ControlFlow::WaitUntil(self.until));
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        if let (WindowEvent::RedrawRequested, Some(s)) = (ev, &mut self.splash) {
+            s.progress(5, "Starting");
+            el.exit();
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if Instant::now() >= self.until {
+            el.exit();
+        }
+    }
+}
+
+impl Splash {
+    /// Show it, before `el` runs the app. A window system that does not ask
+    /// for its picture soon is not waited for.
+    pub fn open(el: &mut EventLoop<()>, root: &std::path::Path) -> Option<Splash> {
+        let mut assets = fio_sim::assets::Assets::new(root);
+        let image = image::load_from_memory(&assets.bytes("assets/splash.png")?).ok()?.to_rgba8();
+        let font = assets.bytes("assets/fonts/editor/FioUI-Regular.ttf");
+        let picture = Picture {
+            size: [image.width(), image.height()],
+            rgba: image.into_raw(),
+            font: font.and_then(|b| FontVec::try_from_vec(b).ok()),
+        };
+        let until = Instant::now() + Duration::from_millis(250);
+        let mut opening = Opening { picture: Some(picture), splash: None, until };
+        el.run_app_on_demand(&mut opening).ok()?;
+        opening.splash
+    }
+
+    /// `set_progress(value, message)`: drawn at once.
+    pub fn progress(&mut self, percent: u32, stage: &str) {
+        let size = self.window.inner_size();
+        let (Some(w), Some(h)) = (size.width.try_into().ok(), size.height.try_into().ok()) else {
+            return;
+        };
+        if self.surface.resize(w, h).is_err() {
+            return;
+        }
+        let Ok(mut out) = self.surface.buffer_mut() else { return };
+        let text = format!("{stage}… ({percent}%)");
+        self.picture.draw(&mut out, [size.width, size.height], percent, &text);
+        let _ = out.present();
+    }
+}
+
+impl Picture {
+    /// Everything, into `out` (0RGB) of `size` pixels.
+    fn draw(&self, out: &mut [u32], size: [u32; 2], percent: u32, text: &str) {
+        let k = size[0] as f32 / self.size[0] as f32;
+        let ground = [0x2b, 0x2b, 0x2bu8];
+        let pack = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
+        let mix = |a: [u8; 3], b: [u8; 3], t: f32| {
+            [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+        };
+        let tall = (self.size[1] as f32 * k) as u32;
+        let bar = tall + (BAR as f32 * k) as u32;
+        let done = size[0] * percent.min(100) / 100;
+        for (i, px) in out.iter_mut().enumerate() {
+            let (x, y) = (i as u32 % size[0], i as u32 / size[0]);
+            *px = pack(if y < tall {
+                let at = |v: u32, n: u32| ((v as f32 / k) as u32).min(n - 1);
+                let j = 4 * (at(y, self.size[1]) * self.size[0] + at(x, self.size[0])) as usize;
+                let c = &self.rgba[j..j + 4];
+                mix(ground, [c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
+            } else if y < bar && x < done {
+                [0xf0, 0x80, 0x00]
+            } else if y < bar {
+                [0x3c, 0x3f, 0x41]
+            } else {
+                ground
+            });
+        }
+        let Some(font) = &self.font else { return };
+        let font = font.as_scaled(14.6 * k);
+        let wide: f32 = text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum();
+        let mut x = (size[0] as f32 - wide) / 2.0;
+        let base = (bar + size[1]) as f32 / 2.0 + (font.ascent() + font.descent()) / 2.0;
+        for c in text.chars() {
+            let id = font.glyph_id(c);
+            let glyph = id.with_scale_and_position(font.scale(), ab_glyph::point(x, base));
+            x += font.h_advance(id);
+            let Some(shape) = font.outline_glyph(glyph) else { continue };
+            let at = shape.px_bounds().min;
+            shape.draw(|gx, gy, cover| {
+                let (px, py) = (at.x as i64 + i64::from(gx), at.y as i64 + i64::from(gy));
+                if (0..i64::from(size[0])).contains(&px) && (0..i64::from(size[1])).contains(&py) {
+                    let ink = mix(ground, [0xe0; 3], cover.min(1.0));
+                    out[(py * i64::from(size[0]) + px) as usize] = pack(ink);
+                }
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_fills_under_the_picture() {
+        let p = Picture { size: [100, 20], rgba: vec![255; 100 * 20 * 4], font: None };
+        let size = [200, 104];
+        let mut out = vec![0; 200 * 104];
+        p.draw(&mut out, size, 25, "");
+        let at = |x: usize, y: usize| out[y * 200 + x];
+        assert_eq!((at(5, 5), at(49, 45), at(50, 45), at(5, 80)), (0xffffff, 0xf08000, 0x3c3f41, 0x2b2b2b));
+    }
+}

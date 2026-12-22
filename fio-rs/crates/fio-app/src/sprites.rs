@@ -68,6 +68,9 @@ pub struct SpriteInstance {
     pub light: [f32; 3],
     /// Orange selection tint and its blend amount (zero when not picked).
     pub pick: [f32; 4],
+    /// How far from `pos` the quad stands along its own right and up (what
+    /// a player wears, on the picture of them).
+    pub offset: [f32; 2],
 }
 
 impl SpriteInstance {
@@ -322,7 +325,7 @@ type BuiltFor = (
     u64,
     u64,
     Option<u32>,
-    Option<SpriteInstance>,
+    u64,
     (u64, bool),
     u64,
 );
@@ -473,6 +476,102 @@ fn body_image(b: &Body, eye: [f64; 3], walk: Option<u8>) -> String {
     }
 }
 
+/// A player as others see them.
+#[derive(Clone, Debug)]
+pub struct Figure<'a> {
+    /// 0, or 1 for Player 2.
+    pub player: u32,
+    pub body: Body,
+    /// The picture of the glasses they wear; `None`: hidden (`show_glasses`).
+    pub glasses: Option<&'a str>,
+}
+
+/// `GLASSES_STYLES`: every style's file in [`GLASSES_FOLDER`], the default
+/// (Player 2's) first.
+pub const GLASSES_STYLES: [&str; 6] = [
+    "classic",
+    "cateye_pink",
+    "pixel_shades",
+    "sunnies_yellow",
+    "sunnies_pink",
+    "sunnies_green",
+];
+const GLASSES_FOLDER: &str = "assets/sprites/glasses";
+
+/// `glasses_path(style)`, the default for one it does not know.
+pub fn glasses_path(style: &str) -> String {
+    let style = style.trim().to_lowercase();
+    let known = GLASSES_STYLES.into_iter().find(|s| *s == style);
+    format!("{GLASSES_FOLDER}/{}.png", known.unwrap_or(GLASSES_STYLES[0]))
+}
+
+/// The picture Player 1's glasses are drawn with under the settings `text`
+/// (`[Display] show_glasses`, `[Appearance] glasses`); `None`: not shown.
+pub fn glasses_from_ini(text: &str) -> Option<String> {
+    let get = |section, key| crate::settings::get_ini(text, section, key);
+    let shown = get("Display", "show_glasses").and_then(|v| crate::settings::parse_bool(&v));
+    shown
+        .unwrap_or(true)
+        .then(|| glasses_path(&get("Appearance", "glasses").unwrap_or_default()))
+}
+
+/// Where the visor is in the marine's eight views, standing or walking and
+/// firing, and how wide glasses are on it: (from the left, from the top,
+/// width) in 153rds of the picture's width and 230ths of its height.
+/// Turned away (the 4th to 6th), it does not show.
+const VISOR: [[Option<[f32; 3]>; 8]; 2] = [
+    [
+        Some([74.0, 28.0, 62.0]),
+        Some([83.0, 32.0, 50.0]),
+        Some([84.0, 32.0, 30.0]),
+        None,
+        None,
+        None,
+        Some([88.0, 30.0, 30.0]),
+        Some([85.0, 32.0, 50.0]),
+    ],
+    [
+        Some([62.0, 27.0, 62.0]),
+        Some([71.0, 31.0, 50.0]),
+        Some([86.0, 32.0, 30.0]),
+        None,
+        None,
+        None,
+        Some([88.0, 31.0, 30.0]),
+        Some([85.0, 31.0, 50.0]),
+    ],
+];
+
+/// The glasses `tex` on the body `b` as `eye` sees it.
+fn glasses_on(b: &Body, eye: [f64; 3], tex: u32) -> Option<SpriteInstance> {
+    let size = b.size.map(|v| v as f32);
+    let (offset, worn) = match b.pose {
+        Pose::Marine { dead: true, .. } => return None,
+        Pose::Marine { firing, .. } => {
+            let view = view_rotation(b.pos, b.angle.to_degrees(), eye);
+            let [x, y, wide] = VISOR[usize::from(firing)][view]?;
+            (
+                [
+                    (x / 153.0 - 0.5) * size[0],
+                    (0.5 - y / 230.0) * size[1],
+                ],
+                [wide / 153.0 * size[0], 62.0 / 153.0 * size[0] * 128.0 / 300.0],
+            )
+        }
+        // From above: across the brow, as much as shows of them.
+        Pose::Ground { .. } => (
+            [0.0, 0.2 * size[1]],
+            [0.34 * size[0], 0.09 * size[1]],
+        ),
+    };
+    Some(SpriteInstance {
+        fixed_yaw: body_yaw(b),
+        alpha: b.alpha as f32,
+        offset,
+        ..SpriteInstance::billboard(b.pos.map(|v| v as f32), worn, tex)
+    })
+}
+
 /// How the player's body stands: [`SpriteInstance::fixed_yaw`].
 fn body_yaw(b: &Body) -> f32 {
     if let Pose::Ground { .. } = b.pose {
@@ -496,17 +595,24 @@ fn body_yaw(b: &Body) -> f32 {
 pub struct Sprites {
     /// The player, where the play camera shows them (`play_camera`): drawn
     /// among the sprites.
-    player: Option<SpriteInstance>,
+    player: Vec<SpriteInstance>,
+    player_version: u64,
     /// The mirrors the view may show (`mirror_views`): the eye behind each
-    /// glass and the player's body as it sees it; a version that moves with
-    /// them.
-    mirrors: Vec<([f64; 3], Option<SpriteInstance>)>,
+    /// glass and the players' bodies as it sees them; then the same for the
+    /// portals' views; a version that moves with them.
+    mirrors: Vec<([f64; 3], Vec<SpriteInstance>)>,
     mirrors_version: u64,
     /// The instances as each mirror sees them, one list after the other, and
     /// a version that moves with those.
     pub mirrored: Vec<SpriteInstance>,
     pub mirror_ranges: Vec<std::ops::Range<u32>>,
     pub mirrored_version: u64,
+    /// The portal views (aperture, destination) whose lists follow the
+    /// mirrors' in `mirrored`.
+    pub portal_views: Vec<(usize, usize)>,
+    /// Where split screen's Player 2's start among them; its own view's
+    /// list is the last of all.
+    pub portal_second: usize,
     /// Which bodies' pictures are loaded (marine, ground).
     bodies: [bool; 2],
     /// The soldiers' steps by slot, the walk picture each wears now, and a
@@ -568,17 +674,46 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    /// Show the player as `body`, or not at all.
-    pub fn set_player(
+    /// Show the players as `figures`: none, one or two.
+    pub fn set_players(
         &mut self,
-        body: Option<&Body>,
+        figures: &[Figure<'_>],
         eye: [f64; 3],
         now: f64,
         textures: Option<&mut crate::textures::Textures>,
     ) {
-        let mut walk = None;
-        self.above = body.is_some_and(|b| matches!(b.pose, Pose::Ground { .. }));
-        if let Some(b) = body {
+        self.above = figures
+            .iter()
+            .any(|f| matches!(f.body.pose, Pose::Ground { .. }));
+        if self.mirrors.is_empty() {
+            // (A mirror may show them walking all the same.)
+            for p in 0..2 {
+                if !figures.iter().any(|f| f.player == p) {
+                    self.gaits.remove(&(PLAYER_SLOT - p));
+                }
+            }
+        }
+        let player = self.figures(figures, eye, now, textures);
+        if player != self.player {
+            self.player = player;
+            self.player_version += 1;
+        }
+    }
+
+    /// `figures` as `eye` sees them: each one's body, then what they wear.
+    fn figures(
+        &mut self,
+        figures: &[Figure<'_>],
+        eye: [f64; 3],
+        now: f64,
+        textures: Option<&mut crate::textures::Textures>,
+    ) -> Vec<SpriteInstance> {
+        let mut out = Vec::new();
+        let Some(t) = textures else {
+            return out;
+        };
+        for f in figures {
+            let b = &f.body;
             let grounded = matches!(b.pose, Pose::Marine { grounded: true, .. });
             let at = [b.pos[0], b.pos[2]];
             let new = Gait {
@@ -586,51 +721,48 @@ impl Sprites {
                 walked: 0.0,
                 moved: None,
             };
-            let gait = self.gaits.entry(PLAYER_SLOT).or_insert(new);
-            walk = gait.step(at, grounded, now);
-        } else if self.mirrors.is_empty() {
-            // (A mirror may show them walking all the same.)
-            self.gaits.remove(&PLAYER_SLOT);
-        }
-        self.player = body.zip(textures).and_then(|(b, t)| {
+            let gait = self.gaits.entry(PLAYER_SLOT - f.player).or_insert(new);
+            let walk = gait.step(at, grounded, now);
             let kind = usize::from(matches!(b.pose, Pose::Ground { .. }));
             if !std::mem::replace(&mut self.bodies[kind], true) {
                 t.preload_paths(body_images(b.pose).iter().map(String::as_str));
             }
-            let mut tex = t.resolve_path(&body_image(b, eye, walk))?;
+            let Some(mut tex) = t.resolve_path(&body_image(b, eye, walk)) else {
+                continue;
+            };
             if walk.is_some() && !t.is_shown(tex) {
-                tex = t.resolve_path(&body_image(b, eye, None))?;
+                let Some(still) = t.resolve_path(&body_image(b, eye, None)) else {
+                    continue;
+                };
+                tex = still;
             }
-            Some(SpriteInstance {
+            out.push(SpriteInstance {
                 fixed_yaw: body_yaw(b),
                 alpha: b.alpha as f32,
                 ..SpriteInstance::billboard(b.pos.map(|v| v as f32), b.size.map(|v| v as f32), tex)
-            })
-        });
+            });
+            let worn = f.glasses.and_then(|path| t.resolve_path(path));
+            out.extend(worn.and_then(|tex| glasses_on(b, eye, tex)));
+        }
+        out
     }
 
-    /// The reflections the view may show, and the player as they show them.
-    /// After [`Sprites::set_player`], whose steps the body in them takes.
-    pub fn set_mirrors(
+    /// The other eyes the world is seen from this frame -- the reflections
+    /// the view may show, then the portals' views -- and the players as each
+    /// sees them. After [`Sprites::set_players`], whose steps they take.
+    pub fn set_views(
         &mut self,
-        nodes: &[crate::mirror_views::Node],
-        body: Option<&Body>,
+        views: &[([f64; 3], Vec<Figure<'_>>)],
         now: f64,
         mut textures: Option<&mut crate::textures::Textures>,
     ) {
-        if nodes.is_empty() && self.mirrors.is_empty() {
+        if views.is_empty() && self.mirrors.is_empty() {
             return;
         }
-        let (shown, above) = (std::mem::take(&mut self.player), self.above);
-        let mirrors: Vec<_> = nodes
+        let mirrors: Vec<_> = views
             .iter()
-            .map(|n| {
-                let eye = n.eye;
-                self.set_player(body, eye, now, textures.as_deref_mut());
-                (eye, self.player.take())
-            })
+            .map(|(eye, f)| (*eye, self.figures(f, *eye, now, textures.as_deref_mut())))
             .collect();
-        (self.player, self.above) = (shown, above);
         if mirrors != self.mirrors {
             self.mirrors = mirrors;
             self.mirrors_version += 1;
@@ -810,7 +942,7 @@ impl Sprites {
             clock,
             lights_key,
             picked_slot,
-            self.player,
+            self.player_version,
             (self.walking_version, self.above),
             self.mirrors_version,
         );
@@ -851,19 +983,21 @@ impl Sprites {
             }
             self.tex_by_recipe.push(tex);
         }
-        let player = self.player;
+        let player = std::mem::take(&mut self.player);
         let above = self.above;
-        let instances = self.rows_from(table, eye, above, frame, picked_slot, player, &mut load);
+        let instances = self.rows_from(table, eye, above, frame, picked_slot, &player, &mut load);
+        self.player = player;
         // The same as each mirror sees them, one list after the other.
         let mut mirrored = Vec::new();
         self.mirror_ranges.clear();
-        for i in 0..self.mirrors.len() {
-            let (eye, player) = self.mirrors[i];
+        let mirrors = std::mem::take(&mut self.mirrors);
+        for (eye, players) in &mirrors {
             let from = mirrored.len() as u32;
-            let rows = self.rows_from(table, eye, false, frame, picked_slot, player, &mut load);
+            let rows = self.rows_from(table, *eye, false, frame, picked_slot, players, &mut load);
             mirrored.extend(rows);
             self.mirror_ranges.push(from..mirrored.len() as u32);
         }
+        self.mirrors = mirrors;
         if mirrored != self.mirrored {
             self.mirrored = mirrored;
             self.mirrored_version += 1;
@@ -876,7 +1010,7 @@ impl Sprites {
         false
     }
 
-    /// The rows as `eye` sees them, back to front, with the player's body;
+    /// The rows as `eye` sees them, back to front, with the players' bodies;
     /// `above`: the monsters lying flat, from straight above.
     #[allow(clippy::too_many_arguments)]
     fn rows_from(
@@ -886,7 +1020,7 @@ impl Sprites {
         above: bool,
         frame: Option<&PickupFrame<'_>>,
         picked_slot: Option<u32>,
-        player: Option<SpriteInstance>,
+        players: &[SpriteInstance],
         load: &mut impl FnMut(&str) -> Option<u32>,
     ) -> Vec<SpriteInstance> {
         let mut rows: Vec<(f64, SpriteInstance)> = Vec::with_capacity(self.sprite_rows.len());
@@ -979,12 +1113,13 @@ impl Sprites {
                     } else {
                         [0.0; 4]
                     },
+                    offset: [0.0; 2],
                 },
             ));
         }
-        if let Some(p) = player {
+        for p in players {
             let d = (f64::from(p.pos[0]) - eye[0]).powi(2) + (f64::from(p.pos[2]) - eye[2]).powi(2);
-            rows.push((-d, p));
+            rows.push((-d, *p));
         }
         // Back to front by XZ distance; a stable sort keeps table order
         // among equals, as Python's.
@@ -1097,10 +1232,12 @@ impl Sprites {
     /// Play's projectiles, bullet marks and the lights armed projectiles
     /// carry, from the session (`_publish_projectile_render_snapshot`,
     /// `mark_positions`); `None` (editing) clears them. Each list is made
-    /// again only when the simulation changed it.
+    /// again only when the simulation changed it. Over them, the "!" and
+    /// "?" of `table`'s alerted monsters.
     pub fn update_play(
         &mut self,
         session: Option<&fio_sim::session::PlaySession>,
+        table: &EntityTable,
         mut load: impl FnMut(&str) -> Option<u32>,
     ) {
         let Some(s) = session else {
@@ -1238,6 +1375,18 @@ impl Sprites {
                 ));
             }
         }
+        // What each alerted monster has noticed, over its head.
+        for (row, icon) in table.alerts() {
+            let Some(name) = ALERT_ICONS.get(usize::from(icon).wrapping_sub(1)) else {
+                continue;
+            };
+            let Some(t) = tex(name) else {
+                continue;
+            };
+            let tall = f64::from(table.sprite_size(row)[1]);
+            let at = alert_icon_pos(table.pos(row), tall, row, s.render_clock());
+            play.push(SpriteInstance::billboard(at, ALERT_ICON_SIZE, t));
+        }
         if play != self.play || rockets != self.rockets {
             self.play = play;
             self.rockets = rockets;
@@ -1273,6 +1422,32 @@ pub const ROCKET_HIDDEN_NEAR: f32 = 48.0;
 pub const ROCKET_SPRITE_SIZE: [f32; 2] = [18.0, 18.0];
 /// `MONSTER_PROJECTILE_SPRITE_SIZE`.
 pub const PROJECTILE_SPRITE_SIZE: [f32; 2] = [40.0, 40.0];
+
+/// `ALERT_ICON_FILES`: heard, seen, investigating, lost.
+const ALERT_ICONS: [&str; 4] = [
+    "assets/sprites/alert_heard.png",
+    "assets/sprites/alert_seen.png",
+    "assets/sprites/alert_investigating.png",
+    "assets/sprites/alert_lost.png",
+];
+/// `ALERT_ICON_SIZE`.
+pub const ALERT_ICON_SIZE: [f32; 2] = [36.0, 48.0];
+/// `ALERT_ICON_GAP`, `ALERT_ICON_BOB`, `ALERT_ICON_BOB_HZ`.
+const ALERT_ICON_GAP: f64 = 10.0;
+const ALERT_ICON_BOB: f64 = 4.0;
+const ALERT_ICON_BOB_HZ: f64 = 1.2;
+
+/// `icon_batches`' centre for the monster of `row` at `pos`, its sprite
+/// `tall`: just over its top, bobbing on its own phase.
+pub fn alert_icon_pos(pos: [f64; 3], tall: f64, row: usize, clock: f64) -> [f32; 3] {
+    let rise = tall * 0.5 + ALERT_ICON_GAP + f64::from(ALERT_ICON_SIZE[1]) * 0.5;
+    let phase = std::f64::consts::TAU * ALERT_ICON_BOB_HZ * clock + row as f64 * 1.7;
+    [
+        pos[0] as f32,
+        (pos[1] + rise + ALERT_ICON_BOB * phase.sin()) as f32,
+        pos[2] as f32,
+    ]
+}
 
 /// `CUBE_POSITIONS * 2`: a 2-unit cube's 36 corners about its centre.
 const CUBE: [[f32; 3]; 36] = {
@@ -1320,6 +1495,46 @@ const CUBE: [[f32; 3]; 36] = {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `icon_batches` of a 128 tall monster at slot 3, at 0.7 s.
+    #[test]
+    fn alert_icons_bob_as_python() {
+        let at = alert_icon_pos([10.0, 64.0, -20.0], 128.0, 3, 0.7);
+        assert_eq!((at[0], at[2]), (10.0, -20.0));
+        assert!((at[1] - 158.739_15).abs() < 1e-3, "{at:?}");
+    }
+
+    /// The glasses sit on the visor of the picture the player wears: seen
+    /// from in front and aside, never through the back of the head; lying
+    /// on the ground they lie as the player does.
+    #[test]
+    fn glasses_are_worn_where_the_face_is() {
+        let body = |angle: f64, pose| Body {
+            pos: [0.0; 3],
+            angle,
+            size: [80.0, 120.0],
+            up: [0.0, 1.0, 0.0],
+            alpha: 0.5,
+            pose,
+        };
+        let marine = |dead| Pose::Marine {
+            firing: false,
+            dead,
+            grounded: true,
+        };
+        let eye = [0.0, 0.0, 300.0];
+        let front = glasses_on(&body(0.0, marine(false)), eye, 7).unwrap();
+        assert!(front.offset[0].abs() < 3.0 && front.offset[1] > 40.0);
+        assert_eq!((front.tex, front.alpha), (7, 0.5));
+        let half = std::f64::consts::FRAC_PI_2;
+        let [a, b] = [half, -half].map(|t| glasses_on(&body(t, marine(false)), eye, 7).unwrap());
+        assert!(a.offset[0] * b.offset[0] > 0.0 && a.size[0] < front.size[0]);
+        assert!(glasses_on(&body(2.0 * half, marine(false)), eye, 7).is_none());
+        assert!(glasses_on(&body(0.0, marine(true)), eye, 7).is_none());
+        let lying = body(half, Pose::Ground { frame: "player1" });
+        let g = glasses_on(&lying, eye, 7).unwrap();
+        assert_eq!(g.fixed_yaw, body_yaw(&lying));
+    }
 
     /// Python's `pickup_look` (spin_phase, spin_angles, EDGE_COLOURS,
     /// light_at) on the same inputs.

@@ -137,6 +137,8 @@ enum Slot {
 
 /// The 3D view's GUI screens (see the module doc).
 pub struct GuiScreens {
+    /// Split screen: where Player 2 looks from.
+    pub eye2: Option<[f64; 3]>,
     brush_cursor: Option<Cursor>,
     thing_cursor: Option<Cursor>,
     /// Whether the faces were derived for Play (bare model screens dark).
@@ -184,6 +186,7 @@ impl GuiScreens {
             films: Films::new(baker.sharing()),
             animating: false,
             began: HashMap::new(),
+            eye2: None,
             brush_cursor: None,
             thing_cursor: None,
             play: false,
@@ -566,9 +569,14 @@ impl GuiScreens {
         let mut list: Vec<Shown> = Vec::new();
         for f in self.faces() {
             let fr = &f.frame;
-            let facing = dot(sub(eye, fr.origin), fr.normal) > 0.0;
-            let d = sub(fr.centre(), eye);
-            let distance2 = dot(d, d);
+            // (Split screen: whichever player is before it, or nearer.)
+            let mut facing = false;
+            let mut distance2 = f64::INFINITY;
+            for eye in std::iter::once(eye).chain(self.eye2) {
+                facing |= dot(sub(eye, fr.origin), fr.normal) > 0.0;
+                let d = sub(fr.centre(), eye);
+                distance2 = distance2.min(dot(d, d));
+            }
             let (key, layout, views) = match f.shows {
                 Shows::Dark => (PictureKey::Dark, self.dark.clone(), self.empty.clone()),
                 Shows::Terminal => (

@@ -792,7 +792,8 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     label: "Turn Sensitivity:",
                     section: "Controls",
                     key: "p2_turn_sensitivity",
-                    default: 10,
+                    // (Python: 10, below what the box itself takes.)
+                    default: 150,
                     min: 30,
                     max: 500,
                     suffix: " °/s",

@@ -22,7 +22,8 @@ pub struct Sprites {
     count: u32,
     /// `scene.sprites.version` uploaded.
     seen: Option<u64>,
-    /// The same as each mirror sees them (`sprites.mirrored`).
+    /// The same as each mirror and portal view sees them
+    /// (`sprites.mirrored`).
     mirror_buf: wgpu::Buffer,
     mirror_ranges: Vec<std::ops::Range<u32>>,
     mirror_seen: Option<u64>,
@@ -81,7 +82,8 @@ impl Sprites {
         let layout = b.layout("sprites", &[]);
         let attrs = wgpu::vertex_attr_array![
             0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32, 4 => Uint32,
-            5 => Float32x4, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4
+            5 => Float32x4, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4,
+            9 => Float32x2
         ];
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState| {
             b.device
@@ -267,7 +269,7 @@ impl ScenePass for Sprites {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let (buf, rows) = match view.mirror {
+        let (buf, rows) = match view.seen_from {
             None => (&self.buf, 0..self.count),
             Some(i) => (
                 &self.mirror_buf,
@@ -332,7 +334,7 @@ struct SO {
 @vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                      @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32,
                      @location(5) spin: vec4<f32>, @location(6) edge: vec3<f32>, @location(7) light: vec3<f32>,
-                     @location(8) pick: vec4<f32>) -> SO {
+                     @location(8) pick: vec4<f32>, @location(9) offset: vec2<f32>) -> SO {
     let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
     var right = u.right.xyz;
     var up = u.up.xyz;
@@ -366,7 +368,7 @@ struct SO {
     var widen = 1.0;
     if (spin.x > 0.5) { widen = 1.0 + spin.z; }
     let local = vec2<f32>(a.x * widen, a.y);
-    let wp = c + right * local.x * size.x + up * a.y * size.y;
+    let wp = c + right * (local.x * size.x + offset.x) + up * (a.y * size.y + offset.y);
     var o: SO;
     o.pos = u.vp * vec4<f32>(wp, 1.0);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);

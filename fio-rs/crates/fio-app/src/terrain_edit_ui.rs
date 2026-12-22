@@ -921,7 +921,7 @@ impl App {
                 }
             });
         ui.add_space(4.0);
-        let (seen, culled, triangles) = self.terrain_stats(s.of.1);
+        let (seen, culled, triangles) = self.terrain_stats(&self.cam, s.of.1);
         ui.label(
             egui::RichText::new(format!(
                 "Visible: {seen} chunks  |  Culled: {culled}  |  Triangles: {}",
@@ -933,14 +933,14 @@ impl App {
 
     /// `visible_chunks`, `culled_chunks`, `total_triangles` of a terrain
     /// from the editor's camera.
-    fn terrain_stats(&self, i: usize) -> (usize, usize, usize) {
+    pub(crate) fn terrain_stats(&self, cam: &crate::gfx::Camera, i: usize) -> (usize, usize, usize) {
         let ground = &self.scene.terrain.ground;
         let of = ground.source().and_then(|s| s.set.terrains.get(i));
         let (Some(t), Some(table)) = (of, ground.tables.get(i)) else {
             return (0, 0, 0);
         };
         let aspect = self.ui.view3d.map_or(1.0, |r| r.width() / r.height());
-        let planes = view_planes(&self.cam, aspect);
+        let planes = view_planes(cam, aspect);
         let (mut seen, mut culled, mut triangles) = (0, 0, 0);
         for (&coord, c) in table.chunks.iter().filter(|(_, c)| c.is_built()) {
             let origin = t.chunk_origin(coord);

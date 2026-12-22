@@ -809,6 +809,8 @@ pub struct View2DUniform {
 #[derive(Clone, Copy)]
 pub enum ViewJob {
     D3(Camera),
+    /// Split screen's Player 2 ([`SECOND_SLOT`]).
+    Second(Camera),
     D2 {
         slot: usize,
         pool: usize,
@@ -1028,8 +1030,26 @@ struct FrameStandIn {
     samp: wgpu::Sampler,
 }
 
+impl ViewJob {
+    fn slot(&self) -> usize {
+        match self {
+            ViewJob::D3(_) => 0,
+            ViewJob::D2 { slot, .. } => *slot,
+            ViewJob::Second(_) => SECOND_SLOT,
+        }
+    }
+}
+
+/// The slots the UI shows: the 3D view, the 2D views, and the 3D view of
+/// split screen's Player 2.
+pub const UI_VIEWS: usize = 5;
+pub const SECOND_SLOT: usize = 4;
+/// Whether target `slot` is a player's own 3D view.
+fn is_3d(slot: usize) -> bool {
+    slot == 0 || slot == SECOND_SLOT
+}
 /// The first target slot of the portal views, and how many there are.
-const PORTAL_SLOT: usize = 4;
+const PORTAL_SLOT: usize = UI_VIEWS;
 const MAX_PORTALS: usize = fio_app::portal_views::MAX_PORTALS;
 /// The first target slot of the mirrors' views, and how many there are.
 const MIRROR_SLOT: usize = PORTAL_SLOT + MAX_PORTALS;
@@ -1164,14 +1184,14 @@ pub struct Gfx {
     fill_pipe: wgpu::RenderPipeline,
     seg_pipe: wgpu::RenderPipeline,
     grid_pipe: wgpu::RenderPipeline,
-    /// Uniforms: [0] the 3D view, [1..=3] the 2D views.
+    /// Uniforms, one for each target slot.
     ubufs: Vec<wgpu::Buffer>,
     binds: Vec<wgpu::BindGroup>,
     tris: GpuPool,
     fills: [GpuPool; 3],
     segs: [GpuPool; 3],
     overlay: [GpuPool; 3],
-    /// 0: the 3D view, 1..=3 the 2D views, then the portal views
+    /// 0: the 3D view, 1..=3 the 2D views, [`SECOND_SLOT`], then the portal views
     /// ([`PORTAL_SLOT`]..).
     targets: [Option<Target>; MIRROR_SLOT + MAX_MIRRORS],
     /// Play's portal views (portal_gfx.rs), the portals' rows as the scene
@@ -1180,6 +1200,13 @@ pub struct Gfx {
     portal: crate::portal_gfx::PortalPass,
     portal_rows: Vec<fio_app::portal_views::PortalRow>,
     portal_rows_seen: Option<u64>,
+    /// The sprites' lists for portal views (`Sprites::portal_views`), and
+    /// each portal slot's this frame.
+    portal_views: Vec<(usize, usize)>,
+    /// Where Player 2's begin, of those and of `mirror_nodes`.
+    portal_second: usize,
+    mirror_second: usize,
+    portal_lists: [Option<usize>; MAX_PORTALS],
     /// The mirrors (mirror_gfx.rs): those the 3D view may show, as the
     /// scene last gave them, and which of them each mirror slot now draws.
     mirror: crate::mirror_gfx::MirrorPass,
@@ -1765,7 +1792,7 @@ impl Gfx {
         let mut binds = Vec::new();
         // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
-        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS));
+        let sizes = [u3d, 80, 80, 80, u3d].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS));
         for size in sizes {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2173,6 +2200,10 @@ impl Gfx {
             portal,
             portal_rows: Vec::new(),
             portal_rows_seen: None,
+            portal_views: Vec::new(),
+            portal_second: 0,
+            mirror_second: 0,
+            portal_lists: [None; MAX_PORTALS],
             mirror,
             mirrors: Vec::new(),
             mirror_nodes: Vec::new(),
@@ -2209,14 +2240,15 @@ impl Gfx {
         // Every view target has its egui texture id from the start, so the
         // UI can place a view without the renderer (on the render thread);
         // the frame resizes the target to what the UI asked for.
-        for slot in 0..4 {
+        for slot in 0..UI_VIEWS {
             g.view_texture(slot, 1, 1);
         }
         g
     }
 
-    /// The egui texture of each view target (0: 3D; 1..=3: the 2D views).
-    pub fn view_ids(&self) -> [egui::TextureId; 4] {
+    /// The egui texture of each view target (0: 3D; 1..=3: the 2D views;
+    /// [`SECOND_SLOT`]).
+    pub fn view_ids(&self) -> [egui::TextureId; UI_VIEWS] {
         std::array::from_fn(|i| self.targets[i].as_ref().expect("made in new").id)
     }
 
@@ -2250,20 +2282,21 @@ impl Gfx {
         self.clock = fio_app::clock::since(self.started);
         if self.no_reflections != scene.no_reflections {
             self.no_reflections = scene.no_reflections;
-            if let Some(t) = self.targets[0].as_mut() {
-                t.drawn = None;
-            }
+            self.draw_again();
         }
         // Play's portals (copied when a row changed).
         if self.portal_rows_seen != Some(scene.portals_version) {
             self.portal_rows_seen = Some(scene.portals_version);
             self.portal_rows.clone_from(&scene.portals);
         }
+        self.portal_views.clone_from(&scene.sprites.portal_views);
+        self.portal_second = scene.sprites.portal_second;
         // The mirrors in reach (copied when one changed).
         if self.mirrors_seen != Some(scene.mirrors.version) {
             self.mirrors_seen = Some(scene.mirrors.version);
             self.mirrors.clone_from(&scene.mirrors.near);
             self.mirror_nodes.clone_from(&scene.mirrors.nodes);
+            self.mirror_second = scene.mirrors.second;
             self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
         let (d, q) = (&self.device, &self.queue);
@@ -2467,7 +2500,7 @@ impl Gfx {
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC;
         let view = make_tex(&self.device, w, h, SCENE_FORMAT, usage);
-        let depth = (slot == 0).then(|| {
+        let depth = is_3d(slot).then(|| {
             make_tex(
                 &self.device,
                 w,
@@ -2479,7 +2512,7 @@ impl Gfx {
             )
         });
         // 2D views map texels 1:1 to screen pixels: nearest keeps lines crisp.
-        let filter = if slot == 0 {
+        let filter = if is_3d(slot) {
             wgpu::FilterMode::Linear
         } else {
             wgpu::FilterMode::Nearest
@@ -2536,9 +2569,7 @@ impl Gfx {
             t.sampler = TexArray::sampler(&self.device, a);
             t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets, &t.placeholder, &t.sampler, &t.map_buf);
             // The 3D view is drawn again with it.
-            if let Some(t) = self.targets[0].as_mut() {
-                t.drawn = None;
-            }
+            self.draw_again();
         }
     }
 
@@ -2582,9 +2613,7 @@ impl Gfx {
     pub fn set_hd_preset(&mut self, p: fio_app::hd::HdPreset) {
         if self.hd_preset != p {
             self.hd_preset = p;
-            if let Some(t) = self.targets[0].as_mut() {
-                t.drawn = None;
-            }
+            self.draw_again();
         }
     }
 
@@ -2599,9 +2628,7 @@ impl Gfx {
             let t0 = std::time::Instant::now();
             let mut enc = self.device.create_command_encoder(&Default::default());
             // Never skipped as unchanged.
-            if let Some(t) = self.targets[0].as_mut() {
-                t.drawn = None;
-            }
+            self.draw_again();
             self.draw_views(&mut enc, &[ViewJob::D3(*cam)], u64::MAX - i as u64);
             self.queue.submit([enc.finish()]);
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
@@ -2609,6 +2636,15 @@ impl Gfx {
         }
         let capture = shot.then(|| self.read_target(0)).flatten();
         (times, capture)
+    }
+
+    /// The 3D views are drawn next frame, whatever changed.
+    fn draw_again(&mut self) {
+        for slot in [0, SECOND_SLOT] {
+            if let Some(t) = self.targets[slot].as_mut() {
+                t.drawn = None;
+            }
+        }
     }
 
     /// View target `slot`'s size in pixels.
@@ -2621,11 +2657,7 @@ impl Gfx {
     pub(crate) fn bench_views(&mut self, views: &[ViewJob]) -> f64 {
         let t0 = std::time::Instant::now();
         for v in views {
-            let slot = match v {
-                ViewJob::D3(_) => 0,
-                ViewJob::D2 { slot, .. } => *slot,
-            };
-            if let Some(t) = self.targets[slot].as_mut() {
+            if let Some(t) = self.targets[v.slot()].as_mut() {
                 t.drawn = None;
             }
         }
@@ -2677,17 +2709,14 @@ impl Gfx {
             }
         }
         for job in views {
-            let slot = match job {
-                ViewJob::D3(_) => 0,
-                ViewJob::D2 { slot, .. } => *slot,
-            };
+            let slot = job.slot();
             let Some(size) = self.targets[slot].as_ref().map(|t| t.size) else {
                 continue;
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (generation, size, self.lights_seen, self.fx_lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
-                ViewJob::D3(cam) => {
+                ViewJob::D3(cam) | ViewJob::Second(cam) => {
                     (self.textures.map_seen, self.gui.version, self.hd_materials.version).hash(&mut h);
                     for p in &self.passes {
                         p.key().hash(&mut h);
@@ -2749,23 +2778,29 @@ impl Gfx {
             }
             t.drawn = Some(key);
             self.views_drawn_last += 1;
-            if let ViewJob::D3(cam) = job {
+            if let ViewJob::Second(_) = job {
+                // The views share buffers: the first is drawn before the
+                // second writes them.
+                let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
+                self.queue.submit([done.finish()]);
+            }
+            if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 // Play's portal views and the mirrors', each into its own
                 // target, before the view that shows them.
-                self.draw_portal_views(enc, cam, size, clear);
-                self.draw_mirror_views(enc, cam, size, clear);
+                self.draw_portal_views(enc, slot, cam, size, clear);
+                self.draw_mirror_views(enc, slot, cam, size, clear);
             }
 
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
-            if let ViewJob::D3(cam) = job {
+            if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 if self.tris.len > 0 {
                     let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
                     let [x, y, z] = cam.pos;
                     self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
                 }
             }
-            let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::Advanced;
-            if let ViewJob::D3(cam) = job {
+            let hd = is_3d(slot) && self.renderer == fio_app::renderers::Renderer::Advanced;
+            if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 self.draw_3d(enc, slot, cam, clear, hd);
                 continue;
             }
@@ -2801,7 +2836,7 @@ impl Gfx {
     /// over the apertures. Each view's work is submitted before the next
     /// writes the buffers the views share (the culling's planes, the
     /// passes' per-view uniforms). Nothing outside Play.
-    fn draw_portal_views(&mut self, enc: &mut wgpu::CommandEncoder, cam: &Camera, size: [u32; 2], clear: wgpu::Color) {
+    fn draw_portal_views(&mut self, enc: &mut wgpu::CommandEncoder, shown_in: usize, cam: &Camera, size: [u32; 2], clear: wgpu::Color) {
         self.portal.clear();
         if !self.playing || self.portal_rows.is_empty() {
             return;
@@ -2825,6 +2860,13 @@ impl Gfx {
         for (i, v) in views.iter().enumerate() {
             let slot = PORTAL_SLOT + i;
             self.portal_target(slot, size);
+            // (Each player's, by the eye they see it from.)
+            let (from, to) = match shown_in {
+                SECOND_SLOT => (self.portal_second, self.portal_views.len()),
+                _ => (0, self.portal_second),
+            };
+            let list = (from..to).find(|&k| self.portal_views[k] == (v.aperture, v.target));
+            self.portal_lists[i] = list.map(|k| self.mirror_nodes.len() + k);
             let vcam = Camera {
                 pos: f32v(v.eye),
                 view: Some([f32v(v.forward), f32v(v.up)]),
@@ -2875,7 +2917,7 @@ impl Gfx {
     /// seen in it first; a target is free again once the view that shows it
     /// is drawn. A portal seen in a mirror, or a mirror in a portal, shows
     /// no picture.
-    fn draw_mirror_views(&mut self, enc: &mut wgpu::CommandEncoder, cam: &Camera, size: [u32; 2], clear: wgpu::Color) {
+    fn draw_mirror_views(&mut self, enc: &mut wgpu::CommandEncoder, shown_in: usize, cam: &Camera, size: [u32; 2], clear: wgpu::Color) {
         self.mirror.clear();
         if self.mirror_nodes.is_empty() {
             return;
@@ -2892,7 +2934,11 @@ impl Gfx {
             ..*cam
         };
         let look = [cam.pos, f, up].map(|v| v.map(f64::from));
-        let shown = fio_app::mirror_views::in_view(&self.mirrors, &self.mirror_nodes, look, |look, clip| {
+        let nodes = match shown_in {
+            SECOND_SLOT => self.mirror_second..self.mirror_nodes.len(),
+            _ => 0..self.mirror_second,
+        };
+        let shown = fio_app::mirror_views::in_view(&self.mirrors, &self.mirror_nodes, nodes, look, |look, clip| {
             at(look, clip).view_proj(aspect, far).map(f64::from)
         });
         let hd = self.renderer == fio_app::renderers::Renderer::Advanced;
@@ -2961,6 +3007,22 @@ impl Gfx {
 
     /// The 3D view's uniform (`U`) for `cam` on a target of `size`, and
     /// its clear colour.
+    /// The System Monitor's: the triangles in the table and in view of
+    /// `cam`, and the GPU memory in use and reserved (where the driver's
+    /// API tells).
+    pub fn sysmon_figures(&self, cam: &Camera) -> ([usize; 2], Option<[u64; 2]>) {
+        let size = self.targets[0].as_ref().map_or([1, 1], |t| t.size);
+        let far = self.fog.far;
+        let vp = cam.view_proj(size[0] as f32 / size[1] as f32, far);
+        let planes = fio_app::cull::planes_of(&vp);
+        let eye = [cam.pos[0], cam.pos[1], cam.pos[2], far];
+        let rows = &self.cull.cpu.rows;
+        let count = |seen: &dyn Fn(&&[f32; 8]) -> bool| rows.iter().filter(seen).map(|r| r[3] as usize / 3).sum();
+        let tris = [count(&|_| true), count(&|r| fio_app::cull::visible(r, &planes, eye))];
+        let memory = self.device.generate_allocator_report();
+        (tris, memory.map(|m| [m.total_allocated_bytes, m.total_reserved_bytes]))
+    }
+
     fn view_uniform(&self, cam: &Camera, size: [u32; 2]) -> (Vec<f32>, wgpu::Color) {
         let aspect = size[0] as f32 / size[1] as f32;
         let fu = self.fog;
@@ -3013,13 +3075,18 @@ impl Gfx {
             }
         }
         let size = self.targets[slot].as_ref().expect("target").size;
-        let mirror = slot.checked_sub(MIRROR_SLOT).map(|k| self.mirror_slots[k]);
+        let seen_from = match slot.checked_sub(MIRROR_SLOT) {
+            Some(k) => Some(self.mirror_slots[k]),
+            // Player 2's own list is the last (`Sprites::portal_second`).
+            None if slot == SECOND_SLOT => Some(self.mirror_nodes.len() + self.portal_views.len()),
+            None => slot.checked_sub(PORTAL_SLOT).and_then(|k| self.portal_lists[k]),
+        };
         {
             fio_prof::scope!("shadow maps");
             let view = crate::passes::View {
                 hd,
                 cam,
-                mirror,
+                seen_from,
                 size,
                 groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
                 far: self.fog.far,
@@ -3067,7 +3134,7 @@ impl Gfx {
         }
         // The portals' shimmer mirrors the frame drawn so far (the 3D view
         // only: a portal view shows no portal).
-        let shimmer = slot == 0 && self.portal.shimmers();
+        let shimmer = is_3d(slot) && self.portal.shimmers();
         if shimmer {
             reads.before(Stage::Decals, Read::COLOUR);
         }
@@ -3096,7 +3163,7 @@ impl Gfx {
         let view = crate::passes::View {
             hd,
             cam,
-            mirror,
+            seen_from,
             size,
             far: self.fog.far,
             groups: [&self.binds[slot], &self.textures.bind, lights],
@@ -3348,19 +3415,19 @@ impl Gfx {
                 pass.set_bind_group(1, &self.textures.bind, &[]);
                 pass.set_bind_group(2, lights, &[]);
             }
-            if slot == 0 && st == Stage::Decals {
+            if is_3d(slot) && st == Stage::Decals {
                 // The apertures' shimmer over the opaque world (its copy).
                 self.portal.draw_shimmer(&mut pass, hd.is_some());
             }
             for p in passes.iter().filter(|p| p.stages().contains(&st)) {
                 p.draw(st, &mut pass, view);
             }
-            if slot == 0 && st == Stage::Opaque {
+            if is_3d(slot) && st == Stage::Opaque {
                 // The portal views over their apertures, the opaque world
                 // drawn: depth still written here.
                 self.portal.draw_views(&mut pass, hd.is_some());
             }
-            if (slot == 0 || slot >= MIRROR_SLOT) && st == Stage::Opaque {
+            if (is_3d(slot) || slot >= MIRROR_SLOT) && st == Stage::Opaque {
                 self.mirror.draw(&mut pass, hd.is_some());
             }
         }

@@ -15,9 +15,11 @@
 //! half the pools, everything is laid out again tightly (a full upload).
 
 use crate::mapview::brush_mesh;
+use crate::sprites::Figure;
 use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
+use fio_sim::play_camera::Body;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
@@ -400,6 +402,11 @@ pub struct Scene {
     /// version moved whenever a row changes ([`Scene::sync_portals`]).
     pub portals: Vec<crate::portal_views::PortalRow>,
     pub portals_version: u64,
+    /// The picture of the glasses Player 1 wears; `None`: `show_glasses`
+    /// is off.
+    pub glasses: Option<String>,
+    /// Split screen: where Player 2 looks from.
+    pub eye2: Option<[f64; 3]>,
     /// The mirrors, as the 3D view may show them.
     pub mirrors: crate::mirror_views::Mirrors,
     /// The brushes with a mirror face (some may have lost theirs since).
@@ -514,6 +521,8 @@ impl Scene {
             objects_version: 0,
             portals: Vec::new(),
             portals_version: 0,
+            glasses: None,
+            eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
             collision: Default::default(),
@@ -1143,24 +1152,83 @@ impl Scene {
                 .as_ref()
                 .map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
         };
-        let body = session.and_then(|s| s.view().body);
         if let Some(t) = textures.as_mut() {
             self.sprites.load_walks(t);
         }
         self.sprites
             .step_walkers(&self.entities, session.map(|s| s.render_clock()));
-        self.sprites.set_player(
-            body.as_ref(),
-            eye,
-            session.map_or(0.0, |s| s.render_clock()),
-            textures.as_mut(),
-        );
-        self.sprites.set_mirrors(
-            &self.mirrors.nodes,
-            session.and_then(|s| s.reflected_body()).as_ref(),
-            session.map_or(0.0, |s| s.render_clock()),
-            textures.as_mut(),
-        );
+        // The players: as the camera shows them, then as each mirror and
+        // each portal's view does.
+        let now = session.map_or(0.0, |s| s.render_clock());
+        let glasses = self.glasses.as_deref();
+        // Player 2 always wears the classic pair (`glasses.world_glasses`).
+        let classic = crate::sprites::glasses_path("");
+        let figure = |body: Body| Figure {
+            player: 0,
+            body,
+            glasses,
+        };
+        let two = session
+            .filter(|_| self.eye2.is_some())
+            .and_then(|s| s.player2_body())
+            .map(|body| Figure {
+                player: 1,
+                body,
+                glasses: glasses.map(|_| classic.as_str()),
+            });
+        let shown: Vec<Figure> = session
+            .and_then(|s| s.view().body)
+            .into_iter()
+            .map(figure)
+            .collect();
+        let own_eyes = shown.is_empty();
+        let shown: Vec<Figure> = shown.into_iter().chain(two.clone()).collect();
+        self.sprites
+            .set_players(&shown, eye, now, textures.as_mut());
+        let others: Vec<Figure> = session
+            .and_then(|s| s.reflected_body())
+            .into_iter()
+            .map(figure)
+            .chain(two)
+            .collect();
+        // Each player's eye, and the pairs it looks through.
+        let mut through = Vec::new();
+        self.sprites.portal_second = 0;
+        if session.is_some() {
+            let pairs = |player: u32, eye| {
+                let pairs = crate::portal_views::eyes(&self.portals, eye);
+                pairs.into_iter().map(move |(pair, from)| (player, pair, from))
+            };
+            through.extend(pairs(0, eye));
+            self.sprites.portal_second = through.len();
+            through.extend(self.eye2.into_iter().flat_map(|eye| pairs(1, eye)));
+        }
+        let mut views: Vec<_> = self
+            .mirrors
+            .nodes
+            .iter()
+            .map(|n| (n.eye, others.clone()))
+            .collect();
+        for (player, pair, from) in &through {
+            let mut seen = others.clone();
+            // Glasses on: a mirror of who looks in from their own eyes.
+            if self.portals[pair.0].glasses && (own_eyes || *player == 1) {
+                if let Some(me) = seen.iter_mut().find(|f| f.player == *player) {
+                    me.body = crate::portal_views::reflected(&self.portals, *pair, &me.body);
+                }
+            }
+            views.push((*from, seen));
+        }
+        self.sprites.portal_views.clear();
+        self.sprites
+            .portal_views
+            .extend(through.iter().map(|(_, pair, _)| *pair));
+        // Player 2's own view: Player 1, not itself.
+        if let Some(eye) = self.eye2 {
+            let one = others.iter().filter(|f| f.player == 0).cloned();
+            views.push((eye, one.collect()));
+        }
+        self.sprites.set_views(&views, now, textures.as_mut());
         let sprites = self.sprites.update_with_pick(
             &self.entities,
             play,
@@ -1170,7 +1238,7 @@ impl Scene {
             |p| textures.as_mut()?.resolve_path(p),
         );
         self.sprites
-            .update_play(session, |p| textures.as_mut()?.resolve_path(p));
+            .update_play(session, &self.entities, |p| textures.as_mut()?.resolve_path(p));
         if let Some(models) = self.models.as_mut() {
             models.update_picked(
                 &self.entities,

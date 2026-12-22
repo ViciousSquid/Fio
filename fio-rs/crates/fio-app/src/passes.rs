@@ -295,8 +295,9 @@ pub struct View<'a> {
     /// Advanced (the HDR target) or Classic (the scene target).
     pub hd: bool,
     pub cam: &'a Camera,
-    /// The view is a mirror's picture: which of `Scene::mirrors`' `nodes`.
-    pub mirror: Option<usize>,
+    /// The view is a mirror's or a portal's picture: which list of
+    /// `Sprites::mirrored` (the mirrors' `nodes`, then `portal_views`).
+    pub seen_from: Option<usize>,
     /// The target's size in pixels.
     pub size: [u32; 2],
     /// The projection's far plane (the view distance).
