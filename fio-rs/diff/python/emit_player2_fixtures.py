@@ -16,7 +16,12 @@ Cases:
 * ``ceiling``: through an ``up`` gravity volume Player 1 stays out of, on
   its ceiling, and out again; then Player 1 goes in while Player 2 is out.
 * ``bodies``: runs into drums and jumps at them, as Player 1 does.
+* ``touching``: the same among drums that touch each other.
 * ``door``: stands in the way of a door that closes on it, then leaves.
+
+Python is held to the owner's rule for Rust Fio (``drums_as_cylinders``): a
+drum meets other bodies as its cylinder, never as its model's mesh. Without
+it drums that touch move differently from the first Soma step on.
 
 Run from the repository root, in the oracle's environment:
 
@@ -32,6 +37,7 @@ import random
 import sys
 
 from emit_portal_cases import REPO, _box, _level, _prop, _start, _vec
+from emit_soma_play_fixtures import drums_as_cylinders
 
 OUT = os.environ.get('FIO_PLAYER2_OUT') or os.path.join(
     REPO, 'fio-rs', 'diff', 'fixtures', 'player2')
@@ -73,6 +79,12 @@ def _bodies():
         for k, at in enumerate([(32, 24, 150), (400, 24, 260), (-70, 24, 160)])])
 
 
+def _touching():
+    return _level([], [_start(*START)] + [
+        _prop('Drum%d' % k, at, mass=2.0)
+        for k, at in enumerate([(32, 24, 150), (32, 24, 194), (400, 24, 260), (-10, 24, 160)])])
+
+
 def _door():
     door = _box('Gate', (32, 64, 150), (200, 128, 16), is_door=True, door_direction='up',
                 door_distance=120.0, door_speed=200.0, door_wait=-1.0, start_open=False)
@@ -97,6 +109,9 @@ CASES = {
         (221, 221, 0.0, 0.0, 0.0, 0.0, True), (280, 420, 0.0, 1.0, 0.0, 0.0, False),
         (450, 560, 0.0, -1.0, 0.0, 0.0, False)], []),
     'bodies': (_bodies(), 420, [(60, 160, 'W', 0.0, 0.0)], [
+        (10, 70, 0.0, 1.0, 0.0, 0.0, False), (71, 90, 0.0, 1.0, 0.0, 0.0, True),
+        (120, 200, 0.0, -1.0, 0.0, 0.0, False), (210, 330, 0.1, 1.0, 0.0, 0.0, True)], []),
+    'touching': (_touching(), 420, [(60, 160, 'W', 0.0, 0.0)], [
         (10, 70, 0.0, 1.0, 0.0, 0.0, False), (71, 90, 0.0, 1.0, 0.0, 0.0, True),
         (120, 200, 0.0, -1.0, 0.0, 0.0, False), (210, 330, 0.1, 1.0, 0.0, 0.0, True)], []),
     'door': (_door(), 500, [], [
@@ -209,6 +224,7 @@ def main():
         print("warning: PYTHONHASHSEED is not 0", file=sys.stderr)
     from PyQt5.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
+    drums_as_cylinders()
     os.makedirs(OUT, exist_ok=True)
     for name in sys.argv[1:] or list(CASES):
         result = run_case(app, name, *CASES[name])

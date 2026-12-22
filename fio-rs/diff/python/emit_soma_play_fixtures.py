@@ -13,7 +13,9 @@ a drum on its side), ``soma_play_noclip`` (walked through a drum with the
 player's physics off, then into it with it on), ``soma_play_jump`` (a light
 drum jumped on and ridden as it is knocked) and ``soma_play_throw`` (unarmed, a
 drum taken off a shelf with the use key, carried, thrown by the fire button; a
-heavier one taken, put down, taken again and thrown). A tick's keys may carry ``E`` (the use key,
+heavier one taken, put down, taken again and thrown) and the bodies touching
+each other of ``contact_case`` (``soma_play_contact``, and ``_reversed``: the
+same bodies in the other row order). A tick's keys may carry ``E`` (the use key,
 ``set_use_key_pressed``) and ``F`` (the fire button as the tick takes it,
 ``queue_shot``: Python's view would queue no click here, unarmed; Rust's
 ``PlaySession::click`` does, to throw the held body -- a deviation). The
@@ -175,6 +177,40 @@ def throw_case():
     return lvl, 300, keys, None
 
 
+def contact_case(reverse=False):
+    """Loose bodies placed touching each other (the drums 30 above the
+    floor, so they meet in the air first) and walked into, some awake, most
+    asleep by then: three drums side by side (45.64 across, so touching to
+    within a hundredth); a drum against a crate-sized book (a box); a drum
+    that topples against a ball and a drum 4 inside another (parted by
+    ``_recover``). ``reverse``: the same bodies in the other row order."""
+    across = 45.64
+    things = [
+        prop("RowA", (0, 30, 0), DRUM, mass=1.0),
+        prop("RowB", (across, 30, 0), DRUM, mass=2.0),
+        prop("RowC", (across * 0.5, 30, across * 0.87), DRUM, mass=0.5),
+        prop("Crate", (6, 30, 150), BOOK, mass=1.0, scale=[4.0, 4.0, 4.0]),
+        prop("Beside", (6, 30, 210), DRUM, mass=0.5),
+        prop("Tall", (0, 30, 300), DRUM, mass=0.5, topples=True, scale=[0.7, 1.4, 0.7]),
+        prop("Ball", (3, 14, 332), BALL, mass=0.3, rolls=True),
+        prop("In1", (-140, 30, 200), DRUM, mass=1.0),
+        prop("In2", (-140 + across - 4.0, 30, 200), DRUM, mass=1.0),
+    ]
+    lvl = level([], things[::-1] if reverse else things, start=(4.0, 60.0, -120.0))
+
+    def keys(t):
+        if t < 20:
+            return ''
+        if t < 300:
+            return 'W'
+        if t < 330:
+            return 'D'
+        if t < 440:
+            return 'S'
+        return ''
+    return lvl, 480, keys, None
+
+
 # Rust's ``fio_sim::pickups::throw_speed`` (Python: ``THROW_SPEED`` 750
 # over ``sqrt(max(1, mass / STANDARD_MASS))``, the same speed up to 20 kg).
 RUST_THROW_SPEED, RUST_THROW_MASS, RUST_THROW_SPEED_MAX = 450.0, 8.0, 700.0
@@ -216,6 +252,8 @@ CASES.update({
     'soma_play_noclip': noclip_case,
     'soma_play_jump': jump_case,
     'soma_play_throw': throw_case,
+    'soma_play_contact': contact_case,
+    'soma_play_contact_reversed': lambda: contact_case(reverse=True),
 })
 
 

@@ -153,6 +153,7 @@ cases! {
     it_swims: "swim",
     its_gravity_is_its_own: "ceiling",
     it_runs_into_physics_bodies: "bodies",
+    it_runs_into_drums_that_touch: "touching",
     a_door_waits_for_it: "door",
 }
 
