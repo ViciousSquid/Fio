@@ -15,6 +15,11 @@ choose (`monster_looks.rs`; eleven looks); glasses are gone. One colour picker
 everywhere. Pictures and models are loaded behind the splash or the Loading
 panel, which say what they are loading (`Scene::waiting`, `Sprites::precache`).
 
+**Edge cases mended (2026-12-22):** twelve faults a dedicated agent found in
+saving, undo, very large maps, `settings.ini`, tiny windows, Play freezes and
+Subtract, each with its test (PARITY.md, "Edge cases mended"). Pictures asked
+for before the renderer's first upload were white boxes; they are not now.
+
 **The night of 2026-12-22:** many lanes merged; the details are in
 PARITY.md's sections, in short:
 
