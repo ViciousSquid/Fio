@@ -726,6 +726,29 @@ pub fn beside(rec: &Map, side: usize, id: &str) -> Option<Map> {
     Some(out)
 }
 
+/// `Terrain.subtract_aabb(lo, hi)`: the ground inside the box goes down to
+/// its floor. Whether it reaches this terrain (and is not there already).
+pub fn subtract_aabb(rec: &mut Map, lo: [f64; 3], hi: [f64; 3]) -> bool {
+    let Some(t) = Terrain::from_dict(rec) else {
+        return false;
+    };
+    let [x0, x1, z0, z1] = t.rect();
+    if (0..3).any(|k| hi[k] - lo[k] <= 1e-6) || hi[0] <= x0 || lo[0] >= x1 || hi[2] <= z0 || lo[2] >= z1 {
+        return false;
+    }
+    let cut = Value::Array([lo, hi].concat().into_iter().map(Value::Float).collect());
+    let mut cuts = match rec.get("csg_subtractions") {
+        Some(Value::Array(a)) => a.clone(),
+        _ => Default::default(),
+    };
+    if cuts.contains(&cut) {
+        return false;
+    }
+    cuts.push(cut);
+    put(rec, "csg_subtractions", Value::Array(cuts));
+    true
+}
+
 /// `Terrain.fit_to_box(lo, hi)`: whole chunks over the box's footprint,
 /// the lowest ground on its floor. The size it came to.
 pub fn fit_to_box(rec: &mut Map, lo: [f64; 3], hi: [f64; 3]) -> Option<[f64; 2]> {

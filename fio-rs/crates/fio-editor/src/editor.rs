@@ -356,6 +356,18 @@ impl Editor {
         self.level_dirty || self.history.top_serial() != self.saved_serial
     }
 
+    /// Hold the map as changed: one that was made, not read from a file
+    /// (`unsaved_changes = file_path is None`).
+    pub fn mark_unsaved(&mut self) {
+        self.level_dirty = true;
+    }
+
+    /// The newest undo step's serial (`_undo_top`): any edit or undo
+    /// changes it.
+    pub fn undo_serial(&self) -> u64 {
+        self.history.top_serial()
+    }
+
     /// Set (or remove) a top-level map value that is not an undo step
     /// (`visgroups`, `cordon`); a change leaves the map modified.
     pub fn set_level_value(&mut self, key: &str, value: Option<fio_json::Value>) -> bool {
@@ -1908,10 +1920,32 @@ impl Editor {
     /// Replace an entity's properties (the property editor's grouped
     /// edits), as one step named `label`.
     pub fn set_thing_props(&mut self, h: Handle, label: &str, props: Map) -> bool {
+        // The primary PlayerStart owns the map's HD sky and its sky image:
+        // one set or cleared there leaves no other start with one
+        // (`hd_sky_panel.store`, `canonicalize_sky_image_ownership`).
+        let own = (self.primary_start() == Some(h)).then(|| self.world.things.row(h)).flatten().map(|r| {
+            let was = &self.world.things.props[r];
+            (HD_KEYS.iter().any(|k| was.get(k) != props.get(k)), was.get("sky_image") != props.get("sky_image"))
+        });
+        let hd: Vec<(&'static str, Value)> = match own {
+            Some((true, _)) => HD_KEYS.iter().filter_map(|k| props.get(k).map(|v| (*k, v.clone()))).collect(),
+            _ => Vec::new(),
+        };
+        let sky = props.get("sky_image").and_then(Value::as_str).unwrap_or_default().to_string();
         self.begin(label);
         let changed = self.edit_thing(h, |rec| {
             rec.insert("properties", Value::Object(props));
         });
+        match own {
+            Some((true, image)) => {
+                self.canonicalize_hd_sky(&hd);
+                if image {
+                    self.canonicalize_sky(Some(sky));
+                }
+            }
+            Some((_, true)) => self.canonicalize_sky(Some(sky)),
+            _ => {}
+        }
         self.commit();
         changed
     }

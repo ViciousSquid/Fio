@@ -4,7 +4,6 @@
 //! nothing while there are none.
 
 use super::{Build, ScenePass, Stage, Sync, View};
-use fio_app::view_aids::WORLD_SIZE;
 use fio_app::view_marks::Line3;
 
 /// One pipeline per target format: Classic's, Advanced's.
@@ -16,7 +15,7 @@ pub struct Aids {
     grid: Pair,
     lines: wgpu::Buffer,
     counts: [u32; 2],
-    grid_size: f32,
+    grid_at: [f32; 2],
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
     seen: (u64, u64),
@@ -88,11 +87,10 @@ impl Aids {
         Aids {
             line: pipe("aid_vs", fs, true, wgpu::CompareFunction::LessEqual),
             over: pipe("aid_vs", fs, true, wgpu::CompareFunction::Always),
-            // Under a floor laid at its height, not through it.
-            grid: pipe("aid_grid_vs", ["aid_grid_fs", "aid_grid_fs_hd"], false, wgpu::CompareFunction::Less),
+            grid: pipe("aid_grid_vs", ["aid_grid_fs", "aid_grid_fs_hd"], false, wgpu::CompareFunction::LessEqual),
             lines: vertices(b.device, 64),
             counts: [0; 2],
-            grid_size: 0.0,
+            grid_at: [0.0; 2],
             ubuf,
             bind,
             seen: (0, 0),
@@ -110,7 +108,7 @@ impl ScenePass for Aids {
         if self.seen == (a.version, a.lines_version) {
             return;
         }
-        self.grid_size = a.grid;
+        self.grid_at = a.grid;
         if self.seen.1 != a.lines_version {
             self.counts = [a.hidden.len() as u32, a.over.len() as u32];
             let all: Vec<Line3> = [&a.hidden[..], &a.over[..]].concat();
@@ -131,7 +129,7 @@ impl ScenePass for Aids {
     }
 
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
-        let u = [view.size[0] as f32, view.size[1] as f32, self.grid_size, WORLD_SIZE];
+        let u = [view.size[0] as f32, view.size[1] as f32, self.grid_at[0], self.grid_at[1]];
         view.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
     }
 
@@ -141,12 +139,12 @@ impl ScenePass for Aids {
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let [hidden, over] = self.counts;
-        if view.mirror.is_some() || (self.grid_size == 0.0 && hidden + over == 0) {
+        if view.mirror.is_some() || (self.grid_at[0] == 0.0 && hidden + over == 0) {
             return;
         }
         let hd = usize::from(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
-        if self.grid_size > 0.0 {
+        if self.grid_at[0] > 0.0 {
             pass.set_pipeline(&self.grid[hd]);
             pass.draw(0..6, 0..1);
         }
@@ -217,7 +215,9 @@ struct AO {
         return o;
     }
     let e = ends[vi];
-    let p = mix(qa, qb, e);
+    var p = mix(qa, qb, e);
+    // A line on a surface is on it, not in and out of it (as the grid).
+    p.z -= 3e-7 * p.w;
     o.along_px = l * e;
     o.along = whole * mix(from_, to, e);
     o.pos = vec4<f32>(p.xy + n * max(a.w, 1.0) * 0.5 * sides[vi] / half_px * p.w, p.zw);
@@ -246,6 +246,8 @@ struct GO { @builtin(position) pos: vec4<f32>, @location(0) p: vec2<f32> };
     var o: GO;
     o.p = c[vi] * aid.world;
     o.pos = u.vp * vec4<f32>(o.p.x, 0.0, o.p.y, 1.0);
+    // A hair nearer: on a floor laid at its height, not in and out of it.
+    o.pos.z -= 3e-7 * o.pos.w;
     return o;
 }
 // Lines a pixel wide. Where they crowd together far off, every other one

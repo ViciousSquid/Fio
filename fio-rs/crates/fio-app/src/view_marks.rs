@@ -597,7 +597,7 @@ impl Ctx<'_> {
             return Some(d);
         }
         if self.previews.blast == Some(o) && (props.get("explosive").is_some_and(Value::truthy) || class.is(isa::EFFECT)) {
-            let r = num(props, "explosion_radius", 256.0);
+            let r = num(props, "explosion_radius", 192.0);
             m.circle(r, c8(204, 85, 0, 40), c8(204, 85, 0, 220), DASH);
             m.radius_label(r, format!("{} u", py_num(r)), [255, 150, 70, 255]);
         }
@@ -885,13 +885,16 @@ impl Drawing<'_> {
             let half = std::array::from_fn(|i| r[i].abs() + u[i].abs());
             self.frame(OVER, [0.0; 3], half, 8.0, c8(255, 255, 0, 255), 2.0, DOT);
         }
-        // In the 3D view: its edge and its normal, unless its rim is off.
-        if p.get("show_rim").is_none_or(Value::truthy) {
+        // In the 3D view: its edge and its normal; dashed with its rim off
+        // (Python leaves that one out, and nothing shows where it is).
+        {
+            let rim = p.get("show_rim").is_none_or(Value::truthy);
+            let dash = if rim { [0.0; 2] } else { [8.0, 5.0] };
             let own = vec3(p.get("color"), [255.0; 3]).map(|v| (v / 255.0).clamp(0.0, 1.0) as f32);
             let dim = if on { 1.0 } else { 0.4 };
             let c = if linked { own.map(|v| v * dim) } else { [0.86, 0.24, 0.24] };
             let tip = std::array::from_fn(|i| self.a[i] + n[i] * (width * 0.4) as f32);
-            let line = |a, b, c: [f32; 3]| Line3 { a, b, width: 1.5, colour: [c[0], c[1], c[2], 1.0], ..Line3::default() };
+            let line = |a, b, c: [f32; 3]| Line3 { a, b, width: 1.5, colour: [c[0], c[1], c[2], 1.0], dash, ..Line3::default() };
             for i in 0..4 {
                 self.d.hidden.push(line(corner[i], corner[(i + 1) % 4], c));
             }

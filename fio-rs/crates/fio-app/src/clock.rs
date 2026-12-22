@@ -20,3 +20,8 @@ pub fn since(start: std::time::Instant) -> f64 {
         bits => f64::from_bits(bits),
     }
 }
+
+/// Whether this is a scripted run.
+pub fn scripted() -> bool {
+    SCRIPTED.load(Ordering::Relaxed) != u64::MAX
+}

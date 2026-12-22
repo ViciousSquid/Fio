@@ -16,6 +16,7 @@ pub(super) enum A {
     NewMap,
     ConnectionLinks,
     Open,
+    Procedural,
     Save,
     SaveAs,
     Settings,
@@ -54,7 +55,17 @@ pub(super) enum A {
     /// The Surface Inspector (`toggle_surface_inspector`).
     SurfaceInspector,
     Autocaulk,
+    HdPreview,
+    SysMon,
+    WholeWorld,
     DecalTool,
+    Colours,
+    CustomItems,
+    Readiness,
+    Overview,
+    Validate,
+    /// Plugins > one > About (`windows_ui::PLUGINS` index).
+    AboutPlugin(u8),
     /// Not in the native editor yet.
     Todo,
 }
@@ -104,7 +115,7 @@ const EDIT: &[Item] = &[
     act("Hide Selected", "H", A::Hide, ""),
     act("Unhide All", "Shift+H", A::Unhide, ""),
     Item::Sep,
-    todo("Colours…", ""),
+    act("Colours…", "", A::Colours, "Customise the grid's colours and the floating windows' (the pause menu)"),
 ];
 
 use fio_editor::area::AreaSelect;
@@ -135,14 +146,14 @@ const THUMBNAILS: &[Item] = &[check("Medium", "", A::Thumb(0), ""), check("Small
 const VIEW: &[Item] = &[
     Item::Docks,
     Item::Sep,
-    todo_check("HD preview", ""),
+    check("HD preview", "", A::HdPreview, "With the Advanced renderer: draw the editor's 3D view with it too. Play always is."),
     Item::Sep,
     check("Asset Browser", "", A::AssetBrowser, "Toggle Asset Browser"),
     Item::Sub("Thumbnail Size", THUMBNAILS),
     check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
     check("Connection Links", "F12", A::ConnectionLinks, "Show I/O connection links in the editor views"),
-    todo_check("Show whole world", ""),
+    check("Show whole world", "", A::WholeWorld, "Always on: this editor keeps every cell of a Big World map loaded and drawn."),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
     act("Restore Layout", "", A::RestoreLayout, ""),
@@ -247,13 +258,13 @@ const TOOLS: &[Item] = &[
     Item::Sep,
     act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
     act("Cutscenes...", "Ctrl+Shift+C", A::Cutscenes, "Author a camera-and-actor cutscene from the 3D view"),
-    todo("Custom Items…", ""),
+    act("Custom Items…", "", A::CustomItems, "Define the two custom item slots: weapons or pickups, with their sprites"),
     act("Logic Graph Editor…", "Ctrl+L", A::LogicGraph, "Open the visual I/O node graph editor"),
     act("Logic Wizard…", "Ctrl+Shift+W", A::LogicWizard, "Guided setup for common I/O scenarios"),
-    todo("HD Readiness Report...", ""),
+    act("HD Readiness Report...", "", A::Readiness, "List each texture the open map uses and where its HD material maps come from: hand-made, generated and committed, or generated at load."),
     Item::Sep,
     act("Terrain Generator…", "", A::Terrain, "Open the terrain editor (low‑poly terrain generator)"),
-    todo("Procedural Map Generator…", ""),
+    act("Procedural Map Generator…", "", A::Procedural, "Make a map of rooms and corridors at random"),
     check("Decal Tool", "", A::DecalTool, "Place decals from textures/decals on any surface in the 3D view; Shift-click to select, drag or nudge them (as terrain stamps)"),
     Item::Sep,
 ];
@@ -261,19 +272,23 @@ const TOOLS: &[Item] = &[
 const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
-    todo_check("Sysmon (F3)", "F3"),
+    check("Sysmon (F3)", "F3", A::SysMon, "Frame times, and what is in the map, over the 3D view"),
     todo("Position (Ctrl+P)", "Ctrl+P"),
-    todo("Project Overview…", ""),
-    todo("Validate All Connections…", ""),
+    act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
+    act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
     Item::Sep,
     act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
     act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
 ];
 
-/// The plugins the Python editor ships (`plugins/*`), until the native
-/// plugin host is wired in.
-const PLUGIN: &[Item] = &[todo_check("Enabled", ""), Item::Sep, todo("About…", "")];
-const PLUGINS: &[Item] = &[Item::Sub("Big World", PLUGIN), Item::Sub("Deathmatch", PLUGIN), Item::Sub("Tidy", PLUGIN)];
+/// The plugins the Python editor ships (`plugins/*`). There is no plugin
+/// host here (the owner's decision): what this editor has of them is built
+/// in, so there is no Enabled to switch, only About.
+const PLUGINS: &[Item] = &[
+    Item::Sub("Big World", &[act("About…", "", A::AboutPlugin(0), "")]),
+    Item::Sub("Deathmatch", &[act("About…", "", A::AboutPlugin(1), "")]),
+    Item::Sub("Tidy", &[act("About…", "", A::AboutPlugin(2), "")]),
+];
 
 const HELP: &[Item] = &[
     act("Keys...", "", A::Keys, "List every keyboard shortcut, including your own bindings"),
@@ -344,6 +359,7 @@ impl App {
     }
 
     fn menu_items(&mut self, ui: &mut egui::Ui, items: &'static [Item]) {
+        crate::qt::menu(ui);
         for it in items {
             match it {
                 Item::Sep => {
@@ -401,7 +417,9 @@ impl App {
     fn enabled(&self, a: A) -> bool {
         let playing = self.playing();
         match a {
-            A::Todo => false,
+            A::Todo | A::WholeWorld => false,
+            A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
+            A::SysMon => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
             A::Play | A::DebugTables | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
@@ -409,13 +427,16 @@ impl App {
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
             A::AssetBrowser | A::Thumb(_) => true,
+            A::Colours | A::Readiness | A::Overview | A::Validate | A::AboutPlugin(_) => true,
             _ => !playing,
         }
     }
 
     fn checked(&self, a: A) -> bool {
         match a {
-            A::ObjectMode => true,
+            A::ObjectMode | A::WholeWorld => true,
+            A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
+            A::SysMon => self.ui.sysmon.on,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
             A::ConnectionLinks => self.ui.settings.show_connections,
@@ -428,6 +449,7 @@ impl App {
     }
 
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
+        crate::qt::menu(ui);
         let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
         let files: Vec<String> = fio_app::settings::recent_files(&text)
             .into_iter()
@@ -455,6 +477,9 @@ impl App {
         }
         self.stop_cutscene_preview();
         match a {
+            A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
+            A::SysMon => self.toggle_sysmon(),
+            A::WholeWorld => {}
             A::NewMap => self.guard_unsaved(Pending::New),
             A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
             A::Save => self.save(),
@@ -463,6 +488,7 @@ impl App {
                 self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into() };
             }
             A::Settings => self.open_settings(),
+            A::Procedural => self.toggle_procedural(),
             A::Exit => self.guard_unsaved(Pending::Exit),
             A::Undo => self.undo(),
             A::Redo => self.redo(),
@@ -521,6 +547,12 @@ impl App {
             A::DecalTool => self.set_decal_tool(!self.ui.decal.active),
             A::AssetBrowser => self.toggle_asset_browser(),
             A::Thumb(k) => self.set_thumbnail_size(k as usize),
+            A::Colours => self.open_colours(),
+            A::CustomItems => self.open_custom_items(),
+            A::Readiness => self.open_readiness(),
+            A::Overview => self.open_overview(),
+            A::Validate => self.open_validation(),
+            A::AboutPlugin(i) => self.about_plugin(i as usize),
             A::Todo => {}
         }
     }
@@ -579,6 +611,7 @@ impl App {
             Pending::Open(p) => {
                 self.open(&p);
             }
+            Pending::Generated(map) => self.load_generated(*map),
             Pending::LoadSave(map, save) => self.load_onto_map(&map, save),
             Pending::Exit => self.ui.quit = true,
         }
@@ -615,6 +648,8 @@ impl App {
 pub(crate) enum Pending {
     New,
     Open(std::path::PathBuf),
+    /// Open a map the Procedural Map Generator made.
+    Generated(Box<fio_json::Value>),
     /// Open the map a save was made on, then play the save (`load` from the
     /// editor).
     LoadSave(std::path::PathBuf, crate::savegame_ui::ReadSave),

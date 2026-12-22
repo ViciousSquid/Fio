@@ -220,6 +220,14 @@ pub struct BloodDecal {
     pub born: f64,
 }
 
+/// The weapons and ammunition the player carries through a level change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Loadout {
+    pub active: Option<usize>,
+    pub weapons: [bool; 5],
+    pub ammo: i64,
+}
+
 /// The player's weapons (`LogicCombat`'s own state).
 #[derive(Debug)]
 pub struct Arms {
@@ -400,6 +408,16 @@ impl Arms {
                 self.give_weapon(slot, false);
             }
         }
+    }
+
+    /// `carried_loadout()`: what the player takes through a level change.
+    pub fn loadout(&self) -> Loadout {
+        Loadout { active: self.active, weapons: self.weapons, ammo: self.ammo }
+    }
+
+    /// `restore_loadout(loadout)`, once Play has started on the new level.
+    pub fn restore_loadout(&mut self, l: Loadout) {
+        (self.active, self.weapons, self.ammo) = (l.active, l.weapons, l.ammo);
     }
 
     /// `active_weapon` as an item id.

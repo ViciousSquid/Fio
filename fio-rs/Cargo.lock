@@ -960,6 +960,7 @@ dependencies = [
  "fio-physics",
  "fio-prof",
  "fio-world",
+ "image",
  "miniz_oxide 0.8.9",
 ]
 

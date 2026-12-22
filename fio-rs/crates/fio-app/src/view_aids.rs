@@ -9,16 +9,13 @@ use fio_world::{ObjectRef, World};
 
 use crate::view_marks::{box_edges, Line3, ViewMarks};
 
-/// `view.world_size`: the floor grid reaches this far each way.
-pub const WORLD_SIZE: f32 = 2048.0;
-
 #[derive(Default)]
 pub struct Aids {
     /// Lines the scene hides, then lines over everything.
     pub hidden: Vec<Line3>,
     pub over: Vec<Line3>,
-    /// The floor grid's spacing (0: none).
-    pub grid: f32,
+    /// The floor grid's spacing (0: none), and how far it reaches each way.
+    pub grid: [f32; 2],
     /// Moves when a line changes, and when the grid does.
     pub lines_version: u64,
     pub version: u64,
@@ -39,8 +36,8 @@ struct Key {
 pub struct Want<'a> {
     pub playing: bool,
     pub links: bool,
-    /// The grid's spacing while it is shown.
-    pub grid: Option<i64>,
+    /// The grid's spacing and reach while it is shown.
+    pub grid: Option<(i64, i64)>,
     pub selection: &'a [ObjectRef],
     pub objects_version: u64,
 }
@@ -75,7 +72,7 @@ fn box_of(rec: &Map) -> ([f32; 3], [f32; 3]) {
 impl Aids {
     /// Bring the lines up to date; whether anything changed.
     pub fn sync(&mut self, world: &World, marks: &ViewMarks, w: &Want<'_>) -> bool {
-        let grid = w.grid.filter(|_| !w.playing).map_or(0.0, |g| g.max(1) as f32);
+        let grid = w.grid.filter(|_| !w.playing).map_or([0.0; 2], |(step, half)| [step.max(1) as f32, half as f32]);
         let brushes: Vec<ObjectRef> = w.selection.iter().filter(|o| matches!(o, ObjectRef::Brush(_))).copied().collect();
         let key = Key {
             playing: w.playing,

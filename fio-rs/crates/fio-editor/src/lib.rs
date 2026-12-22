@@ -15,6 +15,8 @@ pub mod bounds;
 pub mod collision_edit;
 pub mod command;
 pub mod convert;
+pub mod csg;
+pub mod flames;
 pub mod decal_edit;
 pub mod delta;
 pub mod editor;

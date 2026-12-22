@@ -1,0 +1,1971 @@
+{
+ "door": {
+  "what": "perform_subtraction",
+  "before": [
+   {
+    "id": "cut",
+    "name": "cut",
+    "pos": [
+     40,
+     48,
+     0
+    ],
+    "size": [
+     64,
+     96,
+     64
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   },
+   {
+    "id": "floor",
+    "name": "floor",
+    "pos": [
+     10.5,
+     -8,
+     3
+    ],
+    "size": [
+     1024,
+     16,
+     777
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "far",
+    "name": "far",
+    "pos": [
+     4000,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "pos": [
+      -124.0,
+      64,
+      0
+     ],
+     "size": [
+      264.0,
+      128,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_left",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      164.0,
+      64,
+      0
+     ],
+     "size": [
+      184.0,
+      128,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_right",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      40.0,
+      112.0,
+      0
+     ],
+     "size": [
+      64.0,
+      32.0,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_top",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "name": "floor",
+     "pos": [
+      10.5,
+      -8,
+      3
+     ],
+     "size": [
+      1024,
+      16,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    },
+    {
+     "name": "far",
+     "pos": [
+      4000,
+      0,
+      0
+     ],
+     "size": [
+      64,
+      64,
+      64
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    },
+    {
+     "name": "cut",
+     "pos": [
+      40,
+      48,
+      0
+     ],
+     "size": [
+      64,
+      96,
+      64
+     ],
+     "operation": "subtract",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    5
+   ]
+  }
+ },
+ "corner": {
+  "what": "perform_subtraction",
+  "before": [
+   {
+    "id": "cut",
+    "name": "cut",
+    "pos": [
+     256,
+     128,
+     16
+    ],
+    "size": [
+     100,
+     100,
+     33
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   },
+   {
+    "id": "floor",
+    "name": "floor",
+    "pos": [
+     10.5,
+     -8,
+     3
+    ],
+    "size": [
+     1024,
+     16,
+     777
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "pos": [
+      -25.0,
+      64,
+      0
+     ],
+     "size": [
+      462.0,
+      128,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_left",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      231.0,
+      39.0,
+      0
+     ],
+     "size": [
+      50.0,
+      78.0,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_bottom",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      231.0,
+      103.0,
+      -8.25
+     ],
+     "size": [
+      50.0,
+      50.0,
+      15.5
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_front",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "name": "floor",
+     "pos": [
+      10.5,
+      -8,
+      3
+     ],
+     "size": [
+      1024,
+      16,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    },
+    {
+     "name": "cut",
+     "pos": [
+      256,
+      128,
+      16
+     ],
+     "size": [
+      100,
+      100,
+      33
+     ],
+     "operation": "subtract",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    4
+   ]
+  }
+ },
+ "inside": {
+  "what": "perform_subtraction",
+  "before": [
+   {
+    "id": "cut",
+    "name": "cut",
+    "pos": [
+     3.3,
+     60,
+     1
+    ],
+    "size": [
+     20,
+     20.7,
+     6
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "far",
+    "name": "far",
+    "pos": [
+     4000,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "name": "far",
+     "pos": [
+      4000,
+      0,
+      0
+     ],
+     "size": [
+      64,
+      64,
+      64
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    },
+    {
+     "pos": [
+      -131.35,
+      64,
+      0
+     ],
+     "size": [
+      249.3,
+      128,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_left",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      134.65,
+      64,
+      0
+     ],
+     "size": [
+      242.7,
+      128,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_right",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      3.3000000000000003,
+      24.825,
+      0
+     ],
+     "size": [
+      20.0,
+      49.65,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_bottom",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      3.3000000000000003,
+      99.175,
+      0
+     ],
+     "size": [
+      20.0,
+      57.650000000000006,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_top",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      3.3000000000000003,
+      60.0,
+      -9.0
+     ],
+     "size": [
+      20.0,
+      20.699999999999996,
+      14.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_front",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      3.3000000000000003,
+      60.0,
+      10.0
+     ],
+     "size": [
+      20.0,
+      20.699999999999996,
+      12.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_back",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "name": "cut",
+     "pos": [
+      3.3,
+      60,
+      1
+     ],
+     "size": [
+      20,
+      20.7,
+      6
+     ],
+     "operation": "subtract",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    7
+   ]
+  }
+ },
+ "whole": {
+  "what": "perform_subtraction",
+  "before": [
+   {
+    "id": "cut",
+    "name": "cut",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     5000,
+     5000,
+     5000
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   },
+   {
+    "id": "far",
+    "name": "far",
+    "pos": [
+     4000,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "name": "far",
+     "pos": [
+      4000,
+      0,
+      0
+     ],
+     "size": [
+      64,
+      64,
+      64
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    },
+    {
+     "name": "cut",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      5000,
+      5000,
+      5000
+     ],
+     "operation": "subtract",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    1
+   ]
+  }
+ },
+ "touching": {
+  "what": "perform_subtraction",
+  "before": [
+   {
+    "id": "cut",
+    "name": "cut",
+    "pos": [
+     0,
+     192,
+     0
+    ],
+    "size": [
+     128,
+     128,
+     128
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "name": "wall",
+     "pos": [
+      0,
+      64,
+      0
+     ],
+     "size": [
+      512,
+      128,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     },
+     "uv_scale": {
+      "east": [
+       2,
+       3
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true,
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ]
+    },
+    {
+     "name": "cut",
+     "pos": [
+      0,
+      192,
+      0
+     ],
+     "size": [
+      128,
+      128,
+      128
+     ],
+     "operation": "subtract",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    1
+   ]
+  }
+ },
+ "thin": {
+  "what": "perform_subtraction",
+  "before": [
+   {
+    "id": "cut",
+    "name": "cut",
+    "pos": [
+     0.005,
+     64,
+     0
+    ],
+    "size": [
+     511.99,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   },
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     128,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "name": "cut",
+     "pos": [
+      0.005,
+      64,
+      0
+     ],
+     "size": [
+      511.99,
+      128,
+      32
+     ],
+     "operation": "subtract",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    0
+   ]
+  }
+ },
+ "hollow": {
+  "what": "hollow_selected_brush",
+  "before": [
+   {
+    "id": "wall",
+    "name": "wall",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     512,
+     256,
+     300.5
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    },
+    "uv_scale": {
+     "east": [
+      2,
+      3
+     ]
+    },
+    "uv_angle": {
+     "top": 45.0
+    },
+    "texture_tiling": true,
+    "color": [
+     0.5,
+     0.25,
+     1.0
+    ]
+   },
+   {
+    "id": "inner",
+    "name": "inner",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     32,
+     32,
+     32
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "pos": [
+      -248.0,
+      64,
+      0
+     ],
+     "size": [
+      16.0,
+      256,
+      300.5
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_left",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      248.0,
+      64,
+      0
+     ],
+     "size": [
+      16.0,
+      256,
+      300.5
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_right",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      0.0,
+      -56.0,
+      0
+     ],
+     "size": [
+      480.0,
+      16.0,
+      300.5
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_bottom",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      0.0,
+      184.0,
+      0
+     ],
+     "size": [
+      480.0,
+      16.0,
+      300.5
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_top",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      0.0,
+      64.0,
+      -142.25
+     ],
+     "size": [
+      480.0,
+      224.0,
+      16.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_front",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "pos": [
+      0.0,
+      64.0,
+      142.25
+     ],
+     "size": [
+      480.0,
+      224.0,
+      16.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "color": [
+      0.5,
+      0.25,
+      1.0
+     ],
+     "name": "wall_back",
+     "uv_scale": {
+      "east": [
+       2.0,
+       3.0
+      ]
+     },
+     "uv_angle": {
+      "top": 45.0
+     },
+     "texture_tiling": true
+    },
+    {
+     "name": "inner",
+     "pos": [
+      0,
+      64,
+      0
+     ],
+     "size": [
+      32,
+      32,
+      32
+     ],
+     "operation": "add",
+     "textures": {
+      "north": "Dev/512.jpg",
+      "south": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "top": "Dev/512.jpg",
+      "down": "Dev/512.jpg"
+     }
+    }
+   ],
+   "lights": [],
+   "selected": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  }
+ },
+ "hollow_thick": {
+  "what": "hollow_selected_brush",
+  "before": [
+   {
+    "id": "floor",
+    "name": "floor",
+    "pos": [
+     10.5,
+     -8,
+     3
+    ],
+    "size": [
+     1024,
+     200,
+     777
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   }
+  ],
+  "thickness": 48,
+  "after": {
+   "brushes": [
+    {
+     "pos": [
+      -477.5,
+      -8,
+      3
+     ],
+     "size": [
+      48.0,
+      200,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_left"
+    },
+    {
+     "pos": [
+      498.5,
+      -8,
+      3
+     ],
+     "size": [
+      48.0,
+      200,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_right"
+    },
+    {
+     "pos": [
+      10.5,
+      -84.0,
+      3
+     ],
+     "size": [
+      928.0,
+      48.0,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_bottom"
+    },
+    {
+     "pos": [
+      10.5,
+      68.0,
+      3
+     ],
+     "size": [
+      928.0,
+      48.0,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_top"
+    },
+    {
+     "pos": [
+      10.5,
+      -8.0,
+      -361.5
+     ],
+     "size": [
+      928.0,
+      104.0,
+      48.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_front"
+    },
+    {
+     "pos": [
+      10.5,
+      -8.0,
+      367.5
+     ],
+     "size": [
+      928.0,
+      104.0,
+      48.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_back"
+    }
+   ],
+   "lights": [],
+   "selected": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  }
+ },
+ "room": {
+  "what": "create_room_from_brush",
+  "before": [
+   {
+    "id": "floor",
+    "name": "floor",
+    "pos": [
+     10.5,
+     -8,
+     3
+    ],
+    "size": [
+     2600,
+     300,
+     777
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "Dev/512.jpg",
+     "south": "Dev/512.jpg",
+     "east": "Dev/512.jpg",
+     "west": "Dev/512.jpg",
+     "top": "Dev/512.jpg",
+     "down": "Dev/512.jpg"
+    }
+   }
+  ],
+  "thickness": 16,
+  "after": {
+   "brushes": [
+    {
+     "pos": [
+      -1281.5,
+      -8,
+      3
+     ],
+     "size": [
+      16.0,
+      300,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_left"
+    },
+    {
+     "pos": [
+      1302.5,
+      -8,
+      3
+     ],
+     "size": [
+      16.0,
+      300,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_right"
+    },
+    {
+     "pos": [
+      10.5,
+      -150.0,
+      3
+     ],
+     "size": [
+      2568.0,
+      16.0,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_bottom"
+    },
+    {
+     "pos": [
+      10.5,
+      134.0,
+      3
+     ],
+     "size": [
+      2568.0,
+      16.0,
+      777
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_top"
+    },
+    {
+     "pos": [
+      10.5,
+      -8.0,
+      -377.5
+     ],
+     "size": [
+      2568.0,
+      268.0,
+      16.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_front"
+    },
+    {
+     "pos": [
+      10.5,
+      -8.0,
+      383.5
+     ],
+     "size": [
+      2568.0,
+      268.0,
+      16.0
+     ],
+     "operation": "add",
+     "textures": {
+      "south": "Dev/512.jpg",
+      "north": "Dev/512.jpg",
+      "west": "Dev/512.jpg",
+      "east": "Dev/512.jpg",
+      "down": "Dev/512.jpg",
+      "top": "Dev/512.jpg"
+     },
+     "name": "floor_back"
+    }
+   ],
+   "lights": [
+    [
+     -845.5,
+     8.0,
+     3.0
+    ],
+    [
+     10.5,
+     8.0,
+     3.0
+    ],
+    [
+     866.5,
+     8.0,
+     3.0
+    ]
+   ],
+   "selected": []
+  }
+ }
+}
