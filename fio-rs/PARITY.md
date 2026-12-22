@@ -896,8 +896,8 @@ follows its entity by UUID through Stop.
   once however it is named. `fio-diff/tests/{transfer,transfer_play}.rs`,
   `fio-app/tests/{transfer_worlds,package_edges}.rs`.
 * **Rust only** (owner): `.fiopak` is version 4: the ZIP comment `fiopak 4`,
-  and `fiopak_version`, `exporter` in `metadata.json`. Fio 4 reads no other,
-  asset packs included (`asset_archive::readable`). Python ignores the mark.
+  and `fiopak_version`, `exporter` in `metadata.json`. Fio 4 reads that and
+  later, asset packs included (`asset_archive::readable`). Python ignores the mark.
 * **Rust only** (owner): the editor says "world" where Python says "level"
   (Load World, WorldChanger; `props::shown_kind`), and new ones are named
   `WorldChanger_<n>`. What maps and wires store (`levelchanger`, `LevelChanger`,
