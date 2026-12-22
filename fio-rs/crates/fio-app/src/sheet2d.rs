@@ -28,11 +28,6 @@ pub(crate) fn rgba(c: [u8; 3], a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a)
 }
 
-/// `QColor.lighter(150)`.
-pub(crate) fn lighter(c: [u8; 3]) -> [u8; 3] {
-    c.map(|v| (v as f32 * 1.5).min(255.0) as u8)
-}
-
 /// The part of `a`-`b` within `r` (Liang and Barsky), if any.
 pub(crate) fn cut(a: Pos2, b: Pos2, r: Rect) -> Option<[Pos2; 2]> {
     let d = b - a;
@@ -129,27 +124,6 @@ impl Sheet<'_> {
     pub fn disc(&mut self, at: Pos2, r: f32, fill: Color32, pen: Stroke) {
         if self.rect.expand(r).contains(at) {
             self.out.push(Shape::Circle(egui::epaint::CircleShape { center: at, radius: r, fill, stroke: pen }));
-        }
-    }
-
-    /// A world radius: its fill and a pen, perhaps dashed.
-    pub fn ring(&mut self, at: Pos2, r: f32, fill: Color32, pen: Pen, c: Color32) {
-        if !r.is_finite() || r <= 0.0 || !Rect::from_center_size(at, vec2(2.0, 2.0) * r).intersects(self.rect) {
-            return;
-        }
-        if r < 4096.0 {
-            self.out.push(Shape::circle_filled(at, r, fill));
-        }
-        let n = (r * 0.5).clamp(24.0, 256.0) as usize;
-        let p = |i: usize| at + egui::Vec2::angled(i as f32 / n as f32 * std::f32::consts::TAU) * r;
-        match pen {
-            Pen::Solid(w) if r < 4096.0 => self.out.push(Shape::circle_stroke(at, r, Stroke::new(w, c))),
-            // One run of dashes round the circle, where it is on screen.
-            Pen::Dash(w) if r < 4096.0 => {
-                let pts: Vec<Pos2> = (0..=n).map(p).collect();
-                self.out.extend(Shape::dashed_line(&pts, Stroke::new(w, c), 4.0, 3.0));
-            }
-            _ => (0..n).for_each(|i| self.line(p(i), p(i + 1), pen, c)),
         }
     }
 

@@ -889,6 +889,7 @@ impl App {
     }
 
     fn brush_menu(&mut self, ui: &mut Ui) {
+        qt::menu(ui);
         qt::menu_strip(ui, qt::MENU_STRIP);
         let points = self
             .ground_shown()

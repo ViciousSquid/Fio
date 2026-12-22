@@ -350,15 +350,6 @@ pub trait ScenePass: Send {
     /// the pipeline and group 0 are bound. Nothing, the default.
     fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>) {}
 
-    /// Draw into a 2D view's image, under its overlay; group 0 is the
-    /// view's uniform (`SHADER_2D`). Nothing, the default.
-    fn draw_2d(&self, _pass: &mut wgpu::RenderPass<'_>) {}
-
-    /// Moves when what `draw_2d` draws may have.
-    fn key_2d(&self) -> u64 {
-        0
-    }
-
     /// Moves when what `draw_sun_casters` draws may have.
     fn sun_casters_key(&self) -> u64 {
         0

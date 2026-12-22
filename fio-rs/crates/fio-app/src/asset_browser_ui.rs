@@ -32,9 +32,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The tab bar's height.
-const TABS_H: f32 = 35.0;
 /// The folder panel's width (`splitter.setSizes([180, ...])`).
-const TREE_W: f32 = 180.0;
+/// The folder panel: as wide as its longest shown name, between these.
+const TREE_W: (f32, f32) = (96.0, 180.0);
 const TREE_ROW_H: f32 = 22.0;
 const LIST_ROW_H: f32 = 24.0;
 /// The memory kept for thumbnails (`asset_thumbnails` 100 MB LRU).
@@ -504,7 +504,7 @@ impl App {
         let painter = ui.painter_at(body);
         painter.rect_filled(body, 0.0, crate::qt::p().window);
         // Tabs.
-        let tabs = Rect::from_min_size(body.min + vec2(6.0, 4.0), vec2(body.width() - 12.0, TABS_H - 4.0));
+        let tabs = Rect::from_min_size(body.min + vec2(6.0, 5.0), vec2(body.width() - 12.0, crate::qt::tab_height(ui)));
         self.asset_tabs(ui, tabs);
         // The toolbar: a narrow vertical strip down the right, drawn like
         // the Properties dock's side tabs (owner's choice; Python: a 50 px
@@ -526,7 +526,8 @@ impl App {
                 let at = asset_tab(t).unwrap();
                 let mut grid = rest;
                 if self.ui.assets.tree_open {
-                    let tree = Rect::from_min_max(rest.min, pos2((rest.min.x + TREE_W).min(rest.max.x), rest.max.y));
+                    let w = self.folder_panel_width(ui, at);
+                    let tree = Rect::from_min_max(rest.min, pos2((rest.min.x + w).min(rest.max.x), rest.max.y));
                     self.folder_panel(ui, at, tree);
                     grid.min.x = tree.max.x + 2.0;
                 }
@@ -719,16 +720,28 @@ impl App {
         self.ui.assets.strip_len = y - top;
     }
 
+    /// The folder tree of tab `t`, read when first shown, and the width its
+    /// open rows need.
+    fn folder_panel_width(&mut self, ui: &egui::Ui, t: usize) -> f32 {
+        let b = &mut self.ui.assets;
+        if b.tabs[t].tree.is_none() {
+            let index = b.index();
+            let tab = &b.tabs[t];
+            let shown = !(t == 2 && tab.spec.audio_archive(&index).is_some());
+            let mut tree = ab::folder_tree(&index, &tab.spec.root.clone(), tab.spec.tab.extensions(), shown);
+            // The packs after the folders, in the order of the names shown.
+            tree.sort_by_cached_key(|n| (n.pack.is_some(), if n.pack.is_some() { shown_name(n).to_lowercase() } else { String::new() }));
+            b.tabs[t].tree = Some(tree);
+        }
+        let tab = &b.tabs[t];
+        let widest = tab.tree.iter().flatten().fold(0.0f32, |w, n| w.max(row_width(ui, n, 0, &tab.open)));
+        (widest + 10.0).ceil().clamp(TREE_W.0, TREE_W.1)
+    }
+
     fn folder_panel(&mut self, ui: &mut egui::Ui, t: usize, r: Rect) {
         let painter = ui.painter_at(r);
         painter.rect_filled(r, 0.0, TREE_BG);
         let b = &mut self.ui.assets;
-        let index = b.index();
-        if b.tabs[t].tree.is_none() {
-            let tab = &b.tabs[t];
-            let shown = !(t == 2 && tab.spec.audio_archive(&index).is_some());
-            b.tabs[t].tree = Some(ab::folder_tree(&index, &tab.spec.root.clone(), tab.spec.tab.extensions(), shown));
-        }
         // Home.
         let home = Rect::from_min_size(r.min, vec2(r.width(), 30.0));
         let root_name = ab::basename(&b.tabs[t].spec.root).to_string();
@@ -814,6 +827,7 @@ impl App {
                 }
                 let _ = full;
                 resp.context_menu(|ui| {
+                    crate::qt::menu(ui);
                     // Right-click blank space: the size (`_show_grid_menu`).
                     for (name, _) in ab::THUMBNAIL_SIZES {
                         let mut on = b.thumb_name == name;
@@ -822,6 +836,7 @@ impl App {
                             ui.close();
                         }
                     }
+                    crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
                 });
             });
         });
@@ -1327,9 +1342,47 @@ fn capitalised(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
+/// Whether a row stands for a pack (not a folder inside one).
+fn is_pack_entry(node: &FolderNode) -> bool {
+    node.pack.is_some() && node.held > 0
+}
+
+/// A row's name. A pack's `models_` or `model_` is left out (owner's decision: the panel
+/// can be narrower for it); its tooltip has the whole file name.
+fn shown_name(node: &FolderNode) -> &str {
+    let short = ["models_", "model_"].iter().find_map(|p| node.name.strip_prefix(p));
+    match short {
+        Some(short) if is_pack_entry(node) && !short.is_empty() => short,
+        _ => &node.name,
+    }
+}
+
+/// How wide a row and its open children are.
+fn row_width(ui: &egui::Ui, node: &FolderNode, depth: usize, open: &std::collections::HashSet<String>) -> f32 {
+    let before = 6.0 + depth as f32 * 14.0 + if is_pack_entry(node) { 32.0 } else { 14.0 };
+    let own = before + crate::qt::text_width(ui, shown_name(node), &crate::qt::font(ui));
+    if node.children.is_empty() || !open.contains(&row_key(node)) {
+        return own;
+    }
+    node.children.iter().fold(own, |w, c| w.max(row_width(ui, c, depth + 1, open)))
+}
+
+fn row_key(node: &FolderNode) -> String {
+    format!("{}|{}", node.pack.as_deref().unwrap_or(""), node.path)
+}
+
+/// `pack_entry_icon()`: a small orange parcel.
+fn pack_icon(p: &egui::Painter, c: egui::Pos2) {
+    let r = Rect::from_center_size(c, vec2(13.0, 11.0));
+    let line = Stroke::new(1.0, Color32::from_rgb(0x7a, 0x41, 0x00));
+    p.rect(r, 1.5, ORANGE, line, StrokeKind::Inside);
+    p.line_segment([pos2(r.min.x, r.min.y + 3.5), pos2(r.max.x, r.min.y + 3.5)], line);
+    p.line_segment([pos2(c.x, r.min.y), pos2(c.x, r.max.y)], line);
+}
+
 /// One folder row and its open children.
 fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, clicked: &mut Option<(String, Option<String>)>) {
-    let key = format!("{}|{}", node.pack.as_deref().unwrap_or(""), node.path);
+    let key = row_key(node);
     let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TREE_ROW_H), Sense::click());
     let current = tab.folder == node.path && tab.pack == node.pack && (node.pack.is_some() || tab.loose);
     let p = ui.painter();
@@ -1349,9 +1402,15 @@ fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, 
         };
         p.add(egui::Shape::convex_polygon(tri, Color32::from_gray(0xaa), Stroke::NONE));
     }
-    let label = if node.pack.is_some() && node.held > 0 { format!("{} (pack)", node.name) } else { node.name.clone() };
-    p.text(pos2(x + 14.0, row.center().y), Align2::LEFT_CENTER, label, crate::qt::font(ui), if current { Color32::WHITE } else { Color32::from_gray(0xdd) });
-    let resp = if node.held > 0 { resp.on_hover_text(format!("{} files", node.held)) } else { resp };
+    let parcel = is_pack_entry(node);
+    if parcel {
+        pack_icon(p, pos2(x + 20.0, row.center().y));
+    }
+    p.text(pos2(x + if parcel { 32.0 } else { 14.0 }, row.center().y), Align2::LEFT_CENTER, shown_name(node), crate::qt::font(ui), if current { Color32::WHITE } else { Color32::from_gray(0xdd) });
+    let resp = match &node.pack {
+        Some(pack) if parcel => resp.on_hover_text(format!("{pack}: {} files", node.held)),
+        _ => resp,
+    };
     if resp.clicked() {
         let on_arrow = resp.interact_pointer_pos().is_some_and(|q| q.x < x + 12.0);
         if !node.children.is_empty() && (on_arrow || !open) {

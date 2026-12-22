@@ -325,6 +325,7 @@ impl App {
                     self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
                     self.apply_audio_volumes();
                     self.apply_vsync();
+                    self.read_autosave_settings();
                 }
                 Err(e) => self.ui.status = format!("Settings not saved: {e}"),
             }

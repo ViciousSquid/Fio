@@ -370,6 +370,67 @@ SCENARIOS = {
             {'op': 'undo'},
         ],
     },
+    # UUIDs and I/O (diff/maps/io_identity.json: connections by id, by name,
+    # to a group and a visgroup, to themselves; shared, missing and empty ids;
+    # hand-written connection records; an old Model wired by its old inputs;
+    # an unknown type). A clone keeps its connections as they are, a pasted
+    # copy has none, and nothing else's connections follow either.
+    'io_copies': {
+        'map': 'fio-rs/diff/maps/io_identity.json',
+        'ops': [
+            {'op': 'select', 'objects': [['brush', 0], ['brush', 1], ['thing', 1], ['thing', 2]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'select', 'objects': [['brush', 1], ['brush', 2], ['brush', 6], ['thing', 1],
+                                         ['thing', 9], ['thing', 12]]},
+            {'op': 'copy'},
+            {'op': 'paste'},
+            {'op': 'nudge', 'view': 'top', 'key': 'up', 'shift': False},
+            {'op': 'paste'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'clone', 'view': 'front'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+        ],
+    },
+    'io_edits': {
+        # What moving, hiding, deleting and undoing do to ids, groups and the
+        # connections that point at what went.
+        'map': 'fio-rs/diff/maps/io_identity.json',
+        'ops': [
+            {'op': 'select', 'objects': [['brush', 3], ['brush', 4], ['brush', 5]]},
+            {'op': 'nudge', 'view': 'top', 'key': 'left', 'shift': False},
+            {'op': 'select', 'objects': [['brush', 4]]},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'select', 'objects': [['brush', 0], ['thing', 1], ['thing', 5]]},
+            {'op': 'delete'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'undo'},
+            {'op': 'select', 'objects': [['brush', 7], ['thing', 12]]},
+            {'op': 'delete'},
+            {'op': 'undo'},
+            {'op': 'select', 'objects': [['brush', 1]]},
+            {'op': 'hide'},
+            {'op': 'unhide'},
+            {'op': 'select', 'objects': [['thing', 6], ['thing', 7]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'select', 'objects': [['thing', 8]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'delete'},
+            # A copy of an unknown entity has its own id in its record. (Not
+            # by paste: Python's pasted one is saved with the original's.)
+            {'op': 'select', 'objects': [['thing', 11]]},
+            {'op': 'clone', 'view': 'top'},
+        ],
+    },
     'office_floor_edit': {
         # The largest shipped map without world streaming (BigWorld maps edit
         # a resident window of the world in Python; not modelled yet).

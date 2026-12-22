@@ -1179,6 +1179,7 @@ impl App {
         let w = &self.ui.logic_graph;
         if let (Some(hit), Some(g)) = (&w.menu, &w.graph) {
             resp.context_menu(|ui| {
+                crate::qt::menu(ui);
                 qt::menu_strip(ui, qt::MENU_STRIP);
                 let mut item = |ui: &mut egui::Ui, text: String, d: Do| {
                     if ui.button(text).clicked() {

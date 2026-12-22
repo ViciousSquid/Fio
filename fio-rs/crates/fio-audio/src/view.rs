@@ -232,12 +232,17 @@ impl AudioView {
     /// [`AudioView::previewing`] (the asset's path). Err when there is no
     /// output or the bytes are no sound this can decode.
     pub fn preview_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.preview_bytes_at(name, bytes, 1.0)
+    }
+
+    /// [`AudioView::preview_bytes`] at `volume` (0 to 1).
+    pub fn preview_bytes_at(&mut self, name: &str, bytes: &[u8], volume: f32) -> Result<(), String> {
         self.stop_preview();
         if !self.output.is_open() {
             return Err("no audio device".into());
         }
-        let pcm = decode(bytes)?;
-        self.preview_pcm(name, Arc::new(pcm))
+        let pcm = Arc::new(decode(bytes)?);
+        self.preview_pcm(name, pcm, volume)
     }
 
     /// [`AudioView::preview_bytes`] of a file on disk.
@@ -246,8 +251,8 @@ impl AudioView {
         self.preview_bytes(&path.to_string_lossy(), &bytes)
     }
 
-    fn preview_pcm(&mut self, name: &str, pcm: Arc<Pcm>) -> Result<(), String> {
-        let voice = self.mixer.play(pcm, false, [1.0, 1.0]).ok_or("the mixer is busy")?;
+    fn preview_pcm(&mut self, name: &str, pcm: Arc<Pcm>, volume: f32) -> Result<(), String> {
+        let voice = self.mixer.play(pcm, false, [volume; 2]).ok_or("the mixer is busy")?;
         self.preview = Some((voice, name.to_string()));
         Ok(())
     }

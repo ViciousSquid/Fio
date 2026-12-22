@@ -28,11 +28,10 @@ const PORTAL_PICK_PX: f64 = 10.0;
 /// How near a click in the 3D view must be to a light volume's source.
 const SOURCE_PICK_3D_PX: f64 = 9.0;
 
-/// A model's distinct corners and edges (`model_wireframe.build_edges`).
-#[derive(Clone, Debug, Default)]
+/// A model's distinct corners.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelShape {
     pub points: Vec<[f32; 3]>,
-    pub edges: Vec<[u32; 2]>,
 }
 
 impl ModelShape {
@@ -40,35 +39,6 @@ impl ModelShape {
     pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
         let at = |f: fn(f32, f32) -> f32, i: usize| f64::from(self.points.iter().map(|p| p[i]).reduce(f).unwrap_or(0.0));
         (!self.points.is_empty()).then(|| (std::array::from_fn(|i| at(f32::min, i)), std::array::from_fn(|i| at(f32::max, i))))
-    }
-
-    /// Of a triangle list's corners, three a triangle. None when a corner
-    /// is not a number: it has no place on screen.
-    pub fn of_triangles(corners: impl Iterator<Item = [f32; 3]>) -> Option<ModelShape> {
-        let mut at: HashMap<[u32; 3], u32> = HashMap::new();
-        let mut s = ModelShape::default();
-        let mut tri = [0u32; 3];
-        for (n, p) in corners.enumerate() {
-            if !p.iter().all(|v| v.is_finite()) {
-                return None;
-            }
-            let p = p.map(|v| v + 0.0); // -0 is 0
-            let i = *at.entry(p.map(f32::to_bits)).or_insert_with(|| {
-                s.points.push(p);
-                s.points.len() as u32 - 1
-            });
-            tri[n % 3] = i;
-            if n % 3 == 2 {
-                for (a, b) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
-                    if a != b {
-                        s.edges.push([a.min(b), a.max(b)]);
-                    }
-                }
-            }
-        }
-        s.edges.sort_unstable();
-        s.edges.dedup();
-        Some(s)
     }
 }
 
@@ -280,16 +250,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_models_edges_are_each_once_and_its_rect_turns_with_it() {
-        let q = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [0.0, 0.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 0.0]];
-        let s = ModelShape::of_triangles(q.into_iter()).unwrap();
-        assert_eq!((s.points.len(), s.edges.len()), (4, 5));
+    fn a_models_rect_turns_with_it() {
+        let s = ModelShape { points: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 0.0]] };
         let (lo, hi) = model_rect(&s, [2.0, 1.0, 1.0], [0.0; 3], (0, 1)).unwrap();
         assert_eq!((lo, hi), ([0.0, 0.0], [8.0, 2.0]));
         // Turned a quarter about Y, its length lies along Z.
         let (lo, hi) = model_rect(&s, [2.0, 1.0, 1.0], [0.0, 90.0, 0.0], (0, 2)).unwrap();
         assert!((hi[0] - lo[0]).abs() < 1e-9 && (hi[1] - lo[1] - 8.0).abs() < 1e-9, "{lo:?} {hi:?}");
-        assert!(ModelShape::of_triangles([[f32::NAN; 3]].into_iter()).is_none());
     }
 
     #[test]

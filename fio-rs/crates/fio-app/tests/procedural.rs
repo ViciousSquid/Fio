@@ -111,3 +111,64 @@ fn nothing_is_made_inside_the_steps() {
     assert!(inside[0] > 0);
     assert_eq!(inside[1], 0);
 }
+
+/// The owner's rule: whoever starts in a generated level never looks at a
+/// wall. Measured as the player sees it: from the spawned player's own eye,
+/// along the way they face, to the first brush.
+#[test]
+fn nobody_starts_facing_a_wall() {
+    let num = |v: &Value, i: usize| v.as_array().unwrap()[i].as_f64().unwrap();
+    // The distance to the first brush from the start, along `angle`.
+    let seen = |map: &Value, angle: f64| {
+        let start = &list(map, "things")[0];
+        let at = [0, 1, 2].map(|i| num(start.get("pos").unwrap(), i));
+        let game = fio_sim::session::game_angle(angle);
+        let dir = [game.sin(), 0.0, game.cos()];
+        let mut near = f64::INFINITY;
+        for b in list(map, "brushes") {
+            let (pos, size) = (b.get("pos").unwrap(), b.get("size").unwrap());
+            let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+            for i in 0..3 {
+                let (lo, hi) = (num(pos, i) - num(size, i) / 2.0 - 1.0 - at[i], num(pos, i) + num(size, i) / 2.0 + 1.0 - at[i]);
+                if dir[i].abs() < 1e-9 {
+                    if lo > 0.0 || hi < 0.0 {
+                        t1 = -1.0;
+                    }
+                    continue;
+                }
+                let (a, b) = (lo / dir[i], hi / dir[i]);
+                (t0, t1) = (t0.max(a.min(b)), t1.min(a.max(b)));
+            }
+            if t0 < t1 {
+                near = near.min(t0);
+            }
+        }
+        near
+    };
+    let (mut python_at_walls, mut least) = (0, f64::INFINITY);
+    for seed in 0..150 {
+        let side = [1024, 2048, 4096][seed as usize % 3];
+        let p = Params {
+            world_width: side,
+            world_height: side,
+            enable_floors: seed % 2 == 0,
+            floor_room_count: 16,
+            ..Params::default()
+        };
+        let map = create_map(&p, seed, Rules::Fixed, exists());
+        let props = list(&map, "things")[0].get("properties").unwrap();
+        let angle = props.get("angle").unwrap().as_f64().unwrap();
+        let far = [-10.0, 0.0, 10.0].map(|o| seen(&map, angle + o)).into_iter().fold(f64::INFINITY, f64::min);
+        least = least.min(far);
+        python_at_walls += (seen(&map, 0.0) < 256.0) as usize;
+        // No other way is more open.
+        for a in 0..36 {
+            let a = f64::from(a) * 10.0;
+            let other = [-10.0, 0.0, 10.0].map(|o| seen(&map, a + o)).into_iter().fold(f64::INFINITY, f64::min);
+            assert!(other <= far + 1e-6, "seed {seed}: {a} sees {other}, {angle} sees {far}");
+        }
+    }
+    println!("least view {least}, facing a wall before: {python_at_walls} of 150");
+    assert!(python_at_walls > 20);
+    assert!(least >= 200.0, "{least}");
+}

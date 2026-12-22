@@ -37,36 +37,44 @@ fn pt(v: &Value) -> [f64; 2] {
     [a[0].as_f64().unwrap(), a[1].as_f64().unwrap()]
 }
 
-/// Rename sequential ids by first appearance (the emitter's `normalise`).
-fn rename_ids(text: &str) -> String {
+/// Whether `s` begins with a UUID as `str(uuid4())` writes it.
+fn uuid_at(s: &str) -> Option<&str> {
+    let id = s.get(..36)?;
+    id.bytes()
+        .enumerate()
+        .all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+        .then_some(id)
+}
+
+/// Rename the ids issued since the map file `source` by first appearance
+/// (the emitter's `normalise`): the editor's sequential ones, and those the
+/// load gives objects without one or sharing one.
+fn rename_ids(text: &str, source: &str) -> String {
     let mut names: Vec<String> = Vec::new();
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(i) = rest.find(ID_PREFIX) {
-        let end = i + ID_PREFIX.len() + 12;
-        if end <= rest.len()
-            && rest.as_bytes()[i + ID_PREFIX.len()..end]
-                .iter()
-                .all(u8::is_ascii_digit)
-        {
-            out.push_str(&rest[..i]);
-            let id = &rest[i..end];
-            let k = names.iter().position(|n| n == id).unwrap_or_else(|| {
-                names.push(id.to_string());
-                names.len() - 1
-            });
-            out.push_str(&format!("#{}", k + 1));
-            rest = &rest[end..];
-        } else {
-            out.push_str(&rest[..i + 1]);
-            rest = &rest[i + 1..];
+    while let Some(i) = rest.find('"') {
+        out.push_str(&rest[..i + 1]);
+        rest = &rest[i + 1..];
+        let Some(id) = uuid_at(rest) else { continue };
+        if !id.starts_with(ID_PREFIX) && source.contains(id) {
+            continue;
         }
+        let k = names.iter().position(|n| n == id).unwrap_or_else(|| {
+            names.push(id.to_string());
+            names.len() - 1
+        });
+        out.push_str(&format!("#{}", k + 1));
+        rest = &rest[36..];
     }
     out.push_str(rest);
     out
 }
 
-fn normalised(ed: &Editor) -> (String, Value) {
+fn normalised(ed: &Editor, source: &str) -> (String, Value) {
     let Value::Object(mut level) = ed.level_data() else {
         unreachable!()
     };
@@ -79,7 +87,7 @@ fn normalised(ed: &Editor) -> (String, Value) {
             }
         }
     }
-    let text = rename_ids(&fio_json::dumps_compact(&Value::Object(level)));
+    let text = rename_ids(&fio_json::dumps_compact(&Value::Object(level)), source);
     let v = fio_json::parse(&text).unwrap();
     (text, v)
 }
@@ -330,7 +338,8 @@ fn apply(ed: &mut Editor, op: &Value) {
 fn replay(path: &Path) -> Result<usize, String> {
     let fx = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
     let map = repo().join(fx.get("map").unwrap().as_str().unwrap());
-    let doc = fio_json::parse_bytes(&std::fs::read(&map).unwrap()).unwrap();
+    let source = std::fs::read_to_string(&map).unwrap();
+    let doc = fio_json::parse(&source).unwrap();
     let reg = default_registry(Some(&repo()));
     let mut ed =
         Editor::load_doc(&doc, reg, EntityContext::deterministic(), || "x".into()).unwrap();
@@ -342,7 +351,7 @@ fn replay(path: &Path) -> Result<usize, String> {
         // The Python property panel re-shows the primary after every step.
         ed.show_in_panel();
         let what = format!("step {i} ({})", fio_json::dumps_compact(op));
-        let (text, level) = normalised(&ed);
+        let (text, level) = normalised(&ed, &source);
         if let Some(want) = step.get("level") {
             let d = if near {
                 first_diff(&by_value(&level), &by_value(want), "level")

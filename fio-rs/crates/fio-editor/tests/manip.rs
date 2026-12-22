@@ -263,8 +263,7 @@ fn entities_are_clicked_where_they_show() {
     assert_eq!(ed.hit_2d(ViewKind::Top, [0.0, 60.0], 1.0), Some(portal));
     assert_eq!(ed.hit_2d(ViewKind::Top, [60.0, 0.0], 1.0), None);
     assert_eq!(ed.hit_2d(ViewKind::Top, [560.0, 0.0], 1.0), None);
-    let tri = [[-40.0, 0.0, -5.0], [40.0, 0.0, -5.0], [40.0, 10.0, 5.0]];
-    let shape = fio_editor::marks::ModelShape::of_triangles(tri.into_iter()).unwrap();
+    let shape = fio_editor::marks::ModelShape { points: vec![[-40.0, 0.0, -5.0], [40.0, 0.0, -5.0], [40.0, 10.0, 5.0]] };
     ed.shapes.models.insert("m.obj".into(), Some(std::sync::Arc::new(shape)));
     assert_eq!(ed.hit_2d(ViewKind::Top, [575.0, 0.0], 1.0), Some(prop));
     assert_eq!(ed.hit_2d(ViewKind::Top, [585.0, 0.0], 1.0), None);

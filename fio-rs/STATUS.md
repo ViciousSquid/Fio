@@ -3181,3 +3181,11 @@ no longer go black.
 
 Tests: 1,617 passed, 0 failed, with the GUI Editor, the Terrain Editor, the Logic
 Graph and the wizards merged.
+
+## Levels, lights and the hierarchy tree (2026-12-22)
+
+The generator's window and level changes (`procedural_ui.rs`,
+`level_change.rs`); the hierarchy as a tree; tags in the 2D views; lights of
+glowing brushes and screens (`aux_lights.rs`, measured on a thread of their
+own); lights coloured by a texture in Play.
+Fixtures: `diff/fixtures/{aux_lights,texture_light,editor_windows}`.

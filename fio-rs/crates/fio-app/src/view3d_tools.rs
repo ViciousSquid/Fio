@@ -9,14 +9,15 @@ use egui::{pos2, vec2, Color32, Pos2, Rect, Shape, Stroke};
 use fio_editor::component::ComponentMode;
 use fio_editor::gesture::Mods;
 use fio_editor::gizmo::{self, plane_axes, Camera, GizmoDrag, GizmoHandle, GizmoMode, Layout, AXES};
-use fio_editor::link::{wires_of, LinkKind};
+use fio_app::view_marks::Line3;
+use fio_editor::link::wires_of;
 use fio_editor::{marks, pick, Command};
 use fio_math::DVec3;
 use fio_world::store::thing_flags;
 use fio_world::{Handle, ObjectRef};
 
 use crate::sheet2d::{cut, line, rgb, rgba, text, Pen};
-use crate::view2d_things::{colour, link_colour, place};
+use crate::view2d_things::colour;
 use crate::view2d_tools::{wedge, COLD, HOT};
 use crate::App;
 
@@ -417,30 +418,21 @@ impl App {
     }
 
     /// The connection lines of the 3D view (`_gather_io_connections`), for
-    /// the lines' pass: worked out again when an object or a filter changed.
+    /// the lines' pass, and whether the 2D views show theirs (F12).
     pub(crate) fn sync_links_3d(&mut self) {
-        let on = self.ui.settings.show_connections && !self.playing();
-        let key = (self.scene.generation, self.scene.filtered_version, on);
-        if self.owner.away() || self.ui.things2d.links3d == Some(key) {
+        let shown = self.ui.settings.show_connections;
+        if let Some(g) = self.gfx.as_mut() {
+            g.marks.show_links = shown;
+        }
+        let on = shown && !self.playing();
+        let key = (self.scene.marks.lines_version, on);
+        if self.ui.things2d.links3d == Some(key) {
             return;
         }
         self.ui.things2d.links3d = Some(key);
-        let mut out = Vec::new();
-        if on {
-            let w = &self.ed.world;
-            for l in self.ui.things2d.read_links(w, self.scene.records_version) {
-                let hidden = |o: ObjectRef| self.ed.view_hidden.contains(&o);
-                if matches!(l.kind, LinkKind::Nav | LinkKind::Portal) || hidden(l.from) || hidden(l.to) {
-                    continue;
-                }
-                let (Some(a), Some(b)) = (place(w, l.from), place(w, l.to)) else { continue };
-                let [r, g, b_, _] = link_colour(l.kind).to_srgba_unmultiplied();
-                let (a, b) = (a.map(|v| v as f32), b.map(|v| v as f32));
-                let c = [r, g, b_].map(|v| f32::from(v) / 255.0);
-                out.push([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]);
-            }
-        }
-        self.scene.collision.set_links(out);
+        let lines = if on { self.scene.marks.link_lines() } else { Vec::new() };
+        let ends = |l: Line3| [l.a[0], l.a[1], l.a[2], l.b[0], l.b[1], l.b[2], l.colour[0], l.colour[1], l.colour[2]];
+        self.scene.collision.set_links(lines.into_iter().map(ends).collect());
     }
 
     /// `IOLinkOverlay.paint`: the picked entity's wires over Play. The world

@@ -1185,7 +1185,7 @@ impl App {
 
     fn cutscene_dialogs(&mut self, ctx: &egui::Context) {
         if let Some(mut p) = self.ui.cutscene.picker.take() {
-            match pick_file(ctx, &mut p) {
+            match pick_file(ctx, p.title, &p.files, &mut p.filter) {
                 None => self.ui.cutscene.picker = Some(p),
                 Some(None) => {}
                 Some(Some(file)) if p.title == "Load Cutscene" => self.load_cutscene(&file),
@@ -1401,15 +1401,15 @@ fn line_combo(ui: &mut Ui, line: &mut usize) {
 }
 
 /// The file picker: `Some(None)` cancelled, `Some(Some(file))` picked.
-fn pick_file(ctx: &egui::Context, p: &mut Picker) -> Option<Option<String>> {
+pub(crate) fn pick_file(ctx: &egui::Context, title: &str, files: &[String], typed: &mut String) -> Option<Option<String>> {
     let mut done = None;
     egui::Modal::new(sid("picker")).show_child_dialog(ctx, |ui| {
         ui.set_width(520.0);
-        ui.label(egui::RichText::new(p.title).strong());
+        ui.label(egui::RichText::new(title).strong());
         ui.add_space(6.0);
-        ui.add(egui::TextEdit::singleline(&mut p.filter).hint_text("Filter").desired_width(500.0));
-        let filter = p.filter.to_lowercase();
-        let shown: Vec<&String> = p.files.iter().filter(|f| f.to_lowercase().contains(&filter)).collect();
+        ui.add(egui::TextEdit::singleline(typed).hint_text("Filter").desired_width(500.0));
+        let filter = typed.to_lowercase();
+        let shown: Vec<&String> = files.iter().filter(|f| f.to_lowercase().contains(&filter)).collect();
         let rows: Vec<String> = shown.iter().map(|f| f.to_string()).collect();
         let mut chosen = None;
         list(ui, "files", 360.0, &rows, &mut chosen);

@@ -2,8 +2,6 @@
 //! (`editor/entity_linking.py`), and the lines the views draw for the ones
 //! there are (`View2D.draw_logic_connections`, `draw_patrol_paths`).
 
-use std::collections::HashMap;
-
 use fio_json::{Map, Value};
 use fio_logic::manager::{entity_type_for_io, EntityKind};
 use fio_logic::registry::IoRegistry;
@@ -235,32 +233,6 @@ pub fn portal_group(w: &World, row: usize) -> Vec<usize> {
     portals.into_iter().zip(seen).filter(|(_, s)| *s).map(|(r, _)| r).collect()
 }
 
-/// What a line between two objects means.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinkKind {
-    /// An I/O connection: from a trigger, mover, door, gravity volume or
-    /// logic gate, or from anything else.
-    Wire { logic: bool },
-    /// A PathNode's next.
-    Next,
-    /// Two deathmatch nodes.
-    Nav,
-    /// A Monster's patrol to its first node.
-    Patrol,
-    /// A teleport trigger to its node.
-    Teleport,
-    /// Two portals.
-    Portal,
-}
-
-/// A line the views draw.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Link {
-    pub from: ObjectRef,
-    pub to: ObjectRef,
-    pub kind: LinkKind,
-}
-
 /// The I/O connections into and out of `me` (the wires of the console's
 /// `pick`): the other end, whether it goes out, and "Output → Input".
 pub fn wires_of(w: &World, me: ObjectRef) -> Vec<(ObjectRef, bool, String)> {
@@ -298,75 +270,4 @@ fn connections(w: &World, o: ObjectRef) -> impl Iterator<Item = &Map> {
         Value::Object(c) => Some(c),
         _ => None,
     })
-}
-
-/// Every line of the map: built when the world changes, not each frame.
-pub fn links(w: &World) -> Vec<Link> {
-    let (nb, nt) = (w.brushes.len(), w.things.len());
-    let every = || (0..nb).map(|r| ObjectRef::Brush(w.brushes.handle(r))).chain((0..nt).map(|r| ObjectRef::Thing(w.things.handle(r))));
-    let mut by_id: HashMap<String, ObjectRef> = HashMap::new();
-    let mut by_name: HashMap<String, ObjectRef> = HashMap::new();
-    // Nodes and portals are looked up among themselves; of two nodes of one
-    // name the last is meant, of two portals the first.
-    let mut nodes: HashMap<String, ObjectRef> = HashMap::new();
-    let mut portals: HashMap<String, ObjectRef> = HashMap::new();
-    let is = |o: ObjectRef, k: &str| matches!(o, ObjectRef::Thing(h) if w.things.row(h).is_some_and(|r| &*w.things.kind[r] == k));
-    for o in every() {
-        let p = fields(w, o).unwrap();
-        let (id, name) = (text(p, "id"), text(p, "name"));
-        if !id.is_empty() {
-            by_id.insert(id, o);
-        }
-        if !name.is_empty() {
-            if is(o, "pathnode") || is(o, "deathmatchnode") {
-                nodes.insert(name.clone(), o);
-            } else if is(o, "portal") {
-                portals.entry(name.clone()).or_insert(o);
-            }
-            by_name.entry(name).or_insert(o);
-        }
-    }
-    let mut out = Vec::new();
-    for o in every() {
-        let p = fields(w, o).unwrap();
-        let on = |k: &str| p.get(k).is_some_and(Value::truthy);
-        let logic = match o {
-            ObjectRef::Brush(_) => ["is_trigger", "is_mover", "is_door", "is_gravity_volume"].iter().any(|k| on(k)),
-            ObjectRef::Thing(_) => is(o, "logicgate"),
-        };
-        for c in connections(w, o) {
-            let to = by_id.get(&text(c, "target_id")).or_else(|| by_name.get(&text(c, "target")));
-            if let Some(&to) = to.filter(|t| **t != o) {
-                out.push(Link { from: o, to, kind: LinkKind::Wire { logic } });
-            }
-        }
-        let node = |k: &str| nodes.get(&text(p, k)).copied().filter(|t| *t != o);
-        let mut add = |to: Option<ObjectRef>, kind: LinkKind| {
-            if let Some(to) = to {
-                out.push(Link { from: o, to, kind });
-            }
-        };
-        match o {
-            ObjectRef::Brush(_) => {
-                if on("is_trigger") && text(p, "trigger_action") == "teleport" {
-                    add(node("target_node"), LinkKind::Teleport);
-                }
-            }
-            ObjectRef::Thing(_) if is(o, "pathnode") => add(node("next_node"), LinkKind::Next),
-            ObjectRef::Thing(_) if is(o, "monster") && on("patrol") => add(node("patrol_target"), LinkKind::Patrol),
-            ObjectRef::Thing(_) if is(o, "portal") => {
-                add(portals.get(&text(p, "portal_target")).copied().filter(|t| *t != o), LinkKind::Portal);
-            },
-            ObjectRef::Thing(_) if is(o, "deathmatchnode") => {
-                for n in words(&text(p, "links")) {
-                    add(nodes.get(&n).copied().filter(|t| *t != o), LinkKind::Nav);
-                }
-            }
-            ObjectRef::Thing(_) => {}
-        }
-    }
-    // A pair of nodes or portals that name each other is one line.
-    let mut pairs = std::collections::HashSet::new();
-    out.retain(|l| !matches!(l.kind, LinkKind::Nav | LinkKind::Portal) || (!pairs.contains(&(l.to, l.from)) && pairs.insert((l.from, l.to))));
-    out
 }

@@ -100,6 +100,31 @@ pub fn saves_dir_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf {
     user
 }
 
+/// `writable_dir(root, 'maps')`: the folder autosaves are written in.
+pub fn maps_dir(root: &Path) -> PathBuf {
+    maps_dir_in(root, is_packaged(), &user_data_dir())
+}
+
+/// [`maps_dir`] with its inputs given: a checkout's own `maps/` while it can
+/// be written; otherwise the user folder's, which a built Fio fills the
+/// first time with the autosaves in its install folder.
+pub fn maps_dir_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf {
+    let local = root.join("maps");
+    if !packaged && std::fs::create_dir_all(&local).is_ok() && can_write(&local) {
+        return local;
+    }
+    let user = user_dir.join("maps");
+    let first = !user.exists();
+    if std::fs::create_dir_all(&user).is_ok() && packaged && first {
+        for e in std::fs::read_dir(&local).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().ends_with("_autosave.json") {
+                let _ = std::fs::copy(e.path(), user.join(e.file_name()));
+            }
+        }
+    }
+    user
+}
+
 /// `settings_path`: the `settings.ini` to read and save.
 pub fn settings_path(root: &Path) -> PathBuf {
     settings_path_in(root, is_packaged(), &user_data_dir())

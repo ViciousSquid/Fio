@@ -222,6 +222,19 @@ pub enum Command {
         label: String,
         commands: Vec<Command>,
     },
+    /// "Leaves flames behind", ticked or not ([`Editor::leave_flames`],
+    /// [`Editor::clear_flames`]), and which fire ([`Editor::set_flames`]).
+    Flames(Handle, bool),
+    FlamesFire(Handle, String),
+    /// CSG Subtract with this brush ([`Editor::subtract`]).
+    Subtract(Handle),
+    /// Hollow a box, or make it a room ([`Editor::hollow`],
+    /// [`Editor::make_room`]).
+    Hollow {
+        brush: Handle,
+        thickness: f64,
+        room: bool,
+    },
     /// Tools > Autocaulk ([`Editor::autocaulk`]).
     Autocaulk,
     /// Top-level map values changed as one undo step (the terrains'; `None`
@@ -622,6 +635,15 @@ impl Editor {
                 });
                 Outcome::Changed(changed.then(|| label.clone()))
             }
+            C::Flames(h, true) => Outcome::Toast(self.leave_flames(*h).map_err(|e| e.to_string())),
+            C::Flames(h, false) => Outcome::Changed(self.clear_flames(*h).then(String::new)),
+            C::FlamesFire(h, texture) => Outcome::Changed(self.set_flames(*h, texture).then(String::new)),
+            C::Subtract(h) => Outcome::Changed(self.subtract(*h).map(|_| String::new())),
+            C::Hollow { brush, thickness, room } => Outcome::Toast(if *room {
+                self.make_room(*brush, *thickness).map(|n| format!("Created room with {thickness} unit walls and {n} light(s)"))
+            } else {
+                self.hollow(*brush, *thickness).map(|_| format!("Hollowed with {thickness} unit walls"))
+            }),
             C::Autocaulk => Outcome::Toast(Ok(match self.autocaulk() {
                 0 => "Autocaulk: no occluded faces found".into(),
                 n => format!("Autocaulk applied: caulked {n} face(s)"),

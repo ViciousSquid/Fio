@@ -483,6 +483,82 @@ pub fn compile_definition(slot: usize, definition: &Map) -> Check<Item> {
     })
 }
 
+/// `complete_definition(item)`: the full authoring definition of an item of
+/// a custom slot: every setting present, the section its kind does not use
+/// at its defaults.
+pub fn complete_definition(item: &Item) -> Map {
+    let map = |pairs: Vec<(&str, Value)>| {
+        let mut m = Map::new();
+        for (k, v) in pairs {
+            m.insert(k, v);
+        }
+        Value::Object(m)
+    };
+    let s = |t: &str| Value::Str(t.into());
+    let w = item.weapon.clone().unwrap_or_else(default_weapon);
+    let mode = match w.mode {
+        Mode::None => "none",
+        Mode::Hitscan => "hitscan",
+        Mode::Projectile => "projectile",
+        Mode::Melee => "melee",
+    };
+    let weapon = map(vec![
+        ("mode", s(mode)),
+        ("damage", Value::Int(w.damage)),
+        ("range", Value::Float(w.range)),
+        ("cooldown", Value::Float(w.cooldown)),
+        ("pellets", Value::Int(w.pellets)),
+        ("spread", Value::Float(w.spread)),
+        ("ammo", Value::Int(w.ammo)),
+        ("ammo_per_shot", Value::Int(w.ammo_per_shot)),
+        ("sound", s(&w.sound)),
+        ("noise", Value::Float(w.noise)),
+        ("muzzle_flash", s(&w.muzzle_flash)),
+        ("projectile_speed", Value::Float(w.projectile_speed)),
+    ]);
+    // `_PICKUP_DEFAULTS`.
+    let p = item.pickup.clone().unwrap_or_else(|| PickupSpec {
+        by_use: false,
+        effect: Effect::Health,
+        amount: 25,
+        item_id: String::new(),
+        key_name: "blue_key".into(),
+        respawns: false,
+        respawn_time: 20.0,
+    });
+    let effect = match p.effect {
+        Effect::Health => "health",
+        Effect::Ammo => "ammo",
+        Effect::Armor => "armor",
+        Effect::Weapon => "weapon",
+        Effect::Key => "key",
+    };
+    let pickup = map(vec![
+        ("activation", s(if p.by_use { "use" } else { "walk_over" })),
+        ("effect", s(effect)),
+        ("amount", Value::Int(p.amount)),
+        ("item_id", s(&p.item_id)),
+        ("key_name", s(&p.key_name)),
+        ("respawns", Value::Bool(p.respawns)),
+        ("respawn_time", Value::Float(p.respawn_time)),
+    ]);
+    let mut out = Map::new();
+    out.insert("name", s(&item.name));
+    out.insert("kind", s(if item.pickup.is_some() { "pickup" } else { "weapon" }));
+    out.insert("world_sprite", s(&item.world_sprite));
+    out.insert("hud_sprite", s(&item.hud_sprite));
+    out.insert("hud_align", s(&item.hud_align));
+    out.insert("hud_height", Value::Float(item.hud_height));
+    out.insert("weapon", weapon);
+    out.insert("pickup", pickup);
+    out
+}
+
+/// `default_definition(item_id)` of a custom slot.
+pub fn default_definition(slot: usize) -> Map {
+    complete_definition(&shipped(slot))
+}
+
 /// `ItemRegistry`: the compiled items of one session, by slot.
 #[derive(Clone, Debug)]
 pub struct ItemRegistry {
@@ -588,6 +664,19 @@ mod tests {
         assert!(reg.resolve("custom2").is_none());
         assert!(reg.errors[4].as_ref().unwrap().contains("weapon.mode"));
         assert_eq!(reg.resolve("gun1").unwrap().name, "Pistol");
+    }
+
+    /// Python's `default_definition('custom1')` / `('custom2')`, and a
+    /// pickup's whole definition compiled back to itself.
+    #[test]
+    fn complete_definitions_are_pythons() {
+        let tail = r#""weapon": {"mode": "none", "damage": 0, "range": 10000.0, "cooldown": 0.0, "pellets": 1, "spread": 0.0, "ammo": 0, "ammo_per_shot": 0, "sound": "", "noise": 0.0, "muzzle_flash": "", "projectile_speed": 900.0}, "pickup": {"activation": "walk_over", "effect": "health", "amount": 25, "item_id": "", "key_name": "blue_key", "respawns": false, "respawn_time": 20.0}}"#;
+        let one = format!(r#"{{"name": "Cigarette", "kind": "weapon", "world_sprite": "assets/sprites/custom1.png", "hud_sprite": "assets/sprites/custom1HUD.png", "hud_align": "right", "hud_height": 200.0, {tail}"#);
+        let two = format!(r#"{{"name": "Wine Glass", "kind": "weapon", "world_sprite": "assets/sprites/custom2.png", "hud_sprite": "assets/sprites/custom2HUD.png", "hud_align": "left", "hud_height": 220.0, {tail}"#);
+        assert_eq!(default_definition(3), obj(&one));
+        assert_eq!(default_definition(4), obj(&two));
+        let kit = compile_definition(3, &obj(r#"{"name":"Kit","kind":"pickup","pickup":{"effect":"armor","amount":7}}"#)).unwrap();
+        assert_eq!(compile_definition(3, &complete_definition(&kit)).unwrap(), kit);
     }
 
     #[test]

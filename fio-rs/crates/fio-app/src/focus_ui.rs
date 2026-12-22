@@ -15,28 +15,6 @@ use crate::App;
 /// How often an open inspector reads its entity again.
 const REFRESH: Duration = Duration::from_millis(250);
 
-/// `_object_focus_target`: an object's centre and radius.
-fn target(w: &World, o: ObjectRef) -> Option<([f64; 3], f64)> {
-    let (at, radius) = match o {
-        ObjectRef::Brush(h) => {
-            let rec = w.brushes.record(h)?;
-            let size = |i: usize| rec.get("size").and_then(|v| v.as_array()?.get(i)?.as_f64()).unwrap_or(64.0);
-            (w.brushes.pos[w.brushes.row(h)?], (0..3).map(size).fold(0.0, f64::max) * 0.5)
-        }
-        ObjectRef::Thing(h) => {
-            let r = w.things.row(h)?;
-            let radius = match &*w.things.kind[r] {
-                "light" | "speaker" | "reflectionprobe" => 512.0,
-                "pathnode" => 256.0,
-                _ => 0.0,
-            };
-            let own = w.things.props[r].get("radius").and_then(|v| v.as_f64()).filter(|_| radius > 0.0);
-            (w.things.pos[r], own.unwrap_or(radius).max(48.0))
-        }
-    };
-    Some((at.into(), radius.max(16.0)))
-}
-
 /// An entity as the inspector shows it.
 struct Shown {
     title: String,
@@ -76,20 +54,10 @@ impl App {
     /// `SceneHierarchy.focus_on(targets)`: every view centred on them, the
     /// 3D view as it is turned.
     pub(crate) fn focus_on(&mut self, targets: &[ObjectRef]) {
-        let found: Vec<([f64; 3], f64)> = targets.iter().filter_map(|&o| target(&self.ed.world, o)).collect();
-        let Some(&(first, mut radius)) = found.first() else { return };
-        let mut mid = first;
-        if found.len() == 1 {
-            let name = fio_editor::link::fields(&self.ed.world, targets[0]).and_then(|p| p.get("name")?.as_str()).unwrap_or("");
+        let Some((mid, radius)) = fio_app::hierarchy::focus_target(&self.ed.world, targets) else { return };
+        if let [one] = targets {
+            let name = fio_editor::link::fields(&self.ed.world, *one).and_then(|p| p.get("name")?.as_str()).unwrap_or("");
             self.ui.status = format!("Focused on {}", if name.is_empty() { "object" } else { name });
-        } else {
-            let mut spread = 0.0f64;
-            for k in 0..3 {
-                let v = found.iter().map(|f| f.0[k]);
-                mid[k] = v.clone().sum::<f64>() / found.len() as f64;
-                spread = spread.max(v.clone().fold(f64::NEG_INFINITY, f64::max) - v.fold(f64::INFINITY, f64::min));
-            }
-            radius = found.iter().map(|f| f.1).fold(spread * 0.5, f64::max);
         }
         for (i, kind) in ViewKind::ALL.iter().enumerate() {
             let (a1, a2) = kind.axes();
@@ -204,6 +172,6 @@ mod tests {
         assert!(d.rows.iter().any(|r| r.0 == "intensity"));
         assert!(!d.rows.iter().any(|r| r.0 == "name" || r.0.starts_with('_')));
         assert!(d.rows.windows(2).all(|w| w[0].0 <= w[1].0));
-        assert_eq!(target(&ed.world, ObjectRef::Thing(h)).unwrap().1, 512.0);
+        assert_eq!(fio_app::hierarchy::focus_target(&ed.world, &[ObjectRef::Thing(h)]).unwrap().1, 512.0);
     }
 }
