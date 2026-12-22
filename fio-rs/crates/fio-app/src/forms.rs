@@ -183,6 +183,8 @@ pub enum Field {
     /// The primary PlayerStart's Sky cycle: what it is, Edit... and Clear
     /// (`sky_cycle_panel.build_sky_cycle_row`).
     SkyCycle,
+    /// Its HD Sky section (`hd_sky_form`).
+    HdSky,
     /// A spawner's Fire: the FIRE variant its Effects are made with
     /// (`spawn_properties.fire_texture`), while it spawns FIRE Effects.
     SpawnFire,
@@ -1801,6 +1803,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::StartPrimary => out.push("primary"),
             Field::SkyImage => out.push("sky_image"),
             Field::SkyCycle => out.push("sky_cycle"),
+            Field::HdSky => out.extend(fio_sim::hd_sky::FIELDS.iter().map(|f| f.key)),
             Field::Shimmer => out.extend(["shimmer", "shimmer_pulse", "color"]),
             Field::Note(_) | Field::Hint(_) | Field::Warn(_) => {}
             Field::Representation => out.extend(["render_mode"]),
@@ -2137,7 +2140,7 @@ pub const PLAYER_START: &[Field] = &[
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
     },
     // Only on the primary start (settled: the one with `primary` set).
-    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle] },
+    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle, Field::HdSky] },
 ];
 
 /// The Sky image presets: (shown, stored).

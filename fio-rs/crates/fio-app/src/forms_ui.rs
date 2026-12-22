@@ -44,6 +44,9 @@ pub(crate) struct FormState {
     pub select: Option<String>,
     /// The page is the level's primary PlayerStart.
     pub primary_start: bool,
+    /// The map's `hd_*` values (`hd_sky_properties_from_map`) and sky image,
+    /// on the primary start's page; `None` elsewhere.
+    pub hd_sky: Option<(Map, String)>,
     /// Its Primary box was ticked.
     pub make_primary: bool,
     /// The Sky cycle dialog's text, while it is open.
@@ -77,6 +80,8 @@ enum Item<'a> {
     Section(&'a Field, bool),
     /// A field as wide as the page, outside the form's two columns.
     Wide(bool),
+    /// The HD Sky section, as wide as the page.
+    HdSky(bool),
     /// A heading across the form (`_section`).
     Heading(&'static str),
 }
@@ -94,6 +99,7 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
             Field::Section { .. } => out.push(Item::Section(f, enabled)),
             Field::KeyValue => out.push(Item::Wide(enabled)),
+            Field::HdSky => out.push(Item::HdSky(enabled)),
             Field::Heading(text) => out.push(Item::Heading(text)),
             _ => out.push(Item::Row(f, enabled)),
         }
@@ -157,6 +163,10 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 key_value(ui, enabled, b, st, &mut refused);
             }
+            Item::HdSky(enabled) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                hd_sky(ui, enabled, b, st);
+            }
             Item::Heading(text) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 crate::props_ui::section(ui, text);
@@ -166,6 +176,105 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
     }
     flush(ui, &mut run, b, st, &mut refused, &mut n);
     refused
+}
+
+/// The HD Sky section (`build_hd_sky_section`): open from the start only on
+/// a map that has set something of it.
+fn hd_sky(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
+    use crate::ui::surface_inspector_ui::{spin, Spin};
+    use fio_app::hd_sky_form::{NOTE, ROWS, SKIES};
+    use fio_sim::hd_sky::Kind;
+    let Some((stored, image)) = st.hd_sky.take() else { return };
+    const TITLE: &str = "HD Sky";
+    let open = *st.revealed.entry(TITLE).or_insert(!stored.is_empty());
+    ui.add_space(4.0);
+    if crate::props_ui::disclosure(ui, TITLE, open).clicked() {
+        st.revealed.insert(TITLE, !open);
+    }
+    let mut set: Vec<(&'static str, Option<Value>)> = Vec::new();
+    if open {
+        ui.add(egui::Label::new(egui::RichText::new(NOTE).color(crate::qt::p().note)).wrap());
+        let s = fio_sim::hd_sky::sky_settings(&stored, &image);
+        let now = s.to_value();
+        let field = |ui: &mut egui::Ui, w: f32| ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        egui::Grid::new("hd-sky").num_columns(2).spacing(vec2(8.0, 6.0)).min_col_width(crate::props_ui::LABEL_W).show(ui, |ui| {
+            for r in ROWS.iter().filter(|r| r.shown(&s)) {
+                tip(ui.add_enabled(enabled, egui::Label::new(format!("{}:", r.label))), r.tip);
+                let id = ui.make_persistent_id(r.key);
+                let value = now.get(&r.key[3..]);
+                match r.field().kind {
+                    Kind::Choice => {
+                        let mut i = SKIES.iter().position(|k| k.1 == s.sky).unwrap_or(0);
+                        if combo_tip(ui, r.key, 260.0, &mut i, &SKIES.map(|k| k.0), enabled, r.tip) {
+                            set.push((r.key, Some(Value::Str(SKIES[i].1.into()))));
+                        }
+                    }
+                    Kind::Bool => {
+                        let mut on = value.is_some_and(Value::truthy);
+                        let (rect, _) = field(ui, 26.0);
+                        if tip(ui.add_enabled_ui(enabled, |ui| crate::qt::check(ui, rect, id, &mut on, "")).inner, r.tip).clicked() {
+                            set.push((r.key, Some(Value::Bool(on))));
+                        }
+                    }
+                    Kind::Float => {
+                        let mut v = value.and_then(Value::as_f64).unwrap_or(0.0);
+                        let (rect, _) = field(ui, 130.0);
+                        let how = Spin::new(r.field().low, r.field().high, r.step, r.decimals);
+                        if ui.add_enabled_ui(enabled, |ui| spin(ui, rect, id, &mut v, &how, r.tip)).inner {
+                            set.push((r.key, r.stored(Value::Float(v))));
+                        }
+                    }
+                    Kind::Colour => {
+                        let auto = r.field().default == fio_sim::hd_sky::Default::None;
+                        ui.horizontal(|ui| {
+                            let held = r.rgb(&stored);
+                            // Opening the picker on "auto" starts from sunlight.
+                            let mut rgb = held.unwrap_or([255, 244, 220]);
+                            let c = ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_srgb(ui, &mut rgb)).inner;
+                            if tip(c, r.tip).changed() {
+                                set.push((r.key, Some(Value::Array(rgb.iter().map(|c| Value::Int(i64::from(*c))).collect()))));
+                            }
+                            if held.is_none() {
+                                ui.label("auto");
+                            }
+                            if ui.add_enabled(enabled, egui::Button::new(if auto { "From atmosphere" } else { "Default" })).clicked() {
+                                set.push((r.key, None));
+                            }
+                        });
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    }
+    // The primary owns them: an edit writes the map's values here, and
+    // `Editor::set_thing_props` clears them from the other starts.
+    if !set.is_empty() {
+        let mut all = stored.clone();
+        for (k, v) in set {
+            match v {
+                Some(v) => {
+                    all.insert(k, v);
+                }
+                None => {
+                    all.remove(k);
+                }
+            }
+        }
+        for f in &fio_sim::hd_sky::FIELDS {
+            match all.get(f.key) {
+                Some(v) => {
+                    b.insert(f.key, v.clone());
+                }
+                None => {
+                    b.remove(f.key);
+                }
+            }
+        }
+        st.hd_sky = Some((all, image));
+    } else {
+        st.hd_sky = Some((stored, image));
+    }
 }
 
 fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
@@ -1280,7 +1389,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             }
         }
         Field::Heading(_) => {}
-        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
+        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) | Field::HdSky => {}
     }
 }
 

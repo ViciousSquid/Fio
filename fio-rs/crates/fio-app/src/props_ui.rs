@@ -376,6 +376,13 @@ impl App {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
                 }
                 page.form.primary_start = self.ed.primary_start() == Some(h);
+                page.form.hd_sky = page.form.primary_start.then(|| {
+                    let mut set = fio_json::Map::new();
+                    for (k, v) in self.ed.hd_sky_properties() {
+                        set.insert(k, v);
+                    }
+                    (set, self.ed.sky_image_path())
+                });
                 if props::token(&kind) == "decal" {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }

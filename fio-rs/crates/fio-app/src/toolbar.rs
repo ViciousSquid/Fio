@@ -159,6 +159,7 @@ impl App {
             T::Select => self.ui.tool == Tool::Select,
             T::Brush => self.ui.tool == Tool::Brush,
             T::Visgroups => self.ui.visgroups.open,
+            T::Grid3D => self.ui.ground_grid,
             T::Procedural => self.ui.terrain.open,
             T::Cutscenes => self.ui.cutscene.open,
             _ => false,
@@ -167,7 +168,7 @@ impl App {
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
+        matches!(t, T::Select | T::Brush | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -175,6 +176,10 @@ impl App {
             T::Select => self.ui.tool = Tool::Select,
             T::Brush => self.ui.tool = Tool::Brush,
             T::Clone => self.clone_sel(),
+            T::Grid3D => self.ui.ground_grid = !self.ui.ground_grid,
+            T::Room => self.ask_walls(true),
+            T::Hollow => self.ask_walls(false),
+            T::Subtract => self.subtract_brush(),
             T::Visgroups => self.toggle_visgroups(),
             T::Procedural => self.toggle_terrain_editor(),
             T::Cutscenes => self.open_cutscene_wizard(),
