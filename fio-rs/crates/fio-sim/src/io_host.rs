@@ -792,7 +792,9 @@ impl<'a> IoHost for Host<'a> {
                     }
                 };
                 let context = io.interrupt();
-                self.state.explosion_requests.push(Request { what, context });
+                self.state
+                    .explosion_requests
+                    .push(Request { what, context });
                 Ok(())
             }
             _ => {

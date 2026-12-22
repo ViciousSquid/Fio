@@ -58,7 +58,8 @@ fn same(a: &Value, b: &Value, near: f64) -> bool {
         }
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len()
-                && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w, near)))
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same(v, w, near)))
         }
         _ => a == b,
     }
@@ -77,12 +78,23 @@ fn snapshot(world: &World, session: &PlaySession) -> (Snapshot, Vec<Value>) {
     let mut new = Vec::new();
     for r in 0..world.brushes.records.len() {
         let p = &world.brushes.records[r];
-        let id = p.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        out.insert(id, p.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
+        let id = p
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        out.insert(
+            id,
+            p.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+        );
     }
     for r in 0..world.things.props.len() {
         let p = &world.things.props[r];
-        let id = p.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let id = p
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let pos = world.things.pos[r].to_array();
         if id.len() > 30 {
             let mut m = Map::new();
@@ -91,7 +103,11 @@ fn snapshot(world: &World, session: &PlaySession) -> (Snapshot, Vec<Value>) {
                     m.insert(k, v.clone());
                 }
             }
-            new.push(Value::Array(vec![s(&world.things.kind[r]), floats(&pos), Value::Object(m)]));
+            new.push(Value::Array(vec![
+                s(&world.things.kind[r]),
+                floats(&pos),
+                Value::Object(m),
+            ]));
             continue;
         }
         let mut entry: BTreeMap<String, Value> =
@@ -123,7 +139,17 @@ fn beside(world: &World, session: &PlaySession, commands: &[Value], levels: &[Va
     let p = &session.player;
     out.insert(
         "player",
-        floats(&[p.pos.x, p.pos.y, p.pos.z, p.velocity.x, p.velocity.y, p.velocity.z].map(|v| v as f64)),
+        floats(
+            &[
+                p.pos.x,
+                p.pos.y,
+                p.pos.z,
+                p.velocity.x,
+                p.velocity.y,
+                p.velocity.z,
+            ]
+            .map(|v| v as f64),
+        ),
     );
     out.insert("health", Value::Float(session.player_health()));
     out.insert(
@@ -150,15 +176,26 @@ fn beside(world: &World, session: &PlaySession, commands: &[Value], levels: &[Va
         ),
     );
     let mut fired = Vec::new();
-    let brushes = (0..world.brushes.records.len())
-        .map(|r| (ObjectRef::Brush(world.brushes.handle(r)), &world.brushes.records[r]));
-    let things = (0..world.things.props.len())
-        .map(|r| (ObjectRef::Thing(world.things.handle(r)), &world.things.props[r]));
+    let brushes = (0..world.brushes.records.len()).map(|r| {
+        (
+            ObjectRef::Brush(world.brushes.handle(r)),
+            &world.brushes.records[r],
+        )
+    });
+    let things = (0..world.things.props.len()).map(|r| {
+        (
+            ObjectRef::Thing(world.things.handle(r)),
+            &world.things.props[r],
+        )
+    });
     for (o, p) in brushes.chain(things) {
         let Some(e) = index.lookup(o) else { continue };
         for (i, c) in index.connections(e).iter().enumerate() {
             if c.fired {
-                fired.push(Value::Array(vec![p.get("id").cloned().unwrap(), Value::Int(i as i64)]));
+                fired.push(Value::Array(vec![
+                    p.get("id").cloned().unwrap(),
+                    Value::Int(i as i64),
+                ]));
             }
         }
     }
@@ -233,7 +270,9 @@ fn play(case: &Value) -> Vec<String> {
     let root = workspace_root().join("..");
     let mut session = PlaySession::start_in(&mut world, &root).expect("a PlayerStart");
     session.gameplay.state.outputs = Some(Vec::new());
-    let Some(ObjectRef::Thing(src)) = world.lookup_id("src") else { panic!("no SRC") };
+    let Some(ObjectRef::Thing(src)) = world.lookup_id("src") else {
+        panic!("no SRC")
+    };
     let mut frame = fio_sim::publish::Frame::default();
     let mut commands = Vec::new();
     let mut levels = Vec::new();
@@ -257,7 +296,11 @@ fn play(case: &Value) -> Vec<String> {
             }
             let state = &mut session.gameplay.state;
             for (name, output, value) in state.outputs.as_mut().unwrap().drain(..) {
-                let name = if known.contains(&name) { name } else { "*".into() };
+                let name = if known.contains(&name) {
+                    name
+                } else {
+                    "*".into()
+                };
                 fired.push(Value::Array(vec![
                     Value::Int(t as i64),
                     s(&name),
@@ -267,7 +310,10 @@ fn play(case: &Value) -> Vec<String> {
             }
             commands.extend(state.console_commands.drain(..).map(|c| s(&c)));
             if let Some(l) = state.level_change.take() {
-                levels.push(Value::Array(vec![s(l.target_map.as_deref().unwrap_or("")), s(&l.destination_spawn)]));
+                levels.push(Value::Array(vec![
+                    s(l.target_map.as_deref().unwrap_or("")),
+                    s(&l.destination_spawn),
+                ]));
             }
         }
         let want = list(get(step, "fired"));
@@ -286,7 +332,9 @@ fn play(case: &Value) -> Vec<String> {
         for (id, d) in get(step, "world").as_object().unwrap().iter() {
             let entry = theirs.entry(id.to_string()).or_default();
             for (k, v) in d.as_object().unwrap().iter() {
-                if v.as_object().is_some_and(|m| m.len() == 1 && m.contains_key("-")) {
+                if v.as_object()
+                    .is_some_and(|m| m.len() == 1 && m.contains_key("-"))
+                {
                     entry.remove(k.as_ref());
                 } else {
                     entry.insert(k.to_string(), v.clone());
@@ -319,13 +367,20 @@ fn play(case: &Value) -> Vec<String> {
         for (a, b) in new.iter().zip(want_new) {
             let (a, b) = (list(a), list(b));
             if !same(&a[1], &b[1], 1e-9) {
-                found.push(format!("spawned at {}, Python {}", text(&a[1]), text(&b[1])));
+                found.push(format!(
+                    "spawned at {}, Python {}",
+                    text(&a[1]),
+                    text(&b[1])
+                ));
             }
             let (x, y) = (a[2].as_object().unwrap(), b[2].as_object().unwrap());
             for k in x.iter().map(|(k, _)| k).chain(y.iter().map(|(k, _)| k)) {
                 // Where a Prop was placed is kept beside the records here;
                 // a seed is made from the (random) id.
-                if matches!(k.as_ref(), "_prop_home_pos" | "_prop_home_rotation" | "effect_seed") {
+                if matches!(
+                    k.as_ref(),
+                    "_prop_home_pos" | "_prop_home_rotation" | "effect_seed"
+                ) {
                     continue;
                 }
                 match (x.get(k), y.get(k)) {
@@ -341,8 +396,11 @@ fn play(case: &Value) -> Vec<String> {
         py_extra = step.get("extra").or(py_extra);
         let have = beside(&world, &session, &commands, &levels);
         let want = py_extra.unwrap().as_object().unwrap();
-        let keys: std::collections::BTreeSet<_> =
-            have.iter().map(|(k, _)| k).chain(want.iter().map(|(k, _)| k)).collect();
+        let keys: std::collections::BTreeSet<_> = have
+            .iter()
+            .map(|(k, _)| k)
+            .chain(want.iter().map(|(k, _)| k))
+            .collect();
         for k in keys {
             match (have.get(k), want.get(k)) {
                 (Some(a), Some(b)) if same(a, b, 2e-9) => {}
