@@ -37,6 +37,7 @@ pub(super) enum A {
     GuiEditor,
     Terrain,
     LogicGraph,
+    ValidateConnections,
     LogicWizard,
     Cutscenes,
     Keys,
@@ -263,7 +264,12 @@ const DEBUG: &[Item] = &[
     todo_check("Sysmon (F3)", "F3"),
     todo("Position (Ctrl+P)", "Ctrl+P"),
     todo("Project Overview…", ""),
-    todo("Validate All Connections…", ""),
+    act(
+        "Validate All Connections…",
+        "",
+        A::ValidateConnections,
+        "Check every I/O connection in the map for missing targets and unknown inputs or outputs",
+    ),
     Item::Sep,
     act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
     act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
@@ -493,6 +499,9 @@ impl App {
             A::GuiEditor => self.open_gui_editor_from_tools(),
             A::Terrain => self.open_terrain_editor(),
             A::LogicGraph => self.open_logic_graph(),
+            A::ValidateConnections => {
+                self.ui.dialog = Dialog::Validation(crate::io_ui::validation_report(&self.ed.world))
+            }
             A::LogicWizard => self.open_logic_wizard(),
             A::Cutscenes => self.open_cutscene_wizard(),
             A::Keys => self.ui.dialog = Dialog::Keys,

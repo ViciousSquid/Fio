@@ -50,6 +50,8 @@ pub(crate) enum Dialog {
     Keys,
     /// Help > About.
     About,
+    /// Debug > Validate All Connections: what it found.
+    Validation(String),
     /// A delta save made on another map (`_confirm_force_delta`), and what
     /// is said of it if it is not applied.
     ForceDelta(crate::savegame_ui::ReadSave, String),
@@ -1678,6 +1680,29 @@ impl App {
                         });
                     });
                 close = !open_;
+            }
+            Dialog::Validation(report) => {
+                // `QMessageBox.warning(self, "Validate Connections", ...)`.
+                egui::Window::new("Validate Connections")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                    .show_dialog(ctx, |ui| {
+                        egui::ScrollArea::both()
+                            .max_height(420.0)
+                            .max_width(760.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(report.as_str())
+                                        .wrap_mode(egui::TextWrapMode::Extend),
+                                );
+                            });
+                        ui.vertical_centered(|ui| {
+                            if ui.button("OK").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
             }
             Dialog::About => {
                 let version = std::fs::read_to_string(self.root.join("editor/version.txt"))

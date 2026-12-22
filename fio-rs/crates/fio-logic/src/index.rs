@@ -318,15 +318,26 @@ pub struct SceneProblem {
     pub message: String,
 }
 
+/// The inputs and outputs of one entity's own, beyond its type's.
+pub type OwnIo<'a> = &'a dyn Fn(EntityRef) -> (Vec<IoDef>, Vec<IoDef>);
+
+/// [`OwnIo`] for a scene without any.
+pub fn no_own_io(_: EntityRef) -> (Vec<IoDef>, Vec<IoDef>) {
+    (Vec::new(), Vec::new())
+}
+
 /// `validate_scene_connections(brushes, things, ...)` with the default
 /// resolution: id (last entity with that id wins, as the Python dict does),
 /// group id, name, group name -- groups from `groups` when given, else the
 /// brush groups of the scene alone (the Python default has no visgroups).
+/// `own_io` gives the inputs and outputs an entity has beyond its type's
+/// (`_entity_extras`: a brush's GUI faces).
 pub fn validate_scene_connections(
     registry: &IoRegistry,
     brushes: &[SceneEntity<'_>],
     things: &[SceneEntity<'_>],
     groups: Option<&GroupScene<'_>>,
+    own_io: OwnIo<'_>,
 ) -> Vec<SceneProblem> {
     let all: Vec<&SceneEntity<'_>> = brushes.iter().chain(things.iter()).collect();
     let mut by_id: HashMap<String, usize> = HashMap::new();
@@ -343,9 +354,9 @@ pub fn validate_scene_connections(
     let thing_pairs: Vec<(EntityRef, &Map)> = things.iter().map(|s| (s.entity, s.props)).collect();
     let default_groups = GroupScene { visgroups: &[], brushes: &brush_pairs, things: &thing_pairs };
     let gs = groups.copied().unwrap_or(default_groups);
-    let type_of = |e: EntityRef| -> String {
-        all.iter().find(|s| s.entity == e).map(|s| s.io_type()).unwrap_or_else(|| "unknown".into())
-    };
+    let rows: HashMap<EntityRef, usize> = all.iter().enumerate().map(|(i, s)| (s.entity, i)).collect();
+    let type_of = |e: EntityRef| -> String { rows.get(&e).map(|&i| all[i].io_type()).unwrap_or_else(|| "unknown".into()) };
+    let entity = |i: usize| ResolvedTarget::Entity { io_type: all[i].io_type(), own_inputs: own_io(all[i].entity).0 };
     let group_target = |name: &str, gid: &str| -> Option<ResolvedTarget> {
         let members = if gid.is_empty() { gs.members_by_name(name)? } else { gs.members_by_id(gid)? };
         let gname = if gid.is_empty() {
@@ -363,14 +374,14 @@ pub fn validate_scene_connections(
     let resolve = |c: &OutputConnection| -> ResolvedTarget {
         if !c.target_id.is_empty() {
             if let Some(&i) = by_id.get(&c.target_id) {
-                return ResolvedTarget::Entity { io_type: all[i].io_type(), own_inputs: Vec::new() };
+                return entity(i);
             }
             if let Some(g) = group_target("", &c.target_id) {
                 return g;
             }
         }
         if let Some(&i) = by_name.get(&c.target_name) {
-            return ResolvedTarget::Entity { io_type: all[i].io_type(), own_inputs: Vec::new() };
+            return entity(i);
         }
         if !c.target_name.is_empty() {
             if let Some(g) = group_target(&c.target_name, "") {
@@ -381,10 +392,14 @@ pub fn validate_scene_connections(
     };
     let mut report = Vec::new();
     for s in &all {
+        if s.connections.is_empty() {
+            continue;
+        }
         let st = s.io_type();
+        let own_outputs = own_io(s.entity).1;
         for (i, c) in s.connections.iter().enumerate() {
             let target = resolve(c);
-            for (code, message) in validate_connection(registry, c, Some(&st), &[], &target) {
+            for (code, message) in validate_connection(registry, c, Some(&st), &own_outputs, &target) {
                 report.push(SceneProblem { source: s.entity, connection: i, code, message });
             }
         }
@@ -425,8 +440,9 @@ pub fn validate_all_scene_connections(
     brushes: &[SceneEntity<'_>],
     things: &[SceneEntity<'_>],
     groups: Option<&GroupScene<'_>>,
+    own_io: OwnIo<'_>,
 ) -> GraphReport {
-    let io_problems = validate_scene_connections(registry, brushes, things, groups);
+    let io_problems = validate_scene_connections(registry, brushes, things, groups, own_io);
     let io_count = brushes.iter().chain(things.iter()).map(|s| s.connections.len()).sum();
     let mut by_name: HashMap<String, &SceneEntity<'_>> = HashMap::new();
     for s in brushes.iter().chain(things.iter()) {
