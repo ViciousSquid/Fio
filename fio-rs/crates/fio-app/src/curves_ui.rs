@@ -609,6 +609,7 @@ impl App {
         if let Some(h) = self.ui.curves.menu3d {
             let mut act = None;
             resp.context_menu(|ui| {
+                qt::menu(ui);
                 if let Some(rec) = self.ed.world.brushes.record(h) {
                     act = curve_menu(ui, rec);
                 }

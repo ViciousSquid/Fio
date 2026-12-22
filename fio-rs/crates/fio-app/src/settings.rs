@@ -70,6 +70,8 @@ pub struct Settings {
     /// scale and texture LOD bias (`hd_material`).
     pub parallax: f32,
     pub lod_bias: f32,
+    /// Edit > Colours... (`[GridColours]`, `[WindowColours]`).
+    pub colours: crate::colours::Colours,
 }
 
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
@@ -261,6 +263,7 @@ impl Settings {
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
             parallax: crate::hd_material::parallax_from_settings(&text),
             lod_bias: crate::hd_material::lod_bias_from_settings(&text),
+            colours: crate::colours::Colours::from_ini(&text),
         }
     }
 
@@ -780,8 +783,9 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         label: "Pickup style:",
                         section: "Appearance",
                         key: "pickup_style",
-                        default: "neon",
-                        options: &[("neon", "Neon"), ("flat", "Flat")],
+                        // The owner's choice (Python: Neon first, and "Flat").
+                        default: "flat",
+                        options: &[("flat", "Coins"), ("neon", "Neon")],
                     },
                     check("Rotates", "Appearance", "pickup_rotates", true),
                 ],

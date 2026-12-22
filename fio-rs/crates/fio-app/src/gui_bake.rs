@@ -560,8 +560,13 @@ impl Baker {
     /// `bake(layout, lookup, scale)` with the layout's values resolved
     /// (`views`, [`gui::resolve`]): the screen's picture.
     pub fn bake(&mut self, layout: &Map, views: &[ElementView]) -> Picture {
+        self.bake_within(layout, views, gui::MAX_BAKE_SIDE as f32)
+    }
+
+    /// [`Baker::bake`], the picture at most `side` pixels across.
+    pub fn bake_within(&mut self, layout: &Map, views: &[ElementView], side: f32) -> Picture {
         let (cw, ch) = gui::canvas_size(layout);
-        let scale = (gui::MAX_BAKE_SIDE as f32 / cw.max(ch) as f32).min(1.0);
+        let scale = (side / cw.max(ch) as f32).min(1.0);
         let (w, h) = (((cw as f32 * scale).round() as u32).max(1), ((ch as f32 * scale).round() as u32).max(1));
         if gui::is_terminal(layout) {
             return self.bake_terminal(layout, views, scale, w, h);

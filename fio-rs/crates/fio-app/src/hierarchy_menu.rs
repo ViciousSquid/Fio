@@ -19,9 +19,40 @@ use fio_world::{ObjectRef, World};
 /// The Tag submenu's colours, rainbow order with white last.
 pub const TAG_COLOURS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "pink", "white"];
 
-/// The record key a tag is kept under (on a brush; in an entity's
-/// properties).
+/// The key a brush's tag is kept under.
 pub const TAG_KEY: &str = "color";
+/// The property an entity's tag is kept under. Rust-only: Python writes
+/// `color`, which its own map check allows only an RGB list in, so its map
+/// with a tagged entity neither saves nor opens (and a Portal would lose its
+/// Rim Colour).
+pub const THING_TAG_KEY: &str = "tag_colour";
+
+fn tag_key(o: ObjectRef) -> &'static str {
+    match o {
+        ObjectRef::Brush(_) => TAG_KEY,
+        ObjectRef::Thing(_) => THING_TAG_KEY,
+    }
+}
+
+/// The name of an object's tag.
+fn tag_name(w: &World, o: ObjectRef) -> Option<&str> {
+    let name = props(w, o)?.get(tag_key(o))?.as_str()?;
+    tag_colour(name).map(|_| name)
+}
+
+/// The colour of the tag called `name`.
+pub fn tag_colour(name: &str) -> Option<[u8; 3]> {
+    Some(match name {
+        "red" => [200, 55, 55],
+        "orange" => [224, 130, 35],
+        "yellow" => [225, 210, 65],
+        "green" => [80, 185, 100],
+        "blue" => [75, 135, 220],
+        "pink" => [220, 130, 175],
+        "white" => [230, 230, 230],
+        _ => return None,
+    })
+}
 
 /// A curve's right-click action, wherever it is clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +115,7 @@ pub fn curve_actions(curve: &Map) -> [(&'static str, CurveAct, bool, &'static st
 pub enum Act {
     /// A curve's own action (`add_curve_menu_actions`).
     Curve(CurveAct),
-    /// "Focus on": not in the native editor.
+    /// "Focus on": every view shows the objects.
     Focus,
     /// "Select Group 'name'": every member of the visgroup `id`, else of
     /// the group `name` (`select_group`).
@@ -351,9 +382,10 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
     out.push(act(
         label,
         "Centre the 2D and 3D views on this object",
-        false,
+        true,
         Act::Focus,
     ));
+    out.push(Entry::Sep);
     for (id, name) in groups_of(w, f, &targets) {
         let mut tip =
             "Select every member of this group. An I/O connection that targets the group \
@@ -380,6 +412,8 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
         out.push(Entry::Sep);
         out.push(act("Hide All", "", true, Act::HideAll(true)));
         out.push(act("Show All", "", true, Act::HideAll(false)));
+        out.push(Entry::Sep);
+        out.push(tag_menu(w, &targets));
         return out;
     }
 
@@ -400,30 +434,7 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
         Act::Hide(!hidden),
     ));
     out.push(Entry::Sep);
-    let tag = props(w, o).and_then(|p| p.get(TAG_KEY));
-    let mut sub = vec![Entry::Act {
-        label: "None".into(),
-        tip: String::new(),
-        enabled: true,
-        checked: Some(tag.is_none()),
-        act: Act::Tag(None),
-    }];
-    sub.push(Entry::Sep);
-    for c in TAG_COLOURS {
-        let mut label = c.to_string();
-        label[..1].make_ascii_uppercase();
-        sub.push(Entry::Act {
-            label,
-            tip: String::new(),
-            enabled: true,
-            checked: Some(tag.and_then(Value::as_str) == Some(c)),
-            act: Act::Tag(Some(c)),
-        });
-    }
-    out.push(Entry::Sub {
-        label: "Tag".into(),
-        entries: sub,
-    });
+    out.push(tag_menu(w, &targets));
     out.push(Entry::Sep);
     if matches!(o, ObjectRef::Thing(_)) {
         out.push(act(
@@ -440,6 +451,26 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
         Act::Properties,
     ));
     out
+}
+
+/// The Tag submenu: a tick at the tag that all of `targets` have. (Rust
+/// only: Python tags one object at a time.)
+fn tag_menu(w: &World, targets: &[ObjectRef]) -> Entry {
+    let all = |c: Option<&str>| targets.iter().all(|&o| tag_name(w, o) == c);
+    let line = |label: String, on: bool, c: Option<&'static str>| Entry::Act {
+        label,
+        tip: String::new(),
+        enabled: true,
+        checked: Some(on),
+        act: Act::Tag(c),
+    };
+    let mut sub = vec![line("None".into(), all(None), None), Entry::Sep];
+    for c in TAG_COLOURS {
+        let mut label = c.to_string();
+        label[..1].make_ascii_uppercase();
+        sub.push(line(label, all(Some(c)), Some(c)));
+    }
+    Entry::Sub { label: "Tag".into(), entries: sub }
 }
 
 /// `objects` with `edit` applied to each record, as one undo step called
@@ -551,20 +582,22 @@ pub fn command(w: &World, selected: &[ObjectRef], a: &Act, checked: bool) -> Opt
         // `set_brush_colour` / `set_thing_colour`.
         Act::Tag(colour) => {
             let colour = *colour;
-            edit_each(w, &[first?], "Tag", move |m| {
-                if checked {
-                    match colour {
-                        None => {
-                            m.remove(TAG_KEY);
-                        }
-                        Some(c) => {
-                            m.insert(TAG_KEY, Value::from(c));
-                        }
+            let one = |&o: &ObjectRef| {
+                let key = tag_key(o);
+                edit_each(w, &[o], "Tag", move |m| match colour {
+                    Some(c) if checked => {
+                        m.insert(key, Value::from(c));
                     }
-                } else if colour.is_some() && m.get(TAG_KEY).and_then(Value::as_str) == colour {
-                    m.remove(TAG_KEY);
-                }
-            })
+                    None if !checked => {}
+                    // Only a tag goes, not another kind of value.
+                    _ if m.get(key).and_then(Value::as_str).is_some_and(|t| colour.is_none_or(|c| c == t)) => {
+                        m.remove(key);
+                    }
+                    _ => {}
+                })
+            };
+            let commands: Vec<Command> = selected.iter().filter_map(one).collect();
+            (!commands.is_empty()).then(|| Command::Together { label: "Tag".into(), commands })
         }
         _ => None,
     }
@@ -628,7 +661,8 @@ mod tests {
         assert_eq!(
             labels(&build(w, &f, &[b(0)])),
             [
-                "Focus on (off)",
+                "Focus on",
+                "-",
                 "Select Group 'Walls'",
                 "Visgroup > New Visgroup from Selection... | - | Add to 'Walls' (off) | - | Remove from 'Walls' | - | Manage Visgroups...",
                 "Add to Group...",
@@ -645,7 +679,8 @@ mod tests {
         assert_eq!(
             labels(&build(w, &f, &[b(1), b(2)])),
             [
-                "Focus on 2 objects (off)",
+                "Focus on 2 objects",
+                "-",
                 "Select Group 'Lift'",
                 "Visgroup > New Visgroup from Selection... | - | Add to 'Walls' | - | Manage Visgroups...",
                 "Edit Group...",
@@ -657,6 +692,8 @@ mod tests {
                 "-",
                 "Hide All",
                 "Show All",
+                "-",
+                "Tag > None [x] | - | Red [ ] | Orange [ ] | Yellow [ ] | Green [ ] | Blue [ ] | Pink [ ] | White [ ]",
             ]
         );
         // An entity: Inspect (not ported) before Properties.
@@ -680,6 +717,31 @@ mod tests {
                 .and_then(Value::as_str),
             Some("blue")
         );
+
+        // An entity's tag stands apart from its colour, and its map opens.
+        ed.undo();
+        let c = command(&ed.world, &[t0], &Act::Tag(Some("green")), true).unwrap();
+        ed.apply(&c);
+        assert_eq!(tag_name(&ed.world, t0), Some("green"));
+        assert_ne!(ed.world.things.props[0].get("color").and_then(Value::as_str), Some("green"));
+        let mut again = doc.clone();
+        let thing = &mut again.as_object_mut().unwrap().get_mut("things").unwrap().as_array_mut().unwrap()[0];
+        thing.as_object_mut().unwrap().insert("properties", Value::Object(ed.world.things.props[0].clone()));
+        assert!(fio_editor::Editor::load_doc(
+            &again,
+            fio_editor::default_registry(None),
+            fio_entities::EntityContext::deterministic(),
+            || "2026-01-01T00:00:00".into(),
+        )
+        .is_ok());
+
+        // Several at once, a brush and an entity among them: one step.
+        ed.undo();
+        let c = command(&ed.world, &[b(1), b(2), t0], &Act::Tag(Some("pink")), true).unwrap();
+        ed.apply(&c);
+        assert!([b(1), b(2), t0].iter().all(|&o| tag_name(&ed.world, o) == Some("pink")));
+        ed.undo();
+        assert!([b(1), b(2), t0].iter().all(|&o| tag_name(&ed.world, o).is_none()));
 
         // Ungroup one of two: the other is left alone, so it goes too.
         let w = &ed.world;

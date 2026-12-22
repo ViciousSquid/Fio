@@ -431,7 +431,7 @@ fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) 
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         var to = a.xyz - wp;
-        var colour = b.rgb * cookie_tint(k, wp, cookie_px);
+        var colour = b.rgb * cookie_tint(k, wp, cookie_px) * source_fade(k, to);
         if (shape.w > 0.0) {
             let off = abs(wp - lights.l[6 * k + 2].xyz);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -564,7 +564,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
             }
             let sd = length(to);
             l = select(vec3<f32>(0.0, 1.0, 0.0), to / sd, sd > 0.0);
-            radiance = lin.rgb * fade;
+            radiance = lin.rgb * fade * pow(source_fade(k, to), 2.2);
         } else {
             let d2 = dot(to, to);
             if (d2 >= fit.w) { continue; }
@@ -572,7 +572,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
             l = to / dist;
             var att = 1.0 - dist / lights.l[6 * k + 1].w;
             att = att * att;
-            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
+            radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
         result += fio_light(sf, l, radiance);

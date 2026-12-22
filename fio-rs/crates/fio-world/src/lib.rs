@@ -18,4 +18,4 @@ pub mod store;
 pub mod world;
 
 pub use slots::{Handle, Slots};
-pub use world::{Mode, ObjectRef, World};
+pub use world::{saved_brush, Mode, ObjectRef, World};

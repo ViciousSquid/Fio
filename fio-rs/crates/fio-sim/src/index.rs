@@ -237,7 +237,14 @@ impl EntityIndex {
             let mut props = world.things.props[r].clone();
             apply_logic_state_defaults(&mut props);
             let mut data = StateMap::new();
-            LogicStateMut::new(&props, &mut data, &mut self.registry).sync_from_persistent();
+            let mut store = LogicStateMut::new(&props, &mut data, &mut self.registry);
+            store.sync_from_persistent();
+            if !keep {
+                // `reset_stores`: every store is in the registry from the
+                // start, for `CopyFrom`, `CopyValue` and the GUIs' `state.`;
+                // two entities of one name share the first's values.
+                store.sync_to_persistent();
+            }
             self.logic_data.insert(e, data);
         }
     }

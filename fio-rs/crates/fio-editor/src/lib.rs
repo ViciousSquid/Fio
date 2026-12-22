@@ -17,6 +17,8 @@ pub mod command;
 pub mod convert;
 pub mod curve_bend;
 pub mod curves;
+pub mod csg;
+pub mod flames;
 pub mod decal_edit;
 pub mod delta;
 pub mod editor;

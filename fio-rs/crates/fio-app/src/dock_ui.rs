@@ -314,13 +314,13 @@ impl App {
         let playing = self.playing();
         match id {
             DockId::Scene => {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(8.0)), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(vec2(2.0, 4.0))), |ui| {
                     ui.add_enabled_ui(!playing, |ui| self.outliner(ui));
                 });
             }
             DockId::View3D => self.view3d(ui, body),
             DockId::Views2D => {
-                let strip = Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + TAB_H));
+                let strip = Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + crate::qt::tab_height(ui) + 10.0));
                 self.tab_strip(ui, strip);
                 let view = Rect::from_min_max(pos2(body.min.x, strip.max.y), body.max);
                 self.view2d(ui, view, TAB_VIEWS[self.ui.tab]);

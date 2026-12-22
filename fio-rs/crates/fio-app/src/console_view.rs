@@ -191,7 +191,7 @@ impl App {
         let parts: Vec<&str> = a.split_whitespace().collect();
         if parts.is_empty() {
             let [r, g, b] = self.vd().fog_color();
-            return self.log("Info", format!("Fog color: [{r:.2}, {g:.2}, {b:.2}]"));
+            return self.log("Info", format!("Fog colour: [{r:.2}, {g:.2}, {b:.2}]"));
         }
         let Some(color) = parse_color(&parts) else {
             return self.log("Error", "Usage: r_fogcolor <r> <g> <b>   (0-255 or 0.0-1.0)");
@@ -199,7 +199,7 @@ impl App {
         self.ui.view_distance.set_fog_color(color);
         self.refresh_view();
         let [r, g, b] = self.vd().fog_color();
-        self.log("Info", format!("Fog color: [{r:.2}, {g:.2}, {b:.2}] (also the background past the far plane)"));
+        self.log("Info", format!("Fog colour: [{r:.2}, {g:.2}, {b:.2}] (also the background past the far plane)"));
     }
 
     /// `cmd_ambient`: `ambient <level> | <r> <g> <b> | off`, a light over

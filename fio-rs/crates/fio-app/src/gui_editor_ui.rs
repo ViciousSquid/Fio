@@ -786,6 +786,7 @@ fn tool(
 
 fn menu(resp: &egui::Response, body: impl FnOnce(&mut egui::Ui)) {
     egui::Popup::menu(resp).show(|ui| {
+        qt::menu(ui);
         body(ui);
         qt::menu_strip(ui, qt::MENU_STRIP);
     });
