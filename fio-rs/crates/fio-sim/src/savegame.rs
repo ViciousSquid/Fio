@@ -333,8 +333,11 @@ impl PlaySession {
         let added = self.added_things(world);
         let things = world.things.ids.iter().enumerate();
         let things = things.filter(|(r, _)| !added.contains(r));
-        let brushes = world.brushes.ids.iter().map(|i| &**i).collect();
-        doc::identity_of_ids(things.map(|(_, i)| &**i).collect(), brushes, map)
+        // What play took out of the map is still the map's.
+        let brushes = world.brushes.ids.iter().map(|i| &**i);
+        let brushes = brushes.chain(self.map_edits.removed_ids(true)).collect();
+        let things = things.map(|(_, i)| &**i).chain(self.map_edits.removed_ids(false));
+        doc::identity_of_ids(things.collect(), brushes, map)
     }
 
     /// A Big World save in two halves, for [`doc::bigworld_save`]: the

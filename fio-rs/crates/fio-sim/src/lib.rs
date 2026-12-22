@@ -32,6 +32,7 @@ pub mod io_host;
 mod io_sounds;
 pub mod io_world_inputs;
 pub mod light_paths;
+pub mod map_edits;
 pub mod model_bounds;
 pub mod model_cache;
 pub mod model_collision;

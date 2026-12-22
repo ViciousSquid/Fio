@@ -892,6 +892,51 @@ impl MoverTable {
         turned_half_now(d.half[0], d.half[1], d.half[2], 0.0, 1.0, 0.0, d.swing_now)
     }
 
+    /// `_reindex_moving_brushes()`: the rows of brushes that left the world
+    /// go; every other row keeps its state.
+    pub fn forget(&mut self, gone: &std::collections::HashSet<Handle>) {
+        // Each list's old rows to its new ones.
+        fn keep<T>(rows: &mut Vec<T>, stays: impl Fn(&T) -> bool) -> Vec<Option<u32>> {
+            let mut n = 0;
+            let map = rows
+                .iter()
+                .map(|r| {
+                    stays(r).then(|| {
+                        n += 1;
+                        n - 1
+                    })
+                })
+                .collect();
+            rows.retain(stays);
+            map
+        }
+        let movers = keep(&mut self.movers, |m| !gone.contains(&m.handle));
+        let doors = keep(&mut self.doors, |d| !gone.contains(&d.handle));
+        let renumber = |list: &mut Vec<u32>, map: &[Option<u32>]| {
+            *list = list.iter().filter_map(|&r| map[r as usize]).collect();
+        };
+        renumber(&mut self.active_movers, &movers);
+        renumber(&mut self.live_doors, &doors);
+        renumber(&mut self.waiting, &doors);
+        for m in &mut self.movers {
+            m.twin = m.twin.and_then(|t| doors[t as usize]);
+        }
+        for d in &mut self.doors {
+            d.twin = d.twin.and_then(|t| movers[t as usize]);
+        }
+        self.mover_of = self.movers.iter().enumerate().map(|(r, m)| (m.handle, r as u32)).collect();
+        self.door_of = self.doors.iter().enumerate().map(|(r, d)| (d.handle, r as u32)).collect();
+        self.monster_requests.retain(|(h, ..)| !gone.contains(h));
+        self.moved.retain(|h| !gone.contains(h));
+        for h in gone {
+            self.paths.remove(h);
+            self.reached_nodes.remove(h);
+            self.fallback_doors.remove(h);
+            self.runtime.remove(h);
+        }
+        self.generation += 1;
+    }
+
     // -- path followers ------------------------------------------------------
 
     /// `mover_path_states[i] = {...}` (FollowPath / MoveToPathNode): from

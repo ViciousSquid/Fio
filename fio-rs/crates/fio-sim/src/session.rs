@@ -283,6 +283,9 @@ pub struct PlaySession {
     pub scenery: Vec<Handle>,
     /// While model collision is off (F6): what it took out of the world.
     models_off: Option<ModelsOff>,
+    /// What this session took out of the map or wired anew
+    /// ([`crate::map_edits`]).
+    pub(crate) map_edits: crate::map_edits::MapEdits,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
@@ -526,6 +529,7 @@ impl PlaySession {
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
             models_off: None,
+            map_edits: Default::default(),
             portals: crate::portals::Portals::default(),
             streaming: None,
             disk_notice: None,
@@ -847,6 +851,22 @@ impl PlaySession {
         on
     }
 
+    /// The proxies of things taken out of the map, where F6 set them aside.
+    /// `curves`: how many proxies stay in the session's meshes.
+    pub(crate) fn forget_models_off(
+        &mut self,
+        proxies: &std::collections::HashSet<Handle>,
+        curves: usize,
+        gone: impl Fn(Handle) -> bool,
+    ) {
+        let Some(off) = self.models_off.as_mut() else { return };
+        off.boxes.retain(|c| !proxies.contains(&c.handle));
+        off.meshes.retain(|m| !proxies.contains(&m.source));
+        let mut models = crate::groups::CarriedModels { items: std::mem::take(&mut off.carried) };
+        models.forget(gone, &off.meshes, curves);
+        off.carried = models.items;
+    }
+
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
     pub(crate) fn follow_models(&mut self, world: &World) {
@@ -912,6 +932,7 @@ impl PlaySession {
         for h in std::mem::take(&mut self.gameplay.state.session_things) {
             world.remove_thing(h);
         }
+        self.map_edits.undo(world);
         world.mode = Mode::Edit;
         // The session's own journal cursors go with it.
         self.grid.detach(world);
