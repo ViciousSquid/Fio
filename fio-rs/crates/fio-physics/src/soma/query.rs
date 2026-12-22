@@ -266,6 +266,53 @@ impl Soma {
         best.filter(|&(_, d)| d < f64::INFINITY)
     }
 
+    /// The least distance within `reach` along the unit ray at which it
+    /// meets a solid, simulated body `keep` answers for: each as its box, as
+    /// it is turned.
+    pub fn first_body(
+        &self,
+        origin: [f64; 3],
+        d: [f64; 3],
+        reach: f64,
+        keep: impl Fn(usize) -> bool,
+    ) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        for i in 0..self.len() {
+            if !(self.solid[i] && !self.inactive[i] && self.physics_enabled[i]) {
+                continue;
+            }
+            let half = self.rows.half[i];
+            let p = self.rows.position[i];
+            let rel = [origin[0] - p[0], origin[1] - p[1], origin[2] - p[2]];
+            // Not one the ray passes well clear of.
+            let along = -(rel[0] * d[0] + rel[1] * d[1] + rel[2] * d[2]);
+            let size2 = half[0] * half[0] + half[1] * half[1] + half[2] * half[2];
+            let far2 = rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2] - along * along;
+            if far2 > size2 + 1.0 || !keep(i) {
+                continue;
+            }
+            let r = rigid::qmat(self.rows.orientation[i]);
+            let (mut enter, mut leave) = (0.0f64, best.unwrap_or(reach));
+            for k in 0..3 {
+                let col = [r[0][k], r[1][k], r[2][k]];
+                let (at, go) = (dot_s(col, rel), dot_s(col, d));
+                if go.abs() < 1e-12 {
+                    if at.abs() > half[k] {
+                        leave = -1.0;
+                    }
+                    continue;
+                }
+                let (a, b) = ((-half[k] - at) / go, (half[k] - at) / go);
+                enter = enter.max(a.min(b));
+                leave = leave.min(a.max(b));
+            }
+            if enter <= leave {
+                best = Some(enter);
+            }
+        }
+        best
+    }
+
     /// `has_bodies()`: any body simulated now (parked ones are not).
     pub fn has_bodies(&self) -> bool {
         !self.is_empty()

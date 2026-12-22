@@ -12,20 +12,23 @@
 //! lives here, per thing handle, and the entity table reads it for
 //! `model_base_matrix` ([`crate::entity_table`]).
 //!
-//! Not ported: the I/O side (`StartRotate` / `StopRotate` / `ToggleRotate`
-//! / `ReverseRotate` / `SetRotateSpeed` inputs and the `OnRotateStopped`
-//! output — [`Rotations::update`] reports nothing), a solid model's
-//! collision following its turn (`logic_groups.follow_models`), and save
-//! games. The motions' control methods are here for the I/O port to call.
+//! The Prop inputs `StartRotate`, `StopRotate`, `ToggleRotate`,
+//! `ReverseRotate` and `SetRotateSpeed` ([`input`]) act on it in their chain
+//! and fire `OnRotateStarted` / `OnRotateStopped`; a motion that comes to
+//! rest by itself fires `OnRotateStopped` from [`update`]. A solid model's
+//! collision turns with it (`crate::groups::CarriedModels`), and a saved
+//! game carries every motion's progress.
 
 use fio_math::det;
 use std::path::PathBuf;
 
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
+use fio_logic::manager::IoManager;
 use fio_world::{Handle, World};
 
 use crate::entity_rows::ModelTurn;
+use crate::io_host::Host;
 use crate::model_bounds;
 
 const MAX_ROTATE_SPEED: f64 = 36000.0;
@@ -300,24 +303,14 @@ impl RotateMotion {
         std::mem::replace(&mut self.running, false)
     }
 
-    pub fn toggle(&mut self) -> bool {
-        if self.running {
-            self.stop()
-        } else {
-            self.start()
+    /// `moving`: whether it is still turning (a stopped one may still be
+    /// coasting).
+    pub fn moving(&self) -> bool {
+        match self.settings.mode {
+            Mode::Continuous => self.velocity != 0.0,
+            Mode::Swing => self.amount != 0.0,
+            Mode::Turn => self.turned != if self.running { 1.0 } else { 0.0 },
         }
-    }
-
-    pub fn reverse(&mut self) -> bool {
-        if self.settings.mode == Mode::Turn {
-            return self.toggle();
-        }
-        self.direction = -self.direction;
-        true
-    }
-
-    pub fn set_speed(&mut self, speed: &Value) {
-        self.speed = rotate_speed(Some(speed));
     }
 
     /// `step(delta)`; returns whether it came to rest (`'stopped'`).
@@ -485,23 +478,6 @@ impl Rotations {
         }
     }
 
-    /// `PropSession.update_rotations(delta)`.
-    pub fn update(&mut self, world: &World, delta: f64) {
-        self.pickup_clock += delta;
-        let things = &world.things;
-        for item in &mut self.items {
-            // The motion reads its authored settings every step in Python;
-            // here only when the thing was written since.
-            if let Some(row) = things.row(item.handle) {
-                if things.revision[row] != item.revision {
-                    item.revision = things.revision[row];
-                    item.motion.settings = Settings::of(&things.props[row]);
-                }
-            }
-            item.motion.step(delta);
-        }
-    }
-
     pub fn items(&self) -> &[Rotation] {
         &self.items
     }
@@ -513,6 +489,74 @@ impl Rotations {
 
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+}
+
+impl Rotation {
+    /// The motion reads its authored settings every step in Python; here
+    /// only when the thing was written since.
+    fn refresh(&mut self, world: &World) {
+        if let Some(row) = world.things.row(self.handle) {
+            if world.things.revision[row] != self.revision {
+                self.revision = world.things.revision[row];
+                self.motion.settings = Settings::of(&world.things.props[row]);
+            }
+        }
+    }
+}
+
+fn fire(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, output: &str) {
+    let e = host.thing_ref(prop);
+    io.fire_output(host, e, output, None, None);
+}
+
+/// `PropSession.update_rotations(delta)`: every Rotate a tick further;
+/// `OnRotateStopped` of one that comes to rest.
+pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
+    host.state.rotations.pickup_clock += delta;
+    for i in 0..host.state.rotations.items.len() {
+        let item = &mut host.state.rotations.items[i];
+        item.refresh(host.world);
+        if item.motion.step(delta) {
+            let prop = item.handle;
+            fire(io, host, prop, "OnRotateStopped");
+        }
+    }
+}
+
+/// A Prop's rotate inputs (`start_rotate`, `stop_rotate`, `toggle_rotate`,
+/// `reverse_rotate`, `set_rotate_speed`); nothing for a Prop without Rotate.
+pub fn input(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, input: &str, param: &str) {
+    let items = &mut host.state.rotations.items;
+    let Some(item) = items.iter_mut().find(|i| i.handle == prop) else {
+        return;
+    };
+    item.refresh(host.world);
+    let motion = &mut item.motion;
+    let turn_back = input == "reverserotate" && motion.settings.mode == Mode::Turn;
+    let start = match input {
+        "startrotate" => true,
+        "stoprotate" => false,
+        "togglerotate" => !motion.running,
+        "reverserotate" if turn_back => !motion.running,
+        "reverserotate" => {
+            motion.direction = -motion.direction;
+            return;
+        }
+        _ => {
+            if let Some(speed) = fio_logic::pystr::py_float_parse(param) {
+                motion.speed = rotate_speed(Some(&Value::Float(speed)));
+            }
+            return;
+        }
+    };
+    if start {
+        if motion.start() {
+            fire(io, host, prop, "OnRotateStarted");
+        }
+    } else if motion.stop() && !motion.moving() {
+        // (One still coasting reports it when it has come to rest.)
+        fire(io, host, prop, "OnRotateStopped");
     }
 }
 

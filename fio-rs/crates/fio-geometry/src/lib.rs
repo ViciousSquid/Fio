@@ -23,7 +23,9 @@
 //! * [`faces`] — face material records and the legacy migration.
 //! * [`placement`] — bounds resolver, spin rotations, ray tests, frames,
 //!   map-layout conversions.
-//! * [`kinds`], [`tool_textures`], [`patch`], [`load`].
+//! * [`kinds`], [`tool_textures`], [`load`].
+//! * [`patch`] and `patch_*` — curves: the authored block, the drawn
+//!   surface, where curves touch, the curve tools and corner texturing.
 //!
 //! Records are `fio_json::Map`s so unknown keys survive every operation.
 
@@ -35,6 +37,10 @@ pub mod kernel;
 pub mod kinds;
 pub mod load;
 pub mod patch;
+pub mod patch_corner;
+pub mod patch_mesh;
+pub mod patch_seams;
+pub mod patch_tools;
 pub mod placement;
 pub mod planes;
 pub mod py;

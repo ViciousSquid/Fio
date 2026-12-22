@@ -35,8 +35,6 @@ pub(crate) struct Tools {
     pub(crate) hitboxes: bool,
     pub(crate) sounds: bool,
     pub(crate) reach: SoundReach,
-    /// The editor's ground grid the scene holds: how far, and its step.
-    ground: Option<(i64, i64)>,
 }
 
 impl Tools {
@@ -52,7 +50,6 @@ impl Tools {
             hitboxes: false,
             sounds: false,
             reach: Default::default(),
-            ground: None,
         }
     }
 }
@@ -527,18 +524,6 @@ impl App {
     /// or out of Play: nothing, a few checks.
     pub(crate) fn sync_debug_draw(&mut self) {
         let t = &mut self.tools;
-        // Editing: the ground grid (G), made again when it is sized.
-        let ground = (self.session.is_none() && self.ui.ground_grid && self.opts.view_shot.is_none())
-            .then_some((self.ui.world_size, self.ed.grid.size));
-        if ground.is_some() {
-            if t.ground != ground {
-                let (half, step) = ground.unwrap_or_default();
-                self.scene.debug.set(debug_draw::editor_grid(half, step), Vec::new(), Vec::new());
-                t.ground = ground;
-            }
-            return;
-        }
-        t.ground = None;
         let Some(s) = self.session.as_ref().filter(|_| t.grid || t.hitboxes || t.sounds) else {
             if !self.scene.debug.is_empty() {
                 self.scene.debug.set(Vec::new(), Vec::new(), Vec::new());

@@ -30,6 +30,7 @@ mod menus;
 pub(crate) use menus::Pending;
 #[path = "surface_inspector_ui.rs"]
 pub(crate) mod surface_inspector_ui;
+pub(crate) use surface_inspector_ui::texture_size;
 #[cfg(test)]
 #[path = "surface_tests.rs"]
 mod surface_tests;
@@ -136,8 +137,8 @@ pub(crate) struct UiState {
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     /// Tools > Cutscenes....
     pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
-    /// What the 2D views show over their image (`view2d_things`).
-    pub things2d: crate::view2d_things::ThingViews,
+    /// The models and icons `Editor::shapes` was told of.
+    pub(crate) shapes_seen: Option<(u64, usize)>,
     /// The edited brushes' vertex, edge or face handles (`view2d_tools`).
     pub(crate) handles3: crate::view2d_tools::HandlesCache,
     /// The brushes flashing after a paste, and until when.
@@ -158,6 +159,8 @@ pub(crate) struct UiState {
     pub(crate) terrain_pull: Option<crate::view2d_tools::TerrainPull>,
     /// The selected terrain's height range: (terrains, index, range).
     pub(crate) terrain_range: std::cell::RefCell<Option<(usize, usize, [f64; 2])>>,
+    /// The Curves panel and what of curves the views hold.
+    pub curves: crate::curves_ui::CurvesWin,
     /// Tools > Custom Items..., and the reports, Colours and About a
     /// plugin (`windows_ui`).
     pub items: Option<crate::items_ui::ItemsWin>,
@@ -209,6 +212,12 @@ pub(crate) struct UiState {
     pub view_distance: fio_app::view_distance::ViewDistance,
     /// The bottom bar's Cam box: Play's camera, now or when it starts.
     pub camera_mode: fio_sim::play_camera::CameraMode,
+    /// The Display box, and what it showed before `r_wireframe` turned
+    /// Wireframe on (`_display_before_wireframe`).
+    pub display: fio_app::brush_shapes::Display,
+    pub display_before: fio_app::brush_shapes::Display,
+    /// View > Opaque Triggers (`show_triggers_as_solid`).
+    pub opaque_triggers: bool,
     /// The Asset Browser dock (`asset_browser_ui`).
     pub(crate) assets: asset_browser_ui::Browser,
 }
@@ -252,7 +261,7 @@ impl UiState {
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
             cutscene: Default::default(),
-            things2d: Default::default(),
+            shapes_seen: None,
             handles3: Default::default(),
             flash: None,
             link: None,
@@ -263,6 +272,7 @@ impl UiState {
             menu_skip: false,
             terrain_pull: None,
             terrain_range: Default::default(),
+            curves: Default::default(),
             items: None,
             windows: Default::default(),
             csg: Default::default(),
@@ -293,6 +303,9 @@ impl UiState {
             console_overlay: false,
             view_distance: Default::default(),
             camera_mode: Default::default(),
+            display: Default::default(),
+            display_before: Default::default(),
+            opaque_triggers: true,
             assets: {
                 let mut b = asset_browser_ui::Browser::default();
                 b.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
@@ -365,6 +378,7 @@ pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
                 .filter(|s| !s.is_empty())
             {
                 Some(n) => format!("Brush {r}: {n}"),
+                None if fio_geometry::brush::is_curve(rec) => format!("Curve {r}"),
                 None => format!("Brush {r}"),
             }
         }
@@ -395,6 +409,20 @@ impl App {
         ui.ctx()
             .layer_painter(egui::LayerId::background())
             .rect_filled(screen, 0.0, crate::qt::p().backdrop);
+        if self.kiosk.on && self.playing() {
+            // The game has the window (`enter_kiosk_mode`): no bars, no
+            // docks, and none of the editor's work for them.
+            self.ui.hovered_view = None;
+            self.ui.pointer_world = None;
+            self.ui.scene_visible = true;
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                let all = ui.available_rect_before_wrap();
+                self.view3d(ui, all);
+            });
+            self.dialogs(ui.ctx());
+            self.pos_window(ui.ctx());
+            return;
+        }
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
         bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
         // Qt's order: the status bar spans the window; the tool strip runs
@@ -423,6 +451,7 @@ impl App {
         self.logic_graph_window(ui.ctx());
         self.logic_wizard_window(ui.ctx());
         self.cutscene_window(ui.ctx());
+        self.curves_window(ui.ctx());
         self.tool_windows(ui.ctx());
         self.walls_window(ui.ctx());
         self.items_window(ui.ctx());
@@ -434,6 +463,7 @@ impl App {
             return;
         }
         self.logic_graph_keys(ui.ctx());
+        self.bend_keys(ui);
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -451,16 +481,7 @@ impl App {
         // in the editor and in Play; presses closer than half a second
         // apart are ignored.
         if k(Modifiers::NONE, Key::F11) {
-            let now = std::time::Instant::now();
-            if self
-                .ui
-                .renderer_cycled
-                .is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5)
-            {
-                self.ui.renderer_cycled = Some(now);
-                let next = self.renderer.next();
-                self.choose_renderer(next);
-            }
+            self.cycle_renderer();
         }
         if self.playing() {
             return;
@@ -473,6 +494,7 @@ impl App {
         self.decal_keys(ui);
         self.surface_keys(ui);
         self.brush_keys(ui);
+        self.curve_keys(ui);
         self.tool_keys(ui);
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::SHIFT, Key::Space) {
@@ -556,6 +578,18 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    /// `cycle_renderer`: the next renderer; asked again within half a
+    /// second, it does nothing.
+    pub(crate) fn cycle_renderer(&mut self) {
+        let now = std::time::Instant::now();
+        let last = self.ui.renderer_cycled;
+        if last.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
+            self.ui.renderer_cycled = Some(now);
+            let next = self.renderer.next();
+            self.choose_renderer(next);
         }
     }
 
@@ -699,7 +733,6 @@ impl App {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            let not_yet = "Not in the native editor yet";
             ui.label("Grid Size:");
             egui::ComboBox::from_id_salt("bar-grid-size")
                 .width(70.0)
@@ -735,18 +768,15 @@ impl App {
                 self.set_cull_distance(distance as f64);
             }
             ui.add_space(8.0);
-            let combo = |ui: &mut egui::Ui, label: &str, id: &str, text: &str| {
-                ui.label(label);
-                ui.add_enabled_ui(false, |ui| {
-                    egui::ComboBox::from_id_salt(id)
-                        .selected_text(text)
-                        .show_ui(ui, |_| {});
-                })
-                .response
-                .on_disabled_hover_text(not_yet);
-                ui.add_space(8.0);
-            };
-            combo(ui, "Display:", "bar-display", "Textured");
+            ui.label("Display:");
+            egui::ComboBox::from_id_salt("bar-display")
+                .selected_text(self.ui.display.name())
+                .show_ui(ui, |ui| {
+                    for m in fio_app::brush_shapes::Display::ALL {
+                        ui.selectable_value(&mut self.ui.display, m, m.name());
+                    }
+                });
+            ui.add_space(8.0);
             // Play's camera (`set_camera_mode`): at once in Play, else what
             // Play starts with. It follows the `cam` command and loads.
             ui.label("Cam:");
@@ -993,13 +1023,16 @@ impl App {
             rect,
             resp.contains_pointer(),
             |app, o| {
-                let p = crate::view2d_things::place(&app.ed.world, o)?;
+                let p = crate::view2d_tools::place(&app.ed.world, o)?;
                 app.project(rect, p.into())
             },
             |app, p| app.ed.nearest_3d(&crate::view3d_tools::camera(&cam, rect), [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64]).map(|n| n.0),
         );
         // Face Mode and the middle click's face pick (the Asset Browser);
         // the Decal tool takes the left button first.
+        if self.view3d_curves(ui, rect, &resp) {
+            return;
+        }
         let decals = self.view3d_decals(ui, rect, &resp);
         self.view3d_faces(ui, rect, &resp);
         let sculpting = !decals && self.view3d_terrain(ui, rect, &resp);
@@ -1076,9 +1109,27 @@ impl App {
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
         // inside them and the entities' names, over the image.
         let font = crate::qt::font(ui).family;
+        // The ground, a picture's width past the view: made again rarely.
+        {
+            let (a, b) = (to_w(rect.left_top()), to_w(rect.right_bottom()));
+            let (lo, hi) = ([0, 1].map(|k| a[k].min(b[k])), [0, 1].map(|k| a[k].max(b[k])));
+            if self.scene.marks.sync_ground(&self.ed.world, idx, lo, hi, v.zoom) {
+                ui.ctx().request_repaint();
+            }
+        }
+        let over = crate::view_overlay_ui::Over { painter: &painter, view: &v, centre: c, rect, family: &font };
+        over.terrain_names(&self.scene.marks.ground[idx].labels);
         crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
-        self.things_2d(ui, &painter, idx, rect, font);
-        self.draw_reaches(&painter, kind, &v, c, rect);
+        over.directions(self.scene.labels_2d().0);
+        over.trigger_boxes(&self.ed.world, &self.ed.selection);
+        if self.ui.settings.show_connections {
+            over.link_words(&self.scene.marks);
+        }
+        over.camera(&self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam));
+        type_labels_2d(&painter, self.scene.labels_2d().0, idx, &v, c, rect, font.clone());
+        if let Some(b) = self.ui.view_filters.cordon_box() {
+            over.cordon(b);
+        }
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)
@@ -1096,6 +1147,9 @@ impl App {
         );
         self.draw_decal_handles(&painter, kind, to_s);
         self.tools_2d(ui, &painter, kind, rect);
+        if let Some((from, to, hits)) = self.marquee_2d(kind, ui.input(|i| i.modifiers.alt)) {
+            over.marquee(&self.ed.world, &hits, from, to);
+        }
         // The tags last: over every brush, entity and handle.
         tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
@@ -1167,11 +1221,12 @@ impl App {
             ctrl: m.command || m.ctrl,
         };
         let hovered = resp.hovered() || resp.contains_pointer();
+        let (curves_press, curves_wheel) = self.view2d_curves(ui, &painter, idx, hovered, &to_s, &to_w);
         if hovered {
             self.ui.hovered_view = Some(idx);
             if let Some(p) = ptr {
                 self.ui.pointer_world = Some((kind, to_w(p)));
-                if notches != 0.0 {
+                if notches != 0.0 && !curves_wheel {
                     if (mods.shift || mods.ctrl) && !self.playing() && self.ed.wheel_light().is_some() {
                         self.edit(Command::LightWheel { up: notches > 0.0, intensity: !mods.shift });
                     } else {
@@ -1184,6 +1239,7 @@ impl App {
                     self.ui.menu_at[idx] = self.ed.grid.snap2(to_w(p));
                     let zoom = self.ui.views[idx].zoom;
                     self.ui.menu_targets = self.ed.convert_targets(kind, to_w(p), zoom);
+                    self.read_convert_style();
                 }
             }
         }
@@ -1200,7 +1256,7 @@ impl App {
             ui,
             rect,
             hovered,
-            |app, o| crate::view2d_things::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
+            |app, o| crate::view2d_tools::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
             |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
         );
         if hovered && !linking && !self.playing() {
@@ -1216,9 +1272,9 @@ impl App {
         }
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
-        let fresh = pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !self.carrying();
+        let fresh = pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press && !self.carrying();
         let resizing = resizing || self.pull_terrain(ui, kind, ptr.map(to_w), fresh, down, zoom);
-        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking {
+        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
             let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));
             if let Some(p) = from {
@@ -1288,6 +1344,7 @@ impl App {
         let mut place: Option<&'static str> = None;
         let mut convert: Option<Command> = None;
         let mut to_terrain = None;
+        let (mut to_curve, mut curve_act) = (None, None);
         let targets = &self.ui.menu_targets;
         let item = |ui: &mut egui::Ui,
                     label: &str,
@@ -1313,6 +1370,13 @@ impl App {
             // can become, in one "Convert To:" submenu; back to a plain
             // brush on the menu itself.
             let t = targets;
+            if let Some(rec) = t.curve.and_then(|h| self.ed.world.brushes.record(h)) {
+                // A curve is only a surface: its own commands.
+                curve_act = crate::curves_ui::curve_menu(ui, rec);
+                ui.separator();
+            } else if t.brush.is_some() && !t.brush_locked {
+                to_curve = self.brush_to_curve_menu(ui);
+            }
             let mut conv = |ui: &mut egui::Ui, label: &str, c: Option<Command>, tip: &str| {
                 let enabled = c.is_some();
                 if ui.add_enabled(enabled, egui::Button::new(label)).on_hover_text(tip).clicked() {
@@ -1410,6 +1474,13 @@ impl App {
             }
             crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         });
+        if let (Some(a), Some(h)) = (curve_act, self.ui.menu_targets.curve) {
+            self.run_curve_act(h, a);
+        }
+        if let (Some(kind), Some(h)) = (to_curve, self.ui.menu_targets.brush) {
+            self.edit_now(Command::Select(vec![ObjectRef::Brush(h)]));
+            self.create_curve(kind, (3, 3));
+        }
         if let Some(b) = to_terrain {
             self.convert_brush_to_terrain(b);
         }
@@ -1719,15 +1790,15 @@ fn tags_2d(painter: &egui::Painter, tags: &[fio_app::scene::Tag2D], v: &View2D, 
 /// in white at 180; a mover's or door's tiny arrow beside it for the way
 /// it travels, the first thing left off when the brush is short. Only
 /// brushes in view are placed.
-pub(crate) fn type_labels_2d(
-    s: &mut crate::sheet2d::Sheet<'_>,
+fn type_labels_2d(
+    painter: &egui::Painter,
     labels: &[fio_app::scene::Label2D],
     idx: usize,
+    v: &View2D,
+    c: [f64; 2],
+    rect: Rect,
     family: egui::FontFamily,
 ) {
-    let (v, rect) = (s.v, s.rect);
-    let c = [rect.center().x as f64, rect.center().y as f64];
-    let layout = |text: String, font: egui::FontId, colour: Color32| s.ctx.fonts_mut(|f| f.layout_no_wrap(text, font, colour));
     use fio_app::type_labels::{fit_label, MOTION_ARROW};
     let text_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 180);
     let arrow_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 200);
@@ -1735,7 +1806,7 @@ pub(crate) fn type_labels_2d(
     let font = |points: u32| egui::FontId::new(points as f32 * 4.0 / 3.0, family.clone());
     for l in labels {
         let hull = &l.hulls[idx];
-        if hull.len() < 3 || l.text.is_empty() {
+        if hull.len() < 3 {
             continue;
         }
         let outline: Vec<[f64; 2]> = hull
@@ -1758,13 +1829,13 @@ pub(crate) fn type_labels_2d(
         }
         let motion = l.motion[idx];
         let measure = |points: u32| {
-            let g = layout(l.text.to_string(), font(points), text_colour);
+            let g = painter.layout_no_wrap(l.text.to_string(), font(points), text_colour);
             (g.size().x as f64, g.size().y as f64)
         };
         let Some(fit) = fit_label(&outline, motion.is_some(), measure) else {
             continue;
         };
-        let galley = layout(l.text.to_string(), font(fit.points), text_colour);
+        let galley = painter.layout_no_wrap(l.text.to_string(), font(fit.points), text_colour);
         let (w, h) = (galley.size().x, galley.size().y);
         let a = fit.angle.to_radians() as f32;
         let tc = fit.text_centre();
@@ -1773,23 +1844,23 @@ pub(crate) fn type_labels_2d(
         let half = vec2(w / 2.0, h / 2.0);
         let corner = pos2(tc[0] as f32, tc[1] as f32)
             - vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
-        s.out.push(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a).into());
+        painter.add(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a));
         if let (true, Some(deg)) = (fit.arrow, motion) {
             let ac = fit.arrow_centre();
             let o = pos2(ac[0] as f32, ac[1] as f32);
             let r = (deg as f32).to_radians();
             let turn =
                 |x: f32, y: f32| o + vec2(x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
-            let m = MOTION_ARROW as f32;
-            s.out.push(egui::Shape::line_segment(
-                [turn(-m / 2.0, 0.0), turn(m / 2.0 - 2.0, 0.0)],
+            let s = MOTION_ARROW as f32;
+            painter.line_segment(
+                [turn(-s / 2.0, 0.0), turn(s / 2.0 - 2.0, 0.0)],
                 Stroke::new(1.5, arrow_colour),
-            ));
-            s.out.push(egui::Shape::convex_polygon(
+            );
+            painter.add(egui::Shape::convex_polygon(
                 vec![
-                    turn(m / 2.0, 0.0),
-                    turn(m / 2.0 - 4.0, -3.0),
-                    turn(m / 2.0 - 4.0, 3.0),
+                    turn(s / 2.0, 0.0),
+                    turn(s / 2.0 - 4.0, -3.0),
+                    turn(s / 2.0 - 4.0, 3.0),
                 ],
                 arrow_colour,
                 Stroke::NONE,

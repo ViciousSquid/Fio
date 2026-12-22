@@ -9,15 +9,12 @@ use egui::{pos2, vec2, Color32, Pos2, Rect, Shape, Stroke};
 use fio_editor::component::ComponentMode;
 use fio_editor::gesture::Mods;
 use fio_editor::gizmo::{self, plane_axes, Camera, GizmoDrag, GizmoHandle, GizmoMode, Layout, AXES};
-use fio_app::view_marks::Line3;
 use fio_editor::link::wires_of;
 use fio_editor::{marks, pick, Command};
 use fio_math::DVec3;
-use fio_world::store::thing_flags;
 use fio_world::{Handle, ObjectRef};
 
 use crate::sheet2d::{cut, line, rgb, rgba, text, Pen};
-use crate::view2d_things::colour;
 use crate::view2d_tools::{wedge, COLD, HOT};
 use crate::App;
 
@@ -208,7 +205,6 @@ impl App {
             self.ed.manip.hover = hover.and_then(|q| self.ed.component_under_3d(&cam, q));
         }
         let mut g = Glass { cam, rect, out: Vec::new() };
-        self.light_volumes_3d(&mut g);
         self.components_3d(&mut g);
         if gizmo_free {
             self.gizmo_3d(ctx, &mut g, hover);
@@ -292,41 +288,6 @@ impl App {
             }
         }
         best
-    }
-
-    /// `view_light_volumes.paint`.
-    fn light_volumes_3d(&self, g: &mut Glass) {
-        let things = &self.ed.world.things;
-        for r in 0..things.len() {
-            if &*things.kind[r] != "lightvolume" || things.flags[r] & thing_flags::HIDDEN != 0 {
-                continue;
-            }
-            let o = ObjectRef::Thing(things.handle(r));
-            if self.ed.view_hidden.contains(&o) {
-                continue;
-            }
-            let (pos, props): ([f64; 3], _) = (things.pos[r].into(), &things.props[r]);
-            let chosen = self.ed.selection.contains(&o);
-            let c = colour(props, WHITE);
-            let (lo, hi) = pick::light_volume_box(pos, props);
-            let (pen, a) = if chosen { (Pen::Solid(1.6), 255) } else { (Pen::Dash(1.0), 150) };
-            g.cuboid(DVec3::from_array, lo, hi, pen, rgba(c, a));
-            let Some(src) = g.at(pick::light_volume_source(pos, props).into()) else { continue };
-            if !chosen {
-                g.out.push(Shape::circle_filled(src, 4.5, rgba(c, 90)));
-                g.ring(src, 4.5, 1.0, rgba(c, 200));
-                continue;
-            }
-            let yellow = rgb([255, 220, 0]);
-            if let Some(centre) = g.at(pos.into()) {
-                g.seg(centre, src, Pen::Dot(1.0), yellow);
-            }
-            g.out.push(Shape::circle_filled(src, 6.0, yellow));
-            g.ring(src, 6.0, 1.0, Color32::BLACK);
-            for d in [vec2(6.0, 0.0), vec2(0.0, 6.0)] {
-                g.seg(src - d, src + d, Pen::Solid(1.0), Color32::BLACK);
-            }
-        }
     }
 
     /// `draw_component_overlay`: over the geometry they belong to.
@@ -415,24 +376,6 @@ impl App {
                 None => g.cuboid(|p| pos + DVec3::from_array(p), [-8.0; 3], [8.0; 3], pen, c),
             }
         }
-    }
-
-    /// The connection lines of the 3D view (`_gather_io_connections`), for
-    /// the lines' pass, and whether the 2D views show theirs (F12).
-    pub(crate) fn sync_links_3d(&mut self) {
-        let shown = self.ui.settings.show_connections;
-        if let Some(g) = self.gfx.as_mut() {
-            g.marks.show_links = shown;
-        }
-        let on = shown && !self.playing();
-        let key = (self.scene.marks.lines_version, on);
-        if self.ui.things2d.links3d == Some(key) {
-            return;
-        }
-        self.ui.things2d.links3d = Some(key);
-        let lines = if on { self.scene.marks.link_lines() } else { Vec::new() };
-        let ends = |l: Line3| [l.a[0], l.a[1], l.a[2], l.b[0], l.b[1], l.b[2], l.colour[0], l.colour[1], l.colour[2]];
-        self.scene.collision.set_links(lines.into_iter().map(ends).collect());
     }
 
     /// `IOLinkOverlay.paint`: the picked entity's wires over Play. The world

@@ -138,6 +138,10 @@ pub struct TerrainView {
     pub ground: Ground,
     /// Left out by Filter > Terrain.
     pub hidden: bool,
+    /// The terrains the Terrain Editor's W/F draws as lines, by their key
+    /// (never saved, as Python's), and a count of its changes.
+    pub lines: std::collections::BTreeSet<String>,
+    pub lines_version: u64,
     /// Grass sways in view: every frame is another picture.
     pub animating: bool,
     /// Build where asked (scripted runs: every run draws the same frames).

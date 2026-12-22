@@ -30,73 +30,6 @@ fn flag(rec: &Map, k: &str) -> bool {
 
 pub use fio_geometry::gravity::parse_direction;
 
-/// The tag colours a brush or an entity may wear (`colour_icon_map`), each
-/// `assets/circ_<name>.png`.
-pub const TAGS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "pink", "white"];
-
-/// How a view shows a world direction (`_view_mark`): along the screen (y
-/// down), away from the viewer or towards them.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum DirMark {
-    Arrow([f32; 2]),
-    Cross,
-    Dot,
-}
-
-fn view_mark(d: [f64; 3], kind: ViewKind) -> DirMark {
-    let (a1, a2) = kind.axes();
-    let (sx, sy) = (d[a1], screen_sign(kind) * d[a2]);
-    if sx.abs() + sy.abs() > 0.5 {
-        let l = sx.hypot(sy);
-        return DirMark::Arrow([(sx / l) as f32, (sy / l) as f32]);
-    }
-    // The viewer looks from +Y in Top, +Z in Front, -X in Side.
-    let towards = match kind {
-        ViewKind::Top => d[1],
-        ViewKind::Front => d[2],
-        ViewKind::Side => -d[0],
-    };
-    if towards > 0.0 {
-        DirMark::Dot
-    } else {
-        DirMark::Cross
-    }
-}
-
-/// The arrows a gravity volume and a dolly zoom trigger show
-/// (`gravity_view_mark`, `dolly_view_mark`).
-pub fn direction_marks(rec: &Map) -> Vec<crate::scene::DirMarks> {
-    let mut out = Vec::new();
-    let mut add = |d: [f64; 3], colour: [u8; 4]| {
-        out.push(crate::scene::DirMarks { views: ViewKind::ALL.map(|k| view_mark(d, k)), colour });
-    };
-    if flag(rec, "is_gravity_volume") {
-        let strength = rec.get("gravity_strength").and_then(py_float).unwrap_or(1.0);
-        if !(strength.is_finite() && strength < fio_physics::gravity_volumes::ZERO_G) {
-            let on = match rec.get("gravity_enabled") {
-                None => true,
-                Some(Value::Str(s)) => !["false", "0", "no", "off", ""].contains(&s.trim().to_lowercase().as_str()),
-                Some(v) => v.truthy(),
-            };
-            let d = parse_direction(rec.get("gravity_direction")).unwrap_or([0.0, -1.0, 0.0]);
-            add(d, [200, 160, 255, if on { 210 } else { 90 }]);
-        }
-    }
-    if flag(rec, "is_trigger") && flag(rec, "dolly_zoom") {
-        let word = rec.get("dolly_direction").and_then(Value::as_str).unwrap_or("auto").trim().to_lowercase();
-        // `dolly_zoom.DIRECTIONS`.
-        let d = match word.as_str() {
-            "east" => [1.0, 0.0, 0.0],
-            "west" => [-1.0, 0.0, 0.0],
-            "north" => [0.0, 0.0, 1.0],
-            "south" => [0.0, 0.0, -1.0],
-            _ => return out,
-        };
-        add(d, [240, 128, 0, 220]);
-    }
-    out
-}
-
 /// `view_2d.gravity_label`: GRAVITY and the way it pulls (ZERO-G below
 /// `gravity_volumes.ZERO_G`), " (OFF)" while disabled.
 pub fn gravity_label(rec: &Map) -> String {
@@ -146,6 +79,73 @@ pub fn label_text(rec: &Map) -> Option<String> {
         parts.push(if flag(rec, "collision_of") { "COLLISION".into() } else { tool.to_uppercase() });
     }
     (!parts.is_empty()).then(|| parts.join(" / "))
+}
+
+/// A direction as a view shows it (`_view_mark`): an arrow, the way it
+/// points on screen (y down); out of the screen a dot, into it a cross.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SeenAs {
+    Arrow(f64, f64),
+    Dot,
+    Cross,
+}
+
+/// The way a gravity volume pulls or a dolly zoom's walk runs, in each view.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirectionMark {
+    pub colour: [u8; 4],
+    pub seen: [SeenAs; 3],
+}
+
+/// `_view_mark(vector, view_type)`.
+pub fn seen_as(v: [f64; 3], kind: ViewKind) -> SeenAs {
+    let (a1, a2) = kind.axes();
+    let (x, y) = (v[a1], v[a2] * screen_sign(kind));
+    if x.abs() + y.abs() > 0.5 {
+        let l = x.hypot(y);
+        return SeenAs::Arrow(x / l, y / l);
+    }
+    // Out of the screen is right x up: from above +Y, from the front +Z,
+    // and from the side -X.
+    let towards = match kind {
+        ViewKind::Top => v[1],
+        ViewKind::Front => v[2],
+        ViewKind::Side => -v[0],
+    };
+    if towards > 0.0 {
+        SeenAs::Dot
+    } else {
+        SeenAs::Cross
+    }
+}
+
+/// `gravity_view_mark` and `dolly_view_mark`: the marks on a brush.
+pub fn direction_marks(rec: &Map) -> Vec<DirectionMark> {
+    use fio_geometry::gravity;
+    let mut out = Vec::new();
+    let mut push = |v: [f64; 3], colour: [u8; 4]| out.push(DirectionMark { colour, seen: ViewKind::ALL.map(|k| seen_as(v, k)) });
+    if flag(rec, "is_gravity_volume") {
+        let strength = rec.get("gravity_strength").map_or(Some(1.0), py_float).filter(|s| s.is_finite()).unwrap_or(1.0);
+        if strength >= 1e-3 {
+            let down = rec.get("gravity_direction").and_then(|v| parse_direction(Some(v))).unwrap_or([0.0, -1.0, 0.0]);
+            let alpha = if gravity::flag(rec.get("gravity_enabled"), true) { 210 } else { 90 };
+            push(down, [200, 160, 255, alpha]);
+        }
+    }
+    if flag(rec, "is_trigger") && flag(rec, "dolly_zoom") {
+        let word = rec.get("dolly_direction").map(fio_logic::pystr::py_str).unwrap_or_default().trim().to_lowercase();
+        let walk = match word.as_str() {
+            "east" => Some([1.0, 0.0, 0.0]),
+            "west" => Some([-1.0, 0.0, 0.0]),
+            "north" => Some([0.0, 0.0, 1.0]),
+            "south" => Some([0.0, 0.0, -1.0]),
+            _ => None,
+        };
+        if let Some(v) = walk {
+            push(v, [240, 128, 0, 220]);
+        }
+    }
+    out
 }
 
 /// Whether the brush is drawn as a mover door (half blue, half orange):

@@ -290,7 +290,12 @@ impl ModelPreview {
         if self.hold > 0.0 {
             self.hold -= dt;
             if self.hold <= 0.0 {
-                self.motion.toggle();
+                // `toggle()`.
+                if self.motion.running {
+                    self.motion.stop();
+                } else {
+                    self.motion.start();
+                }
             }
         } else if self.motion.step(dt) && self.settings.0 == model_rotate::Mode::Turn {
             self.hold = TURN_HOLD;

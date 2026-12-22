@@ -16,7 +16,8 @@
 //!
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
 //! FILE.ppm` (with --frames: write the last frame), `--view-shot FILE.ppm`
-//! (with --frames: the 3D view's own target, no UI), `--select-brush ROW`,
+//! (with --frames: the 3D view's own target, no UI), `--mode NAME` (the
+//! Display box: `"Solid Lit"`), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--renderer Classic|Advanced` (this
 //! run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
@@ -51,6 +52,7 @@ mod focus_ui;
 mod console_ui_tests;
 mod console_view;
 mod cookies;
+mod curves_ui;
 mod debug_tables_ui;
 mod forms_ui;
 mod gfx;
@@ -71,9 +73,13 @@ mod hud_text;
 mod io_ui;
 mod items_ui;
 mod key_hud;
+mod lens_gfx;
 mod level_change;
+#[cfg(test)]
+mod level_change_tests;
 mod marks_gfx;
 mod marks_ui;
+mod kiosk;
 mod mirror_gfx;
 mod mirror_ui;
 mod csg_ui;
@@ -91,6 +97,7 @@ mod passes;
 mod play_ui;
 mod preview_ui;
 mod portal_gfx;
+mod probe_gfx;
 mod procedural_ui;
 mod profiler;
 mod props_ui;
@@ -105,10 +112,10 @@ mod terrain_brush;
 mod terrain_edit_ui;
 mod sheet2d;
 mod ui;
-mod view2d_things;
 mod view2d_tools;
 mod view3d_tools;
 mod view_messages;
+mod view_overlay_ui;
 mod visgroups_ui;
 mod windows_ui;
 
@@ -224,6 +231,8 @@ pub(crate) struct App {
     /// breathes by (`ViewHud._fill_underwater_rect`).
     pub(crate) underwater: Option<[f64; 3]>,
     pub(crate) underwater_clock: Instant,
+    /// The water on Play's lens.
+    lens: fio_app::lens_water::LensWater,
     play_cam: Option<Camera>,
     /// What the HUD needs to know of it.
     play_view: hud::View,
@@ -247,6 +256,8 @@ pub(crate) struct App {
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
+    /// The game alone in the window (`kiosk.rs`).
+    pub(crate) kiosk: kiosk::Kiosk,
     /// Save games being written and read (`savegame_ui`).
     pub(crate) saves: savegame_ui::Saves,
     /// The autosave thread and when the next is due (`autosave_ui`).
@@ -288,6 +299,11 @@ pub(crate) struct App {
     pub(crate) collision: collision_ui::CollisionState,
     /// What the console's own tools keep (`console_tools.rs`).
     pub(crate) tools: console_tools::Tools,
+}
+
+/// The clock the animated textures play by: unpaused Play seconds.
+fn texture_clock(s: &PlaySession) -> f64 {
+    s.render_clock()
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -612,6 +628,7 @@ impl App {
             self.play_cam = None;
             self.hud = None;
             self.underwater = None;
+            self.lens.clear();
             return;
         };
         let held = self.held();
@@ -650,6 +667,10 @@ impl App {
         let s = self.session.as_ref().unwrap();
         // A zoomed GUI screen takes the camera.
         let mut cam = camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.view().eye));
+        if s.gui_camera().is_none() {
+            // A cinematic's shot, a dolly zoom.
+            cam.fov_y = s.view_fov() as f32;
+        }
         let mode = s.play_camera.mode();
         if mode == CameraMode::Overhead && !s.play_camera.changing() && !s.cutscene.active() {
             // Nothing is near a camera so high: a further near plane tells
@@ -691,7 +712,9 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
-        self.underwater = s.player.eye_underwater.then(|| {
+        let player = !s.cutscene.active();
+        let under = player && s.player.eye_underwater;
+        self.underwater = under.then(|| {
             let t = &s.player.water_tint;
             if t.len() >= 3 {
                 [t[0], t[1], t[2]]
@@ -699,6 +722,10 @@ impl App {
                 [0.0, 0.4, 0.6]
             }
         });
+        // The lens it leaves wet; it stands still while the game does.
+        let wading = player && fio_app::lens_water::wets_bottom_half(s.player.water_depth_frac, under);
+        let look = s.render_eye();
+        self.lens.frame(if run { dt } else { 0.0 }, under, wading, [look.angle, look.pitch]);
         // The ticks' sounds, heard where the player is (in First Person,
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
@@ -740,6 +767,8 @@ impl App {
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
+            // Play starts from the bend as it is.
+            self.ed.end_bend(true);
             self.freelook = false;
             self.rmb_look = false;
             // The level's speaker sounds and music, decoded as Play starts.
@@ -818,6 +847,15 @@ impl App {
         self.audio.set_volumes(sound, music);
     }
 
+    /// Where the arrows on the animated links are (`_animating_links`): they
+    /// go 0.9 of a link a second. None: they are off, or in Play.
+    fn links_travel(&self) -> Option<f32> {
+        let s = &self.ui.settings;
+        let on = s.show_connections && s.animate_connections && !self.playing() && self.scene.marks.has_io_links();
+        let t = fio_app::clock::since(self.underwater_clock);
+        on.then(|| (t * 0.9).fract() as f32)
+    }
+
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
@@ -837,6 +875,16 @@ impl App {
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
         self.scene.set_filters(filters);
+        let display = if self.playing() {
+            self.ui.display.in_play()
+        } else {
+            self.ui.display
+        };
+        self.scene.set_display(display);
+        let tools = &mut self.scene.tools;
+        tools.shown = self.session.is_none();
+        tools.filled = self.ui.opaque_triggers;
+        tools.opacity = self.ui.settings.tool_opacity;
         // Nodraw faces are drawn while editing and dropped in Play, as
         // Python's renderer does, or by Filter > Nodraw: a uniform, so the
         // mesh is not rewritten either way.
@@ -844,7 +892,8 @@ impl App {
             self.playing() || !self.ui.view_filters.shows(fio_app::filters::group::NODRAW);
         let playing = self.playing();
         if let Some(g) = self.gfx.as_mut() {
-            g.hide_nodraw = hide_nodraw;
+            g.hide_nodraw = hide_nodraw && display != fio_app::brush_shapes::Display::SolidLit;
+            g.display = display;
             g.playing = playing;
         }
         let picked = self.console_pick.as_ref().and_then(|pick| pick.selected);
@@ -908,8 +957,27 @@ impl App {
         self.scene
             .sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
         // The 2D views' icons, wireframes and links, from the same table.
+        let eye_on = self.ui.previews.eye.map(fio_world::ObjectRef::Thing);
+        self.scene.marks.previews = fio_app::view_marks::Previews { sight: eye_on, blast: eye_on };
         self.scene
             .sync_marks(&mut self.ed.world, &selection, self.ui.view_filters.level_version);
+        let links = self.ui.settings.show_connections;
+        self.scene.sync_aids(
+            &self.ed.world,
+            &fio_app::view_aids::Want {
+                playing,
+                links,
+                // The ground grid (G, the toolbar's Grid 3D).
+                grid: (self.ui.ground_grid && self.opts.view_shot.is_none()).then_some((self.ed.grid.size, self.ui.world_size)),
+                selection: &selection,
+                objects_version: self.scene.objects_version,
+            },
+        );
+        let travel = self.links_travel();
+        if let Some(g) = self.gfx.as_mut() {
+            g.marks.show_links = links;
+            g.marks.travel = travel;
+        }
         // A scripted run's render clocks are its frames (`fio_app::clock`).
         if self.opts.max_frames.is_some() {
             fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
@@ -917,13 +985,17 @@ impl App {
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
         self.scene
             .sync_effects(&self.ed.world, self.session.as_ref(), eye);
+        // The GIFs on brush faces, by Play's texture clock.
+        let texture_clock = self.session.as_ref().map(texture_clock);
+        if let Some(t) = self.scene.textures.as_mut() {
+            t.animate(texture_clock);
+        }
         // Play's portals, as their views are drawn.
         self.scene
             .sync_portals(&self.ed.world, self.session.as_ref());
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
-        self.sync_links_3d();
         self.sync_shapes();
         self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
@@ -937,6 +1009,7 @@ impl App {
             Some(s) => s.render_clock(),
             None => self.scene.effects.editor_clock(),
         };
+        self.gui_screens.pose(&self.ed.world, &self.scene.entities);
         self.gui_screens
             .sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near, now);
         // The light the emissive brushes and screens give, GIFs by the
@@ -1051,6 +1124,7 @@ impl App {
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
+        self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
         // Play (the pause menu stops the world and banks none of its time)
@@ -1137,8 +1211,10 @@ impl App {
         // Advanced's material maps still arriving: keep drawing.
         let mut materials_loading = false;
         if let Some(mut g) = self.gfx.take() {
+            g.lens_drops.clear();
+            g.lens_drops.extend(self.lens.rows());
             // ... or its exposure easing toward the view's openness.
-            materials_loading = g.materials_loading() || g.animating();
+            materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
             let frame = render_thread::FrameJob {
@@ -1219,6 +1295,7 @@ impl App {
             return;
         }
         let again = self.playing()
+            || self.links_travel().is_some()
             || self.looking()
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())
@@ -1311,6 +1388,9 @@ impl ApplicationHandler for App {
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
+        if std::mem::take(&mut self.kiosk.at_start) {
+            self.enter_kiosk();
+        }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
@@ -1387,6 +1467,11 @@ impl ApplicationHandler for App {
             }
         }
         match ev {
+            // Closing the game's window asks, as the pause menu's Quit does.
+            WindowEvent::CloseRequested if self.kiosk.on && self.playing() => {
+                self.ask_quit_game();
+                window.request_redraw();
+            }
             WindowEvent::CloseRequested => {
                 // As Python's closeEvent: unsaved changes ask first; the
                 // layout is saved when the frame sees `quit`.
@@ -1516,7 +1601,7 @@ impl App {
                 self.request_redraw();
                 return true;
             }
-            return self.hud_key(k, repeat) || self.pause_key(k, repeat);
+            return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
         }
         if self.looking() && k == KeyCode::Escape {
             self.stop_look();
@@ -1533,6 +1618,43 @@ impl App {
             }
         }
         false
+    }
+}
+
+impl App {
+    /// Play's function keys (`QtGameView.keyPressEvent`), whether the mouse
+    /// is taken or not. True when the key was used.
+    fn play_function_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        if !self.mods.is_empty() {
+            return false;
+        }
+        match k {
+            KeyCode::F1 if !repeat => self.toggle_kiosk(),
+            KeyCode::F6 if !repeat => self.toggle_model_collision(),
+            KeyCode::F11 if !repeat => self.cycle_renderer(),
+            KeyCode::F1 | KeyCode::F6 | KeyCode::F11 => {}
+            _ => return false,
+        }
+        self.request_redraw();
+        true
+    }
+
+    /// F6: the scenery models are solid, or not (`toggle_model_collision`).
+    fn toggle_model_collision(&mut self) {
+        self.whole_world();
+        let Some(s) = self.session.as_mut() else { return };
+        let on = s.toggle_model_collision(&mut self.ed.world);
+        let text = format!("Model Collision: {}", if on { "ON" } else { "OFF" });
+        self.play_toast(text);
+    }
+
+    /// `show_toast` in Play: the console, and the view's message line (the
+    /// status bar is out of sight in kiosk mode).
+    pub(crate) fn play_toast(&mut self, text: String) {
+        self.ui.console.toast(ToastLevel::Info, text.clone(), Some("Play"));
+        let now = self.play_hud.now();
+        self.play_hud.messages.show(1, &text, now);
+        self.ui.status = text;
     }
 }
 
@@ -1645,6 +1767,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         hud: None,
         underwater: None,
         underwater_clock: Instant::now(),
+        lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
         gui_play: Default::default(),
@@ -1675,6 +1798,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         want_grab: false,
         pause: None,
         pause_fx: Default::default(),
+        kiosk: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
         freelook: false,
@@ -1707,12 +1831,14 @@ fn main() {
     let mut ticks = None;
     let mut walk = false;
     let mut play = false;
+    let mut kiosk = false;
     let mut blood_demo: Option<usize> = None;
     let mut screenshot = None;
     let mut view_shot = None;
     let mut film = None;
     let mut turn = 0.0;
     let mut select_brush: Option<usize> = None;
+    let mut display = None;
     let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut renderer = None;
@@ -1745,6 +1871,11 @@ fn main() {
         match a.as_str() {
             "--frames" => max_frames = Some(num(args.next(), "--frames") as u32),
             "--ticks" => ticks = Some(num(args.next(), "--ticks")),
+            "--mode" => {
+                let name = args.next().unwrap_or_default();
+                let all = fio_app::brush_shapes::Display::ALL;
+                display = Some(all.into_iter().find(|d| d.name() == name).expect("--mode needs the Display box's name for it"));
+            }
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
             "--select-thing" => select_thing = Some(num(args.next(), "--select-thing") as usize),
             "--map" => map = args.next().expect("--map needs a path"),
@@ -1861,6 +1992,8 @@ fn main() {
             "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
             "--play" => play = true,
+            // Straight into kiosk mode, as a shipped game starts.
+            "--kiosk" => kiosk = true,
             "--blood-demo" => blood_demo = Some(3),
             a if a.starts_with("--blood-demo=") => {
                 blood_demo = Some(a["--blood-demo=".len()..].parse().expect("--blood-demo=0..3"))
@@ -1907,6 +2040,7 @@ fn main() {
     if max_frames.is_some() || bench.is_some() || suite_out.is_some() {
         if let Some(t) = scene.textures.as_mut() {
             t.wait();
+            t.gifs.wait = true;
         }
         scene.sky.panoramas.wait = true;
     }
@@ -2049,6 +2183,7 @@ fn main() {
         hud: None,
         underwater: None,
         underwater_clock: Instant::now(),
+        lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
         gui_play: Default::default(),
@@ -2079,6 +2214,7 @@ fn main() {
         want_grab: false,
         pause: None,
         pause_fx: Default::default(),
+        kiosk: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
         freelook: false,
@@ -2106,6 +2242,7 @@ fn main() {
     app.load_view_filters();
     app.read_autosave_settings();
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
+    app.ui.display = display.unwrap_or_default();
     let shown = fio_app::settings::get_ini(&app.ui.settings.read_text(), "Display", "always_show_sysmon");
     app.ui.sysmon.on = shown.and_then(|v| fio_app::settings::parse_bool(&v)).unwrap_or(false);
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
@@ -2173,6 +2310,7 @@ fn main() {
             app.console_command(line, false);
         }
     }
+    app.kiosk.at_start = kiosk;
     el.run_app(&mut app).expect("run");
 }
 

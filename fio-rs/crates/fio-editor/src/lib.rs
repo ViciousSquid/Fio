@@ -17,6 +17,8 @@ pub mod collision_edit;
 pub mod command;
 pub mod component;
 pub mod convert;
+pub mod curve_bend;
+pub mod curves;
 pub mod csg;
 pub mod flames;
 pub mod decal_edit;
@@ -42,6 +44,8 @@ pub mod temporary;
 
 pub use component::{ComponentMode, ComponentRef};
 pub use command::{Command, NewEntity, Outcome};
+pub use curve_bend::{BendCommand, BendPart, BendSettings};
+pub use curves::{CurveCommand, PointCommand};
 pub use editor::{
     sky_cycle_value, Arrow, Clip, Editor, EditorError, HD_KEYS, PLACEABLE, SKY_CYCLE,
 };

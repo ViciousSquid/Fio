@@ -50,6 +50,9 @@ pub mod shape {
     pub const DIAMOND: u32 = 10;
     /// A cross (+) about `a`, `extra` px each way, `size` px wide.
     pub const CROSS: u32 = 11;
+    /// The ground under the line `a` to `b`, down (or up) to the height
+    /// `extra`.
+    pub const SLOPE: u32 = 12;
 }
 /// Its pen (Qt's `DashLine`, `DotLine`).
 pub const DASH: u32 = 1 << 8;
@@ -162,6 +165,9 @@ pub struct Previews {
 }
 
 pub struct ViewMarks {
+    /// The terrains, as each 2D view shows them ([`ViewMarks::sync_ground`]).
+    pub ground: [crate::view_ground::Ground; 3],
+    pub terrains: crate::view_ground::Held,
     cursor: Option<Cursor>,
     entities: Vec<Option<Entity>>,
     pub layers: [Pool<Mark>; LAYERS],
@@ -196,6 +202,8 @@ pub struct ViewMarks {
 impl Default for ViewMarks {
     fn default() -> Self {
         ViewMarks {
+            ground: Default::default(),
+            terrains: Default::default(),
             cursor: None,
             entities: Vec::new(),
             layers: std::array::from_fn(|_| Pool::new(Mark::default())),
@@ -373,7 +381,9 @@ impl ViewMarks {
             let mark = |kind: u32, a, b, size, colour| Mark { a, b, size, colour, kind: kind | ALL_VIEWS, ..Mark::default() };
             out.push(mark(shape::LINE | pen, a, b, width, c));
             if l.kind != Kind::Pair {
-                out.push(mark(shape::HEAD, a, b, 10.0, c));
+                // (`tex` 1: an I/O link's, travelling when they are animated.)
+                let tex = u32::from(matches!(l.kind, Kind::Logic | Kind::Io));
+                out.push(Mark { tex, ..mark(shape::HEAD, a, b, 10.0, c) });
             }
             if l.kind == Kind::Nav {
                 out.push(mark(shape::HEAD, b, a, 10.0, c));
@@ -384,6 +394,18 @@ impl ViewMarks {
             pool.place(None, &marks, |m| *m);
         }
         self.lines_version += 1;
+    }
+
+    /// The ground view `i` shows; whether it changed.
+    pub fn sync_ground(&mut self, world: &World, i: usize, lo: [f64; 2], hi: [f64; 2], zoom: f64) -> bool {
+        let changed = self.ground[i].sync(world, &mut self.terrains, fio_editor::ViewKind::ALL[i], lo, hi, zoom);
+        self.version += u64::from(changed);
+        changed
+    }
+
+    /// Whether an I/O connection is drawn.
+    pub fn has_io_links(&self) -> bool {
+        self.drawn.iter().any(|l| matches!(l.2, Kind::Logic | Kind::Io))
     }
 
     /// The text to write in the views.
@@ -580,7 +602,7 @@ impl Ctx<'_> {
             return Some(d);
         }
         if self.previews.blast == Some(o) && (props.get("explosive").is_some_and(Value::truthy) || class.is(isa::EFFECT)) {
-            let r = num(props, "explosion_radius", 256.0);
+            let r = num(props, "explosion_radius", 192.0);
             m.circle(r, c8(204, 85, 0, 40), c8(204, 85, 0, 220), DASH);
             m.radius_label(r, format!("{} u", py_num(r)), [255, 150, 70, 255]);
         }
@@ -872,13 +894,16 @@ impl Drawing<'_> {
             let half = std::array::from_fn(|i| r[i].abs() + u[i].abs());
             self.frame(OVER, [0.0; 3], half, 8.0, c8(255, 255, 0, 255), 2.0, DOT);
         }
-        // In the 3D view: its edge and its normal, unless its rim is off.
-        if p.get("show_rim").is_none_or(Value::truthy) {
+        // In the 3D view: its edge and its normal; dashed with its rim off
+        // (Python leaves that one out, and nothing shows where it is).
+        {
+            let rim = p.get("show_rim").is_none_or(Value::truthy);
+            let dash = if rim { [0.0; 2] } else { [8.0, 5.0] };
             let own = vec3(p.get("color"), [255.0; 3]).map(|v| (v / 255.0).clamp(0.0, 1.0) as f32);
             let dim = if on { 1.0 } else { 0.4 };
             let c = if linked { own.map(|v| v * dim) } else { [0.86, 0.24, 0.24] };
             let tip = std::array::from_fn(|i| self.a[i] + n[i] * (width * 0.4) as f32);
-            let line = |a, b, c: [f32; 3]| Line3 { a, b, width: 1.5, colour: [c[0], c[1], c[2], 1.0], ..Line3::default() };
+            let line = |a, b, c: [f32; 3]| Line3 { a, b, width: 1.5, colour: [c[0], c[1], c[2], 1.0], dash, ..Line3::default() };
             for i in 0..4 {
                 self.d.hidden.push(line(corner[i], corner[(i + 1) % 4], c));
             }

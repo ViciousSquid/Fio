@@ -14,9 +14,9 @@
 //! and the aimed-at screen's hover and cursor. `version` moves only when
 //! any of that changed, so a still view is not drawn again.
 //!
-//! Moving brushes: the 3D view draws brushes where they were authored
-//! (movers are not moved in the view yet), so the screens are placed there
-//! too; a Prop's Rotate turn is not applied either (see STATUS).
+//! What moves in Play: a brush's faces are placed where its mover has it
+//! now, a model's screens where its model is drawn ([`GuiScreens::pose`]:
+//! the Rotate animation's turn, a physics Prop's blended pose).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -150,6 +150,11 @@ pub struct GuiScreens {
     assets: fio_sim::assets::Assets,
     models: ModelScreens,
     carriers: HashMap<Slot, Vec<Face>>,
+    /// Where the models that carry screens are drawn, by thing slot; those
+    /// that moved since the last [`sync`](Self::sync); the table's version.
+    poses: HashMap<u32, ([[f64; 3]; 3], [f64; 3])>,
+    posed: Vec<Slot>,
+    poses_seen: Option<u64>,
     /// Draw order of the carriers (stable between rebuilds).
     order: Vec<Slot>,
     /// Every screen's triangles; `verts_version` moves when they change.
@@ -200,6 +205,9 @@ impl GuiScreens {
             assets: fio_sim::assets::Assets::new(root),
             models: ModelScreens::default(),
             carriers: HashMap::new(),
+            poses: HashMap::new(),
+            posed: Vec::new(),
+            poses_seen: None,
             order: Vec::new(),
             verts: Vec::new(),
             verts_version: 0,
@@ -341,11 +349,9 @@ impl GuiScreens {
                     .is_some_and(|v| {
                         fio_geometry::py::py_str(v).trim().to_lowercase() == "terminal"
                     });
-                let (basis, pos) = gui_models::placement_of(
-                    props,
-                    world.things.pos[r].to_array(),
-                    Default::default(),
-                );
+                let (basis, pos) = self.poses.get(&h.slot).copied().unwrap_or_else(|| {
+                    gui_models::placement_of(props, world.things.pos[r].to_array(), Default::default())
+                });
                 for s in screens.iter() {
                     let layout = held
                         .and_then(|m| m.get(&s.material))
@@ -375,6 +381,38 @@ impl GuiScreens {
         out
     }
 
+    /// Take where the models that carry screens are drawn from the entity
+    /// table, brought up to date for this frame (before [`sync`](Self::sync)).
+    pub fn pose(&mut self, world: &World, table: &fio_sim::entity_table::EntityTable) {
+        let things = &world.things;
+        if table.count() != things.len() {
+            self.poses.clear();
+            self.poses_seen = None;
+            return;
+        }
+        let version = table.version();
+        if self.poses_seen == Some(version) {
+            return;
+        }
+        let mut look = |row: usize| {
+            let slot = things.handle(row).slot;
+            if !self.carriers.contains_key(&Slot::Thing(slot)) {
+                return;
+            }
+            let m = table.model_base_matrix(row);
+            let column = |c: usize| [m[c * 4] as f64, m[c * 4 + 1] as f64, m[c * 4 + 2] as f64];
+            let pose = ([column(0), column(1), column(2)], table.pos(row));
+            if self.poses.insert(slot, pose) != Some(pose) {
+                self.posed.push(Slot::Thing(slot));
+            }
+        };
+        match self.poses_seen.and_then(|seen| table.changes_since(seen)) {
+            Some(rows) => rows.iter().for_each(|&r| look(r as usize)),
+            None => (0..things.len()).for_each(look),
+        }
+        self.poses_seen = Some(version);
+    }
+
     /// Follow the world's journals: re-derive the carriers that changed.
     /// Returns whether any screen changed.
     fn follow(
@@ -385,7 +423,7 @@ impl GuiScreens {
     ) -> bool {
         let mut full = play != self.play;
         self.play = play;
-        let mut touched: Vec<Slot> = Vec::new();
+        let mut touched: Vec<Slot> = std::mem::take(&mut self.posed);
         // Play moved a brush: every brush carrier placed again (a lift's
         // panel is drawn on its face where the lift is now).
         let moved = runtime.map(|r| r.generation());
@@ -433,6 +471,7 @@ impl GuiScreens {
                 .map(|r| ObjectRef::Thing(world.things.handle(r))),
         };
         if full {
+            self.poses_seen = None;
             self.carriers.clear();
             let slots: Vec<Slot> = (0..world.brushes.len())
                 .map(|r| Slot::Brush(world.brushes.handle(r).slot))
@@ -1025,6 +1064,52 @@ mod tests {
         let off =
             (p[0] as f64 - o[0]) * n[0] + (p[1] as f64 - o[1]) * n[1] + (p[2] as f64 - o[2]) * n[2];
         assert!((off - LIFT).abs() < 1e-3, "{off}");
+    }
+
+    /// A screen of a turning model is drawn where its model is.
+    #[test]
+    fn a_turning_models_screen_turns_with_it() {
+        let root = fio_sim::assets::default_project_root();
+        let mut w = world(
+            r#"{"version": 5, "brushes": [], "things": [
+              {"type": "playerstart", "pos": [0, 0, 300], "properties": {"name": "S", "id": "s"}},
+              {"type": "prop", "pos": [0, 50, 0], "properties": {"name": "T", "id": "t", "render_mode": "model",
+               "model_path": "assets/models/1970s/Terminal_70s.obj", "screen_picture": "terminal",
+               "rotate_enabled": true, "rotate_autostart": true, "rotate_axis": "y", "rotate_speed": 90.0}}]}"#,
+        );
+        let mut p = PlaySession::start(&mut w).unwrap();
+        let mut table = fio_sim::entity_table::EntityTable::default();
+        let mut s = GuiScreens::new(&root);
+        let mut normals = Vec::new();
+        for _ in 0..3 {
+            table.begin_frame(&w, Some(&p));
+            s.pose(&w, &table);
+            s.sync(&mut w, Some(&mut p), [0.0; 3], 0.0, 0.0);
+            let f = s.faces().next().expect("its screen");
+            normals.push(f.frame.normal);
+            let turn = p.gameplay.state.rotations.items()[0].turn();
+            let props = &w.things.props[1];
+            let want = gui_models::placement_of(props, [0.0, 50.0, 0.0], turn);
+            let screens = s.models.get(&mut s.assets, "assets/models/1970s/Terminal_70s.obj");
+            let want = gui_models::screen_frame(&screens[0], want.0, want.1, None).unwrap();
+            if normals.len() > 1 {
+                let f = s.faces().next().unwrap();
+                assert!((0..3).all(|k| (f.frame.normal[k] - want.normal[k]).abs() < 1e-5));
+            }
+            for _ in 0..40 {
+                p.tick(&mut w, Default::default());
+            }
+        }
+        assert!(dot(normals[1], normals[2]) < 0.9, "{normals:?}");
+        let still = s.verts_version;
+        table.begin_frame(&w, Some(&p));
+        s.pose(&w, &table);
+        s.sync(&mut w, Some(&mut p), [0.0; 3], 0.0, 0.0);
+        assert_eq!(s.verts_version, still + 1);
+        s.pose(&w, &table);
+        s.sync(&mut w, Some(&mut p), [0.0; 3], 0.0, 0.0);
+        assert_eq!(s.verts_version, still + 1, "nothing moved");
+        p.stop(&mut w);
     }
 
     /// One brush carried by Play: `generation` moves with it.

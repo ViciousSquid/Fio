@@ -119,6 +119,10 @@ impl CurveRow {
 pub struct CurveRows {
     pub rows: Vec<CurveRow>,
     pub cell_size: f64,
+    /// Their boxes (`_mesh_box`: centre and half), in filing order: what the
+    /// grid files for the readers that ask it of boxes alone (monsters,
+    /// sight, a ray down).
+    pub filed: Vec<fio_geometry::placement::CentreHalf>,
 }
 
 impl CurveRows {
@@ -135,8 +139,18 @@ impl CurveRows {
                 CurveRow::new(&verts, p.bounds, cs)
             })
             .collect();
+        let filed = rows
+            .iter()
+            .zip(&meshes.proxies)
+            .map(|(_, p)| {
+                let (lo, hi) = p.bounds;
+                let c = |k: usize| (lo[k] + hi[k]) * 0.5;
+                let h = |k: usize| (hi[k] - lo[k]) * 0.5;
+                [c(0), c(1), c(2), h(0), h(1), h(2)]
+            })
+            .collect();
         rows.sort_by_key(|r| (r.cells.0, r.cells.1));
-        CurveRows { rows, cell_size: cs }
+        CurveRows { rows, cell_size: cs, filed }
     }
 
     pub fn is_empty(&self) -> bool {

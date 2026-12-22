@@ -1,15 +1,12 @@
 //! Running the property editor's previews (`fio_app::preview`), the eyes
-//! that show a reach in the 2D views (`fio_app::radii`), and the flames
+//! that show a reach in the 2D views (`fio_app::view_marks`), and the flames
 //! rows' requests.
 
 use super::App;
-use egui::{pos2, Color32, Rect, Stroke};
 use fio_app::console::ToastLevel;
 use fio_app::forms::{Flames, Preview};
 use fio_app::preview::{BrushPreview, ModelPreview};
-use fio_app::radii;
-use fio_app::view2d::View2D;
-use fio_editor::{Command, ViewKind};
+use fio_editor::Command;
 use fio_json::Value;
 use fio_world::{Handle, ObjectRef};
 
@@ -167,48 +164,6 @@ impl App {
             }
             Flames::Leave(false) => self.edit(Command::Flames(h, false)),
             Flames::Fire(path) => self.edit(Command::FlamesFire(h, path.into())),
-        }
-    }
-
-    /// The circle of the entity whose eye is open, over a 2D view.
-    pub(crate) fn draw_reaches(&mut self, painter: &egui::Painter, kind: ViewKind, v: &View2D, centre: [f64; 2], rect: Rect) {
-        // Those shown always are the views' own marks (`view_marks`).
-        let eyed = self.ui.previews.eye.and_then(|h| radii::eyed(&self.ed.world, h));
-        let (a, b) = kind.axes();
-        if let Some(reach) = &eyed {
-            if self.ed.view_hidden.contains(&ObjectRef::Thing(reach.thing)) {
-                return;
-            }
-            let s = v.to_screen(centre, [reach.pos[a], reach.pos[b]]);
-            let edge = v.to_screen(centre, [reach.pos[a] + reach.radius, reach.pos[b]]);
-            let r = (edge[0] - s[0]).abs() as f32;
-            let at = pos2(s[0] as f32, s[1] as f32);
-            if !rect.intersects(Rect::from_center_size(at, egui::Vec2::splat(r * 2.0 + 160.0))) {
-                return;
-            }
-            let [x, y, z, w] = reach.fill;
-            painter.circle_filled(at, r, Color32::from_rgba_unmultiplied(x, y, z, w));
-            let [x, y, z, w] = reach.line;
-            let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(x, y, z, w));
-            if reach.dashed {
-                // As many dashes at any zoom.
-                let n = 360;
-                let points: Vec<_> =
-                    (0..=n).map(|k| at + r * egui::Vec2::angled(k as f32 * std::f32::consts::TAU / n as f32)).collect();
-                let dash = (r * std::f32::consts::TAU / 400.0).max(4.0);
-                painter.extend(egui::Shape::dashed_line(&points, stroke, dash, dash * 0.6));
-            } else {
-                painter.circle_stroke(at, r, stroke);
-            }
-            if let Some((text, [x, y, z])) = &reach.label {
-                painter.text(
-                    at + egui::vec2(r + 4.0, 0.0),
-                    egui::Align2::LEFT_CENTER,
-                    text,
-                    egui::FontId::proportional(11.0),
-                    Color32::from_rgb(*x, *y, *z),
-                );
-            }
         }
     }
 }

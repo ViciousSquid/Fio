@@ -164,19 +164,8 @@ pub struct Label2D {
     pub text: Box<str>,
     pub hulls: [Vec<[f32; 2]>; VIEWS],
     pub motion: [Option<f32>; VIEWS],
-    /// Its box (`_brush_screen_rect`), and which way it pulls or its dolly
-    /// walk runs in each view, dimmed while a gravity volume is off.
-    pub lo: [f32; 3],
-    pub hi: [f32; 3],
-    pub marks: Vec<DirMarks>,
-}
-
-/// A gravity volume's or dolly trigger's direction in each view, and its
-/// colour.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DirMarks {
-    pub views: [crate::type_labels::DirMark; VIEWS],
-    pub colour: [u8; 4],
+    /// The way it pulls, or its dolly zoom's walk runs.
+    pub directions: Vec<crate::type_labels::DirectionMark>,
 }
 
 /// A tagged object, for the circle the 2D views draw on it.
@@ -439,6 +428,8 @@ pub struct Scene {
     /// The entities' icons, wireframes, radii and names, the portals, the
     /// light volumes and the links, for the editor's views.
     pub marks: crate::view_marks::ViewMarks,
+    /// The 3D view's floor grid, outlines and links (passes/aids.rs).
+    pub aids: crate::view_aids::Aids,
     /// `waterquality cheap`: every water draws cheap, its brush's High
     /// quality or not.
     pub water_cheap: bool,
@@ -465,8 +456,32 @@ pub struct Scene {
     /// The sky panorama the 3D view draws (`crate::sky`), and the map's
     /// own panorama with the `starts_version` it was read at.
     pub sky: crate::sky::SkyView,
+    /// Where the map's curves touch each other.
+    pub seams: crate::curve_mesh::Seams,
     /// The glass and water brushes their own passes draw.
     pub see_through: crate::see_through::SeeThrough,
+    /// The light the water casts ([`Scene::sync_caustics`]).
+    pub caustics: crate::water_caustics::Caustics,
+    /// The clock a procedural sky's clouds drift by.
+    pub sky_time: f64,
+    /// The reflection probes, where they are now, and the entities' version
+    /// they were read at.
+    pub probes: Vec<crate::water_joins::Probe>,
+    probes_seen: Option<u64>,
+    /// Moves when every object is made anew (a map came).
+    pub epoch: u64,
+    /// `(see_through.version, filtered_version)` it was worked out at.
+    caustics_seen: Option<(u64, u64)>,
+    /// The trigger, gravity and clip volumes the editor shows.
+    pub tools: crate::brush_shapes::Tools,
+    /// Every brush's edges, followed only while a display mode draws them
+    /// ([`Scene::wants_edges`]).
+    pub edges: crate::brush_shapes::Shapes,
+    /// The Display box's mode, as it is shown now ([`Scene::set_display`]).
+    display: crate::brush_shapes::Display,
+    /// The brushes' meshes are to be derived again (Solid Lit went on or
+    /// off).
+    restyle: bool,
     sky_map: (Option<u64>, String),
     /// The drawn brushes' 2D descriptions, gathered again only when the
     /// scene's generation moves (`labels_2d`).
@@ -546,7 +561,9 @@ impl Scene {
             mirrors: Default::default(),
             mirror_slots: Default::default(),
             collision: Default::default(),
+            seams: Default::default(),
             marks: Default::default(),
+            aids: Default::default(),
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
@@ -560,6 +577,16 @@ impl Scene {
             start_slots: Vec::new(),
             sky: Default::default(),
             see_through: Default::default(),
+            caustics: Default::default(),
+            sky_time: 0.0,
+            probes: Vec::new(),
+            probes_seen: None,
+            epoch: 0,
+            caustics_seen: None,
+            tools: Default::default(),
+            edges: Default::default(),
+            display: Default::default(),
+            restyle: false,
             sky_map: (None, String::new()),
             labels: Vec::new(),
             tags: Vec::new(),
@@ -593,6 +620,30 @@ impl Scene {
         }
         self.retest_filters();
         true
+    }
+
+    /// Show the world in `display`. Only Solid Lit draws other meshes than
+    /// the rest (every brush, in its colour alone): the next
+    /// [`Scene::sync`] derives them again.
+    pub fn set_display(&mut self, display: crate::brush_shapes::Display) {
+        use crate::brush_shapes::Display::SolidLit;
+        self.restyle |= (self.display == SolidLit) != (display == SolidLit);
+        self.display = display;
+    }
+
+    pub fn display(&self) -> crate::brush_shapes::Display {
+        self.display
+    }
+
+    /// Whether the display mode draws the brushes' edges (Overlay's
+    /// triangles are lines of the meshes where the adapter draws those).
+    pub fn wants_edges(&self) -> bool {
+        use crate::brush_shapes::Display;
+        matches!(self.display, Display::Wireframe | Display::Overlay)
+    }
+
+    pub fn is_selected(&self, o: &ObjectRef) -> bool {
+        self.selected.contains(o)
     }
 
     /// Bring the terrains up to date (`terrain::TerrainView::sync`): the
@@ -660,6 +711,21 @@ impl Scene {
         }
     }
 
+    /// The lights of the water shown now; called before the lights are
+    /// packed. Nothing where no water changed.
+    pub fn sync_caustics(&mut self) {
+        let key = (self.see_through.version, self.filtered_version);
+        if self.caustics_seen == Some(key) {
+            return;
+        }
+        self.caustics_seen = Some(key);
+        let shown = |p: &&crate::see_through::Pane| {
+            !self.filtered.contains(&ObjectRef::Brush(p.handle))
+        };
+        let waters: Vec<_> = self.see_through.water.values().filter(shown).collect();
+        self.caustics.sync(&waters);
+    }
+
     /// Note whether `o` is filtered out.
     fn note_filtered(&mut self, o: ObjectRef, f: bool) {
         let changed = if f {
@@ -683,6 +749,15 @@ impl Scene {
     /// whether anything changed (and so needs uploading and drawing).
     pub fn sync(&mut self, world: &mut World, selection: &[ObjectRef]) -> bool {
         self.see_through.sync(world);
+        self.tools
+            .shapes
+            .sync(world, |k| k != crate::brush_shapes::Kind::Body);
+        if self.wants_edges() {
+            self.edges
+                .sync(world, |k| k == crate::brush_shapes::Kind::Body);
+        } else {
+            self.edges.stop(world);
+        }
         self.rebuilt_last = 0;
         // (object, geometry changed): journal rows re-derive; selection
         // flips only re-tint.
@@ -712,6 +787,7 @@ impl Scene {
                 }
             },
         }
+        rebuild |= std::mem::take(&mut self.restyle);
         self.objects_version += u64::from(rebuild || !touched.is_empty());
         if rebuild {
             self.things_full = true;
@@ -743,6 +819,13 @@ impl Scene {
         if touched.is_empty() {
             return false;
         }
+        // Curves that touch a changed one join it along other edges now.
+        let brushes = touched.iter().filter_map(|&(k, geometry)| match k {
+            Key::Brush(s) if geometry => Some(s),
+            _ => None,
+        });
+        let joined = self.seams.update(world, brushes);
+        touched.extend(joined.into_iter().map(|s| (Key::Brush(s), true)));
         touched.sort_by_key(|&(k, g)| {
             let k = match k {
                 Key::Brush(s) => (0, s),
@@ -774,6 +857,7 @@ impl Scene {
     }
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
+        self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
         self.brushes.clear();
@@ -801,7 +885,11 @@ impl Scene {
         // from its own record (textures are looked up: all loaded above),
         // then written to the pools in row order, as the serial loop wrote
         // them: the same bytes whatever the number of cores.
+        self.seams.clear();
+        self.seams.update(world, (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot));
+        let seams = &self.seams;
         let tex = self.textures.as_ref();
+        let solid = self.display == crate::brush_shapes::Display::SolidLit;
         let rows: Vec<usize> = (0..world.brushes.len()).collect();
         let derived = fio_par::map(&rows, 64, |&row| {
             let rec = &world.brushes.records[row];
@@ -815,7 +903,8 @@ impl Scene {
                 }
             };
             let texf = tex.map(|_| &mut look as crate::mapview::TextureOf);
-            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf);
+            let seam = seams.get(world.brushes.handle(row).slot);
+            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf, seam, solid);
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
                 it.group = crate::filters::brush_group(rec);
@@ -948,7 +1037,9 @@ impl Scene {
                     let rec = &world.brushes.records[row];
                     let mut resolve = self.textures.as_mut().map(|t| move |n: &str| t.resolve(n));
                     let tex = resolve.as_mut().map(|f| f as crate::mapview::TextureOf);
-                    let mut it = derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex);
+                    let seam = self.seams.get(h.slot);
+                    let mut it =
+                        derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex, seam, self.display == crate::brush_shapes::Display::SolidLit);
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
@@ -1076,6 +1167,11 @@ impl Scene {
         )
     }
 
+    /// The 3D view's aids, after [`Scene::sync_marks`].
+    pub fn sync_aids(&mut self, world: &World, want: &crate::view_aids::Want<'_>) -> bool {
+        self.aids.sync(world, &self.marks, want)
+    }
+
     /// Refresh entity rendering without a console-picked target.
     pub fn sync_entities(
         &mut self,
@@ -1122,6 +1218,7 @@ impl Scene {
         );
         self.things_full = false;
         self.thing_changes.clear();
+        self.sync_probes(world);
         self.entities_play = Some(play);
         let picked_slot = match picked {
             Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
@@ -1187,7 +1284,7 @@ impl Scene {
         });
         let frame = crate::sprites::PickupFrame {
             world,
-            clock: session.map_or(0.0, |s| s.rotations.pickup_clock),
+            clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
             lights: &self.pickup_lights,
             lights_key: self.pickup_lights_version,
             sight: sight
@@ -1232,6 +1329,34 @@ impl Scene {
             );
         }
         sprites
+    }
+
+    /// The ReflectionProbes (`_probe_slots`), read again when the entities
+    /// changed; `get_radius`.
+    fn sync_probes(&mut self, world: &World) {
+        let t = &self.entities;
+        if self.probes_seen == Some(t.version()) {
+            return;
+        }
+        self.probes_seen = Some(t.version());
+        self.probes.clear();
+        for slot in (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0) {
+            let radius = world.things.slot_row(slot as u32).and_then(|r| {
+                let v = world.things.props[r].get("radius")?;
+                v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
+            });
+            self.probes.push(crate::water_joins::Probe {
+                pos: t.pos(slot),
+                radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
+            });
+        }
+    }
+
+    /// Whether textures, models or terrain are still on their way.
+    pub fn arriving(&self) -> bool {
+        self.textures.as_ref().is_some_and(|t| t.loading())
+            || self.models.as_ref().is_some_and(|m| m.cache.loading())
+            || self.terrain.loading()
     }
 
     /// The mirror faces drawn, where their brushes are now.
@@ -1347,6 +1472,9 @@ impl Scene {
         }
         // Glass and water are drawn by their own passes.
         let mut wrote = self.see_through.pose(world, runtime);
+        if self.wants_edges() {
+            self.edges.pose(world, runtime);
+        }
         let mut moved: Vec<Vertex> = Vec::new();
         for slot in 0..self.brushes.len() {
             let Some(it) = self.brushes[slot].as_mut() else {
@@ -1746,11 +1874,20 @@ fn derive_brush(
     flags: u16,
     bounds: &mut ([f64; 3], [f64; 3]),
     tex: Option<crate::mapview::TextureOf>,
+    seam: Option<&fio_geometry::patch_mesh::Seam>,
+    solid: bool,
 ) -> Item {
     let mut it = empty_item();
-    it.caster = crate::shadow_maps::caster_of(rec, flags);
+    let shown = crate::mapview::brush_drawn(rec, flags);
+    let curve = if shown { crate::curve_mesh::mesh(rec, seam) } else { None };
+    it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
     let (mut local, mut idx) = (Vec::new(), Vec::new());
-    if brush_mesh(rec, flags, &mut local, &mut idx, tex) {
+    let drawn = match &curve {
+        Some(m) => crate::curve_mesh::emit(rec, m, &mut local, &mut idx, if solid { None } else { tex }),
+        None if solid => crate::mapview::solid_mesh(rec, flags, &mut local, &mut idx),
+        None => brush_mesh(rec, flags, &mut local, &mut idx, tex),
+    };
+    if drawn {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();
         let bits = |v: &Vertex, b: f32| v[crate::mapview::V_BITS] == b;
         it.mirror = it
@@ -1767,13 +1904,25 @@ fn derive_brush(
         }
     }
     // 2D: the convex silhouette (a box brush's is its rectangle), filled
-    // and outlined, as View2D.draw_brushes; hidden, degenerate and curve
-    // brushes draw nothing here (curve wires are not drawn yet).
-    if flags & bf::HIDDEN != 0 || brush::is_curve(rec) {
+    // and outlined, as View2D.draw_brushes, or a curve's wire; hidden and
+    // degenerate brushes draw nothing here.
+    if flags & bf::HIDDEN != 0 {
         return it;
     }
     it.tag = tag_of(rec, crate::hierarchy_menu::TAG_KEY);
     let (pen, fill) = brush_style_2d(rec);
+    if brush::is_curve(rec) {
+        if let Some(w) = fio_geometry::patch_mesh::wire_grid(rec) {
+            for (v, kind) in ViewKind::ALL.into_iter().enumerate() {
+                let (a1, a2) = kind.axes();
+                crate::curve_mesh::wire(&w, a1, a2, |a, b| {
+                    let seg = [a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], 1.0];
+                    it.segs[v].push((seg, Role::Outline));
+                });
+            }
+        }
+        return it;
+    }
     // A trigger's, fog's or gravity volume's pen is dashed while unselected
     // (a negative width; the selected pen is solid); a mover door is filled
     // half mover blue, half door orange.
@@ -1785,16 +1934,12 @@ fn derive_brush(
     let mover_door = crate::type_labels::is_mover_door(rec);
     let text = crate::type_labels::label_text(rec);
     let moving = flag(rec, "is_mover") || flag(rec, "is_door");
-    let marks = crate::type_labels::direction_marks(rec);
-    let mut label = (text.is_some() || !marks.is_empty()).then(|| {
-        let (lo, hi) = fio_editor::pick::brush_bounds(rec);
+    let mut label = text.map(|text| {
         Box::new(Label2D {
-            text: text.unwrap_or_default().into(),
+            text: text.into(),
             hulls: Default::default(),
             motion: [None; VIEWS],
-            lo: lo.map(|v| v as f32),
-            hi: hi.map(|v| v as f32),
-            marks,
+            directions: crate::type_labels::direction_marks(rec),
         })
     });
     let shape = if brush::brush_has_geometry(rec) {

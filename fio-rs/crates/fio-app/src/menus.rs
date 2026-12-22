@@ -14,6 +14,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum A {
     NewMap,
+    ConnectionLinks,
     Open,
     Procedural,
     Save,
@@ -28,7 +29,6 @@ pub(super) enum A {
     Unhide,
     Component(fio_editor::component::ComponentMode),
     CycleTool,
-    Links,
     Position,
     SaveLayout,
     RestoreLayout,
@@ -61,6 +61,24 @@ pub(super) enum A {
     SysMon,
     WholeWorld,
     DecalTool,
+    /// Curve > Curves Panel...
+    CurvesPanel,
+    /// Curve > a shape (`patch_tools::SHAPES`).
+    Shape(&'static str),
+    PatchMesh,
+    /// Insert (+1) or delete (-1) two rows or columns, the first or last.
+    CurveSize { rows: i8, cols: i8, first: bool },
+    CurveTranspose,
+    Redisperse(Along, bool),
+    SpaceEvenly(Along),
+    CurveInvert,
+    CurveCap,
+    CapTexture,
+    MatchCorner,
+    CurveThicken,
+    Bend,
+    /// View > Opaque Triggers.
+    OpaqueTriggers,
     Colours,
     CustomItems,
     Readiness,
@@ -87,12 +105,6 @@ const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) 
 }
 const fn check(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
     Item::Act { label, key, act, tip, check: true }
-}
-const fn todo(label: &'static str, key: &'static str) -> Item {
-    Item::Act { label, key, act: A::Todo, tip: "", check: false }
-}
-const fn todo_check(label: &'static str, key: &'static str) -> Item {
-    Item::Act { label, key, act: A::Todo, tip: "", check: true }
 }
 
 const FILE: &[Item] = &[
@@ -122,6 +134,8 @@ const EDIT: &[Item] = &[
 
 use fio_editor::area::AreaSelect;
 use fio_editor::component::ComponentMode as CM;
+use fio_editor::CurveCommand;
+use fio_geometry::patch_tools::Along;
 
 const TIP_TOUCHING: &str = "Select everything whose bounds touch the selected brush (with only curves selected: Thicken)";
 const TIP_INSIDE: &str = "Select everything wholly inside the selected brush (the brush is consumed; with only curves selected: Invert)";
@@ -155,14 +169,14 @@ const VIEW: &[Item] = &[
     Item::Sub("Thumbnail Size", THUMBNAILS),
     check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
-    check("Connection Links", "F12", A::Links, "Show I/O connection links in the editor views (F12)"),
+    check("Connection Links", "F12", A::ConnectionLinks, "Show I/O connection links in the editor views"),
     check("Show whole world", "", A::WholeWorld, "Always on: this editor keeps every cell of a Big World map loaded and drawn."),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
     act("Restore Layout", "", A::RestoreLayout, ""),
     act("Reset Layout", "Ctrl+Shift+R", A::ResetLayout, ""),
     Item::Sep,
-    todo_check("Opaque Triggers", ""),
+    check("Opaque Triggers", "", A::OpaqueTriggers, "Trigger and gravity volumes filled; off: their edges"),
 ];
 
 /// `engine.view_filters.FILTERS`, plus Tool brushes and Nodraw (`fio_app::filters`).
@@ -192,63 +206,63 @@ const FILTER: &[Item] = &[
 ];
 
 const CURVE_INSERT: &[Item] = &[
-    todo("Insert (2) Columns", "Ctrl+Shift+Num++"),
-    todo("Add (2) Columns", ""),
-    todo("Insert (2) Rows", "Ctrl+Num++"),
-    todo("Add (2) Rows", ""),
+    act("Insert (2) Columns", "Ctrl+Shift+Num++", A::CurveSize { rows: 0, cols: 1, first: true }, ""),
+    act("Add (2) Columns", "", A::CurveSize { rows: 0, cols: 1, first: false }, ""),
+    act("Insert (2) Rows", "Ctrl+Num++", A::CurveSize { rows: 1, cols: 0, first: true }, ""),
+    act("Add (2) Rows", "", A::CurveSize { rows: 1, cols: 0, first: false }, ""),
 ];
 const CURVE_DELETE: &[Item] = &[
-    todo("First (2) Columns", ""),
-    todo("Last (2) Columns", "Ctrl+Shift+Num+-"),
-    todo("First (2) Rows", ""),
-    todo("Last (2) Rows", "Ctrl+Num+-"),
+    act("First (2) Columns", "", A::CurveSize { rows: 0, cols: -1, first: true }, ""),
+    act("Last (2) Columns", "Ctrl+Shift+Num+-", A::CurveSize { rows: 0, cols: -1, first: false }, ""),
+    act("First (2) Rows", "", A::CurveSize { rows: -1, cols: 0, first: true }, ""),
+    act("Last (2) Rows", "Ctrl+Num+-", A::CurveSize { rows: -1, cols: 0, first: false }, ""),
 ];
 const REDISPERSE: &[Item] = &[
-    todo("Rows", "Ctrl+E"),
-    todo("Columns", ""),
-    todo("Rows (Intermediate)", ""),
-    todo("Columns (Intermediate)", ""),
+    act("Rows", "Ctrl+E", A::Redisperse(Along::Rows, false), ""),
+    act("Columns", "", A::Redisperse(Along::Columns, false), ""),
+    act("Rows (Intermediate)", "", A::Redisperse(Along::Rows, true), ""),
+    act("Columns (Intermediate)", "", A::Redisperse(Along::Columns, true), ""),
 ];
 const MATRIX: &[Item] = &[
-    todo("Transpose", "Ctrl+Shift+M"),
+    act("Transpose", "Ctrl+Shift+M", A::CurveTranspose, ""),
     Item::Sub("Redisperse", REDISPERSE),
-    todo("Space Columns Evenly", ""),
-    todo("Space Rows Evenly", ""),
+    act("Space Columns Evenly", "", A::SpaceEvenly(Along::Columns), ""),
+    act("Space Rows Evenly", "", A::SpaceEvenly(Along::Rows), ""),
 ];
 
 /// `_build_curve_menu` (shape names from `engine.patch_tools.SHAPES`).
 const CURVE: &[Item] = &[
-    todo("Curves Panel...", ""),
+    act("Curves Panel...", "", A::CurvesPanel, ""),
     Item::Sep,
-    todo("Cylinder", ""),
-    todo("Dense Cylinder", ""),
-    todo("Very Dense Cylinder", ""),
-    todo("Square Cylinder", ""),
+    act("Cylinder", "", A::Shape("cylinder"), SHAPE_TIP),
+    act("Dense Cylinder", "", A::Shape("dense_cylinder"), SHAPE_TIP),
+    act("Very Dense Cylinder", "", A::Shape("very_dense_cylinder"), SHAPE_TIP),
+    act("Square Cylinder", "", A::Shape("square_cylinder"), SHAPE_TIP),
     Item::Sep,
-    todo("End Cap", ""),
-    todo("Bevel", ""),
-    todo("Square End Cap", ""),
-    todo("Square Bevel", ""),
+    act("End Cap", "", A::Shape("endcap"), SHAPE_TIP),
+    act("Bevel", "", A::Shape("bevel"), SHAPE_TIP),
+    act("Square End Cap", "", A::Shape("square_endcap"), SHAPE_TIP),
+    act("Square Bevel", "", A::Shape("square_bevel"), SHAPE_TIP),
     Item::Sep,
-    todo("Cone", ""),
-    todo("Sphere", ""),
-    todo("Dome", ""),
-    todo("Arch", ""),
-    todo("Curved Wall", ""),
+    act("Cone", "", A::Shape("cone"), SHAPE_TIP),
+    act("Sphere", "", A::Shape("sphere"), SHAPE_TIP),
+    act("Dome", "", A::Shape("dome"), SHAPE_TIP),
+    act("Arch", "", A::Shape("arch"), SHAPE_TIP),
+    act("Curved Wall", "", A::Shape("curved_wall"), SHAPE_TIP),
     Item::Sep,
-    todo("Simple Patch Mesh...", ""),
+    act("Simple Patch Mesh...", "", A::PatchMesh, ""),
     Item::Sep,
     Item::Sub("Insert", CURVE_INSERT),
     Item::Sub("Delete", CURVE_DELETE),
     Item::Sep,
-    todo("Invert", "Ctrl+I"),
+    act("Invert", "Ctrl+I", A::CurveInvert, ""),
     Item::Sub("Matrix", MATRIX),
     Item::Sep,
-    todo("Cap Selection", "Shift+C"),
-    todo("Cap Texture (flat)", "Ctrl+Shift+N"),
-    todo("Match Corner Texture", "Shift+6"),
-    todo("Thicken...", "Ctrl+T"),
-    todo("Bend Mode", "B"),
+    act("Cap Selection", "Shift+C", A::CurveCap, ""),
+    act("Cap Texture (flat)", "Ctrl+Shift+N", A::CapTexture, ""),
+    act("Match Corner Texture", "Shift+6", A::MatchCorner, ""),
+    act("Thicken...", "Ctrl+T", A::CurveThicken, ""),
+    act("Bend Mode", "B", A::Bend, ""),
 ];
 
 const TOOLS: &[Item] = &[
@@ -312,6 +326,9 @@ pub(super) const MENUS: &[(&str, &[Item])] = &[
     ("Help", HELP),
 ];
 
+/// `_build_curve_menu`'s tip on every shape.
+const SHAPE_TIP: &str = "Fills the selected brush and replaces it (or goes ahead of the camera)";
+
 const NOT_YET: &str = "Not in the native editor yet";
 
 /// A Qt key sequence ("Ctrl+Shift+R", "H", "F3") as egui's; `None` for
@@ -331,12 +348,19 @@ pub(super) fn parse_key(seq: &str) -> Option<(Modifiers, Key)> {
     key.map(|k| (m, k))
 }
 
+/// Curve items whose keys the menu shows but others read: Ctrl+T and
+/// Ctrl+I are the Select menu's with only curves selected (`area_select`),
+/// Shift+6 and the keypad's are `App::curve_keys`.
+fn text_only(a: A) -> bool {
+    matches!(a, A::CurveThicken | A::CurveInvert | A::MatchCorner | A::CurveSize { .. })
+}
+
 /// Every working item with a shortcut, for the key handler and Help > Keys.
 pub(super) fn bound() -> Vec<(&'static str, &'static str, A)> {
     fn walk(items: &[Item], out: &mut Vec<(&'static str, &'static str, A)>) {
         for it in items {
             match it {
-                Item::Act { label, key, act, .. } if !key.is_empty() && *act != A::Todo => out.push((label, key, *act)),
+                Item::Act { label, key, act, .. } if !key.is_empty() && *act != A::Todo && !text_only(*act) => out.push((label, key, *act)),
                 Item::Sub(_, sub) => walk(sub, out),
                 _ => {}
             }
@@ -356,7 +380,17 @@ impl App {
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
-                ui.menu_button(*title, |ui| self.menu_items(ui, items));
+                ui.menu_button(*title, |ui| {
+                    // A menu too tall for the window (Curve's, on a small
+                    // one) scrolls, or its last items could not be reached.
+                    let tall: f32 = items.iter().map(|i| if matches!(i, Item::Sep) { 8.0 } else { 22.0 }).sum();
+                    let room = ui.ctx().content_rect().bottom() - ui.min_rect().top() - 12.0;
+                    if tall > room {
+                        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| self.menu_items(ui, items));
+                    } else {
+                        self.menu_items(ui, items);
+                    }
+                });
             }
         });
     }
@@ -429,7 +463,7 @@ impl App {
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
-            A::AssetBrowser | A::Thumb(_) | A::Links | A::Position => true,
+            A::AssetBrowser | A::Thumb(_) | A::Position => true,
             A::Colours | A::Readiness | A::Overview | A::Validate | A::AboutPlugin(_) => true,
             _ => !playing,
         }
@@ -438,14 +472,15 @@ impl App {
     fn checked(&self, a: A) -> bool {
         match a {
             A::Component(m) => self.ed.manip.mode == m,
-            A::Links => self.ui.settings.show_connections,
             A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
             A::SysMon => self.ui.sysmon.on,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
+            A::ConnectionLinks => self.ui.settings.show_connections,
             A::SurfaceInspector => self.ui.surface.open,
             A::DecalTool => self.ui.decal.active,
+            A::OpaqueTriggers => self.ui.opaque_triggers,
             A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
             A::Thumb(k) => fio_app::asset_browser::THUMBNAIL_SIZES.get(k as usize).is_some_and(|(n, _)| *n == self.ui.assets.thumb_name),
             _ => false,
@@ -502,7 +537,6 @@ impl App {
             A::Unhide => self.edit(fio_editor::Command::UnhideAll),
             A::Component(m) => self.set_component_mode(m),
             A::CycleTool => self.cycle_tool(),
-            A::Links => self.toggle_connections(),
             A::Position => self.cmd_pos(),
             A::SaveLayout => {
                 self.save_layout();
@@ -525,6 +559,14 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
+            A::ConnectionLinks => {
+                let on = !self.ui.settings.show_connections;
+                let saved = self.ui.settings.set_show_connections(on);
+                self.ui.status = match saved {
+                    Ok(()) => format!("Connection Links: {}", if on { "ON" } else { "OFF" }),
+                    Err(e) => format!("Connection Links: not saved ({e})"),
+                };
+            }
             A::GuiEditor => self.open_gui_editor_from_tools(),
             A::Terrain => self.open_terrain_editor(),
             A::LogicGraph => self.open_logic_graph(),
@@ -544,8 +586,25 @@ impl App {
             A::SurfaceInspector => self.toggle_surface_inspector(),
             A::Autocaulk => self.edit(fio_editor::Command::Autocaulk),
             A::DecalTool => self.set_decal_tool(!self.ui.decal.active),
+            A::OpaqueTriggers => self.ui.opaque_triggers = !self.ui.opaque_triggers,
             A::AssetBrowser => self.toggle_asset_browser(),
             A::Thumb(k) => self.set_thumbnail_size(k as usize),
+            A::CurvesPanel => self.set_curves_panel(true),
+            A::Shape(kind) => self.create_curve(kind, (3, 3)),
+            A::PatchMesh => self.ask_patch_mesh(),
+            A::CurveSize { rows, cols, first } => {
+                let at = first.then_some(0);
+                self.run_curve_command(CurveCommand::Resize { rows: rows.into(), cols: cols.into(), at });
+            }
+            A::CurveTranspose => self.run_curve_command(CurveCommand::Transpose),
+            A::Redisperse(along, between) => self.run_curve_command(CurveCommand::Redisperse { along, between }),
+            A::SpaceEvenly(along) => self.run_curve_command(CurveCommand::Space(along)),
+            A::CurveInvert => self.run_curve_command(CurveCommand::Invert),
+            A::CurveCap => self.cap_curve(),
+            A::CapTexture => self.run_curve_command(CurveCommand::CapTexture),
+            A::MatchCorner => self.match_corner(),
+            A::CurveThicken => self.thicken_curve(),
+            A::Bend => self.start_bend(),
             A::Colours => self.open_colours(),
             A::CustomItems => self.open_custom_items(),
             A::Readiness => self.open_readiness(),
@@ -558,7 +617,7 @@ impl App {
 
     /// The 2D view the area selections work in (`_active_2d_view`): the
     /// shown tab (Radiant), else the 2D view last under the pointer.
-    fn active_2d_view(&self) -> ViewKind {
+    pub(crate) fn active_2d_view(&self) -> ViewKind {
         match self.ui.settings.layout {
             fio_app::settings::ViewLayout::Radiant => ViewKind::ALL[TAB_VIEWS[self.ui.tab]],
             fio_app::settings::ViewLayout::Hammer => ViewKind::ALL[self.ui.hovered_view.unwrap_or(0)],
@@ -567,15 +626,12 @@ impl App {
 
     fn area_select(&mut self, op: AreaSelect) {
         // Ctrl+T / Ctrl+I with only curves selected are Thicken / Invert.
-        let only_curves = !self.ed.selection.is_empty()
-            && self.ed.selection.iter().all(|o| match o {
-                ObjectRef::Brush(h) => self.ed.world.brushes.row(*h).is_some_and(|r| fio_geometry::brush::is_curve(&self.ed.world.brushes.records[r])),
-                ObjectRef::Thing(_) => false,
-            });
-        if only_curves && matches!(op, AreaSelect::Touching | AreaSelect::Inside) {
-            let what = if op == AreaSelect::Touching { "Thicken" } else { "Invert" };
-            self.ui.status = format!("{what}: {NOT_YET}");
-            return;
+        if self.ed.only_curves_selected() {
+            match op {
+                AreaSelect::Touching => return self.thicken_curve(),
+                AreaSelect::Inside => return self.run_curve_command(CurveCommand::Invert),
+                _ => {}
+            }
         }
         let skip_locked = self.ed.locked_not_selectable_2d;
         let view = self.active_2d_view();

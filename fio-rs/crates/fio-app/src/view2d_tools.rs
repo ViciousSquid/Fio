@@ -1,7 +1,6 @@
 //! What a 2D view shows for the tool in hand (`View2D._paint_overlays`):
-//! resize, group and component handles, the clip and rotate tools, the
-//! boxes being dragged, the cordon, the 3D view's camera, a connection
-//! being pulled. Drawn from the editor's state each frame it is on.
+//! resize, group and component handles, the clip tool, the box being drawn,
+//! the flash of a paste, a connection being pulled. Drawn from the editor's state each frame it is on.
 
 use egui::{pos2, vec2, Color32, Pos2, Rect, Shape, Stroke};
 use fio_editor::component::{components, shape_of, ComponentMode, ComponentRef};
@@ -12,7 +11,6 @@ use fio_math::DVec3;
 use fio_world::{Handle, ObjectRef};
 
 use crate::sheet2d::{head, rgb, rgba, Pen, Sheet};
-use crate::view2d_things::{place, resize_handles};
 use crate::App;
 
 /// Handles cold, and under the cursor or selected.
@@ -34,7 +32,42 @@ pub(crate) struct HandlesCache {
     made: Vec<(ComponentRef, [DVec3; 2], Vec<DVec3>)>,
 }
 
+/// Where an object is.
+pub(crate) fn place(w: &fio_world::World, o: ObjectRef) -> Option<[f64; 3]> {
+    match o {
+        ObjectRef::Brush(h) => w.brushes.row(h).map(|r| w.brushes.pos[r].into()),
+        ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.pos[r].into()),
+    }
+}
+
+/// `draw_resize_handles`: a box's eight.
+pub(crate) fn resize_handles(s: &mut Sheet<'_>, lo: [f64; 2], hi: [f64; 2], size: f32, fill: Color32, pen: Color32, round: bool) {
+    for i in 0..8 {
+        let at = s.at(fio_editor::handles::handle_point(fio_editor::handles::handle_sides(i, s.v.kind.y_up()), lo, hi));
+        if round {
+            s.disc(at, size / 2.0, fill, Stroke::new(1.0, pen));
+        } else {
+            s.square(at, size, fill, Stroke::new(1.0, pen));
+        }
+    }
+}
+
 impl App {
+    /// The editor's hit tests know the models and icons decoded.
+    pub(crate) fn sync_shapes(&mut self) {
+        let Some(cache) = self.scene.models.as_ref().map(|m| &m.cache) else { return };
+        let icons = &self.scene.marks.icons;
+        let seen = Some((cache.version, icons.len()));
+        // Another editor (a map opened) starts without any.
+        let told = &self.ed.shapes;
+        let fresh = told.icons.is_empty() && !icons.is_empty() || told.models.is_empty() && cache.wires.iter().any(Option::is_some);
+        if self.ui.shapes_seen != seen || fresh {
+            self.ui.shapes_seen = seen;
+            self.ed.shapes.icons.clone_from(icons);
+            self.ed.shapes.models = cache.paths().filter_map(|(p, w)| Some((p.into(), Some(w?.shape.clone())))).collect();
+        }
+    }
+
     /// `overlay(brushes)`: the brushes' components are worked out when one
     /// changes; which are lit is looked at each time.
     pub(crate) fn component_handles(&mut self) -> Handles3 {
@@ -82,7 +115,6 @@ impl App {
         let v = self.ui.views[idx];
         let mut s = Sheet { ctx: ui.ctx(), v, rect, out: Vec::new() };
         let shift = ui.input(|i| i.modifiers.shift);
-        self.camera_2d(&mut s);
         self.flash_2d(&mut s);
         let editing = !self.playing();
         if editing {
@@ -93,14 +125,7 @@ impl App {
                 s.frame(Rect::from_two_pos(s.at(start), s.at(current)), Pen::Dash(1.0), rgb([255, 255, 0]));
             }
         }
-        let cordon = &self.ui.view_filters.cordon;
-        if cordon.enabled {
-            let r = s.box_at([cordon.lo[a1], cordon.lo[a2]], [cordon.hi[a1], cordon.hi[a2]]);
-            s.frame(r, Pen::Dash(2.0), rgb([240, 128, 0]));
-            s.text(r.left_top() + vec2(4.0, 14.0), "Cordon", 9.0, false, rgb([240, 128, 0]));
-        }
         if editing {
-            self.marquee_2d(&mut s, ui.input(|i| i.modifiers.alt));
             if self.ed.manip.mode != ComponentMode::Object {
                 let h = self.component_handles();
                 let at = |s: &Sheet<'_>, p: DVec3| s.at([p[a1], p[a2]]);
@@ -129,32 +154,15 @@ impl App {
             } else if let Some((_, lo, hi)) = self.ed.brush_box_2d(kind) {
                 resize_handles(&mut s, lo, hi, 8.0, Color32::WHITE, Color32::WHITE, false);
             }
+            if let Some(r) = self.ed.volume_handles().and_then(|h| self.ed.world.things.row(h)) {
+                let t = &self.ed.world.things;
+                let (lo, hi) = pick::light_volume_box(t.pos[r].into(), &t.props[r]);
+                resize_handles(&mut s, [lo[a1], lo[a2]], [hi[a1], hi[a2]], 8.0, Color32::WHITE, Color32::WHITE, false);
+            }
             self.wire_2d(&mut s);
             self.terrain_handles_2d(&mut s);
         }
         painter.extend(s.out);
-    }
-
-    /// `draw_camera`: where the 3D view looks from.
-    fn camera_2d(&self, s: &mut Sheet<'_>) {
-        let cam = self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam);
-        let (a1, a2) = s.v.kind.axes();
-        let p = cam.pos.map(f64::from);
-        let at = s.at([p[a1], p[a2]]);
-        if !s.rect.expand(100.0).contains(at) {
-            return;
-        }
-        // The way it faces in this view (Python turns the Front and Side
-        // views' cone by the yaw and pitch alone).
-        let f = cam.forward().map(f64::from);
-        if f[a1].hypot(f[a2]) > 0.05 {
-            let a = f[a2].atan2(f[a1]);
-            let half = f64::from(cam.fov_y).to_radians() / 2.0;
-            let end = |a: f64| s.at([p[a1] + 200.0 * a.cos(), p[a2] + 200.0 * a.sin()]);
-            let cone = vec![at, end(a - half), end(a + half)];
-            s.out.push(Shape::convex_polygon(cone, Color32::from_white_alpha(25), Stroke::NONE));
-        }
-        s.disc(at, 8.0, Color32::from_black_alpha(150), Stroke::new(2.0, Color32::WHITE));
     }
 
     /// The brushes just pasted or cloned, in hot pink for half a second
@@ -189,28 +197,14 @@ impl App {
         }
     }
 
-    /// `draw_marquee`: the box, and what it will catch.
-    fn marquee_2d(&mut self, s: &mut Sheet<'_>, enclose: bool) {
-        let kind = s.v.kind;
-        let (a1, a2) = kind.axes();
-        let (start, current, objects) = match (self.ed.gesture(), self.ed.held()) {
-            (Some(Gesture2D::Marquee { view, start, current }), _) if view == kind => (start, current, true),
-            (_, Some(Held::Points { view, start, current })) if *view == kind => (*start, *current, false),
-            _ => return,
-        };
-        if objects {
-            for o in self.ed.in_box_2d(kind, start, current, enclose) {
-                let Some((lo, hi)) = self.ed.object_box(o) else { continue };
-                let mut r = s.box_at([lo[a1], lo[a2]], [hi[a1], hi[a2]]);
-                if r.width() < 6.0 && r.height() < 6.0 {
-                    r = r.expand(7.0);
-                }
-                s.frame(r, Pen::Solid(2.0), rgb([0, 220, 255]));
-            }
+    /// What a drag box in `view` runs between, and the objects it will
+    /// catch (none of them, for a box of handles).
+    pub(crate) fn marquee_2d(&mut self, view: ViewKind, enclose: bool) -> Option<([f64; 2], [f64; 2], Vec<ObjectRef>)> {
+        match (self.ed.gesture(), self.ed.held()) {
+            (Some(Gesture2D::Marquee { view: v, start, current }), _) if v == view => Some((start, current, self.ed.marquee_hits(enclose))),
+            (_, Some(Held::Points { view: v, start, current })) if *v == view => Some((*start, *current, Vec::new())),
+            _ => None,
         }
-        let r = Rect::from_two_pos(s.at(start), s.at(current));
-        s.fill(r, rgba([0, 180, 255], 30));
-        s.frame(r, Pen::Dash(1.0), rgb([0, 200, 255]));
     }
 
     /// `draw_clip_overlay`.
@@ -435,84 +429,6 @@ impl App {
             }
         };
         ui.ctx().set_cursor_icon(icon);
-    }
-
-    /// `_draw_terrain`: outline and chunks from above, the profile through
-    /// the middle from the side.
-    pub(crate) fn terrains_2d(&self, s: &mut Sheet<'_>) {
-        if self.scene.terrain.hidden {
-            return;
-        }
-        let Some(src) = self.scene.terrain.ground.source() else { return };
-        let brown = [139, 90, 43];
-        let (a1, a2) = s.v.kind.axes();
-        let c = [f64::from(s.rect.center().x), f64::from(s.rect.center().y)];
-        let corner = |p: Pos2| s.v.to_world(c, [f64::from(p.x), f64::from(p.y)]);
-        let (p, q) = (corner(s.rect.min), corner(s.rect.max));
-        let seen: [Span; 2] = std::array::from_fn(|k| [p[k].min(q[k]), p[k].max(q[k])]);
-        let meet = |a: Span, b: Span| [a[0].max(b[0]), a[1].min(b[1])];
-        for t in src.set.terrains.iter() {
-            if !t.enabled {
-                continue;
-            }
-            let pen = if t.solid { Pen::Solid(2.0) } else { Pen::Dash(1.0) };
-            let [x, z] = ground(t);
-            if s.v.kind == ViewKind::Top {
-                let (vx, vz) = (meet(x, seen[0]), meet(z, seen[1]));
-                if vx[0] >= vx[1] || vz[0] >= vz[1] {
-                    continue;
-                }
-                s.fill(s.box_at([vx[0], vz[0]], [vx[1], vz[1]]), rgba(brown, 40));
-                s.frame(s.box_at([x[0], z[0]], [x[1], z[1]]), pen, rgba(brown, 180));
-                let size = t.chunk_size;
-                if size * s.v.zoom >= 4.0 {
-                    for (k, span, off) in [(0, vx, t.offset_x), (1, vz, t.offset_z)] {
-                        let first = ((span[0] - off) / size).ceil() as i64;
-                        let last = ((span[1] - off) / size).floor() as i64;
-                        for n in first..=last {
-                            let v = n as f64 * size + off;
-                            let (a, b) = if k == 0 { ([v, vz[0]], [v, vz[1]]) } else { ([vx[0], v], [vx[1], v]) };
-                            s.line(s.at(a), s.at(b), Pen::Solid(1.0), rgba(brown, 60));
-                        }
-                    }
-                }
-                let endless = t.max_chunk_x - t.min_chunk_x > 100_000;
-                s.text(s.at([vx[0] + 10.0, vz[0] + 10.0]), if endless { "TERRAIN (∞)" } else { "TERRAIN" }, 9.0, false, rgba(brown, 180));
-            } else {
-                // Across: x (Front) or z (Side), through the other's middle.
-                let (along, middle) = if a1 == 0 { (x, (z[0] + z[1]) / 2.0) } else { (z, (x[0] + x[1]) / 2.0) };
-                debug_assert_eq!(a2, 1);
-                let span = meet(along, seen[0]);
-                if span[0] >= span[1] {
-                    continue;
-                }
-                let top: Vec<Pos2> = (0..64)
-                    .filter_map(|n| {
-                        let v = span[0] + (span[1] - span[0]) * f64::from(n) / 63.0;
-                        let h = if a1 == 0 { t.height_at_safe(v, middle) } else { t.height_at_safe(middle, v) }?;
-                        Some(s.at([v, h]))
-                    })
-                    .collect();
-                if top.len() < 2 {
-                    continue;
-                }
-                let floor = s.at([0.0, t.offset_y]).y;
-                let mut fill = egui::Mesh::default();
-                for (n, p) in top.iter().enumerate() {
-                    fill.colored_vertex(*p, rgba(brown, 40));
-                    fill.colored_vertex(pos2(p.x, floor), rgba(brown, 40));
-                    if n > 0 {
-                        let k = 2 * n as u32;
-                        fill.add_triangle(k - 2, k - 1, k);
-                        fill.add_triangle(k - 1, k, k + 1);
-                    }
-                }
-                s.out.push(Shape::mesh(fill));
-                for w in top.windows(2) {
-                    s.line(w[0], w[1], pen, rgba(brown, 180));
-                }
-            }
-        }
     }
 
     /// Shift+click in the Top view with nothing under the cursor: the

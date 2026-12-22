@@ -169,13 +169,14 @@ impl App {
             T::Procedural => self.ui.terrain.open || self.ui.procedural.open,
             T::Grid3D => self.ui.ground_grid,
             T::Cutscenes => self.ui.cutscene.open,
+            T::Curves => self.ui.curves.open,
             _ => false,
         }
     }
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Vertex | T::Edge | T::Face | T::Scissor | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
+        matches!(t, T::Select | T::Brush | T::Vertex | T::Edge | T::Face | T::Scissor | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural | T::Curves)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -193,6 +194,7 @@ impl App {
             T::Subtract => self.subtract_brush(),
             T::Visgroups => self.toggle_visgroups(),
             T::Cutscenes => self.open_cutscene_wizard(),
+            T::Curves => self.set_curves_panel(true),
             _ => {}
         }
     }

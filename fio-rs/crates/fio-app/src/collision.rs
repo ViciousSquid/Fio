@@ -149,9 +149,6 @@ impl Wire {
 pub struct Overlay {
     pub show: Wire,
     pub vis: Wire,
-    /// The editor's connection lines (`draw_connection_lines`), each two
-    /// ends and a colour: the 3D view alone.
-    links: Vec<[f32; 9]>,
     pub version: u64,
 }
 
@@ -165,20 +162,12 @@ impl Overlay {
         }
     }
 
-    pub fn set_links(&mut self, links: Vec<[f32; 9]>) {
-        if links != self.links {
-            self.links = links;
-            self.version += 1;
-        }
-    }
-
     /// The 3D pass's instances: `a, b, colour` per segment.
     pub fn segments_3d(&self) -> Vec<[f32; 9]> {
         self.show
             .segments()
             .chain(self.vis.segments())
             .map(|(a, b, c)| [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]])
-            .chain(self.links.iter().copied())
             .collect()
     }
 }

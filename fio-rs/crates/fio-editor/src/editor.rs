@@ -137,6 +137,10 @@ pub struct Editor {
     pub manip: crate::handles::Manip,
     /// The icons and models the app has decoded, for the hit tests.
     pub shapes: crate::marks::Shapes,
+    /// The bend in progress (`curve_bend.rs`).
+    pub(crate) bend: Option<crate::curve_bend::Bend>,
+    /// The control points chosen in the views (`curves.rs`).
+    pub points: crate::curves::CurvePoints,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
@@ -193,6 +197,8 @@ impl Editor {
             rotate_mode: false,
             manip: Default::default(),
             shapes: Default::default(),
+            bend: None,
+            points: Default::default(),
             saved_serial: 0,
             burst_step: None,
             gui_burst: None,

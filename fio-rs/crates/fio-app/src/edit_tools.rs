@@ -55,17 +55,6 @@ impl App {
         self.edit(Command::SetClipMode(on));
     }
 
-    /// `set_connection_links_enabled`: kept in the settings.
-    pub(crate) fn toggle_connections(&mut self) {
-        let on = !self.ui.settings.show_connections;
-        self.ui.settings.show_connections = on;
-        let said = self.ui.settings.save_key("Display", "show_connections", if on { "True" } else { "False" });
-        self.ui.status = match said {
-            Ok(_) => format!("Connection Links: {}", if on { "ON" } else { "OFF" }),
-            Err(e) => format!("Connection Links: could not save settings.ini: {e}"),
-        };
-    }
-
     /// The tools' keys while editing. What Escape was for, if anything, is
     /// done here; Face Mode's and the rotate tool's own follow.
     pub(crate) fn tool_keys(&mut self, ui: &mut egui::Ui) {

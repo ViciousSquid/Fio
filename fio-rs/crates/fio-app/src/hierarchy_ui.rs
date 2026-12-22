@@ -83,7 +83,11 @@ impl App {
     /// Run the hierarchy menu's `a` on `targets` (the clicked rows).
     pub(crate) fn run_hierarchy_act(&mut self, targets: Vec<ObjectRef>, a: Act, checked: bool) {
         match &a {
-            Act::Curve => {}
+            Act::Curve(a) => {
+                if let Some(&ObjectRef::Brush(h)) = targets.first() {
+                    self.run_curve_act(h, *a);
+                }
+            }
             Act::Focus => self.focus_on(&targets),
             Act::Inspect => {
                 if let Some(&ObjectRef::Thing(h)) = targets.first() {

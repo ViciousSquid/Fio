@@ -652,6 +652,10 @@ impl ScenePass for Effects {
         "effects"
     }
 
+    fn in_probes(&self) -> bool {
+        false
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let fx = &s.scene.effects;
         let mut moved = false;

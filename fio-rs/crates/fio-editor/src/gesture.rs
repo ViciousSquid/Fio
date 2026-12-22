@@ -136,6 +136,24 @@ impl Editor {
         }
     }
 
+    /// What the marquee drawn from `start` to `current` takes: what it
+    /// touches, or (`enclosed`) only what is wholly in it.
+    fn objects_between(&mut self, view: ViewKind, start: [f64; 2], current: [f64; 2], enclosed: bool) -> Vec<ObjectRef> {
+        self.bounds.refresh(&mut self.world);
+        let mut idx = std::mem::take(&mut self.bounds);
+        let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, start, current, enclosed, |o| self.skips_2d(o));
+        self.bounds = idx;
+        hits
+    }
+
+    /// What letting go of the marquee now would select (`marquee_hits`).
+    pub fn marquee_hits(&mut self, enclosed: bool) -> Vec<ObjectRef> {
+        match self.gesture {
+            Some(Gesture2D::Marquee { view, start, current }) => self.objects_between(view, start, current, enclosed),
+            _ => Vec::new(),
+        }
+    }
+
     /// Left release. Returns whether the scene changed.
     pub fn release_2d(&mut self, mods: Mods, zoom: f64) -> bool {
         if self.dragging().is_some() {
@@ -159,31 +177,13 @@ impl Editor {
                 if w < min_world && h < min_world {
                     self.set_selection([]);
                 } else {
-                    let hits = self.in_box_2d(view, start, current, mods.alt);
+                    let hits = self.objects_between(view, start, current, mods.alt);
                     self.set_selection(hits);
                     self.manip.group_rotate = false;
                 }
                 false
             }
             None => false,
-        }
-    }
-
-    /// What a marquee from `a` to `b` catches (`_objects_in_rect`):
-    /// `enclose`, only what lies wholly within.
-    pub fn in_box_2d(&mut self, view: ViewKind, a: [f64; 2], b: [f64; 2], enclose: bool) -> Vec<ObjectRef> {
-        self.bounds.refresh(&mut self.world);
-        let mut idx = std::mem::take(&mut self.bounds);
-        let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, a, b, enclose, |o| self.skips_2d(o));
-        self.bounds = idx;
-        hits
-    }
-
-    /// `_obj_bounds_2d`'s box: a brush's world bounds, a Thing's point.
-    pub fn object_box(&self, o: ObjectRef) -> Option<([f64; 3], [f64; 3])> {
-        match o {
-            ObjectRef::Brush(h) => self.world.brushes.record(h).map(pick::brush_bounds),
-            ObjectRef::Thing(_) => self.object_bounds(o),
         }
     }
 

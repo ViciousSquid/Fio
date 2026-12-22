@@ -324,6 +324,7 @@ impl App {
                     // `apply_renderer_setting`, then the anisotropy.
                     self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
                     self.apply_audio_volumes();
+                    self.apply_kiosk_window();
                     self.apply_vsync();
                     self.read_autosave_settings();
                 }

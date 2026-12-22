@@ -260,6 +260,8 @@ impl Editor {
             self.manip.hover = None;
             self.manip.mode = mode;
         }
+        // A selected curve's corners are its control points.
+        self.edit_points(mode == ComponentMode::Vertex);
         if mode != ComponentMode::Object && !self.selection.iter().any(|o| matches!(o, ObjectRef::Brush(_))) {
             return Err(format!("{} mode — select a brush first", mode.label()));
         }

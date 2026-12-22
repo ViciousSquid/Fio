@@ -475,6 +475,8 @@ pub struct AuxLights {
     /// The lights: brushes' first, then the screens', and each source's size.
     pub rows: Vec<LightRow>,
     pub sizes: Vec<f32>,
+    /// How many of them are brushes'.
+    pub brushes: usize,
     /// Moves when `rows` or `sizes` changed.
     pub version: u64,
     /// Moves when their number or reach changed.
@@ -507,6 +509,7 @@ impl AuxLights {
             groups: Vec::new(),
             rows: Vec::new(),
             sizes: Vec::new(),
+            brushes: 0,
             version: 0,
             lamps_version: 0,
         }
@@ -696,7 +699,9 @@ impl AuxLights {
             .copied()
             .chain(self.groups.iter().map(|g| shape(&self.screens, g, clock)))
             .collect();
-        if lights.len() == self.rows.len()
+        let brushes = self.glows.len();
+        if brushes == self.brushes
+            && lights.len() == self.rows.len()
             && lights.iter().zip(self.rows.iter().zip(&self.sizes)).all(|(a, (r, s))| a.0 == *r && a.1 == *s)
         {
             return;
@@ -704,6 +709,7 @@ impl AuxLights {
         let reach = |rows: &[LightRow]| (rows.len(), rows.iter().map(|r| r[7]).sum::<f32>());
         let before = reach(&self.rows);
         (self.rows, self.sizes) = lights.into_iter().unzip();
+        self.brushes = brushes;
         self.version += 1;
         self.lamps_version += (reach(&self.rows) != before) as u64;
     }

@@ -50,15 +50,14 @@ pub struct Settings {
     /// fallback False): locked objects are left out of 2D picking, the
     /// marquee and the area selections.
     pub locked_not_selectable_2d: bool,
+    /// `[Display] show_connections` (fallback True): the links between
+    /// objects in the editor's views (F12); `animate_connections` (fallback
+    /// False): arrows travel along the I/O ones.
+    pub show_connections: bool,
+    pub animate_connections: bool,
     /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
     /// icon size and Play length.
     pub big_toolbar_buttons: bool,
-    /// `[Display] show_connections` (fallback True): the I/O, node and
-    /// teleport lines in the views (View > Connection Links, F12).
-    pub show_connections: bool,
-    /// `[Display] animate_connections` (fallback False): arrows travel
-    /// along the I/O lines.
-    pub animate_connections: bool,
     /// `[Display] click_select_3d` (fallback False): a plain click selects
     /// in the 3D view, as Shift+click does.
     pub click_select_3d: bool,
@@ -72,6 +71,8 @@ pub struct Settings {
     /// `[Renderer] anisotropy` (`engine/texture_filtering.read_anisotropy`):
     /// 0 for the renderer's default, else 2, 4, 8 or 16.
     pub anisotropy: u16,
+    /// `[Display] ToolOpacity` as 0..1 ([`tool_opacity`]).
+    pub tool_opacity: f32,
     /// `[Renderer] renderer` (`hd_graphics.renderer_from`): the renderer the
     /// 3D view draws with.
     pub renderer: crate::renderers::Renderer,
@@ -116,13 +117,25 @@ pub fn locked_not_selectable_2d(text: &str) -> bool {
     display_bool(text, "locked_not_selectable_2d")
 }
 
-/// `config.getboolean('Display', key, fallback=False)`.
-fn shows_connections(text: &str) -> bool {
-    get_ini(text, "Display", "show_connections").and_then(|v| parse_bool(&v)).unwrap_or(true)
+/// `tool_textures.opacity`: how opaque trigger, gravity and clip brushes
+/// are drawn while editing, 0..1, from `[Display] ToolOpacity` (0-100,
+/// clamped; 30 when absent or unreadable).
+pub fn tool_opacity(text: &str) -> f32 {
+    let percent = get_ini(text, "Display", "ToolOpacity")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| !v.is_nan())
+        .unwrap_or(30.0);
+    (percent.clamp(0.0, 100.0) / 100.0) as f32
 }
 
+/// `config.getboolean('Display', key, fallback=False)`.
 pub fn display_bool(text: &str, key: &str) -> bool {
     get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(false)
+}
+
+/// `[Display] show_connections`, on when absent.
+fn show_connections(text: &str) -> bool {
+    get_ini(text, "Display", "show_connections").and_then(|v| parse_bool(&v)).unwrap_or(true)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -271,13 +284,14 @@ impl Settings {
             layout,
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
-            big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
-            show_connections: shows_connections(&text),
+            show_connections: show_connections(&text),
             animate_connections: display_bool(&text, "animate_connections"),
+            big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             click_select_3d: get_ini(&text, "Display", "click_select_3d").and_then(|v| parse_bool(&v)).unwrap_or(false),
             middle_click_drag: get_ini(&text, "Controls", "middle_click_drag").and_then(|v| parse_bool(&v)).unwrap_or(false),
             show_model_collision: display_bool(&text, "show_model_collision"),
             anisotropy: read_anisotropy(&text),
+            tool_opacity: tool_opacity(&text),
             renderer: crate::renderers::from_settings(&text),
             invert_mouse: get_ini(&text, "Controls", "invert_mouse")
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
@@ -320,6 +334,12 @@ impl Settings {
     pub fn set_show_model_collision(&mut self, on: bool) -> std::io::Result<()> {
         self.show_model_collision = on;
         self.save_key("Display", "show_model_collision", if on { "True" } else { "False" })
+    }
+
+    /// Connection Links on or off (`_set_connection_links`), saved.
+    pub fn set_show_connections(&mut self, on: bool) -> std::io::Result<()> {
+        self.show_connections = on;
+        self.save_key("Display", "show_connections", if on { "True" } else { "False" })
     }
 
     /// `[Display] vsync` as Python's console reads it (on when absent).
@@ -1131,13 +1151,14 @@ impl Settings {
         std::fs::rename(&tmp, &self.path)?;
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
+        self.show_connections = show_connections(&out);
+        self.animate_connections = display_bool(&out, "animate_connections");
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");
-        self.show_connections = shows_connections(&out);
-        self.animate_connections = display_bool(&out, "animate_connections");
         self.click_select_3d = get_ini(&out, "Display", "click_select_3d").and_then(|v| parse_bool(&v)).unwrap_or(false);
         self.middle_click_drag = get_ini(&out, "Controls", "middle_click_drag").and_then(|v| parse_bool(&v)).unwrap_or(false);
         self.anisotropy = read_anisotropy(&out);
+        self.tool_opacity = tool_opacity(&out);
         self.renderer = crate::renderers::from_settings(&out);
         Ok(())
     }

@@ -118,40 +118,7 @@ pub struct PlacedDecals {
     pub fade: Option<f32>,
 }
 
-/// `tint_of(value)`.
-pub fn tint_of(value: Option<&Value>) -> [f64; 3] {
-    const WHITE: [f64; 3] = [1.0; 3];
-    let numbers: Option<Vec<f64>> = match value {
-        None | Some(Value::Null) => return WHITE,
-        Some(Value::Str(s)) => {
-            let s = s.trim();
-            if let Some(hex) = s.strip_prefix('#') {
-                return match (hex.len(), u32::from_str_radix(hex, 16)) {
-                    (6, Ok(n)) => [16, 8, 0].map(|k| (n >> k & 255) as f64 / 255.0),
-                    _ => WHITE,
-                };
-            }
-            s.replace(',', " ")
-                .split_whitespace()
-                .map(|t| t.parse().ok())
-                .collect()
-        }
-        Some(v) => v
-            .as_array()
-            .and_then(|a| a.iter().map(fio_geometry::py::py_float).collect()),
-    };
-    match numbers.as_deref() {
-        Some([r, g, b, ..]) if [r, g, b].iter().all(|v| v.is_finite()) => {
-            let k = if [r, g, b].iter().any(|v| **v > 1.0) {
-                255.0
-            } else {
-                1.0
-            };
-            [r, g, b].map(|v| (v / k).clamp(0.0, 1.0))
-        }
-        _ => WHITE,
-    }
-}
+pub use fio_sim::decal_text::tint_of;
 
 /// `is_emissive(props)`.
 pub fn is_emissive(props: &Map) -> bool {

@@ -1031,7 +1031,7 @@ impl EntityTable {
 
     pub fn runtime_pending(&self, session: Option<&PlaySession>) -> bool {
         let busy = session.is_some_and(|s| {
-            !s.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
+            !s.gameplay.state.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
         });
         let bodies = session.is_some_and(|s| !s.props.soma.stepped.is_empty());
         busy || bodies
@@ -1047,7 +1047,7 @@ impl EntityTable {
         let things = &world.things;
         let n = things.len();
         // The Rotate animation's turns (runtime state, not a property).
-        match session.map(|s| s.rotations.items()) {
+        match session.map(|s| s.gameplay.state.rotations.items()) {
             Some(items) if !items.is_empty() => {
                 for item in items {
                     if let Some(row) = things.row(item.handle) {
@@ -1449,7 +1449,7 @@ mod tests {
         publish(&w, None, &mut frame);
         let placed = frame.get("model_base_matrix").unwrap().to_vec();
         let mut session = PlaySession::start(&mut w).unwrap();
-        assert_eq!(session.rotations.items().len(), 1);
+        assert_eq!(session.gameplay.state.rotations.items().len(), 1);
         session.tick(&mut w, Default::default());
         let mut table = std::mem::take(&mut frame.entity_table);
         table.dirty = 0;

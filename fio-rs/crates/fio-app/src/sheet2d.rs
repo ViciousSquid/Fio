@@ -10,7 +10,6 @@ use fio_app::view2d::View2D;
 pub(crate) enum Pen {
     Solid(f32),
     Dash(f32),
-    Dot(f32),
 }
 
 pub(crate) struct Sheet<'a> {
@@ -52,7 +51,6 @@ pub(crate) fn line(out: &mut Vec<Shape>, r: Rect, a: Pos2, b: Pos2, pen: Pen, c:
     match pen {
         Pen::Solid(w) => out.push(Shape::line_segment([a, b], Stroke::new(w, c))),
         Pen::Dash(w) => out.extend(Shape::dashed_line(&[a, b], Stroke::new(w, c), 4.0 * w, 2.0 * w)),
-        Pen::Dot(w) => out.extend(Shape::dashed_line(&[a, b], Stroke::new(w, c), w, 2.0 * w)),
     }
 }
 
@@ -100,13 +98,6 @@ impl Sheet<'_> {
         let q = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
         for i in 0..4 {
             self.line(q[i], q[(i + 1) % 4], pen, c);
-        }
-    }
-
-    pub fn fill(&mut self, r: Rect, c: Color32) {
-        let r = r.intersect(self.rect.expand(8.0));
-        if r.is_positive() {
-            self.out.push(Shape::rect_filled(r, 0.0, c));
         }
     }
 

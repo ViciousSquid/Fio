@@ -3,10 +3,9 @@
 //! normalisation), surface evaluation, the rough collision mesh, and the
 //! derived plane set (`commit`) with the point edits built on it.
 //!
-//! Deferred (render-side): `tessellate`/`PatchMesh` (normals, UVs, cap
-//! texturing), seams (`engine.patch_seams`), `frozen`/`thawed`, `wire_grid`,
-//! `cage_lines`, `ray_hit`, `resize_grid` and the presets / `make_curve` /
-//! `curve_from_brush`.
+//! The drawn surface is [`crate::patch_mesh`], where curves touch
+//! [`crate::patch_seams`], and what makes and reshapes them
+//! [`crate::patch_tools`].
 
 use fio_json::{Map, Value};
 use fio_math::DVec3;
@@ -42,6 +41,41 @@ impl Grid {
     #[inline]
     pub fn at(&self, row: usize, col: usize) -> DVec3 {
         self.points[row * self.width + col]
+    }
+
+    /// Odd and 3..=31 points each way.
+    pub fn is_patch(&self) -> bool {
+        valid_size(self.width as i64) && valid_size(self.height as i64)
+    }
+
+    pub fn row(&self, r: usize) -> Vec<DVec3> {
+        self.points[r * self.width..(r + 1) * self.width].to_vec()
+    }
+
+    pub fn col(&self, c: usize) -> Vec<DVec3> {
+        (0..self.height).map(|r| self.at(r, c)).collect()
+    }
+
+    /// A grid of these rows (all of one length).
+    pub fn from_rows(rows: &[Vec<DVec3>]) -> Grid {
+        Grid { width: rows.first().map_or(0, Vec::len), height: rows.len(), points: rows.concat() }
+    }
+
+    /// Rows become columns.
+    pub fn swapped(&self) -> Grid {
+        Grid {
+            width: self.height,
+            height: self.width,
+            points: (0..self.width).flat_map(|c| (0..self.height).map(move |r| self.at(r, c))).collect(),
+        }
+    }
+
+    /// The control points' box, which holds the surface.
+    pub fn bounds(&self) -> (DVec3, DVec3) {
+        self.points.iter().fold(
+            (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+            |(lo, hi), p| (lo.min(*p), hi.max(*p)),
+        )
     }
 }
 
@@ -387,6 +421,40 @@ pub fn world_points(brush: &Map) -> Option<Vec<DVec3>> {
     let g = grid(brush.get(KEY)?.as_object()?)?;
     let pos = crate::py::pos_of(brush);
     Some(g.points.iter().map(|p| *p + pos).collect())
+}
+
+/// A curve brush's control grid in world space.
+pub fn world_grid(brush: &Map) -> Option<Grid> {
+    let mut g = grid(brush.get(KEY)?.as_object()?)?;
+    let pos = crate::py::pos_of(brush);
+    g.points.iter_mut().for_each(|p| *p = *p + pos);
+    Some(g)
+}
+
+/// Replace a curve's grid with `g`, of any size, given in world space.
+/// `false`, changing nothing, when it describes no surface.
+pub fn set_world_grid(brush: &mut Map, g: &Grid) -> bool {
+    let pos = crate::py::pos_of(brush);
+    let points = g.points.iter().map(|p| *p - pos).collect();
+    set_grid(brush, &Grid { points, ..*g })
+}
+
+/// `set_grid`: [`set_world_grid`] with `g` in the curve's own frame.
+pub fn set_grid(brush: &mut Map, g: &Grid) -> bool {
+    let Some(Value::Object(old)) = brush.get(KEY).cloned() else { return false };
+    if !g.is_patch() {
+        return false;
+    }
+    let mut p = old.clone();
+    p.insert("width", Value::Int(g.width as i64));
+    p.insert("height", Value::Int(g.height as i64));
+    p.insert("points", Value::Array(g.points.iter().map(|q| vval(*q)).collect()));
+    brush.insert(KEY, Value::Object(p));
+    if commit(brush, None, None) {
+        return true;
+    }
+    brush.insert(KEY, Value::Object(old));
+    false
 }
 
 /// `set_world_points(brush, points)`.

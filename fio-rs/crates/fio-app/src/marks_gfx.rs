@@ -40,6 +40,11 @@ pub struct Marks2D {
     seen_in: [wgpu::Buffer; 3],
     /// Whether the links are drawn (F12).
     pub show_links: bool,
+    /// Animated links: how far along the arrows are, 0 to 1 (None: still).
+    pub travel: Option<f32>,
+    /// The ground each view shows, with the version it was uploaded at.
+    ground: [(wgpu::Buffer, u32, u64); 3],
+    travel_pipe: wgpu::RenderPipeline,
     version: u64,
 }
 
@@ -104,6 +109,14 @@ impl Marks2D {
             placed_seen: None,
             seen_in: std::array::from_fn(|_| vertices(d, 48)),
             show_links: true,
+            travel: None,
+            ground: std::array::from_fn(|_| (vertices(d, 64), 0, 0)),
+            travel_pipe: pipe(
+                "travel_vs",
+                "mark_fs",
+                &[Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: instance, attributes: &mark })],
+                wgpu::PrimitiveTopology::TriangleList,
+            ),
             version: 0,
         }
     }
@@ -115,6 +128,19 @@ impl Marks2D {
         }
         self.version = m.version;
         let mut n = 0;
+        for (g, from) in self.ground.iter_mut().zip(&m.ground) {
+            if g.2 != from.version {
+                let data: &[u8] = bytemuck::cast_slice(&from.marks);
+                if data.len() as u64 > g.0.size() {
+                    g.0 = vertices(d, (data.len() as u64).next_power_of_two());
+                }
+                if !data.is_empty() {
+                    q.write_buffer(&g.0, 0, data);
+                }
+                n += data.len();
+                (g.1, g.2) = (from.marks.len() as u32, from.version);
+            }
+        }
         for (g, p) in self.layers.iter_mut().zip(&mut m.layers) {
             n += g.sync(d, q, p);
         }
@@ -152,6 +178,17 @@ impl Marks2D {
             pass.set_pipeline(&self.pipe);
             pass.set_vertex_buffer(0, p.buf.slice(..));
             pass.draw(0..4, 0..p.len);
+        }
+    }
+
+    /// A view's ground, under its brushes (group 0 is bound).
+    pub fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>, textures: &wgpu::BindGroup, view: usize) {
+        let g = &self.ground[view];
+        if g.1 > 0 {
+            pass.set_bind_group(1, textures, &[]);
+            pass.set_pipeline(&self.pipe);
+            pass.set_vertex_buffer(0, g.0.slice(..));
+            pass.draw(0..4, 0..g.1);
         }
     }
 
@@ -196,6 +233,10 @@ impl Marks2D {
         self.pool(pass, &self.pairs);
         if self.show_links {
             self.pool(pass, &self.links);
+            if self.travel.is_some() && self.links.len > 0 {
+                pass.set_pipeline(&self.travel_pipe);
+                pass.draw(0..12, 0..self.links.len);
+            }
         }
     }
 }
@@ -254,6 +295,15 @@ struct O {
     o.kind = k.x;
     let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
     let pa = to_px(a.xyz);
+    if (shape == 12u) {
+        // Between two heights and the ground's base.
+        var p = select(a.xyz, b.xyz, (vi & 1u) == 1u);
+        if (vi > 1u) { p.y = b.w; }
+        o.pos = clip(to_px(p));
+        return o;
+    }
+    // An animated link's arrow travels instead (travel_vs).
+    if (shape == 2u && k.y == 1u && v.m.z >= 0.0) { return o; }
     let flip = vec2<f32>(1.0, v.cz.w);
     if (shape <= 4u) {
         // Lines and arrowheads: along, across.
@@ -297,6 +347,24 @@ struct O {
     o.at = corner * room;
     o.pos = clip(pa + o.at);
     if (shape == 9u) { o.at = corner; }
+    return o;
+}
+// The arrows along an animated link, a quarter of it apart.
+@vertex fn travel_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec4<f32>, @location(1) b: vec4<f32>,
+                     @location(2) c: vec4<f32>, @location(3) k: vec2<u32>) -> O {
+    var o: O;
+    o.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+    if ((k.x & 0xffu) != 2u || k.y != 1u || v.m.z < 0.0) { return o; }
+    let pa = to_px(a.xyz);
+    let way = to_px(b.xyz) - pa;
+    let l = length(way);
+    if (l < 20.0 * v.m.y) { return o; }
+    let d = way / l;
+    let t = array<vec2<f32>, 3>(vec2<f32>(0.0, 0.0), vec2<f32>(-0.866, 0.5), vec2<f32>(-0.866, -0.5));
+    let q = t[vi % 3u] * 8.0 * v.m.y;
+    o.kind = k.x;
+    o.c = vec4<f32>(c.rgb, 220.0 / 255.0);
+    o.pos = clip(pa + way * fract(v.m.z + f32(vi / 3u) * 0.25) + d * q.x + vec2<f32>(-d.y, d.x) * q.y);
     return o;
 }
 fn texel(uv: vec2<f32>, id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
