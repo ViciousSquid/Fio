@@ -499,6 +499,7 @@ Deviations from Python (its source is `property_editor.py`,
 * **Leaves flames behind**, the fires' picture, the water's probe, HD Sky and
   Light volume are each one undo step (Python leaves the fires' picture out
   of the undo history). With several waters selected each gets its probe.
+* A list shows a value it does not offer as it is (Python shows the default).
 * Sliders have their number beside them, to type in.
 * **No restart**: UI scale and High DPI scaling are followed at once.
 * **Defaults kept** where Python's fallback, for a settings.ini without the

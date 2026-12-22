@@ -267,14 +267,19 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Choice { key, label, items, default, tip: t } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, default);
-            let mut idx = items
-                .iter()
-                .position(|(s, shown)| s.eq_ignore_ascii_case(current.trim()) || *shown == current)
-                .or_else(|| items.iter().position(|(s, _)| *s == default))
-                .unwrap_or(0);
-            let shown: Vec<&str> = items.iter().map(|(_, s)| *s).collect();
+            let known = items.iter().position(|(s, shown)| s.eq_ignore_ascii_case(current.trim()) || *shown == current);
+            let mut shown: Vec<&str> = items.iter().map(|(_, s)| *s).collect();
+            // A value that is none of them is shown as it is (Python shows
+            // the default, which it is not).
+            let own = known.is_none() && !current.trim().is_empty();
+            let mut idx = if own {
+                shown.push(&current);
+                items.len()
+            } else {
+                known.or_else(|| items.iter().position(|(s, _)| *s == default)).unwrap_or(0)
+            };
             let w = shown.iter().map(|s| s.len()).max().unwrap_or(4) as f32 * 8.0 + 48.0;
-            if combo_tip(ui, ("choice", key), w.max(110.0), &mut idx, &shown, enabled, t) {
+            if combo_tip(ui, ("choice", key), w.max(110.0), &mut idx, &shown, enabled, t) && idx < items.len() {
                 put(st.thing, b, key, Value::Str(items[idx].0.into()), refused);
             }
         }

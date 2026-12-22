@@ -346,12 +346,12 @@ impl Preview {
     /// The button's text, not running and running.
     pub fn text(self, on: bool) -> &'static str {
         match self {
-            _ if on => "■ Stop Preview",
-            Preview::Mover => "▶ Preview Movement",
-            Preview::Door => "▶ Preview Door",
-            Preview::Rotate => "▶ Preview Rotate",
-            Preview::Shake => "▶ Test shake",
-            Preview::Explosion => "▶ Play explosion",
+            _ if on => "Stop Preview",
+            Preview::Mover => "Preview Movement",
+            Preview::Door => "Preview Door",
+            Preview::Rotate => "Preview Rotate",
+            Preview::Shake => "Test shake",
+            Preview::Explosion => "Play explosion",
         }
     }
 

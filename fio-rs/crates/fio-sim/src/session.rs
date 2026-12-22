@@ -2219,7 +2219,7 @@ mod tests {
     #[test]
     fn with_physics_off_nothing_is_simulated() {
         let doc = fio_json::parse(
-            r#"{"version":5,"brushes":[{"id":"crate","pos":[200,300,0],"size":[64,64,64],"is_physics":true}],"things":[{"type":"playerstart","pos":[0,128,0],"properties":{"name":"PlayerStart"}},{"type":"prop_physics","pos":[0,300,200],"properties":{"name":"box","id":"box"}}]}"#,
+            r#"{"version":5,"brushes":[{"id":"crate","pos":[200,300,0],"size":[64,64,64],"is_physics":true}],"things":[{"type":"playerstart","pos":[0,128,0],"properties":{"name":"PlayerStart"}},{"type":"prop_physics","pos":[0,300,200],"properties":{"name":"box","id":"box","model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}}]}"#,
         )
         .unwrap();
         for off in [false, true] {
