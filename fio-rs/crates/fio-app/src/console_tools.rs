@@ -308,7 +308,8 @@ impl App {
         let Some(key) = code_name(k) else { return Vec::new() };
         let m = self.mods;
         let has = |f: ModifiersState| m.contains(f);
-        let mods = Mods { meta: has(ModifiersState::SUPER), ctrl: has(ModifiersState::CONTROL), alt: has(ModifiersState::ALT), shift: has(ModifiersState::SHIFT) };
+        let (ctrl, meta) = if cfg!(target_os = "macos") { (ModifiersState::SUPER, ModifiersState::CONTROL) } else { (ModifiersState::CONTROL, ModifiersState::SUPER) };
+        let mods = Mods { meta: has(meta), ctrl: has(ctrl), alt: has(ModifiersState::ALT), shift: has(ModifiersState::SHIFT) };
         key_bindings::pressed(mods, &key)
     }
 
@@ -776,7 +777,9 @@ fn egui_press(key: Key, m: egui::Modifiers) -> Vec<String> {
         Key::Minus => "-",
         k => k.symbol_or_name(),
     };
-    let mods = Mods { meta: m.mac_cmd, ctrl: m.ctrl, alt: m.alt, shift: m.shift };
+    // Qt's Ctrl is a Mac's Command, and its Meta the Control key.
+    let (ctrl, meta) = if cfg!(target_os = "macos") { (m.mac_cmd, m.ctrl) } else { (m.ctrl, m.mac_cmd) };
+    let mods = Mods { meta, ctrl, alt: m.alt, shift: m.shift };
     key_bindings::pressed(mods, name)
 }
 

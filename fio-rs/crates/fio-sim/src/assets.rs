@@ -12,52 +12,17 @@
 //! name -> entry), once per version of the file for the whole process, and a
 //! read touches one archive only.
 //!
-//! Simplified: the built-in archives' admission rules (`category_member`,
-//! size and count limits, symlink refusal) are not enforced -- a malformed
-//! archive Python would refuse whole is read here.
+//! The game package being played is searched last. What an archive may
+//! hold (and that a bad one is refused whole) is
+//! [`fio_format::asset_archive`]'s to say, for every reader.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use fio_format::zip::{Directory, ZipArchive};
-
-const CATEGORIES: [&str; 7] = [
-    "editor", "sprites", "textures", "models", "fonts", "music", "sounds",
-];
-const USER_CATEGORIES: [&str; 5] = ["textures", "models", "sounds", "music", "sprites"];
-
-fn junk_member(member: &str) -> bool {
-    let norm = member.replace('\\', "/");
-    let first = norm.split('/').next().unwrap_or("");
-    let name = norm.rsplit('/').next().unwrap_or("");
-    first == "__MACOSX"
-        || matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini")
-        || name.starts_with("._")
-}
-
-/// `user_member_name(member)` (without the suffix whitelist).
-fn user_member_name(member: &str) -> Option<String> {
-    if junk_member(member) {
-        return None;
-    }
-    let norm = member.replace('\\', "/");
-    let mut parts: Vec<&str> = norm.split('/').collect();
-    if parts
-        .iter()
-        .any(|p| matches!(*p, "" | "." | "..") || p.contains(':'))
-    {
-        return None;
-    }
-    let root = |p: &str| p == "assets" || USER_CATEGORIES.contains(&p);
-    if !root(parts[0]) && parts.len() >= 3 && root(parts[1]) {
-        parts.remove(0);
-    }
-    if parts[0] != "assets" {
-        parts.insert(0, "assets");
-    }
-    (parts.len() >= 3 && USER_CATEGORIES.contains(&parts[1])).then(|| parts.join("/"))
-}
+use fio_format::asset_archive::{self, casefold, Kind};
+use fio_format::user_files;
+use fio_format::zip::{Directory, ZipArchive, ZipEntry};
 
 struct Archive {
     /// Where it is, and its modification time and size when indexed.
@@ -72,48 +37,34 @@ struct Archive {
 /// One archive's members by asset path, with its central directory.
 struct Names {
     directory: Arc<Directory>,
-    /// asset path -> archive member name.
-    members: HashMap<String, String>,
+    /// asset path -> its place in the directory.
+    members: HashMap<String, usize>,
     /// case-folded asset path -> asset path.
     folded: HashMap<String, String>,
 }
 
 impl Names {
     /// `rel`'s member: the exact name, then a case-insensitive match
-    /// (`key`: `rel` in lower case).
-    fn member(&self, rel: &str, key: &str) -> Option<&String> {
+    /// (`key`: `rel` case-folded).
+    fn member(&self, rel: &str, key: &str) -> Option<usize> {
         self.members
             .get(rel)
             .or_else(|| self.folded.get(key).and_then(|n| self.members.get(n)))
+            .copied()
     }
 
-    /// Index an archive's members; `pack`: a user pack's names.
-    fn of(directory: &Arc<Directory>, names: impl Iterator<Item = String>, pack: bool) -> Names {
-        let mut members = HashMap::new();
-        let mut folded = HashMap::new();
-        for name in names {
-            if name.ends_with('/') || junk_member(&name) {
-                continue;
-            }
-            let asset = if pack {
-                user_member_name(&name)
-            } else {
-                Some(name.clone())
-            };
-            let Some(asset) = asset else { continue };
-            // The first of two that name the same asset wins.
-            let lower = asset.to_lowercase();
-            if folded.contains_key(&lower) {
-                continue;
-            }
-            folded.insert(lower, asset.clone());
-            members.insert(asset, name);
-        }
-        Names {
+    /// Index an archive's members; `None` for one refused.
+    fn of(directory: &Arc<Directory>, entries: &[ZipEntry], kind: Kind) -> Option<Names> {
+        let admitted = asset_archive::admit(entries, kind).ok()?;
+        Some(Names {
             directory: directory.clone(),
-            members,
-            folded,
-        }
+            folded: admitted
+                .members
+                .iter()
+                .map(|(n, _)| (casefold(n), n.clone()))
+                .collect(),
+            members: admitted.members.into_iter().collect(),
+        })
     }
 }
 
@@ -121,9 +72,10 @@ type FileStamp = (Option<std::time::SystemTime>, u64);
 
 /// Open an archive, its index read once per version of the file (path,
 /// modification time, size) for the whole process: every `Assets` made
-/// later opens the file and shares it. `None` when it is not an archive.
-fn open_archive(path: &Path, pack: bool) -> Option<Archive> {
-    type Shared = HashMap<(PathBuf, bool), (FileStamp, Arc<Names>)>;
+/// later opens the file and shares it. `None` when it is not an archive, or
+/// one refused.
+fn open_archive(path: &Path, kind: Kind) -> Option<Archive> {
+    type Shared = HashMap<(PathBuf, Kind), (FileStamp, Option<Arc<Names>>)>;
     static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
     let file = std::fs::File::open(path).ok()?;
     let meta = file.metadata().ok();
@@ -138,25 +90,25 @@ fn open_archive(path: &Path, pack: bool) -> Option<Archive> {
         .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let key = (path.clone(), pack);
+    let key = (path.clone(), kind);
     let known = shared
         .get(&key)
         .filter(|(at, _)| *at == file_stamp && at.0.is_some())
         .map(|(_, n)| n.clone());
     let (zip, names) = match known {
-        Some(names) => (
+        Some(None) => return None,
+        Some(Some(names)) => (
             ZipArchive::with_directory(reader, names.directory.clone()),
             names,
         ),
         None => {
-            let zip = ZipArchive::new(reader).ok()?;
-            let names = Arc::new(Names::of(
-                zip.directory(),
-                zip.names().map(String::from),
-                pack,
-            ));
+            let zip = ZipArchive::new(reader).ok();
+            let names = zip
+                .as_ref()
+                .and_then(|z| Names::of(z.directory(), z.entries(), kind))
+                .map(Arc::new);
             shared.insert(key, (file_stamp, names.clone()));
-            (zip, names)
+            (zip?, names?)
         }
     };
     Some(Archive {
@@ -209,6 +161,8 @@ pub struct Assets {
     /// agree on what is the same file.
     canonical: Option<PathBuf>,
     archives: Option<Vec<Archive>>,
+    /// [`asset_archive::generation`] when they were looked for.
+    generation: u64,
     /// [`Assets::holding`]: each path's stamp and existence as first found.
     held: Option<(HashMap<String, Option<Stamp>>, HashMap<String, bool>)>,
 }
@@ -219,6 +173,7 @@ impl Assets {
             root: root.to_path_buf(),
             canonical: None,
             archives: None,
+            generation: 0,
             held: None,
         }
     }
@@ -237,54 +192,35 @@ impl Assets {
     }
 
     fn index(&mut self) -> &[Archive] {
-        if self.archives.is_none() {
-            let dir = self.root.join("assets");
-            let mut paths: Vec<(bool, String, PathBuf)> = Vec::new();
-            for c in CATEGORIES {
-                let p = dir.join(format!("{c}.fiopak"));
-                if p.is_file() {
-                    paths.push((false, String::new(), p));
-                }
-            }
-            let mut packs: Vec<(String, PathBuf)> = std::fs::read_dir(&dir)
-                .map(|d| {
-                    d.filter_map(|e| e.ok().map(|e| e.path()))
-                        .filter(|p| p.is_file())
-                        .filter_map(|p| {
-                            let name = p.file_name()?.to_str()?.to_string();
-                            let lower = name.to_lowercase();
-                            let builtin = CATEGORIES.iter().any(|c| lower == format!("{c}.fiopak"));
-                            (lower.ends_with(".fiopak") && !builtin).then(|| (lower, p))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            packs.sort();
-            paths.extend(packs.into_iter().map(|(n, p)| (true, n, p)));
-            let archives = paths
-                .into_iter()
-                .filter_map(|(pack, _, path)| open_archive(&path, pack))
-                .collect();
-            self.archives = Some(archives);
+        let now = asset_archive::generation();
+        if self.archives.is_none() || self.generation != now {
+            self.generation = now;
+            self.archives = Some(
+                asset_archive::mounted(&self.root)
+                    .into_iter()
+                    .filter_map(|(kind, path)| open_archive(&path, kind))
+                    .collect(),
+            );
         }
         self.archives.as_deref().unwrap_or(&[])
     }
 
     /// `asset_bytes(path)` for a project-relative path (forward slashes).
     pub fn bytes(&mut self, rel: &str) -> Option<Vec<u8>> {
-        let full = self.root.join(rel);
+        let full = user_files::find(&self.root, rel);
         if full.is_file() {
             return std::fs::read(full).ok();
         }
         if !rel.starts_with("assets/") {
             return None;
         }
-        let key = rel.to_lowercase();
+        let key = casefold(rel);
         self.index();
         for a in self.archives.iter_mut().flatten() {
-            let member = a.names.member(rel, &key).cloned();
+            let member = a.names.member(rel, &key);
             if let Some(member) = member {
-                return a.zip.read(&member).ok();
+                let entry = a.zip.entries()[member].clone();
+                return a.zip.read_entry(&entry).ok();
             }
         }
         None
@@ -294,19 +230,20 @@ impl Assets {
     /// ([`Deferred::finish`]: inflating an archive member and checking it)
     /// wherever the caller likes -- many at once on many threads.
     pub fn bytes_deferred(&mut self, rel: &str) -> Option<Deferred> {
-        let full = self.root.join(rel);
+        let full = user_files::find(&self.root, rel);
         if full.is_file() {
             return std::fs::read(full).ok().map(Deferred::Ready);
         }
         if !rel.starts_with("assets/") {
             return None;
         }
-        let key = rel.to_lowercase();
+        let key = casefold(rel);
         self.index();
         for a in self.archives.iter_mut().flatten() {
-            let member = a.names.member(rel, &key).cloned();
+            let member = a.names.member(rel, &key);
             if let Some(member) = member {
-                return a.zip.read_raw_named(&member).ok().map(Deferred::Member);
+                let entry = a.zip.entries()[member].clone();
+                return a.zip.read_raw(&entry).ok().map(Deferred::Member);
             }
         }
         None
@@ -329,16 +266,22 @@ impl Assets {
     }
 
     fn read_stamp(&mut self, rel: &str) -> Option<Stamp> {
-        let full = self.root.join(rel);
+        let full = user_files::find(&self.root, rel);
         if let Ok(meta) = std::fs::metadata(&full) {
             if meta.is_file() {
-                let root = self.canonical.get_or_insert_with(|| {
-                    self.root
-                        .canonicalize()
-                        .unwrap_or_else(|_| self.root.clone())
-                });
+                // The user's own copy (`user_files`), or the project's.
+                let path = if full.starts_with(&self.root) {
+                    let root = self.canonical.get_or_insert_with(|| {
+                        self.root
+                            .canonicalize()
+                            .unwrap_or_else(|_| self.root.clone())
+                    });
+                    root.join(rel)
+                } else {
+                    full
+                };
                 return Some(Stamp::File {
-                    path: root.join(rel),
+                    path,
                     modified: meta.modified().ok(),
                     size: meta.len(),
                 });
@@ -347,17 +290,17 @@ impl Assets {
         if !rel.starts_with("assets/") {
             return None;
         }
-        let key = rel.to_lowercase();
+        let key = casefold(rel);
         self.index();
         for a in self.archives.iter().flatten() {
             let member = a.names.member(rel, &key);
             if let Some(member) = member {
-                let e = a.zip.entry(member)?;
+                let e = &a.zip.entries()[member];
                 return Some(Stamp::Member {
                     archive: a.path.clone(),
                     archive_modified: a.file_stamp.0,
                     archive_size: a.file_stamp.1,
-                    member: member.clone(),
+                    member: e.name.clone(),
                     crc: e.crc32,
                     size: e.file_size,
                 });
@@ -382,11 +325,9 @@ impl Assets {
     /// archive, files and folders, sorted; none when it is no folder.
     pub fn list(&mut self, rel: &str) -> Vec<String> {
         let mut names = std::collections::BTreeSet::new();
-        if let Ok(dir) = std::fs::read_dir(self.root.join(rel)) {
-            names.extend(dir.filter_map(|e| e.ok()?.file_name().into_string().ok()));
-        }
+        names.extend(user_files::list(&self.root, rel));
         if rel.starts_with("assets/") {
-            let below = format!("{}/", rel.trim_end_matches('/').to_lowercase());
+            let below = format!("{}/", casefold(rel.trim_end_matches('/')));
             for a in self.index() {
                 for (lower, name) in &a.names.folded {
                     if lower.starts_with(&below) {
@@ -401,10 +342,10 @@ impl Assets {
     }
 
     fn look_for(&mut self, rel: &str) -> bool {
-        if self.root.join(rel).is_file() {
+        if user_files::find(&self.root, rel).is_file() {
             return true;
         }
-        let key = rel.to_lowercase();
+        let key = casefold(rel);
         rel.starts_with("assets/")
             && self
                 .index()
@@ -498,25 +439,6 @@ mod tests {
         assert_eq!(project_root_from(&elsewhere, Some(&target)), checkout);
         assert_eq!(project_root_from(&elsewhere, None), elsewhere);
         let _ = std::fs::remove_dir_all(&t);
-    }
-
-    #[test]
-    fn user_pack_members_map_to_asset_paths() {
-        assert_eq!(
-            user_member_name("assets/models/a.obj").as_deref(),
-            Some("assets/models/a.obj")
-        );
-        assert_eq!(
-            user_member_name("models/a.obj").as_deref(),
-            Some("assets/models/a.obj")
-        );
-        assert_eq!(
-            user_member_name("wrap/assets/models/a.obj").as_deref(),
-            Some("assets/models/a.obj")
-        );
-        assert_eq!(user_member_name("__MACOSX/models/a.obj"), None);
-        assert_eq!(user_member_name("assets/../x/a.obj"), None);
-        assert_eq!(user_member_name("assets/fonts/a.ttf"), None);
     }
 
     /// Every reader shares an archive's index until the file changes; a

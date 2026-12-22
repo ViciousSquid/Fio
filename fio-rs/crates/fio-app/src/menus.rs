@@ -421,7 +421,7 @@ impl App {
                     let enabled = self.enabled(*act);
                     if *check {
                         let mut on = self.checked(*act);
-                        let resp = ui.add_enabled_ui(enabled, |ui| dock_ui::menu_check(ui, &mut on, &label, key)).inner;
+                        let resp = ui.add_enabled_ui(enabled, |ui| dock_ui::menu_check(ui, &mut on, &label, &fio_app::platform::shown_keys(key))).inner;
                         let resp = if *act == A::Todo { resp.on_disabled_hover_text(NOT_YET) } else { resp };
                         if resp.clicked() {
                             self.run(*act);
@@ -431,7 +431,7 @@ impl App {
                     }
                     let mut b = egui::Button::new(label);
                     if !key.is_empty() {
-                        b = b.shortcut_text(*key);
+                        b = b.shortcut_text(fio_app::platform::shown_keys(key));
                     }
                     let resp = ui.add_enabled(enabled, b);
                     let resp = if *act == A::Todo {
@@ -531,10 +531,7 @@ impl App {
             A::NewMap => self.guard_unsaved(Pending::New),
             A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
             A::Save => self.save(),
-            A::SaveAs => {
-                let p = self.ed.path.clone().unwrap_or_else(|| self.root.join("maps/untitled.json"));
-                self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into(), minified: self.ed.minified };
-            }
+            A::SaveAs => self.save_as(),
             A::Settings => self.open_settings(),
             A::Procedural => self.toggle_procedural(),
             A::Exit => self.guard_unsaved(Pending::Exit),

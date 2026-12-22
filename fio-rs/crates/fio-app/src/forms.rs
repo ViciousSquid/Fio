@@ -712,14 +712,8 @@ impl Lists {
         }
         let mut files = Vec::new();
         if cutscenes {
-            if let Ok(dir) = std::fs::read_dir(root.join("cutscenes")) {
-                for e in dir.flatten() {
-                    let name = e.file_name().to_string_lossy().to_string();
-                    if name.ends_with(".json") {
-                        files.push(format!("cutscenes/{name}"));
-                    }
-                }
-            }
+            let names = fio_format::user_files::list(root, "cutscenes");
+            files.extend(names.iter().filter(|n| n.ends_with(".json")).map(|n| format!("cutscenes/{n}")));
             files.sort();
         }
         let mut movers = Vec::new();

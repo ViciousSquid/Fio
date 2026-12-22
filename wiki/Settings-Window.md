@@ -1,0 +1,159 @@
+> Applies to Fio 4.0.
+
+# Settings Window
+
+**File > Settings...** opens the **Settings** window. It has six tabs: **Editor**, **Display**, **Play Modes**, **Mouse**, **Appearance** and **Advanced** (*new in 4.0*: the graphics settings that were on other tabs). Every control is stored in `settings.ini`; the key is given with each control below. For the file itself, its defaults and the keys that have no control here, see [settings.ini Reference](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference).
+
+A row marked *saved only* keeps your choice in `settings.ini`, but Fio 4.0 does not act on it yet.
+
+## Buttons
+
+| Button | What it does |
+|---|---|
+| **Apply & Restart** | Saves the settings and the layout, and restarts Fio. Unsaved map changes get the usual Save / Discard / Cancel question. |
+| **OK** | Saves the settings and applies the ones that can change while Fio runs (see [When a change takes effect](#when-a-change-takes-effect)). |
+| **Cancel** | Closes the window without saving. **Esc** does the same. |
+
+## Editor tab
+
+### Autosave
+
+| Control | Range | Key |
+|---|---|---|
+| **Enable Autosave** | | `[Editor] autosave_enabled` |
+| **Interval (min):** | 5–60 | `[Editor] autosave_interval` |
+
+Autosave writes the open map to an autosave file in the `maps` folder, only when it has unsaved changes. The time runs from the first unsaved change.
+
+### 3D View
+
+| Control | What it does | Key |
+|---|---|---|
+| **Highlight selected brushes** | A selected brush is tinted and outlined in the 3D view. | `[Display] sync_selection` |
+| **Click to select in 3D view** | A plain left click selects in the 3D view. Off, only `Shift`+click does. | `[Display] click_select_3d` |
+| **Hidden lights give no light** | While editing, a light hidden with `H` stops lighting until it is shown again. In Play a hidden light never lights. | `[Display] hide_hidden_lights` |
+| **Focus Player_Start on load** | A map opens with the 3D camera exactly at its Player Start, facing the way the player will. Off, the camera opens above and behind it, looking down. | `[Display] place_camera_at_player_start` |
+| **Tool Brush Opacity:** (0–100%) | How opaque trigger, gravity volume and clip brushes are in the 3D view while editing. | `[Display] ToolOpacity` |
+
+### Asset Browser
+
+| Control | What it does | Key |
+|---|---|---|
+| **.fiopak textures on Home** | Shows the textures of `.fiopak` packs on the Textures tab's first page too, and not only in each pack's own folder. | `[AssetBrowser] HideFiopakTextures` (the opposite of the box) |
+
+### Tooltips
+
+One list: **Property Editor**, **Toolbar**, **Both** or **None**. Which parts of the editor show tooltips. Keys: `[Editor] property_editor_tooltips` and `[Editor] toolbar_tooltips`.
+
+### 2D Views
+
+| Control | What it does | Key |
+|---|---|---|
+| **Show connection lines** | I/O connection lines in the editor's 2D and 3D views (also `F12` and **View > Connection Links**). | `[Display] show_connections` |
+| **Locked items not selectable** | Locked objects cannot be selected in the 2D views. | `[Display] locked_not_selectable_2d` |
+
+### Layout (*new in 4.0*)
+
+| Choice | What it does |
+|---|---|
+| **Hammer-inspired** | Top, Side and Front are each a window of their own, which can float separately. |
+| **Radiant-inspired** | One 2D view, with Top, Side and Front tabs. The default. |
+
+Key: `[View] layout_2d` (`hammer` or `radiant`).
+
+### Cache (*new in 4.0*)
+
+Shows how much the thumbnail and material caches take on disk. **Clear Cache** empties them; they are made again as they are needed. **Max size:** (`[Editor] cache_limit_mb`, 32–65536 MB) keeps them under a limit: the least recently used files go first.
+
+## Display tab
+
+| Control | What it does | Key |
+|---|---|---|
+| **Show FPS Counter** | Frames per second in the 3D view. | `[Display] show_fps` |
+| **Always Show System Monitor (F3)** | Shows [SysMon](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) at start-up. | `[Display] always_show_sysmon` |
+| **Enable High DPI Scaling** | The editor follows the screen's own scale. *In 4.0* it needs no restart. | `[Display] high_dpi_scaling` |
+| **Large Toolbar Buttons** | Bigger toolbar buttons. | `[Display] big_toolbar_buttons` |
+| **UI Font Size:** (8–24) | The size of the editor's text. Needs a restart. | `[Display] font_size` |
+| **UI Scale:** | The size of everything in the editor, 50–200%. **Auto** is 100%. *In 4.0* it needs no restart. | `[Display] ui_scale` |
+| **Animate Connection Lines (Moving Arrows)** | Arrows travel along the connection lines. | `[Display] animate_connections` |
+
+**Advanced Graphics Settings...** goes to the Advanced tab.
+
+3.6's **Toolbar Zoom** and **Always Show IO Debug Console** are gone: the [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) is always there, beside Properties.
+
+## Play Modes tab
+
+### Gameplay
+
+| Control | What it does | Key |
+|---|---|---|
+| **Physics:** | **Soma**, Fio's physics, or **Off**, which leaves every `prop_physics` as scenery. From the next Play. | `[Settings] physics_mode` |
+| **Gore:** | Off, Normal, Heavy or Verhoeven: how much blood an actor throws when shot (see [Gore levels](https://github.com/ViciousSquid/Fio/wiki/Monster#gore)). A change applies at once, in Play too. | `[Settings] gore` (stored as the index) |
+| **Show HUD (health, etc.)** | The in-game HUD. | `[Display] show_hud` |
+| **Restore the world when leaving Play** | Stop puts every brush and entity back as it was when Play started. Off, what Play changed stays in the map. | `[Settings] restore_world_on_stop` |
+
+### Play-session Save Mode
+
+| Control | What it does | Key |
+|---|---|---|
+| **Default save mode:** | **Full**: a complete, self-contained save. **Delta**: only the changes from the original level; smallest, but needs the base map. **Both**: a delta plus a complete fallback. See [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games). | `[Settings] save_mode` |
+
+### Audio
+
+| Control | Range | Key |
+|---|---|---|
+| **Sound volume:** | 0–100% | `[Audio] sound_volume` |
+| **Music volume:** | 0–100% | `[Audio] music_volume` |
+
+Music is what plays from `assets/music`; everything else is sound. The pause menu's **Options** set the same two values.
+
+**Launch packages in editor mode** (`[Kiosk] launch_in_editor`) is *saved only*: 4.0 does not open packages.
+
+## Mouse tab
+
+| Control | What it does | Key |
+|---|---|---|
+| **Invert Mouse Look** | Moving the mouse forward looks down, in Play and in the editor's right-mouse look. | `[Controls] invert_mouse` |
+| **Middle Click to Drag in 2D Views** | Dragging with the middle mouse button pans the 2D views. | `[Controls] middle_click_drag` |
+
+## Appearance tab
+
+### Glasses (Player 1)
+
+**Show glasses** (`[Display] show_glasses`) and the six styles: Classic, Pink Cat-Eye, Pixel Shades, Yellow Sunnies, Pink Sunnies and Green Sunnies (`[Appearance] glasses`). *Saved only:* 4.0 draws no player glasses yet.
+
+### Pickups
+
+How weapon pickups look in the world.
+
+| Control | What it does | Key |
+|---|---|---|
+| **Pickup style:** | **Coins**: round spinning coins, the default *in 4.0*. **Neon**: square glowing tiles. | `[Appearance] pickup_style` (`flat` or `neon`) |
+| **Rotates** | Weapon pickups spin about their vertical axis in Play. | `[Appearance] pickup_rotates` |
+
+### Player 2 (Split-Screen)
+
+**Turn Sensitivity:** (30–500 °/s, `[Controls] p2_turn_sensitivity`) is *saved only*: 4.0 has no [split-screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen).
+
+## Advanced tab
+
+| Control | What it does | Key |
+|---|---|---|
+| **Anisotropy:** | How sharp textures stay at a slant: Default (Classic 2x, Advanced 8x), 2x, 4x, 8x or 16x. Classic uses at most 4x. *New in 4.0.* | `[Renderer] anisotropy` |
+| **Enable V-Sync** | Ties drawing to the display. | `[Display] vsync` |
+| **Native Surface** | *Saved only:* 4.0 always presents straight to its window. See [Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation). | `[Kiosk] native_surface` |
+| **Display Mode:** | How kiosk mode (`F1` in Play) shows the game: Fullscreen, Borderless or Windowed. | `[Kiosk] window_mode` |
+| **Width:** / **Height:** | The window's size, 640–7680 by 480–4320. Shown only for Windowed. | `[Kiosk] res_width`, `[Kiosk] res_height` |
+| **Default renderer:** | **Classic** or **Advanced** (called HD_High in 3.6; see [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)). The same choice as **Renderer** on the bottom bar. | `[Renderer] renderer` |
+| **Low-power Mode (reduced shaders)** | Keeps Fio on Classic whatever the renderer setting says. | `[Renderer] lowpower_mode` |
+| **Enable Dynamic Shadows** | Shadows from lights with `casts_shadows` on. | `[Renderer] shadows_enabled` |
+
+## When a change takes effect
+
+After **OK**, these apply at once: the renderer and anisotropy, V-Sync, UI scale and high DPI, the 2D layout, large toolbar buttons, the 3D view and tooltip choices, gore, locked items, the HUD and FPS counter, the pickup look, the audio volumes, autosave, and the kiosk window if kiosk mode is running.
+
+The UI font size and Invert Mouse Look are read when Fio starts, so use **Apply & Restart** for them.
+
+## Source
+
+`SETTINGS_TABS` in `fio-rs/crates/fio-app/src/settings.rs` lists the tabs and their controls; `settings_ui.rs` draws the window and applies the changes after **OK**.

@@ -257,6 +257,7 @@ pub(crate) struct App {
     keys: HashSet<KeyCode>,
     grabbed: bool,
     pub(crate) want_grab: bool,
+    closed_down: bool,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
@@ -367,6 +368,30 @@ impl App {
             w.set_cursor_visible(!on);
             // Without a grab on this platform we still look while focused.
             self.grabbed = on;
+        }
+    }
+
+    /// What is written when Fio ends, once.
+    fn close_down(&mut self) {
+        if std::mem::replace(&mut self.closed_down, true) {
+            return;
+        }
+        self.sim_home();
+        self.render_home();
+        self.save_layout();
+        self.saves.finish();
+        self.wait_for_autosave();
+    }
+
+    /// What the system asked since the last frame (`fio_app::platform`).
+    fn answer_asked(&mut self) {
+        fio_app::platform::may_quit(!self.playing() && !self.ed.is_modified());
+        for asked in fio_app::platform::asked() {
+            match asked {
+                fio_app::platform::Asked::Quit if self.kiosk.on && self.playing() => self.ask_quit_game(),
+                fio_app::platform::Asked::Quit => self.request_close(),
+                fio_app::platform::Asked::Open(path) => self.open_asked(path),
+            }
         }
     }
 
@@ -765,7 +790,8 @@ impl App {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
-            if let Some(prep) = s.stop_with_policy(&mut self.ed.world, policy) {
+            let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
             }
             self.audio.stop_all(None);
@@ -777,6 +803,17 @@ impl App {
             }
             self.grab(false);
             self.edit(fio_editor::Command::PruneSelection);
+            // What the console did to the map stays with it, as edits.
+            if !kept.removed.is_empty() {
+                self.edit_now(fio_editor::Command::RemoveObjects { label: "Delete (in Play)".into(), objects: kept.removed });
+            }
+            if !kept.made.is_empty() {
+                self.edit_now(fio_editor::Command::AddRecords {
+                    label: "Spawn (in Play)".into(),
+                    brushes: Vec::new(),
+                    things: kept.made,
+                });
+            }
             self.ui.status = match restore {
                 true => "Play stopped: the world is back as authored".into(),
                 false => "Play stopped: the world is as Play left it".into(),
@@ -1143,6 +1180,7 @@ impl App {
             return;
         }
         fio_prof::scope!("frame");
+        self.answer_asked();
         let now = Instant::now();
         self.audit_input();
         let elapsed = (now - self.last).as_secs_f64();
@@ -1194,11 +1232,7 @@ impl App {
             self.grab(true);
         }
         if self.ui.quit {
-            self.sim_home();
-            self.render_home();
-            self.save_layout();
-            self.saves.finish();
-            self.wait_for_autosave();
+            self.close_down();
             textures.clear();
             el.exit();
             return;
@@ -1382,6 +1416,13 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    /// Ended by the system (a Mac's Quit): what Exit writes is written.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if fio_app::platform::quitting() {
+            self.close_down();
+        }
+    }
+
     /// The wake `redraw` asked for (a toast about to fade): draw, then
     /// wait for events again.
     fn new_events(&mut self, el: &ActiveEventLoop, cause: winit::event::StartCause) {
@@ -1434,6 +1475,8 @@ impl ApplicationHandler for App {
         }
         self.gfx = Some(gfx);
         window.request_redraw();
+        let wake = window.clone();
+        fio_app::platform::wake_with(move || wake.request_redraw());
         self.window = Some(window);
         self.last = Instant::now();
         if std::mem::take(&mut self.kiosk.at_start) {
@@ -1525,6 +1568,10 @@ impl ApplicationHandler for App {
                 // As Python's closeEvent: unsaved changes ask first; the
                 // layout is saved when the frame sees `quit`.
                 self.request_close();
+                window.request_redraw();
+            }
+            WindowEvent::DroppedFile(path) => {
+                self.open_asked(path);
                 window.request_redraw();
             }
             WindowEvent::Resized(s) => {
@@ -1905,6 +1952,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        closed_down: false,
         pause: None,
         pause_fx: Default::default(),
         kiosk: Default::default(),
@@ -1969,9 +2017,11 @@ fn main() {
     let mut play_console: Vec<String> = Vec::new();
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
+    let mut asked_for: Option<PathBuf> = None;
     let mut play_ticks = 0u64;
     let rss_start = bench_suite::mem_mb().0;
     let root = fio_sim::assets::default_project_root();
+    fio_format::user_files::set(&root, fio_app::user_paths::own_files_dir(&root));
     if let Some(dir) = fio_app::settings::Settings::default_path(&root).parent() {
         fio_app::crash_log::install(dir);
     }
@@ -2114,6 +2164,8 @@ fn main() {
             a if a.starts_with("--blood-demo=") => {
                 blood_demo = Some(a["--blood-demo=".len()..].parse().expect("--blood-demo=0..3"))
             }
+            // A file: a map double-clicked, or dropped on the program.
+            other if !other.starts_with('-') => asked_for = Some(PathBuf::from(other)),
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
         }
     }
@@ -2262,6 +2314,7 @@ fn main() {
     let mut el = el.unwrap_or_else(|| EventLoop::new().expect("event loop"));
     stage(75, "Starting the renderer");
     el.set_control_flow(ControlFlow::Wait);
+    fio_app::platform::listen();
     // The Python editor's bundled font, at its [Display] font_size.
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
     // The editor's one look (the same on every platform).
@@ -2347,6 +2400,7 @@ fn main() {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        closed_down: false,
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),
@@ -2453,6 +2507,9 @@ fn main() {
         }
     }
     app.kiosk.at_start = kiosk;
+    if let Some(path) = asked_for {
+        app.open_asked(std::path::absolute(&path).unwrap_or(path));
+    }
     // (On demand: a plain run would end at once, the splash having ended its own.)
     winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut el, &mut app).expect("run");
 }
