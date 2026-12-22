@@ -454,6 +454,12 @@ fn sprite_colour(i: SO) -> vec4<f32> {
     if (shape > 0.5) { uv = vec2<f32>((x - shift) / max(ac, 1e-3) + 0.5, 0.5 - y); }
     let tx = texel(uv, i.tex_id, dpdx(uv), dpdy(uv));
     var colour = tx;
+    if (shape < -0.5) {
+        // Tinted: the magenta in it is cloth (`monster_looks`), and takes
+        // the row's colour.
+        let k = max(min(tx.r, tx.b) - tx.g, 0.0);
+        colour = vec4<f32>(tx.rgb - vec3<f32>(k, 0.0, k) + k * i.edge, tx.a);
+    }
     if (shape > 0.5) {
         let glint = pow(max(0.0, cos(i.spin.y * 2.0 - 0.6)), 12.0);
         var edge = vec4<f32>(0.0);

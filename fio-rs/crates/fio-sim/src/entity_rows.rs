@@ -441,6 +441,20 @@ pub fn monster_sprite_candidates(
     let variant_text = variant.map(py_str).unwrap_or_else(|| "<None>".into());
     let mut key = format!("msprite_{mtype}_{variant_text}_{sprite_type}_{custom_text}");
 
+    // Rust only: the other head, and the custom suit's colour. Both go in the
+    // key, so they change nothing about a monster without them.
+    let human = mtype == "human";
+    let head = human.then(|| other_head(props, &variant_text)).flatten();
+    if let Some(head) = head {
+        key.push_str(&format!("|{head}"));
+    }
+    if human && variant_text == "custom" {
+        if let Some(c) = props.get("tint").and_then(Value::as_array).filter(|c| c.len() >= 3) {
+            let c = [0, 1, 2].map(|i| c[i].as_f64().unwrap_or(255.0).round().clamp(0.0, 255.0) as u8);
+            key.push_str(&format!("|tint={:02x}{:02x}{:02x}|", c[0], c[1], c[2]));
+        }
+    }
+
     let mut candidates: SpriteRecipe = Vec::new();
     if let Some(Value::Str(custom)) = custom.filter(|v| v.truthy()) {
         let clean = custom.replacen("assets/", "", 1);
@@ -453,6 +467,10 @@ pub fn monster_sprite_candidates(
         None => true, // the default '<None>' is truthy, then excluded below
         Some(v) => v.truthy(),
     } && variant_text != "<None>";
+    if let Some(head) = head {
+        let folder = if has_variant { format!("{base_folder}/{variant_text}/{head}") } else { format!("{base_folder}/{head}") };
+        candidates.push((key.clone(), filename.clone(), folder, true));
+    }
     if has_variant {
         let variant_folder = format!("{base_folder}/{variant_text}");
         candidates.push((key.clone(), filename.clone(), variant_folder.clone(), true));
@@ -486,6 +504,21 @@ pub fn monster_sprite_candidates(
         }
         _ => candidates,
     }
+}
+
+/// The folder of the head a human monster does not come with, when its
+/// `helmet` asks for one it can wear (Rust only).
+fn other_head(props: &Map, variant: &str) -> Option<&'static str> {
+    let want = props.get("helmet").and_then(Value::as_str)?;
+    let can = fio_entities::core_types::helmets_of(variant);
+    let other = can.iter().skip(1).any(|h| *h == want);
+    fio_entities::core_types::HELMETS.into_iter().find(|h| other && h.0 == want).map(|h| h.1)
+}
+
+/// The colour in a recipe's key (0 to 1), when it has one.
+pub fn tint_of_key(key: &str) -> Option<[f32; 3]> {
+    let hex = u32::from_str_radix(key.split_once("|tint=")?.1.get(..6)?, 16).ok()?;
+    Some([16, 8, 0].map(|s| ((hex >> s) & 255) as f32 / 255.0))
 }
 
 /// `_prop_sprite_recipe(path)`'s one candidate.
@@ -990,6 +1023,29 @@ mod tests {
         );
         assert_eq!(split_asset_path("x.png"), ("x.png".into(), String::new()));
         assert_eq!(split_path("/x.png"), ("x.png", "/"));
+    }
+
+    /// Rust only: `helmet` and `tint` add to a human's recipe, and change
+    /// nothing about one without them or one they do not apply to.
+    #[test]
+    fn a_human_wears_what_it_is_given() {
+        let recipe = |p: &[(&str, Value)]| monster_sprite_candidates(&obj(p), MonsterState::Live, Some(3));
+        let plain = recipe(&[("variant", s("hazmat"))]);
+        assert_eq!(plain[0].0, "msprite_human_hazmat_idle__rotation_3");
+        // His own hood, the soldier's helmet (never on him) and the rest.
+        for h in ["variant2", "variant1", "hat"] {
+            assert_eq!(recipe(&[("variant", s("hazmat")), ("helmet", s(h))]), plain);
+        }
+        let bare = recipe(&[("variant", s("hazmat")), ("helmet", s("<None>"))]);
+        assert_eq!(bare[0].2, "sprites/monsters/human/hazmat/helmet_none");
+        assert_eq!(bare[0].1, "idle_3.png");
+        assert_eq!(recipe(&[("helmet", s("variant2"))])[0].2, "sprites/monsters/human/helmet_variant2");
+        let rgb = Value::Array([200, 20, 255].map(|v| Value::Int(v)).to_vec());
+        let red = recipe(&[("variant", s("custom")), ("tint", rgb.clone())]);
+        assert_eq!(tint_of_key(&red[0].0), Some([200.0 / 255.0, 20.0 / 255.0, 1.0]));
+        assert_eq!(tint_of_key(&recipe(&[("variant", s("hazmat")), ("tint", rgb.clone())])[0].0), None);
+        let flying = |more: &[(&str, Value)]| recipe(&[&[("monster_type", s("flying"))], more].concat());
+        assert_eq!(flying(&[("helmet", s("variant2")), ("tint", rgb)]), flying(&[]));
     }
 
     #[test]

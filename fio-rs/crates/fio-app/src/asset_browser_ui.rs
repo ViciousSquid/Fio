@@ -150,8 +150,8 @@ pub(crate) struct Browser {
     strip_len: f32,
     wireframe: bool,
     filters: ab::Filters,
-    /// The Tint dialog, open with its colour.
-    tint: Option<Color32>,
+    /// The Tint button's picker, open on this brush with this colour.
+    tint: Option<(fio_world::Handle, [u8; 3])>,
     maps_packages: bool,
     maps: Option<Vec<String>>,
     map_selected: Option<usize>,
@@ -558,7 +558,6 @@ impl App {
                 }
             }
         }
-        self.tint_window(&ctx);
         self.drag_tile(&ctx);
     }
 
@@ -650,9 +649,8 @@ impl App {
                     self.fit_textures();
                 }
                 let r = next(ui, "", 3.0);
-                if crate::qt::vertical_button(ui, r, id.with("tint"), "", false, !playing, "Tint the selected brush").0.clicked() {
-                    self.open_tint();
-                }
+                let b = crate::qt::vertical_button(ui, r, id.with("tint"), "", false, !playing, "Tint the selected brush").0;
+                self.tint_button(&b);
                 tint_icon(ui.painter(), r.center(), w * 0.32);
                 let d = self.ui.decal.active;
                 let r = next(ui, "", 3.0);
@@ -1113,46 +1111,33 @@ impl App {
         }
     }
 
-    fn open_tint(&mut self) {
-        let Some(h) = self.primary_brush() else {
-            self.ui.status = "Select a brush first".into();
+    /// The Tint button: the property editor's colour picker, on the brush
+    /// selected last. A colour is one undo step, when the mouse lets go.
+    fn tint_button(&mut self, button: &egui::Response) {
+        let record = |app: &App, h| app.ed.world.brushes.row(h).map(|r| app.ed.world.brushes.records[r].clone());
+        let brush = self.primary_brush().and_then(|h| Some((h, record(self, h)?)));
+        let Some((h, record)) = brush else {
+            self.ui.assets.tint = None;
+            if button.clicked() {
+                self.ui.status = "Select a brush first".into();
+            }
             return;
         };
-        let Some(r) = self.ed.world.brushes.row(h) else { return };
-        let c = ab::brush_colour(&self.ed.world.brushes.records[r]);
-        let u = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        self.ui.assets.tint = Some(Color32::from_rgb(u(c[0]), u(c[1]), u(c[2])));
-    }
-
-    /// The Tint button's colour dialog ("Choose Brush Colour").
-    fn tint_window(&mut self, ctx: &egui::Context) {
-        let Some(mut c) = self.ui.assets.tint else { return };
-        let mut answer = None;
-        egui::Window::new("Choose Brush Colour").collapsible(false).resizable(false).show(ctx, |ui| {
-            egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque);
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    answer = Some(true);
-                }
-                if ui.button("Cancel").clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        self.ui.assets.tint = Some(c);
-        match answer {
-            Some(true) => {
-                self.ui.assets.tint = None;
-                let Some(h) = self.primary_brush() else { return };
-                let Some(r) = self.ed.world.brushes.row(h) else { return };
-                let rgb = [c.r(), c.g(), c.b()].map(|v| v as f64 / 255.0);
-                match ab::coloured(&self.ed.world.brushes.records[r], rgb) {
-                    Ok(record) => self.edit(Command::SetBrushRecord { brush: h, label: "Brush colour".into(), record }),
-                    Err(why) => self.ui.status = why.into(),
-                }
+        let held = ab::brush_colour(&record).map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        if let (true, Err(why)) = (button.clicked(), ab::coloured(&record, [1.0; 3])) {
+            self.ui.status = why.into();
+            return;
+        }
+        let mut rgb = self.ui.assets.tint.filter(|t| t.0 == h).map_or(held, |t| t.1);
+        let shown = crate::qt::colour_popup(button, &mut rgb);
+        // Let go, or closed: that is the colour.
+        let done = !shown || !button.ctx.input(|i| i.pointer.any_down());
+        self.ui.assets.tint = (!done).then_some((h, rgb));
+        if done && rgb != held {
+            match ab::coloured(&record, rgb.map(|v| f64::from(v) / 255.0)) {
+                Ok(record) => self.edit(Command::SetBrushRecord { brush: h, label: "Brush colour".into(), record }),
+                Err(why) => self.ui.status = why.into(),
             }
-            Some(false) => self.ui.assets.tint = None,
-            None => {}
         }
     }
 

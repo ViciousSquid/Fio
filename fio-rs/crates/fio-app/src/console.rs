@@ -424,7 +424,7 @@ pub const ACCEPTED: &[&str] = &[
     "bind", "missing", "pos", "r_presentation", "r_nativekiosk", "r_vsync", "vsync", "r_waterquality", "waterquality",
     "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
     // The players.
-    "showglasses", "ss",
+    "ss",
     // The AI (`ai_debug_ui.rs`).
     "monsterdebug", "botdebug",
 ];
@@ -467,7 +467,7 @@ pub const PYTHON_COMMANDS: &[&str] = &[
     "fire", "ent_fire", "trigger", "send", "toggle", "setprop", "set", "getprop", "get", "outputs", "inputs",
     "connect", "disconnect", "spawn", "pick", "delete", "kill", "list_connections", "connections", "physics",
     "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys_reset",
-    "phys_mode", "phys", "setpos", "pos", "teleport", "ss", "showglasses", "hudstyle", "hudtext", "hudopacity",
+    "phys_mode", "phys", "setpos", "pos", "teleport", "ss", "hudstyle", "hudtext", "hudopacity",
     "hudfade", "message", "tip", "message2", "message3", "cam", "camera", "noclip", "god", "buddha", "clear",
     "condump", "quit", "fps", "map", "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload",
     "ql", "saves", "listsaves", "r_list", "r_renderer", "r_presentation", "r_nativekiosk", "r_wireframe",
@@ -548,7 +548,6 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     ]),
     (Some("Rendering"), None, &[
         (&["ss"], "- Toggle split-screen mode (F9)"),
-        (&["showglasses"], "[on|off|toggle] - Show or hide the player glasses billboards (Play Mode only)"),
         (&["r_list"], "- Show all current render settings"),
         (&["r_info"], "- Detailed renderer status (same as r_list)"),
         (&["r_renderer"], "[name] - List the registered renderers, or switch to one live"),

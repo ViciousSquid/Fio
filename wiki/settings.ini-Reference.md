@@ -55,7 +55,6 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `hudopacity` | float 0–100 | `100` | `100` | Console `hudopacity` | HUD opacity in percent |
 | `hudfade` | bool | `True` | `True` | Console `hudfade 0\|1` | The health HUD fades in when you take damage |
 | `damage_indicators` | bool | `True` | `True` | By hand | Marks at the edge of player one's view pointing towards where damage came from |
-| `show_glasses` | bool | `True` | `True` | Settings > Play Modes > **Show glasses** | Draw the player's glasses in Play (split-screen and portal views). |
 | `show_whole_world` | bool | | `True` | **View > Show whole world** | Big World maps: load every editor cell. Off, cells stream around the 3D camera ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)). *Not read in 4.0*: the editor always holds the whole map |
 | `show_model_collision` | bool | | `False` | Property Editor > a model's **Collision** section > **Show** | Draw the selected model's collision shape in the views |
 | `prompt` | `top` / `bottom` / `off` | `top` | `top` | By hand | Where Play's opening key hints stand |
@@ -144,7 +143,9 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `glasses` | style | | `classic` | Settings > Appearance > **Glasses (Player 1)** | Player one's glasses as others see them: `classic`, `cateye_pink`, `pixel_shades`, `sunnies_yellow`, `sunnies_pink`, `sunnies_green`. Player 2 always wears `classic`. |
+| `character`, `p2_character` | name | | `<None>` | Settings > Appearance > **Character** | Who the first and the second player are: `<None>` (the green soldier), `variant1` (Brute), `hazmat`, `custom`. |
+| `helmet`, `p2_helmet` | name | | as he comes | Settings > Appearance > **Character** | `<None>`, `variant1` (the soldier's) or `variant2` (the hazmat hood). |
+| `suit_colour`, `p2_suit_colour` | `#rrggbb` | | `#ffffff` | Settings > Appearance > **Suit Colour** | The colour of `custom`'s suit. |
 | `pickup_style` | `flat` / `neon` | | `flat` | Settings > Appearance > **Pickup style** | Weapon pickups as round coins (`flat`, **Coins** in Settings and the default *in 4.0*) or square glowing tiles (`neon`) |
 | `pickup_rotates` | bool | | `True` | Settings > Appearance > **Rotates** | Weapon pickups spin during Play |
 

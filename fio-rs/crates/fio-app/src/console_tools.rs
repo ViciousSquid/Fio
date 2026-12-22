@@ -558,24 +558,6 @@ impl App {
         self.request_redraw();
     }
 
-    /// `cmd_show_glasses`: `showglasses [on|off|1|0|toggle]`.
-    pub(crate) fn cmd_show_glasses(&mut self, a: &str) {
-        if !self.require_play("showglasses") {
-            return;
-        }
-        let on = match a.trim().to_lowercase().as_str() {
-            "" | "toggle" => self.scene.glasses.is_none(),
-            "on" | "1" | "true" => true,
-            "off" | "0" | "false" => false,
-            _ => return self.log("Error", "Usage: showglasses [on|off|1|0|toggle]"),
-        };
-        let style = fio_app::settings::get_ini(&self.ui.settings.read_text(), "Appearance", "glasses");
-        self.scene.glasses = on.then(|| fio_app::sprites::glasses_path(&style.unwrap_or_default()));
-        self.play_toast(format!("Player glasses: {}", on_off(on)));
-        self.log("Info", format!("Player glasses display set to {}", on_off(on)));
-        self.request_redraw();
-    }
-
     /// `cmd_debugsounds`: `debugsounds [on|off]`.
     pub(crate) fn cmd_debug_sounds(&mut self, a: &str) {
         let on = match a.trim().to_lowercase().as_str() {

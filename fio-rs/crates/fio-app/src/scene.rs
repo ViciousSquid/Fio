@@ -429,9 +429,8 @@ pub struct Scene {
     /// version moved whenever a row changes ([`Scene::sync_portals`]).
     pub portals: Vec<crate::portal_views::PortalRow>,
     pub portals_version: u64,
-    /// The picture of the glasses Player 1 wears; `None`: `show_glasses`
-    /// is off.
-    pub glasses: Option<String>,
+    /// What the players look like (Settings > Appearance).
+    pub looks: [crate::monster_looks::Look; 2],
     /// Split screen: where Player 2 looks from.
     pub eye2: Option<[f64; 3]>,
     /// The mirrors, as the 3D view may show them.
@@ -578,7 +577,7 @@ impl Scene {
             objects_version: 0,
             portals: Vec::new(),
             portals_version: 0,
-            glasses: None,
+            looks: Default::default(),
             eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
@@ -1218,6 +1217,26 @@ impl Scene {
         self.aids.sync(world, &self.marks, want)
     }
 
+    /// Load what Play will want at any moment ([`crate::sprites::Sprites::precache`]).
+    pub fn precache(&mut self, world: &World) {
+        if let Some(t) = self.textures.as_mut() {
+            crate::sprites::Sprites::precache(world, &self.looks, t);
+        }
+    }
+
+    /// What is still loading, in words, and how much of it has come (0 to
+    /// 1). None: everything asked for is here.
+    pub fn waiting(&self) -> Option<(String, f32)> {
+        let say = |what: &str, (come, of, last): (usize, usize, &str)| {
+            let file = last.rsplit(['/', '\\']).next().unwrap_or_default();
+            let last = if file.is_empty() { String::new() } else { format!(": {file}") };
+            (format!("Loading {what} {come} of {of}{last}"), come as f32 / of.max(1) as f32)
+        };
+        // (The pictures were asked for first, and the same workers read both.)
+        let pictures = self.textures.as_ref().and_then(|t| t.progress()).map(|p| say("pictures", p));
+        pictures.or_else(|| self.models.as_ref()?.cache.progress().map(|p| say("models", p)))
+    }
+
     /// Refresh entity rendering without a console-picked target.
     pub fn sync_entities(
         &mut self,
@@ -1345,14 +1364,11 @@ impl Scene {
         // The players: as the camera shows them, then as each mirror and
         // each portal's view does.
         let now = session.map_or(0.0, |s| s.render_clock());
-        let glasses = self.glasses.as_deref();
-        // Everyone but the first wears the classic pair
-        // (`glasses.world_glasses`).
-        let classic = crate::sprites::glasses_path("");
+        let looks = self.looks;
         let figure = |player: usize, body: Body| Figure {
             player: player as u32,
             body,
-            glasses: glasses.map(|own| if player == 0 { own } else { classic.as_str() }),
+            look: looks[player.min(1)],
         };
         let count = session.map_or(0, |s| s.players.len());
         // Each player as everyone else and every mirror sees them, and as
@@ -1390,7 +1406,7 @@ impl Scene {
             .collect();
         for (player, pair, from) in &through {
             let mut seen = others.clone();
-            // Glasses on: a mirror of who looks in from their own eyes.
+            // `glasses`: a mirror of who looks in from their own eyes.
             if self.portals[pair.0].glasses && own_eyes[*player as usize] {
                 if let Some(me) = seen.iter_mut().find(|f| f.player == *player) {
                     me.body = crate::portal_views::reflected(&self.portals, *pair, &me.body);

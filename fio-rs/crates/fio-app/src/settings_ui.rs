@@ -8,7 +8,9 @@
 use crate::qt::ShowDialog;
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
 use crate::App;
+use fio_entities::core_types::{helmets_of, HELMETS};
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
+use fio_app::monster_looks::{Look, CHARACTERS};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
 
 /// The Python window's size (618 x 553), plus the Layout group.
@@ -19,15 +21,6 @@ const COMBO_H: f32 = 30.0;
 const SPIN_H: f32 = 28.0;
 const CHECK_H: f32 = 22.0;
 const CACHE_BORDER: Color32 = Color32::from_rgb(0xC8, 0x50, 0x3C);
-const GLASSES: [(&str, &str); 6] = [
-    ("classic", "classic.png"),
-    ("cateye_pink", "cateye_pink.png"),
-    ("pixel_shades", "pixel_shades.png"),
-    ("sunnies_yellow", "sunnies_yellow.png"),
-    ("sunnies_pink", "sunnies_pink.png"),
-    ("sunnies_green", "sunnies_green.png"),
-];
-
 enum Prompt {
     /// Auto-Detect: one Yes/No per suggested change, as Python asks.
     Offer {
@@ -47,7 +40,10 @@ pub(crate) struct SettingsWin {
     pub form: Form,
     pub tab: usize,
     cache_text: String,
-    glasses: Option<Vec<Option<egui::TextureHandle>>>,
+    /// Whose character the Appearance tab shows, and its pictures: four
+    /// characters, then three helmets, each with the look it shows.
+    player: usize,
+    looks: [Option<(Look, egui::TextureHandle)>; 7],
     prompt: Option<Prompt>,
 }
 
@@ -57,7 +53,8 @@ impl SettingsWin {
             form,
             tab: 0,
             cache_text: format!("On disk: {}", st::size_text(st::disk_cache_bytes())),
-            glasses: None,
+            player: 0,
+            looks: Default::default(),
             prompt: None,
         }
     }
@@ -79,6 +76,9 @@ fn field(section: &str, key: &str) -> &'static Field {
                 section: s, key: k, ..
             }
             | Field::Choice {
+                section: s, key: k, ..
+            }
+            | Field::Text {
                 section: s, key: k, ..
             } => *s == section && *k == key,
             _ => false,
@@ -214,22 +214,6 @@ impl App {
         let Some(mut win) = self.ui.settings_win.take() else {
             return;
         };
-        if win.glasses.is_none() {
-            let dir = self.root.join("assets/sprites/glasses");
-            win.glasses = Some(
-                GLASSES
-                    .iter()
-                    .map(|(style, file)| {
-                        let img = png_rgba(&std::fs::read(dir.join(file)).ok()?)?;
-                        Some(ctx.load_texture(
-                            format!("glasses-{style}"),
-                            img,
-                            egui::TextureOptions::LINEAR,
-                        ))
-                    })
-                    .collect(),
-            );
-        }
         let mut open = true;
         let mut close = false;
         let mut accept = false;
@@ -275,7 +259,7 @@ impl App {
                     1 => display_tab(ui, page, &mut win),
                     2 => play_modes_tab(ui, page, &mut win),
                     3 => mouse_tab(ui, page, &mut win),
-                    4 => appearance_tab(ui, page, &mut win),
+                    4 => appearance_tab(ui, page, &mut win, &self.root),
                     _ => advanced_tab(ui, page, &mut win),
                 }
                 let apply =
@@ -315,7 +299,8 @@ impl App {
                     // The HUD's `[Display]` settings, its runtime style kept.
                     let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
                     self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
-                    self.scene.glasses = fio_app::sprites::glasses_from_ini(&self.ui.settings.read_text());
+                    self.scene.looks = self.player_looks();
+                    self.scene.precache(&self.ed.world);
                     let look = &mut self.play_hud.look;
                     (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
                         (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
@@ -556,7 +541,7 @@ impl App {
 }
 
 /// Settings > Editor > Layout: one choice, a thumbnail button styled as
-/// the Appearance tab's glasses (2 px #555 border, #4A6B73 on hover, 3 px
+/// the Appearance tab's characters (2 px #555 border, #4A6B73 on hover, 3 px
 /// #F08000 when chosen), its name and a line of detail beside it. Returns
 /// whether it was clicked.
 fn layout_choice(
@@ -809,52 +794,105 @@ fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     b.check(c, "Controls", "middle_click_drag");
 }
 
-fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
+/// One picture to choose by, its name under it. Whether it was clicked.
+fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::TextureHandle>, name: &str, chosen: bool) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    let p = ui.painter();
+    p.rect_filled(r, 0.0, Color32::from_rgb(0x55, 0x56, 0x60));
+    let area = Rect::from_min_max(r.min + vec2(4.0, 4.0), r.max - vec2(4.0, 20.0));
+    if let Some(t) = picture {
+        let size = t.size_vec2();
+        let k = (area.width() / size.x).min(area.height() / size.y);
+        let img = Rect::from_center_size(area.center(), size * k);
+        p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    let font = if chosen { qt::bold(ui) } else { qt::font(ui) };
+    p.text(pos2(r.center().x, r.max.y - 11.0), egui::Align2::CENTER_CENTER, name, font, Color32::WHITE);
+    let (w, c) = if chosen {
+        (3.0, qt::p().accent)
+    } else if resp.hovered() {
+        (2.0, qt::p().off_hover)
+    } else {
+        (2.0, qt::p().border)
+    };
+    p.rect_stroke(r, 0.0, Stroke::new(w, c), StrokeKind::Inside);
+    resp.clicked()
+}
+
+/// Settings > Appearance > Character (Rust only, for Python's glasses): who
+/// each player is.
+fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, root: &std::path::Path) {
+    let g = rows.row(group_h(26.0 + 6.0 + 146.0 + 6.0 + 92.0));
+    group_frame(ui, g, "Character", qt::p().border);
+    let mut r = Rows::new(inner(g), 6.0);
+    let top = columns(r.row(26.0), &[Some(90.0), Some(90.0), Some(4.0), None], 4.0);
+    for (i, name) in ["Player 1", "Player 2"].into_iter().enumerate() {
+        if qt::button(ui, top[i], sid(("character-player", i)), name, win.player == i).clicked() {
+            win.player = i;
+        }
+    }
+    qt::label(ui, top[3], "How others, mirrors and the outside cameras see you.", qt::p().note);
+    let keys = Look::keys(win.player);
+    let [v, h, t] = keys.map(|k| win.form.get("Appearance", k).to_string());
+    let look = Look::new(&v, &h, &t);
+    // A picture is made again only when what it shows changes.
+    let mut picture = |slot: usize, shown: Look, size: [u32; 2]| {
+        let slot = &mut win.looks[slot];
+        if slot.as_ref().is_none_or(|(was, _)| *was != shown) {
+            *slot = shown.portrait(root, size, size[0] == size[1]).map(|img| {
+                let size = [img.width() as usize, img.height() as usize];
+                let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
+                (shown, ui.ctx().load_texture("character", img, egui::TextureOptions::LINEAR))
+            });
+        }
+        slot.as_ref().map(|(_, t)| t.clone())
+    };
+    // The character, each in what he comes with (the chosen one as he is).
+    let cells = columns(r.row(146.0), &[None; 4], 6.0);
+    let who = |i: usize| CHARACTERS[i].0;
+    let shown = |i: usize| if who(i) == look.variant { look } else { Look { tint: look.tint, ..Look::new(who(i), "", "") } };
+    let men: Vec<_> = (0..4).map(|i| picture(i, shown(i), [160, 240])).collect();
+    let can = helmets_of(look.variant);
+    let cells2 = columns(r.row(92.0), &[Some(92.0), Some(92.0), Some(92.0), None], 6.0);
+    let mut heads = Vec::new();
+    for (i, (helmet, _)) in HELMETS.iter().enumerate() {
+        if can.contains(helmet) {
+            heads.push((*helmet, picture(4 + i, Look { helmet, ..look }, [140, 140])));
+        }
+    }
+    for (i, cell) in cells.iter().enumerate() {
+        if look_choice(ui, *cell, sid(("character", i)), men[i].as_ref(), CHARACTERS[i].1, who(i) == look.variant) {
+            win.form.set("Appearance", keys[0], who(i).to_string());
+            win.form.set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
+        }
+    }
+    for (i, (helmet, tex)) in heads.iter().enumerate() {
+        let name = if *helmet == "<None>" { "No helmet" } else { helmet };
+        if look_choice(ui, cells2[i], sid(("helmet", i)), tex.as_ref(), name, *helmet == look.helmet) {
+            win.form.set("Appearance", keys[1], helmet.to_string());
+        }
+    }
+    if look.colour().is_some() {
+        let side = Rows::new(cells2[3], 6.0).row(26.0).translate(vec2(10.0, 8.0));
+        qt::label(ui, side, "Suit Colour:", qt::p().text);
+        let at = Rect::from_min_size(side.min + vec2(0.0, 30.0), vec2(200.0, 32.0));
+        let mut rgb = look.tint;
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt("suit-colour"));
+        qt::colour_button(&mut child, &mut rgb, true);
+        if rgb != look.tint {
+            win.form.set("Appearance", keys[2], format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]));
+        }
+    }
+}
+
+fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin, root: &std::path::Path) {
     let mut rows = Rows::new(page, 8.0);
-    let textures = win.glasses.clone().unwrap_or_default();
+    character_group(ui, &mut rows, win, root);
     let mut b = Bound {
         ui,
         form: &mut win.form,
     };
     let note_h = 40.0;
-    let g = rows.row(group_h(CHECK_H + 6.0 + note_h + 6.0 + 46.0));
-    group_frame(b.ui, g, "Glasses (Player 1)", qt::p().border);
-    let mut r = Rows::new(inner(g), 6.0);
-    b.check(r.row(CHECK_H), "Display", "show_glasses");
-    qt::note(
-        b.ui,
-        r.row(note_h),
-        "Choose the glasses other players see you as - in split-screen\nand reflected in portals. Player 2 always wears the classic pair.",
-        qt::p().note,
-    );
-    let cells = columns(r.row(46.0), &[None; 6], 6.0);
-    for (i, (cell, (style, _))) in cells.iter().zip(GLASSES).enumerate() {
-        let resp = b.ui.interact(*cell, sid(("glasses", i)), Sense::click());
-        if resp.clicked() {
-            b.form.set("Appearance", "glasses", style.to_string());
-        }
-        let chosen = b.form.get("Appearance", "glasses") == style;
-        let p = b.ui.painter();
-        p.rect_filled(*cell, 0.0, Color32::from_rgb(0xd8, 0xe2, 0xe1));
-        if let Some(Some(t)) = textures.get(i) {
-            let img = Rect::from_center_size(cell.center(), vec2(72.0, 31.0));
-            p.image(
-                t.id(),
-                img,
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-        let (w, c) = if chosen {
-            (3.0, qt::p().accent)
-        } else if resp.hovered() {
-            (2.0, qt::p().off_hover)
-        } else {
-            (2.0, qt::p().border)
-        };
-        p.rect_stroke(*cell, 0.0, Stroke::new(w, c), StrokeKind::Inside);
-    }
-
     let g = rows.row(group_h(note_h + 6.0 + COMBO_H));
     group_frame(b.ui, g, "Pickups", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);

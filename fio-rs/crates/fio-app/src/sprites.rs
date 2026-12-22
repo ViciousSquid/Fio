@@ -41,6 +41,7 @@
 //! the renderer's light list after the entities' (Python's session Light
 //! thing). All three are made again only when the simulation changed them.
 
+use crate::monster_looks::Look;
 use fio_sim::entity_rows::{render_kind, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
 use fio_sim::play_camera::{Body, Pose};
@@ -60,7 +61,8 @@ pub struct SpriteInstance {
     /// The texture (bucket and layer, as a brush face's).
     pub tex: u32,
     /// The pickup pass's `iSpin`: shape ([`SPIN_SQUARE`], [`SPIN_ROUND`],
-    /// 0 still), angle, thickness, lit (1 / 0). All 0: an ordinary sprite.
+    /// 0 still, -1 a suit in the colour of `edge`), angle, thickness, lit
+    /// (1 / 0). All 0: an ordinary sprite.
     pub spin: [f32; 4],
     /// `pickup_edge`: the plate's or coin's edge colour (0-1).
     pub edge: [f32; 3],
@@ -92,6 +94,8 @@ impl SpriteInstance {
 
 /// `SPIN_SQUARE`: a Neon tile, a square plate.
 pub const SPIN_SQUARE: u8 = 1;
+/// Not a pickup: a suit in the colour of `edge` ([`crate::monster_looks`]).
+const TINTED: f32 = -1.0;
 /// `SPIN_ROUND`: a Flat badge, a coin.
 pub const SPIN_ROUND: u8 = 2;
 /// `SPIN_RATE`: one turn in 2.4 seconds.
@@ -331,9 +335,6 @@ type BuiltFor = (
     u64,
 );
 
-/// The marine Third Person shows the player as.
-const MARINE: &str = "assets/sprites/monsters/human";
-const TOPDOWN: &str = "assets/sprites/topdown";
 
 /// How far a soldier goes in one walk cycle (two steps, four pictures).
 const WALK_CYCLE: f64 = 104.0;
@@ -432,145 +433,61 @@ impl Gait {
     }
 }
 
-/// The pictures one kind of player's body may need, to load together.
-fn body_images(pose: Pose) -> Vec<String> {
-    match pose {
+/// The pictures a player who looks like `look` may need, to load together:
+/// standing up, or from above.
+fn body_images(look: &Look, pose: Pose) -> Vec<String> {
+    let names: Vec<String> = match pose {
         Pose::Marine { .. } => (1..=8)
             .flat_map(|v| {
-                let idle = format!("{MARINE}/idle_{v}.png");
-                let walk = walk_images(&idle).unwrap();
-                let shoot = format!("{MARINE}/shoot_{v}.png");
-                let firing = walk_images(&shoot).unwrap();
-                [idle, shoot].into_iter().chain(walk).chain(firing)
+                let steps = (1..=4).flat_map(move |n| [format!("walk_{n}_{v}"), format!("shoot_walk_{n}_{v}")]);
+                [format!("idle_{v}"), format!("shoot_{v}")].into_iter().chain(steps)
             })
-            .chain([format!("{MARINE}/dead.png")])
+            .chain(["dead".to_string()])
             .collect(),
-        Pose::Ground { .. } => [
-            "player1",
-            "player2",
-            "player3",
-            "player1_g",
-            "player2_g",
-            "player3_g",
-            "player_shoot_g",
-        ]
-        .map(|n| format!("{TOPDOWN}/{n}.png"))
-        .into(),
-    }
+        Pose::Ground { .. } => ["top_idle".to_string(), "top_shoot".to_string()]
+            .into_iter()
+            .chain((1..=4).flat_map(|n| [format!("top_walk_{n}"), format!("top_shoot_walk_{n}")]))
+            .collect(),
+    };
+    names.iter().map(|n| look.picture(n)).collect()
 }
 
 /// The picture of the player's body seen from `eye`, on its `walk`th step
 /// picture if walking.
-fn body_image(b: &Body, eye: [f64; 3], walk: Option<u8>) -> String {
-    match b.pose {
-        Pose::Marine { dead: true, .. } => format!("{MARINE}/dead.png"),
+fn body_image(look: &Look, b: &Body, eye: [f64; 3], walk: Option<u8>) -> String {
+    let (firing, view, top) = match b.pose {
+        Pose::Marine { dead: true, .. } => return look.picture("dead"),
         Pose::Marine { firing, .. } => {
             let view = view_rotation(b.pos, b.angle.to_degrees(), eye) + 1;
-            match walk {
-                Some(n) if firing => format!("{MARINE}/shoot_walk_{}_{view}.png", n + 1),
-                None if firing => format!("{MARINE}/shoot_{view}.png"),
-                Some(n) => format!("{MARINE}/walk_{}_{view}.png", n + 1),
-                None => format!("{MARINE}/idle_{view}.png"),
-            }
+            (firing, format!("_{view}"), "")
         }
-        Pose::Ground { frame } => format!("{TOPDOWN}/{frame}.png"),
-    }
+        Pose::Ground { frame } => (frame == "player_shoot_g", String::new(), "top_"),
+    };
+    let name = match (walk, firing) {
+        (Some(n), true) => format!("{top}shoot_walk_{}{view}", n + 1),
+        (None, true) => format!("{top}shoot{view}"),
+        (Some(n), false) => format!("{top}walk_{}{view}", n + 1),
+        (None, false) => format!("{top}idle{view}"),
+    };
+    look.picture(&name)
+}
+
+/// `b` standing still, not firing (dead, if they are).
+fn standing(b: &Body) -> Body {
+    let pose = match b.pose {
+        Pose::Marine { dead, grounded, .. } => Pose::Marine { firing: false, dead, grounded },
+        Pose::Ground { .. } => Pose::Ground { frame: "player1" },
+    };
+    Body { pose, ..*b }
 }
 
 /// A player as others see them.
 #[derive(Clone, Debug)]
-pub struct Figure<'a> {
+pub struct Figure {
     /// 0, or 1 for Player 2.
     pub player: u32,
     pub body: Body,
-    /// The picture of the glasses they wear; `None`: hidden (`show_glasses`).
-    pub glasses: Option<&'a str>,
-}
-
-/// `GLASSES_STYLES`: every style's file in [`GLASSES_FOLDER`], the default
-/// (Player 2's) first.
-pub const GLASSES_STYLES: [&str; 6] = [
-    "classic",
-    "cateye_pink",
-    "pixel_shades",
-    "sunnies_yellow",
-    "sunnies_pink",
-    "sunnies_green",
-];
-const GLASSES_FOLDER: &str = "assets/sprites/glasses";
-
-/// `glasses_path(style)`, the default for one it does not know.
-pub fn glasses_path(style: &str) -> String {
-    let style = style.trim().to_lowercase();
-    let known = GLASSES_STYLES.into_iter().find(|s| *s == style);
-    format!("{GLASSES_FOLDER}/{}.png", known.unwrap_or(GLASSES_STYLES[0]))
-}
-
-/// The picture Player 1's glasses are drawn with under the settings `text`
-/// (`[Display] show_glasses`, `[Appearance] glasses`); `None`: not shown.
-pub fn glasses_from_ini(text: &str) -> Option<String> {
-    let get = |section, key| crate::settings::get_ini(text, section, key);
-    let shown = get("Display", "show_glasses").and_then(|v| crate::settings::parse_bool(&v));
-    shown
-        .unwrap_or(true)
-        .then(|| glasses_path(&get("Appearance", "glasses").unwrap_or_default()))
-}
-
-/// Where the visor is in the marine's eight views, standing or walking and
-/// firing, and how wide glasses are on it: (from the left, from the top,
-/// width) in 153rds of the picture's width and 230ths of its height.
-/// Turned away (the 4th to 6th), it does not show.
-const VISOR: [[Option<[f32; 3]>; 8]; 2] = [
-    [
-        Some([74.0, 28.0, 62.0]),
-        Some([83.0, 32.0, 50.0]),
-        Some([84.0, 32.0, 30.0]),
-        None,
-        None,
-        None,
-        Some([88.0, 30.0, 30.0]),
-        Some([85.0, 32.0, 50.0]),
-    ],
-    [
-        Some([62.0, 27.0, 62.0]),
-        Some([71.0, 31.0, 50.0]),
-        Some([86.0, 32.0, 30.0]),
-        None,
-        None,
-        None,
-        Some([88.0, 31.0, 30.0]),
-        Some([85.0, 31.0, 50.0]),
-    ],
-];
-
-/// The glasses `tex` on the body `b` as `eye` sees it.
-fn glasses_on(b: &Body, eye: [f64; 3], tex: u32) -> Option<SpriteInstance> {
-    let size = b.size.map(|v| v as f32);
-    let (offset, worn) = match b.pose {
-        Pose::Marine { dead: true, .. } => return None,
-        Pose::Marine { firing, .. } => {
-            let view = view_rotation(b.pos, b.angle.to_degrees(), eye);
-            let [x, y, wide] = VISOR[usize::from(firing)][view]?;
-            (
-                [
-                    (x / 153.0 - 0.5) * size[0],
-                    (0.5 - y / 230.0) * size[1],
-                ],
-                [wide / 153.0 * size[0], 62.0 / 153.0 * size[0] * 128.0 / 300.0],
-            )
-        }
-        // From above: across the brow, as much as shows of them.
-        Pose::Ground { .. } => (
-            [0.0, 0.2 * size[1]],
-            [0.34 * size[0], 0.09 * size[1]],
-        ),
-    };
-    Some(SpriteInstance {
-        fixed_yaw: body_yaw(b),
-        alpha: b.alpha as f32,
-        offset,
-        ..SpriteInstance::billboard(b.pos.map(|v| v as f32), worn, tex)
-    })
+    pub look: Look,
 }
 
 /// How the player's body stands: [`SpriteInstance::fixed_yaw`].
@@ -614,8 +531,8 @@ pub struct Sprites {
     /// Where split screen's second player's start among them; its own view's
     /// list is the last of all.
     pub portal_second: usize,
-    /// Which bodies' pictures are loaded (marine, ground).
-    bodies: [bool; 2],
+    /// Which looks' pictures are loaded, standing up and from above.
+    bodies: std::collections::HashSet<(Look, bool)>,
     /// The soldiers' steps by slot, the walk picture each wears now, and a
     /// version that moves with those.
     gaits: std::collections::HashMap<u32, Gait>,
@@ -664,6 +581,8 @@ pub struct Sprites {
     pub model_rows: Vec<u32>,
     /// Texture per sprite recipe (None: nothing loads, the row is not drawn).
     tex_by_recipe: Vec<Option<u32>>,
+    /// The suit's colour of each (one that takes a colour).
+    tint_by_recipe: Vec<Option<[f32; 3]>>,
     /// The picture of each new recipe that drew nothing: what the console's
     /// Missing list asks about (the app drains it).
     pub missed: Vec<String>,
@@ -678,7 +597,7 @@ impl Sprites {
     /// Show the players as `figures`.
     pub fn set_players(
         &mut self,
-        figures: &[Figure<'_>],
+        figures: &[Figure],
         eye: [f64; 3],
         now: f64,
         textures: Option<&mut crate::textures::Textures>,
@@ -701,10 +620,10 @@ impl Sprites {
         }
     }
 
-    /// `figures` as `eye` sees them: each one's body, then what they wear.
+    /// `figures` as `eye` sees them: each one's body, as they look.
     fn figures(
         &mut self,
-        figures: &[Figure<'_>],
+        figures: &[Figure],
         eye: [f64; 3],
         now: f64,
         textures: Option<&mut crate::textures::Textures>,
@@ -715,7 +634,8 @@ impl Sprites {
         };
         for f in figures {
             let b = &f.body;
-            let grounded = matches!(b.pose, Pose::Marine { grounded: true, .. });
+            let ground = matches!(b.pose, Pose::Ground { .. });
+            let grounded = ground || matches!(b.pose, Pose::Marine { grounded: true, .. });
             let at = [b.pos[0], b.pos[2]];
             let new = Gait {
                 at,
@@ -724,26 +644,27 @@ impl Sprites {
             };
             let gait = self.gaits.entry(PLAYER_SLOT - f.player).or_insert(new);
             let walk = gait.step(at, grounded, now);
-            let kind = usize::from(matches!(b.pose, Pose::Ground { .. }));
-            if !std::mem::replace(&mut self.bodies[kind], true) {
-                t.preload_paths(body_images(b.pose).iter().map(String::as_str));
+            // (Only the suit's colour: the same pictures.)
+            let pictures = Look { tint: [255; 3], ..f.look };
+            if self.bodies.insert((pictures, ground)) {
+                t.preload_paths(body_images(&f.look, b.pose).iter().map(String::as_str));
             }
-            let Some(mut tex) = t.resolve_path(&body_image(b, eye, walk)) else {
+            // Until a step's or a shot's picture has loaded the player
+            // stands, and that picture is always there: never unseen.
+            let path = body_image(&f.look, b, eye, walk);
+            let still = body_image(&f.look, &standing(b), eye, None);
+            let own = t.resolve_path(&path).filter(|id| path != still && t.is_shown(*id));
+            let Some(tex) = own.or_else(|| t.show_now(&still)) else {
                 continue;
             };
-            if walk.is_some() && !t.is_shown(tex) {
-                let Some(still) = t.resolve_path(&body_image(b, eye, None)) else {
-                    continue;
-                };
-                tex = still;
-            }
+            let tint = f.look.colour();
             out.push(SpriteInstance {
                 fixed_yaw: body_yaw(b),
                 alpha: b.alpha as f32,
+                spin: [if tint.is_some() { TINTED } else { 0.0 }, 0.0, 0.0, 0.0],
+                edge: tint.unwrap_or_default(),
                 ..SpriteInstance::billboard(b.pos.map(|v| v as f32), b.size.map(|v| v as f32), tex)
             });
-            let worn = f.glasses.and_then(|path| t.resolve_path(path));
-            out.extend(worn.and_then(|tex| glasses_on(b, eye, tex)));
         }
         out
     }
@@ -753,7 +674,7 @@ impl Sprites {
     /// sees them. After [`Sprites::set_players`], whose steps they take.
     pub fn set_views(
         &mut self,
-        views: &[([f64; 3], Vec<Figure<'_>>)],
+        views: &[([f64; 3], Vec<Figure>)],
         now: f64,
         mut textures: Option<&mut crate::textures::Textures>,
     ) {
@@ -965,6 +886,11 @@ impl Sprites {
             });
             let (tex, path) = tex.map_or((None, None), |(t, p)| (Some(t), p));
             let walk = path.as_deref().and_then(walk_images);
+            self.tint_by_recipe.push(
+                path.as_deref()
+                    .filter(|p| crate::monster_looks::takes_colour(p))
+                    .map(|_| recipe.first().and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0)).unwrap_or([1.0; 3])),
+            );
             self.top_by_recipe
                 .push(path.as_deref().and_then(top_images).map(|(still, steps)| {
                     Top {
@@ -1094,6 +1020,12 @@ impl Sprites {
                         .unwrap_or([BASE_AMBIENT as f32; 3]);
                 }
             }
+            // A suit that takes a colour (the shader).
+            let tint = usize::try_from(key).ok().and_then(|k| self.tint_by_recipe.get(k).copied().flatten());
+            if let (Some(tint), None) = (tint, pickup) {
+                spin[0] = TINTED;
+                edge = tint;
+            }
             let Some(tex) = tex else {
                 continue;
             };
@@ -1126,6 +1058,47 @@ impl Sprites {
         // among equals, as Python's.
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
         rows.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// The pictures Play will want at any moment, to load before it can
+    /// start: what the players look like (first, so there is room for them),
+    /// and every way `world`'s monsters, and those it spawns, may be seen.
+    pub fn precache(world: &fio_world::World, looks: &[Look], t: &mut crate::textures::Textures) {
+        use fio_sim::entity_rows::{monster_sprite_candidates, MonsterState};
+        let mut paths: Vec<String> = Vec::new();
+        for look in looks {
+            for pose in [Pose::Marine { firing: false, dead: false, grounded: true }, Pose::Ground { frame: "player1" }] {
+                paths.extend(body_images(look, pose));
+            }
+        }
+        t.preload_paths(paths.iter().map(String::as_str));
+        let text = |p: &fio_json::Map, k: &str| p.get(k).map(fio_logic::pystr::py_str).unwrap_or_default();
+        let words = ["monster_type", "variant", "helmet", "custom_idle", "custom_shoot", "custom_dead"];
+        let mut kinds = std::collections::BTreeMap::new();
+        for p in &world.things.props {
+            let spawned = p.get("spawn_properties").and_then(fio_json::Value::as_object);
+            for p in [Some(p), spawned].into_iter().flatten() {
+                if p.contains_key("monster_type") {
+                    kinds.entry(words.map(|k| text(p, k))).or_insert(p);
+                }
+            }
+        }
+        paths.clear();
+        if !kinds.is_empty() {
+            paths.extend(["rocket", "projectile"].map(|n| format!("assets/sprites/{n}.png")));
+        }
+        for p in kinds.into_values() {
+            let turns = (1..=8).flat_map(|v| [(MonsterState::Live, Some(v)), (MonsterState::Shooting, Some(v))]);
+            for (state, turn) in turns.chain([(MonsterState::Dead, None)]) {
+                let recipe = monster_sprite_candidates(p, state, turn);
+                let found = recipe.iter().filter_map(|(_, name, folder, _)| sprite_path(name, folder)).find(|p| t.has(p));
+                let walk = found.as_deref().and_then(walk_images).filter(|w| w.iter().all(|p| t.has(p)));
+                let above = found.as_deref().and_then(top_images).map(|(still, steps)| [still].into_iter().chain(steps.into_iter().flatten()));
+                paths.extend(above.into_iter().flatten().filter(|p| t.has(p)));
+                paths.extend(found.into_iter().chain(walk.into_iter().flatten()));
+            }
+        }
+        t.preload_paths(paths.iter().map(String::as_str));
     }
 
     /// The image each recipe not resolved yet tries first: decoded together
@@ -1505,36 +1478,76 @@ mod tests {
         assert!((at[1] - 158.739_15).abs() < 1e-3, "{at:?}");
     }
 
-    /// The glasses sit on the visor of the picture the player wears: seen
-    /// from in front and aside, never through the back of the head; lying
-    /// on the ground they lie as the player does.
+    /// A player is drawn as the look they chose, standing up and from above.
     #[test]
-    fn glasses_are_worn_where_the_face_is() {
-        let body = |angle: f64, pose| Body {
+    fn a_player_looks_as_chosen() {
+        let body = |pose| Body {
             pos: [0.0; 3],
-            angle,
+            angle: 0.0,
             size: [80.0, 120.0],
             up: [0.0, 1.0, 0.0],
-            alpha: 0.5,
+            alpha: 1.0,
             pose,
         };
-        let marine = |dead| Pose::Marine {
-            firing: false,
-            dead,
-            grounded: true,
-        };
         let eye = [0.0, 0.0, 300.0];
-        let front = glasses_on(&body(0.0, marine(false)), eye, 7).unwrap();
-        assert!(front.offset[0].abs() < 3.0 && front.offset[1] > 40.0);
-        assert_eq!((front.tex, front.alpha), (7, 0.5));
-        let half = std::f64::consts::FRAC_PI_2;
-        let [a, b] = [half, -half].map(|t| glasses_on(&body(t, marine(false)), eye, 7).unwrap());
-        assert!(a.offset[0] * b.offset[0] > 0.0 && a.size[0] < front.size[0]);
-        assert!(glasses_on(&body(2.0 * half, marine(false)), eye, 7).is_none());
-        assert!(glasses_on(&body(0.0, marine(true)), eye, 7).is_none());
-        let lying = body(half, Pose::Ground { frame: "player1" });
-        let g = glasses_on(&lying, eye, 7).unwrap();
-        assert_eq!(g.fixed_yaw, body_yaw(&lying));
+        let look = Look::new("custom", "variant2", "");
+        let marine = body(Pose::Marine { firing: true, dead: false, grounded: true });
+        let at = "assets/sprites/monsters/human";
+        assert_eq!(body_image(&look, &marine, eye, Some(1)), format!("{at}/custom/helmet_variant2/shoot_walk_2_1.png"));
+        assert_eq!(body_image(&Look::default(), &marine, eye, None), format!("{at}/shoot_1.png"));
+        for (frame, walk, name) in [("player1", None, "top_idle"), ("player2_g", Some(0), "top_walk_1"), ("player_shoot_g", None, "top_shoot")] {
+            let b = body(Pose::Ground { frame });
+            let path = body_image(&Look::new("hazmat", "", ""), &b, eye, walk);
+            assert_eq!(path, format!("{at}/hazmat/{name}.png"));
+            assert!(body_images(&Look::new("hazmat", "", ""), b.pose).contains(&path));
+        }
+    }
+
+    /// The first frame of a player whose pictures were never asked for.
+    #[test]
+    fn a_player_is_never_unseen() {
+        let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
+        let mut t = crate::textures::Textures::new(&root);
+        let body = Body {
+            pos: [0.0; 3],
+            angle: 0.0,
+            size: [80.0, 120.0],
+            up: [0.0, 1.0, 0.0],
+            alpha: 1.0,
+            pose: Pose::Marine { firing: true, dead: false, grounded: true },
+        };
+        let figure = Figure { player: 0, body, look: Look::new("hazmat", "", "") };
+        let drawn = Sprites::default().figures(&[figure], [0.0, 0.0, 300.0], 0.0, Some(&mut t));
+        assert_eq!(drawn.len(), 1);
+        assert!(!t.layers[t.layers.len() - 1].mips.is_empty() || !t.ready.is_empty());
+    }
+
+    /// What is loaded before Play: a monster, and one still to be spawned.
+    #[test]
+    fn every_turn_of_a_monster_is_loaded_first() {
+        let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
+        let mut t = crate::textures::Textures::new(&root);
+        let map = r#"{"brushes": [], "things": [
+            {"type": "Monster", "pos": [0, 0, 0], "properties": {"monster_type": "human", "variant": "hazmat"}},
+            {"type": "LogicSpawner", "pos": [0, 0, 0], "properties": {"spawn_properties": {"monster_type": "human", "variant": "variant1"}}}]}"#;
+        let doc = fio_json::parse_bytes(map.as_bytes()).unwrap();
+        let ed = fio_editor::Editor::load_doc_owned(
+            doc,
+            fio_editor::default_registry(Some(&root)),
+            fio_entities::EntityContext::deterministic(),
+            String::new,
+        )
+        .unwrap();
+        Sprites::precache(&ed.world, &[Look::default()], &mut t);
+        let (_, all, _) = t.progress().expect("loading");
+        assert!(all > 60, "{all}");
+        t.wait();
+        assert!(t.progress().is_none());
+        let before = t.layers.len();
+        for name in ["hazmat/idle_3", "hazmat/shoot_7", "hazmat/dead", "variant1/idle_8", "variant1/dead", "variant1/top_walk_2", "idle_1"] {
+            assert!(t.resolve_path(&format!("assets/sprites/monsters/human/{name}.png")).is_some(), "{name}");
+        }
+        assert_eq!(t.layers.len(), before, "all were loaded already");
     }
 
     /// Python's `pickup_look` (spin_phase, spin_angles, EDGE_COLOURS,
@@ -1744,7 +1757,7 @@ mod tests {
         assert_eq!(walk_images("assets/sprites/monsters/human/dead.png"), None);
         // Every soldier has all of them.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        for folder in ["human", "human/variant1", "human/red", "human/blue", "human/yellow", "human/variant1_red", "human/variant1_blue", "human/hazmat"] {
+        for folder in ["human", "human/variant1", "human/custom", "human/hazmat"] {
             for v in 1..=8 {
                 for pose in ["idle", "shoot"] {
                     let still = format!("assets/sprites/monsters/{folder}/{pose}_{v}.png");
@@ -1759,7 +1772,7 @@ mod tests {
     #[test]
     fn every_monster_has_its_pictures_from_above() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        for folder in ["human", "human/variant1", "human/red", "human/blue", "human/yellow", "human/variant1_red", "human/variant1_blue", "human/hazmat", "flying", "flying/variant1"] {
+        for folder in ["human", "human/variant1", "human/custom", "human/hazmat", "flying", "flying/variant1"] {
             for name in ["idle_3", "shoot_8", "dead"] {
                 let own = format!("assets/sprites/monsters/{folder}/{name}.png");
                 let (still, steps) = top_images(&own).unwrap();

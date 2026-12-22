@@ -87,6 +87,7 @@ pub mod shadow_maps;
 pub mod sky;
 pub mod skylight;
 pub mod sound;
+pub mod monster_looks;
 pub mod sprites;
 pub mod terrain;
 pub mod textures;

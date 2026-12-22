@@ -789,8 +789,10 @@ impl App {
         self.scene.textures = textures;
         self.scene.models = models;
         self.scene.sky = sky;
+        self.scene.looks = self.player_looks();
         self.ui.filtered_seen = None;
         self.sync_scene();
+        self.scene.precache(&self.ed.world);
         let (cam, speed) = start_camera(&self.ed, &self.scene, self.ui.settings.prefs.camera_at_start);
         self.cam = cam;
         self.fly_speed = speed;

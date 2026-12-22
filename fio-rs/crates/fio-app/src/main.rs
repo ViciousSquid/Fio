@@ -1351,7 +1351,13 @@ impl ApplicationHandler for App {
         let window = Arc::new(el.create_window(attrs).expect("create window"));
         #[cfg(target_os = "macos")]
         self.install_native_menus(window.clone());
+        if let Some(s) = &mut self.splash {
+            s.progress(86, "Starting the graphics card");
+        }
         let mut gfx = Gfx::new(window.clone());
+        if let Some(s) = &mut self.splash {
+            s.progress(92, &format!("Preparing the renderer on {}", gfx.adapter_info.name));
+        }
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_hd_preset(self.opts.hd_preset);
@@ -1380,7 +1386,7 @@ impl ApplicationHandler for App {
         ));
         self.start_banner(&gfx.adapter_info);
         if let Some(s) = &mut self.splash {
-            s.progress(95, "Building the editor");
+            s.progress(97, "Sending the pictures to the graphics card");
         }
         self.gfx = Some(gfx);
         window.request_redraw();
@@ -2122,8 +2128,9 @@ fn main() {
         }
     };
     let map_name = std::path::Path::new(&map).file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    stage(20, &format!("Reading {map_name}"));
     let load_t = Instant::now();
+    let kb = std::fs::metadata(&map).map_or(0, |m| m.len().div_ceil(1024));
+    stage(20, &format!("Reading {map_name} ({kb} KB)"));
     let registry = fio_editor::default_registry(Some(&root));
     let mut ed = Editor::open(&map, registry, new_context()).unwrap_or_else(|e| {
         eprintln!("fio-app: {e:?}");
@@ -2137,7 +2144,7 @@ fn main() {
             fio_sim::model_cache::Want::of_world(&ed.world),
         );
     }
-    stage(55, "Building the scene");
+    stage(40, &format!("Building {} brushes and {} things", ed.world.brushes.len(), ed.world.things.len()));
     let mut scene = Scene::new();
     scene.textures = Some(fio_app::textures::Textures::new(&root));
     scene.models = Some(fio_app::models::Models::new(&root));
@@ -2153,6 +2160,28 @@ fn main() {
             .unwrap_or_default(),
     );
     scene.sync(&mut ed.world, &ed.selection);
+    if !scripted {
+        // Every picture and model the map uses, and the players', is here
+        // before the window opens.
+        stage(50, "Finding its pictures and models");
+        let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default();
+        scene.looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
+        scene.precache(&ed.world);
+        let began = Instant::now();
+        let mut bar = 50.0f32;
+        loop {
+            // (A model that has come asks for its pictures here.)
+            scene.sync_entities(&ed.world, None, [0.0; 3]);
+            if let Some(t) = scene.textures.as_mut() {
+                t.poll();
+            }
+            let Some((what, part)) = scene.waiting().filter(|_| began.elapsed().as_secs() < 60) else { break };
+            // (A model's own pictures start another count: the bar never goes back.)
+            bar = bar.max(50.0 + 35.0 * part);
+            stage(bar as u32, &what);
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    }
     // Textures decode in the background; a scripted run (--frames, --bench)
     // waits for them so it draws the same frame every time.
     let load_s = load_t.elapsed().as_secs_f64();
@@ -2384,7 +2413,7 @@ fn main() {
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
     app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
-    app.scene.glasses = fio_app::sprites::glasses_from_ini(&app.ui.settings.read_text());
+    app.scene.looks = app.player_looks();
     if let Some(spec) = &gui_editor {
         app.open_gui_editor_at(spec);
     }

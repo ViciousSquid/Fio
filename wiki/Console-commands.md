@@ -127,7 +127,6 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
 | `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
-| `showglasses` | | `[on\|off\|toggle]` | Play only. Shows or hides the players' glasses. |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
 | `botdebug` | | `[on\|off]` | Opens or closes the bots' window. Bots do not run in 4.0 yet. User-only. |
 | `message` | | `"text"` | Play only. Shows a transient message on the first play-view message line. |

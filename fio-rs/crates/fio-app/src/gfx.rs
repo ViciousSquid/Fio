@@ -1747,6 +1747,7 @@ impl TexArray {
     /// bytes uploaded; nothing to do is a few compares.
     fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
         use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
+        let limit = device.limits().max_texture_array_layers.min(MAX_LAYERS);
         let mut rebound = false;
         if self.grown_for < t.layers.len() {
             // How many layers each bucket needs, then make room once.
@@ -1760,7 +1761,11 @@ impl TexArray {
                 if n <= have {
                     continue;
                 }
-                let cap = n.next_power_of_two().clamp(4, MAX_LAYERS);
+                // Doubling what is large already would waste too much.
+                let cap = if n <= 128 { n.next_power_of_two().max(4) } else { n.next_multiple_of(64) }.min(limit);
+                if cap <= have {
+                    continue;
+                }
                 let grown = Bucket::new(device, BUCKETS[b], cap);
                 if let Some(old) = &self.buckets[b] {
                     let e = enc.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
@@ -1784,6 +1789,10 @@ impl TexArray {
         let mut bytes = 0;
         for (layer, id) in std::mem::take(&mut t.ready) {
             let l = &mut t.layers[layer];
+            if l.index >= limit {
+                l.mips = Vec::new();
+                continue;
+            }
             let bucket = self.buckets[l.bucket].as_ref().expect("made above");
             for (mip, px) in l.mips.iter().enumerate() {
                 let side = (bucket.side >> mip).max(1);

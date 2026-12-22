@@ -460,6 +460,12 @@ pub enum Field {
         default: &'static str,
         options: &'static [(&'static str, &'static str)],
     },
+    /// A word a page's own control sets.
+    Text {
+        section: &'static str,
+        key: &'static str,
+        default: &'static str,
+    },
     /// Settings > Editor > Tooltips: one combo, two keys.
     Tooltips,
     /// Settings > Editor > Layout: Hammer or Radiant, by thumbnail.
@@ -785,24 +791,16 @@ pub const SETTINGS_TABS: &[Tab] = &[
     Tab {
         title: "Appearance",
         groups: &[
+            // Rust only (owner): who each player is, for Python's glasses.
             g(
-                "Glasses (Player 1)",
+                "Character",
                 &[
-                    check("Show glasses", "Display", "show_glasses", true),
-                    Field::Choice {
-                        label: "Style:",
-                        section: "Appearance",
-                        key: "glasses",
-                        default: "classic",
-                        options: &[
-                            ("classic", "Classic"),
-                            ("cateye_pink", "Pink Cat-Eye"),
-                            ("pixel_shades", "Pixel Shades"),
-                            ("sunnies_yellow", "Yellow Sunnies"),
-                            ("sunnies_pink", "Pink Sunnies"),
-                            ("sunnies_green", "Green Sunnies"),
-                        ],
-                    },
+                    Field::Text { section: "Appearance", key: "character", default: "<None>" },
+                    Field::Text { section: "Appearance", key: "helmet", default: "" },
+                    Field::Text { section: "Appearance", key: "suit_colour", default: "#ffffff" },
+                    Field::Text { section: "Appearance", key: "p2_character", default: "<None>" },
+                    Field::Text { section: "Appearance", key: "p2_helmet", default: "" },
+                    Field::Text { section: "Appearance", key: "p2_suit_colour", default: "#ffffff" },
                 ],
             ),
             g(
@@ -1032,6 +1030,10 @@ impl Form {
                         })
                         .unwrap_or(default);
                     ((section, key), v.to_string())
+                }
+                Field::Text { section, key, default } => {
+                    let v = get_ini(text, section, key).unwrap_or_else(|| default.into());
+                    ((section, key), v.trim().to_string())
                 }
                 _ => continue,
             };

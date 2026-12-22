@@ -821,6 +821,43 @@ impl Rows {
     }
 }
 
+/// The one colour button: a bar of the colour itself that opens the picker.
+/// `changed()` while the picker moves it.
+pub fn colour_button(ui: &mut Ui, rgb: &mut [u8; 3], enabled: bool) -> Response {
+    colour_button_high(ui, rgb, enabled, 32.0)
+}
+
+/// The same in a row `high`.
+pub fn colour_button_high(ui: &mut Ui, rgb: &mut [u8; 3], enabled: bool, high: f32) -> Response {
+    let wide = ui.available_width().clamp(40.0, 200.0);
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size = vec2(wide, high);
+        ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_srgb(ui, rgb)).inner
+    })
+    .inner
+}
+
+/// The picker [`colour_button`] opens, under a button of another look.
+/// Whether it is open.
+pub fn colour_popup(button: &Response, rgb: &mut [u8; 3]) -> bool {
+    let mut c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let open = egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        // (egui's own width for its colour button's picker.)
+        ui.spacing_mut().slider_width = 275.0;
+        egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque);
+    });
+    *rgb = [c.r(), c.g(), c.b()];
+    open.is_some()
+}
+
+/// [`colour_button`] on a colour of 0..1 floats: the new one, if changed.
+pub fn colour_button_01(ui: &mut Ui, c: [f64; 3], enabled: bool) -> (Response, Option<[f64; 3]>) {
+    let was = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let mut rgb = was;
+    let r = colour_button(ui, &mut rgb, enabled);
+    (r, (rgb != was).then(|| rgb.map(|v| f64::from(v) / 255.0)))
+}
+
 /// Split `r` into columns of the given widths (`None` stretches; stretches
 /// share what is left equally), `gap` apart (a `QHBoxLayout`).
 pub fn columns(r: Rect, widths: &[Option<f32>], gap: f32) -> Vec<Rect> {

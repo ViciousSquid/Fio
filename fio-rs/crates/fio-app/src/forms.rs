@@ -677,7 +677,7 @@ pub fn spawns_fire(p: &Map) -> bool {
 pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
 pub fn monster_variants(kind: &str) -> &'static [&'static str] {
     match kind {
-        "human" => &["<None>", "variant1", "red", "blue", "yellow", "variant1_red", "variant1_blue", "hazmat"],
+        "human" => &["<None>", "variant1", "hazmat", "custom"],
         "flying" => &["<None>", "variant1"],
         _ => &["<None>"],
     }
@@ -1889,7 +1889,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::PathNode { key, .. }
             | Field::Percent { key, .. }
             | Field::Pick { key, .. } => out.push(key),
-            Field::MonsterType => out.extend(["monster_type", "variant"]),
+            Field::MonsterType => out.extend(["monster_type", "variant", "helmet", "tint"]),
             Field::PatrolNode => out.push("patrol_target"),
             Field::NextNode => out.push("next_node"),
             Field::Cutscene => out.push("cutscene_file"),

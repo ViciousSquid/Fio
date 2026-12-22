@@ -389,7 +389,6 @@ fn colour_row(ui: &mut Ui, label: &str, c: &mut Rgb) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(200.0, 32.0), Sense::hover());
         qt::label(ui, r, label, qt::p().text);
-        ui.spacing_mut().interact_size = vec2(32.0, 32.0);
-        egui::color_picker::color_edit_button_srgb(ui, c).on_hover_text(fio_app::colours::hex(*c));
+        qt::colour_button(ui, c, true).on_hover_text(fio_app::colours::hex(*c));
     });
 }

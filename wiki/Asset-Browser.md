@@ -17,7 +17,7 @@ Click a texture to select it. The strip holds:
 | **Inspector** (a magnifier) | Opens or closes the Surface Inspector (also **T**) |
 | **FACE** (a cube) | Turns Face Mode on and off (also **F**). In Face Mode, click a face in the 3D view to put the selected texture on it and open the Surface Inspector on that face. **Esc** leaves Face Mode |
 | **FIT** (four arrows) | Fits the texture to the face, or to the selected brush's faces |
-| **Tint** | Sets the colour of the selected brush |
+| **Tint** | Opens the colour picker for the selected brush. The brush takes the colour as you let go of the mouse |
 | **DECAL** | The Decal tool: the grid shows `textures/decals`; pick an image, then click a surface in the 3D view to place it. Click the button again to go back to the folder you were in ([Decals](https://github.com/ViciousSquid/Fio/wiki/Decals)) |
 
 *New in 4.0:*

@@ -250,7 +250,7 @@ fn hd_sky(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
                             let held = r.rgb(&stored);
                             // Opening the picker on "auto" starts from sunlight.
                             let mut rgb = held.unwrap_or([255, 244, 220]);
-                            let c = ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_srgb(ui, &mut rgb)).inner;
+                            let c = crate::qt::colour_button(ui, &mut rgb, enabled);
                             if tip(c, r.tip).changed() {
                                 set.push((r.key, Some(Value::Array(rgb.iter().map(|c| Value::Int(i64::from(*c))).collect()))));
                             }
@@ -433,6 +433,24 @@ fn eye(ui: &mut egui::Ui, on: bool, colour: [u8; 3], t: &str) -> egui::Response 
     tip(resp, t)
 }
 
+fn variant_names(kind: &str, variants: &[&'static str]) -> Vec<&'static str> {
+    variants.iter().map(|v| fio_app::monster_looks::variant_name(kind, v)).collect()
+}
+
+/// The Helmet choice of a human `variant` (nothing for one that has none):
+/// what was chosen.
+fn helmet_row(ui: &mut egui::Ui, variant: &str, stored: &str, enabled: bool) -> Option<&'static str> {
+    let can = fio_entities::core_types::helmets_of(variant);
+    let own = *can.first()?;
+    let all: Vec<&'static str> = fio_entities::core_types::HELMETS.iter().map(|h| h.0).filter(|h| can.contains(h)).collect();
+    let worn = if can.contains(&stored) { stored } else { own };
+    let mut i = all.iter().position(|h| *h == worn).unwrap_or(0);
+    ui.end_row();
+    label_cell(ui, "Helmet", enabled);
+    let tip = "variant1 is the soldier's helmet, variant2 the hazmat hood in\nthe colour of the suit. Only how it looks: it protects from nothing.";
+    combo_tip(ui, ("helmet", variant), 130.0, &mut i, &all, enabled, tip).then(|| all[i])
+}
+
 fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormState, refused: &mut Vec<String>) {
     let wide = (ui.available_width() - 4.0).max(280.0);
     match *f {
@@ -536,20 +554,18 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Colour { key, label, default } => {
             label_cell(ui, label, enabled);
             let c = forms::colour_of(b, key, default);
-            let mut rgb = [c[0] as f32, c[1] as f32, c[2] as f32];
-            let r = ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_rgb(ui, &mut rgb)).inner;
-            if r.changed() {
-                put(st.thing, b, key, forms::floats([rgb[0] as f64, rgb[1] as f64, rgb[2] as f64]), refused);
+            if let (_, Some(c)) = crate::qt::colour_button_01(ui, c, enabled) {
+                put(st.thing, b, key, forms::floats(c), refused);
             }
         }
         Field::BrushColour { label, reset, tip: t } => {
             label_cell(ui, label, enabled);
             let c = forms::brush_colour(b);
-            let mut rgb = [c[0] as f32, c[1] as f32, c[2] as f32];
             ui.horizontal(|ui| {
-                let r = ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_rgb(ui, &mut rgb)).inner;
-                if tip(r, t).changed() {
-                    put(st.thing, b, "colour", forms::floats([rgb[0] as f64, rgb[1] as f64, rgb[2] as f64]), refused);
+                let (r, picked) = crate::qt::colour_button_01(ui, c, enabled);
+                tip(r, t);
+                if let Some(c) = picked {
+                    put(st.thing, b, "colour", forms::floats(c), refused);
                 }
                 if reset && ui.add_enabled(enabled, egui::Button::new("Reset")).on_hover_text("Reset to default grey").clicked() {
                     put(st.thing, b, "colour", forms::floats([0.8, 0.8, 0.8]), refused);
@@ -730,9 +746,19 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             let variants = forms::monster_variants(&kind);
             let cur = forms::text_of(b, "variant", "<None>");
             let mut idx = variants.iter().position(|v| *v == cur).unwrap_or(0);
-            let r = combo_tip(ui, "variant", 130.0, &mut idx, variants, enabled, "Sprite variant — selects an alternate sprite subfolder.");
+            let r = combo_tip(ui, "variant", 130.0, &mut idx, &variant_names(&kind, variants), enabled, "Sprite variant — selects an alternate sprite subfolder.");
             if r {
                 put(st.thing, b, "variant", Value::Str(variants[idx].into()), refused);
+            }
+            if kind == "human" {
+                let variant = variants[idx];
+                if variant == "custom" {
+                    ui.end_row();
+                    row(ui, &Field::Rgb255 { key: "tint", label: "Suit Colour", default: [255, 255, 255] }, enabled, b, st, refused);
+                }
+                if let Some(v) = helmet_row(ui, variant, &forms::text_of(b, "helmet", ""), enabled) {
+                    put(st.thing, b, "helmet", Value::Str(v.into()), refused);
+                }
             }
         }
         Field::PatrolNode => {
@@ -781,10 +807,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             label_cell(ui, label, enabled);
             let mut rgb = forms::rgb255(b, key, default);
             let before = rgb;
-            ui.scope(|ui| {
-                ui.spacing_mut().interact_size = vec2(200.0, 32.0);
-                ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_srgb(ui, &mut rgb));
-            });
+            crate::qt::colour_button(ui, &mut rgb, enabled);
             if rgb != before {
                 let v = Value::Array(rgb.iter().map(|c| Value::Int(*c as i64)).collect());
                 put(st.thing, b, key, v, refused);
@@ -926,16 +949,11 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Tint { key, tip: t } => {
             label_cell(ui, "Tint", enabled);
             let c = forms::colour_of(b, key, [1.0, 1.0, 1.0]);
-            let mut rgb = [c[0] as f32, c[1] as f32, c[2] as f32];
             ui.horizontal(|ui| {
-                let r = ui
-                    .scope(|ui| {
-                        ui.spacing_mut().interact_size = vec2(140.0, 28.0);
-                        ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_rgb(ui, &mut rgb)).inner
-                    })
-                    .inner;
-                if tip(r, t).changed() {
-                    put(st.thing, b, key, forms::floats([rgb[0] as f64, rgb[1] as f64, rgb[2] as f64]), refused);
+                let (r, picked) = crate::qt::colour_button_01(ui, c, enabled);
+                tip(r, t);
+                if let Some(c) = picked {
+                    put(st.thing, b, key, forms::floats(c), refused);
                 }
                 if ui.add_enabled(enabled, egui::Button::new("Reset")).on_hover_text("No tint (white)").clicked() {
                     put(st.thing, b, key, forms::floats([1.0, 1.0, 1.0]), refused);
@@ -1081,10 +1099,28 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             let variants = forms::monster_variants(shown_type);
             let cur = forms::text_of(&sp, "variant", "<None>");
             let mut vi = variants.iter().position(|v| *v == cur).unwrap_or(0);
-            if combo_tip(ui, "spawn_variant", 130.0, &mut vi, variants, on, "Sprite variant") {
+            if combo_tip(ui, "spawn_variant", 130.0, &mut vi, &variant_names(shown_type, variants), on, "Sprite variant") {
                 forms::set_spawned(b, |sp| {
                     sp.insert("variant", Value::Str(variants[vi].into()));
                 });
+            }
+            if shown_type == "human" && !random {
+                if variants[vi] == "custom" {
+                    ui.end_row();
+                    label_cell(ui, "Suit Colour", on);
+                    let mut rgb = forms::rgb255(&sp, "tint", [255; 3]);
+                    let r = crate::qt::colour_button(ui, &mut rgb, on);
+                    if r.changed() {
+                        forms::set_spawned(b, |sp| {
+                            sp.insert("tint", Value::Array(rgb.map(|c| Value::Int(i64::from(c))).to_vec()));
+                        });
+                    }
+                }
+                if let Some(v) = helmet_row(ui, variants[vi], &forms::text_of(&sp, "helmet", ""), on) {
+                    forms::set_spawned(b, |sp| {
+                        sp.insert("helmet", Value::Str(v.into()));
+                    });
+                }
             }
             ui.end_row();
             ui.label("");

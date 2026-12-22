@@ -25,12 +25,14 @@
 //! for them ([`Textures::wait`]) so every run draws the same frame. Later
 //! textures (an edit naming a new one) load on first use, at once.
 
+use crate::monster_looks;
 use std::collections::{BTreeSet, HashMap};
 
 /// The size classes, in pixels (one texture array each).
 pub const BUCKETS: [u32; 6] = [64, 128, 256, 512, 1024, 2048];
-/// Layers one bucket's array may hold (wgpu's default array-layer limit).
-pub const MAX_LAYERS: u32 = 256;
+/// Layers a bucket may hold. (A graphics card that holds fewer draws those
+/// past its own limit as still loading; none of the last decade does.)
+pub const MAX_LAYERS: u32 = 2048;
 
 /// The texture id of `layer` in `bucket`.
 pub fn texture_id(bucket: usize, layer: u32) -> u32 {
@@ -89,6 +91,11 @@ pub struct Textures {
     pub ready: Vec<(usize, u32)>,
     /// Background decode batches not fully received yet.
     pending: Vec<Pending>,
+    /// Of those loading: how many were asked for, how many have come, and
+    /// the last that came.
+    asked: usize,
+    come: usize,
+    last: u32,
     /// Every brush texture loaded by name, `(texture id, asset path)`, in
     /// the order named; append-only (Advanced's material maps,
     /// `hd_material::Materials::sync`, resolve what is new).
@@ -166,6 +173,9 @@ impl Textures {
             layers: Vec::new(),
             ready: Vec::new(),
             pending: Vec::new(),
+            asked: 0,
+            come: 0,
+            last: 0,
             named: Vec::new(),
             pictures: Vec::new(),
             of_models: BTreeSet::new(),
@@ -180,7 +190,7 @@ impl Textures {
             mean: [1.0; 3],
             size: crate::mapview::UNLOADED_SIZE,
         };
-        let id = t.add_decoded(white);
+        let id = t.add_decoded(white, MISSING);
         debug_assert_eq!(id, MISSING);
         let clear = Decoded {
             bucket: 0,
@@ -188,7 +198,7 @@ impl Textures {
             mean: [0.0; 3],
             size: crate::mapview::UNLOADED_SIZE,
         };
-        let id = t.add_decoded(clear);
+        let id = t.add_decoded(clear, MISSING);
         debug_assert_eq!(id, CLEAR);
         t.by_name.insert(PLAIN.to_string(), MISSING);
         t
@@ -207,7 +217,7 @@ impl Textures {
                 }
                 let decoded = bytes.as_ref().and_then(|b| decode(b));
                 let id = match decoded {
-                    Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d),
+                    Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d, MISSING),
                     _ => MISSING,
                 };
                 if let (true, Some(b)) = (id != MISSING, bytes) {
@@ -230,12 +240,12 @@ impl Textures {
         if let Some(&id) = self.by_path.get(path) {
             return id;
         }
-        let bytes = self.assets.bytes(path);
+        let bytes = self.deferred(path).and_then(|d| d.finish());
         if bytes.is_none() {
             self.absent.insert(path.to_string());
         }
         let id = match bytes.and_then(|b| decode(&b)) {
-            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d)),
+            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d, CLEAR)),
             _ => None,
         };
         self.by_path.insert(path.to_string(), id);
@@ -339,7 +349,13 @@ impl Textures {
     /// Whether there is an image at `path` (asked without it counting as
     /// missing when there is none).
     pub fn has(&mut self, path: &str) -> bool {
-        self.by_path.contains_key(path) || self.assets.exists(path)
+        if self.by_path.contains_key(path) {
+            return true;
+        }
+        if monster_looks::is_made(path) {
+            return self.assets.exists(&monster_looks::parts(path).body);
+        }
+        self.assets.exists(path)
     }
 
     /// [`Textures::resolve_path`] for many images at once (a map's sprites):
@@ -372,8 +388,25 @@ impl Textures {
     fn read(&mut self, paths: &[Option<String>]) -> Vec<Option<fio_sim::assets::Deferred>> {
         paths
             .iter()
-            .map(|p| p.as_deref().and_then(|p| self.assets.bytes_deferred(p)))
+            .map(|p| p.as_deref().and_then(|p| self.deferred(p)))
             .collect()
+    }
+
+    fn deferred(&mut self, path: &str) -> Option<fio_sim::assets::Deferred> {
+        if !monster_looks::is_made(path) {
+            return self.assets.bytes_deferred(path);
+        }
+        let parts = monster_looks::parts(path);
+        let body = self.assets.bytes_deferred(&parts.body)?;
+        // A picture the other head does not change has none of its own.
+        let head = parts.head.filter(|(p, _)| self.assets.exists(p));
+        let head = head.and_then(|(p, up)| Some((self.assets.bytes_deferred(&p)?, up)));
+        let colour = monster_looks::takes_colour(path);
+        Some(fio_sim::assets::Deferred::Made(Box::new(move || {
+            let body = body.finish()?;
+            let head = head.and_then(|(h, up)| Some((h.finish()?, up)));
+            monster_looks::make(&body, head.as_ref().map(|(h, up)| (h.as_slice(), *up)), colour)
+        })))
     }
 
     /// [`Textures::preload_paths`] for images already in memory (a GLB's
@@ -441,6 +474,10 @@ impl Textures {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let left = jobs.len();
+        if self.pending.is_empty() {
+            (self.asked, self.come) = (0, 0);
+        }
+        self.asked += left;
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = cancel.clone();
         std::thread::Builder::new()
@@ -518,6 +555,8 @@ impl Textures {
         self.pending.retain(|p| p.left > 0);
         let any = !got.is_empty();
         for done in got {
+            self.come += 1;
+            self.last = done.1;
             self.receive(done);
         }
         any
@@ -548,6 +587,15 @@ impl Textures {
     /// Whether pixels are still decoding.
     pub fn loading(&self) -> bool {
         !self.pending.is_empty()
+    }
+
+    /// What is loading: how many have come, of how many, and the last one's
+    /// file. None: nothing is.
+    pub fn progress(&self) -> Option<(usize, usize, &str)> {
+        let last = (self.come > 0).then_some(self.last);
+        let named = self.by_name.iter().find(|(_, id)| Some(**id) == last).map(|(n, _)| n.as_str());
+        let name = named.or_else(|| self.by_path.iter().find(|(_, id)| id.is_some() && **id == last).map(|(p, _)| p.as_str()));
+        self.loading().then(|| (self.come, self.asked, name.unwrap_or_default()))
     }
 
     fn receive(&mut self, (layer, id, d): (usize, u32, Option<Decoded>)) {
@@ -596,12 +644,26 @@ impl Textures {
     }
 
     /// A texture id for pixels decoded already (ready to upload).
-    fn add_decoded(&mut self, d: Decoded) -> u32 {
-        let (layer, id) = self.allocate(d.bucket, d.size, MISSING);
+    fn add_decoded(&mut self, d: Decoded, until: u32) -> u32 {
+        let (layer, id) = self.allocate(d.bucket, d.size, until);
         self.means[id as usize] = Some(d.mean);
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
         id
+    }
+
+    /// The picture at `path`, drawn from this frame on whatever is still
+    /// loading: one the background has not decoded yet is decoded here (a
+    /// few milliseconds, once). For what must never be missing: the players.
+    pub fn show_now(&mut self, path: &str) -> Option<u32> {
+        let id = self.resolve_path(path)?;
+        // (A layer is made with each id, and only then.)
+        let layer = id as usize;
+        if !self.is_shown(id) && !self.ready.contains(&(layer, id)) {
+            let bytes = self.deferred(path).and_then(|d| d.finish());
+            self.receive((layer, id, bytes.and_then(|b| decode(&b))));
+        }
+        Some(id)
     }
 
     /// Whether texture `id`'s own pixels are what is drawn for it.

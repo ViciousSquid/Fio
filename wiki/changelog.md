@@ -20,7 +20,10 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Generated levels** start the player facing the longest open view, never a wall. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Terrain:** every change can be undone, and dragging sculpts. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Tool windows** open beside the 3D view, not over it.
-- **Soldiers** come in red, blue and yellow, and one wears a hazmat suit (Variant). [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+- **Human monsters** come in a hazmat suit, or a suit of any colour you pick, and each can wear a helmet, a hazmat hood or neither. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+- **Your character** is one of them, chosen in Settings > Appearance, for each player. It replaces the glasses. [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window)
+- **Loading:** the splash, and the panel shown while a map opens, say what is being loaded. A map's pictures and models are ready before it can be played.
+- **Colours** are picked the same way everywhere: a wide button of the colour, which opens the picker.
 - **The console** shows each output's value, who set it off, and why an input did nothing. [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)
 - **macOS** has its menus along the top of the screen.
 - **Procedural sky:** its clouds drift in Play, and so do their shadows. [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)

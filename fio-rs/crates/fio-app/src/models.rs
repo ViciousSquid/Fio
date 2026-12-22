@@ -134,6 +134,9 @@ pub struct ModelCache {
     tx: Option<mpsc::Sender<(u32, String)>>,
     rx: Option<mpsc::Receiver<Loaded>>,
     loading: usize,
+    /// Of those loading: how many were asked for, and the last that came.
+    asked: usize,
+    last: u32,
     /// The paths whose model file is not there, as the loader found out (the
     /// console's Missing list drains it).
     pub missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -151,6 +154,8 @@ impl ModelCache {
             tx: None,
             rx: None,
             loading: 0,
+            asked: 0,
+            last: 0,
             missed: Default::default(),
             version: 0,
         }
@@ -182,6 +187,7 @@ impl ModelCache {
             .as_ref()
             .is_some_and(|tx| tx.send((id, path.to_string())).is_ok());
         if sent {
+            self.asked = if self.loading == 0 { 1 } else { self.asked + 1 };
             self.loading += 1;
         } else {
             self.models[id as usize] = Model::Failed;
@@ -215,6 +221,7 @@ impl ModelCache {
         }
         let any = !got.is_empty();
         for (id, mesh, wire) in got {
+            self.last = id;
             self.finish(id, mesh);
             self.wires[id as usize] = wire;
         }
@@ -250,6 +257,13 @@ impl ModelCache {
 
     pub fn loading(&self) -> bool {
         self.loading > 0
+    }
+
+    /// As `Textures::progress`.
+    pub fn progress(&self) -> Option<(usize, usize, &str)> {
+        let come = self.asked - self.loading.min(self.asked);
+        let name = self.ids.iter().find(|(_, id)| come > 0 && **id == self.last);
+        self.loading().then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
     }
 
     /// Every model read: its path and, unless it has too much of one, its

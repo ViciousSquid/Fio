@@ -220,10 +220,8 @@ impl Form<'_> {
                 .id_salt((label, "colour"))
                 .max_rect(r),
         );
-        inner.spacing_mut().interact_size = vec2(64.0, 22.0);
         let tip = format!("{} {} {}", c[0], c[1], c[2]);
-        let resp =
-            egui::color_picker::color_edit_button_srgb(&mut inner, &mut c).on_hover_text(tip);
+        let resp = qt::colour_button_high(&mut inner, &mut c, true, ROW - 2.0).on_hover_text(tip);
         resp.changed().then(|| gui_edit::rgb(c))
     }
 

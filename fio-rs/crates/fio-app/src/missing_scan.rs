@@ -189,6 +189,12 @@ impl Wants {
                 return;
             }
             if !file.is_empty() {
+                // A picture made of two (`monster_looks`) is there when the
+                // body's is.
+                let path = format!("assets/{folder}/{file}");
+                if crate::monster_looks::is_made(&path) {
+                    return self.image(&crate::monster_looks::parts(&path).body, "sprite", who);
+                }
                 return self.texture(file, folder, who);
             }
         }
@@ -304,6 +310,7 @@ fn things(w: &World, out: &mut Wants) {
                 "custom_dead",
                 "monster_type",
                 "variant",
+                "helmet",
             ];
             let key = words
                 .map(|k| props.get(k).map_or("-".into(), fio_logic::pystr::py_repr))

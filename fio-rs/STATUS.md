@@ -9,6 +9,12 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Looks, colours and loading (owner, 2026-12-22):** human monsters and the
+players are Default, Brute, Hazmat or Custom (any colour), with a helmet to
+choose (`monster_looks.rs`; eleven looks); glasses are gone. One colour picker
+everywhere. Pictures and models are loaded behind the splash or the Loading
+panel, which say what they are loading (`Scene::waiting`, `Sprites::precache`).
+
 **The night of 2026-12-22:** many lanes merged; the details are in
 PARITY.md's sections, in short:
 

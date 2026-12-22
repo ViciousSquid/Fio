@@ -59,7 +59,7 @@ type Read = Result<Editor, String>;
 
 pub(crate) struct Loading {
     name: String,
-    stage: Arc<Mutex<&'static str>>,
+    stage: Arc<Mutex<String>>,
     since: Instant,
     rx: Receiver<Read>,
     read: Option<Read>,
@@ -68,32 +68,49 @@ pub(crate) struct Loading {
 
 /// A map read sooner than this shows no panel: it would only flash.
 const PATIENCE: Duration = Duration::from_millis(150);
+/// What is still loading after this is not waited for.
+const LONGEST: Duration = Duration::from_secs(60);
 /// Between two pictures of the panel.
 const BEAT: Duration = Duration::from_millis(33);
 
-fn read(source: &Source, root: &Path, say: impl Fn(&'static str)) -> Read {
+fn read(source: &Source, root: &Path, say: impl Fn(String)) -> Read {
     let ed = read_map(source, root, &say)?;
     // The models' GUI screens, which mean reading every model.
-    say("Reading the models");
     let props = ed.world.things.props.iter();
+    let models = props.clone().filter(|p| p.contains_key("model_path")).count();
+    if models > 0 {
+        say(format!("Reading the screens of {models} models"));
+    }
     fio_sim::gui_models::warm(root, props.filter(|p| p.contains_key("model_path")).map(|p| fio_sim::gui_models::model_path_of(p)));
     Ok(ed)
 }
 
-fn read_map(source: &Source, root: &Path, say: &impl Fn(&'static str)) -> Read {
+fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
     let registry = fio_editor::default_registry(Some(root));
     let cx = crate::new_context();
-    say("Reading the map");
+    let size = match source {
+        Source::File(p) => std::fs::metadata(p).map_or(String::new(), |m| format!(" ({} KB)", m.len().div_ceil(1024))),
+        Source::Package(..) => String::new(),
+    };
+    say(format!("Reading {}{size}", source.name()));
     match source {
-        Source::File(path) => Editor::open_staged(path, registry, cx, || say("Building the scene")).map_err(|e| said(&e)),
+        Source::File(path) => Editor::open_staged(path, registry, cx, || say("Placing its brushes and things".into())).map_err(|e| said(&e)),
         Source::Package(session, member) => {
             let (level, note) = session.load_map(member)?;
-            say("Building the scene");
+            say("Placing its brushes and things".into());
             let now = fio_editor::editor::now_iso;
             let mut ed = Editor::load_doc_owned(fio_json::Value::Object(level), registry, cx, now).map_err(|e| said(&e))?;
             ed.load_errors.extend(note);
             Ok(ed)
         }
+    }
+}
+
+/// How much there is of what was read.
+fn ed_counts(read: Option<&Read>) -> String {
+    match read {
+        Some(Ok(ed)) => format!("{} brushes and {} things", ed.world.brushes.len(), ed.world.things.len()),
+        _ => "the map".into(),
     }
 }
 
@@ -106,6 +123,12 @@ fn said(e: &fio_editor::EditorError) -> String {
 }
 
 impl App {
+    /// `[Appearance]`: what each player looks like.
+    pub(crate) fn player_looks(&self) -> [fio_app::monster_looks::Look; 2] {
+        let text = self.ui.settings.read_text();
+        [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&text, p))
+    }
+
     /// Open `source`: at once in a test or a scripted run (false: it could
     /// not be), else on a worker, the rest following in [`App::poll_loading`].
     pub(crate) fn load(&mut self, source: Source, then: Then) -> bool {
@@ -117,7 +140,7 @@ impl App {
             let read = read(&source, &self.root, |_| {});
             return self.loaded(read, source, then);
         }
-        let stage = Arc::new(Mutex::new("Reading the map"));
+        let stage = Arc::new(Mutex::new("Reading the map".to_string()));
         let (tx, rx) = channel();
         let (at, from, root, ctx) = (stage.clone(), source.clone(), self.root.clone(), self.egui_ctx.clone());
         let spawned = std::thread::Builder::new().name("fio-load".into()).spawn(move || {
@@ -138,6 +161,19 @@ impl App {
     /// drawn before the editor takes it up, on this thread.
     pub(crate) fn poll_loading(&mut self) {
         let Some(l) = self.loading.as_mut() else { return };
+        if l.what.is_none() {
+            // Taken up: its pictures and models are still coming. (Not for
+            // ever: what never comes is drawn as missing.)
+            match self.scene.waiting().filter(|_| l.since.elapsed() < LONGEST) {
+                Some((what, _)) => *l.stage.lock().unwrap() = what,
+                None => {
+                    self.loading = None;
+                    self.last = Instant::now();
+                }
+            }
+            self.request_redraw();
+            return;
+        }
         if l.read.is_none() {
             l.read = match l.rx.try_recv() {
                 Ok(read) => Some(read),
@@ -145,14 +181,16 @@ impl App {
                 Err(TryRecvError::Empty) => return,
             };
             if l.since.elapsed() >= PATIENCE && matches!(l.read, Some(Ok(_))) {
-                *l.stage.lock().unwrap() = "Refreshing the editor";
+                *l.stage.lock().unwrap() = format!("Building {}", ed_counts(l.read.as_ref()));
                 self.request_redraw();
                 return;
             }
         }
         let Some(mut l) = self.loading.take() else { return };
         if let (Some(read), Some((source, then))) = (l.read.take(), l.what.take()) {
-            self.loaded(read, source, then);
+            if self.loaded(read, source, then) && self.scene.waiting().is_some() {
+                self.loading = Some(l);
+            }
         }
         // No tick makes up for the wait.
         self.last = Instant::now();
@@ -217,7 +255,7 @@ impl App {
             return;
         }
         let window = ctx.content_rect();
-        let size = vec2(320.0f32.min((window.width() - 24.0).max(160.0)), 92.0f32.min((window.height() - 24.0).max(60.0)));
+        let size = vec2(400.0f32.min((window.width() - 24.0).max(160.0)), 92.0f32.min((window.height() - 24.0).max(60.0)));
         let panel = Rect::from_center_size(window.center(), size);
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("loading")));
         p.rect(panel, 0.0, Color32::from_rgba_unmultiplied(24, 24, 28, 245), Stroke::new(1.0, Color32::from_rgb(85, 85, 90)), StrokeKind::Inside);
@@ -232,7 +270,7 @@ impl App {
         let title = if known { bold } else { FontId::proportional(15.0) };
         let mid = panel.center().y + 2.0;
         line(mid - 22.0, &format!("Loading {}", l.name), title, Color32::from_rgb(240, 236, 230));
-        line(mid + 21.0, *l.stage.lock().unwrap(), FontId::proportional(13.0), Color32::from_rgb(190, 188, 184));
+        line(mid + 21.0, &l.stage.lock().unwrap(), FontId::proportional(13.0), Color32::from_rgb(190, 188, 184));
         let track = Rect::from_min_size(pos2(panel.min.x + 22.0, mid), vec2(size.x - 44.0, 2.0));
         p.rect_filled(track, 0.0, Color32::from_rgb(70, 70, 76));
         let (a, b) = throbber_span(l.since.elapsed().as_secs_f32(), track.width());

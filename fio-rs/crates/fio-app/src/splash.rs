@@ -117,7 +117,7 @@ impl Splash {
             return;
         }
         let Ok(mut out) = self.surface.buffer_mut() else { return };
-        let text = format!("{stage}… ({percent}%)");
+        let text = format!("{percent}%  {stage}");
         self.picture.draw(&mut out, [size.width, size.height], percent, &text);
         let _ = out.present();
     }
@@ -152,7 +152,14 @@ impl Picture {
         }
         let Some(font) = &self.font else { return };
         let font = font.as_scaled(14.6 * k);
-        let wide: f32 = text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum();
+        let width = |text: &str| text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum::<f32>();
+        // A long name loses its end, not the line's both.
+        let mut text = std::borrow::Cow::from(text);
+        while width(&text) > size[0] as f32 - 16.0 * k && text.chars().count() > 8 {
+            let keep = text.chars().count() - 2;
+            text = text.chars().take(keep).chain(['…']).collect::<String>().into();
+        }
+        let wide = width(&text);
         let mut x = (size[0] as f32 - wide) / 2.0;
         let base = (bar + size[1]) as f32 / 2.0 + (font.ascent() + font.descent()) / 2.0;
         for c in text.chars() {

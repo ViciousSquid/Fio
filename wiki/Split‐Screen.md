@@ -38,8 +38,7 @@ Split-screen puts a second local player in the running game. In Play, press **F9
 ## Limits
 
 - Collectables are shared.
-- Monsters target player 1 only.
-- With **Show glasses** on (**File > Settings… > Play Modes**), each player sees the other's glasses. Player 2 always wears the default glasses; player 1 wears the style chosen in **Settings > Appearance**.
+- Each player sees the other as the character chosen for them in **Settings > Appearance**.
 - Damage indicators are drawn for player 1 only, over the whole view.
 
 _Thanks to StarlitWolf for suggesting this feature._
