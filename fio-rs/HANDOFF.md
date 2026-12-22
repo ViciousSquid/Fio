@@ -231,6 +231,10 @@ Agreed 2026-12-22; nothing of it is built except where said.
   template and placed again, linked as Hammer's instances are (values per
   copy, "Break Link" makes a prefab of it); one box in the Logic Graph.
   Every copy's objects have UUIDs of their own, its wires staying inside it.
+* **The 2D views' right-click menu gets no more built-in entries** (owner).
+  People add their own entities as templates: these live in the project, are
+  placed from the Asset Browser, and only a project that has some shows one
+  extra submenu for them. New powers go into existing entities' properties.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
