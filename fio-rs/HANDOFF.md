@@ -396,7 +396,8 @@ Agreed 2026-12-22; nothing of it is built except where said.
 - **The main toolbar stays** (owner, 2026-12-22): useful all the time, as in GtkRadiant and Hammer. A strip at
   the top of the 3D view for the tool in use is an addition, never a replacement. Both are built as drawn
   (`toolbar.rs`, `view_strip.rs`, `fio-editor::arrange`). The strip is a solid dark bar (see-through was
-  drawn, not liked), the FPS counter below it while it shows. The grey start is built (`grey_start.rs`).
+  drawn, not liked), the FPS counter below it while it shows. The grey start is built (`grey_start.rs`). Fio opens
+  with NO map (owner: never an example).
 - **Plugins are not shown to users** (owner, 2026-12-22): no Plugins menu, the workings kept. Do not bring
   the word back into the interface. Big World has no switch but its entity (owner).
 - **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
