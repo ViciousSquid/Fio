@@ -327,6 +327,15 @@ Agreed 2026-12-22; nothing of it is built except where said.
   fire, and its one kind of condition is the GUI's ("Visible if"). Whatever
   happens in a game can be seen as a wire. When a game cannot be wired, the
   answer is a new input, output or property on an entity.
+* **The Logic Graph as a proper code editor** (approved): in Play wires light
+  up as they fire, with the value carried; pause when a chosen wire fires and
+  step wire by wire; from anything that happened back to what caused it;
+  templates as single boxes that open; notes and coloured frames; every wire
+  drawn (to groups, `!self`, tags); fire one output by hand. Play and Stop
+  leave the graph as it was.
+* **Debug Console, IO filter: its main purpose** (owner): every I/O event, who
+  activated what, with the value and why one did nothing. The graph's tracing
+  and the console show one and the same record of events.
 * **A game's items, conversations and quests are JSON files in its project**
   (owner's idea): `data/items.json`, `data/conversations/*.json`,
   `data/quests/*.json`; written by an editor window or by hand, checked on
