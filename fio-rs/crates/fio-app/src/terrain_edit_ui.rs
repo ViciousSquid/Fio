@@ -32,8 +32,8 @@ const TABS: [&str; 7] = [
     "Position",
     "Heightmap",
 ];
-const W: f32 = 610.0;
-const TAB_H: f32 = 430.0;
+const W: f32 = 545.0;
+const TAB_H: f32 = 470.0;
 const ROW_H: f32 = 28.0;
 const LABEL_W: f32 = 140.0;
 const ORANGE: Color32 = Color32::from_rgb(0xF0, 0x80, 0x00);
@@ -893,16 +893,19 @@ impl App {
 
         let at = f.ui.cursor().min;
         let mut tab = self.ui.terrain.tab;
-        let h = qt::tab_bar(f.ui, at, sid("tabs"), &TABS, &mut tab);
+        // Down the left edge, as the Properties and Console tabs.
+        let w = qt::vertical_tab_bar_in(f.ui, at, sid("tabs"), &TABS, &mut tab, TAB_H) + 6.0;
         self.ui.terrain.tab = tab;
-        f.ui.allocate_exact_size(vec2(f.ui.available_width(), h), Sense::hover());
-        f.ui.add_space(4.0);
+        let size = vec2(f.ui.available_width(), TAB_H);
+        let (all, _) = f.ui.allocate_exact_size(size, Sense::hover());
+        let page = Rect::from_min_max(pos2(all.min.x + w, all.min.y), all.max);
+        let mut page = f.ui.new_child(egui::UiBuilder::new().max_rect(page));
         egui::ScrollArea::vertical()
             .id_salt(("terrain-tab", tab))
             .max_height(TAB_H)
             .min_scrolled_height(TAB_H)
             .auto_shrink([false, false])
-            .show(f.ui, |ui| {
+            .show(&mut page, |ui| {
                 let edits = &mut *f.edits;
                 // Clear of the scroll bar.
                 ui.set_max_width(ui.available_width() - 14.0);

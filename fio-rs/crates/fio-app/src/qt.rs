@@ -661,14 +661,31 @@ pub fn vertical_tab_bar(
     titles: &[&str],
     current: &mut usize,
 ) -> f32 {
+    vertical_tab_bar_in(ui, at, id, titles, current, f32::INFINITY)
+}
+
+/// [`vertical_tab_bar`] with its tabs drawn in, as far as their titles
+/// allow, to be no taller than `tall`.
+pub fn vertical_tab_bar_in(
+    ui: &mut Ui,
+    at: egui::Pos2,
+    id: Id,
+    titles: &[&str],
+    current: &mut usize,
+    tall: f32,
+) -> f32 {
     let q = p();
     let f = font(ui);
+    let n = titles.len() as f32;
+    let words: f32 = titles.iter().map(|t| text_width(ui, t, &bold(ui))).sum();
+    let spare = (tall - words) / (n * 24.0 + (n - 1.0) * 6.0);
+    let (pad, gap) = (24.0 * spare.clamp(0.25, 1.0), 6.0 * spare.clamp(0.35, 1.0));
     let w = (f.size * 1.35 + 10.0).round();
     let mut y = at.y;
     for (i, t) in titles.iter().enumerate() {
         let tf = if i == *current { bold(ui) } else { f.clone() };
         // Bold when chosen: measured bold either way, so no tab moves.
-        let h = text_width(ui, t, &bold(ui)) + 24.0;
+        let h = text_width(ui, t, &bold(ui)) + pad;
         let r = Rect::from_min_size(pos2(at.x, y), vec2(w, h));
         let resp = ui.interact(r, id.with(i), Sense::click());
         if resp.clicked() {
@@ -692,7 +709,7 @@ pub fn vertical_tab_bar(
             egui::epaint::TextShape::new(origin, galley, fg)
                 .with_angle(-std::f32::consts::FRAC_PI_2),
         );
-        y += h + 6.0;
+        y += h + gap;
     }
     w
 }
