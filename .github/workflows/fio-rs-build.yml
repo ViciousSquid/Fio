@@ -22,6 +22,11 @@ name: Fio (Rust) binaries
 
 on:
   workflow_dispatch:
+    inputs:
+      own_mac:
+        description: Use the owner's Mac (self-hosted) for the macOS job, not GitHub's
+        type: boolean
+        default: true
   push:
     branches: ["**"]
     tags: ["fio-rs-v*"]
@@ -123,12 +128,23 @@ jobs:
 
   macos:
     name: macOS (universal DMG)
-    runs-on: macos-latest
+    # As in rust-workspace.yml: the owner's Mac only when started by hand.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The owner's Mac: Rust in a folder of the runner's own, so neither its
+      # Rust nor its settings are touched.
+      - name: Rust's folder (own Mac)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          echo "CARGO_HOME=$RUNNER_WORKSPACE/rust/cargo" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUNNER_WORKSPACE/rust/rustup" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -136,6 +152,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
+        if: ${{ runner.environment == 'github-hosted' }}
         with:
           workspaces: fio-rs -> target
           key: macos-universal
@@ -204,8 +221,17 @@ jobs:
           grep -q '60 ticks' fio-check.log
 
       - uses: actions/setup-python@v7
+        if: ${{ runner.environment == 'github-hosted' }}
         with:
           python-version: "3.14"
+
+      # setup-python's builds are for GitHub's own Macs.
+      - name: Python (own Mac)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          py="$(command -v python3.14 || command -v python3.13 || command -v python3)"
+          "$py" -m venv --clear "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Make the DMG
         run: |
@@ -227,6 +253,10 @@ jobs:
           name: fio-rs-macos
           path: dist/${{ env.PACKAGE }}.dmg
           if-no-files-found: error
+
+      - name: Leave no build files (own Mac)
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: rm -rf "$GITHUB_WORKSPACE/fio-rs/target" "$GITHUB_WORKSPACE/dist"
 
   linux:
     name: Linux x64
