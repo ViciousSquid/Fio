@@ -11,8 +11,11 @@ proves it. Line counts are the Python source (tests and tools excluded).
 
 ## Owner rules (2026-12-16)
 
-* **Out of scope:** the standalone player, plugins, packages and export
-  (and multiplayer, 2026-12-15). Their rows stay below, marked out of scope.
+* **Out of scope:** the standalone player, Python plugins, and multiplayer
+  (2026-12-15). Their rows stay below, marked out of scope. Packages and
+  export were too, until the owner asked for every remaining feature.
+* **Version:** Rust Fio says its own (`fio-rs/version.txt`, 4.0.0.0), not
+  `editor/version.txt`, which is the Python Fio's.
 * **Priorities:** the asset browser, weapons and the HUD, audio, and
   finishing the renderers (both of them).
 * **The oracle is the Python build, with Debug Tables.** Python's Debug >
@@ -68,7 +71,7 @@ Python is deleted only when all of these hold:
 5. The shipped tools that the Python editor runs are ported or explicitly
    retired by the owner. Out of scope (owner, 2026-12-16): the standalone
    player (desktop and Android), plugins (host and shipped plugins),
-   packages and export, multiplayer.
+   multiplayer.
 6. Docs (README, docs/) describe the Rust build.
 
 The fixtures Python emits (`diff/fixtures/**`) are committed, so the tests

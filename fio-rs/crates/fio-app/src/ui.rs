@@ -1653,7 +1653,7 @@ impl App {
                 close = !open_;
             }
             Dialog::About => {
-                let version = fio_app::user_paths::version(&self.root);
+                let version = fio_app::user_paths::version();
                 egui::Window::new("About Fio")
                     .collapsible(false)
                     .resizable(false)

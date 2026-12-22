@@ -1796,7 +1796,7 @@ impl App {
     /// The console's start-up banner (`register_all_input_handlers`), its
     /// last line the graphics driver's (Python's: OpenGL's).
     fn start_banner(&mut self, gpu: &wgpu::AdapterInfo) {
-        let version = fio_app::user_paths::version(&self.root);
+        let version = fio_app::user_paths::version();
         let version = version.trim_start_matches("version ");
         let driver = [&gpu.driver, &gpu.driver_info].map(|s| s.trim()).join(" ");
         let lines = vec![
