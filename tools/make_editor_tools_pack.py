@@ -5,7 +5,8 @@ Clip, nodraw, trigger, gravity and gui (engine.tool_textures) under
 reads in place as a user pack. The gravity texture is drawn here (white
 "Gravity" in the editor's bold face on purple, as clip.jpg is "Clip" on
 red), and so is the GUI texture (light blue, a white border, "GUI":
-engine.gui_surface.draw_placeholder); the other three are taken from the
+engine.gui_surface.draw_placeholder) and the mirror one (silver, two
+glints, "Mirror"); the other three are taken from the
 pack as it is, or from the loose ``assets/textures/<name>.jpg`` of an older
 checkout.
 
@@ -79,11 +80,38 @@ def draw_gui():
     return out.getvalue()
 
 
+def draw_mirror():
+    """``mirror.jpg``'s bytes: silver glass, two glints, "Mirror"."""
+    scale = 4
+    side = SIZE * scale
+    image = Image.new('RGB', (side, side))
+    draw = ImageDraw.Draw(image)
+    for y in range(side):
+        t = y / side
+        draw.line([(0, y), (side, y)], fill=(int(176 - 70 * t), int(192 - 66 * t), int(206 - 58 * t)))
+    for at, wide in ((0.18, 0.10), (0.36, 0.04)):
+        x = side * at
+        w = side * wide
+        lean = side * 0.55
+        draw.polygon([(x + lean, 0), (x + lean + w, 0), (x + w - lean, side), (x - lean, side)],
+                     fill=(222, 232, 240))
+    draw.rectangle((0, 0, side - 1, side - 1), outline=(238, 244, 248), width=3 * scale)
+    font = _font(27 * scale)
+    left, top, right, bottom = draw.textbbox((0, 0), 'Mirror', font=font)
+    x = (side - (right - left)) / 2 - left
+    y = (side - (bottom - top)) / 2 - top
+    draw.text((x, y), 'Mirror', font=font, fill=(24, 34, 46))
+    out = io.BytesIO()
+    image.resize((SIZE, SIZE), Image.LANCZOS).save(out, 'JPEG', quality=92)
+    return out.getvalue()
+
+
 def build():
     data = {name: _existing(name) for name in
             (tool_textures.CLIP, tool_textures.NODRAW, tool_textures.TRIGGER)}
     data[tool_textures.GRAVITY] = draw_gravity()
     data[tool_textures.GUI] = draw_gui()
+    data[tool_textures.MIRROR] = draw_mirror()
     temporary = PACK + '.tmp'
     with zipfile.ZipFile(temporary, 'w', zipfile.ZIP_STORED) as pack:
         for name in tool_textures.ALL:

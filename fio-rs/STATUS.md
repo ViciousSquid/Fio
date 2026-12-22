@@ -3033,3 +3033,12 @@ and the `human` monsters. `--film FILE` and `--turn N` (`main.rs`) are how the
 video of it was made.
 
 Tests: the cameras 1537 passed, 0 failed.
+
+## Mirrors, and monsters from above (2026-12-22)
+
+`tools/mirror.jpg` on a face makes it a mirror, with a Fade Distance (PARITY.md,
+"Mirrors"). Seen in both renderers, with two mirrors facing each other. In
+Overhead the monsters have pictures from above, and soldiers walk as they shoot
+(PARITY.md, "Monsters from above", "Walking soldiers").
+
+Tests: @@T@@.

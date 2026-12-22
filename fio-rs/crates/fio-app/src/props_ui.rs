@@ -130,6 +130,7 @@ impl App {
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
+                self.mirror_rows(ui, o);
                 self.gui_rows(ui, o);
             }
             (ObjectRef::Brush(_), _) if tab != "I/O" => {
@@ -784,7 +785,7 @@ pub(crate) fn check(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> 
 }
 
 /// `_Style.group_box('#F08000')`: an orange frame, its title on the line.
-fn group(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn group(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     group_in(ui, title, ORANGE, body)
 }
 

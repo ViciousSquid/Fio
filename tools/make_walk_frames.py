@@ -5,6 +5,9 @@ draws one leg whole and the other half hidden behind it. The whole leg is cut
 out at the hip and the knee and posed as both legs of a four-frame walk; the
 body above the hips is the picture's own, bobbing with the step.
 
+A soldier shooting as it walks (shoot_walk_<frame>_<view>.png) is its shooting
+picture on the same legs, laid where that picture has them.
+
     python tools/make_walk_frames.py            # writes walk_<frame>_<view>.png
     python tools/make_walk_frames.py --out DIR  # somewhere else
 
@@ -209,6 +212,60 @@ def frame(img, leg, view, n):
     return over(body, out)
 
 
+def legs_of(img):
+    """The trousers and boots, for finding them in another picture."""
+    out = img[::2, ::2].copy()
+    out[:(HIP + 14) // 2] = 0
+    return out
+
+
+def laid(img, size, dx, dy, step=1):
+    """`img` at `size` about its feet's middle, moved by (dx, dy)."""
+    h, w = img.shape[:2]
+    cx, cy = w / 2, 364 / step
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    return sample(img, (xx - cx - dx / step) / size + cx, (yy - cy - dy / step) / size + cy)
+
+
+def where_legs_are(idle, shoot):
+    """(size, dx, dy) laying the idle picture's legs on the shooting one's."""
+    a, b = legs_of(idle), shoot[::2, ::2]
+    best = (1e18, None)
+    tried = [(s, dx, dy) for s in (0.90, 0.95, 1.0, 1.05) for dx in range(-48, 49, 8) for dy in (-8, 0, 8)]
+    for near in (None, (0.025, 4, 4), (0.0125, 2, 2)):
+        if near:
+            s, x, y = best[1]
+            tried = [(s + i * near[0], x + j * near[1], y + k * near[2])
+                     for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]
+        for t in tried:
+            moved = laid(a, *t, step=2)
+            row = int((HIP + 24 - 364) * t[0] + 364 + t[2]) // 2
+            off = np.abs(moved[row:] - b[row:]).sum()
+            if off < best[0]:
+                best = (off, t)
+    return best[1]
+
+
+def shooting(img, place, walk, leg, n):
+    """The shooting picture on walk frame `n`'s legs, laid at `place`."""
+    size, dx, dy = place
+    waist = (HIP - 364) * size + 364 + dy
+    under = walk * ((np.arange(walk.shape[0])[:, None] >= HIP - 14) & ~hands(walk, leg))[..., None]
+    under = pixels(laid(under, size, dx, dy))
+    h, w = img.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    x, y = leg.get('hand', (0, 0))
+    x, y = (x - w / 2) * size + w / 2 + dx, (y - 364) * size + 364 + dy
+    held = ((xx < x) if leg.get('hand', (0, 0))[0] < leg['hip'][0] else (xx > x)) & (yy < y)
+    body = img * ((yy < waist) | held)[..., None]
+    if n % 2:
+        # (What it uncovers, its own picture fills.)
+        under = over(under, body)
+        body = np.roll(body, -BOB, axis=0)
+        body[-BOB:] = 0
+    return over(body, under)
+
+
 def save(img, path):
     a = img[..., 3:]
     rgb = np.where(a > 0, img[..., :3] / np.maximum(a, 1e-6), 0.0)
@@ -220,8 +277,12 @@ def make(job):
     out, soldier, view = job
     leg = LEGS[soldier][view]
     img = load(os.path.join(ROOT, soldier, f'idle_{view}.png'))
+    shoot = load(os.path.join(ROOT, soldier, f'shoot_{view}.png'))
+    place = where_legs_are(img, shoot)
     for n in range(FRAMES):
-        save(frame(img, leg, view, n), os.path.join(out, soldier, f'walk_{n + 1}_{view}.png'))
+        walk = frame(img, leg, view, n)
+        save(walk, os.path.join(out, soldier, f'walk_{n + 1}_{view}.png'))
+        save(shooting(shoot, place, walk, leg, n), os.path.join(out, soldier, f'shoot_walk_{n + 1}_{view}.png'))
 
 
 def main():

@@ -129,8 +129,8 @@ pub struct Effects {
 }
 
 /// What the fx uniform holds besides the presets: `(time, proj00, proj11,
-/// 0)` and `(near, far, width, height)`.
-const FX_HEAD: usize = 8;
+/// 0)`, `(near, far, width, height)` and `Camera::cut_depth`.
+const FX_HEAD: usize = 12;
 const FX_FLOATS: usize = FX_HEAD + 36 * 4;
 
 fn one_pixel(b: &Build<'_>, label: &str) -> wgpu::TextureView {
@@ -799,6 +799,7 @@ impl ScenePass for Effects {
             view.size[0] as f32,
             view.size[1] as f32,
         ];
+        u.extend(view.cam.cut_depth(aspect, view.far));
         for preset in PARTICLE_PRESETS.iter() {
             for v in preset {
                 u.extend_from_slice(v);
@@ -925,7 +926,7 @@ impl ScenePass for Effects {
 
 const SHADER: &str = r#"
 // ---- The Effects pass (passes/effects.rs) ----
-struct FX { a: vec4<f32>, b: vec4<f32>, presets: array<vec4<f32>, 36> };
+struct FX { a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, presets: array<vec4<f32>, 36> };
 @group(3) @binding(0) var<uniform> fx: FX;
 @group(3) @binding(1) var sheet: texture_2d<f32>;
 @group(3) @binding(2) var scorch: texture_2d<f32>;
@@ -946,10 +947,16 @@ const TAU: f32 = 6.28318530718;
 const FPI: f32 = 3.14159265359;
 
 fn cam_forward() -> vec3<f32> { return cross(u.up.xyz, u.right.xyz); }
-// View depth (distance along the view) of a depth-buffer value.
-fn linear_depth(d: f32) -> f32 {
+// View depth (distance along the view) of the depth-buffer value `d` at `uv`.
+fn linear_depth(d: f32, uv: vec2<f32>) -> f32 {
     let n = fx.b.x;
     let f = fx.b.y;
+    if (fx.c.w != 0.0) {
+        // A mirror's or a portal's view, cut at the glass (`cut_depth`).
+        let below = d - (fx.c.x * (uv.x * 2.0 - 1.0) + fx.c.y * (1.0 - uv.y * 2.0) + fx.c.z);
+        let t = fx.c.w / below;
+        return select(f, min(t, f), t > 0.0 && d < 1.0);
+    }
     return n * f / (f + d * (n - f));
 }
 fn scene_depth_at(p: vec4<f32>) -> f32 {
@@ -1030,7 +1037,7 @@ fn explosion_colour(i: ExO) -> vec4<f32> {
     let rgb = sheet_rgb * tint * i.intensity * burst;
     var alpha = sheet_alpha * envelope;
     // Soft edge against the opaque scene.
-    let scene = linear_depth(scene_depth_at(i.pos));
+    let scene = linear_depth(scene_depth_at(i.pos), i.pos.xy / fx.b.zw);
     alpha *= clamp((scene - i.depth) / i.soft, 0.0, 1.0);
     if (alpha < 0.01) { discard; }
     return vec4<f32>(fog_mix(rgb, i.wp), alpha);
@@ -1295,7 +1302,7 @@ fn particle_colour(i: PO) -> vec4<f32> {
     let n = 0.65 * value_noise(q) + 0.35 * value_noise(q * 2.3 + 11.0);
     let mask = falloff * mix(1.0, clamp(n * 1.6 - 0.15, 0.0, 1.0), i.shape.z);
     var alpha = i.shape.x * mask;
-    let scene = linear_depth(scene_depth_at(i.pos));
+    let scene = linear_depth(scene_depth_at(i.pos), i.pos.xy / fx.b.zw);
     alpha *= clamp((scene - i.depth) / i.shape.w, 0.0, 1.0);
     if (alpha < 0.003) { discard; }
     let light = mix(vec3<f32>(1.0), min(vec3<f32>(0.75) + u.ambient.rgb, vec3<f32>(1.5)), i.colour.a);
@@ -1362,7 +1369,7 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let depth = scene_depth_at(i.pos);
     // The surface's world position: along the pixel's ray, at its depth.
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let d = linear_depth(depth);
+    let d = linear_depth(depth, uv);
     let world = u.cam.xyz + d * (cam_forward() + u.right.xyz * (ndc.x / fx.a.y) + u.up.xyz * (ndc.y / fx.a.z));
     let local = (to_box * vec4<f32>(world, 1.0)).xyz;
     var normal = normalize(cross(dpdx(world), dpdy(world)));
@@ -1414,7 +1421,7 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let depth = scene_depth_at(i.pos);
     if (depth >= 0.99999) { return vec3<f32>(0.0); }
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let d = linear_depth(depth);
+    let d = linear_depth(depth, uv);
     let world = u.cam.xyz + d * (cam_forward() + u.right.xyz * (ndc.x / fx.a.y) + u.up.xyz * (ndc.y / fx.a.z));
     let local = (to_box * vec4<f32>(world, 1.0)).xyz;
     var normal = normalize(cross(dpdx(world), dpdy(world)));
@@ -1473,7 +1480,7 @@ fn blood_specular(i: DecO) -> vec3<f32> {
             if (all(sample_uv > vec2<f32>(0.002)) && all(sample_uv < vec2<f32>(0.998))) {
                 let dims = vec2<i32>(textureDimensions(frame_depth));
                 let pixel = clamp(vec2<i32>(sample_uv * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));
-                let scene_d = linear_depth(textureLoad(frame_depth, pixel, 0));
+                let scene_d = linear_depth(textureLoad(frame_depth, pixel, 0), sample_uv);
                 let ray_d = dot(candidate - u.cam.xyz, cam_forward());
                 let tolerance = max(2.0, travel * (0.025 + roughness * 0.035));
                 if (scene_d < fx.b.y * 0.999 && abs(scene_d - ray_d) < tolerance && ray_d > d + 1.0) {

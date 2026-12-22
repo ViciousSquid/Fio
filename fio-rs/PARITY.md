@@ -370,8 +370,48 @@ which are left as they are.
   from those by `tools/make_walk_frames.py`: the leg each picture draws whole is
   cut at the hip and knee and posed as both legs; the body is the picture's own.
 * The picture goes by distance covered (104 units for two steps), so it keeps
-  time with any speed. It is drawing only (`sprites.rs`): the entity table and
-  the simulation are as Python's. A soldier firing wears the shooting picture,
-  whose legs are still.
+  time with any speed, whatever the camera. It is drawing only (`sprites.rs`):
+  the entity table and the simulation are as Python's. One firing as it walks
+  wears `shoot_walk_<1..4>_<view>.png`: the shooting picture on the same legs.
 * A monster set with its own idle pictures walks if it has `walk_` ones beside
   them, all four for the view.
+
+## Monsters from above (Rust-only)
+
+In the Overhead camera the monsters lie flat and turn with their heading, as
+the player does: `top_idle`, `top_shoot`, `top_dead` and, for the soldiers,
+`top_walk_1..4` and `top_shoot_walk_1..4` beside their own pictures, made by
+`tools/make_overhead_sprites.py`. Python shows their standing pictures, tipped
+toward the camera. A monster with pictures of the mapper's own keeps those, as
+does one standing along another up (a gravity volume). A picture is as wide as
+the sprite is tall. They load when Overhead first shows them.
+
+## Mirrors (Rust-only)
+
+A brush face in `tools/mirror.jpg` (in `editor_tools.fiopak`) is a mirror, in
+both renderers, while editing and in Play. In Python the same face shows that
+picture.
+
+* `mirror_views.rs` (what is reflected), `mirror_gfx.rs` (its pass). The faces
+  of one plane are one mirror. The world is drawn again from behind the glass,
+  over the part of the view that shows it, and laid over the faces.
+* Sprites are chosen for each reflection by where it sees them from, so a
+  soldier's face shows in a mirror behind him. The player shows in every mirror
+  in Play, whatever the camera.
+* Mirrors show in mirrors: up to 8 reflections a frame (`MAX_MIRRORS`), those
+  the light reaches the eye from soonest. Past that, and for a mirror seen
+  through a portal, the glass is plain and dark. A portal in a mirror shows
+  no view.
+* **Fade Distance** (Properties > General > Mirror; `mirror_fade_distance` on
+  the brush): over the last quarter of it the reflection fades to plain glass.
+  Without the key it is the view's cull distance, whatever that is now; with it,
+  the lower of the two. A mirror in a mirror fades sooner by as far as the two
+  stand apart, before the room in it is cut away by the cull distance.
+* All that is drawn in the world shows: pickups, props, monsters and their
+  wounds, water, glass, fire, explosions, blood and scorch marks. Not the held
+  weapon and the HUD, which are no part of it.
+* Blood, scorches, soft explosions and water read the depth of the view, which
+  in a mirror or a portal is cut at the glass: `Camera::cut_depth` gives the
+  distance back. (Through a portal, blood and scorches were misplaced before.)
+* A reflection's own reflections and ambient occlusion (Advanced) are left out,
+  as in a portal's view.

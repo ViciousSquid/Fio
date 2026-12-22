@@ -295,6 +295,12 @@ pub fn is_clip_texture(name: &str) -> bool {
 pub fn is_nodraw_texture(name: &str) -> bool {
     texture_stem(name) == "nodraw"
 }
+/// Whether `name` is the mirror tool texture (`tools/mirror`, any image
+/// extension; a texture elsewhere may be called mirror).
+pub fn is_mirror_texture(name: &str) -> bool {
+    let path = name.trim().replace('\\', "/").to_lowercase();
+    texture_stem(&path) == "mirror" && path.rsplit('/').nth(1) == Some("tools")
+}
 /// `is_tool_texture(name)`.
 pub fn is_tool_texture(name: &str) -> bool {
     TOOL_TEXTURE_STEMS.contains(&texture_stem(name).as_str())

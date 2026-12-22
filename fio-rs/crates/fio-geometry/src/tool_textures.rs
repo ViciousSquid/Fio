@@ -12,7 +12,10 @@ pub const NODRAW: &str = "tools/nodraw.jpg";
 pub const TRIGGER: &str = "tools/trigger.jpg";
 pub const GRAVITY: &str = "tools/gravity.jpg";
 pub const GUI: &str = "tools/gui.png";
-pub const ALL: [&str; 5] = [CLIP, NODRAW, TRIGGER, GRAVITY, GUI];
+/// A mirror: a face that is drawn, as [`GUI`]'s is, showing the world
+/// reflected (`fio_app::mirror_views`).
+pub const MIRROR: &str = "tools/mirror.jpg";
+pub const ALL: [&str; 6] = [CLIP, NODRAW, TRIGGER, GRAVITY, GUI, MIRROR];
 /// Never listed by the asset browser.
 pub const HIDDEN: [&str; 2] = [TRIGGER, GRAVITY];
 pub const OPACITY_KEY: &str = "ToolOpacity";

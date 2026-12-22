@@ -22,6 +22,10 @@ pub struct Sprites {
     count: u32,
     /// `scene.sprites.version` uploaded.
     seen: Option<u64>,
+    /// The same as each mirror sees them (`sprites.mirrored`).
+    mirror_buf: wgpu::Buffer,
+    mirror_ranges: Vec<std::ops::Range<u32>>,
+    mirror_seen: Option<u64>,
     /// Play's billboards: rockets (additive), then projectiles (blended).
     add_classic: wgpu::RenderPipeline,
     add_hd: wgpu::RenderPipeline,
@@ -165,6 +169,9 @@ impl Sprites {
             buf: vertex_buffer(b.device, "sprites", 128),
             count: 0,
             seen: None,
+            mirror_buf: vertex_buffer(b.device, "mirrored sprites", 128),
+            mirror_ranges: Vec::new(),
+            mirror_seen: None,
             add_classic: pipe("sprite_fs", b.scene_format, ADDITIVE),
             add_hd: pipe("sprite_fs_hd", b.hdr_format, ADDITIVE),
             play_buf: vertex_buffer(b.device, "projectiles", 128),
@@ -205,6 +212,20 @@ impl ScenePass for Sprites {
             self.count = instances.len() as u32;
             s.scene.sprites.instances = instances;
         }
+        let mirrored = s.scene.sprites.mirrored_version;
+        if self.mirror_seen != Some(mirrored) {
+            self.mirror_seen = Some(mirrored);
+            let instances = std::mem::take(&mut s.scene.sprites.mirrored);
+            upload(
+                s,
+                &mut self.mirror_buf,
+                "mirrored sprites",
+                bytemuck::cast_slice(&instances),
+            );
+            s.scene.sprites.mirrored = instances;
+        }
+        self.mirror_ranges
+            .clone_from(&s.scene.sprites.mirror_ranges);
         if self.play_seen != Some(play_version) {
             self.play_seen = Some(play_version);
             let play = std::mem::take(&mut s.scene.sprites.play);
@@ -234,7 +255,11 @@ impl ScenePass for Sprites {
 
     fn key(&self) -> u64 {
         let v = [self.seen, self.play_seen, self.marks_seen].map(|v| v.unwrap_or(u64::MAX));
-        v[0].wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ v[1].rotate_left(21) ^ v[2].rotate_left(42)
+        let mirrored = self.mirror_seen.unwrap_or(u64::MAX).rotate_left(11);
+        v[0].wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ v[1].rotate_left(21)
+            ^ v[2].rotate_left(42)
+            ^ mirrored
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -242,10 +267,17 @@ impl ScenePass for Sprites {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        if self.count > 0 {
+        let (buf, rows) = match view.mirror {
+            None => (&self.buf, 0..self.count),
+            Some(i) => (
+                &self.mirror_buf,
+                self.mirror_ranges.get(i).cloned().unwrap_or(0..0),
+            ),
+        };
+        if !rows.is_empty() {
             pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
-            pass.set_vertex_buffer(0, self.buf.slice(..));
-            pass.draw(0..4, 0..self.count);
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(0..4, rows);
         }
         if self.mark_vertices > 0 {
             pass.set_pipeline(if view.hd {

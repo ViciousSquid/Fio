@@ -646,12 +646,21 @@ fn w_proj() -> vec4<f32> {
     let sy = length(vec3<f32>(u.vp[0][1], u.vp[1][1], u.vp[2][1]));
     let row2 = vec4<f32>(u.vp[0][2], u.vp[1][2], u.vp[2][2], u.vp[3][2]);
     let a = dot(row2.xyz, w_back());
-    return vec4<f32>(sx, sy, a, row2.w + a * dot(w_back(), u.cam.xyz));
+    let c = w_cut();
+    return vec4<f32>(sx, sy, a, row2.w + a * dot(w_back(), u.cam.xyz)
+        + c.x * dot(u.right.xyz, u.cam.xyz) + c.y * dot(u.up.xyz, u.cam.xyz));
+}
+// The depth row's x and y scales: a mirror's or a portal's view, cut at the
+// glass; 0 for any other.
+fn w_cut() -> vec2<f32> {
+    let row2 = vec3<f32>(u.vp[0][2], u.vp[1][2], u.vp[2][2]);
+    let c = vec2<f32>(dot(row2, u.right.xyz), dot(row2, u.up.xyz));
+    return select(vec2<f32>(0.0), c, abs(c.x) + abs(c.y) > 1e-5 * length(row2));
 }
 // `projection * vec4(v, w)`.
 fn w_clip(v: vec3<f32>, w: f32) -> vec4<f32> {
     let p = w_proj();
-    return vec4<f32>(p.x * v.x, p.y * v.y, p.z * v.z + p.w * w, -v.z);
+    return vec4<f32>(p.x * v.x, p.y * v.y, dot(w_cut(), v.xy) + p.z * v.z + p.w * w, -v.z);
 }
 // A clip position's place in the frame copy (rows run down).
 fn w_uv(c: vec4<f32>) -> vec2<f32> {
@@ -660,7 +669,10 @@ fn w_uv(c: vec4<f32>) -> vec2<f32> {
 // `viewPosFromDepth`.
 fn w_view_from_depth(uv: vec2<f32>, d: f32) -> vec3<f32> {
     let p = w_proj();
-    let z = -p.w / (d + p.z);
+    let ray = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) / p.xy;
+    var z = -p.w / (d + p.z - dot(w_cut(), ray));
+    // Beyond a cut view's far plane.
+    if (z >= 0.0) { z = -u.right.w; }
     return vec3<f32>((uv.x * 2.0 - 1.0) * -z / p.x, (1.0 - uv.y * 2.0) * -z / p.y, z);
 }
 fn w_depth(uv: vec2<f32>) -> f32 {

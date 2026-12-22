@@ -80,6 +80,15 @@ pub const FACE_UNLIT: f32 = 2.0;
 /// editing). Dropped by the renderer while playing.
 pub const FACE_EDITOR_MARKER: f32 = 3.0;
 
+/// Face bit: a mirror (`tools/mirror.jpg`): drawn as plain dark glass, lit
+/// and fogged as any face; the reflection is laid over it
+/// (`mirror_views`).
+pub const FACE_MIRROR: f32 = 4.0;
+
+/// The glass of a mirror that shows nothing: past the view distance, or
+/// seen in another mirror.
+pub const MIRROR_GLASS: [f32; 3] = [0.12, 0.135, 0.15];
+
 /// A face texture's layer and source pixel size (`_texture_pixel_size`).
 pub type TextureOf<'a> = &'a mut dyn FnMut(&str) -> (u32, (u32, u32));
 
@@ -189,15 +198,19 @@ pub fn brush_mesh(
         if !nodraw && faces::is_tool_texture(name) {
             continue;
         }
+        let mirror = faces::is_mirror_texture(name);
         let bits = if nodraw {
             FACE_NODRAW
+        } else if mirror {
+            FACE_MIRROR
         } else if neon {
             FACE_UNLIT
         } else {
             0.0
         };
+        let col = if mirror { MIRROR_GLASS } else { col };
         let (layer, px) = match (&mut tex, textured) {
-            (Some(f), true) => f(name),
+            (Some(f), true) if !mirror => f(name),
             _ => (0, UNLOADED_SIZE),
         };
         let px = (px.0.max(1) as f64, px.1.max(1) as f64);
@@ -250,7 +263,7 @@ pub fn brush_mesh(
         // The face's tangent frame, from the UVs it is drawn with (so it
         // follows a turned, scaled or shifted texture); only a textured
         // face can have maps.
-        let axes = if textured {
+        let axes = if textured && !mirror {
             let corners: Vec<[f64; 3]> = pts.iter().map(|p| [p.x, p.y, p.z]).collect();
             crate::hd_material::pack_axes(crate::hd_material::face_axes(&corners, &uvs))
         } else {
