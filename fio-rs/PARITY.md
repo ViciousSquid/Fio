@@ -879,6 +879,7 @@ follows its entity by UUID through Stop.
   their own mapping.
 * **Rust only** (owner): the window is never narrower than the bottom bar's
   fields, as drawn, and Play at its least width (`toolbar::least_bar`).
+* **Rust only** (owner): the 3D view has no "3D" label, only the keys while flying.
 * **Rust only** (owner): Display (Wireframe, Solid Lit, Textured, Overlay) is View >
   Display and Cam is View > Camera, not boxes on the bottom bar.
 * **Rust only** (owner): Play is at the bottom bar's right end, not on the

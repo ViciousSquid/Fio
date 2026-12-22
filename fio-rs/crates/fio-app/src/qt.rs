@@ -142,7 +142,7 @@ pub fn paint_view(painter: &egui::Painter, tex: egui::TextureId, rect: Rect) {
     painter.image(tex, rect, uv, Color32::WHITE);
 }
 
-/// A label over a view ("3D", "Top (XZ) grid 16") on a translucent chip.
+/// A label over a view ("Top (XZ) grid 16") on a translucent chip.
 pub fn view_label(painter: &egui::Painter, at: egui::Pos2, text: &str, f: FontId) {
     let g = painter.layout_no_wrap(text.to_string(), f, Color32::WHITE);
     let chip = Rect::from_min_size(at - vec2(2.0, 0.0), g.size() + vec2(16.0, 8.0));

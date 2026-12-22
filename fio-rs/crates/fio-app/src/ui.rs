@@ -1048,19 +1048,17 @@ impl App {
         }
         let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
-        // Play shows the game alone, as Python's: no view label.
+        // Play shows the game alone, as Python's.
         if !playing {
-            let label = if self.looking() {
-                "3D  (looking: WASD, Space, C · Shift runs · Z or Esc ends)"
-            } else {
-                "3D"
-            };
-            crate::qt::view_label(
-                &painter,
-                rect.min + vec2(8.0, 6.0),
-                label,
-                egui::FontId::proportional(13.0),
-            );
+            // The keys while flying (no "3D" label otherwise: owner).
+            if self.looking() {
+                crate::qt::view_label(
+                    &painter,
+                    rect.min + vec2(8.0, 6.0),
+                    "Looking: WASD, Space, C · Shift runs · Z or Esc ends",
+                    egui::FontId::proportional(13.0),
+                );
+            }
             self.play_hud.edit_fps(&painter, rect);
             self.draw_sysmon(ui, rect);
         }
