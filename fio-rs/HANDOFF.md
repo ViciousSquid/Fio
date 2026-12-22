@@ -384,6 +384,11 @@ Agreed 2026-12-22; nothing of it is built except where said.
   10. one-line formulas.
   No loops and no functions: it is not to become a scripting language.
   Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
+- **A monster's picture does NOT show the weapon it holds** (owner, 2026-12-22: tried, disliked, dropped).
+  Do not draw pistol frames or pick pictures by weapon.
+- **The main toolbar stays** (owner, 2026-12-22): useful all the time, as in GtkRadiant and Hammer. A strip at
+  the top of the 3D view for the tool in use is liked as an addition, never a replacement. Still being talked
+  over; nothing approved to build.
 - **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
   tick box, once part of the brainstorm below, were approved and are built.)
   - One navigation file per map in `navigation/`, holding several named, coloured meshes; every mesh, node

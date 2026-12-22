@@ -299,6 +299,11 @@ impl Films {
             .is_some_and(|s| s.films.iter().any(waits))
     }
 
+    #[cfg(test)]
+    pub fn any_decoding(&self) -> bool {
+        self.screens.keys().any(|k| self.decoding(k))
+    }
+
     /// Take what the thread has drawn; the boards' atlases among it.
     pub fn collect(&mut self) -> Vec<(PictureKey, Arc<Picture>)> {
         let mut atlases = Vec::new();

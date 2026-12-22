@@ -1307,13 +1307,19 @@ mod tests {
         let n = s.derive(&w, ObjectRef::Brush(w.brushes.handle(0)), None)[0].frame.normal;
         let eye = [n[0] * 300.0, 100.0 + n[1] * 300.0, n[2] * 300.0];
         let mut shown = |w: &mut World, p: &mut PlaySession, now: f64, colour: Option<usize>| {
+            let mut seen = false;
             for _ in 0..20_000 {
                 s.sync(w, Some(p), eye, GUI_DRAW_DISTANCE, now);
+                // (A GIF starts once its frames are decoded.)
+                if seen && !s.films.any_decoding() {
+                    s.sync(w, Some(p), eye, GUI_DRAW_DISTANCE, now);
+                    return;
+                }
                 if let Some((_, pic)) = s.uploads.pop() {
                     let whole = |c: [u8; 3]| pic.px.chunks_exact(4).all(|q| q[..3] == c);
                     match colour {
-                        Some(c) if whole(crate::gui_film::tests::COLOURS[c]) => return,
-                        None if !crate::gui_film::tests::COLOURS.iter().any(|c| whole(*c)) => return,
+                        Some(c) if whole(crate::gui_film::tests::COLOURS[c]) => seen = true,
+                        None if !crate::gui_film::tests::COLOURS.iter().any(|c| whole(*c)) => seen = true,
                         _ => {}
                     }
                 }
