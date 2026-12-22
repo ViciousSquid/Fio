@@ -70,6 +70,8 @@ mod io_ui;
 mod items_ui;
 mod key_hud;
 mod level_change;
+#[cfg(test)]
+mod level_change_tests;
 mod marks_gfx;
 mod marks_ui;
 mod kiosk;
@@ -936,6 +938,7 @@ impl App {
             Some(s) => s.render_clock(),
             None => self.scene.effects.editor_clock(),
         };
+        self.gui_screens.pose(&self.ed.world, &self.scene.entities);
         self.gui_screens
             .sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near, now);
         // The light the emissive brushes and screens give, GIFs by the
