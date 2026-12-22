@@ -28,6 +28,7 @@ mod menus;
 pub(crate) use menus::Pending;
 #[path = "surface_inspector_ui.rs"]
 mod surface_inspector_ui;
+pub(crate) use surface_inspector_ui::texture_size;
 #[cfg(test)]
 #[path = "surface_tests.rs"]
 mod surface_tests;
@@ -131,6 +132,8 @@ pub(crate) struct UiState {
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     /// Tools > Cutscenes....
     pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
+    /// The Curves panel and what of curves the views hold.
+    pub curves: crate::curves_ui::CurvesWin,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -208,6 +211,7 @@ impl UiState {
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
             cutscene: Default::default(),
+            curves: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -453,6 +457,7 @@ pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
                 .filter(|s| !s.is_empty())
             {
                 Some(n) => format!("Brush {r}: {n}"),
+                None if fio_geometry::brush::is_curve(rec) => format!("Curve {r}"),
                 None => format!("Brush {r}"),
             }
         }
@@ -509,6 +514,7 @@ impl App {
         self.logic_graph_window(ui.ctx());
         self.logic_wizard_window(ui.ctx());
         self.cutscene_window(ui.ctx());
+        self.curves_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -516,6 +522,7 @@ impl App {
             return;
         }
         self.logic_graph_keys(ui.ctx());
+        self.bend_keys(ui);
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -551,6 +558,7 @@ impl App {
         self.decal_keys(ui);
         self.surface_keys(ui);
         self.brush_keys(ui);
+        self.curve_keys(ui);
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::SHIFT, Key::Space) {
             self.clone_sel();
@@ -1139,6 +1147,9 @@ impl App {
         }
         // Face Mode and the middle click's face pick (the Asset Browser);
         // the Decal tool takes the left button first.
+        if self.view3d_curves(ui, rect, &resp) {
+            return;
+        }
         let decals = self.view3d_decals(ui, rect, &resp);
         if self.view3d_faces(ui, rect, &resp, !decals) || decals || self.view3d_terrain(ui, rect, &resp) {
             return;
@@ -1343,11 +1354,12 @@ impl App {
             alt: m.alt,
         };
         let hovered = resp.hovered() || resp.contains_pointer();
+        let (curves_press, curves_wheel) = self.view2d_curves(ui, &painter, idx, hovered, &to_s, &to_w);
         if hovered {
             self.ui.hovered_view = Some(idx);
             if let Some(p) = ptr {
                 self.ui.pointer_world = Some((kind, to_w(p)));
-                if scroll != 0.0 {
+                if scroll != 0.0 && !curves_wheel {
                     self.ui.views[idx].zoom_at(
                         c,
                         [p.x as f64, p.y as f64],
@@ -1358,6 +1370,7 @@ impl App {
                     self.ui.menu_at[idx] = self.ed.grid.snap2(to_w(p));
                     let zoom = self.ui.views[idx].zoom;
                     self.ui.menu_targets = self.ed.convert_targets(kind, to_w(p), zoom);
+                    self.read_convert_style();
                 }
             }
         }
@@ -1368,7 +1381,7 @@ impl App {
         let zoom = self.ui.views[idx].zoom;
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
-        if pressed && hovered && self.ui.pressing.is_none() && !resizing {
+        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !curves_press {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
             let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));
             if let Some(p) = from {
@@ -1441,6 +1454,7 @@ impl App {
         let mut place: Option<&'static str> = None;
         let mut convert: Option<Command> = None;
         let mut to_terrain = None;
+        let (mut to_curve, mut curve_act) = (None, None);
         let targets = &self.ui.menu_targets;
         let item = |ui: &mut egui::Ui,
                     label: &str,
@@ -1461,6 +1475,13 @@ impl App {
             // brush on the menu itself. (Light Volume, Gravity
             // Volume and Select Inside are not ported yet: shown disabled.)
             let t = targets;
+            if let Some(rec) = t.curve.and_then(|h| self.ed.world.brushes.record(h)) {
+                // A curve is only a surface: its own commands.
+                curve_act = crate::curves_ui::curve_menu(ui, rec);
+                ui.separator();
+            } else if t.brush.is_some() && !t.brush_locked {
+                to_curve = self.brush_to_curve_menu(ui);
+            }
             let mut conv = |ui: &mut egui::Ui, label: &str, c: Option<Command>, tip: &str| {
                 let enabled = c.is_some();
                 if ui.add_enabled(enabled, egui::Button::new(label)).on_hover_text(tip).clicked() {
@@ -1543,6 +1564,13 @@ impl App {
             }
             crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         });
+        if let (Some(a), Some(h)) = (curve_act, self.ui.menu_targets.curve) {
+            self.run_curve_act(h, a);
+        }
+        if let (Some(kind), Some(h)) = (to_curve, self.ui.menu_targets.brush) {
+            self.edit_now(Command::Select(vec![ObjectRef::Brush(h)]));
+            self.create_curve(kind, (3, 3));
+        }
         if let Some(b) = to_terrain {
             self.convert_brush_to_terrain(b);
         }

@@ -222,7 +222,14 @@ impl App {
                 (C::Undo, O::Stepped(Some(l))) => Some(format!("Undo {l}")),
                 (C::Redo, O::Stepped(Some(l))) => Some(format!("Redo {l}")),
                 (C::Release2d { .. }, O::Changed(Some(l))) => Some(l.clone()),
-                (_, O::Toast(Ok(m) | Err(m))) => Some(m.clone()),
+                (_, O::Toast(m)) => {
+                    // `show_toast(..., is_error=True)`: a card in the console.
+                    if let (C::Curve(_), Err(m)) = (&c, m) {
+                        self.ui.console.toast(fio_app::console::ToastLevel::Error, m, None);
+                    }
+                    Some(m.as_ref().unwrap_or_else(|e| e).clone())
+                }
+                (C::Curve(_), O::Changed(Some(l))) => Some(l.clone()),
                 (C::Click3d { .. }, O::Picked(Some(h))) => Some(format!(
                     "Selected {}",
                     crate::ui::object_label(&self.ed, *h)

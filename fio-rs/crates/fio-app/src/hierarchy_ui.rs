@@ -68,7 +68,12 @@ impl App {
     /// Run the hierarchy menu's `a` on `targets` (the clicked rows).
     pub(crate) fn run_hierarchy_act(&mut self, targets: Vec<ObjectRef>, a: Act, checked: bool) {
         match &a {
-            Act::Curve | Act::Focus | Act::Inspect => {}
+            Act::Focus | Act::Inspect => {}
+            Act::Curve(a) => {
+                if let Some(&ObjectRef::Brush(h)) = targets.first() {
+                    self.run_curve_act(h, *a);
+                }
+            }
             Act::SelectGroup { name, id } => {
                 let members = crate::io_ui::resolve_group(&self.ed.world, name, id)
                     .map(|g| g.members)

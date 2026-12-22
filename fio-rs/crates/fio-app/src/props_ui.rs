@@ -533,7 +533,9 @@ impl App {
                     )
                     .clicked()
                 {
-                    edits.push(Edit::Record("Curve Collision".into(), props::set_curve_collision(&b, !on), None));
+                    // `_create_curve_group`: of every selected curve.
+                    let curves = self.ed.selected_curves();
+                    self.edit(Command::Curve(fio_editor::CurveCommand::Collision { curves, on: !on }));
                 }
                 ui.add_space(28.0);
                 if check(ui, "Lock", locked, true).on_hover_text("Prevent selection/editing").clicked() {

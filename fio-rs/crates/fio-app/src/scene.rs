@@ -434,6 +434,8 @@ pub struct Scene {
     /// The sky panorama the 3D view draws (`crate::sky`), and the map's
     /// own panorama with the `starts_version` it was read at.
     pub sky: crate::sky::SkyView,
+    /// Where the map's curves touch each other.
+    pub seams: crate::curve_mesh::Seams,
     /// The glass and water brushes their own passes draw.
     pub see_through: crate::see_through::SeeThrough,
     sky_map: (Option<u64>, String),
@@ -517,6 +519,7 @@ impl Scene {
             mirrors: Default::default(),
             mirror_slots: Default::default(),
             collision: Default::default(),
+            seams: Default::default(),
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
@@ -712,6 +715,13 @@ impl Scene {
         if touched.is_empty() {
             return false;
         }
+        // Curves that touch a changed one join it along other edges now.
+        let brushes = touched.iter().filter_map(|&(k, geometry)| match k {
+            Key::Brush(s) if geometry => Some(s),
+            _ => None,
+        });
+        let joined = self.seams.update(world, brushes);
+        touched.extend(joined.into_iter().map(|s| (Key::Brush(s), true)));
         touched.sort_by_key(|&(k, g)| {
             let k = match k {
                 Key::Brush(s) => (0, s),
@@ -770,6 +780,9 @@ impl Scene {
         // from its own record (textures are looked up: all loaded above),
         // then written to the pools in row order, as the serial loop wrote
         // them: the same bytes whatever the number of cores.
+        self.seams.clear();
+        self.seams.update(world, (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot));
+        let seams = &self.seams;
         let tex = self.textures.as_ref();
         let rows: Vec<usize> = (0..world.brushes.len()).collect();
         let derived = fio_par::map(&rows, 64, |&row| {
@@ -784,7 +797,8 @@ impl Scene {
                 }
             };
             let texf = tex.map(|_| &mut look as crate::mapview::TextureOf);
-            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf);
+            let seam = seams.get(world.brushes.handle(row).slot);
+            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf, seam);
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
                 it.group = crate::filters::brush_group(rec);
@@ -917,7 +931,9 @@ impl Scene {
                     let rec = &world.brushes.records[row];
                     let mut resolve = self.textures.as_mut().map(|t| move |n: &str| t.resolve(n));
                     let tex = resolve.as_mut().map(|f| f as crate::mapview::TextureOf);
-                    let mut it = derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex);
+                    let seam = self.seams.get(h.slot);
+                    let mut it =
+                        derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex, seam);
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
@@ -1689,11 +1705,18 @@ fn derive_brush(
     flags: u16,
     bounds: &mut ([f64; 3], [f64; 3]),
     tex: Option<crate::mapview::TextureOf>,
+    seam: Option<&fio_geometry::patch_mesh::Seam>,
 ) -> Item {
     let mut it = empty_item();
-    it.caster = crate::shadow_maps::caster_of(rec, flags);
+    let shown = crate::mapview::brush_drawn(rec, flags);
+    let curve = if shown { crate::curve_mesh::mesh(rec, seam) } else { None };
+    it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
     let (mut local, mut idx) = (Vec::new(), Vec::new());
-    if brush_mesh(rec, flags, &mut local, &mut idx, tex) {
+    let drawn = match &curve {
+        Some(m) => crate::curve_mesh::emit(rec, m, &mut local, &mut idx, tex),
+        None => brush_mesh(rec, flags, &mut local, &mut idx, tex),
+    };
+    if drawn {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();
         let bits = |v: &Vertex, b: f32| v[crate::mapview::V_BITS] == b;
         it.mirror = it
@@ -1710,12 +1733,24 @@ fn derive_brush(
         }
     }
     // 2D: the convex silhouette (a box brush's is its rectangle), filled
-    // and outlined, as View2D.draw_brushes; hidden, degenerate and curve
-    // brushes draw nothing here (curve wires are not drawn yet).
-    if flags & bf::HIDDEN != 0 || brush::is_curve(rec) {
+    // and outlined, as View2D.draw_brushes, or a curve's wire; hidden and
+    // degenerate brushes draw nothing here.
+    if flags & bf::HIDDEN != 0 {
         return it;
     }
     let (pen, fill) = brush_style_2d(rec);
+    if brush::is_curve(rec) {
+        if let Some(w) = fio_geometry::patch_mesh::wire_grid(rec) {
+            for (v, kind) in ViewKind::ALL.into_iter().enumerate() {
+                let (a1, a2) = kind.axes();
+                crate::curve_mesh::wire(&w, a1, a2, |a, b| {
+                    let seg = [a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], 1.0];
+                    it.segs[v].push((seg, Role::Outline));
+                });
+            }
+        }
+        return it;
+    }
     // A trigger's, fog's or gravity volume's pen is dashed while unselected
     // (a negative width; the selected pen is solid); a mover door is filled
     // half mover blue, half door orange.

@@ -89,8 +89,15 @@ impl PatchMesh {
     /// `ray_hit`: the distance along a ray (in the curve's own frame) to
     /// where it meets the surface, from either side.
     pub fn ray_hit(&self, o: DVec3, d: DVec3) -> Option<f64> {
+        self.hit(o, d, false).map(|h| h.0)
+    }
+
+    /// [`Self::ray_hit`] with the visible side's normal of the triangle
+    /// met (not of unit length); with `drawn`, only where the surface shows
+    /// its visible side to the ray.
+    pub fn hit(&self, o: DVec3, d: DVec3, drawn: bool) -> Option<(f64, DVec3)> {
         const EPS: f64 = 1e-9;
-        let mut best: Option<f64> = None;
+        let mut best: Option<(f64, DVec3)> = None;
         for [a, b, c] in self.triangles() {
             let (a, b, c) = (
                 self.positions[a as usize],
@@ -100,7 +107,7 @@ impl PatchMesh {
             let (e1, e2) = (b - a, c - a);
             let p = cross(d, e2);
             let det = dot(e1, p);
-            if !(det.abs() > EPS) {
+            if !(det.abs() > EPS) || (drawn && det < 0.0) {
                 continue;
             }
             let inv = 1.0 / det;
@@ -115,8 +122,8 @@ impl PatchMesh {
                 continue;
             }
             let t = dot(e2, q) * inv;
-            if t >= 0.0 && best.is_none_or(|b| t < b) {
-                best = Some(t);
+            if t >= 0.0 && best.is_none_or(|b| t < b.0) {
+                best = Some((t, cross(e1, e2)));
             }
         }
         best
@@ -318,6 +325,35 @@ pub fn tessellate(p: &Map, seam: Option<&Seam>) -> Option<PatchMesh> {
 /// A curve brush's mesh, as it is alone (`cached_mesh`, without the cache).
 pub fn mesh_of(brush: &Map) -> Option<PatchMesh> {
     tessellate(brush.get(KEY)?.as_object()?, None)
+}
+
+/// Where a world ray meets a curve brush's surface, as [`PatchMesh::hit`]
+/// (the normal of unit length). One the ray's box test misses is not
+/// tessellated.
+pub fn world_hit(brush: &Map, o: DVec3, d: DVec3, drawn: bool) -> Option<(f64, DVec3)> {
+    let p = brush.get(KEY)?.as_object()?;
+    let at = crate::py::pos_of(brush);
+    let (lo, hi) = patch::grid(p)?.bounds();
+    let o = o - at;
+    // The control points' box holds the surface: slabs, a little grown.
+    let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+    for k in 0..3 {
+        let (a, b) = (lo[k] - 1e-6 - o[k], hi[k] + 1e-6 - o[k]);
+        if d[k] == 0.0 {
+            if a > 0.0 || b < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = (a / d[k], b / d[k]);
+        t0 = t0.max(a.min(b));
+        t1 = t1.min(a.max(b));
+    }
+    if t0 > t1 {
+        return None;
+    }
+    let (t, n) = tessellate(p, None)?.hit(o, d, drawn)?;
+    Some((t, n / n.length()))
 }
 
 /// `wire_grid(brush)`: the world points a 2D view draws a curve's wire

@@ -161,13 +161,14 @@ impl App {
             T::Visgroups => self.ui.visgroups.open,
             T::Procedural => self.ui.terrain.open,
             T::Cutscenes => self.ui.cutscene.open,
+            T::Curves => self.ui.curves.open,
             _ => false,
         }
     }
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
+        matches!(t, T::Select | T::Brush | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural | T::Curves)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -178,6 +179,7 @@ impl App {
             T::Visgroups => self.toggle_visgroups(),
             T::Procedural => self.toggle_terrain_editor(),
             T::Cutscenes => self.open_cutscene_wizard(),
+            T::Curves => self.set_curves_panel(true),
             _ => {}
         }
     }

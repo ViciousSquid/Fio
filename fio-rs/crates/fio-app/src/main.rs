@@ -48,6 +48,7 @@ mod console_ui;
 mod console_ui_tests;
 mod console_view;
 mod cookies;
+mod curves_ui;
 mod debug_tables_ui;
 mod forms_ui;
 mod gfx;
@@ -716,6 +717,8 @@ impl App {
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
+            // Play starts from the bend as it is.
+            self.ed.end_bend(true);
             self.freelook = false;
             self.rmb_look = false;
             // The level's speaker sounds and music, decoded as Play starts.

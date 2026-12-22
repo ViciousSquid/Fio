@@ -5,12 +5,14 @@
 //! (select a group, the visgroup ones, the group dialog, Properties).
 //!
 //! Python's terrain rows have their own menu; the Rust outline has no
-//! terrain rows. Items whose features the native editor lacks (the curve
-//! actions, Focus on, Inspect) are listed disabled.
+//! terrain rows. Items whose features the native editor lacks (Focus on,
+//! Inspect) are listed disabled.
 
 use crate::brush_groups;
 use crate::filters::ViewFilters;
 use fio_editor::Command;
+use fio_geometry::patch;
+use fio_geometry::patch_tools::Along;
 use fio_json::{Map, Value};
 use fio_world::{ObjectRef, World};
 
@@ -21,11 +23,67 @@ pub const TAG_COLOURS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", 
 /// properties).
 pub const TAG_KEY: &str = "color";
 
+/// A curve's right-click action, wherever it is clicked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CurveAct {
+    AddColumn,
+    AddRow,
+    Space(Along),
+    Bend,
+    Invert,
+    Cap,
+}
+
+/// `add_curve_menu_actions`: each action's label, whether `curve` can have
+/// it, and its tip.
+pub fn curve_actions(curve: &Map) -> [(&'static str, CurveAct, bool, &'static str); 7] {
+    let n = |k: &str| {
+        let p = curve.get(patch::KEY).and_then(Value::as_object);
+        p.and_then(|p| p.get(k)).and_then(Value::as_i64).unwrap_or(0)
+    };
+    let (w, h) = (n("width"), n("height"));
+    [
+        (
+            "Add Column",
+            CurveAct::AddColumn,
+            w + 2 <= patch::MAX_POINTS,
+            "Two more columns of control points: the last section split in two (Radiant's Add (2) Columns)",
+        ),
+        (
+            "Add Row",
+            CurveAct::AddRow,
+            h + 2 <= patch::MAX_POINTS,
+            "Two more rows of control points: the last section split in two",
+        ),
+        (
+            "Space Columns Evenly",
+            CurveAct::Space(Along::Columns),
+            w >= 5,
+            "Even out the columns along the surface, keeping its shape (after Add Column the split section's points \
+             crowd together)",
+        ),
+        (
+            "Space Rows Evenly",
+            CurveAct::Space(Along::Rows),
+            h >= 5,
+            "Even out the rows along the surface, keeping its shape",
+        ),
+        (
+            "Bend",
+            CurveAct::Bend,
+            true,
+            "Turn the rows on one side of an axis row about a point on it (B); the 3D view shows the steps",
+        ),
+        ("Invert", CurveAct::Invert, true, "Show the curve's other side (Ctrl+I)"),
+        ("Cap", CurveAct::Cap, true, "Close the curve's ends (Shift+C)"),
+    ]
+}
+
 /// What choosing an entry does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    /// A curve action (`add_curve_menu_actions`): not in the native editor.
-    Curve,
+    /// A curve's own action (`add_curve_menu_actions`).
+    Curve(CurveAct),
     /// "Focus on": not in the native editor.
     Focus,
     /// "Select Group 'name'": every member of the visgroup `id`, else of
@@ -279,16 +337,8 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
         && things == 0
         && props(w, targets[0]).is_some_and(fio_geometry::brush::is_curve)
     {
-        for label in [
-            "Add Column",
-            "Add Row",
-            "Space Columns Evenly",
-            "Space Rows Evenly",
-            "Bend",
-            "Invert",
-            "Cap",
-        ] {
-            out.push(act(label, "", false, Act::Curve));
+        for (label, a, enabled, tip) in curve_actions(props(w, targets[0]).unwrap()) {
+            out.push(act(label, tip, enabled, Act::Curve(a)));
         }
         out.push(Entry::Sep);
     }

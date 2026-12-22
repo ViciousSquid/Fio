@@ -687,15 +687,6 @@ pub fn set_shader(brush: &Map, shader: &str) -> Result<Map, String> {
     Ok(b)
 }
 
-/// A curve's Collision box (`patch_geometry.collides` / its `solid`).
-pub fn set_curve_collision(brush: &Map, on: bool) -> Map {
-    let mut b = brush.clone();
-    if let Some(Value::Object(p)) = b.get_mut("patch") {
-        p.insert("solid", Value::Bool(on));
-    }
-    b
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

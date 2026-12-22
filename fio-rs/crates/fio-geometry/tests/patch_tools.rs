@@ -265,3 +265,28 @@ fn a_meshs_axes_follow_its_texture_coordinates() {
     let m = mesh_of(&c).unwrap();
     assert!(m.axes(m.positions.len() - 1).is_none());
 }
+
+/// How long the work of a map of curves takes: 400 cylinders in stacks of
+/// ten. `cargo test --release -p fio-geometry --test patch_tools -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn time_curves() {
+    use fio_geometry::patch_mesh::mesh_of;
+    use fio_geometry::patch_seams::{find_seams, SeamCurve};
+    let brushes: Vec<fio_json::Map> = (0..400)
+        .map(|i| {
+            let at = DVec3::new(f64::from(i / 10) * 512.0, f64::from(i % 10) * 128.0, 0.0);
+            pt::make_curve(i.to_string(), "cylinder", at, "rock.png", None).unwrap()
+        })
+        .collect();
+    let t = std::time::Instant::now();
+    let n: usize = brushes.iter().map(|b| mesh_of(b).unwrap().triangle_count()).sum();
+    let mesh = t.elapsed();
+    let mut curves: Vec<SeamCurve> = brushes.iter().map(|b| SeamCurve::new(b).unwrap()).collect();
+    let t = std::time::Instant::now();
+    let joined = find_seams(&mut curves.iter_mut().collect::<Vec<_>>()).iter().flatten().count();
+    let first = t.elapsed();
+    let t = std::time::Instant::now();
+    find_seams(&mut curves.iter_mut().collect::<Vec<_>>());
+    println!("{} curves, {n} triangles in {mesh:?}; {joined} joined in {first:?}, again {:?}", brushes.len(), t.elapsed());
+}
