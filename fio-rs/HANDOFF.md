@@ -314,6 +314,11 @@ Agreed 2026-12-22; nothing of it is built except where said.
   Settings > Editor > Tooltips turns them off. Today its None covers the
   toolbar, the property editor and Debug Console only: make it silence every
   window's (`ui::hush`), GUI, terrain and Logic Graph editors too.
+* **"Make a game like MiniWind"** (owner asked): when the pieces are in, a wiki
+  tutorial from New Game to Export Game, each step done in the real program
+  with a picture, ending in one village, one shop, one quest and one dungeon;
+  its finished project ships as a sample. A step that needs code or is
+  awkward is a fault in Fio, to fix before the tutorial is called done.
 * **Smarter wire targets** (approved): in a wire's target list, beside names,
   groups and UUIDs: `!activator` (who began the chain; each delivery already
   carries it), `!self` (whose output it is), `!caller` (who sent the last
