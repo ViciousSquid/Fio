@@ -481,17 +481,17 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
             .check("Requires key", needs.is_some())
             .on_hover_text(fio_app::gui_props::KEY_TIP);
         let keys: Vec<&str> = fio_app::forms::KEYS.iter().map(|k| k.0).collect();
-        let mut lock = |key: Option<&str>| {
+        let lock = |out: &mut Vec<Set>, key: Option<&str>| {
             let on = key.map_or(Value::Null, |_| Value::Bool(true));
             let name = key.map_or(Value::Null, |k| Value::Str(k.into()));
-            f.out.push(Set::Screen(gui::NEEDS_KEY, on));
-            f.out.push(Set::Screen(gui::KEY_NAME, name));
+            out.push(Set::Screen(gui::NEEDS_KEY, on));
+            out.push(Set::Screen(gui::KEY_NAME, name));
         };
         if resp.clicked() {
-            lock(needs.is_none().then_some(keys[0]));
+            lock(f.out, needs.is_none().then_some(keys[0]));
         } else if let Some(name) = &needs {
             if let Some(v) = f.combo("Key", &keys, name) {
-                lock(Some(&v));
+                lock(f.out, Some(&v));
             }
         }
     });

@@ -59,6 +59,8 @@ impl App {
                     return;
                 }
                 let screens = gui_props::prop_screens(&self.ed.world.things.props[r], &names);
+                let keys: Vec<Option<String>> =
+                    names.iter().map(|n| gui_props::key_of(&self.ed.world.things.props[r], n)).collect();
                 let id = ui.make_persistent_id(("gui_screen", h.slot, h.gen));
                 let mut pick = ui.data_mut(|d| *d.get_temp_mut_or_default::<usize>(id)).min(names.len() - 1);
                 ui.add_space(4.0);
@@ -82,7 +84,7 @@ impl App {
                         if resp.on_hover_text(gui_props::ZOOM_TIP).clicked() {
                             wanted = Some((name.clone(), !zoom.unwrap_or(false)));
                         }
-                        key_row(ui, name, gui_props::key_of(&self.ed.world.things.props[r], name), &mut key);
+                        key_row(ui, name, keys[pick].clone(), &mut key);
                     } else {
                         resp.on_hover_text("This screen has no GUI to zoom to (it is dark in Play).");
                     }
@@ -117,7 +119,7 @@ fn key_row(ui: &mut egui::Ui, face: &str, needs: Option<String>, wanted: &mut Op
         let labels: Vec<&str> = KEYS.iter().map(|k| k.1).collect();
         let mut pick = KEYS.iter().position(|k| k.0 == name).unwrap_or(KEYS.len() - 1);
         let (r, _) = ui.allocate_exact_size(vec2(110.0, 24.0), Sense::hover());
-        if crate::qt::combo(ui, r, ui.id().with(("gui_key", face)), &mut pick, &labels) {
+        if crate::qt::combo(ui, r, ui.scope_id().with(("gui_key", face)), &mut pick, &labels) {
             *wanted = Some((face.to_string(), Some(KEYS[pick].0)));
         }
     }

@@ -20,7 +20,7 @@
 //! haze a copy of the frame; Advanced converts each classic program's
 //! output from a display colour to scene light (`hdr.classic_source`).
 
-use fio_app::effects::{BloodImages, DecalInstance, FireInstance};
+use fio_app::effects::{DecalInstance, FireInstance};
 use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
 };
