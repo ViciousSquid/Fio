@@ -69,7 +69,8 @@ enum Layer {
 struct Words {
     image: String,
     text: String,
-    font: usize,
+    /// Lower case; none known by it: Fio UI.
+    font: String,
     white: bool,
     scale: i64,
     offset: (i64, i64),
@@ -99,7 +100,7 @@ pub struct PlacedDecals {
     /// The images decoded so far (`None`: not there, or unreadable).
     images: HashMap<String, Option<Arc<Image>>>,
     colours: HashMap<String, [f64; 3]>,
-    fonts: HashMap<usize, Option<FontArc>>,
+    fonts: HashMap<String, Option<FontArc>>,
     drawn: HashMap<(Layer, u32), Pixels>,
     keys: Vec<Layer>,
 
@@ -140,17 +141,8 @@ pub fn image_name(props: &Map) -> String {
     name.rsplit('/').next().unwrap_or("").to_string()
 }
 
-/// `decal_text.FONTS`: the fonts words can be drawn in.
-const FONTS: [(&str, &str); 6] = [
-    ("Fio UI", "editor/FioUI-Regular.ttf"),
-    ("Fio UI Bold", "editor/FioUI-Bold.ttf"),
-    ("Rushford Clean", "Rushfordclean-rgz89.otf"),
-    ("O.K. Retro", "O.K.Retro.otf"),
-    ("Hornet Display", "HornetDisplay-Regular.ttf"),
-    ("LCD AT&T Phone Time/Date", "LCDAT&TPhoneTimeDate.ttf"),
-];
 /// `THICKEN`: Hornet Display's strokes are widened by this much of its size.
-const HORNET: usize = 4;
+const HORNET: &str = "hornet display";
 const THICKEN: f32 = 0.035;
 /// `SUPERSAMPLE`, `FILL_ACROSS`, `FILL_UP`.
 const SUPERSAMPLE: u32 = 4;
@@ -178,14 +170,10 @@ fn words_of(props: &Map) -> Option<Words> {
             .trim()
             .to_lowercase()
     };
-    let font = named("font");
     Some(Words {
         image: image_name(props),
         text: text.to_string(),
-        font: FONTS
-            .iter()
-            .position(|(n, _)| n.to_lowercase() == font)
-            .unwrap_or(0),
+        font: named("font"),
         white: named("text_colour") == "white",
         scale: cents(number(props, "text_scale", 1.0).clamp(0.1, 1.0)),
         offset: (
@@ -433,7 +421,7 @@ impl PlacedDecals {
                     Some(i) => resized(&i, side, side),
                     None => vec![0; (side * side * 4) as usize],
                 };
-                if let Some(font) = self.font(w.font, textures) {
+                if let Some(font) = self.font(&w.font, textures) {
                     draw_words(&mut px, side, w, &font);
                 }
                 (Arc::new(px), [1.0; 2])
@@ -459,16 +447,18 @@ impl PlacedDecals {
     }
 
     /// `_load_font`: the font's file, else Fio UI's.
-    fn font(&mut self, k: usize, textures: &mut Textures) -> Option<FontArc> {
-        self.fonts
-            .entry(k)
-            .or_insert_with(|| {
-                [k, 0].into_iter().find_map(|k| {
-                    let bytes = textures.asset_bytes(&format!("assets/fonts/{}", FONTS[k].1))?;
-                    FontArc::try_from_vec(bytes).ok()
-                })
-            })
-            .clone()
+    fn font(&mut self, name: &str, textures: &mut Textures) -> Option<FontArc> {
+        if let Some(f) = self.fonts.get(name) {
+            return f.clone();
+        }
+        let others = fio_sim::decal_text::other_fonts_cached(textures.root());
+        let of = |n: &str| fio_sim::decal_text::font_file(Some(&Value::Str(n.into())), &others);
+        let found = [of(name), of("")].iter().find_map(|file| {
+            let bytes = textures.asset_bytes(&format!("assets/fonts/{file}"))?;
+            FontArc::try_from_vec(bytes).ok()
+        });
+        self.fonts.insert(name.to_string(), found.clone());
+        found
     }
 
     /// `_decal_light`: an emissive decal's light, from its face: its image's
@@ -817,12 +807,12 @@ mod tests {
     #[test]
     fn words_fill_the_middle_and_stay_inside() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        for (k, (name, file)) in FONTS.iter().enumerate() {
+        for (name, file) in fio_sim::decal_text::FONTS {
             let bytes = std::fs::read(root.join("assets/fonts").join(file)).unwrap();
             let font = FontArc::try_from_vec(bytes).unwrap();
             let props = map(&format!("{{\"text\": \"EXIT\\\\n12\", \"font\": \"{name}\", \"width\": 256, \"height\": 128, \"text_colour\": \"white\"}}"));
             let w = words_of(&props).unwrap();
-            assert_eq!((w.font, w.white, w.aspect), (k, true, 200));
+            assert_eq!((w.font.as_str(), w.white, w.aspect), (name.to_lowercase().as_str(), true, 200));
             let side = 128u32;
             let mut px = vec![0u8; (side * side * 4) as usize];
             draw_words(&mut px, side, &w, &font);

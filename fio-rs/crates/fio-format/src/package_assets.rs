@@ -71,6 +71,43 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
     out
 }
 
+/// What a picture, sound, model or font is called.
+const FILE_SUFFIXES: [&str; 16] =
+    [".ppm", ".otf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".wav", ".ogg", ".mp3", ".obj", ".glb", ".gltf", ".ttf"];
+
+/// Any other value of a map or cutscene that reads as an asset's file: a
+/// GUI's pictures, what a wire hands over. Each with whether it is
+/// certainly one, to be reported when it is not there (Rust only).
+pub fn other_files(node: &Value) -> BTreeMap<String, bool> {
+    fn visit(v: &Value, key: &str, out: &mut BTreeMap<String, bool>) {
+        match v {
+            Value::Object(m) => m.iter().for_each(|(k, v)| visit(v, k, out)),
+            Value::Array(a) => a.iter().for_each(|v| visit(v, key, out)),
+            Value::Str(s) if s.len() < 1024 && !s.starts_with('@') && !s.starts_with("data:") => {
+                let s = py_strip(s);
+                if FILE_SUFFIXES.contains(&asset_archive::suffix(s).as_str()) {
+                    *out.entry(s.to_string()).or_default() |= matches!(key, "image" | "background" | "parameter");
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeMap::new();
+    visit(node, "", &mut out);
+    out
+}
+
+/// The maps that may lie beside the picture `name` (normal, material,
+/// height, emission) and their settings (Rust only).
+pub fn texture_companions(name: &str) -> Vec<String> {
+    if !name.starts_with("assets/") || !matches!(asset_archive::suffix(name).as_str(), ".png" | ".jpg" | ".jpeg" | ".webp" | ".gif" | ".bmp" | ".tga") {
+        return Vec::new();
+    }
+    let base = splitext(name).0;
+    let maps = ["_n", "_m", "_h", "_e"].iter().flat_map(|s| [".png", ".webp", ".jpg"].map(|e| format!("{base}{s}{e}")));
+    maps.chain([format!("{base}.mat.json")]).collect()
+}
+
 /// `OBJLoader._parse_texture_map`: the file name after any map options.
 fn texture_map(parts: &[&str]) -> Option<String> {
     let mut i = 0;
@@ -145,7 +182,7 @@ pub fn companion_assets(path: &str, data: &[u8], errors: &mut Vec<String>) -> Ve
             for group in ["buffers", "images"] {
                 for item in doc.get(group).and_then(Value::as_array).into_iter().flatten() {
                     if let Some(uri) = item.get("uri").and_then(Value::as_str).filter(|u| !u.is_empty() && !u.starts_with("data:")) {
-                        refs.push(uri.to_string());
+                        refs.push(crate::gltf::percent_decode(uri));
                     }
                 }
             }
@@ -178,6 +215,7 @@ pub struct ProjectAssets {
     pub sources: BTreeMap<String, Source>,
     archives: Vec<ZipArchive<std::io::BufReader<std::fs::File>>>,
     by_name: HashMap<String, Vec<String>>,
+    folded: HashMap<String, String>,
 }
 
 fn walk(dir: &Path, rel: &str, depth: usize, out: &mut BTreeMap<String, Source>) {
@@ -212,7 +250,7 @@ impl ProjectAssets {
             let read = std::fs::File::open(&path)
                 .map_err(|e| e.to_string())
                 .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string()))
-                .and_then(|z| asset_archive::admit(z.entries(), kind).map(|a| (z, a)));
+                .and_then(|mut z| asset_archive::admit(z.entries(), kind).and_then(|a| asset_archive::readable(&mut z).map(|()| (z, a))));
             match read {
                 Ok((zip, admitted)) => {
                     for (name, i) in admitted.members {
@@ -224,11 +262,17 @@ impl ProjectAssets {
             }
         }
         walk(&root.join("assets"), "assets", 0, &mut sources);
+        // What the user imported or made in a built Fio is kept outside it.
+        if let Some(user) = crate::user_files::dir(root) {
+            walk(&user.join("assets"), "assets", 0, &mut sources);
+        }
         let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
         for name in sources.keys() {
             by_name.entry(name.rsplit('/').next().unwrap_or(name).to_string()).or_default().push(name.clone());
         }
-        ProjectAssets { sources, archives, by_name }
+        // A Mac or Windows finds a file whatever its case (Rust only).
+        let folded = sources.keys().map(|n| (asset_archive::casefold(n), n.clone())).collect();
+        ProjectAssets { sources, archives, by_name, folded }
     }
 
     /// `resolve(reference)`: the asset a map's words mean.
@@ -239,10 +283,13 @@ impl ProjectAssets {
         }
         let name = normpath(&name);
         let folders = ["textures", "models", "sounds", "music", "sprites", "fonts", "materials", "backgrounds"];
-        [name.clone(), format!("assets/{name}")]
-            .into_iter()
-            .chain(folders.iter().map(|f| format!("assets/{f}/{name}")))
-            .find(|c| self.sources.contains_key(c))
+        let places: Vec<String> =
+            [name.clone(), format!("assets/{name}")].into_iter().chain(folders.iter().map(|f| format!("assets/{f}/{name}"))).collect();
+        places
+            .iter()
+            .find(|c| self.sources.contains_key(*c))
+            .cloned()
+            .or_else(|| places.iter().find_map(|c| self.folded.get(&asset_archive::casefold(c)).cloned()))
             .or_else(|| match self.by_name.get(name.rsplit('/').next().unwrap_or(&name)).map(Vec::as_slice) {
                 Some([only]) => Some(only.clone()),
                 _ => None,

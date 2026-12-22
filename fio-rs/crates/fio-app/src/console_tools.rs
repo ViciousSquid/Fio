@@ -23,7 +23,9 @@ use winit::keyboard::{KeyCode, ModifiersState};
 pub(crate) struct Tools {
     pub(crate) missing: MissingFiles,
     /// A scan for everything the map and the engine name, under way.
-    scan: Option<std::sync::mpsc::Receiver<Vec<missing_scan::Found>>>,
+    scan: Option<std::sync::mpsc::Receiver<(Vec<missing_scan::Found>, Vec<String>)>>,
+    /// The archives not used that were told of.
+    refused: Vec<String>,
     /// `[KeyBindings]`: (key, command).
     pub(crate) binds: Vec<(String, String)>,
     /// `pos`'s window is open.
@@ -44,6 +46,7 @@ impl Tools {
         Tools {
             missing: Default::default(),
             scan: None,
+            refused: Vec::new(),
             binds: key_bindings::load(&settings.read_text()),
             pos: false,
             stats: Default::default(),
@@ -107,8 +110,8 @@ impl App {
                 None => std::sync::Arc::new(fio_app::asset_index::AssetIndex::scan(&root)),
             };
             let found = wants.look(&index, package.as_deref(), &maps);
-            let some = !found.is_empty();
-            if tx.send(found).is_ok() && some {
+            let some = !found.is_empty() || !index.refused.is_empty();
+            if tx.send((found, index.refused.clone())).is_ok() && some {
                 ctx.request_repaint();
             }
         });
@@ -118,12 +121,19 @@ impl App {
     pub(crate) fn drain_scan(&mut self, wait: bool) {
         use std::sync::mpsc::TryRecvError;
         let Some(rx) = &self.tools.scan else { return };
-        let found = match rx.try_recv() {
+        let (found, refused) = match rx.try_recv() {
             Err(TryRecvError::Empty) if wait => rx.recv().unwrap_or_default(),
             Err(TryRecvError::Empty) => return,
             found => found.unwrap_or_default(),
         };
         self.tools.scan = None;
+        for line in refused {
+            // Once, not at every map.
+            if !self.tools.refused.contains(&line) {
+                self.ui.console.log("Error", line.clone());
+                self.tools.refused.push(line);
+            }
+        }
         for (path, kind, by) in found {
             self.tell_missing(&path, Some(kind), &by);
         }

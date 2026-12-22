@@ -397,6 +397,12 @@ impl EntityTable {
         (self.sprites.len(), self.models.len())
     }
 
+    /// Count a new table's versions from `at`, where no table a reader
+    /// followed before has been.
+    pub fn count_from(&mut self, at: u64) {
+        (self.version, self.changes.base) = (at, at);
+    }
+
     /// Bumped by every change to a column or the visible slots.
     pub fn version(&self) -> u64 {
         self.version

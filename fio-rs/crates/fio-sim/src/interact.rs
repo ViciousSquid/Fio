@@ -259,7 +259,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     cx.host
         .players
         .hud
-        .set_message("[RMB] Complete Level");
+        .set_message("[RMB] Complete World");
     if use_key_pressed {
         let change = match cx.host.world.things.row(thing) {
             Some(r) => {

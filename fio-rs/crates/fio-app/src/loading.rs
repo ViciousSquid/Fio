@@ -150,7 +150,7 @@ impl App {
             ctx.request_repaint();
         });
         if let Err(e) = spawned {
-            self.say(ToastLevel::Error, format!("Failed to load level: {e}"));
+            self.say(ToastLevel::Error, format!("Failed to load world: {e}"));
             return false;
         }
         self.clear_play_input();
@@ -204,7 +204,7 @@ impl App {
         let ed = match read {
             Ok(ed) => ed,
             Err(e) => {
-                let text = format!("Failed to load level: {e}");
+                let text = format!("Failed to load world: {e}");
                 self.ui.console.log("Error", text.clone());
                 self.say(ToastLevel::Error, text);
                 return false;

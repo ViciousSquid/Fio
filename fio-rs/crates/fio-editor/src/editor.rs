@@ -1886,7 +1886,14 @@ impl Editor {
             }
             "LogicGate" => thing.set_property("logic_type", Value::Str("AND".into())),
             "LogicState" => thing.set_property("initial_data", Value::Object(Map::new())),
-            "LevelChanger" => thing.set_property("target_map", Value::Str(String::new())),
+            "LevelChanger" => {
+                thing.set_property("target_map", Value::Str(String::new()));
+                // Named as the editor calls it (Rust only).
+                if let Some(n) = thing.properties.get("name").and_then(Value::as_str).and_then(|n| n.strip_prefix("LevelChanger_")) {
+                    let name = format!("WorldChanger_{n}");
+                    thing.set_property("name", Value::Str(name));
+                }
+            }
             "Portal" => thing.set_property("rotation", Value::Array(vec![Value::Float(0.0); 3])),
             _ => {}
         }

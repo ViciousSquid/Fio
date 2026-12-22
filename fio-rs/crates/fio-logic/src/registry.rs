@@ -603,11 +603,11 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
      ]),
     ("levelchanger",
      &[
-        ("Trigger", "Trigger level change", ""),
+        ("Trigger", "Trigger world change", ""),
         ("ChangeLevel", "Change to the target map (optional parameter overrides map name)", ""),
      ],
      &[
-        ("OnUse", "Fired when the player uses this level changer", ""),
+        ("OnUse", "Fired when the player uses this world changer", ""),
      ]),
     ("path_node",
      &[

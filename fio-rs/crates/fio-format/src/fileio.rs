@@ -45,6 +45,16 @@ fn sync_directory(_dir: &Path) {}
 /// replaces `path`. On any failure the temporary is removed and `path` is
 /// untouched.
 pub fn atomic_output(path: impl AsRef<Path>, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    checked_output(path, write, |_| Ok(()))
+}
+
+/// [`atomic_output`], where what was written must also pass `check` (given
+/// the temporary file) before it replaces `path` (Rust only).
+pub fn checked_output(
+    path: impl AsRef<Path>,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+    check: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let path = realpath(path.as_ref());
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
     let keep_mode = fs::metadata(&path).ok().filter(|m| m.is_file()).map(|m| m.permissions());
@@ -75,6 +85,7 @@ pub fn atomic_output(path: impl AsRef<Path>, write: impl FnOnce(&mut File) -> io
         file.flush()?;
         file.sync_all()?;
         drop(file);
+        check(&temp)?;
         if let Some(perm) = keep_mode {
             let _ = fs::set_permissions(&temp, perm);
         }

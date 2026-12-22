@@ -199,7 +199,7 @@ static GROUPS: [(&str, Color32, &[Tile]); 6] = [
         &[
             tile(Icon::File("assets/curves.png"), "Curves\nMake and edit curved surfaces (patches)", T::Curves, true),
             tile(Icon::File("assets/terrain.png"), "Terrain\nMake a terrain, or sculpt and paint the one there is", T::Terrain, true),
-            tile(Icon::Drawn(tool_icons::die), "Level generator\nMakes a whole level by chance, from the settings you give", T::Generator, true),
+            tile(Icon::Drawn(tool_icons::die), "World generator\nMakes a whole world by chance, from the settings you give", T::Generator, true),
         ],
     ),
     (

@@ -526,7 +526,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     (Some("Entity / I/O Commands"), None, &[
         (&["list", "ents", "ls", "entities"], "- List all entities"),
         (&["ent", "info"], "<name> - Show entity details"),
-        (&["spawn"], "<type> - Spawn a new entity: prop, light, levelchanger or playerstart"),
+        (&["spawn"], "<type> - Spawn a new entity: prop, light, worldchanger or playerstart"),
         (&["delete", "kill"], "<name> - Remove an entity from the scene; delete all <type> - Remove all entities of a type (with confirmation)"),
         (&["set", "setprop"], "<ent> <prop> <val> - Modify a property"),
         (&["get", "getprop"], "<ent> <prop> - Read a property value"),
@@ -548,7 +548,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["debugsounds"], "[on|off] - Play: draw each noise as a fading disc on the floor, as far as monsters can hear it and cut by walls; no argument switches it"),
         (&["monster_kill", "kill_monster"], "<name> - Instantly kill a named monster"),
         (&["monster_revive"], "<name> - Restore a named monster to full health"),
-        (&["monster_revive_all"], "- Restore every monster in the level"),
+        (&["monster_revive_all"], "- Restore every monster in the world"),
         (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill, debug; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
     ]),
     (Some("Visibility & Tint"), None, &[

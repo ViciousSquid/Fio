@@ -926,6 +926,22 @@ pub fn title_strip(ctx: &egui::Context, shown: &Response, colour: Color32) {
     let strip = Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + 3.0));
     ctx.layer_painter(shown.layer_id)
         .rect_filled(strip, 0.0, colour);
+    let (id, pass) = (Id::NULL.with("dialogs-shown"), ctx.cumulative_pass_nr());
+    ctx.data_mut(|d| {
+        let was = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(id);
+        if was.0 != pass {
+            *was = (pass, Vec::new());
+        }
+        was.1.push(r);
+    });
+}
+
+/// Where the dialogs of the last pass are (the grey start leaves them their
+/// colours).
+pub fn dialogs_shown(ctx: &egui::Context) -> Vec<Rect> {
+    let (pass, rects) = ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::NULL.with("dialogs-shown"))).unwrap_or_default();
+    // (The pass has ended by the time this is asked.)
+    if pass + 1 >= ctx.cumulative_pass_nr() { rects } else { Vec::new() }
 }
 
 /// `show` for the editor's dialogs: egui's, then the title strip

@@ -851,7 +851,7 @@ pub fn create_map(
             [ex.into(), (ENTITY_Y + ground(ex, ez)).into(), ez.into()],
             object([
                 ("type", "levelchanger".into()),
-                ("name", "LevelChanger_Exit".into()),
+                ("name", "WorldChanger_Exit".into()),
                 ("target_map", "".into()),
                 ("generate_level", true.into()),
                 ("generator_params", p.to_value()),

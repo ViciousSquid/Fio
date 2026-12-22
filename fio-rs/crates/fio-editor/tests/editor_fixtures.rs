@@ -87,7 +87,9 @@ fn normalised(ed: &Editor, source: &str) -> (String, Value) {
             }
         }
     }
-    let text = rename_ids(&fio_json::dumps_compact(&Value::Object(level)), source);
+    // Rust names a new one as the editor calls it (PARITY.md).
+    let text = fio_json::dumps_compact(&Value::Object(level)).replace("\"WorldChanger_", "\"LevelChanger_");
+    let text = rename_ids(&text, source);
     let v = fio_json::parse(&text).unwrap();
     (text, v)
 }

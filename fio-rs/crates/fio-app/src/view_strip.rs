@@ -266,7 +266,7 @@ fn kind_name(kind: &str) -> String {
     if kind == "playerstart" {
         return "Player start".into();
     }
-    let mut out = kind.replace('_', " ");
+    let mut out = fio_app::props::shown_kind(kind).replace('_', " ");
     if let Some(c) = out.get_mut(..1) {
         c.make_ascii_uppercase();
     }

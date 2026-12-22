@@ -64,9 +64,9 @@ fn a_level_that_cannot_be_gone_to_leaves_play_running() {
     let (mut a, dir) = app("no");
     a.toggle_play();
     for (map, spawn, why) in [
-        ("next", "attic", "LevelChanger: destination spawn 'attic' was not found in 'next.json'"),
-        ("bare", "", "Level change: 'bare.json' has no Player Start"),
-        ("nowhere", "", "Failed to load level: "),
+        ("next", "attic", "WorldChanger: destination spawn 'attic' was not found in 'next.json'"),
+        ("bare", "", "World change: 'bare.json' has no Player Start"),
+        ("nowhere", "", "Failed to load world: "),
     ] {
         a.follow_level_change(to(map, spawn));
         assert!(a.session.is_some(), "{map}");

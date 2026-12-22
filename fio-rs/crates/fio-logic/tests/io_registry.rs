@@ -66,7 +66,7 @@ fn every_types_inputs_and_outputs_are_pythons() {
         // The descriptions are read by a person: British spelling here.
         let british = |d: Vec<IoDef>| -> Vec<IoDef> {
             d.into_iter()
-                .map(|d| IoDef { description: d.description.replace("color", "colour"), ..d })
+                .map(|d| IoDef { description: d.description.replace("color", "colour").replace("level change", "world change"), ..d })
                 .collect()
         };
         for (what, mut ours, theirs) in [

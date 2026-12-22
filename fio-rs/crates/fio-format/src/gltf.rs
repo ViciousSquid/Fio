@@ -62,6 +62,32 @@ pub trait External {
 /// primitives have no geometry).
 pub struct NoExternal;
 
+/// `%XX` escapes decoded (a URI reference's path); the text as it is when
+/// an escape is malformed or decodes to something not UTF-8.
+pub fn percent_decode(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = std::str::from_utf8(&b[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            match hex {
+                Some(v) => {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+                None => return text.to_string(),
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+}
+
 impl External for NoExternal {
     fn resolve(&mut self, _uri: &str) -> Option<String> {
         None

@@ -12,7 +12,8 @@
 //! name -> entry), once per version of the file for the whole process, and a
 //! read touches one archive only.
 //!
-//! The game package being played is searched last. What an archive may
+//! What the game package being played holds comes from it, before all of these
+//! (`asset_archive::is_own`). What an archive may
 //! hold (and that a bad one is refused whole) is
 //! [`fio_format::asset_archive`]'s to say, for every reader.
 
@@ -32,6 +33,20 @@ struct Archive {
     /// and parsing the central directory again.
     zip: ZipArchive<std::io::BufReader<std::fs::File>>,
     names: Arc<Names>,
+}
+
+impl Archive {
+    fn stamp(&self, member: usize) -> Stamp {
+        let e = &self.zip.entries()[member];
+        Stamp::Member {
+            archive: self.path.clone(),
+            archive_modified: self.file_stamp.0,
+            archive_size: self.file_stamp.1,
+            member: e.name.clone(),
+            crc: e.crc32,
+            size: e.file_size,
+        }
+    }
 }
 
 /// One archive's members by asset path, with its central directory.
@@ -102,7 +117,10 @@ fn open_archive(path: &Path, kind: Kind) -> Option<Archive> {
             names,
         ),
         None => {
-            let zip = ZipArchive::new(reader).ok();
+            let mut zip = ZipArchive::new(reader).ok();
+            if zip.as_mut().is_some_and(|z| asset_archive::readable(z).is_err()) {
+                zip = None;
+            }
             let names = zip
                 .as_ref()
                 .and_then(|z| Names::of(z.directory(), z.entries(), kind))
@@ -208,8 +226,23 @@ impl Assets {
         self.archives.as_deref().unwrap_or(&[])
     }
 
+    /// The archive and member of an asset that is the played package's own;
+    /// the package is the last archive.
+    fn own(&mut self, rel: &str) -> Option<(usize, usize)> {
+        if !asset_archive::is_own(&self.root, rel) {
+            return None;
+        }
+        let key = casefold(rel);
+        self.index().iter().enumerate().rev().find_map(|(i, a)| Some((i, a.names.member(rel, &key)?)))
+    }
+
     /// `asset_bytes(path)` for a project-relative path (forward slashes).
     pub fn bytes(&mut self, rel: &str) -> Option<Vec<u8>> {
+        if let Some((a, member)) = self.own(rel) {
+            let zip = &mut self.archives.as_mut()?[a].zip;
+            let entry = zip.entries()[member].clone();
+            return zip.read_entry(&entry).ok();
+        }
         let full = user_files::find(&self.root, rel);
         if full.is_file() {
             return std::fs::read(full).ok();
@@ -233,6 +266,11 @@ impl Assets {
     /// ([`Deferred::finish`]: inflating an archive member and checking it)
     /// wherever the caller likes -- many at once on many threads.
     pub fn bytes_deferred(&mut self, rel: &str) -> Option<Deferred> {
+        if let Some((a, member)) = self.own(rel) {
+            let zip = &mut self.archives.as_mut()?[a].zip;
+            let entry = zip.entries()[member].clone();
+            return zip.read_raw(&entry).ok().map(Deferred::Member);
+        }
         let full = user_files::find(&self.root, rel);
         if full.is_file() {
             return std::fs::read(full).ok().map(Deferred::Ready);
@@ -269,6 +307,9 @@ impl Assets {
     }
 
     fn read_stamp(&mut self, rel: &str) -> Option<Stamp> {
+        if let Some((a, member)) = self.own(rel) {
+            return Some(self.archives.as_ref()?[a].stamp(member));
+        }
         let full = user_files::find(&self.root, rel);
         if let Ok(meta) = std::fs::metadata(&full) {
             if meta.is_file() {
@@ -298,15 +339,7 @@ impl Assets {
         for a in self.archives.iter().flatten() {
             let member = a.names.member(rel, &key);
             if let Some(member) = member {
-                let e = &a.zip.entries()[member];
-                return Some(Stamp::Member {
-                    archive: a.path.clone(),
-                    archive_modified: a.file_stamp.0,
-                    archive_size: a.file_stamp.1,
-                    member: e.name.clone(),
-                    crc: e.crc32,
-                    size: e.file_size,
-                });
+                return Some(a.stamp(member));
             }
         }
         None

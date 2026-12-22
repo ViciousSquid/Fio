@@ -55,7 +55,7 @@ impl App {
     /// `load_level`: File > Open..., unsaved changes settled.
     pub(crate) fn ask_open(&mut self) {
         let folder = user_paths::map_dialog_dir(&self.root, self.ed.path.as_deref(), false);
-        self.ask_file(FileDialog::open("Load Level", &folder, &[MAP], self.map_places()), FileFor::OpenMap);
+        self.ask_file(FileDialog::open("Load World", &folder, &[MAP], self.map_places()), FileFor::OpenMap);
     }
 
     /// `save_level_as`: where the user's maps are, under the map's name.
@@ -63,7 +63,7 @@ impl App {
         let current = self.ed.path.as_deref();
         let folder = user_paths::map_dialog_dir(&self.root, current, true);
         let name = current.and_then(|p| p.file_name()).unwrap_or("untitled.json".as_ref());
-        let dialog = FileDialog::save("Save Level As", &folder.join(name), &SAVE_MAP, self.map_places());
+        let dialog = FileDialog::save("Save World As", &folder.join(name), &SAVE_MAP, self.map_places());
         self.ask_file(dialog.with_kind(self.ed.minified as usize), FileFor::SaveMap(then));
     }
 
@@ -124,7 +124,8 @@ impl App {
                 self.load(crate::loading::Source::File(path), crate::loading::Then::Open);
             }
             FileFor::SaveMap(then) => self.save_map_to(path, kind == 1, then),
-            FileFor::PlayPackage => self.play_package(&path),
+            // The one way in, as from the asset browser, Finder or a drop.
+            FileFor::PlayPackage => self.proceed(Pending::Package(path)),
             FileFor::ExportPackage => self.export_package(path),
             FileFor::DebugTables => self.debug_tables_to(&path),
             FileFor::Heightmap => self.load_heightmap(&text),

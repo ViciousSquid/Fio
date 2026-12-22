@@ -67,7 +67,7 @@ const BRUSH_KINDS: [(&str, &str, [f32; 3]); 8] = [
 fn type_name(raw: &str) -> String {
     let raw = match raw {
         "playerstart" => "player_start",
-        "levelchanger" => "level_changer",
+        "levelchanger" | "level_changer" => "world_changer",
         "pathnode" => "path_node",
         "bigworldsettings" => "big_world_settings",
         "blackhole" => "black_hole",

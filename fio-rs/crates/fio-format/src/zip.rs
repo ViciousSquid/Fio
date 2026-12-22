@@ -749,6 +749,9 @@ pub struct ZipWriter<W: Write> {
     /// The timestamp stamped on members added from now on. Defaults to the
     /// current UTC time (Python uses local time).
     pub date_time: DateTime,
+    /// The archive's comment: that it is a version-4 `.fiopak`
+    /// (`asset_archive::MARK`), unless changed.
+    pub comment: Vec<u8>,
 }
 
 impl<W: Write> ZipWriter<W> {
@@ -757,7 +760,7 @@ impl<W: Write> ZipWriter<W> {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(315_532_800);
-        ZipWriter { out, offset: 0, written: Vec::new(), date_time: date_time_from_unix(now) }
+        ZipWriter { out, offset: 0, written: Vec::new(), date_time: date_time_from_unix(now), comment: crate::asset_archive::MARK.into() }
     }
 
     /// `writestr(name, data)` with `method` (`STORED` or `DEFLATED`).
@@ -852,7 +855,9 @@ impl<W: Write> ZipWriter<W> {
         end.extend_from_slice(&n.to_le_bytes());
         end.extend_from_slice(&(cd.len() as u32).to_le_bytes());
         end.extend_from_slice(&(start as u32).to_le_bytes());
-        end.extend_from_slice(&0u16.to_le_bytes());
+        let comment = &self.comment[..self.comment.len().min(0xFFFF)];
+        end.extend_from_slice(&(comment.len() as u16).to_le_bytes());
+        end.extend_from_slice(comment);
         self.out.write_all(&cd)?;
         self.out.write_all(&end)?;
         self.out.flush()?;
@@ -913,7 +918,10 @@ mod tests {
 
     #[test]
     fn prepended_data_and_comment_are_allowed() {
-        let blob = build(&[("a.txt", b"hello", DEFLATED)]).unwrap();
+        let mut w = ZipWriter::new(Vec::new());
+        w.comment.clear();
+        w.add("a.txt", b"hello", DEFLATED).unwrap();
+        let blob = w.finish().unwrap();
         let mut with = b"#!/bin/sh prefix\n".to_vec();
         with.extend_from_slice(&blob);
         // Add an archive comment.

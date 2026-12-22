@@ -15,8 +15,9 @@
 
 use crate::zip::ZipEntry;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
 /// `ASSET_CATEGORIES`, in search order.
 pub const CATEGORIES: [&str; 7] = ["editor", "sprites", "textures", "models", "fonts", "music", "sounds"];
@@ -105,6 +106,33 @@ pub fn user_member_name(member: &str) -> Option<String> {
     }
     let name = parts.join("/");
     USER_CATEGORIES.iter().any(|c| category_member(&name, c)).then_some(name)
+}
+
+/// The version of the `.fiopak` archives Fio 4 writes and reads.
+pub const FIOPAK_VERSION: i64 = 4;
+/// The comment of an archive of that version. (A file in it would have
+/// Python refuse a built-in one; it takes no notice of a comment.)
+pub const MARK: &str = "fiopak 4";
+/// The key of a `metadata.json` in the archive that says it as well: a world
+/// package has both, a pack zipped by hand may have only this.
+pub const FORMAT_KEY: &str = "fiopak_version";
+
+/// Whether this Fio reads the archive: one from before version 4, or after,
+/// is refused, and the error says so (Rust only).
+pub fn readable<R: std::io::Read + std::io::Seek>(zip: &mut crate::zip::ZipArchive<R>) -> Result<(), String> {
+    let said = std::str::from_utf8(&zip.comment).ok().and_then(|c| c.trim().strip_prefix("fiopak ")?.trim().parse::<i64>().ok());
+    let version = said.or_else(|| {
+        // (A pack may be all in one folder.)
+        let wrapped = || zip.entries().iter().find(|e| e.name.strip_suffix("/metadata.json").is_some_and(|d| !d.contains('/')));
+        let entry = zip.entry("metadata.json").or_else(wrapped).filter(|e| e.file_size < 16 << 20)?.clone();
+        let doc = fio_json::parse(&crate::fiopak::decode(&zip.read_entry(&entry).ok()?)).ok()?;
+        doc.get(FORMAT_KEY)?.as_i64()
+    });
+    match version {
+        Some(FIOPAK_VERSION) => Ok(()),
+        Some(v) if v > FIOPAK_VERSION => Err(format!("It was made by a newer Fio (.fiopak version {v}; this Fio reads version {FIOPAK_VERSION})")),
+        _ => Err(format!("It was made for an older Fio; this one reads .fiopak version {FIOPAK_VERSION}. Export the world again with Fio 4")),
+    }
 }
 
 /// Which rules an archive is read by.
@@ -219,6 +247,9 @@ pub fn mounted(root: &Path) -> Vec<(Kind, PathBuf)> {
 
 /// The played package and the project it plays over.
 static PACKAGE: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
+/// The played package's assets, case-folded; `ANY_OWN`: there are some.
+static OWN: RwLock<Option<HashSet<String>>> = RwLock::new(None);
+static ANY_OWN: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn resolved(p: &Path) -> PathBuf {
@@ -226,15 +257,35 @@ fn resolved(p: &Path) -> PathBuf {
 }
 
 /// `set_package(path, names)`: serve a played game package's `assets/...`
-/// members, read in place, to every reader of `root`'s assets, after the
-/// loose files and the other archives; `None` ends it.
+/// members, read in place, to every reader of `root`'s assets, before
+/// anything of the same name ([`is_own`]); `None` ends it.
 pub fn set_package(root: &Path, package: Option<&Path>) {
     let new = package.map(|p| (resolved(root), resolved(p)));
     let mut held = PACKAGE.lock().unwrap_or_else(|e| e.into_inner());
     if *held != new {
+        let own = new.as_ref().and_then(|(_, p)| own_assets(p)).filter(|o| !o.is_empty());
+        ANY_OWN.store(own.is_some(), Ordering::Release);
+        *OWN.write().unwrap_or_else(|e| e.into_inner()) = own;
         *held = new;
         changed();
     }
+}
+
+/// The `assets/...` members of the package at `package`, case-folded.
+pub(crate) fn own_assets(package: &Path) -> Option<HashSet<String>> {
+    let file = std::fs::File::open(package).ok()?;
+    let zip = crate::zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    Some(admit(zip.entries(), Kind::Package).ok()?.members.iter().map(|(n, _)| casefold(n)).collect())
+}
+
+/// Whether `rel` is read from the package played over `root` before
+/// anything else. All it holds is: it plays here as it did where it was
+/// made, whatever this Fio has under the same names (Rust only; Python's
+/// loose files come first).
+pub fn is_own(root: &Path, rel: &str) -> bool {
+    ANY_OWN.load(Ordering::Acquire)
+        && OWN.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|o| o.contains(&casefold(rel)))
+        && package_for(root).is_some()
 }
 
 /// The package played over `root`, if any.

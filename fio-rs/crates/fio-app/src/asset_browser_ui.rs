@@ -153,7 +153,7 @@ pub(crate) struct Browser {
     /// The Tint button's picker, open on this brush with this colour.
     tint: Option<(fio_world::Handle, [u8; 3])>,
     maps_packages: bool,
-    maps: Option<Vec<String>>,
+    maps: Option<Vec<std::path::PathBuf>>,
     map_selected: Option<usize>,
     audio_mode: &'static str,
     lengths: HashMap<String, Option<f64>>,
@@ -1001,15 +1001,22 @@ impl App {
 
     fn maps_tab(&mut self, ui: &mut egui::Ui, rest: Rect) {
         let f = crate::qt::font(ui);
-        let folder = self.root.join(if self.ui.assets.maps_packages { "packages" } else { "maps" });
+        // The project's, and where this Fio keeps the user's (Rust only: a
+        // built one's exports and saved maps are outside it).
+        let folders = |packages: bool| match packages {
+            true => vec![self.root.join("packages"), fio_app::user_paths::writable_dir(&self.root, "packages")],
+            false if fio_app::user_paths::is_packaged() => vec![self.root.join("maps"), fio_app::user_paths::user_maps_dir()],
+            false => vec![self.root.join("maps")],
+        };
+        let found = self.ui.assets.maps.is_none().then(|| ab::files_in(&folders(self.ui.assets.maps_packages), self.ui.assets.maps_packages));
         let b = &mut self.ui.assets;
-        if b.maps.is_none() {
-            b.maps = Some(if b.maps_packages { ab::packages_list(&folder) } else { ab::maps_list(&folder) });
+        if let Some(found) = found {
+            b.maps = Some(found);
             b.map_selected = None;
         }
         let files = b.maps.clone().unwrap_or_default();
         ui.painter_at(rest).rect_filled(rest, 0.0, TREE_BG);
-        let mut open: Option<String> = None;
+        let mut open: Option<std::path::PathBuf> = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
             egui::ScrollArea::vertical().id_salt("asset-maps").auto_shrink(false).show_rows(ui, LIST_ROW_H, files.len().max(1), |ui, range| {
                 if files.is_empty() {
@@ -1026,7 +1033,8 @@ impl App {
                     } else if resp.hovered() {
                         ui.painter().rect_filled(row, 0.0, ROW_HOVER);
                     }
-                    ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, &files[i], f.clone(), Color32::from_gray(0xdd));
+                    ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, files[i].file_name().unwrap_or_default().to_string_lossy(), f.clone(), Color32::from_gray(0xdd));
+                    let resp = resp.on_hover_text(files[i].display().to_string());
                     if resp.clicked() {
                         b.map_selected = Some(i);
                     }
@@ -1036,11 +1044,11 @@ impl App {
                 }
             });
         });
-        if let Some(name) = open {
+        if let Some(path) = open {
             if self.ui.assets.maps_packages {
-                self.guard_unsaved(menus::Pending::Package(folder.join(name)));
+                self.guard_unsaved(menus::Pending::Package(path));
             } else {
-                self.guard_unsaved(menus::Pending::Open(crate::loading::Source::File(folder.join(name))));
+                self.guard_unsaved(menus::Pending::Open(crate::loading::Source::File(path)));
             }
         }
     }

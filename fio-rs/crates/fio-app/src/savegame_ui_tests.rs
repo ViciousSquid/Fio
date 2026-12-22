@@ -199,7 +199,7 @@ fn a_load_from_the_editor_opens_the_map() {
     fio_format::savegame::write(file(&a, "lost.fiosave"), &lost).unwrap();
     has(
         &run(&mut a, "load lost"),
-        "[Warning] load: map '../gone.json' not found; applying to the currently loaded level instead.",
+        "[Warning] load: map '../gone.json' not found; applying to the currently loaded world instead.",
     );
     assert!(a.playing());
 }

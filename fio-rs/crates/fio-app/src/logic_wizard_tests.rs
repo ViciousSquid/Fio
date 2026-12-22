@@ -72,7 +72,9 @@ fn every_scenario_leaves_in_the_map_what_pythons_does() {
     for (row, case) in cases.iter().enumerate() {
         let (sc, want) = (&SCENARIOS[row], case.get("scenario").unwrap());
         for (k, v) in [("id", sc.id), ("title", sc.title), ("icon", sc.icon), ("short", sc.short), ("desc", sc.desc)] {
-            assert_eq!(v, text(want, k), "{}", sc.id);
+            // Rust says "world" (PARITY.md).
+            let said = text(want, k).replace("Level Exit", "World Exit").replace("changes level", "changes world").replace("level changer", "world changer");
+            assert_eq!(v, said, "{}", sc.id);
         }
         let wiring: Vec<Value> = sc
             .wiring
@@ -81,7 +83,7 @@ fn every_scenario_leaves_in_the_map_what_pythons_does() {
             .collect();
         assert_eq!(&Value::Array(wiring), want.get("wiring").unwrap(), "{}", sc.id);
         let roles: Vec<Value> =
-            sc.roles.iter().map(|r| Value::Array([r.id, r.kind, r.desc].map(|s| Value::Str(s.into())).to_vec())).collect();
+            sc.roles.iter().map(|r| Value::Array([r.id, r.kind, &r.desc.replace("world changer", "level changer")].map(|s| Value::Str(s.into())).to_vec())).collect();
         assert_eq!(&Value::Array(roles), want.get("roles").unwrap(), "{}", sc.id);
         let own = want.get("params").unwrap().as_array().unwrap().first();
         assert_eq!(own.is_some(), sc.once.is_some());

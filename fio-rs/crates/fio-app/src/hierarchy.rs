@@ -244,6 +244,7 @@ fn searchable(w: &World, o: ObjectRef) -> String {
             add(&name_in(p).unwrap_or_default());
             add(p.get("type").and_then(Value::as_str).unwrap_or_default());
             add(&w.things.kind[r]);
+            add(crate::props::shown_kind(&w.things.kind[r]));
         }
     }
     text.to_lowercase()

@@ -51,32 +51,6 @@ fn asset_root(path: &str) -> Option<String> {
     }
 }
 
-/// `%XX` escapes decoded (a URI reference's path); the text as it is when
-/// an escape is malformed or decodes to something not UTF-8.
-fn percent_decode(text: &str) -> String {
-    let b = text.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            let hex = std::str::from_utf8(&b[i + 1..i + 3])
-                .ok()
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            match hex {
-                Some(v) => {
-                    out.push(v);
-                    i += 3;
-                    continue;
-                }
-                None => return text.to_string(),
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
-}
-
 /// `companion_path(model, name)`: `name` beside the model, confined to the
 /// model's assets folder; None when refused.
 pub fn companion(model: &str, name: &str) -> Option<String> {
@@ -94,7 +68,7 @@ struct Neighbours<'a> {
 
 impl gltf::External for Neighbours<'_> {
     fn resolve(&mut self, uri: &str) -> Option<String> {
-        companion(self.model, &percent_decode(uri))
+        companion(self.model, &gltf::percent_decode(uri))
     }
     fn read(&mut self, path: &str) -> Option<Vec<u8>> {
         self.src.bytes(path)
@@ -146,7 +120,7 @@ pub fn textures(src: &mut dyn AssetSource, path: &str, g: &Gltf) -> Vec<Option<T
                     format!("{path}#material{i}"),
                 )),
                 TextureRef::Uri(uri) => {
-                    Some(model_obj::resolve_texture(src, dir, &percent_decode(uri)))
+                    Some(model_obj::resolve_texture(src, dir, &gltf::percent_decode(uri)))
                 }
             }
         })
@@ -457,8 +431,8 @@ mod tests {
             ),
             None
         );
-        assert_eq!(percent_decode("a%20b%2Fc.png"), "a b/c.png");
-        assert_eq!(percent_decode("bad%zz"), "bad%zz");
+        assert_eq!(gltf::percent_decode("a%20b%2Fc.png"), "a b/c.png");
+        assert_eq!(gltf::percent_decode("bad%zz"), "bad%zz");
         assert_eq!(
             data_uri_bytes("data:image/png;base64,QUJD").as_deref(),
             Some(&b"ABC"[..])

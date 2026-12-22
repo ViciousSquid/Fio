@@ -193,6 +193,55 @@ pub fn map_references(doc: &Map) -> Vec<String> {
     out
 }
 
+/// The maps only a wire or a console command leads to: `ChangeLevel` with a
+/// name, `map <name>` (Rust only).
+pub fn wire_maps(doc: &Map) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |name: &str| {
+        let name = pycompat::py_strip(name).trim_matches('"');
+        if !name.is_empty() {
+            let json = pycompat::lower(name).ends_with(".json");
+            out.push(if json { name.to_string() } else { format!("{name}.json") });
+        }
+    };
+    let commands = |line: &str, add: &mut dyn FnMut(&str)| {
+        for c in line.split([';', '\n']) {
+            if let Some(("map", name)) = pycompat::py_strip(c).split_once(' ') {
+                add(name);
+            }
+        }
+    };
+    // What the level changers are called: `Trigger` with a name goes there too.
+    let texts = |e: &Map, k: &str| {
+        let props = e.get("properties").and_then(Value::as_object);
+        [Some(e), props].into_iter().flatten().filter_map(|r| r.get(k)?.as_str().map(pycompat::lower)).collect::<Vec<_>>()
+    };
+    let mut changers = BTreeSet::new();
+    for e in entities(doc).filter(|e| texts(e, "type").iter().any(|t| t.replace('_', "") == "levelchanger")) {
+        changers.extend(texts(e, "id").into_iter().chain(texts(e, "name")));
+    }
+    for e in entities(doc) {
+        let props = e.get("properties").and_then(Value::as_object);
+        for rec in [Some(e), props].into_iter().flatten() {
+            if let Some(line) = rec.get("command").and_then(Value::as_str) {
+                commands(line, &mut add);
+            }
+            let wires = ["io_connections", "_io_connections"].into_iter().filter_map(|k| rec.get(k)?.as_array());
+            for wire in wires.flatten() {
+                let text = |k| wire.get(k).and_then(Value::as_str).unwrap_or("");
+                let leads = ["target_id", "target"].iter().any(|k| changers.contains(&pycompat::lower(text(k))));
+                match pycompat::lower(text("input")).as_str() {
+                    "changelevel" => add(text("parameter")),
+                    "trigger" if leads => add(text("parameter")),
+                    "runcommand" | "setcommand" | "trigger" => commands(text("parameter"), &mut add),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
 fn real(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
@@ -218,6 +267,13 @@ pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &m
     if collected.contains(&abs) || !abs.is_file() {
         return;
     }
+    // Each file once, however it is written: maps in folders that name each
+    // other by `../` would be new for ever (Rust only).
+    let named = |p: &Path| p.file_name().map(|n| pycompat::lower(&n.to_string_lossy()));
+    let this = real(&abs);
+    if collected.iter().any(|c| named(c) == named(&abs) && real(c) == this) {
+        return;
+    }
     collected.insert(abs.clone());
     let shown = abs.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let doc = match std::fs::read(&abs).ok().and_then(|b| fio_json::parse_bytes(&b).ok()) {
@@ -228,7 +284,13 @@ pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &m
         }
     };
     let maps_root = root.join("maps");
-    for target in map_references(&doc) {
+    let mut targets = map_references(&doc);
+    for target in wire_maps(&doc) {
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    for target in targets {
         if Path::new(&target).is_absolute() {
             errors.push(format!("Skipped map outside the project: '{target}' referenced in {shown}"));
             continue;
@@ -304,5 +366,43 @@ mod tests {
         let doc = doc.as_object().unwrap();
         assert_eq!(map_references(doc), ["next.json", "boss.JSON"]);
         assert_eq!(cutscene_references(doc).into_iter().collect::<Vec<_>>(), ["cutscenes/intro.json"]);
+    }
+
+    #[test]
+    fn maps_only_a_wire_leads_to() {
+        let doc = r#"{"things": [
+            {"type": "levelchanger", "properties": {"id": "c", "name": "Way out"}},
+            {"type": "logic_command", "properties": {"id": "k", "command": "god; map by_command"}},
+            {"type": "logic_relay", "properties": {"id": "r"}, "io_connections": [
+                {"input": "ChangeLevel", "target_id": "c", "parameter": "by wire"},
+                {"input": "Trigger", "target": "Way Out", "parameter": "by_trigger.json"},
+                {"input": "Trigger", "target": "someone", "parameter": "no map"},
+                {"input": "RunCommand", "target_id": "k", "parameter": "map by_run"}]}],
+            "brushes": [{"id": "b", "io_connections": [{"input": "changelevel", "target_id": "c", "parameter": "by_brush"}]}]}"#;
+        let doc = fio_json::parse(doc).unwrap();
+        let mut maps = wire_maps(doc.as_object().unwrap());
+        maps.sort();
+        assert_eq!(maps, ["by wire.json", "by_brush.json", "by_command.json", "by_run.json", "by_trigger.json"]);
+    }
+
+    #[test]
+    fn maps_that_lead_in_circles_are_each_found_once() {
+        let root = std::env::temp_dir().join(format!("fio-circles-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("maps/sub")).unwrap();
+        let put = |name: String, to: &[&str]| {
+            let things: Vec<String> = to.iter().map(|t| format!(r#"{{"type": "levelchanger", "properties": {{"target_map": "{t}"}}}}"#)).collect();
+            std::fs::write(root.join("maps").join(name), format!(r#"{{"things": [{}]}}"#, things.join(","))).unwrap();
+        };
+        put("a.json".into(), &["a.json", "sub/b.json", "../maps/a.json", "./a.json", "chain0"]);
+        put("sub/b.json".into(), &["../sub/c.json", "../a.json", "../sub/../sub/b.json"]);
+        put("sub/c.json".into(), &["../sub/b.json", "a.json"]);
+        for i in 0..400 {
+            put(format!("chain{i}.json"), &[&format!("chain{}", (i + 1) % 400)]);
+        }
+        let (mut found, mut errors) = (BTreeSet::new(), Vec::new());
+        collect_map_dependencies(&root, &root.join("maps/a.json"), &mut found, &mut errors);
+        assert_eq!((found.len(), errors), (403, vec![]));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

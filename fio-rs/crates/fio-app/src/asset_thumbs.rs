@@ -423,7 +423,7 @@ pub fn load_glb_mesh(index: &AssetIndex, rel: &str) -> Option<ThumbMesh> {
                     TextureRef::Uri(uri) if uri.starts_with("data:") => {
                         model_glb::data_uri_bytes(uri)?
                     }
-                    TextureRef::Uri(uri) => index.bytes(&model_glb::companion(rel, uri)?)?,
+                    TextureRef::Uri(uri) => index.bytes(&model_glb::companion(rel, &fio_format::gltf::percent_decode(uri))?)?,
                 };
                 texture_array(&bytes)
             });

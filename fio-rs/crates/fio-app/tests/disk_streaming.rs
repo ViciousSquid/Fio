@@ -75,8 +75,9 @@ fn same(at: &str, a: &Side, b: &Side, x: &Scene, y: &Scene) {
             .collect()
     };
     assert_eq!(
-        (x.brushes_drawn, x.lights_version),
-        (y.brushes_drawn, y.lights_version),
+        // (Each scene's versions count from a place of its own.)
+        (x.brushes_drawn, x.lights_version as u32),
+        (y.brushes_drawn, y.lights_version as u32),
         "{at}"
     );
     assert!(bits(x) == bits(y), "{at}: triangles");

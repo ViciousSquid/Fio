@@ -574,7 +574,7 @@ const SAVE_MODES: &[(&str, &str)] = &[("full", "Full"), ("delta", "Delta"), ("bo
 /// `_SAVE_MODE_DESCS`.
 pub fn save_mode_desc(mode: &str) -> &'static str {
     match mode {
-        "delta" => "Saves only changes from the original level. Smallest file size but requires the base map.",
+        "delta" => "Saves only changes from the original world. Smallest file size but requires the base map.",
         "both" => "Saves a compact delta plus a complete fallback snapshot.",
         _ => "Complete, self-contained save. Largest file size.",
     }

@@ -91,6 +91,28 @@ fn a_package_is_exported_and_played_without_the_project() {
     b.file_chosen(away.join("maps/own.json"), 0, FileFor::OpenMap);
     assert!(b.package.is_none() && bytes("assets/textures/only.png").is_none());
 
+    // Tools > Play Game Package and the asset browser's list end the same.
+    let mut opened = Vec::new();
+    for by_menu in [true, false] {
+        b.proceed(Pending::New);
+        assert!(b.package.is_none());
+        if by_menu {
+            b.file_chosen(file.clone(), 0, FileFor::PlayPackage);
+        } else {
+            b.guard_unsaved(Pending::Package(file.clone()));
+        }
+        assert!(b.package.is_some());
+        opened.push((b.ed.world.to_level(), b.ui.status.clone(), b.playing(), bytes("assets/textures/only.png")));
+    }
+    assert!(opened[0] == opened[1]);
+    b.file_chosen(away.join("maps/own.json"), 0, FileFor::OpenMap);
+    // Settings say whether it opens in the editor or as the game alone.
+    b.ui.settings.path = away.join("settings.ini");
+    for (set, stays) in [("True", true), ("False", false)] {
+        std::fs::write(&b.ui.settings.path, format!("[Kiosk]\nlaunch_in_editor = {set}\n")).unwrap();
+        assert_eq!(b.packages_open_in_editor(), stays);
+    }
+
     // What is no package leaves the open map alone.
     b.play_package(&away.join("maps/own.json"));
     assert!(b.package.is_none() && b.ed.path.as_ref().unwrap().ends_with("maps/own.json"));

@@ -520,7 +520,7 @@ mod tests {
                     ..TickInput::default()
                 },
             );
-            if s.players.hud.hud_message == "[RMB] Complete Level" {
+            if s.players.hud.hud_message == "[RMB] Complete World" {
                 shown = true;
                 break;
             }

@@ -46,7 +46,10 @@ impl Inspected {
         let props = &things.props[r];
         let text = |key: &str| props.get(key).filter(|v| v.truthy()).map(py_str);
         self.title = text("name").unwrap_or_else(|| "Entity".into());
-        self.subtitle = text("type").unwrap_or_else(|| things.kind[r].to_string());
+        self.subtitle = {
+            let kind = text("type").unwrap_or_else(|| things.kind[r].to_string());
+            crate::props::shown_kind(&kind).to_string()
+        };
         let place = ["x", "y", "z"].into_iter().zip(things.pos[r].to_array());
         let mut rows: Vec<(String, String)> = props
             .iter()

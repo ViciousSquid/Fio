@@ -535,7 +535,8 @@ fn archive_audio(index: &AssetIndex, archive: &str, folder: &str) -> Vec<String>
     };
     let mut found: Vec<String> = Vec::new();
     if let Ok(bytes) = std::fs::File::open(index.root().join(archive)) {
-        if let Ok(zip) = fio_format::zip::ZipArchive::new(std::io::BufReader::new(bytes)) {
+        let zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(bytes)).ok();
+        if let Some(zip) = zip.and_then(|mut z| fio_format::asset_archive::readable(&mut z).ok().map(|()| z)) {
             let set: std::collections::BTreeSet<String> = zip.entries().iter().filter(|e| !e.name.ends_with('/')).map(|e| e.name.clone()).filter(|m| valid(m)).collect();
             found.extend(set);
         }
@@ -736,6 +737,19 @@ pub fn packages_list(folder: &std::path::Path) -> Vec<String> {
         .unwrap_or_default();
     files.sort();
     files
+}
+
+/// The maps, or packages, of `folders`, one folder's after another's; a
+/// folder named twice counts once.
+pub fn files_in(folders: &[std::path::PathBuf], packages: bool) -> Vec<std::path::PathBuf> {
+    let list = if packages { packages_list } else { maps_list };
+    let mut out: Vec<std::path::PathBuf> = Vec::new();
+    for (i, folder) in folders.iter().enumerate() {
+        if !folders[..i].contains(folder) {
+            out.extend(list(folder).into_iter().map(|n| folder.join(n)));
+        }
+    }
+    out
 }
 
 // -- the grid -------------------------------------------------------------
@@ -1165,5 +1179,18 @@ mod tests {
         assert_eq!(g.index_at(5, 5), Some(0));
         assert_eq!(g.index_at(3, 3), None);
         assert_eq!(g.visible_rows(0, 10), vec![0, 1]);
+    }
+
+    #[test]
+    fn the_maps_tab_lists_the_projects_and_the_users_packages() {
+        let dir = std::env::temp_dir().join(format!("fio-maps-tab-{}", std::process::id()));
+        let (a, b) = (dir.join("app/packages"), dir.join("user/packages"));
+        for (d, f) in [(&a, "one.fiopak"), (&b, "Two.FIOPAK"), (&b, "note.txt"), (&b, "map.json")] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        assert_eq!(files_in(&[a.clone(), b.clone(), a.clone()], true), [a.join("one.fiopak"), b.join("Two.FIOPAK")]);
+        assert_eq!(files_in(&[a, b.clone()], false), [b.join("map.json")]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

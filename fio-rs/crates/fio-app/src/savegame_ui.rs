@@ -599,7 +599,7 @@ impl App {
     fn load_from_editor(&mut self, save: ReadSave) {
         let map = save.data.get("map").filter(|m| m.truthy()).map(py_str);
         let Some(map) = map else {
-            self.log("Warning", "load: save has no map reference; using the currently loaded level.");
+            self.log("Warning", "load: save has no map reference; using the currently loaded world.");
             return self.play_save(save, false);
         };
         let path = match self.find_map(&format!("maps/{}", base_name(&map))) {
@@ -612,7 +612,7 @@ impl App {
         } else {
             self.log(
                 "Warning",
-                format!("load: map '{map}' not found; applying to the currently loaded level instead."),
+                format!("load: map '{map}' not found; applying to the currently loaded world instead."),
             );
             self.play_save(save, false);
         }
@@ -644,7 +644,7 @@ impl App {
             self.toggle_play();
         }
         if !self.playing() {
-            return self.log("Error", "load: failed to enter play mode (is there a Player Start in the level?).");
+            return self.log("Error", "load: failed to enter play mode (is there a Player Start in the world?).");
         }
         let serial = self.saves.start_load();
         let (path, map, root) = (save.path.clone(), self.map_file_name(), self.root.clone());

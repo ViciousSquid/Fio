@@ -1032,7 +1032,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::StartPrimary => {
             label_cell(ui, "Start", enabled);
             let primary = st.primary_start;
-            let t = "Play starts at the primary PlayerStart, as does a LevelChanger whose Destination Spawn is <Primary>. \
+            let t = "Play starts at the primary PlayerStart, as does a WorldChanger whose Destination Spawn is <Primary>. \
                      To move it, make another PlayerStart primary.";
             if tip(check(ui, "Primary", primary, enabled && !primary), t).clicked() && enabled && !primary {
                 st.make_primary = true;
@@ -1767,7 +1767,7 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
             (ui.available_width() - 4.0).max(160.0),
             "",
             enabled,
-            "Stores that share a name share their values, across level transitions and with plugins.",
+            "Stores that share a name share their values, from world to world and with plugins.",
         );
         if let Some(t) = r {
             put(st.thing, b, "store_name", Value::Str(t.trim().to_string()), refused);

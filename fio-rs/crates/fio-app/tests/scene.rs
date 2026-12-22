@@ -585,3 +585,19 @@ fn filtered_entities_are_not_drawn_in_the_3d_view() {
     s.sync_entities(&ed.world, None, [0.0; 3]);
     assert_eq!(drawn(&mut s), all);
 }
+
+/// A renderer keeps what it uploaded until a version moves, so a world's
+/// scene never starts at versions an earlier one's reached: the pictures of
+/// the world left would stay in the next.
+#[test]
+fn a_new_worlds_versions_are_no_earlier_worlds() {
+    let made = || {
+        let mut s = Scene::new();
+        s.sprites.update(&s.entities, true, [0.0; 3], |_| None);
+        [s.sprites.version, s.sprites.play_version, s.entities.version(), s.generation, s.lights_version, s.placed.version, s.marks.version]
+    };
+    let (first, second) = (made(), made());
+    for (a, b) in first.into_iter().zip(second) {
+        assert!(b > a + 1_000_000, "{first:?} {second:?}");
+    }
+}

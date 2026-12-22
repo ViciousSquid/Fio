@@ -1237,8 +1237,14 @@ impl App {
                 ppp: full.pixels_per_point,
                 capture: last,
                 grey: (self.ui.grey > 0.0).then(|| {
-                    let (r, k) = (self.ui.play_at, full.pixels_per_point);
-                    fio_app::grey_start::Grey { amount: self.ui.grey, keep: [r.left() * k, r.top() * k, r.right() * k, r.bottom() * k] }
+                    // Play and the dialogs open over it all.
+                    let k = full.pixels_per_point;
+                    let rects = std::iter::once(self.ui.play_at).chain(crate::qt::dialogs_shown(&self.egui_ctx));
+                    let mut keep = [[0.0; 4]; fio_app::grey_start::KEPT];
+                    for (to, r) in keep.iter_mut().zip(rects) {
+                        *to = [r.left() * k, r.top() * k, r.right() * k, r.bottom() * k];
+                    }
+                    fio_app::grey_start::Grey { amount: self.ui.grey, keep }
                 }),
             };
             self.last_views.clone_from(&frame.views);

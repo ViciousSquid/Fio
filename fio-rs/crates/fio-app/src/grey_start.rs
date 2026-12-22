@@ -1,4 +1,5 @@
-//! The grey start (Rust only): Fio opens in greys with Play alone in colour,
+//! The grey start (Rust only): Fio opens in greys with Play alone in colour
+//! (and any dialog opened meanwhile),
 //! and the colour comes in by itself. The whole interface is drawn as ever,
 //! into a picture, and one pass puts that on the window in greys; nothing is
 //! made for it, or drawn, once the colour is in.
@@ -57,12 +58,16 @@ impl GreyStart {
 #[derive(Clone, Copy, Debug)]
 pub struct Grey {
     pub amount: f32,
-    /// What keeps its colour: left, top, right, bottom in pixels.
-    pub keep: [f32; 4],
+    /// What keeps its colour: left, top, right, bottom in pixels (0, 0, 0, 0:
+    /// nothing).
+    pub keep: [[f32; 4]; KEPT],
 }
 
+/// Play, and as many dialogs over one another.
+pub const KEPT: usize = 8;
+
 const SHADER: &str = r#"
-struct Grey { keep: vec4<f32>, amount: vec4<f32> };
+struct Grey { amount: vec4<f32>, keep: array<vec4<f32>, 8> };
 @group(0) @binding(0) var<uniform> grey: Grey;
 @group(0) @binding(1) var drawn: texture_2d<f32>;
 @vertex fn grey_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -71,8 +76,10 @@ struct Grey { keep: vec4<f32>, amount: vec4<f32> };
 }
 @fragment fn grey_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(drawn, vec2<i32>(at.xy), 0).rgb;
-    let k = grey.keep;
-    if (at.x >= k.x && at.y >= k.y && at.x < k.z && at.y < k.w) { return vec4<f32>(c, 1.0); }
+    for (var i = 0; i < 8; i++) {
+        let k = grey.keep[i];
+        if (at.x >= k.x && at.y >= k.y && at.x < k.z && at.y < k.w) { return vec4<f32>(c, 1.0); }
+    }
     let l = dot(c, vec3<f32>(0.299, 0.587, 0.114));
     return vec4<f32>(mix(c, vec3<f32>(l), grey.amount.x), 1.0);
 }
@@ -111,7 +118,7 @@ impl GreyPass {
             multiview_mask: None,
             cache: None,
         });
-        let ubuf = d.create_buffer(&wgpu::BufferDescriptor { label, size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let ubuf = d.create_buffer(&wgpu::BufferDescriptor { label, size: 16 * (1 + KEPT as u64), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         GreyPass { pipe, layout, ubuf, drawn: None }
     }
 
@@ -145,8 +152,8 @@ impl GreyPass {
     /// That picture onto `to`, in greys.
     pub fn draw(&self, q: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, to: &wgpu::TextureView, grey: Grey) {
         let Some((_, _, bind)) = &self.drawn else { return };
-        let [l, t, r, b] = grey.keep;
-        let bytes: Vec<u8> = [l, t, r, b, grey.amount, 0.0, 0.0, 0.0].iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
+        let head = [grey.amount, 0.0, 0.0, 0.0];
+        let bytes: Vec<u8> = head.iter().chain(grey.keep.as_flattened()).flat_map(|v| v.to_le_bytes()).collect();
         q.write_buffer(&self.ubuf, 0, &bytes);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("grey start"),

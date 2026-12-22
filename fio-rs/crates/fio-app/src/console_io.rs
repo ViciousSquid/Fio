@@ -245,7 +245,7 @@ impl App {
     }
 
     /// `cmd_spawn`: `spawn prop <item> [value]`, `spawn light`,
-    /// `spawn levelchanger`, `spawn playerstart [name]`.
+    /// `spawn worldchanger`, `spawn playerstart [name]`.
     pub(crate) fn cmd_spawn(&mut self, a: &str) {
         if a.is_empty() {
             return self.log("Error", "Usage: spawn prop health 25   or   spawn light   or   spawn playerstart [name]");
@@ -303,18 +303,18 @@ impl App {
                     self.log("Info", format!("Spawned light at [0, 100, 0] named '{name}'"));
                 }
             }
-            "levelchanger" => {
-                let name = format!("LevelChanger_{n}");
+            "worldchanger" | "levelchanger" => {
+                let name = format!("WorldChanger_{n}");
                 let mut props = Map::new();
                 props.insert("name", str_(&name));
                 props.insert("target_map", str_("Simple_Map_Test.json"));
                 let e = NewEntity { class: "LevelChanger".into(), pos: ints([0, 40, 0]), ctor: None, props };
                 if self.spawn("Spawn", vec![e], false) {
-                    self.log("Info", format!("Spawned LevelChanger at [0, 40, 0] named '{name}'"));
+                    self.log("Info", format!("Spawned WorldChanger at [0, 40, 0] named '{name}'"));
                 }
             }
             "playerstart" | "player_start" | "start" => self.spawn_player_start(parts.get(1).copied()),
-            _ => self.log("Error", format!("Unknown spawn type '{kind}'. Try: prop, light, levelchanger or playerstart")),
+            _ => self.log("Error", format!("Unknown spawn type '{kind}'. Try: prop, light, worldchanger or playerstart")),
         }
     }
 
@@ -571,7 +571,7 @@ impl App {
     pub(crate) fn cmd_portal_list(&mut self) {
         let rows = self.portal_rows();
         if rows.is_empty() {
-            return self.log("Info", "No portals found in the level");
+            return self.log("Info", "No portals found in the world");
         }
         let t = &self.ed.world.things;
         let mut lines = vec![format!("=== PORTALS ({}) ===", rows.len())];

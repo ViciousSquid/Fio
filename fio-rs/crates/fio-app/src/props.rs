@@ -17,6 +17,8 @@ pub const ANGLES: [&str; 8] = ["0°", "45°", "90°", "135°", "180°", "225°",
 /// upper case and continues lower case ("text_offset_x" -> "Text Offset X",
 /// "fov_2d" -> "Fov 2D").
 pub fn title(key: &str) -> String {
+    // Said as the rest of the editor says it (Rust only).
+    let key = if key == "generate_level" { "generate_world" } else { key };
     let mut out = String::with_capacity(key.len());
     let mut prev_cased = false;
     for c in key.chars() {
@@ -81,6 +83,16 @@ pub fn class_of(kind: &str) -> Class {
 impl Class {
     fn is_prop(self) -> bool {
         matches!(self, Class::Prop | Class::PropPhysics)
+    }
+}
+
+/// A kind as a person reads it: maps call a WorldChanger "levelchanger",
+/// as Python does.
+pub fn shown_kind(kind: &str) -> &str {
+    match kind {
+        "levelchanger" | "level_changer" => "worldchanger",
+        "LevelChanger" => "WorldChanger",
+        k => k,
     }
 }
 

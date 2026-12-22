@@ -98,9 +98,9 @@ impl App {
         };
         let seed = procedural::new_seed();
         match self.editor_of(self.generate(&params, seed)) {
-            Ok(next) => self.go_to_level(next, None, format!("a new level (seed {seed})"), spawn, from_game),
+            Ok(next) => self.go_to_level(next, None, format!("a new world (seed {seed})"), spawn, from_game),
             Err(e) => {
-                self.say(ToastLevel::Error, format!("Failed to load level: {e}"));
+                self.say(ToastLevel::Error, format!("Failed to load world: {e}"));
                 false
             }
         }
@@ -113,9 +113,9 @@ impl App {
         let start = pick_start_named(&next.world, spawn);
         let refused = match (spawn, &start) {
             (Some(s), None) => {
-                Some(format!("LevelChanger: destination spawn '{s}' was not found in '{name}'"))
+                Some(format!("WorldChanger: destination spawn '{s}' was not found in '{name}'"))
             }
-            (None, None) if from_game && self.playing() => Some(format!("Level change: '{name}' has no Player Start")),
+            (None, None) if from_game && self.playing() => Some(format!("World change: '{name}' has no Player Start")),
             _ => None,
         };
         if let Some(text) = refused {
@@ -196,7 +196,7 @@ impl App {
                 self.ui.generated = Some(self.ed.undo_serial());
                 self.say(ToastLevel::Success, "Generated map loaded (not saved yet)".into());
             }
-            Err(e) => self.say(ToastLevel::Error, format!("Failed to load level: {e}")),
+            Err(e) => self.say(ToastLevel::Error, format!("Failed to load world: {e}")),
         }
     }
 }

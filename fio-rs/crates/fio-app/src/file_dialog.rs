@@ -582,7 +582,7 @@ mod tests {
         std::fs::create_dir_all(t.join("sub")).unwrap();
         std::fs::write(t.join("a.json"), "{}").unwrap();
         std::fs::write(t.join("b.txt"), "").unwrap();
-        let open = FileDialog::open("Load Level", &t, &MAPS, Vec::new());
+        let open = FileDialog::open("Load World", &t, &MAPS, Vec::new());
         assert_eq!(open.named(" "), Named::Nothing);
         assert_eq!(open.named("sub"), Named::Folder(t.join("sub")));
         assert_eq!(open.named("sub/.."), Named::Folder(t.clone()));
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(open.named(&t.join("a.json").to_string_lossy()), Named::File(t.join("a.json")));
         assert!(matches!(open.named("c.json"), Named::Refused(_)));
 
-        let save = FileDialog::save("Save Level As", &t.join("a.json"), &MAPS, Vec::new());
+        let save = FileDialog::save("Save World As", &t.join("a.json"), &MAPS, Vec::new());
         assert_eq!((save.folder(), save.name.as_str()), (t.as_path(), "a.json"));
         assert_eq!(save.named("a"), Named::Replace(t.join("a.json")));
         assert_eq!(save.named("sub/new"), Named::File(t.join("sub/new.json")));

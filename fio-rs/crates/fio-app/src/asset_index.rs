@@ -81,6 +81,8 @@ pub struct AssetIndex {
     archives: Vec<Archive>,
     /// The archives there were, one refused included, as they were.
     on_disk: Vec<(PathBuf, Option<(u128, u64)>)>,
+    /// The archives there that are not used, and why.
+    pub refused: Vec<String>,
 }
 
 fn look(root: &Path) -> Vec<(PathBuf, Option<(u128, u64)>)> {
@@ -99,12 +101,16 @@ impl std::fmt::Debug for AssetIndex {
     }
 }
 
-fn index_archive(path: &Path, kind: Kind) -> Option<Archive> {
+fn index_archive(path: &Path, kind: Kind, refused: &mut Vec<String>) -> Option<Archive> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let refuse = |why: &dyn std::fmt::Display| eprintln!("[Assets] Cannot read {name}: {why}");
+    let mut refuse = |why: &dyn std::fmt::Display| {
+        eprintln!("[Assets] Cannot read {name}: {why}");
+        refused.push(format!("{name} is not used: {why}"));
+    };
     let meta = std::fs::metadata(path).ok()?;
     let file = std::fs::File::open(path).map_err(|e| refuse(&e)).ok()?;
-    let zip = ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| refuse(&e)).ok()?;
+    let mut zip = ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| refuse(&e)).ok()?;
+    asset_archive::readable(&mut zip).map_err(|e| refuse(&e)).ok()?;
     let admitted = asset_archive::admit(zip.entries(), kind).map_err(|e| refuse(&e)).ok()?;
     let mut members = HashMap::new();
     let mut folded = HashMap::new();
@@ -143,13 +149,14 @@ impl AssetIndex {
     /// Index `root`'s `assets/*.fiopak` (`prepare_asset_archives`).
     pub fn scan(root: &Path) -> AssetIndex {
         let on_disk = look(root);
-        let archives = asset_archive::mounted(root).into_iter().filter_map(|(kind, p)| index_archive(&p, kind)).collect();
-        AssetIndex { root: root.to_path_buf(), archives, on_disk }
+        let mut refused = Vec::new();
+        let archives = asset_archive::mounted(root).into_iter().filter_map(|(kind, p)| index_archive(&p, kind, &mut refused)).collect();
+        AssetIndex { root: root.to_path_buf(), archives, on_disk, refused }
     }
 
     /// An index of loose files only (tests, a project with no archives).
     pub fn loose(root: &Path) -> AssetIndex {
-        AssetIndex { root: root.to_path_buf(), archives: Vec::new(), on_disk: Vec::new() }
+        AssetIndex { root: root.to_path_buf(), archives: Vec::new(), on_disk: Vec::new(), refused: Vec::new() }
     }
 
     pub fn root(&self) -> &Path {
@@ -172,22 +179,24 @@ impl AssetIndex {
             return None;
         }
         let key = crate::asset_browser::casefold(rel);
-        self.archives.iter().find_map(|a| {
-            let m = a.members.get(rel).or_else(|| a.folded.get(&key).and_then(|n| a.members.get(n)))?;
-            Some((a, m))
-        })
+        let of = |a: &'_ Archive| a.members.contains_key(rel) || a.folded.contains_key(&key);
+        // The played package is the last archive.
+        let own = asset_archive::is_own(&self.root, rel);
+        let a = if own { self.archives.iter().rev().find(|a| of(a)) } else { self.archives.iter().find(|a| of(a)) }?;
+        let m = a.members.get(rel).or_else(|| a.folded.get(&key).and_then(|n| a.members.get(n)))?;
+        Some((a, m))
     }
 
     /// Whether `rel` is a loose file.
     pub fn is_loose_file(&self, rel: &str) -> bool {
-        self.full(rel).is_file()
+        !asset_archive::is_own(&self.root, rel) && self.full(rel).is_file()
     }
 
     /// `asset_stamp`.
     pub fn stamp(&self, rel: &str) -> Option<Stamp> {
         let full = self.full(rel);
         if let Ok(meta) = std::fs::metadata(&full) {
-            if !meta.is_dir() {
+            if !meta.is_dir() && !asset_archive::is_own(&self.root, rel) {
                 let (mtime_ns, size) = signature(&meta);
                 return Some(Stamp::File { mtime_ns, size });
             }
@@ -207,7 +216,7 @@ impl AssetIndex {
     pub fn has_sound(&self, rel: &str) -> bool {
         let folder = rel.split('/').nth(1).unwrap_or("");
         let name = format!("{folder}.fiopak");
-        if !self.root.join("assets").join(&name).is_file() {
+        if asset_archive::is_own(&self.root, rel) || !self.root.join("assets").join(&name).is_file() {
             return self.exists(rel);
         }
         self.archives.iter().any(|a| a.file_name == name && a.members.contains_key(rel))
@@ -216,7 +225,7 @@ impl AssetIndex {
     /// `asset_bytes`: the loose file, else the archive member.
     pub fn bytes(&self, rel: &str) -> Option<Vec<u8>> {
         let full = self.full(rel);
-        if full.is_file() {
+        if self.is_loose_file(rel) {
             return std::fs::read(full).ok();
         }
         let (a, m) = self.find(rel)?;

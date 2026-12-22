@@ -303,10 +303,21 @@ impl Library {
         }
     }
 
+    /// The played package's own sound of this name (Rust only).
+    fn package_own(&mut self, rel: &str) -> Option<Vec<u8>> {
+        if !fio_format::asset_archive::is_own(&self.root, rel) {
+            return None;
+        }
+        self.user_packs.as_mut().and_then(|f| f(rel))
+    }
+
     /// The bytes of `name` and the keys to cache it under; a file not
     /// there is reported (`_report_missing_sound`).
     fn find_bytes(&mut self, name: &str) -> Option<(Vec<String>, Vec<u8>)> {
         if let Some(rel) = explicit_rel(name) {
+            if let Some(d) = self.package_own(&rel) {
+                return Some((vec![rel], d));
+            }
             let folder = rel.split('/').nth(1).unwrap_or("sounds").to_string();
             let archive = self.root.join("assets").join(format!("{folder}.fiopak"));
             if archive.is_file() {
@@ -326,6 +337,9 @@ impl Library {
         }
         let clean = basename(name).to_string();
         let member = format!("assets/sounds/{clean}");
+        if let Some(d) = self.package_own(&member) {
+            return Some((vec![clean, member], d));
+        }
         let archive = self.root.join("assets").join("sounds.fiopak");
         if archive.is_file() {
             if let Some(d) = read_member(&archive, &member, "assets/sounds") {
@@ -344,10 +358,11 @@ impl Library {
     }
 
     /// Every sound but the game's own is read again when next asked for (a
-    /// game package's archive came or went).
-    pub fn forget_level(&mut self) {
+    /// game package's archive came or went), and of those the package's own
+    /// (`own`, by project path).
+    pub fn forget_level(&mut self, own: impl Fn(&str) -> bool) {
         let core = &self.core;
-        self.pool.retain(|k, _| core.contains(k));
+        self.pool.retain(|k, _| core.contains(k) && !own(k) && !own(&format!("assets/sounds/{k}")));
         self.missing.clear();
     }
 
@@ -401,7 +416,10 @@ fn preload_jobs(root: &Path) -> Vec<(Vec<String>, Source)> {
     let mut jobs = Vec::new();
     if archive.is_file() {
         let Ok(file) = std::fs::File::open(&archive) else { return jobs };
-        let Ok(zip) = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)) else { return jobs };
+        let Ok(mut zip) = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)) else { return jobs };
+        if fio_format::asset_archive::readable(&mut zip).is_err() {
+            return jobs;
+        }
         let mut members: Vec<String> = zip
             .names()
             .filter(|n| !n.ends_with('/') && valid_member(n, "assets/sounds"))
@@ -442,6 +460,7 @@ fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>
     }
     let file = std::fs::File::open(archive).ok()?;
     let mut zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    fio_format::asset_archive::readable(&mut zip).ok()?;
     let entry = zip.entry(member).filter(|e| e.file_size <= MAX_AUDIO_BYTES)?.clone();
     zip.read_entry(&entry).ok()
 }

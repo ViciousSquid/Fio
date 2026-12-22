@@ -1642,7 +1642,7 @@ pub const MONSTER: &[Field] = &[
                 invert: false,
                 tip: "Wakes when an enemy comes within sight range: the player,\nor a monster of an enemy team",
             },
-            Field::Check { key: "dead", label: "Dead", default: false, invert: false, tip: "Placed in dead/inactive state at level start" },
+            Field::Check { key: "dead", label: "Dead", default: false, invert: false, tip: "Placed in dead/inactive state at world start" },
             Field::Check {
                 key: "non_hostile",
                 label: "Non-hostile",
@@ -1908,7 +1908,7 @@ pub const SHAKE: &[Field] = &[Field::Group {
 const SPAWN_TYPES: &[(&str, &str)] = &[
     ("Decal", "Decal"),
     ("Effect", "Effect"),
-    ("LevelChanger", "LevelChanger"),
+    ("WorldChanger", "LevelChanger"),
     ("Light", "Light"),
     ("LightVolume", "LightVolume"),
     ("LogicCamera", "LogicCamera"),

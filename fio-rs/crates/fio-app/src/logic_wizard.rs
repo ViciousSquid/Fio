@@ -524,10 +524,10 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         id: "level_exit_sequence",
-        title: "Level Exit Sequence",
+        title: "World Exit Sequence",
         icon: "🏁",
-        short: "Trigger plays a sound then changes level after a delay",
-        desc: "COMPLEX — 2 connections, 3 roles.\n\nWhen the player hits an exit trigger, a speaker plays a transition sound (fanfare, door slam) and after a short delay the level changer fires.  Set the delay on the Options page to control the pause between sound and load (e.g. 1.5 seconds for a fanfare to play out).",
+        short: "Trigger plays a sound then changes world after a delay",
+        desc: "COMPLEX — 2 connections, 3 roles.\n\nWhen the player hits an exit trigger, a speaker plays a transition sound (fanfare, door slam) and after a short delay the world changer fires.  Set the delay on the Options page to control the pause between sound and load (e.g. 1.5 seconds for a fanfare to play out).",
         wiring: &[
             wire("trigger", "OnTrigger", "speaker", "PlaySound"),
             wire("trigger", "OnTrigger", "levelchanger", "ChangeLevel"),
@@ -535,7 +535,7 @@ pub const SCENARIOS: &[Scenario] = &[
         roles: &[
             role("trigger", "trigger", "The exit trigger", Some([0, 0, 0])),
             role("speaker", "speaker", "Transition sound effect", Some([64, 64, 0])),
-            role("levelchanger", "levelchanger", "The level changer entity", Some([0, 0, -128])),
+            role("levelchanger", "levelchanger", "The world changer entity", Some([0, 0, -128])),
         ],
         once: None,
     },

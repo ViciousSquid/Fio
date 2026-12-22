@@ -422,8 +422,9 @@ pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or_else(|| ed.world.things.kind[r].to_string());
+            let kind = fio_app::props::shown_kind(&kind);
             if name.is_empty() {
-                kind
+                kind.to_string()
             } else {
                 format!("{kind}: {name}")
             }
@@ -1033,7 +1034,7 @@ impl App {
     /// The window's close button: as File > Exit (unsaved changes ask).
     pub(crate) fn request_close(&mut self) {
         if self.playing() {
-            self.play_or_open();
+            self.toggle_play();
         }
         self.guard_unsaved(menus::Pending::Exit);
     }
@@ -1447,7 +1448,7 @@ impl App {
             ("Monster", Some("Monster")),
             ("Speaker", Some("Speaker")),
             ("Spawner", Some("LogicSpawner")),
-            ("LevelChanger", Some("LevelChanger")),
+            ("WorldChanger", Some("LevelChanger")),
             ("Reflection Probe", Some("ReflectionProbe")),
             ("Shaker", Some("Shake")),
         ];

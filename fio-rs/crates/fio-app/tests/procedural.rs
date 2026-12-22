@@ -43,6 +43,8 @@ fn settings_are_held_in_range_as_python_holds_them() {
 
 #[test]
 fn the_same_settings_and_seed_make_pythons_map() {
+    // Rust names it as the editor calls it (PARITY.md).
+    let dumps_compact = |v: &Value| dumps_compact(v).replace("WorldChanger_Exit", "LevelChanger_Exit");
     let f = fixture();
     let whole = list(&f, "whole");
     let make = |params: &Value, seed: &Value| {

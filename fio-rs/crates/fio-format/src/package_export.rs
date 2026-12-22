@@ -4,20 +4,30 @@
 //! Python reference: `editor/package_exporter.py` (`PackageExporter.export`
 //! and its discovery). The layout itself is [`crate::package`]'s.
 //!
+//! A map is packed as it was saved. (Python rewrites a version-5 map as
+//! version 4 for an early player, which moves some brushes by a rounding.)
+//!
 //! Better than Python: members are compressed on all cores (the archive is
 //! the same whatever their number), one that deflate cannot shrink is
-//! stored, and a package too big for its own player is reported.
+//! stored, and what is written is read back as its player would before it
+//! replaces an older package: one that could not be played (too big, a map
+//! that cannot be read) is an error, not a file.
 
 use crate::fiopak::{MAX_ASSET_ENTRY_BYTES, MAX_TOTAL_ASSET_BYTES};
 use crate::package::{self, MapSource};
-use crate::package_assets::{companion_assets, map_assets, ProjectAssets, Raw, COMPANION_SUFFIXES};
-use crate::pycompat::{lower, py_int, splitext};
+use crate::package_session::PackageSession;
+use crate::asset_archive::{FIOPAK_VERSION, FORMAT_KEY};
+use crate::package_assets::{companion_assets, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
+use crate::pycompat::{lower, splitext};
 use crate::zip::{ZipWriter, DEFLATED, STORED};
-use crate::{level::MAP_VERSION, terrain_stamp};
+use crate::terrain_stamp;
 use fio_json::{DumpOptions, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// This exporter's version, Fio's own.
+pub const EXPORTER_VERSION: &str = "4.0";
 
 /// What the format needs of the rest of the engine.
 pub struct Hooks<'a> {
@@ -26,8 +36,6 @@ pub struct Hooks<'a> {
     pub own_maps: &'a [PathBuf],
     /// `decal_text.font_file(name)`: under `assets/fonts`.
     pub font_file: &'a (dyn Fn(Option<&Value>) -> String + Sync),
-    /// `brush_placement.export_world_level(level)`.
-    pub player_copy: &'a (dyn Fn(&Map) -> Map + Sync),
 }
 
 /// How far an export is, for a progress bar; and the way to stop it.
@@ -70,6 +78,13 @@ fn read_doc(path: &Path, errors: &mut Vec<String>) -> Option<(Vec<u8>, Map)> {
 /// `_resolve_cutscene(name, map_file)`.
 fn resolve_cutscene(root: &Path, name: &str, map_file: &Path, errors: &mut Vec<String>) -> Option<PathBuf> {
     let rel = name.replace('\\', "/");
+    // The user's own comes first, as when it is played.
+    if let Some(user) = crate::user_files::dir(root) {
+        let own = user.join(&rel);
+        if own.is_file() && package::inside(&own, &user.join("cutscenes")) {
+            return Some(own);
+        }
+    }
     let where_ = file_name(map_file);
     let candidate = root.join(&rel);
     let climbs = Path::new(&rel).is_absolute() || rel.split('/').any(|p| p == "..");
@@ -84,13 +99,11 @@ fn resolve_cutscene(root: &Path, name: &str, map_file: &Path, errors: &mut Vec<S
     Some(candidate)
 }
 
-/// `_player_layout(map_file)`: the version-4 copy of a version-5 map.
-fn player_layout(doc: &Map, hooks: &Hooks) -> Option<Map> {
-    let version = doc.get("version").filter(|v| v.truthy()).map_or(Some(0), |v| match py_int(v) {
-        Ok(i) => i64::try_from(i).ok(),
-        _ => None,
-    })?;
-    (version >= MAP_VERSION).then(|| (hooks.player_copy)(doc))
+/// Add `doc`'s [`other_files`] to those found so far.
+fn note(others: &mut BTreeMap<String, bool>, doc: &Value) {
+    for (name, sure) in other_files(doc) {
+        *others.entry(name).or_default() |= sure;
+    }
 }
 
 /// `export(output_path, metadata, current_map_path)`: write the package.
@@ -118,10 +131,13 @@ pub fn export(
     let paths = package::archive_paths(&root, &current, &found);
     let mut manifest = metadata.clone();
     manifest.insert("map_path", Value::Str(paths[0].1.as_str().into()));
+    manifest.insert(FORMAT_KEY, Value::Int(FIOPAK_VERSION));
+    manifest.insert("exporter", Value::Str(format!("Fio Package Exporter {EXPORTER_VERSION}")));
 
     // The maps, their cutscenes, and every asset name in either.
     let mut maps = Vec::new();
     let mut wanted: BTreeSet<String> = BTreeSet::new();
+    let mut others: BTreeMap<String, bool> = BTreeMap::new();
     let mut cutscenes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let (mut entities, mut terrain) = (false, false);
     for (file, archive) in &paths {
@@ -134,12 +150,13 @@ pub fn export(
         };
         entities |= doc.get("things").and_then(Value::as_array).is_some_and(|t| !t.is_empty());
         terrain |= doc.get("terrain_data").is_some_and(Value::truthy);
-        wanted.extend(map_assets(&Value::Object(doc.clone()), hooks.font_file));
+        let whole = Value::Object(doc.clone());
+        wanted.extend(map_assets(&whole, hooks.font_file));
+        note(&mut others, &whole);
         for name in package::cutscene_references(&doc) {
             let Some(path) = resolve_cutscene(&root, &name, file, &mut errors) else { continue };
             let real = path.canonicalize().unwrap_or(path.clone());
-            let base = root.canonicalize().unwrap_or(root.clone());
-            let member = real.strip_prefix(&base).unwrap_or(&real).to_string_lossy().replace('\\', "/");
+            let member = crate::user_files::project_path(&root, &real).unwrap_or_else(|| name.replace('\\', "/"));
             if cutscenes.contains_key(&member) {
                 continue;
             }
@@ -158,6 +175,7 @@ pub fn export(
                             }
                         }
                     }
+                    note(&mut others, &Value::Object(doc));
                     cutscenes.insert(member, raw);
                 }
                 None => cutscenes.extend(std::fs::read(&path).ok().map(|raw| (member, raw))),
@@ -170,9 +188,8 @@ pub fn export(
                 .map_err(|e| errors.push(format!("{}: {e}", file_name(p))))
                 .ok()
         });
-        let copy = player_layout(&doc, hooks);
         let stamp = file.with_extension("paint");
-        let (map, more) = package::prepare_map(archive, &raw, &doc, paint, copy, &file_name(&stamp));
+        let (map, more) = package::prepare_map(archive, &raw, &doc, paint, None, &file_name(&stamp));
         errors.extend(more);
         maps.push(map);
     }
@@ -180,19 +197,28 @@ pub fn export(
     // The assets: the ones named, the game's own (states of monsters,
     // weapons, water, effects) and what models and materials name in turn.
     let mut sources = ProjectAssets::new(&root, &mut errors);
-    let mut pending: Vec<String> = wanted.into_iter().collect();
+    // Those only looking like a file count when they are one.
+    wanted.extend(others.into_iter().filter(|(n, sure)| *sure || sources.resolve(n).is_some()).map(|(n, _)| n));
     let mut prefixes: Vec<&str> = Vec::new();
     if entities {
         prefixes.extend(["assets/sprites/", "assets/textures/effects/", "assets/sounds/"]);
+        // What the game throws about as it is played (Rust only).
+        prefixes.extend(["assets/textures/decals/blood_", "assets/textures/decals/scorch_", "assets/models/barrel", "assets/textures/default."]);
     }
     if terrain {
         prefixes.push("assets/textures/");
     }
-    pending.extend(sources.sources.keys().filter(|n| prefixes.iter().any(|p| n.starts_with(p))).cloned());
+    let mut pending: Vec<String> =
+        sources.sources.keys().filter(|n| prefixes.iter().any(|p| n.starts_with(p))).cloned().collect();
+    pending.extend(wanted);
     let mut assets: BTreeSet<String> = BTreeSet::new();
     while let Some(reference) = pending.pop() {
         let Some(name) = sources.resolve(&reference) else {
             let slashed = reference.replace('\\', "/");
+            // A flag's picture: it is part of Fio, wherever that is.
+            if slashed.contains("/plugins/deathmatch/sprites/") {
+                continue;
+            }
             let outside = slashed.starts_with('/') || Path::new(&reference).is_absolute() || slashed.split('/').any(|p| p == "..");
             let kind = if outside { "Skipped asset outside the project" } else { "Missing asset" };
             errors.push(format!("{kind}: {reference}"));
@@ -201,6 +227,7 @@ pub fn export(
         if !assets.insert(name.clone()) {
             continue;
         }
+        pending.extend(texture_companions(&name).into_iter().filter(|c| sources.sources.contains_key(c)));
         if COMPANION_SUFFIXES.contains(&lower(splitext(&name).1).as_str()) {
             match sources.read(&name) {
                 Ok(data) => pending.extend(companion_assets(&name, &data, &mut errors)),
@@ -216,7 +243,7 @@ pub fn export(
     let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, warnings: Vec::new() };
     progress.of.store(assets.len(), Ordering::Relaxed);
     let mut total = 0u64;
-    let written = crate::fileio::atomic_output(output, |file| {
+    let written = crate::fileio::checked_output(output, |file| {
         let fail = |e: &dyn std::fmt::Display| std::io::Error::other(e.to_string());
         let mut zf = ZipWriter::new(std::io::BufWriter::new(file));
         let indent2 = DumpOptions { indent: Some(2), ..Default::default() };
@@ -276,7 +303,7 @@ pub fn export(
                 match p.into_inner().ok().flatten() {
                     Some(Ok((payload, crc, size, method))) => {
                         if size > MAX_ASSET_ENTRY_BYTES {
-                            errors.push(format!("{name} is larger than a package may hold; the player will refuse it"));
+                            return Err(fail(&format!("{name} is {} MB; one file of a package can be {} MB at most", size >> 20, MAX_ASSET_ENTRY_BYTES >> 20)));
                         }
                         total += size;
                         out.assets += 1;
@@ -288,10 +315,13 @@ pub fn export(
             }
         }
         if total > MAX_TOTAL_ASSET_BYTES {
-            errors.push(format!("The package holds {} MB, more than the player's limit of {} MB", total >> 20, MAX_TOTAL_ASSET_BYTES >> 20));
+            return Err(fail(&format!("The package would hold {} MB; {} MB is the most it can", total >> 20, MAX_TOTAL_ASSET_BYTES >> 20)));
         }
         zf.finish().map_err(|e| fail(&e))?;
         Ok(())
+    }, |file| {
+        // Nothing its player could not open takes the old one's place.
+        PackageSession::verify(file).map_err(|e| std::io::Error::other(format!("The package written cannot be played: {e}")))
     });
     written.map_err(|e| e.to_string())?;
     out.warnings = errors;

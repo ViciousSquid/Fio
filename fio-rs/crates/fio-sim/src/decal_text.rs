@@ -28,25 +28,24 @@ pub fn font_names(root: &std::path::Path) -> Vec<String> {
 }
 
 /// `_other_fonts`: the names and files (under `assets/fonts`) of the font
-/// files that are not in [`FONTS`].
+/// files that are not in [`FONTS`]: loose, the user's own, a pack's and the
+/// played package's (the last two Rust only).
 pub fn other_fonts(root: &std::path::Path) -> Vec<(String, String)> {
     let mut others: Vec<(String, String)> = Vec::new();
-    let dir = root.join("assets/fonts");
+    let mut assets = crate::assets::Assets::new(root);
     let mut files = Vec::new();
-    fn walk(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(&p, base, out);
-            } else if let Ok(rel) = p.strip_prefix(base) {
-                out.push(rel.to_string_lossy().replace('\\', "/"));
+    fn walk(assets: &mut crate::assets::Assets, below: &str, depth: usize, out: &mut Vec<String>) {
+        for name in assets.list(&format!("assets/fonts/{below}")) {
+            let rel = format!("{below}{name}");
+            let lower = rel.to_lowercase();
+            if lower.ends_with(".ttf") || lower.ends_with(".otf") {
+                out.push(rel);
+            } else if depth < 8 && rel != "editor" {
+                walk(assets, &format!("{rel}/"), depth + 1, out);
             }
         }
     }
-    walk(&dir, &dir, &mut files);
+    walk(&mut assets, "", 0, &mut files);
     files.sort();
     for f in files {
         let lower = f.to_lowercase();
@@ -56,7 +55,7 @@ pub fn other_fonts(root: &std::path::Path) -> Vec<(String, String)> {
         {
             continue;
         }
-        let Ok(data) = std::fs::read(dir.join(&f)) else {
+        let Some(data) = assets.bytes(&format!("assets/fonts/{f}")) else {
             continue;
         };
         let Ok(face) = ttf_parser::Face::parse(&data, 0) else {
@@ -95,19 +94,29 @@ pub fn font_file(value: Option<&Value>, others: &[(String, String)]) -> String {
     all.into_iter().find(|(n, _)| *n == name).map(|(_, f)| f).unwrap_or_default()
 }
 
-/// [`font_names`], read once per project (`_other_fonts`' cache).
-pub fn font_names_cached(root: &std::path::Path) -> Vec<String> {
+type Fonts = std::sync::Arc<Vec<(String, String)>>;
+
+/// [`other_fonts`], read once per project and set of archives
+/// (`_other_fonts`' cache): a package played brings its own.
+pub fn other_fonts_cached(root: &std::path::Path) -> Fonts {
     use std::sync::Mutex;
-    static FOUND: Mutex<Option<(std::path::PathBuf, Vec<String>)>> = Mutex::new(None);
+    static FOUND: Mutex<Option<(std::path::PathBuf, u64, Fonts)>> = Mutex::new(None);
     let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let now = fio_format::asset_archive::generation();
     match &*found {
-        Some((at, names)) if at == root => names.clone(),
+        Some((at, seen, fonts)) if at == root && *seen == now => fonts.clone(),
         _ => {
-            let names = font_names(root);
-            *found = Some((root.to_path_buf(), names.clone()));
-            names
+            let fonts = Fonts::new(other_fonts(root));
+            *found = Some((root.to_path_buf(), now, fonts.clone()));
+            fonts
         }
     }
+}
+
+/// [`font_names`], by the same cache.
+pub fn font_names_cached(root: &std::path::Path) -> Vec<String> {
+    let own = FONTS.iter().map(|(n, _)| n.to_string());
+    own.chain(other_fonts_cached(root).iter().map(|(n, _)| n.clone())).collect()
 }
 
 /// `decal_text.font_name`: `name` as one of `names` (any case), else the

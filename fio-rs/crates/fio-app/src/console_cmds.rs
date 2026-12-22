@@ -643,7 +643,7 @@ impl App {
             }
             ObjectRef::Thing(h) => {
                 let kind = w.things.row(h).map(|r| w.things.kind[r].to_string()).unwrap_or_default();
-                self.log("Error", format!("Entity '{name}' is not a Monster (type: {kind})"));
+                self.log("Error", format!("Entity '{name}' is not a Monster (type: {})", fio_app::props::shown_kind(&kind)));
                 None
             }
             ObjectRef::Brush(_) => {
@@ -704,7 +704,7 @@ impl App {
         let w = &self.ed.world;
         let monsters: Vec<_> = (0..w.things.len()).filter(|&r| &*w.things.kind[r] == "monster").map(|r| w.things.handle(r)).collect();
         if monsters.is_empty() {
-            return self.log("Info", "No monsters found in the level");
+            return self.log("Info", "No monsters found in the world");
         }
         for &h in &monsters {
             self.revive(h);

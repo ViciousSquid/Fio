@@ -110,6 +110,8 @@ impl Namer {
         for v in names {
             let Some(name) = v.as_str() else { continue };
             if let Some((prefix, n)) = parse_counter_name(name) {
+                // The editor names these so (Rust only).
+                let prefix = if prefix == "WorldChanger" { "LevelChanger" } else { prefix };
                 let slot = max.entry(prefix.to_string()).or_insert(0);
                 if n > *slot {
                     *slot = n;

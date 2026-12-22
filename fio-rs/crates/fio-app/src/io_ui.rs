@@ -1556,7 +1556,7 @@ pub(crate) fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<
                     ];
                     ui.painter()
                         .add(egui::Shape::convex_polygon(tri, q.text, Stroke::NONE));
-                    let b = b.on_hover_text("Click to show all entities in the level");
+                    let b = b.on_hover_text("Click to show all entities in the world");
                     target_dropdown(&b, &mut d, w);
                     completer(ui, &te, &mut d);
                 });
@@ -1765,7 +1765,7 @@ fn target_dropdown(button: &egui::Response, d: &mut Dialog, w: &World) {
                             MenuLine::Empty => {
                                 ui.add_enabled(
                                     false,
-                                    egui::Button::new("No door/mover brushes or entities in level"),
+                                    egui::Button::new("No door/mover brushes or entities in world"),
                                 );
                             }
                         }

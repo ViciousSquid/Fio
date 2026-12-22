@@ -609,6 +609,22 @@ pub struct Sprites {
 }
 
 impl Sprites {
+    /// Start its versions at `at` (`Scene::count_afresh`).
+    pub(crate) fn count_from(&mut self, at: u64) {
+        for version in [
+            &mut self.player_version,
+            &mut self.mirrors_version,
+            &mut self.mirrored_version,
+            &mut self.walking_version,
+            &mut self.play_version,
+            &mut self.marks_version,
+            &mut self.rocket_lights_version,
+            &mut self.version,
+        ] {
+            *version = at;
+        }
+    }
+
     /// Show the players as `figures`.
     pub fn set_players(
         &mut self,

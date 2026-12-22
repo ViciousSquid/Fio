@@ -84,7 +84,7 @@ impl Editor {
             return Err("Choose another entity as the destination.".into());
         }
         let (Some(src), Some(dst)) = (fields(w, source), fields(w, target)) else {
-            return Err("Both entities must still be in the level.".into());
+            return Err("Both entities must still be in the world.".into());
         };
         if self.is_locked(source) || self.is_locked(target) {
             return Err("Unlock both entities before linking them.".into());

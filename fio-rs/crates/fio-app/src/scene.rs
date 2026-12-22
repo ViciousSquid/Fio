@@ -542,7 +542,7 @@ fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
 
 impl Scene {
     pub fn new() -> Scene {
-        Scene {
+        let mut scene = Scene {
             brush_cursor: None,
             thing_cursor: None,
             brushes: Vec::new(),
@@ -621,6 +621,57 @@ impl Scene {
             labels_gen: None,
             posed: HashSet::new(),
             pose_seen: None,
+        };
+        scene.count_afresh();
+        scene
+    }
+
+    /// Start every version a renderer follows where no scene before this
+    /// one has been: a world opened after another may change as often as it
+    /// did, and its data must not pass for the other's.
+    fn count_afresh(&mut self) {
+        static SCENES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
+        self.entities.count_from(at);
+        self.sprites.count_from(at);
+        let (fx, placed, aux, marks) = (&mut self.effects, &mut self.placed, &mut self.aux_lights, &mut self.marks);
+        for version in [
+            &mut self.generation,
+            &mut self.filtered_version,
+            &mut self.lights_version,
+            &mut self.pickup_lights_version,
+            &mut self.objects_version,
+            &mut self.portals_version,
+            &mut self.look_version,
+            &mut self.starts_version,
+            &mut self.epoch,
+            &mut fx.fires_version,
+            &mut fx.explosions_version,
+            &mut fx.particles_version,
+            &mut fx.hazes_version,
+            &mut fx.decals_version,
+            &mut fx.drops_version,
+            &mut fx.lights_version,
+            &mut fx.lamps_version,
+            &mut placed.version,
+            &mut placed.layers_version,
+            &mut aux.version,
+            &mut aux.lamps_version,
+            &mut marks.version,
+            &mut marks.wires_version,
+            &mut marks.lines_version,
+            &mut self.terrain.lines_version,
+            &mut self.mirrors.version,
+            &mut self.collision.version,
+            &mut self.debug.version,
+            &mut self.aids.lines_version,
+            &mut self.aids.version,
+            &mut self.see_through.version,
+            &mut self.caustics.version,
+            &mut self.tools.shapes.version,
+            &mut self.edges.version,
+        ] {
+            *version = at;
         }
     }
 

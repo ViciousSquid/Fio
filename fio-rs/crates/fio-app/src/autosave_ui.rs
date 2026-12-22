@@ -87,7 +87,7 @@ impl App {
                 let name = p.file_name().unwrap_or_default().to_string_lossy();
                 (ToastLevel::Success, format!("Unsaved changes kept in maps/{name}"))
             }
-            None => (ToastLevel::Error, "Could not keep unsaved changes before the level change".to_string()),
+            None => (ToastLevel::Error, "Could not keep unsaved changes before the world change".to_string()),
         };
         self.ui.status = text.clone();
         self.ui.console.toast(level, text, None);

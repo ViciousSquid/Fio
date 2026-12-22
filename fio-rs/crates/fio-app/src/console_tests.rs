@@ -164,9 +164,9 @@ fn spawn_adds_named_entities_one_step_each() {
     run(&mut a, "spawn prop key");
     assert_eq!(props(&a, "Prop_key_4").get("sprite_path"), Some(&Value::Str("assets/sprites/bluekey.png".into())));
     assert_eq!(run(&mut a, "spawn prop"), ["[Error] Usage: spawn prop <health|ammo|gun1|gun2|gun3|custom1|custom2|key> [value]"]);
-    assert_eq!(run(&mut a, "spawn levelchanger"), ["[Info] Spawned LevelChanger at [0, 40, 0] named 'LevelChanger_6'"]);
-    assert_eq!(props(&a, "LevelChanger_6").get("target_map"), Some(&Value::Str("Simple_Map_Test.json".into())));
-    assert_eq!(run(&mut a, "spawn tree"), ["[Error] Unknown spawn type 'tree'. Try: prop, light, levelchanger or playerstart"]);
+    assert_eq!(run(&mut a, "spawn worldchanger"), ["[Info] Spawned WorldChanger at [0, 40, 0] named 'WorldChanger_6'"]);
+    assert_eq!(props(&a, "WorldChanger_6").get("target_map"), Some(&Value::Str("Simple_Map_Test.json".into())));
+    assert_eq!(run(&mut a, "spawn tree"), ["[Error] Unknown spawn type 'tree'. Try: prop, light, worldchanger or playerstart"]);
     // A PlayerStart stands on the floor ahead of the camera, selected.
     let shown = run(&mut a, "spawn playerstart second");
     assert!(shown[0].starts_with("[Info] Spawned PlayerStart 'second' at ["), "{shown:?}");

@@ -53,14 +53,28 @@ fn an_export_packs_what_pythons_does() {
     let hooks = Hooks {
         own_maps: &[],
         font_file: &|name| fio_sim::decal_text::font_file(name, &fonts),
-        player_copy: &fio_geometry::placement::export_world_level,
     };
     let out = root.join("game.fiopak");
     let done = export(&root, &out, &metadata, &root.join("maps/start.json"), &hooks, &Progress::default()).unwrap();
 
-    let ours: Vec<_> = unpacked(std::fs::read(&out).unwrap()).into_iter().map(|(n, b)| (n, String::from_utf8(b).unwrap())).collect();
+    let mut ours: Vec<_> = unpacked(std::fs::read(&out).unwrap()).into_iter().map(|(n, b)| (n, String::from_utf8(b).unwrap())).collect();
     let mut theirs: Vec<_> = texts(&doc, "members").into_iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
     theirs.sort();
+    // A version-5 map goes in as it was saved; Python makes it version 4.
+    for (name, text) in ours.iter_mut().filter(|(n, _)| n.starts_with("maps/") && n.ends_with(".json")) {
+        let Ok(Value::Object(m)) = fio_json::parse(text) else { continue };
+        if m.get("version").and_then(Value::as_i64) == Some(fio_format::level::MAP_VERSION) {
+            println!("{name}");
+            let old = Value::Object(fio_geometry::placement::export_world_level(&m));
+            *text = fio_json::dumps(&old, &fio_json::DumpOptions { indent: Some(2), ..Default::default() });
+        }
+    }
+    // The manifest says which Fio's it is (Rust only).
+    let manifest = ours.iter_mut().find(|(n, _)| n == "metadata.json").unwrap();
+    let Value::Object(mut m) = fio_json::parse(&manifest.1).unwrap() else { panic!() };
+    assert_eq!(m.remove("fiopak_version"), Some(Value::Int(4)));
+    assert_eq!(m.remove("exporter"), Some(Value::Str("Fio Package Exporter 4.0".into())));
+    manifest.1 = fio_json::dumps(&Value::Object(m), &fio_json::DumpOptions { indent: Some(2), ..Default::default() });
     assert_eq!(ours, theirs);
     let mut said: Vec<String> = done.warnings.iter().map(|w| w.replace(&*root.to_string_lossy(), "<root>")).collect();
     said.sort();
@@ -94,7 +108,13 @@ fn the_packages_python_refuses_are_refused() {
     for case in doc.get("hostile").unwrap().as_array().unwrap() {
         let [name, packed, said] = &case.as_array().unwrap()[..] else { panic!() };
         let path = dir.join("case.fiopak");
-        std::fs::write(&path, base64(packed.as_str().unwrap())).unwrap();
+        // Marked as version 4, so that each is refused for its own fault.
+        let mut data = base64(packed.as_str().unwrap());
+        if data.len() >= 22 && data[data.len() - 22..].starts_with(b"PK\x05\x06") {
+            data.truncate(data.len() - 2);
+            data.extend(b"\x08\0fiopak 4");
+        }
+        std::fs::write(&path, data).unwrap();
         let ours = PackageSession::open(&path).err();
         assert_eq!(ours.as_deref(), said.as_str(), "{name:?}");
     }

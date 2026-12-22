@@ -38,6 +38,9 @@ pub struct PackageSession {
     pub title: String,
     pub start_map: String,
     pub names: BTreeSet<String>,
+    /// Its assets, which come before this Fio's (`asset_archive::is_own`),
+    /// case-folded.
+    pub own: std::collections::HashSet<String>,
     /// Plugins the package says it needs.
     pub required_plugins: Vec<String>,
 }
@@ -50,7 +53,7 @@ impl PackageSession {
         let package = FioPackage::open(&path).map_err(|e| e.to_string())?;
         let start_map = package.start_map_path().map_err(|e| e.to_string())?;
         let (title, required_plugins) = (package.title(), package.required_plugins());
-        let zip = archive(&path)?;
+        let mut zip = archive(&path)?;
         if zip.entries().len() > MAX_ENTRIES {
             return Err(format!("Package has too many files ({})", zip.entries().len()));
         }
@@ -71,12 +74,35 @@ impl PackageSession {
         if !names.contains(&start_map) {
             return Err(format!("Start map '{start_map}' missing from package"));
         }
-        Ok(PackageSession { path, title, start_map, names, required_plugins })
+        crate::asset_archive::readable(&mut zip)?;
+        let own = crate::asset_archive::own_assets(&path).unwrap_or_default();
+        Ok(PackageSession { own, path, title, start_map, names, required_plugins })
+    }
+
+    /// Read all of it as a player would: it opens, every map in it parses
+    /// and every file inflates to what was put in (Rust only; the exporter
+    /// does it before a package takes the place of an older one).
+    pub fn verify(path: &Path) -> Result<(), String> {
+        let session = PackageSession::open(path)?;
+        let mut zip = archive(path)?;
+        for e in zip.entries().to_vec() {
+            zip.read_entry(&e).map_err(|err| format!("{}: {err}", e.name))?;
+        }
+        for map in session.names.iter().filter(|n| n.starts_with("maps/") && n.ends_with(".json")) {
+            session.load_map(map).map_err(|err| format!("{map}: {err}"))?;
+        }
+        Ok(())
     }
 
     /// `member(relative_path)`: the member it names, if there is one.
     pub fn member(&self, relative: &str) -> Option<String> {
-        member_name(relative).filter(|n| self.names.contains(n))
+        let name = member_name(relative)?;
+        if self.names.contains(&name) {
+            return Some(name);
+        }
+        // As a Mac or Windows would find it (Rust only).
+        let key = crate::asset_archive::casefold(&name);
+        self.names.iter().find(|n| crate::asset_archive::casefold(n) == key).cloned()
     }
 
     /// `read(member)`.
@@ -122,7 +148,9 @@ fn archive(path: &Path) -> Result<ZipArchive<std::io::BufReader<std::fs::File>>,
 /// file is now, within the size limit.
 pub fn read_member(path: &Path, member: &str) -> Result<Vec<u8>, String> {
     let mut zip = archive(path)?;
-    let entry = zip.entry(member).cloned().ok_or_else(|| format!("There is no item named '{member}' in the archive"))?;
+    let key = crate::asset_archive::casefold(member);
+    let any_case = || zip.entries().iter().find(|e| crate::asset_archive::casefold(&e.name) == key);
+    let entry = zip.entry(member).or_else(any_case).cloned().ok_or_else(|| format!("There is no item named '{member}' in the archive"))?;
     if entry.file_size > MAX_ASSET_ENTRY_BYTES {
         return Err(format!("Package file too large: {member}"));
     }
@@ -132,7 +160,9 @@ pub fn read_member(path: &Path, member: &str) -> Result<Vec<u8>, String> {
 /// `load_json(member)` of the package at `path`.
 pub fn load_json(path: &Path, member: &str) -> Result<Value, String> {
     let mut zip = archive(path)?;
-    let entry = zip.entry(member).cloned().ok_or_else(|| format!("There is no item named '{member}' in the archive"))?;
+    let key = crate::asset_archive::casefold(member);
+    let any_case = || zip.entries().iter().find(|e| crate::asset_archive::casefold(&e.name) == key);
+    let entry = zip.entry(member).or_else(any_case).cloned().ok_or_else(|| format!("There is no item named '{member}' in the archive"))?;
     if entry.file_size > MAX_DOCUMENT_BYTES {
         return Err(format!("'{member}' is over the document size limit"));
     }

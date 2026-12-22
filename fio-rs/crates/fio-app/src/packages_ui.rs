@@ -239,13 +239,18 @@ impl App {
     /// `[Kiosk] launch_in_editor`.
     pub(crate) fn start_package(&mut self) {
         let Some(name) = self.package.as_ref().map(|p| file_name(&p.path)) else { return };
-        let ini = fio_app::settings::read_ini(&self.ui.settings.path);
-        let stay = fio_app::settings::get_ini(&ini, "Kiosk", "launch_in_editor");
-        if stay.is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "yes" | "on" | "1")) || self.window.is_none() {
+        if self.packages_open_in_editor() || self.window.is_none() {
             self.say(ToastLevel::Success, format!("Loaded package: {name}"));
         } else {
             self.enter_kiosk();
         }
+    }
+
+    /// Settings' "Launch packages in editor mode".
+    pub(crate) fn packages_open_in_editor(&self) -> bool {
+        let ini = fio_app::settings::read_ini(&self.ui.settings.path);
+        let set = fio_app::settings::get_ini(&ini, "Kiosk", "launch_in_editor");
+        set.is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "yes" | "on" | "1"))
     }
 
     /// The package a map just read belongs to is the one played; a map from
@@ -280,7 +285,8 @@ impl App {
         if let Some(m) = self.scene.models.as_mut() {
             m.cache.forget(theirs);
         }
-        self.audio.view.library.forget_level();
+        let own = |n: &str| [&old, &self.package].into_iter().flatten().any(|p| p.own.contains(&asset_archive::casefold(n)));
+        self.audio.view.library.forget_level(own);
         let ctx = self.egui_ctx.clone();
         self.ui.assets.archives_changed(&ctx, &self.root);
     }
@@ -306,7 +312,6 @@ pub(crate) fn export(root: &Path, output: &Path, metadata: &Map, map: &Path, own
     let hooks = Hooks {
         own_maps,
         font_file: &|name| fio_sim::decal_text::font_file(name, &fonts),
-        player_copy: &fio_geometry::placement::export_world_level,
     };
     package_export::export(root, output, metadata, map, &hooks, progress)
 }
