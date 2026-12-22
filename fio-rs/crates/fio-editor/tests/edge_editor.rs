@@ -233,3 +233,31 @@ fn a_cutter_with_another_role_stays_as_it_was_after_a_reload() {
         fio_json::dumps_compact(&saved)
     );
 }
+
+/// The app's owner thread catches the crash ("An edit failed") and goes on
+/// with the editor as it was left.
+#[test]
+#[ignore = "edge case: a drag that goes on after Ctrl+S moves the object with no undo step, and the map counts as saved"]
+fn what_a_drag_moves_after_a_save_is_an_unsaved_change_that_can_be_undone() {
+    let mut ed = base();
+    mid_drag(&mut ed);
+    save(&mut ed, "after");
+    let saved = fio_json::dumps_compact(&ed.level_data());
+    for c in [
+        Command::Move2d { at: [512.0, 0.0] },
+        Command::Release2d {
+            mods: Mods::default(),
+            zoom: 1.0,
+        },
+    ] {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ed.apply(&c)));
+    }
+    let moved = fio_json::dumps_compact(&ed.level_data()) != saved;
+    assert!(!moved || ed.is_modified(), "it moved, but counts as saved");
+    ed.apply(&Command::Undo);
+    let undone = fio_json::dumps_compact(&ed.level_data());
+    assert!(
+        !moved || undone == saved,
+        "one undo takes back what was moved after the save"
+    );
+}
