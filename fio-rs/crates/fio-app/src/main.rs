@@ -1060,6 +1060,12 @@ impl App {
             }
             if let Some(s) = &self.session {
                 report(s, "final");
+                if let Some(c) = s.paging(&self.ed.world) {
+                    println!(
+                        "fio-app: disk streaming: {} records away now, {} out and {} back so far, {} waited for, file {} bytes",
+                        c.away, c.out, c.back, c.waits, c.file
+                    );
+                }
                 println!(
                     "fio-app: {} ticks ran on the simulation thread",
                     self.sim_ticks

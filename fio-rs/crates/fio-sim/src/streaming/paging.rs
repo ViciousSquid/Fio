@@ -398,27 +398,39 @@ impl Paging {
         for v in world.level_values() {
             strings(v, &mut found);
         }
-        for r in 0..world.things.len() {
-            for (k, v) in world.things.props[r].iter() {
-                if !matches!(k.as_str(), "name" | "id" | "type") {
-                    strings(v, &mut found);
+        // Read on every core, a run of rows at a time.
+        const RUN: usize = 2048;
+        let (nt, nb) = (world.things.len(), world.brushes.len());
+        let runs = |n: usize| n.div_ceil(RUN);
+        let read = fio_par::map_range(runs(nt) + runs(nb), 2, |i| {
+            let mut found = Vec::new();
+            if let Some(i) = i.checked_sub(runs(nt)) {
+                for rec in &world.brushes.records[i * RUN..nb.min((i + 1) * RUN)] {
+                    if plain_brush(rec) {
+                        continue;
+                    }
+                    for (k, v) in rec.iter() {
+                        if !matches!(k.as_str(), "name" | "id") {
+                            strings(v, &mut found);
+                        }
+                    }
+                }
+            } else {
+                for r in i * RUN..nt.min((i + 1) * RUN) {
+                    for (k, v) in world.things.props[r].iter() {
+                        if !matches!(k.as_str(), "name" | "id" | "type") {
+                            strings(v, &mut found);
+                        }
+                    }
+                    let io = world.things.io[r].iter();
+                    io.for_each(|v| strings(v, &mut found));
                 }
             }
-            world.things.io[r]
-                .iter()
-                .for_each(|v| strings(v, &mut found));
-        }
-        for (k, v) in world
-            .brushes
-            .records
-            .iter()
-            .filter(|b| !plain_brush(b))
-            .flat_map(|b| b.iter())
-        {
-            if !matches!(k.as_str(), "name" | "id") {
-                strings(v, &mut found);
-            }
-        }
+            found.sort_unstable();
+            found.dedup();
+            found
+        });
+        found.extend(read.into_iter().flatten());
         found.sort_unstable();
         found.dedup();
         found.into_iter().for_each(|s| names.add(s));

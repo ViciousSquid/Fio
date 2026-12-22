@@ -2,7 +2,7 @@
 
 use fio_json::Value;
 
-const A: &str = "00000000-0000-4000-8000-0000000000";
+pub const A: &str = "00000000-0000-4000-8000-0000000000";
 
 /// A room with one of everything a save has to put back.
 pub fn everything() -> Value {

@@ -105,8 +105,8 @@ keep running after Python is gone.
 | Model collision (meshes, simplified, `.collision.json`, scenery proxies) | `collision_simplify.py`, `collision_file.py`, `logic_collision.py` (model parts) | `fio-physics::{collision_simplify, collision_file, model_mesh}`, `fio-sim::model_collision` | partial | model triangles, simplified meshes and collision files exact (`collision`, 339 models); Mesh / Simplified prop_physics as Soma mesh bodies (`soma_step` `soma_mesh`); scenery proxies built at Play start exact (`scenery`, 3,331 proxies on 38 maps): boxes in the grid, meshes for the player, the test map `scenery_props` traced exactly for 600 ticks. Missing: Big World's deferred models, mesh proxies as grid rows (Soma, sight), carried / turning / deferred / exploded models, mid-session rebuilds |
 | Gravity volumes / frames | `gravity_volumes.py`, `gravity_frame.py`, `monster_gravity.py` | `fio-physics::{gravity_volumes, gravity_frame}`, `fio-sim` | partial | volume runtime on the grid's gravity index, I/O inputs with blends and outputs at Python's times, the player's pull, frames, reorientation, roll and rolled Play camera; exact on three Play fixtures (`fio-diff/tests/gravity.rs`). Portal frame carry done (`portal_cases`). Monster gravity (`fio-ai::gravity`, `monster_gravity.py`: `select` with cells, held rows, grace, the smallest and nested volumes, `_take` / `_release`, `update_row`, `fall` with zero-g drift and the standing cache, `_blocked` / `_ground` / `floor_clamp` / `try_step` along the up, eyes, flyers' hover aim, `unreachable`; the `MonsterAI` hooks: rows under gravity sit out the dense pass, `_flatten`, `_ground_vector`, `_side_direction`, `_step_blocked`, alerts' `_reachable`, doors only upright; `GRow` per table row carried by `_reconcile`; `_sprite_up` reaches the entity table's fixed-yaw column as Python's code) exact bit for bit on fixture `monster_gravity` (`diff/python/emit_monster_gravity_fixtures.py`, 2 maps x 360 ticks: ceiling, east wall, zero-g, weak and I/O-flipped volumes; positions, health, `_sprite_up`, `g_*` rows, bodies). Soma bodies' pull exact (`soma::gravity`). Deviations: a portal's mouth does not unblock a monster's step under gravity (portal holes in `_blocked` not ported); Stop puts `_sprite_up` back through the write log rather than `drop_sprites`. Missing: savegame `gravity_vel` reload, registered actors under gravity, Player 2 |
 | Sound | `view_audio.py`, `speaker_audio.py`, `gameplay_sounds.py`, `audio_archives.py`, `sound_debug.py` (1k) | `fio-audio`, `fio-sim` (`SoundRequest`, `take_sounds`), `fio-app::sound` | partial | **owner priority (2026-12-16)**. `fio-audio`: own WAV reader, MP3 (nanomp3), library, positional mix, lock-free 32-voice mixer, sinc resampler, cpal device; checked against pygame (`tests/{decode_fixture,spatial_fixture,view}.rs`). Simulation's sound requests exact (`fio-diff/tests/sounds.rs`, 89 requests). App wiring (`fio-app::sound`: preload, level sounds, queue played against the Play camera, loops follow, stop on leaving Play, `[Audio]` volumes) is in but not yet checked by ear or by test. Not yet: `.fiopak` audio members, `sound_debug.py` |
-| Savegames | `savegame.py` (1.6k), `logic_session.py` (`save_session`, `load_session`), `console_commands.py` (save / load) | `fio-format::savegame` (document, modes, `plan`), `fio-sim::savegame` (`capture_save`, `restore_save`), `savegame_bodies`, `fio-ai::saved`, `fio-app::savegame_ui`, `local_time` | done (but Big World per-cell saves) | Full, delta and both; `restore_auto` with exact / related / incompatible bases and the "Base map mismatch" question; versions 1-3; malformed and newer files refused with Python's messages before anything changes; written atomically. `save` `load` `quicksave` `quickload`, the pause menu's slots, a map's own slots (at most 16). Files work in both directions: on 15 maps Rust's save after 151 ticks is Python's value for value, each side loads the other's, and the 120 ticks after agree (`fio-diff/tests/savegame.rs`, `diff/python/emit_savegame_fixtures.py`). What is and is not kept, and every deviation: "Savegames in detail" below |
-| World streaming (BigWorld) | `plugins/bigworld` (core in Rust) | `fio-sim::streaming` | partial | core streaming in Play (Rust-only: Play start works out the active cells first, then writes every object once on every core; same records, log and Stop as Python's park-then-activate order); overhead tiers, disk persistence, cell deltas (so per-cell saves: refused, see Savegames), `sync_world` missing. BigWorld's plugin side is out of scope with the plugins |
+| Savegames | `savegame.py` (1.6k), `logic_session.py` (`save_session`, `load_session`), `console_commands.py` (save / load) | `fio-format::savegame` (document, modes, `plan`), `fio-sim::savegame` (`capture_save`, `restore_save`), `savegame_bodies`, `fio-ai::saved`, `fio-app::savegame_ui`, `local_time` | done | Full, delta and both, and Big World's per-cell saves; `restore_auto` with exact / related / incompatible bases and the "Base map mismatch" question; versions 1-3; malformed and newer files refused with Python's messages before anything changes; written atomically. `save` `load` `quicksave` `quickload`, the pause menu's slots, a map's own slots (at most 16). Files work in both directions: on 15 maps Rust's save after 151 ticks is Python's value for value, each side loads the other's, and the 120 ticks after agree (`fio-diff/tests/savegame.rs`, `diff/python/emit_savegame_fixtures.py`). What is and is not kept, and every deviation: "Savegames in detail" below |
+| World streaming (BigWorld) | `plugins/bigworld` (core in Rust) | `fio-sim::streaming` | partial | core streaming in Play (Rust-only: Play start works out the active cells first, then writes every object once on every core; same records, log and Stop as Python's park-then-activate order); per-cell saves (see Savegames); disk streaming, on by default (Rust-only design, see "Disk streaming in detail"); overhead tiers, `sync_world` missing. BigWorld's plugin side is out of scope with the plugins |
 
 ## Rendering
 
@@ -187,7 +187,8 @@ is equivalent within a session and also catches stale references.
 | Visgroups (member UUIDs, hide by id, prune dead ids) | `view_filters.py` | `fio_app::filters`, `Scene::set_filters` | done | written into the map's top level while used; `filters` + `scene` tests |
 | Savegame: state captured and restored per UUID | `savegame.py` | `fio-format::savegame`, `fio-sim::savegame` | done | see "Savegames in detail" |
 | BigWorld: index, parking and restore keyed by UUID | `plugins/bigworld/manager.py` | `fio-sim::streaming` (by handle) | partial | equivalent within a session; two objects sharing an id count as two |
-| BigWorld cell deltas, disk streaming, `sync_world` | `persistence.py`, `streaming.py`, `runtime.py` | — | missing | |
+| BigWorld cell deltas, disk streaming | `persistence.py`, `streaming.py`, `runtime.py` | `fio-sim::streaming::{paging, page_store}`, `fio-sim::savegame`, `fio-format::savegame` | done (Rust's own design) | per-cell saves load both ways; far objects' records leave memory in Play: "Disk streaming in detail" |
+| BigWorld `sync_world` | `runtime.py` | — | missing | |
 | BigWorld editor streaming (resident set, merge back by UUID) | `editor_streaming.py` | `World::subset` (no merge) | missing | the editor holds the whole world |
 | Render mesh cache keyed by `(owner UUID, surface)` | `render_table.py` | per handle | partial | a move or undo re-derives the brush mesh (correct, slower) |
 | Pickup spin phase from `crc32(UUID)` | `pickup_look.py` | `fio-app::sprites::spin_phase` | done | unit-tested against Python's values |
@@ -240,11 +241,22 @@ is equivalent within a session and also catches stale references.
   ticks after the load; Office_Floor's for Rust's files at the load, as
   Python's opening leaf moves one tick into the player first.
 
-**Refused:** Big World saves (`world_mode: "bigworld"`, `cell_deltas`): "this
-is a Big World save (its changes are kept per cell), which this version of Fio
-cannot load yet". They need the cell delta registry. **Rust-only:** a streamed
-map saves as an ordinary save, its parked entities as they were before they
-were parked (`_overlay_parkable`); Python writes a per-cell save there.
+**Big World saves** (`world_mode: "bigworld"`, `cell_deltas`): a map with an
+enabled Big World entity saves one delta per 512-unit cell, as both of
+Python's sessions do, its parked entities as they were before they were
+parked. Rust loads what Python's in-memory and disk sessions write, and both
+load Rust's and save it again unchanged (`fio-diff/tests/savegame.rs`,
+`diff/python/emit_bigworld_save_fixtures.py`). An ordinary save of a Big World
+map, as Rust wrote before, still loads. **Rust-only:**
+
+* A load during Play puts back as authored what the session had changed and
+  the save does not mention; Python leaves it changed.
+* A map never saved to a file can be saved per cell too.
+* A save of another map asks the "Base map mismatch" question here as for
+  other saves; Python refuses it.
+* Python bug, not copied: its experimental disk session has no `tiers`, so
+  real Play in it stops at the first monster tick
+  (`engine/monster_ai.py`, `near_rect`). The emitter gives it one.
 
 **Rust-only:**
 
@@ -269,3 +281,50 @@ were parked (`_overlay_parkable`); Python writes a per-cell save there.
 * The base map is read once and kept until its file changes. `load` from the
   editor does not open the save's map again when it is open and unchanged.
 * `\` and `/` both end a folder in a save's name on every system.
+
+## Disk streaming in detail
+
+**Rust-only** (owner, 2026-12-22: "I want BigWorld to support disk streaming
+by default"). In Play, on every map whose Big World entity is enabled, the
+records of parked objects beyond the deactivation radius + 512 units (and a
+further 512 before they go) leave memory for a file, and are read back ahead
+of the player. Python's `disk_streaming` is written into every map as `false`,
+so it is no choice and is not read. `keep_in_memory: true` on the entity
+(property editor: "Keep Whole World In Memory In Play") opts out; Python
+keeps the property and ignores it. It is stored only when set.
+
+Play is the same as with everything in memory, on every tick:
+`fio-diff/tests/disk_streaming.rs` compares all of the World, player, monsters,
+sounds, published tables, saves and the authored map after Stop, over three
+rooms of everything six thousand units apart, BigWorld_streaming_test and (by
+hand) Office_1970s and a generated map; on 1 and 4 threads, with a slow, a full
+and a damaged disk. `fio-app/tests/disk_streaming.rs` does so for the scene.
+
+**What leaves memory:** the record, write-log entry and AI shadow copy of
+parked plain brushes, lights and monsters.
+
+**What stays, so that nothing misbehaves:**
+
+* Anything the map names: I/O targets, parents, patrols, visgroups, cutscene
+  actors, by name or id, found as any string of the map or its cutscenes.
+* Doors, movers, triggers, water, gravity volumes, GUI screens,
+  groups' members, brushes with a key not known to be plain; props, scenery,
+  physics props, portals, path nodes, speakers, logic; lights with a cookie, a
+  path or a parent, and every light under a sky cycle; a monster still alert.
+* One small row per object (id, place, size, flags, collision entry, an entry
+  in the entity index) and a stub of its record: parked solids still block
+  sight, bodies and distant monsters, as with everything in memory.
+* Parked physics bodies, and all models, textures and sounds.
+
+**Limits:**
+
+* The editor holds the whole map to edit it, so opening a map and pressing F5
+  need as much memory as before; what falls is what Play then holds.
+* The file is made from the World at F5 (unsaved edits included), is private
+  to that Play and gone with it: no cache to go stale, to clean or to share.
+  Python's `cell_<x>_<z>.json` folders are not read.
+* A record that does not read back whole is taken from the map file, or
+  rebuilt from its row, with one console message. Its changes in Play are
+  lost; an object without a unique id may get its twin's record.
+* Debug Tables: an angled brush first shown while away has its stated size as
+  its bounds until it is back (the export brings everything back first).

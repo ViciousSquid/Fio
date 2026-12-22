@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::everything;
+use common::{everything, A};
 use fio_diff::{load_world, workspace_root};
 use fio_format::savegame as doc;
 use fio_json::{Map, Value};
