@@ -1,5 +1,4 @@
-//! Edge cases of what a map file keeps when it is opened and saved. Each
-//! fails until its fault is mended, so all are ignored.
+//! Edge cases of what a map file keeps when it is opened and saved.
 
 use fio_entities::{EntityContext, EntityEnv, Registry};
 use fio_format::ids::SeqUuids;
@@ -19,22 +18,9 @@ fn round(doc: &str) -> Value {
         .to_level()
 }
 
-fn things(level: &Value) -> usize {
-    level.get("things").and_then(Value::as_array).unwrap().len()
-}
-
 #[test]
-#[ignore = "edge case: a map's top-level keys Fio does not know are dropped when it is saved"]
 fn unknown_top_level_keys_survive_a_save() {
     let level = round(r#"{"brushes": [], "things": [], "plugin_weather": {"rain": 3}}"#);
     assert!(level.get("plugin_weather").is_some());
-}
-
-#[test]
-#[ignore = "edge case: an entity with no type is dropped when the map is saved"]
-fn an_entity_without_a_type_survives_a_save() {
-    let level = round(
-        r#"{"brushes": [], "things": [{"pos": [1, 2, 3], "properties": {"name": "w", "id": "w1"}}]}"#,
-    );
-    assert_eq!(things(&level), 1);
+    assert_eq!(round(&fio_json::dumps_compact(&level)), level);
 }

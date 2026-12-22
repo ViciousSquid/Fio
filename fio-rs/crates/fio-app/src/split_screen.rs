@@ -124,8 +124,8 @@ impl App {
         let on = s.players.len() < 2;
         if on {
             s.add_player(&self.ed.world);
-            let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root));
-            self.split.turn = turn_speed(&ini.unwrap_or_default());
+            let ini = fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&self.root));
+            self.split.turn = turn_speed(&ini);
             self.split.hud = self.play_hud.another();
             self.split.key_hud.clear();
             self.split.key_hud.place = PromptPlace::Off;

@@ -1,6 +1,5 @@
 //! Edge cases that break the editor: gestures interrupted by another
-//! command, the undo limit, maps too large to open again, Subtract. Each
-//! fails (or crashes) until its fault is mended, so all are ignored.
+//! command, the undo limit, maps too large to open again, Subtract.
 
 use fio_editor::{default_registry, Command, Editor, Mods, Outcome, Tool, ViewKind};
 use fio_entities::EntityContext;
@@ -93,7 +92,6 @@ fn mid_turn(ed: &mut Editor) {
 }
 
 #[test]
-#[ignore = "edge case: Ctrl+S while an object is dragged, then the drag goes on: crash"]
 fn saving_during_a_drag_does_not_crash() {
     let mut ed = base();
     mid_drag(&mut ed);
@@ -106,7 +104,6 @@ fn saving_during_a_drag_does_not_crash() {
 }
 
 #[test]
-#[ignore = "edge case: Ctrl+S while an object is turned, then the drag goes on: crash"]
 fn saving_during_a_turn_does_not_crash() {
     let mut ed = base();
     mid_turn(&mut ed);
@@ -115,7 +112,6 @@ fn saving_during_a_turn_does_not_crash() {
 }
 
 #[test]
-#[ignore = "edge case: Ctrl+Z while an object is turned, then the drag goes on: crash"]
 fn undo_during_a_turn_does_not_crash() {
     let mut ed = base();
     mid_turn(&mut ed);
@@ -124,7 +120,6 @@ fn undo_during_a_turn_does_not_crash() {
 }
 
 #[test]
-#[ignore = "edge case: a map undone past the 49 steps kept counts as saved: closing loses the older edits"]
 fn undoing_every_kept_step_does_not_make_a_changed_map_look_saved() {
     let mut ed = base();
     let opened = fio_json::dumps_compact(&ed.level_data());
@@ -146,27 +141,66 @@ fn undoing_every_kept_step_does_not_make_a_changed_map_look_saved() {
     assert!(ed.is_modified(), "so there is something to save");
 }
 
-#[test]
-#[ignore = "edge case: a very wide brush is saved, and the map is then refused when opened"]
-fn a_map_that_was_saved_opens_again() {
+/// `size` in place, the edit's outcome, and what its map says when saved.
+fn sized(size: [f64; 3]) -> (Editor, Outcome) {
     let mut ed = base();
-    let side = Value::vec3([1_000_000.0, 16.0, 1_000_000.0]);
     let h = brush(&ed, "wall");
-    ed.apply(&Command::SetBrushField {
+    let edit = Command::SetBrushField {
         brush: h,
         key: "size".into(),
-        value: side,
-    });
-    let path = save(&mut ed, "wide");
-    let doc = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
-    let _ = std::fs::remove_file(&path);
-    if let Err(e) = editor(&doc) {
-        panic!("{e}");
-    }
+        value: Value::vec3(size),
+    };
+    let done = ed.apply(&edit);
+    (ed, done)
 }
 
 #[test]
-#[ignore = "edge case: Subtract cuts a locked brush"]
+fn a_brush_its_map_could_not_be_opened_with_is_not_made() {
+    for size in [[1.0e6, 16.0, 1.0e6], [2.0e7, 16.0, 16.0]] {
+        let (mut ed, done) = sized(size);
+        assert!(matches!(done, Outcome::Toast(Err(_))), "{done:?}");
+        assert!(!ed.is_modified());
+        let path = save(&mut ed, "wide");
+        let doc = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        editor(&doc).unwrap();
+    }
+    let (ed, done) = sized([200_000.0, 16.0, 200_000.0]);
+    assert_eq!(
+        (done, ed.is_modified()),
+        (Outcome::Changed(Some(String::new())), true),
+        "a large one is"
+    );
+    let mut ed = base();
+    let n = ed.world.brushes.len();
+    assert!(ed
+        .draw_box(ViewKind::Top, [0.0, 0.0], [1.0e6, 1.0e6])
+        .is_none());
+    assert_eq!(ed.world.brushes.len(), n);
+    assert!(ed.take_refusal().is_some());
+}
+
+#[test]
+fn a_save_that_could_not_be_opened_names_the_brush_and_leaves_the_file() {
+    let mut ed = base();
+    let path = save(&mut ed, "names");
+    let good = std::fs::read(&path).unwrap();
+    let h = brush(&ed, "wall");
+    ed.apply(&Command::SetBrushField {
+        brush: h,
+        key: "speed".into(),
+        value: Value::Str("fast".into()),
+    });
+    let Outcome::Saved(Err(why)) = ed.apply(&Command::Save) else {
+        panic!("it was saved")
+    };
+    assert!(why.contains("'wall'") && why.contains("speed"), "{why}");
+    assert_eq!(std::fs::read(&path).unwrap(), good);
+    let _ = std::fs::remove_file(&path);
+    assert!(ed.is_modified());
+}
+
+#[test]
 fn subtract_leaves_a_locked_brush_alone() {
     let mut ed = base();
     let wall = brush(&ed, "wall");
@@ -184,7 +218,6 @@ fn subtract_leaves_a_locked_brush_alone() {
 }
 
 #[test]
-#[ignore = "edge case: Subtract cuts a hidden brush, and its pieces are shown"]
 fn subtract_does_not_unhide_what_it_cuts() {
     let mut ed = base();
     pick(&mut ed, "wall");
@@ -201,7 +234,6 @@ fn subtract_does_not_unhide_what_it_cuts() {
 }
 
 #[test]
-#[ignore = "edge case: Subtract gives every piece a new UUID and name: a wire to the brush is dead"]
 fn a_wire_to_a_brush_that_is_cut_still_has_a_target() {
     let mut ed = base();
     let cutter = brush(&ed, "cutter");
@@ -216,28 +248,24 @@ fn a_wire_to_a_brush_that_is_cut_still_has_a_target() {
 }
 
 #[test]
-#[ignore = "edge case: Subtract with a gravity volume as the cutter: the map loses it on the next load"]
-fn a_cutter_with_another_role_stays_as_it_was_after_a_reload() {
+fn a_clip_brush_is_no_cutter_as_its_map_would_lose_that() {
     let mut ed = base();
     let h = brush(&ed, "cutter");
-    ed.apply(&Command::SetBrushField {
-        brush: h,
-        key: "is_gravity_volume".into(),
-        value: Value::Bool(true),
-    });
-    ed.apply(&Command::Subtract(h));
-    let saved = ed.level_data();
-    let again = editor(&saved).unwrap().level_data();
-    assert_eq!(
-        fio_json::dumps_compact(&again),
-        fio_json::dumps_compact(&saved)
-    );
+    let tags = ["south", "north", "west", "east", "down", "top"];
+    let mut textures = fio_json::Map::new();
+    for t in tags {
+        textures.insert(t, Value::Str("tools/clip.jpg".into()));
+    }
+    ed.set_brush_field(h, "textures", Value::Object(textures));
+    let before = ed.level_data();
+    assert!(ed.subtract_refusal(h).is_some());
+    assert_eq!(ed.apply(&Command::Subtract(h)), Outcome::Changed(None));
+    assert_eq!(ed.level_data(), before);
 }
 
 /// The app's owner thread catches the crash ("An edit failed") and goes on
 /// with the editor as it was left.
 #[test]
-#[ignore = "edge case: a drag that goes on after Ctrl+S moves the object with no undo step, and the map counts as saved"]
 fn what_a_drag_moves_after_a_save_is_an_unsaved_change_that_can_be_undone() {
     let mut ed = base();
     mid_drag(&mut ed);
@@ -260,4 +288,78 @@ fn what_a_drag_moves_after_a_save_is_an_unsaved_change_that_can_be_undone() {
         !moved || undone == saved,
         "one undo takes back what was moved after the save"
     );
+}
+
+#[test]
+fn a_cut_brush_keeps_its_wires_and_its_groups() {
+    for hollow in [false, true] {
+        let mut ed = base();
+        let (wall, cutter) = (brush(&ed, "wall"), brush(&ed, "cutter"));
+        let wire = fio_json::parse(r#"[{"output": "OnBreak", "target": "lamp", "input": "Toggle", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "t-lamp"}]"#).unwrap();
+        ed.set_brush_field(wall, "io_connections", wire);
+        ed.set_brush_field(wall, "brush_group", Value::Str("house".into()));
+        let groups = r#"[{"id": "v", "name": "V", "visible": true, "ids": ["b-wall", "t-lamp"]}]"#;
+        ed.set_level_value("visgroups", Some(fio_json::parse(groups).unwrap()));
+        let before = fio_json::dumps_compact(&ed.level_data());
+        ed.apply(&match hollow {
+            false => Command::Subtract(cutter),
+            true => Command::Hollow {
+                brush: wall,
+                thickness: 8.0,
+                room: false,
+            },
+        });
+        let Some(ObjectRef::Brush(first)) = ed.world.lookup_id("b-wall") else {
+            panic!("its UUID is there")
+        };
+        let rec = ed.world.brushes.record(first).unwrap();
+        assert_eq!(rec.get("name").and_then(Value::as_str), Some("wall"));
+        assert_eq!(ed.connections_of(ObjectRef::Brush(first)).len(), 1);
+        let level = ed.level_data();
+        let ids = level.get("visgroups").unwrap().as_array().unwrap()[0]
+            .get("ids")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let pieces = ed.world.brushes.records.iter().filter(|r| {
+            r.get("name")
+                .and_then(Value::as_str)
+                .unwrap()
+                .starts_with("wall")
+        });
+        let mut n = 0;
+        for r in pieces {
+            n += 1;
+            assert_eq!(r.get("brush_group").and_then(Value::as_str), Some("house"));
+            assert!(ids.contains(r.get("id").unwrap()));
+        }
+        assert!(n > 1);
+        ed.apply(&Command::Undo);
+        assert_eq!(fio_json::dumps_compact(&ed.level_data()), before);
+    }
+}
+
+#[test]
+fn the_largest_room_has_a_bounded_number_of_lights() {
+    let (mut ed, _) = sized([200_000.0, 512.0, 200_000.0]);
+    let h = brush(&ed, "wall");
+    assert_eq!(ed.make_room(h, 16.0).unwrap(), 32 * 32);
+}
+
+#[test]
+fn an_entity_without_a_type_survives_a_save() {
+    let doc = fio_json::parse(&MAP.replace(
+        r#""things": ["#,
+        r#""things": [{"pos": [1, 2, 3], "properties": {"name": "w", "id": "w1"}},"#,
+    ))
+    .unwrap();
+    let ed = editor(&doc).unwrap();
+    assert_eq!(ed.world.things.len(), 2, "it is no part of the scene");
+    let saved = ed.level_data();
+    let things = saved.get("things").and_then(Value::as_array).unwrap();
+    assert_eq!(
+        things.last(),
+        doc.get("things").and_then(|t| t.as_array()?.first())
+    );
+    assert_eq!(editor(&saved).unwrap().level_data(), saved);
 }

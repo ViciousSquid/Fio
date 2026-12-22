@@ -53,6 +53,9 @@ impl App {
     pub(crate) fn subtract_brush(&mut self) {
         let Some(brush) = self.csg_brush("Select a brush for CSG Subtract") else { return };
         self.whole_world();
+        if let Some(why) = self.ed.subtract_refusal(brush) {
+            return self.csg_say(ToastLevel::Error, why);
+        }
         let mut commands = vec![Command::Subtract(brush)];
         let mut angled = false;
         let mut cut_ground = false;
@@ -77,7 +80,7 @@ impl App {
             self.csg_say(ToastLevel::Error, "Terrain CSG requires a plain axis-aligned box brush".into());
         } else if left > 0 {
             let s = if left == 1 { "brush" } else { "brushes" };
-            self.csg_say(ToastLevel::Info, format!("Subtracted. {left} angled or special {s} left as they were"));
+            self.csg_say(ToastLevel::Info, format!("Subtracted. {left} angled, locked or special {s} left as they were"));
         } else if cut_ground {
             self.csg_say(ToastLevel::Info, "Subtracted AABB from terrain".into());
         }

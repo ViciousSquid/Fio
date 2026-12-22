@@ -289,7 +289,7 @@ impl UiState {
             views_drawn: 0,
             docks: {
                 let mut d = fio_app::docks::Docks::new(settings.layout);
-                d.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
+                d.load_ini(&fio_app::settings::read_ini(&settings.path));
                 d
             },
             title_drag: None,
@@ -315,7 +315,7 @@ impl UiState {
             opaque_triggers: true,
             assets: {
                 let mut b = asset_browser_ui::Browser::default();
-                b.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
+                b.load_ini(&fio_app::settings::read_ini(&settings.path));
                 b
             },
             settings,

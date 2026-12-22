@@ -250,6 +250,9 @@ impl Config {
     }
 }
 
+/// A light whose radius is more cells than this is a global.
+const GLOBAL_LIGHT_CELLS: f64 = 128.0;
+
 /// How a thing is filed (`BigWorldManager.add_thing`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filing {
@@ -457,7 +460,13 @@ impl Cells {
         {
             (Filing::Persistent, 0.0)
         } else if kind == "light" {
-            (Filing::Light, props.get("radius").and_then(Value::as_f64).unwrap_or(cs))
+            let radius = props.get("radius").and_then(Value::as_f64).unwrap_or(cs);
+            // One that reaches most of any world is always live (Rust only):
+            // filed in every cell it covers, it took all the memory there is.
+            if radius > GLOBAL_LIGHT_CELLS * cs {
+                return (Filing::Persistent, 0.0);
+            }
+            (Filing::Light, radius)
         } else {
             (Filing::Point, 0.0)
         }

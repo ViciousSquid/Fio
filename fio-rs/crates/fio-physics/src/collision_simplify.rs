@@ -620,7 +620,7 @@ fn split_by_top(bx: CellBox, solid: &Grid, cell_hi: &[[f64; 3]], tolerance: f64,
     }
     let any_covered = covered.iter().any(|&c| c);
     let mut heights: Vec<f64> = (0..dx * dz).filter(|&i| known[i]).map(|i| tops[i]).collect();
-    heights.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    heights.sort_by(by_number);
     heights.dedup();
     let mut group_of = vec![0i64; heights.len()];
     for k in 1..heights.len() {
@@ -926,6 +926,12 @@ fn box_mesh(shapes: &[(V3, V3)]) -> SimpleMesh {
     }
 }
 
+/// Numbers in order; one that is no number (a damaged model's) has a place
+/// too, where comparing it would stop the program.
+fn by_number(a: &f64, b: &f64) -> std::cmp::Ordering {
+    a.partial_cmp(b).unwrap_or_else(|| a.total_cmp(b))
+}
+
 /// `np.unique(np.round(corners, 4), axis=0, return_inverse=True)`, each
 /// unique key's vertex the last corner mapped to it (`welded[inverse] =
 /// corners`).
@@ -933,10 +939,7 @@ pub fn weld(corners: &[V3]) -> (Vec<V3>, Vec<usize>) {
     let keys: Vec<V3> = corners.iter().map(|c| c.map(np_round4)).collect();
     let mut order: Vec<usize> = (0..corners.len()).collect();
     let cmp = |a: &V3, b: &V3| {
-        a[0].partial_cmp(&b[0])
-            .unwrap()
-            .then(a[1].partial_cmp(&b[1]).unwrap())
-            .then(a[2].partial_cmp(&b[2]).unwrap())
+        by_number(&a[0], &b[0]).then(by_number(&a[1], &b[1])).then(by_number(&a[2], &b[2]))
     };
     order.sort_by(|&i, &j| cmp(&keys[i], &keys[j]));
     let mut inverse = vec![0usize; corners.len()];

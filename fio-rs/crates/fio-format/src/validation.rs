@@ -418,6 +418,25 @@ pub fn validate_map(level: &Value) -> R<()> {
     validate_level(level, false, "map")
 }
 
+/// Why a brush or entity record lies too far out, or covers too much
+/// ground, for [`validate_map`] to take: said where it is made or changed,
+/// not when its map is next opened (Rust only). Nothing else is checked.
+pub fn beyond_world(record: &Map, is_brush: bool) -> Option<String> {
+    let fields: &[&str] = if is_brush { &["pos", "size"] } else { &["pos"] };
+    for &field in fields {
+        let Some(v) = record.get(field).filter(|v| matches!(vector(v), Ok(true))) else {
+            continue;
+        };
+        if !matches!(world_vector(v), Ok(true)) {
+            return Some(format!("The {field} would be beyond the world (over {WORLD_LIMIT_TEXT} units)"));
+        }
+        if field == "size" && footprint_cells(v) > MAX_FOOTPRINT_CELLS {
+            return Some("The brush would cover too much ground to be played".into());
+        }
+    }
+    None
+}
+
 fn validate_additional_terrains(records: Option<&Value>, at: &str) -> R<()> {
     let Some(records) = records.filter(|v| !v.is_null()) else { return Ok(()) };
     let Some(records) = records.as_array() else {

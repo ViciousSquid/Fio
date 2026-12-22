@@ -42,7 +42,7 @@ impl App {
         if mine.is_dir() {
             out.push(("My maps".into(), mine));
         }
-        let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        let text = fio_app::settings::read_ini(&self.ui.settings.path);
         for recent in fio_app::settings::recent_files(&text) {
             let Some(folder) = Path::new(&recent).parent().filter(|p| p.is_dir()) else { continue };
             if !out.iter().any(|(_, p)| p == folder) {

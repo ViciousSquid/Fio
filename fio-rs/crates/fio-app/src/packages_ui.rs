@@ -239,7 +239,7 @@ impl App {
     /// `[Kiosk] launch_in_editor`.
     pub(crate) fn start_package(&mut self) {
         let Some(name) = self.package.as_ref().map(|p| file_name(&p.path)) else { return };
-        let ini = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        let ini = fio_app::settings::read_ini(&self.ui.settings.path);
         let stay = fio_app::settings::get_ini(&ini, "Kiosk", "launch_in_editor");
         if stay.is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "yes" | "on" | "1")) || self.window.is_none() {
             self.say(ToastLevel::Success, format!("Loaded package: {name}"));

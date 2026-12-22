@@ -1,5 +1,4 @@
-//! Edge cases that freeze Play. Each fails until its fault is mended, so
-//! all are ignored. What may never end runs in a thread of its own.
+//! Edge cases that freeze Play.
 
 use fio_entities::{EntityContext, EntityEnv, Registry};
 use fio_format::ids::SeqUuids;
@@ -46,7 +45,6 @@ const ROOM: &str = r#"{"version": 5, "mass_unit": "kg",
     {"type": "light", "pos": [0, 100, 0], "properties": {"name": "lamp", "id": "lamp", "radius": RADIUS}}]}"#;
 
 #[test]
-#[ignore = "edge case: Big World files a light in every cell its radius covers: a huge radius freezes F5, then runs out of memory"]
 fn a_light_of_any_radius_lets_a_big_world_start() {
     let start = |radius: &str| {
         let doc = ROOM.replace("RADIUS", radius);
@@ -65,7 +63,6 @@ fn a_light_of_any_radius_lets_a_big_world_start() {
 }
 
 #[test]
-#[ignore = "edge case: a saved game with a huge speed freezes on the first tick"]
 fn a_save_with_an_absurd_speed_does_not_freeze_play() {
     let run = |speed: f64| {
         move || {
@@ -98,4 +95,28 @@ fn a_save_with_an_absurd_speed_does_not_freeze_play() {
     };
     assert!(ends(20, run(500.0)), "an ordinary speed");
     assert!(ends(5, run(1e15)), "the save was taken as good");
+}
+
+#[test]
+fn a_save_with_an_absurd_place_leaves_the_player_where_the_map_puts_him() {
+    let mut world = load(&ROOM.replace("RADIUS", "400.0"));
+    let base = world.to_level();
+    let mut s = PlaySession::start(&mut world).expect("a start");
+    let start = s.players.body.pos;
+    let mut save = s.capture_save(&world, "maps/x.json", "now");
+    let player = save
+        .get_mut("player")
+        .and_then(Value::as_object_mut)
+        .unwrap();
+    player.insert("pos", Value::vec3([1e300, 0.0, 0.0]));
+    let text = fio_json::dumps_compact(&Value::Object(save));
+    let read = fio_format::savegame::read_text("x.fiosave", &text).unwrap();
+    let plan = fio_format::savegame::plan(read, Some(&base), "maps/x.json", false).unwrap();
+    s.restore_save(&mut world, plan);
+    s.step(&mut world, &TickInput::default());
+    assert!(
+        (s.players.body.pos - start).length() < 100.0,
+        "{:?}",
+        s.players.body.pos
+    );
 }

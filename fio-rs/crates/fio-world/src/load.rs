@@ -81,6 +81,22 @@ pub fn load_map(
     load_map_owned(doc.clone(), registry, cx, brush_uuids, now)
 }
 
+/// The entity records of `doc` with no type, which [`load_map`] skips (as
+/// Python): for an editor to put back when it saves.
+pub fn untyped_things(doc: &Value) -> Vec<Value> {
+    let things = doc.get("things").and_then(Value::as_array);
+    let untyped = |t: &&Value| {
+        t.as_object()
+            .is_some_and(|m| !m.get("type").is_some_and(Value::truthy))
+    };
+    things
+        .into_iter()
+        .flatten()
+        .filter(untyped)
+        .cloned()
+        .collect()
+}
+
 /// Whether a thing record's properties carry a finite number as `mass`.
 fn has_mass(rec: &Map) -> bool {
     let mass = rec

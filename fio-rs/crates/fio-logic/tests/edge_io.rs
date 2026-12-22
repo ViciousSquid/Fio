@@ -1,5 +1,4 @@
-//! Edge cases that break the I/O system. Each fails until its fault is
-//! mended, so all are ignored.
+//! Edge cases that break the I/O system.
 
 mod common;
 
@@ -35,7 +34,6 @@ fn a_tick_of_a_loop_ends(delay: f64) -> bool {
 }
 
 #[test]
-#[ignore = "edge case: a loop of wires with a delay too small for the clock never ends: Play freezes"]
 fn a_loop_with_a_tiny_delay_does_not_freeze_play() {
     assert!(a_tick_of_a_loop_ends(0.001), "an ordinary short delay");
     assert!(a_tick_of_a_loop_ends(0.0), "no delay: the loop guard");
