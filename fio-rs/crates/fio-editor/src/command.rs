@@ -58,6 +58,11 @@ pub enum Command {
         origin: DVec3,
         dir: DVec3,
     },
+    /// Shift+Alt+click in the 3D view: the next object along the ray.
+    Cycle3d {
+        origin: DVec3,
+        dir: DVec3,
+    },
     Nudge {
         view: ViewKind,
         arrow: Arrow,
@@ -353,6 +358,7 @@ impl Editor {
                 )
             }
             C::Click3d { origin, dir } => Outcome::Picked(self.click_3d(*origin, *dir)),
+            C::Cycle3d { origin, dir } => Outcome::Picked(self.cycle_3d(*origin, *dir)),
             C::Nudge { view, arrow, shift } => {
                 let changed = self.nudge(*view, *arrow, *shift);
                 Outcome::Changed(changed.then(String::new))

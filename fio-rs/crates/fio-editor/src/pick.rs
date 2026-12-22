@@ -378,6 +378,58 @@ pub fn pick_ray_indexed(
     best
 }
 
+/// Every object along a ray, nearest first, then the brushes the ray
+/// starts inside: what Shift+Alt+click steps through
+/// (`get_object_at_3d(cycle=True)`).
+pub fn along_ray(
+    world: &World,
+    idx: &BoundsIndex,
+    o: DVec3,
+    d: DVec3,
+    skip: impl Fn(ObjectRef) -> bool,
+) -> Vec<ObjectRef> {
+    let mut hits: Vec<(f64, ObjectRef)> = Vec::new();
+    let mut around = Vec::new();
+    for (r, rec) in world.brushes.records.iter().enumerate() {
+        let obj = ObjectRef::Brush(world.brushes.handle(r));
+        if hidden_brush(rec) || skip(obj) {
+            continue;
+        }
+        let bounds = idx.bounds(world.brushes.handle(r));
+        if bounds.is_some_and(|(lo, hi)| !ray_meets_box(o, d, lo, hi, 0.01)) {
+            continue;
+        }
+        if let Some(t) = brush_ray_entry(rec, o, d) {
+            hits.push((t, obj));
+        } else if !is_curve(rec) {
+            // Not entered: missed, or the ray starts inside it, which a ray
+            // from behind the start enters.
+            let back = 1e5 / d.length().max(1e-9);
+            if brush_ray_entry(rec, o - d * back, d).is_some_and(|t| t < back) && inside(rec, o, d) {
+                around.push(obj);
+            }
+        }
+    }
+    for r in 0..world.things.len() {
+        let obj = ObjectRef::Thing(world.things.handle(r));
+        if hidden_thing(world, r) || skip(obj) {
+            continue;
+        }
+        if let Some(t) = ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS) {
+            hits.push((t, obj));
+        }
+    }
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    hits.into_iter().map(|h| h.1).chain(around).collect()
+}
+
+/// Whether the solid `rec` is ahead of `o` as well as behind it along `d`:
+/// `o` is in it (it is convex).
+fn inside(rec: &fio_json::Map, o: DVec3, d: DVec3) -> bool {
+    let back = 1e5 / d.length().max(1e-9);
+    brush_ray_entry(rec, o + d * back, -d).is_some_and(|t| t < back)
+}
+
 /// [`candidates_2d`] through the bounds index (same candidates, same order).
 pub fn candidates_2d_indexed(
     world: &World,
