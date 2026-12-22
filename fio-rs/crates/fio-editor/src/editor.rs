@@ -132,7 +132,7 @@ pub struct Editor {
     pub(crate) rotate: Option<crate::rotate::RotateDrag>,
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
-    saved_serial: u64,
+    pub(crate) saved_serial: u64,
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
@@ -240,8 +240,11 @@ impl Editor {
             eprintln!("map warning: {w}");
         }
         let mut ed = Editor::new(world, registry, cx);
-        ed.load_notices =
-            report.massless.iter().map(|n| fio_entities::prop::no_mass_notice(n)).collect();
+        ed.load_notices = report
+            .massless
+            .iter()
+            .map(|n| fio_entities::prop::no_mass_notice(n))
+            .collect();
         Ok(ed)
     }
 
@@ -289,8 +292,25 @@ impl Editor {
     // ------------------------------------------------------------------
 
     /// `EditorState.get_level_data()`.
+    /// The Cutscene Wizard's actors are no part of the map.
     pub fn level_data(&self) -> Value {
-        self.world.to_level()
+        let mut level = self.world.to_level();
+        let marked = |p: &Map| {
+            p.get(crate::temporary::TEMPORARY)
+                .is_some_and(Value::truthy)
+        };
+        if self.world.things.props.iter().any(marked) {
+            if let Some(Value::Array(things)) =
+                level.as_object_mut().and_then(|l| l.get_mut("things"))
+            {
+                things.retain(|t| {
+                    !t.get("properties")
+                        .and_then(Value::as_object)
+                        .is_some_and(marked)
+                });
+            }
+        }
+        level
     }
 
     /// The map text as `MainWindow._map_texts` writes it (indent 4, or
@@ -659,6 +679,12 @@ impl Editor {
         self.restore_selection(&step.sel_after);
         self.history.undo.push_back(step);
         true
+    }
+
+    /// End whatever operation is open (a drag's, a nudge's).
+    pub(crate) fn end_operation(&mut self) {
+        self.drag = None;
+        self.commit_all();
     }
 
     fn commit_all(&mut self) {

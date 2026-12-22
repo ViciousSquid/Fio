@@ -1,0 +1,1899 @@
+{
+ "level": {
+  "version": 5,
+  "brushes": [],
+  "things": [
+   {
+    "type": "monster",
+    "pos": [
+     100,
+     0,
+     50
+    ],
+    "io_connections": [],
+    "properties": {
+     "id": "t-guard",
+     "name": "guard",
+     "monster_type": "human"
+    }
+   },
+   {
+    "type": "light",
+    "pos": [
+     0,
+     128,
+     0
+    ],
+    "io_connections": [],
+    "properties": {
+     "id": "t-lamp",
+     "name": "lamp"
+    }
+   }
+  ]
+ },
+ "steps": [
+  {
+   "do": "open",
+   "view": {
+    "actors": [],
+    "waypoints": [],
+    "camera": [],
+    "events": [],
+    "exact": [],
+    "summary": "Actors 0  |  Waypoints 0  |  Camera 0  |  Events 0",
+    "unsaved": false,
+    "waypoint_time": 0.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "do": "save",
+   "view": {
+    "actors": [],
+    "waypoints": [],
+    "camera": [],
+    "events": [],
+    "exact": [],
+    "summary": "Actors 0  |  Waypoints 0  |  Camera 0  |  Events 0",
+    "unsaved": false,
+    "waypoint_time": 0.0,
+    "camera_time": 0.0
+   },
+   "said": [
+    [
+     "No keyframes",
+     "Capture at least one camera position."
+    ]
+   ]
+  },
+  {
+   "do": "waypoint",
+   "view": {
+    "actors": [],
+    "waypoints": [],
+    "camera": [],
+    "events": [],
+    "exact": [],
+    "summary": "Actors 0  |  Waypoints 0  |  Camera 0  |  Events 0",
+    "unsaved": false,
+    "waypoint_time": 0.0,
+    "camera_time": 0.0
+   },
+   "said": [
+    [
+     "Waypoint",
+     "Select an actor first."
+    ]
+   ]
+  },
+  {
+   "do": "actor",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1"
+    ],
+    "waypoints": [],
+    "camera": [],
+    "events": [],
+    "exact": [],
+    "summary": "Actors 1  |  Waypoints 0  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 0.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "do": "waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]"
+    ],
+    "summary": "Actors 1  |  Waypoints 1  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 1.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "pos": [
+    64,
+    8.5,
+    -32
+   ],
+   "do": "move",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]"
+    ],
+    "summary": "Actors 1  |  Waypoints 1  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 1.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "do": "waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]"
+    ],
+    "summary": "Actors 1  |  Waypoints 2  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 2.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "select": [
+    "t-lamp"
+   ],
+   "do": "capture",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]"
+    ],
+    "summary": "Actors 1  |  Waypoints 2  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 2.0,
+    "camera_time": 0.0
+   },
+   "said": [
+    [
+     "Actors",
+     "Select one or more actors in the editor first."
+    ]
+   ]
+  },
+  {
+   "select": [
+    "t-guard"
+   ],
+   "do": "capture",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard"
+    ],
+    "waypoints": [],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]"
+    ],
+    "summary": "Actors 2  |  Waypoints 2  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 2.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "do": "actor",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 2  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 2.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "do": "choose",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 2  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 2.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "attack": true,
+   "do": "waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 2  |  Camera 0  |  Events 0",
+    "unsaved": true,
+    "waypoint_time": 2.0,
+    "camera_time": 0.0
+   },
+   "said": [
+    [
+     "Waypoint",
+     "Attack waypoints need a target."
+    ]
+   ]
+  },
+  {
+   "attack": true,
+   "target": "t-guard",
+   "do": "waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard"
+    ],
+    "camera": [],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 3  |  Camera 0  |  Events 1",
+    "unsaved": true,
+    "waypoint_time": 7.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "attack": true,
+   "target": "00000000-0000-4000-8000-000000000012",
+   "do": "waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3"
+    ],
+    "camera": [],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 4  |  Camera 0  |  Events 2",
+    "unsaved": true,
+    "waypoint_time": 12.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "target": "t-guard",
+   "do": "waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 0  |  Events 2",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 0.0
+   },
+   "said": []
+  },
+  {
+   "do": "camera",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]"
+    ],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 0  |  Events 2",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 1.0
+   },
+   "said": []
+  },
+  {
+   "do": "look",
+   "pos": [
+    10.5,
+    70,
+    200
+   ],
+   "yaw": -80.25,
+   "pitch": 12.5
+  },
+  {
+   "look_at": "00000000-0000-4000-8000-000000000012",
+   "do": "camera",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "1.00s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3"
+    ],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 0  |  Events 2",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 2.0
+   },
+   "said": []
+  },
+  {
+   "do": "look",
+   "pos": [
+    -40,
+    32,
+    90
+   ],
+   "yaw": 10.0,
+   "pitch": -5.0
+  },
+  {
+   "time": 8.0,
+   "teleport": true,
+   "do": "camera",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "1.00s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 0  |  Events 2",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "row": 1,
+   "time": 4.5,
+   "do": "camera_time",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 2",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "time": 3.0,
+   "line": "message2",
+   "text": "Who goes \"there\"? \u00e9",
+   "do": "message",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "2.00s \u2014 fight (1 vs 1)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 3",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "time": 1.25,
+   "target": "t-lamp",
+   "input": "TurnOff",
+   "parameter": "x",
+   "names": [
+    "DisableShadows",
+    "EnableShadows",
+    "FadeIn",
+    "FadeOut",
+    "Hide",
+    "SetBrightness",
+    "SetColor",
+    "Show",
+    "StartPath",
+    "StopPath",
+    "Toggle",
+    "TogglePath",
+    "ToggleShadows",
+    "ToggleVisibility",
+    "TurnOff",
+    "TurnOn"
+   ],
+   "do": "io",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 4",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "time": 2.0,
+   "image": "assets/textures/title.png",
+   "duration": 1.0,
+   "fade_in": 1.0,
+   "fade_out": 2.0,
+   "placement": "top_left",
+   "size": 35,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 5",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "time": 2.5,
+   "image": "assets\\textures/./b.jpg",
+   "duration": 3.0,
+   "fade_in": 0.0,
+   "fade_out": 0.5,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "time": 0.0,
+   "image": "",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "no image chosen.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "/etc/x.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "an absolute path is not an asset; use assets/....\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "C:\\x.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "an absolute path (another drive) is not an asset.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "http://x/y.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "a URL is not an asset.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "//host/x.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "a network path is not an asset.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "assets/../x.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "'..' may not climb out of assets/.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "textures/a.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "the image must be inside the assets/ folder.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "assets/a.txt",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "not a supported image (.png, .jpg, .jpeg, .bmp, .tga).\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "time": 0.0,
+   "image": "assets/textures/none.png",
+   "duration": 1.0,
+   "fade_in": 0.0,
+   "fade_out": 0.0,
+   "placement": "center",
+   "size": 50,
+   "do": "image",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 2.00s \u2014 ATTACK guard",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 fight (1 vs 1)",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "2.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 5  |  Camera 3  |  Events 6",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": [
+    [
+     "Image not in assets/",
+     "'assets/textures/none.png' is not in the assets/ folder.\n\nCutscene images must be files inside this project's assets/ folder (assets/...); copy the image there first."
+    ]
+   ]
+  },
+  {
+   "row": 2,
+   "do": "remove_waypoint",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "4. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 4  |  Camera 3  |  Events 5",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "time": 6.0,
+   "select": [
+    "00000000-0000-4000-8000-000000000005",
+    "00000000-0000-4000-8000-000000000012"
+   ],
+   "do": "exact",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 6.00s \u2014 MOVE to captured location",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "6.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "6.00s \u2014 Cutscene Actor 3 \u2192 [0.0, 64.0, 0.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 6  |  Camera 3  |  Events 5",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "do": "previewed",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 6.00s \u2014 MOVE to captured location",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "6.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "6.00s \u2014 Cutscene Actor 3 \u2192 [0.0, 64.0, 0.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 6  |  Camera 3  |  Events 5",
+    "unsaved": true,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  },
+  {
+   "name": " The Meeting ",
+   "filename": "scenes/meeting",
+   "radius": 96.5,
+   "trigger": 2,
+   "once": false,
+   "do": "apply",
+   "view": {
+    "actors": [
+     "\u2605 Cutscene Actor 1",
+     "guard",
+     "\u2605 Cutscene Actor 3"
+    ],
+    "waypoints": [
+     "1. At 0.00s \u2014 MOVE to captured location",
+     "2. At 1.00s \u2014 MOVE to captured location",
+     "3. At 6.00s \u2014 MOVE to captured location",
+     "4. At 7.00s \u2014 ATTACK Cutscene Actor 3",
+     "5. At 12.00s \u2014 MOVE to captured location"
+    ],
+    "camera": [
+     "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+     "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+     "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+    ],
+    "events": [
+     "1.25s \u2014 io \u2014 lamp.TurnOff",
+     "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+     "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+     "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+     "7.00s \u2014 fight (1 vs 1)"
+    ],
+    "exact": [
+     "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "6.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+     "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+     "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+     "6.00s \u2014 Cutscene Actor 3 \u2192 [0.0, 64.0, 0.0]"
+    ],
+    "summary": "Actors 3  |  Waypoints 6  |  Camera 3  |  Events 5",
+    "unsaved": false,
+    "waypoint_time": 13.0,
+    "camera_time": 9.0
+   },
+   "said": []
+  }
+ ],
+ "poses": [
+  {
+   "time": 0.0,
+   "label": "0.00s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     0.0,
+     64.0,
+     256.0
+    ],
+    -90.0,
+    0.0,
+    90.0
+   ]
+  },
+  {
+   "time": 0.5,
+   "label": "0.50s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      32.0,
+      36.25,
+      -16.0
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     0.3600822985172272,
+     64.20576477050781,
+     254.07955932617188
+    ],
+    -89.6656378600823,
+    0.42866941015089155,
+    90.0
+   ]
+  },
+  {
+   "time": 1.0,
+   "label": "1.00s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      64.0,
+      8.5,
+      -32.0
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     1.3251029253005981,
+     64.7572021484375,
+     248.9327850341797
+    ],
+    -88.76954732510288,
+    1.577503429355281,
+    90.0
+   ]
+  },
+  {
+   "time": 3.3,
+   "label": "3.30s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      64.0,
+      8.5,
+      -32.0
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     8.658222198486328,
+     68.94755554199219,
+     209.82281494140625
+    ],
+    -81.96022222222223,
+    10.307407407407407,
+    90.0
+   ]
+  },
+  {
+   "time": 4.5,
+   "label": "4.50s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      64.0,
+      8.5,
+      -32.0
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     10.5,
+     70.0,
+     200.0
+    ],
+    -80.25,
+    12.5,
+    90.0
+   ]
+  },
+  {
+   "time": 6.2,
+   "label": "6.20s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      57.34400177001953,
+      14.272000312805176,
+      -28.672000885009766
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     10.5,
+     70.0,
+     200.0
+    ],
+    -80.25,
+    12.5,
+    90.0
+   ]
+  },
+  {
+   "time": 7.9,
+   "label": "7.90s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      8.553600311279297,
+      58.52569580078125,
+      4.276800155639648
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     10.5,
+     70.0,
+     200.0
+    ],
+    -80.25,
+    12.5,
+    90.0
+   ]
+  },
+  {
+   "time": 8.0,
+   "label": "8.00s / 12.00s",
+   "actors": {
+    "00000000-0000-4000-8000-000000000005": [
+     [
+      10.399999618530273,
+      57.34400177001953,
+      5.199999809265137
+     ],
+     0.0
+    ],
+    "00000000-0000-4000-8000-000000000012": [
+     [
+      0.0,
+      64.0,
+      0.0
+     ],
+     0.0
+    ]
+   },
+   "camera": [
+    [
+     -40.0,
+     32.0,
+     90.0
+    ],
+    10.0,
+    -5.0,
+    90.0
+   ]
+  }
+ ],
+ "file": "{\n  \"version\": 2,\n  \"id\": \"00000000-0000-4000-8000-000000000039\",\n  \"name\": \"The Meeting\",\n  \"actors\": [\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000005\",\n      \"name\": \"Cutscene Actor 1\",\n      \"spawn\": true,\n      \"definition\": {\n        \"type\": \"monster\",\n        \"pos\": [\n          64.0,\n          8.5,\n          -32.0\n        ],\n        \"yaw\": 0.0,\n        \"properties\": {\n          \"type\": \"monster\",\n          \"id\": \"00000000-0000-4000-8000-000000000005\",\n          \"name\": \"Cutscene Actor 1\",\n          \"display_name\": \"Cutscene Actor 1\",\n          \"monster_type\": \"human\",\n          \"triggered\": true,\n          \"io_enabled\": true,\n          \"monster_id\": 0,\n          \"angle\": 0.0,\n          \"health\": 100,\n          \"damage\": 10,\n          \"wake_on_sight\": true,\n          \"awake\": false,\n          \"patrol\": false,\n          \"patrol_target\": \"\",\n          \"patrol_mode\": \"loop\",\n          \"portal_aware\": false,\n          \"variant\": \"<None>\",\n          \"sprite_width\": 128,\n          \"sprite_height\": 192\n        }\n      }\n    },\n    {\n      \"id\": \"t-guard\",\n      \"name\": \"guard\"\n    },\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000012\",\n      \"name\": \"Cutscene Actor 3\",\n      \"spawn\": true,\n      \"definition\": {\n        \"type\": \"monster\",\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0,\n        \"properties\": {\n          \"type\": \"monster\",\n          \"id\": \"00000000-0000-4000-8000-000000000012\",\n          \"name\": \"Cutscene Actor 3\",\n          \"display_name\": \"Cutscene Actor 3\",\n          \"monster_type\": \"human\",\n          \"triggered\": true,\n          \"io_enabled\": true,\n          \"monster_id\": 0,\n          \"angle\": 0.0,\n          \"health\": 100,\n          \"damage\": 10,\n          \"wake_on_sight\": true,\n          \"awake\": false,\n          \"patrol\": false,\n          \"patrol_target\": \"\",\n          \"patrol_mode\": \"loop\",\n          \"portal_aware\": false,\n          \"variant\": \"<None>\",\n          \"sprite_width\": 128,\n          \"sprite_height\": 192\n        }\n      }\n    }\n  ],\n  \"camera\": [\n    {\n      \"time\": 0.0,\n      \"pos\": [\n        0.0,\n        64.0,\n        256.0\n      ],\n      \"yaw\": -90.0,\n      \"pitch\": 0.0,\n      \"fov\": 90.0\n    },\n    {\n      \"time\": 4.5,\n      \"pos\": [\n        10.5,\n        70.0,\n        200.0\n      ],\n      \"yaw\": -80.25,\n      \"pitch\": 12.5,\n      \"fov\": 90.0,\n      \"look_at\": {\n        \"actor\": \"00000000-0000-4000-8000-000000000012\"\n      }\n    },\n    {\n      \"time\": 8.0,\n      \"pos\": [\n        -40.0,\n        32.0,\n        90.0\n      ],\n      \"yaw\": 10.0,\n      \"pitch\": -5.0,\n      \"fov\": 90.0,\n      \"teleport\": true\n    }\n  ],\n  \"actor_tracks\": {\n    \"00000000-0000-4000-8000-000000000005\": [\n      {\n        \"time\": 0.0,\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"move\"\n      },\n      {\n        \"time\": 1.0,\n        \"pos\": [\n          64.0,\n          8.5,\n          -32.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"move\"\n      },\n      {\n        \"time\": 6.0,\n        \"pos\": [\n          64.0,\n          8.5,\n          -32.0\n        ],\n        \"yaw\": 0.0\n      },\n      {\n        \"time\": 7.0,\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"attack\",\n        \"target_id\": \"00000000-0000-4000-8000-000000000012\",\n        \"duration\": 5.0\n      },\n      {\n        \"time\": 12.0,\n        \"pos\": [\n          100.0,\n          0.0,\n          50.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"move\",\n        \"target_id\": \"t-guard\"\n      }\n    ],\n    \"00000000-0000-4000-8000-000000000012\": [\n      {\n        \"time\": 6.0,\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0\n      }\n    ]\n  },\n  \"events\": [\n    {\n      \"time\": 1.25,\n      \"type\": \"io\",\n      \"target_id\": \"t-lamp\",\n      \"target_name\": \"lamp\",\n      \"input\": \"TurnOff\",\n      \"parameter\": \"x\"\n    },\n    {\n      \"time\": 2.0,\n      \"type\": \"image\",\n      \"image\": \"assets/textures/title.png\",\n      \"duration\": 1.0,\n      \"fade_in\": 0.3333,\n      \"fade_out\": 0.6667,\n      \"placement\": \"top_left\",\n      \"size\": 0.35\n    },\n    {\n      \"time\": 2.5,\n      \"type\": \"image\",\n      \"image\": \"assets/textures/b.jpg\",\n      \"duration\": 3.0,\n      \"fade_in\": 0.0,\n      \"fade_out\": 0.5,\n      \"placement\": \"center\",\n      \"size\": 0.5\n    },\n    {\n      \"time\": 3.0,\n      \"type\": \"message\",\n      \"line\": \"message2\",\n      \"text\": \"Who goes \\\"there\\\"? \u00e9\"\n    },\n    {\n      \"time\": 7.0,\n      \"type\": \"fight\",\n      \"duration\": 5.0,\n      \"attackers\": [\n        \"00000000-0000-4000-8000-000000000005\"\n      ],\n      \"defenders\": [\n        \"00000000-0000-4000-8000-000000000012\"\n      ],\n      \"style\": \"normal\",\n      \"_simple_waypoint\": true\n    }\n  ],\n  \"map\": {\n    \"file\": \"stage.json\"\n  },\n  \"settings\": {\n    \"restore_actors\": true,\n    \"stop_on_escape\": true,\n    \"trigger_mode\": \"manual\",\n    \"trigger_radius\": 96.5,\n    \"trigger_once\": false\n  }\n}",
+ "things": [
+  {
+   "type": "monster",
+   "pos": [
+    100.0,
+    0.0,
+    50.0
+   ],
+   "properties": {
+    "id": "t-guard",
+    "name": "guard",
+    "monster_type": "human",
+    "type": "monster",
+    "io_enabled": true,
+    "monster_id": 0,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": true,
+    "awake": false,
+    "patrol": false,
+    "patrol_target": "",
+    "patrol_mode": "loop",
+    "portal_aware": false,
+    "variant": "<None>",
+    "sprite_width": 128,
+    "sprite_height": 192
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    0,
+    128,
+    0
+   ],
+   "properties": {
+    "id": "t-lamp",
+    "name": "lamp",
+    "type": "light",
+    "io_enabled": true,
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "intensity": 1.0,
+    "radius": 512.0,
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_camera",
+   "pos": [
+    0.0,
+    64.0,
+    256.0
+   ],
+   "properties": {
+    "type": "logic_camera",
+    "id": "00000000-0000-4000-8000-000000000040",
+    "name": "The Meeting",
+    "cutscene_file": "cutscenes/meeting.json",
+    "cutscene_trigger_mode": "manual",
+    "cutscene_trigger_radius": 96.5,
+    "cutscene_once": false,
+    "cutscene_restore_actors": true,
+    "cutscene_stop_on_escape": true,
+    "cutscene_io_events": [
+     {
+      "time": 1.25,
+      "type": "io",
+      "target_id": "t-lamp",
+      "target_name": "lamp",
+      "input": "TurnOff",
+      "parameter": "x"
+     }
+    ],
+    "io_enabled": true,
+    "path_target": "",
+    "speed": 200.0,
+    "fov_override": 0.0,
+    "look_ahead": true,
+    "lookat_return_time": 5.0
+   },
+   "io_connections": []
+  }
+ ],
+ "toasts": [
+  [
+   "Cutscene Actor 1 created in the current 3D view",
+   "info"
+  ],
+  [
+   "Cutscene Actor 3 created in the current 3D view",
+   "info"
+  ],
+  [
+   "Applied cutscene meeting.json to current map",
+   "info"
+  ]
+ ],
+ "reloaded": {
+  "actors": [
+   "\u2605 Cutscene Actor 1",
+   "guard",
+   "\u2605 Cutscene Actor 3"
+  ],
+  "waypoints": [],
+  "camera": [
+   "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+   "4.50s \u2014 camera [10.5, 70.0, 200.0] \u2014 look at Cutscene Actor 3",
+   "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+  ],
+  "events": [
+   "1.25s \u2014 io \u2014 lamp.TurnOff",
+   "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+   "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+   "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9",
+   "7.00s \u2014 fight (1 vs 1)"
+  ],
+  "exact": [
+   "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+   "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+   "6.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+   "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+   "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+   "6.00s \u2014 Cutscene Actor 3 \u2192 [0.0, 64.0, 0.0]"
+  ],
+  "summary": "Actors 3  |  Waypoints 6  |  Camera 3  |  Events 5",
+  "unsaved": false,
+  "waypoint_time": 0.0,
+  "camera_time": 0.0,
+  "name": "The Meeting",
+  "filename": "meeting.json",
+  "trigger": 2,
+  "radius": 96.5,
+  "once": false,
+  "text": "{\n  \"version\": 2,\n  \"name\": \"The Meeting\",\n  \"actors\": [\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000005\",\n      \"name\": \"Cutscene Actor 1\",\n      \"spawn\": true,\n      \"definition\": {\n        \"type\": \"monster\",\n        \"pos\": [\n          64.0,\n          8.5,\n          -32.0\n        ],\n        \"yaw\": 0.0,\n        \"properties\": {\n          \"type\": \"monster\",\n          \"id\": \"00000000-0000-4000-8000-000000000005\",\n          \"name\": \"Cutscene Actor 1\",\n          \"display_name\": \"Cutscene Actor 1\",\n          \"monster_type\": \"human\",\n          \"triggered\": true,\n          \"io_enabled\": true,\n          \"monster_id\": 0,\n          \"angle\": 0.0,\n          \"health\": 100,\n          \"damage\": 10,\n          \"wake_on_sight\": true,\n          \"awake\": false,\n          \"patrol\": false,\n          \"patrol_target\": \"\",\n          \"patrol_mode\": \"loop\",\n          \"portal_aware\": false,\n          \"variant\": \"<None>\",\n          \"sprite_width\": 128,\n          \"sprite_height\": 192\n        }\n      }\n    },\n    {\n      \"id\": \"t-guard\",\n      \"name\": \"guard\"\n    },\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000012\",\n      \"name\": \"Cutscene Actor 3\",\n      \"spawn\": true,\n      \"definition\": {\n        \"type\": \"monster\",\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0,\n        \"properties\": {\n          \"type\": \"monster\",\n          \"id\": \"00000000-0000-4000-8000-000000000012\",\n          \"name\": \"Cutscene Actor 3\",\n          \"display_name\": \"Cutscene Actor 3\",\n          \"monster_type\": \"human\",\n          \"triggered\": true,\n          \"io_enabled\": true,\n          \"monster_id\": 0,\n          \"angle\": 0.0,\n          \"health\": 100,\n          \"damage\": 10,\n          \"wake_on_sight\": true,\n          \"awake\": false,\n          \"patrol\": false,\n          \"patrol_target\": \"\",\n          \"patrol_mode\": \"loop\",\n          \"portal_aware\": false,\n          \"variant\": \"<None>\",\n          \"sprite_width\": 128,\n          \"sprite_height\": 192\n        }\n      }\n    }\n  ],\n  \"camera\": [\n    {\n      \"time\": 0.0,\n      \"pos\": [\n        0.0,\n        64.0,\n        256.0\n      ],\n      \"yaw\": -90.0,\n      \"pitch\": 0.0,\n      \"fov\": 90.0\n    },\n    {\n      \"time\": 4.5,\n      \"pos\": [\n        10.5,\n        70.0,\n        200.0\n      ],\n      \"yaw\": -80.25,\n      \"pitch\": 12.5,\n      \"fov\": 90.0,\n      \"look_at\": {\n        \"actor\": \"00000000-0000-4000-8000-000000000012\"\n      }\n    },\n    {\n      \"time\": 8.0,\n      \"pos\": [\n        -40.0,\n        32.0,\n        90.0\n      ],\n      \"yaw\": 10.0,\n      \"pitch\": -5.0,\n      \"fov\": 90.0,\n      \"teleport\": true\n    }\n  ],\n  \"actor_tracks\": {\n    \"00000000-0000-4000-8000-000000000005\": [\n      {\n        \"time\": 0.0,\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"move\"\n      },\n      {\n        \"time\": 1.0,\n        \"pos\": [\n          64.0,\n          8.5,\n          -32.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"move\"\n      },\n      {\n        \"time\": 6.0,\n        \"pos\": [\n          64.0,\n          8.5,\n          -32.0\n        ],\n        \"yaw\": 0.0\n      },\n      {\n        \"time\": 7.0,\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"attack\",\n        \"target_id\": \"00000000-0000-4000-8000-000000000012\",\n        \"duration\": 5.0\n      },\n      {\n        \"time\": 12.0,\n        \"pos\": [\n          100.0,\n          0.0,\n          50.0\n        ],\n        \"yaw\": 0.0,\n        \"action\": \"move\",\n        \"target_id\": \"t-guard\"\n      }\n    ],\n    \"00000000-0000-4000-8000-000000000012\": [\n      {\n        \"time\": 6.0,\n        \"pos\": [\n          0.0,\n          64.0,\n          0.0\n        ],\n        \"yaw\": 0.0\n      }\n    ]\n  },\n  \"events\": [\n    {\n      \"time\": 1.25,\n      \"type\": \"io\",\n      \"target_id\": \"t-lamp\",\n      \"target_name\": \"lamp\",\n      \"input\": \"TurnOff\",\n      \"parameter\": \"x\"\n    },\n    {\n      \"time\": 2.0,\n      \"type\": \"image\",\n      \"image\": \"assets/textures/title.png\",\n      \"duration\": 1.0,\n      \"fade_in\": 0.3333,\n      \"fade_out\": 0.6667,\n      \"placement\": \"top_left\",\n      \"size\": 0.35\n    },\n    {\n      \"time\": 2.5,\n      \"type\": \"image\",\n      \"image\": \"assets/textures/b.jpg\",\n      \"duration\": 3.0,\n      \"fade_in\": 0.0,\n      \"fade_out\": 0.5,\n      \"placement\": \"center\",\n      \"size\": 0.5\n    },\n    {\n      \"time\": 3.0,\n      \"type\": \"message\",\n      \"line\": \"message2\",\n      \"text\": \"Who goes \\\"there\\\"? \u00e9\"\n    },\n    {\n      \"time\": 7.0,\n      \"type\": \"fight\",\n      \"duration\": 5.0,\n      \"attackers\": [\n        \"00000000-0000-4000-8000-000000000005\"\n      ],\n      \"defenders\": [\n        \"00000000-0000-4000-8000-000000000012\"\n      ],\n      \"style\": \"normal\",\n      \"_simple_waypoint\": true\n    }\n  ],\n  \"map\": {\n    \"file\": \"stage.json\"\n  },\n  \"settings\": {\n    \"restore_actors\": true,\n    \"stop_on_escape\": true,\n    \"trigger_mode\": \"manual\",\n    \"trigger_radius\": 96.5,\n    \"trigger_once\": false\n  }\n}"
+ },
+ "removed": {
+  "actors": [
+   "\u2605 Cutscene Actor 1",
+   "guard"
+  ],
+  "waypoints": [],
+  "camera": [
+   "0.00s \u2014 camera [0.0, 64.0, 256.0]",
+   "8.00s \u2014 camera [-40.0, 32.0, 90.0] \u2014 TELEPORT"
+  ],
+  "events": [
+   "1.25s \u2014 io \u2014 lamp.TurnOff",
+   "2.00s \u2014 image \u2014 assets/textures/title.png (1.00s, top_left)",
+   "2.50s \u2014 image \u2014 assets/textures/b.jpg (3.00s, center)",
+   "3.00s \u2014 message \u2014 message2: Who goes \"there\"? \u00e9"
+  ],
+  "exact": [
+   "0.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+   "1.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+   "6.00s \u2014 Cutscene Actor 1 \u2192 [64.0, 8.5, -32.0]",
+   "7.00s \u2014 Cutscene Actor 1 \u2192 [0.0, 64.0, 0.0]",
+   "12.00s \u2014 Cutscene Actor 1 \u2192 [100.0, 0.0, 50.0]",
+   "6.00s \u2014 Cutscene Actor 3 \u2192 [0.0, 64.0, 0.0]"
+  ],
+  "summary": "Actors 2  |  Waypoints 5  |  Camera 2  |  Events 4",
+  "unsaved": true,
+  "waypoint_time": 0.0,
+  "camera_time": 0.0
+ }
+}

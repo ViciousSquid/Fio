@@ -64,6 +64,9 @@ mod hud;
 mod hud_text;
 mod io_ui;
 mod key_hud;
+mod cutscene_wizard_ui;
+#[cfg(test)]
+mod cutscene_wizard_tests;
 #[cfg(test)]
 mod logic_graph_tests;
 mod logic_graph_ui;

@@ -3034,11 +3034,11 @@ video of it was made.
 
 Tests: the cameras 1537 passed, 0 failed.
 
-## Logic Graph and Logic Wizard (2026-12-22)
+## Logic Graph, Logic Wizard and Cutscene Wizard (2026-12-22)
 
 Tools > Logic Graph… (Ctrl+L) and Logic Wizard… (Ctrl+Shift+W), and the
 graph's own Wizard… button. What differs from Python: PARITY.md, "Logic graph,
-logic wizard".
+logic wizard" and "Cutscene wizard".
 
 The graph's model (`logic_graph.rs`) has no window in it and is compared with
 Python's scene step by step. A node is its entity's UUID; a connection it
@@ -3050,3 +3050,16 @@ so Cancel leaves the map alone and one undo takes all of it back.
 
 The interface font falls back to the console's for arrows and marks it has
 not got.
+
+Tools > Cutscenes... (Ctrl+Shift+C, and the strip's camera button) opens the
+Cutscene Wizard. Its actors are ordinary entities marked
+`_cutscene_temporary`: `Editor::level_data` leaves them out, and
+`Editor::remove_temporary` takes them out of the map and rewrites the undo and
+redo steps as if they had never been. The preview writes poses with
+`Editor::show_thing`, which logs nothing, and `App::stop_cutscene_preview`
+puts the records and the camera back; it runs before any menu command, so a
+save never catches a pose.
+
+Play spawns a cutscene's own actors (`CutsceneRuntime::spawn`). They are
+session things: Stop removes them and a saved game leaves them out. Still to
+do in Play: `fight` events and on-screen images.

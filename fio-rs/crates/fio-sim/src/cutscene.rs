@@ -22,9 +22,6 @@
 //!
 //! # Not ported (documented deviations)
 //!
-//! * actors a cutscene *spawns* (`"spawn": true` with a `definition`): the
-//!   entity is not created, its track is ignored (as Python does for an
-//!   actor that is not present);
 //! * `fight` events (they hand monsters to the AI: the monster lane's
 //!   `_aggro_target` is a Python object id) — they still count toward the
 //!   duration;
@@ -365,6 +362,8 @@ struct Actor {
 pub struct JsonCutscene {
     pub file: String,
     pub camera: Vec<Key>,
+    /// The actors it made, taken out again at its end.
+    spawned: Vec<Handle>,
     actors: Vec<Actor>,
     restore_actors: bool,
     pub duration: f64,
@@ -421,6 +420,10 @@ pub struct CutsceneRuntime {
     /// (`physics_world.sync_entity_position(actor, wake=True)`): the
     /// session hands them over when the update is done.
     pub moved_actors: Vec<Handle>,
+    /// Actors spawned since the session last looked: things of the session
+    /// (Stop and a save leave them out).
+    pub spawned: Vec<Handle>,
+    factory: Option<Box<crate::io_world_inputs::SpawnFactory>>,
 }
 
 fn thing_props(world: &World, h: Handle) -> Option<&Map> {
@@ -758,6 +761,7 @@ impl CutsceneRuntime {
         }
         let tracks = data.get("actor_tracks").and_then(Value::as_object);
         let mut actors: Vec<Actor> = Vec::new();
+        let mut spawned: Vec<Handle> = Vec::new();
         for row in data
             .get("actors")
             .and_then(Value::as_array)
@@ -769,12 +773,15 @@ impl CutsceneRuntime {
             if aid.is_empty() {
                 continue;
             }
-            // An actor that is not in the world is ignored (spawning one is
-            // not ported: see the module docs).
-            let Some(thing) = find_thing(cx.index, &aid) else {
+            let found = find_thing(cx.index, &aid);
+            let spawn = found.is_none() && row.get("spawn").is_some_and(Value::truthy);
+            let made = spawn.then(|| self.spawn(cx, &aid, row)).flatten();
+            // An actor that is not in the world is ignored.
+            let Some(thing) = found.or(made) else {
                 continue;
             };
             let r = cx.world.things.row(thing).expect("indexed thing");
+            spawned.extend(made);
             let snapshot = Actor {
                 thing,
                 pos: cx.world.things.pos[r].to_array(),
@@ -869,6 +876,7 @@ impl CutsceneRuntime {
                 file: filename.to_string(),
                 camera,
                 actors,
+                spawned,
                 restore_actors,
                 duration,
                 messages: events
@@ -899,6 +907,34 @@ impl CutsceneRuntime {
         });
     }
 
+    /// An actor of the cutscene's own, by its `definition`.
+    fn spawn(&mut self, cx: &mut Cx<'_>, aid: &str, row: &Map) -> Option<Handle> {
+        let definition = row.get("definition")?.as_object()?;
+        let mut kind = text(definition, "type");
+        if kind.is_empty() {
+            kind = "monster".into();
+        }
+        let mut props = definition
+            .get("properties")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        props.insert("id", Value::Str(aid.into()));
+        props.insert("_cutscene_runtime", Value::Bool(true));
+        let pos = vec3(definition.get("pos")).unwrap_or([0.0; 3]);
+        let root = cx.root;
+        let factory = self
+            .factory
+            .get_or_insert_with(|| Box::new(crate::io_world_inputs::SpawnFactory::new(root)));
+        let rec = factory.build(&kind, pos, props)?;
+        let thing = cx.world.add_thing_record(&rec);
+        self.spawned.push(thing);
+        // A second row of the same id, and an output, find it.
+        cx.index.rebuild(cx.world);
+        set_actor_yaw(cx, thing, number(definition.get("yaw"), 0.0));
+        Some(thing)
+    }
+
     /// `_finish_json_cutscene(cs, fire_finished)`.
     fn finish_json(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, fire_finished: bool) {
         let Some(cs) = self.state.take() else { return };
@@ -920,6 +956,22 @@ impl CutsceneRuntime {
                     STATE | VISIBILITY,
                 );
                 set_prop(cx, a.thing, "_cutscene_runtime", None, 0);
+            }
+            if !json.spawned.is_empty() {
+                // What was written to them goes in before they do.
+                cx.log.flush(cx.world);
+                for &h in &json.spawned {
+                    // One that streaming put away goes at Stop.
+                    if cx
+                        .world
+                        .things
+                        .row(h)
+                        .is_some_and(|r| !cx.world.things.is_away(r))
+                    {
+                        cx.world.remove_thing(h);
+                    }
+                }
+                cx.index.rebuild(cx.world);
             }
         }
         if fire_finished {
@@ -1296,5 +1348,53 @@ mod tests {
         assert_eq!(rt.consume_messages().len(), 3);
         // Outside cutscenes/ is refused.
         assert!(load_cutscene_file(&root, "maps/_SHOWCASE.json").is_none());
+    }
+
+    /// An actor the wizard made is in the world from the first tick to the
+    /// last, and takes its track; one of no known class is ignored.
+    #[test]
+    fn an_actor_of_its_own_is_spawned_and_goes() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[],"things":[{"type":"logic_camera","pos":[0,0,0],"properties":{"name":"cam","id":"c"}}]}"#,
+        )
+        .unwrap();
+        let data = fio_json::parse(
+            r#"{"camera":[{"time":0,"pos":[0,0,0]}],
+            "actors":[{"id":"a","spawn":true,"definition":{"type":"monster","pos":[1,2,3],"yaw":30,
+                       "properties":{"name":"Guard","monster_type":"human"}}},
+                      {"id":"b","spawn":true,"definition":{"type":"nothing"}},
+                      {"id":"x","definition":{"type":"monster"}}],
+            "actor_tracks":{"a":[{"time":0,"pos":[1,2,3],"yaw":30},{"time":1,"pos":[11,2,3],"yaw":30}]}}"#,
+        )
+        .unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut world = World::from_level(&doc).unwrap();
+        let mut index = EntityIndex::default();
+        index.rebuild(&world);
+        let mut log = WriteLog::default();
+        let cam = world.things.handle(0);
+        let mut rt = CutsceneRuntime::default();
+        let mut cx = Cx {
+            world: &mut world,
+            index: &mut index,
+            log: &mut log,
+            root: &root,
+        };
+        let data = data.as_object().unwrap();
+        rt.start_json(&mut cx, &mut NoIo, cam, "cutscenes/a.json", data);
+        assert_eq!((cx.world.things.len(), rt.spawned.len()), (2, 1));
+        let h = find_thing(cx.index, "a").unwrap();
+        assert_eq!(h, rt.spawned[0]);
+        let props = thing_props(cx.world, h).unwrap();
+        assert_eq!(text(props, "name"), "Guard");
+        assert_eq!(number(props.get("angle"), 0.0), 30.0);
+        assert!(props.contains_key("health"), "the class's defaults");
+        rt.update(&mut cx, &mut NoIo, 0.5);
+        assert_eq!(entity_pos(&cx, ObjectRef::Thing(h)), Some([6.0, 2.0, 3.0]));
+        while rt.active() {
+            rt.update(&mut cx, &mut NoIo, 0.5);
+        }
+        assert_eq!(cx.world.things.len(), 1);
+        assert!(find_thing(cx.index, "a").is_none());
     }
 }

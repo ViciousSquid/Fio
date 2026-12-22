@@ -41,7 +41,20 @@ impl fmt::Debug for SpawnFactory {
 }
 
 impl SpawnFactory {
-    fn new(root: &std::path::Path) -> Self {
+    /// The record of a new thing of the class `kind` names, or its defaults
+    /// refused.
+    pub(crate) fn build(&mut self, kind: &str, pos: [f64; 3], props: Map) -> Option<Map> {
+        let class = self.class_named(kind, false)?;
+        let made =
+            self.registry
+                .construct(&class, Some(&Value::vec3(pos)), Some(props), &mut self.cx);
+        match made.ok()?.to_dict() {
+            Value::Object(rec) => Some(rec),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn new(root: &std::path::Path) -> Self {
         let mut registry = Registry::core(EntityEnv::from_project_root(root));
         // A plugin's class can be spawned too; one that fails to register
         // is left out, as the editor's registry would report it.

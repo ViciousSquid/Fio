@@ -159,13 +159,14 @@ impl App {
             T::Select => self.ui.tool == Tool::Select,
             T::Brush => self.ui.tool == Tool::Brush,
             T::Visgroups => self.ui.visgroups.open,
+            T::Cutscenes => self.ui.cutscene.open,
             _ => false,
         }
     }
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Clone | T::Visgroups)
+        matches!(t, T::Select | T::Brush | T::Clone | T::Cutscenes | T::Visgroups)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -174,6 +175,7 @@ impl App {
             T::Brush => self.ui.tool = Tool::Brush,
             T::Clone => self.clone_sel(),
             T::Visgroups => self.toggle_visgroups(),
+            T::Cutscenes => self.open_cutscene_wizard(),
             _ => {}
         }
     }

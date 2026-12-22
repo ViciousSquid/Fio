@@ -113,6 +113,8 @@ pub(crate) struct UiState {
     pub logic_graph: crate::logic_graph_ui::LogicGraphWin,
     /// Tools > Logic Wizard….
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
+    /// Tools > Cutscenes....
+    pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -185,6 +187,7 @@ impl UiState {
             visgroups: Default::default(),
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
+            cutscene: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -481,6 +484,7 @@ impl App {
         self.visgroups_window(ui.ctx());
         self.logic_graph_window(ui.ctx());
         self.logic_wizard_window(ui.ctx());
+        self.cutscene_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -720,6 +724,7 @@ impl App {
         self.ui.framed = [false; 3];
         self.ui.outline = Outline::default();
         self.logic_graph_map_changed();
+        self.cutscene_map_changed();
         // The map's model collision, read ahead in the background
         // (`warm_level_collision`): F5 finds it read.
         fio_sim::model_cache::warm(

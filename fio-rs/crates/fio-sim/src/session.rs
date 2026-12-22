@@ -823,7 +823,11 @@ impl PlaySession {
         self.gameplay.stop(world);
         self.write_log.restore(world, policy);
         // `remove_session_things()`: a spawner's things go with the session.
-        for h in std::mem::take(&mut self.gameplay.state.session_things) {
+        let spawned = std::mem::take(&mut self.cutscene.spawned);
+        for h in std::mem::take(&mut self.gameplay.state.session_things)
+            .into_iter()
+            .chain(spawned)
+        {
             world.remove_thing(h);
         }
         world.mode = Mode::Edit;
@@ -1359,6 +1363,11 @@ impl PlaySession {
                 solver: &self.solver,
             };
             self.cutscene.update(&mut cx, &mut io, TICK_DT);
+        }
+        if !self.cutscene.spawned.is_empty() {
+            let state = &mut self.gameplay.state;
+            state.session_things.append(&mut self.cutscene.spawned);
+            self.props.refresh_flags(world);
         }
         // The actors a track moved: their bodies take where they are now.
         for h in self.cutscene.moved_actors.drain(..) {

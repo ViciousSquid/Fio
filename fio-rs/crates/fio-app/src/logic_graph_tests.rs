@@ -58,6 +58,7 @@ impl Desk {
             app.logic_graph_keys(ui.ctx());
             app.logic_graph_window(ui.ctx());
             app.logic_wizard_window(ui.ctx());
+            app.cutscene_window(ui.ctx());
         });
         out.textures_delta.clear();
         self.app.sim_home();

@@ -30,6 +30,7 @@ pub mod hierarchy_menu;
 pub mod key_bindings;
 pub mod lightgrid;
 pub mod local_time;
+pub mod cutscene_wizard;
 pub mod logic_graph;
 pub mod logic_wizard;
 pub mod mapview;
