@@ -14,11 +14,11 @@
 //! * fixed tick — the logic thread steps at 60 Hz.
 
 use fio_math::det;
-use std::collections::VecDeque;
 use std::f64::consts::PI;
 
 use crate::index::EntityIndex;
-use crate::input::{InputState, Keys, TickInput};
+use crate::input::{Action, Keys, TickInput};
+use crate::players::{PlayerSlot, Players, BESIDE, MAX_PLAYERS};
 use crate::publish::Frame;
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
@@ -39,6 +39,9 @@ pub const MOUSE_SENSITIVITY: f64 = 0.002;
 pub const PITCH_LIMIT: f64 = 1.5;
 /// `LogicPlayer.KILL_MARGIN`.
 pub const KILL_MARGIN: f64 = 1024.0;
+/// Further than this along an axis in a tick, a player was put where they
+/// are: nothing is drawn between.
+const PUT_THERE: f64 = 64.0;
 
 /// A PlayerStart as Play reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +142,53 @@ pub fn eye_of(p: &Player) -> Eye {
     }
 }
 
+/// `angle` and `pitch` after a look of so many counts and `dt` seconds of a
+/// turn ([`crate::input::PlayerInput`]).
+fn turned(angle: f64, pitch: f64, look: (f64, f64), turn: (f64, f64), dt: f64) -> (f64, f64) {
+    let mut angle = angle - look.0 * MOUSE_SENSITIVITY;
+    let mut pitch = (pitch - look.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    if turn != (0.0, 0.0) {
+        angle -= turn.0 * dt;
+        pitch = (pitch - turn.1 * dt).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+    (angle, pitch)
+}
+
+/// `update_water_sounds(delta)`: a splash going into and out of water
+/// (heard by monsters too), and the wading splash every
+/// `WATERWALK_INTERVAL` while walking through shallow water.
+fn water_sounds(
+    player: &mut PlayerSlot,
+    sounds: &mut Vec<crate::sounds::SoundRequest>,
+    noise: &mut fio_ai::host::NoiseLog,
+    now: f64,
+) {
+    use crate::sounds::*;
+    let at = player.pos();
+    let p = &player.body;
+    let in_water = p.in_water;
+    if in_water && !player.was_in_water {
+        sounds.push(SoundRequest::Play(Play::new(ENTER_WATER_SOUND, 1.0)));
+        noise.emit(at, "water_enter", WATER_LOUDNESS, now);
+        player.waterwalk_timer = 0.0;
+    } else if !in_water && player.was_in_water {
+        sounds.push(SoundRequest::Play(Play::new(EXIT_WATER_SOUND, 1.0)));
+        noise.emit(at, "water_exit", WATER_LOUDNESS, now);
+    }
+    player.was_in_water = in_water;
+    let wading = in_water && !p.swimming && p.on_ground;
+    let (vx, vz) = (p.velocity.x as f64, p.velocity.z as f64);
+    if wading && det::hypot(vx, vz) > 20.0 {
+        player.waterwalk_timer -= TICK_DT;
+        if player.waterwalk_timer <= 0.0 {
+            sounds.push(SoundRequest::Play(Play::new(WATER_WALK_SOUND, 0.8)));
+            player.waterwalk_timer = WATERWALK_INTERVAL;
+        }
+    } else {
+        player.waterwalk_timer = 0.0;
+    }
+}
+
 /// Held keys for one tick (`logic_player` key set).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
@@ -168,39 +218,6 @@ impl Held {
             }
         }
         keys
-    }
-
-    fn from_keys(keys: Keys) -> Self {
-        Held {
-            forward: keys.contains(Keys::W),
-            back: keys.contains(Keys::S),
-            left: keys.contains(Keys::A),
-            right: keys.contains(Keys::D),
-            jump: keys.contains(Keys::SPACE),
-            crouch: keys.contains(Keys::C),
-            sprint: keys.contains(Keys::SHIFT),
-        }
-    }
-
-    /// `move_dir` and the flags, exactly as `update_primary` builds them.
-    pub fn to_move(self) -> MoveInput {
-        let mut m = MoveInput::default();
-        if self.forward {
-            m.z += 1.0;
-        }
-        if self.back {
-            m.z -= 1.0;
-        }
-        if self.left {
-            m.x += 1.0;
-        }
-        if self.right {
-            m.x -= 1.0;
-        }
-        m.jump = self.jump;
-        m.crouch = self.crouch;
-        m.sprint = self.sprint;
-        m
     }
 }
 
@@ -236,7 +253,8 @@ impl Eye {
 /// this type owns simulation state, per-tick input, the entity index and the
 /// reversible log of runtime writes. It never clones the authored world.
 pub struct PlaySession {
-    pub player: Player,
+    /// The players, in order: every one of them equal (`crate::players`).
+    pub players: Players,
     pub grid: SpatialGrid,
     pub(crate) solver: GeoCache,
     pub(crate) movers: Vec<Handle>,
@@ -249,31 +267,18 @@ pub struct PlaySession {
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
-    input: InputState,
-    /// One-shot inputs consumed by a tick and awaiting the gameplay systems.
-    pending_actions: VecDeque<TickInput>,
     pub(crate) write_log: WriteLog,
-    /// Eye before and after the latest tick, for render interpolation.
-    pub(crate) prev_eye_pos: [f64; 3],
     /// Movers, doors, Entity I/O, interaction and triggers (`gameplay.rs`).
     pub gameplay: crate::gameplay::Gameplay,
-    /// The use key as the latest tick consumed it.
-    pub(crate) last_use_key: bool,
-    /// The fire button and the weapon slot keys as the latest tick consumed
-    /// them.
-    pub(crate) last_shot: bool,
-    pub(crate) last_slots: Vec<u8>,
-    /// Monster AI and the player's health (`crate::monsters`).
+    /// Monster AI, noises and projectiles (`crate::monsters`).
     pub monsters: crate::monsters::Monsters,
     /// Collectible and carried Props (`crate::pickups`).
     pub pickups: crate::pickups::Pickups,
-    /// The player's weapons (`crate::combat`).
-    pub arms: crate::combat::Arms,
+    /// What the players' shots do and leave (`crate::combat`).
+    pub gunfire: crate::combat::Gunfire,
     /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
     /// the tick returns before the player and gameplay.
     pub cutscene: crate::cutscene::CutsceneRuntime,
-    /// First Person, Third Person or Overhead (`logic.camera`).
-    pub play_camera: crate::play_camera::PlayCamera,
     /// The physics world and its things (`session_runtime.physics_world`).
     pub props: crate::props::PropPhysics,
     /// Where bodies and monsters meet after each Soma step
@@ -334,9 +339,6 @@ pub struct PlaySession {
     /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
     /// sounds and the scorch marks).
     pub explosions: crate::explosions::Explosions,
-    /// `LogicPlayer._player_was_in_water` / `_waterwalk_timer`.
-    pub(crate) was_in_water: bool,
-    pub(crate) waterwalk_timer: f64,
 }
 
 /// The scenery models' collision, kept while it is off
@@ -368,7 +370,7 @@ macro_rules! gui_cx {
             world: &mut *$world,
             index: &mut $s.index,
             writes: &mut $s.write_log,
-            player: &mut $s.player,
+            players: &mut $s.players,
             solver: &$s.solver,
             cutscene: &mut $s.cutscene,
             root: &$s.root,
@@ -378,7 +380,6 @@ macro_rules! gui_cx {
             grid: &$s.grid,
             scenery: &$s.scenery,
             physics: &$s.props,
-            combat: &$s.monsters.combat,
             now: $s.clock,
         }
     };
@@ -394,7 +395,6 @@ macro_rules! blast_cx {
             grid: &$s.grid,
             physics: &mut $s.props,
             pickups: &mut $s.pickups,
-            arms: &mut $s.arms,
             kill_height: $s.kill_height,
             now: $now,
         }
@@ -408,10 +408,29 @@ macro_rules! parts {
             world: &mut *$world,
             index: &mut $s.index,
             writes: &mut $s.write_log,
-            player: &mut $s.player,
+            players: &mut $s.players,
             solver: &$s.solver,
             cutscene: &mut $s.cutscene,
             root: &$s.root,
+        }
+    };
+}
+
+/// The session's fields the players' weapons borrow for one phase.
+macro_rules! combat_cx {
+    ($s:expr, $world:expr, $now:expr) => {
+        crate::combat::Cx {
+            parts: parts!($s, $world),
+            gameplay: &mut $s.gameplay,
+            monsters: &mut $s.monsters,
+            grid: &$s.grid,
+            meshes: &$s.meshes,
+            now: $now,
+            explosions: &mut $s.explosions,
+            pickups: &mut $s.pickups,
+            physics: &mut $s.props,
+            portals: &mut $s.portals,
+            kill_height: $s.kill_height,
         }
     };
 }
@@ -517,7 +536,7 @@ impl PlaySession {
         let arms = crate::combat::Arms::start(world, start.row);
         let monsters = crate::monsters::Monsters::start(world, &mut write_log);
         let mut s = PlaySession {
-            player,
+            players: Players::new(PlayerSlot::new(player, start.pos, arms)),
             grid,
             solver,
             movers,
@@ -528,19 +547,12 @@ impl PlaySession {
             accumulator: 0.0,
             ticks: 0,
             clock: CLOCK_START,
-            input: InputState::default(),
-            pending_actions: VecDeque::new(),
             write_log,
-            prev_eye_pos: [0.0; 3],
             gameplay,
-            last_use_key: false,
-            last_shot: false,
-            last_slots: Vec::new(),
             monsters,
             pickups,
-            arms,
+            gunfire: Default::default(),
             cutscene: Default::default(),
-            play_camera: Default::default(),
             props: Default::default(),
             meet: Default::default(),
             meet_monsters: Vec::new(),
@@ -567,8 +579,6 @@ impl PlaySession {
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
             explosions: Default::default(),
-            was_in_water: false,
-            waterwalk_timer: 0.0,
         };
         // `effect_store.begin_session(things)`, `explosion_runtime.start()`,
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
@@ -593,7 +603,6 @@ impl PlaySession {
         // idempotent, so running it as Play starts gives the loaded state.
         crate::portals::normalize_portal_groups(world);
         s.portals.start(world);
-        s.prev_eye_pos = s.eye_now().pos;
         // `logic_session`: the physics world is built (bodies settled onto
         // their floors), then the spawn outputs fire (a start cutscene),
         // then `prepare_first_tick`.
@@ -657,7 +666,7 @@ impl PlaySession {
                 s.kill_height = s.kill_height.min(low - KILL_MARGIN);
             }
         }
-        s.player.kill_height = s.kill_height;
+        s.players.body.kill_height = s.kill_height;
         drop(stage);
         let stage = fio_prof::Scope::new("props");
         s.props = crate::props::PropPhysics::start_with(
@@ -680,7 +689,7 @@ impl PlaySession {
                 world,
                 index: &mut s.index,
                 writes: &mut s.write_log,
-                player: &mut s.player,
+                players: &mut s.players,
                 solver: &s.solver,
                 cutscene: &mut s.cutscene,
                 root: &s.root,
@@ -696,7 +705,7 @@ impl PlaySession {
         // the cells round the player, before `prepare_first_tick`.
         drop(stage);
         let stage = fio_prof::Scope::new("streaming");
-        let at = s.player.pos;
+        let at = s.players.body.pos;
         let at = [at.x as f64, at.y as f64, at.z as f64];
         s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
         if let Some(streaming) = s.streaming.as_ref() {
@@ -734,7 +743,7 @@ impl PlaySession {
         world: &World,
         options: &crate::streaming::paging::PagingOptions,
     ) -> bool {
-        let at = self.player.pos;
+        let at = self.players.body.pos;
         let at = [at.x as f64, at.y as f64, at.z as f64];
         let Some(streaming) = self.streaming.as_mut().filter(|s| !s.config.keep_in_memory) else {
             return false;
@@ -831,10 +840,14 @@ impl PlaySession {
         self.monsters.paged(paging.take_monsters());
     }
 
-    /// The player lets go of a Zoom screen at once.
+    /// Every player lets go of a Zoom screen at once.
     pub(crate) fn leave_screen(&mut self, world: &mut World) {
-        let mut cx = gui_cx!(self, world);
-        self.gui.drop_zoom(&mut cx);
+        for place in 0..self.players.len() {
+            self.players.act_as(place);
+            let mut cx = gui_cx!(self, world);
+            self.gui.drop_zoom(&mut cx);
+        }
+        self.players.act_as(0);
     }
 
     /// `explosion_runtime.restore(saved)`.
@@ -917,7 +930,7 @@ impl PlaySession {
             },
             &mut self.meshes,
             &mut self.grid,
-            &mut self.player,
+            &mut self.players,
         );
     }
 
@@ -961,8 +974,9 @@ impl PlaySession {
         Option<fio_physics::grid_prep::BrushPrep>,
         crate::map_edits::Kept,
     ) {
-        self.input.clear();
-        self.pending_actions.clear();
+        for p in self.players.iter_mut() {
+            p.input.clear();
+        }
         // Commit any in-place mutation whose caller has opened a write-log
         // transaction but has not explicitly flushed it yet.
         self.write_log.flush(world);
@@ -1016,19 +1030,28 @@ impl PlaySession {
         &mut self.index
     }
 
+    /// What the player at `place` is asked to do from the next tick on: how
+    /// they walk and turn and what they hold down go on until the next call;
+    /// a look and a press are for one tick, and are kept for it.
+    pub fn set_input(&mut self, place: usize, input: impl Into<crate::input::PlayerInput>) {
+        if let Some(p) = self.players.get_mut(place) {
+            p.input.hold(input.into());
+        }
+    }
+
     /// Queue device motion; all deltas are consumed together by the next tick.
     pub fn add_mouse(&mut self, dx: f64, dy: f64) {
-        self.input.add_mouse_delta(dx, dy);
+        self.players.input.look(dx, dy);
     }
 
     pub fn queue_use_key(&mut self) {
-        self.input.queue_use_key();
+        self.players.input.press(Action::Use);
     }
 
     /// The fire button as the tick takes it (`game_state.queue_shot()`):
     /// no gate. A click on the Play view goes through [`Self::click`].
     pub fn queue_shot(&mut self) {
-        self.input.queue_shot();
+        self.players.input.press(Action::Fire);
     }
 
     /// A left click on the Play view (`QtGameView.mousePressEvent`'s Play
@@ -1045,31 +1068,79 @@ impl PlaySession {
     /// weapon, armed the held body has lowered it), so its throw is never
     /// reached. Returns whether the click was queued.
     pub fn click(&mut self) -> bool {
-        if self.monsters.combat.dead {
+        self.click_of(0)
+    }
+
+    /// [`Self::click`] of the player at `place`: their fire button.
+    pub fn click_of(&mut self, place: usize) -> bool {
+        let clock = self.clock;
+        let Some(p) = self.players.get_mut(place).filter(|p| !p.vitals.dead) else {
             return false;
-        }
-        let holds_body = self
-            .pickups
-            .held
-            .is_some_and(|o| self.props.row_of_body(o).is_some());
-        let queued = self.gui.focus.is_some()
-            || self.gui.holds_player()
+        };
+        let holds_body = p.hands.held.is_some_and(|o| self.props.row_of_body(o).is_some());
+        let queued = p.gui.focus.is_some()
+            || p.gui.holds_player()
             || holds_body
-            || self.arms.shot_ready(self.clock);
+            || p.arms.shot_ready(clock);
         if queued {
-            self.input.queue_shot();
+            p.input.press(Action::Fire);
         }
         queued
     }
 
     pub fn queue_weapon_slot(&mut self, slot: u8) {
-        self.input.queue_weapon_slot(slot);
+        self.players.input.select_slot(slot);
     }
 
-    /// One-shot inputs consumed during the most recent advances. These are
-    /// retained for the next simulation systems (I/O, interaction, combat).
-    pub fn drain_actions(&mut self) -> Vec<TickInput> {
-        self.pending_actions.drain(..).collect()
+    /// One more player, beside the start the session began at, standing and
+    /// armed as the first began. Its id; `None` when the session is full
+    /// ([`MAX_PLAYERS`]).
+    pub fn add_player(&mut self, world: &World) -> Option<u32> {
+        if self.players.len() >= MAX_PLAYERS {
+            return None;
+        }
+        let mut start = self.start;
+        start.pos[0] += BESIDE * self.players.len() as f64;
+        let mut body = spawn(&start);
+        body.kill_height = self.kill_height;
+        let arms = crate::combat::Arms::start(world, self.start.row);
+        let mut slot = PlayerSlot::new(body, start.pos, arms);
+        // A cheat is the session's until each has its own.
+        let first = &self.players[0].vitals;
+        slot.vitals.god_mode = first.god_mode;
+        slot.vitals.buddha_mode = first.buddha_mode;
+        slot.vitals.notarget = first.notarget;
+        Some(self.players.push(slot))
+    }
+
+    /// The player at `place` leaves: what they hold falls, a screen lets go
+    /// of them. The last player stays (false).
+    pub fn remove_player(&mut self, world: &mut World, place: usize) -> bool {
+        if self.players.len() < 2 || place >= self.players.len() {
+            return false;
+        }
+        self.players.act_as(place);
+        let mut cx = gui_cx!(self, world);
+        self.gui.drop_zoom(&mut cx);
+        self.let_go(world);
+        self.players.act_as(0);
+        if let Some(gone) = self.players.remove(place) {
+            self.gameplay.state.gravity.forget_player(gone.id);
+        }
+        true
+    }
+
+    /// The acting player puts down what they hold.
+    fn let_go(&mut self, world: &mut World) {
+        let mut cx = crate::pickups::Cx {
+            parts: parts!(self, world),
+            gameplay: &mut self.gameplay,
+            grid: &self.grid,
+            kill_height: self.kill_height,
+            physics: &mut self.props,
+            portals: None,
+        };
+        self.pickups.drop_held(&mut cx);
     }
 
     /// `portal_runtime.update(delta)`.
@@ -1077,11 +1148,8 @@ impl PlaySession {
         if std::mem::take(&mut self.gameplay.state.portal_relink) {
             self.portals.rebuild_links(world);
         }
-        let p = self.player.pos;
-        if !self
-            .portals
-            .begin_update(world, [p.x as f64, p.y as f64, p.z as f64], TICK_DT)
-        {
+        let (at, n) = self.players.positions();
+        if !self.portals.begin_update(world, &at[..n], TICK_DT) {
             if !self.monsters.ai.portal_sight.is_empty() {
                 self.monsters.ai.portal_sight.rebuild([]);
             }
@@ -1094,7 +1162,12 @@ impl PlaySession {
         self.portals.sync(world);
         self.portals
             .update_sight(&mut self.monsters.ai.portal_sight);
-        {
+        for place in 0..self.players.len() {
+            self.players.act_as(place);
+            // (An output of the one before may have closed a pair.)
+            if place > 0 {
+                self.portals.sync(world);
+            }
             let scene = Scene {
                 world,
                 grid: Some(&self.grid),
@@ -1108,15 +1181,16 @@ impl PlaySession {
             };
             self.portals.transit_player(
                 world,
-                &mut self.player,
+                self.players.me(),
                 &scene,
                 Some(&self.meshes),
                 &mut self.gameplay.state.gravity,
                 TICK_DT,
             );
+            // What went with the player, then `OnTeleport` / `OnPlayerEnter`.
+            self.dispatch_portal_events(world);
         }
-        // What went with the player, then `OnTeleport` / `OnPlayerEnter`.
-        self.dispatch_portal_events(world);
+        self.players.act_as(0);
         // The transit's outputs may have closed a pair (`OnTeleport` wired
         // to Disable, no delay): the bodies see it closed.
         self.portals.sync(world);
@@ -1270,7 +1344,7 @@ impl PlaySession {
         before: [f64; 3],
         after: [f64; 3],
     ) {
-        let Some(held) = self.pickups.held else {
+        let Some(held) = self.players.hands.held else {
             return;
         };
         let mut transits = Vec::new();
@@ -1304,48 +1378,39 @@ impl PlaySession {
         // The held body's transit sound, before the player's.
         self.dispatch_portal_events(world);
         if !keep {
-            let mut cx = crate::pickups::Cx {
-                parts: parts!(self, world),
-                gameplay: &mut self.gameplay,
-                combat: &mut self.monsters.combat,
-                arms: &mut self.arms,
-                grid: &self.grid,
-                kill_height: self.kill_height,
-                physics: &mut self.props,
-                portals: None,
-            };
-            self.pickups.drop_held(&mut cx);
+            self.let_go(world);
             return;
         }
-        self.pickups.hold_through_portal(self.player.angle);
+        let me = self.players.me();
+        me.hands.hold_through_portal(me.body.angle);
     }
 
-    /// The player's input and movement (`update_primary`).
+    /// The acting player's input and movement (`update_primary`).
     fn player_phase(&mut self, world: &mut World) {
-        let input = self.input.consume_tick();
-        if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
-            self.pending_actions.push_back(input.clone());
-        }
-        self.last_use_key = input.use_key;
-        self.last_shot = input.shoot;
-        self.last_slots.clear();
-        self.last_slots.extend_from_slice(&input.weapon_slots);
-        let mut held = Held::from_keys(input.keys);
-        let p = &mut self.player;
-        if self.gui.holds_player() {
-            // A Zoom screen holds the player: no walking, and the mouse
+        let p = self.players.me();
+        p.last = p.input.consume_tick();
+        let input = &p.last;
+        let mut go = MoveInput {
+            x: input.move_x as f32,
+            z: input.move_z as f32,
+            jump: input.does(Action::Jump),
+            crouch: input.does(Action::Crouch),
+            sprint: input.does(Action::Sprint),
+        };
+        let (look, turn) = (input.look, input.turn);
+        if p.gui.holds_player() {
+            // A Zoom screen holds the player: no walking, and the look
             // moves the screen's cursor, not the view.
-            held = Held::default();
-            self.gui.add_cursor_motion(input.mouse.0, input.mouse.1);
+            go = MoveInput::default();
+            let counts = TICK_DT / MOUSE_SENSITIVITY;
+            p.gui.add_cursor_motion(look.0 + turn.0 * counts, look.1 + turn.1 * counts);
         } else {
-            p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
-            p.pitch =
-                (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+            (p.body.angle, p.body.pitch) = turned(p.body.angle, p.body.pitch, look, turn, TICK_DT);
         }
-        p.kill_height = self.kill_height;
-        p.respawn_point = Some(self.start.pos);
-        self.prev_eye_pos = self.eye_now().pos;
-        let held_body = match self.pickups.held {
+        p.body.kill_height = self.kill_height;
+        p.body.respawn_point = Some(p.start);
+        p.prev_eye_pos = eye_of(&p.body).pos;
+        let held_body = match self.players.hands.held {
             Some(o) if !self.portals.rows.is_empty() => {
                 use crate::portals::BodyWorld;
                 crate::body_transit::SessionBodies {
@@ -1376,10 +1441,10 @@ impl PlaySession {
                 gravity: None,
                 zero_g: false,
             };
-            self.portals.held_body = held_body;
+            self.players.held_body = held_body;
             self.portals.release_player_from_closed_holes(
                 world,
-                &mut self.player,
+                self.players.me(),
                 &scene,
                 Some(&self.meshes),
             );
@@ -1388,19 +1453,18 @@ impl PlaySession {
         // pulls it (as always), else the framed one (`_update_in_gravity`).
         let volumes = &self.gameplay.state.gravity;
         let framed = (volumes.active && volumes.affects & AFFECTS_PLAYER != 0)
-            || gravity_frame::has_view_basis(&self.player);
+            || gravity_frame::has_view_basis(&self.players.body);
         let state = if !framed {
             None
         } else if !volumes.active {
             Some(GravityState::WORLD)
         } else {
-            let p = self.player.pos;
-            let at = [p.x as f64, p.y as f64, p.z as f64];
+            let (id, at) = (self.players.id, self.players.pos());
             let (state, left, entered) = self
                 .gameplay
                 .state
                 .gravity
-                .player_gravity(&self.grid, at, TICK_DT);
+                .player_gravity(id, &self.grid, at, TICK_DT);
             if left.is_some() || entered.is_some() {
                 self.gameplay
                     .gravity_player_outputs(parts!(self, world), left, entered);
@@ -1410,7 +1474,12 @@ impl PlaySession {
         // `bodies=self._bodies_near(player)`: the Soma bodies near the
         // player (none while its own physics is off).
         let mut bodies = std::mem::take(&mut self.body_colliders);
-        self.props.body_colliders(&self.player, &mut bodies);
+        if self.players.len() > 1 {
+            // (The axes are the last player's who touched the bodies.)
+            let frame = self.players.body.gravity_frame.as_ref();
+            self.props.soma.set_player_axes(frame);
+        }
+        self.props.body_colliders(&self.players.body, &mut bodies);
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -1428,35 +1497,31 @@ impl PlaySession {
             frame: None,
             bodies: &bodies,
         };
-        let p = self.player.pos;
-        let before = [p.x as f64, p.y as f64, p.z as f64];
+        let before = self.players.pos();
         match state {
-            None => self
-                .player
-                .update_with(TICK_DT, held.to_move(), &scene, &extras),
+            None => self.players.body.update_with(TICK_DT, go, &scene, &extras),
             Some(state) => gravity_frame::step_player_with(
-                &mut self.player,
+                &mut self.players.body,
                 &state,
                 TICK_DT,
                 -SV_GRAVITY,
-                held.to_move(),
+                go,
                 &scene,
                 &extras,
             ),
         }
         self.body_colliders = bodies;
-        if let Some((reach, extent)) = self.pickups.reach() {
+        if let Some((reach, extent)) = self.players.hands.reach() {
             self.portals
-                .hold_player_back(&mut self.player, before, reach, extent);
+                .hold_player_back(self.players.me(), before, reach, extent);
         }
-        self.ticks += 1;
-        self.clock += TICK_DT;
     }
 
     /// One fixed tick fed as `FioTestSession.step` feeds it: the input is
     /// written to the latch, then the tick consumes it.
+    /// (The first player's; [`Self::set_input`] is another's.)
     pub fn step(&mut self, world: &mut World, input: &TickInput) {
-        self.input.feed(input);
+        self.players.input.feed(input.into());
         self.run_tick(world);
     }
 
@@ -1489,8 +1554,6 @@ impl PlaySession {
     fn play_tick(&mut self, world: &mut World) {
         // The tick's `time.perf_counter()` (the clock this tick ends on).
         let now = self.clock + TICK_DT;
-        self.gameplay.state.overhead =
-            self.play_camera.mode() == crate::play_camera::CameraMode::Overhead;
         // `_tick`: explosions that have played go back to their type (a
         // FIRE burns again), before the play tick (`finish_explosions`).
         self.explosions
@@ -1498,11 +1561,11 @@ impl PlaySession {
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
         let _span = fio_prof::Scope::new("movers");
-        // What the player stands on, and how it is turned, before it moves.
-        let spin = crate::ride_spin::start(&self.gameplay.state.movers, &self.player);
-        let ride2 = self.gameplay.state.player2.as_deref().and_then(|two| {
-            crate::ride_spin::start_whole(&self.gameplay.state.movers, world, &self.solver, &two.body)
-        });
+        // What each player stands on, and how it is turned, before it moves.
+        let mut spins = [None; MAX_PLAYERS];
+        for (spin, p) in spins.iter_mut().zip(self.players.iter()) {
+            *spin = crate::ride_spin::start(&self.gameplay.state.movers, &p.body);
+        }
         self.gameplay.head(parts!(self, world));
         // `groups.update()` ends with `models.follow()`.
         self.follow_models(world);
@@ -1521,16 +1584,9 @@ impl PlaySession {
                 .update_decals(world, log, &state.movers, solver);
         }
         // A rider turns with what turned under them (owner, 2026-12-16).
-        crate::ride_spin::carry(
-            spin,
-            &self.gameplay.state.movers,
-            world,
-            &self.solver,
-            &mut self.player,
-        );
-        if let Some(two) = self.gameplay.state.player2.as_deref_mut() {
+        for (spin, p) in spins.into_iter().zip(self.players.iter_mut()) {
             let table = &self.gameplay.state.movers;
-            crate::ride_spin::carry_whole(ride2, table, world, &self.solver, &mut two.body);
+            crate::ride_spin::carry(spin, table, world, &self.solver, &mut p.body);
         }
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
@@ -1556,7 +1612,7 @@ impl PlaySession {
             };
             let mut io = crate::io_host::CutsceneBridge {
                 io: &mut self.gameplay.io,
-                player: &mut self.player,
+                players: &mut self.players,
                 state: &mut self.gameplay.state,
                 solver: &self.solver,
             };
@@ -1572,11 +1628,12 @@ impl PlaySession {
         // around them (movers, monsters, bodies, triggers, I/O, portals).
         if self.cutscene.active() || !free {
             // A Zoom screen lets go of the player at once.
-            if self.gui.holds_player() {
-                let mut cx = gui_cx!(self, world);
-                self.gui.drop_zoom(&mut cx);
+            if self.players.iter().any(|p| p.gui.holds_player()) {
+                self.leave_screen(world);
             }
-            self.input.consume_tick();
+            for p in self.players.iter_mut() {
+                p.input.consume_tick();
+            }
             self.ticks += 1;
             self.clock += TICK_DT;
             self.explosions
@@ -1587,38 +1644,45 @@ impl PlaySession {
         self.grid
             .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
         let _span = fio_prof::Scope::new("player");
-        let dead = self.monsters.combat.dead;
-        if dead {
-            // A dead player neither moves, looks, uses, shoots nor switches:
-            // the latched input is spent and nothing of it is kept. The world
-            // still advances, so this branch must consume the fixed tick too.
-            self.input.consume_tick();
-            self.last_use_key = false;
-            self.last_shot = false;
-            self.last_slots.clear();
-            self.ticks += 1;
-            self.clock += TICK_DT;
-        } else {
-            self.player_phase(world);
-            self.water_sounds();
+        for place in 0..self.players.len() {
+            self.players.act_as(place);
+            if self.players.dead() {
+                // A dead player neither moves, looks, uses, shoots nor
+                // switches: the latched input is spent and nothing of it is
+                // kept. The world still advances.
+                let me = self.players.me();
+                me.input.consume_tick();
+                me.last = Default::default();
+            } else {
+                self.player_phase(world);
+            }
+        }
+        self.players.act_as(0);
+        self.ticks += 1;
+        self.clock += TICK_DT;
+        for p in self.players.iter_mut().filter(|p| !p.vitals.dead) {
+            let state = &mut self.gameplay.state;
+            water_sounds(p, &mut state.sounds, &mut self.monsters.combat.noise, self.clock);
         }
         drop(_span);
         // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
         // before doors do.
-        let use_key = {
-            let mut cx = gui_cx!(self, world);
-            let taken = self.gui.tick(&mut cx, self.last_use_key);
-            self.last_use_key && !taken
-        };
-        self.gameplay.interact(parts!(self, world), use_key);
+        self.gui.tick_boards(&mut gui_cx!(self, world));
+        for place in 0..self.players.len() {
+            self.players.act_as(place);
+            let pressed = self.players.last.does(Action::Use);
+            let taken = self.gui.tick(&mut gui_cx!(self, world), pressed);
+            self.players.use_key = pressed && !taken;
+            let use_key = self.players.use_key;
+            self.gameplay.interact(parts!(self, world), use_key);
+        }
+        self.players.act_as(0);
         self.run_requests(world, now);
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
             let mut cx = crate::pickups::Cx {
                 parts: parts!(self, world),
                 gameplay: &mut self.gameplay,
-                combat: &mut self.monsters.combat,
-                arms: &mut self.arms,
                 grid: &self.grid,
                 kill_height: self.kill_height,
                 physics: &mut self.props,
@@ -1629,7 +1693,7 @@ impl PlaySession {
                     meshes: &self.meshes,
                 }),
             };
-            self.pickups.tick(&mut cx, TICK_DT, use_key);
+            self.pickups.tick(&mut cx, TICK_DT);
         }
         // A held body the hands took through a portal
         // (`take_held_through`): its event and transit sound.
@@ -1640,29 +1704,23 @@ impl PlaySession {
             self.portals.held_transits.clear();
             self.dispatch_portal_events(world);
         }
-        self.arms
-            .take_switch_sounds(&mut self.gameplay.state.sounds);
+        for p in self.players.iter_mut() {
+            p.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
+        }
         // `physics_world.step(delta, player)`, after the player and props.
         // (Soma reads the flags the journal names in each step itself.)
         self.gameplay.state.things_touched = false;
         let _span = fio_prof::Scope::new("physics");
         let field = Some(&self.gameplay.state.gravity);
-        // A player whose own physics is off (noclip, a spectator's free
-        // camera) touches no body: it pushes nothing and is pushed by nothing.
         // Events are recorded only while a plugin is subscribed to one.
         let wanted = self.plugin_events.physics_wanted();
         self.props.soma.events_wanted = wanted;
-        let player = if self.player.physics_enabled {
-            Some(&mut self.player)
-        } else {
-            None
-        };
         self.props.step(
             world,
             &mut self.write_log,
             &self.grid,
             field,
-            player,
+            &mut self.players,
             TICK_DT,
         );
         drop(_span);
@@ -1682,14 +1740,15 @@ impl PlaySession {
             self.run_requests(world, now);
         }
         // `logic_thread`: a heavy body crushed the player.
-        if std::mem::take(&mut self.props.soma.player_crushed) {
-            let at = crate::sounds::player_at(&self.player);
-            self.monsters.combat.hurt_player(
-                fio_physics::rules::CRUSH_DAMAGE as f64,
-                None,
-                at,
-                &mut self.gameplay.state.sounds,
-            );
+        for p in self.players.iter_mut() {
+            if std::mem::take(&mut p.crushed) {
+                p.hurt(
+                    fio_physics::rules::CRUSH_DAMAGE as f64,
+                    None,
+                    &mut self.monsters.combat.rng,
+                    &mut self.gameplay.state.sounds,
+                );
+            }
         }
         if wanted {
             self.emit_physics_events();
@@ -1738,7 +1797,7 @@ impl PlaySession {
                     });
             }
             if let Some(streaming) = self.streaming.as_mut().filter(|_| !crossed.is_empty()) {
-                let at = self.player.pos;
+                let at = self.players.body.pos;
                 let at = [at.x as f64, at.y as f64, at.z as f64];
                 let filed = streaming.refile_things(world, &mut self.write_log, &crossed, at);
                 if let Some(paging) = streaming.paging.as_mut() {
@@ -1753,27 +1812,27 @@ impl PlaySession {
         }
         self.crossed_bodies = bodies;
         let _span = fio_prof::Scope::new("triggers");
-        self.gameplay.triggers(parts!(self, world), use_key);
+        self.gameplay.triggers(parts!(self, world));
         // A thing a trigger teleported: its body takes where it is now.
         for h in self.gameplay.state.bodies_moved.drain(..) {
             self.props.sync_entity_position(world, h, true);
         }
         drop(_span);
         self.run_requests(world, now);
-        // `_apply_player_damage` of the hurt triggers, on the player's health.
-        self.hurt_player2();
-        let at = crate::sounds::player_at(&self.player);
-        for damage in std::mem::take(&mut self.gameplay.state.pending_player_damage) {
-            self.monsters.combat.hurt_player(
-                damage as f64,
-                None,
-                at,
-                &mut self.gameplay.state.sounds,
-            );
+        // `_apply_player_damage` of the hurt triggers, on the players' health.
+        for p in self.players.iter_mut() {
+            for damage in std::mem::take(&mut p.pending_damage) {
+                p.hurt(
+                    damage as f64,
+                    None,
+                    &mut self.monsters.combat.rng,
+                    &mut self.gameplay.state.sounds,
+                );
+            }
         }
         // The streaming tick (`plugins.tick`: after triggers, before the portals).
         if let Some(streaming) = self.streaming.as_mut() {
-            let at = self.player.pos;
+            let at = self.players.body.pos;
             let at = [at.x as f64, at.y as f64, at.z as f64];
             let switched = streaming.tick(world, &mut self.write_log, at);
             if let Some(paging) = streaming.paging.as_mut() {
@@ -1787,88 +1846,26 @@ impl PlaySession {
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         let _span = fio_prof::Scope::new("portals");
         self.portals_phase(world);
-        self.transit_player2(world);
         drop(_span);
         self.portals.flush(world, &mut self.write_log);
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
-        self.arms.advance_switch(TICK_DT);
-        self.arms.advance_gui_lower(
-            TICK_DT,
-            self.gui.focus.is_some() || self.pickups.held.is_some(),
-        );
-        for i in 0..self.last_slots.len() {
-            self.arms.select_slot(self.last_slots[i]);
+        for place in 0..self.players.len() {
+            self.players.act_as(place);
+            self.player_combat(world, now);
         }
-        self.arms
-            .take_switch_sounds(&mut self.gameplay.state.sounds);
-        // Aimed at a screen, the fire button presses it (no shot); a Zoom
-        // screen holding the player takes it whatever it is on.
-        let mut shot = self.last_shot;
-        if shot {
-            let mut cx = gui_cx!(self, world);
-            if self.gui.press(&mut cx) || self.gui.holds_player() {
-                shot = false;
-            }
-        }
-        debug_assert_eq!(now, self.clock);
-        // Holding a body, the fire button throws it (`prop_runtime.throw()`).
-        if shot && self.pickups.held.is_some() {
-            let mut pcx = crate::pickups::Cx {
-                parts: parts!(self, world),
-                gameplay: &mut self.gameplay,
-                combat: &mut self.monsters.combat,
-                arms: &mut self.arms,
-                grid: &self.grid,
-                kill_height: self.kill_height,
-                physics: &mut self.props,
-                portals: None,
-            };
-            if self.pickups.throw(&mut pcx) {
-                shot = false;
-            }
-        }
-        let mut cx = crate::combat::Cx {
-            parts: parts!(self, world),
-            gameplay: &mut self.gameplay,
-            monsters: &mut self.monsters,
-            grid: &self.grid,
-            meshes: &self.meshes,
-            now,
-            explosions: &mut self.explosions,
-            pickups: &mut self.pickups,
-            physics: &mut self.props,
-            portals: &mut self.portals,
-            kill_height: self.kill_height,
-        };
-        if shot {
-            self.arms.handle_shooting(&mut cx);
-        }
-        self.arms.update_bullet_marks(now);
+        self.players.act_as(0);
+        let mut cx = combat_cx!(self, world, now);
+        self.gunfire.update_bullet_marks(now);
         cx.monsters
             .combat
             .noise
             .prune(crate::combat::NOISE_KEPT_SECONDS, now);
-        self.arms.update_projectiles(&mut cx, TICK_DT);
+        self.gunfire.update_projectiles(&mut cx, TICK_DT);
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
         self.explosions.update(&mut blast_cx!(self, world, now));
-        // `player_runtime.update_player2(delta)`.
-        self.update_player2(world);
         if !self.explosions.gibbed.is_empty() {
-            let mut cx = crate::combat::Cx {
-                parts: parts!(self, world),
-                gameplay: &mut self.gameplay,
-                monsters: &mut self.monsters,
-                grid: &self.grid,
-                meshes: &self.meshes,
-                now,
-                explosions: &mut self.explosions,
-                pickups: &mut self.pickups,
-                physics: &mut self.props,
-                portals: &mut self.portals,
-                kill_height: self.kill_height,
-            };
-            self.arms.bleed_blasted(&mut cx);
+            self.gunfire.bleed_blasted(&mut combat_cx!(self, world, now));
         }
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
@@ -1877,40 +1874,46 @@ impl PlaySession {
             .project(world, &mut self.monsters.combat.rng);
     }
 
-    /// `update_water_sounds(delta)`: a splash going into and out of water
-    /// (heard by monsters too), and the wading splash every
-    /// `WATERWALK_INTERVAL` while walking through shallow water.
-    fn water_sounds(&mut self) {
-        use crate::sounds::*;
-        let p = &self.player;
-        let in_water = p.in_water;
-        let at = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
-        let sounds = &mut self.gameplay.state.sounds;
-        let combat = &mut self.monsters.combat;
-        if in_water && !self.was_in_water {
-            sounds.push(SoundRequest::Play(Play::new(ENTER_WATER_SOUND, 1.0)));
-            combat
-                .noise
-                .emit(at, "water_enter", WATER_LOUDNESS, self.clock);
-            self.waterwalk_timer = 0.0;
-        } else if !in_water && self.was_in_water {
-            sounds.push(SoundRequest::Play(Play::new(EXIT_WATER_SOUND, 1.0)));
-            combat
-                .noise
-                .emit(at, "water_exit", WATER_LOUDNESS, self.clock);
+    /// The acting player's hand on their weapons this tick: a switch, the
+    /// slots chosen, the fire button.
+    fn player_combat(&mut self, world: &mut World, now: f64) {
+        let me = self.players.me();
+        me.arms.advance_switch(TICK_DT);
+        me.arms.advance_gui_lower(TICK_DT, me.gui.focus.is_some() || me.hands.held.is_some());
+        for &slot in &me.last.slots {
+            me.arms.select_slot(slot);
         }
-        self.was_in_water = in_water;
-        let wading = in_water && !p.swimming && p.on_ground;
-        let (vx, vz) = (p.velocity.x as f64, p.velocity.z as f64);
-        if wading && det::hypot(vx, vz) > 20.0 {
-            self.waterwalk_timer -= TICK_DT;
-            if self.waterwalk_timer <= 0.0 {
-                sounds.push(SoundRequest::Play(Play::new(WATER_WALK_SOUND, 0.8)));
-                self.waterwalk_timer = WATERWALK_INTERVAL;
+        if me.last.does(Action::NextWeapon) {
+            me.arms.step_slot(1);
+        }
+        if me.last.does(Action::PrevWeapon) {
+            me.arms.step_slot(-1);
+        }
+        me.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
+        if !me.last.does(Action::Fire) {
+            return;
+        }
+        // Aimed at a screen, the fire button presses it (no shot); a Zoom
+        // screen holding the player takes it whatever it is on.
+        if self.gui.press(&mut gui_cx!(self, world)) || self.players.gui.holds_player() {
+            return;
+        }
+        debug_assert_eq!(now, self.clock);
+        // Holding a body, the fire button throws it (`prop_runtime.throw()`).
+        if self.players.hands.held.is_some() {
+            let mut cx = crate::pickups::Cx {
+                parts: parts!(self, world),
+                gameplay: &mut self.gameplay,
+                grid: &self.grid,
+                kill_height: self.kill_height,
+                physics: &mut self.props,
+                portals: None,
+            };
+            if self.pickups.throw(&mut cx) {
+                return;
             }
-        } else {
-            self.waterwalk_timer = 0.0;
         }
+        self.gunfire.handle_shooting(&mut combat_cx!(self, world, now));
     }
 
     /// The sounds asked for since the last call, in order
@@ -2058,11 +2061,12 @@ impl PlaySession {
             return;
         }
         let now = self.clock;
-        let was_dead = self.monsters.combat.dead;
+        let was_dead: [bool; MAX_PLAYERS] =
+            std::array::from_fn(|i| self.players.get(i).is_none_or(|p| p.dead()));
         // `MonsterAI.update`: the monsters that stood in the player's way
         // at a portal's exit are knocked out of it (a dead player's AI
         // does not run, and they wait).
-        if !was_dead && !self.portals.monster_exit_pushes.is_empty() {
+        if !self.players.all_dead() && !self.portals.monster_exit_pushes.is_empty() {
             for (monster, [vx, _vy, vz], _portal) in self.portals.drain_monster_exit_pushes() {
                 let speed = fio_physics::num::py_hypot(vx, vz);
                 if speed > 0.0 {
@@ -2074,7 +2078,7 @@ impl PlaySession {
             world,
             index: &mut self.index,
             writes: &mut self.write_log,
-            player: &mut self.player,
+            players: &mut self.players,
             solver: &self.solver,
             cutscene: &mut self.cutscene,
             root: &self.root,
@@ -2097,12 +2101,17 @@ impl PlaySession {
         }
         // `MonsterAI.update`'s death check: the start this session began
         // at reports the death (`fire_output(start, 'OnPlayerDeath')`).
-        if !was_dead && self.monsters.combat.dead {
+        for place in 0..self.players.len() {
+            if was_dead[place] || !self.players[place].dead() {
+                continue;
+            }
             if let Some(start) =
                 (self.start.row < world.things.len()).then(|| world.things.handle(self.start.row))
             {
+                self.players.act_as(place);
                 self.gameplay
                     .fire_thing_output(parts!(self, world), start, "OnPlayerDeath");
+                self.players.act_as(0);
             }
         }
         // The fires barrels the monsters' shots set burning catch, and any
@@ -2135,12 +2144,12 @@ impl PlaySession {
 
     /// `LogicPlayer.player_health`.
     pub fn player_health(&self) -> f64 {
-        self.monsters.combat.health
+        self.players.vitals.health
     }
 
     /// One fixed tick with an explicit held-key state.
     pub fn tick(&mut self, world: &mut World, held: Held) {
-        self.input.set_keys(held.to_keys());
+        self.players.input.hold(held.to_keys().into());
         self.run_tick(world);
         self.step_monster_ai(world);
     }
@@ -2150,7 +2159,13 @@ impl PlaySession {
     /// same total time gives the same ticks. One-shot inputs are consumed by
     /// the first tick that runs, never replayed by catch-up ticks.
     pub fn advance(&mut self, world: &mut World, elapsed: f64, held: Held) -> u32 {
-        self.input.set_keys(held.to_keys());
+        self.players.input.hold(held.to_keys().into());
+        self.run(world, elapsed)
+    }
+
+    /// [`Self::advance`] on what the players' inputs hold
+    /// ([`Self::set_input`]).
+    pub fn run(&mut self, world: &mut World, elapsed: f64) -> u32 {
         self.accumulator += elapsed.max(0.0);
         let mut n = 0;
         while self.accumulator >= TICK_DT {
@@ -2262,18 +2277,12 @@ impl PlaySession {
         if self.props.row_of(h).is_none() {
             return false;
         }
-        if self.pickups.held == Some(ObjectRef::Thing(h)) {
-            let mut cx = crate::pickups::Cx {
-                parts: parts!(self, world),
-                gameplay: &mut self.gameplay,
-                combat: &mut self.monsters.combat,
-                arms: &mut self.arms,
-                grid: &self.grid,
-                kill_height: self.kill_height,
-                physics: &mut self.props,
-                portals: None,
-            };
-            self.pickups.drop_held(&mut cx);
+        for place in 0..self.players.len() {
+            if self.players[place].hands.held == Some(ObjectRef::Thing(h)) {
+                self.players.act_as(place);
+                self.let_go(world);
+                self.players.act_as(0);
+            }
         }
         let (props, log) = (&mut self.props, &mut self.write_log);
         self.pickups.frozen.freeze(props, &mut None, world, log, h)
@@ -2288,7 +2297,7 @@ impl PlaySession {
 
     /// The eye exactly at the latest tick.
     pub fn eye_now(&self) -> Eye {
-        eye_of(&self.player)
+        eye_of(&self.players.body)
     }
 
     /// The unspent part of a tick, 0 to 1.
@@ -2304,23 +2313,30 @@ impl PlaySession {
     }
 
     /// The eye to render: position interpolated between the last two ticks
-    /// by the unspent fraction of a tick, look including mouse motion not
-    /// yet consumed (the next tick applies exactly this), so looking is
+    /// by the unspent fraction of a tick, look including motion not yet
+    /// consumed (the next tick applies exactly this), so looking is
     /// immediate at any frame rate while movement stays on the fixed tick.
     pub fn render_eye(&self) -> Eye {
-        let now = self.eye_now();
+        self.render_eye_of(0)
+    }
+
+    /// [`Self::render_eye`] of the player at `place`.
+    pub fn render_eye_of(&self, place: usize) -> Eye {
+        let p = &self.players[place];
+        let now = eye_of(&p.body);
         let t = self.tick_part();
-        let mut pos = [0.0; 3];
-        for k in 0..3 {
-            pos[k] = self.prev_eye_pos[k] + (now.pos[k] - self.prev_eye_pos[k]) * t;
+        let mut pos = now.pos;
+        for (at, was) in pos.iter_mut().zip(p.prev_eye_pos) {
+            // Not from one end of a portal, or of the map, to the other.
+            if (*at - was).abs() < PUT_THERE {
+                *at = was + (*at - was) * t;
+            }
         }
-        let pending_mouse = self.input.pending_mouse_delta();
-        let angle = now.angle - pending_mouse.0 * MOUSE_SENSITIVITY;
-        let pitch =
-            (now.pitch - pending_mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        let next = p.input.pending();
+        let (angle, pitch) = turned(now.angle, now.pitch, next.look, next.turn, self.accumulator);
         // In a gravity frame the look turns about the frame's up.
         let basis = now.basis.map(|_| {
-            let (_, f, u) = gravity_frame::view_basis_looking(&self.player, angle, pitch);
+            let (_, f, u) = gravity_frame::view_basis_looking(&p.body, angle, pitch);
             [
                 [f.x as f64, f.y as f64, f.z as f64],
                 [u.x as f64, u.y as f64, u.z as f64],
@@ -2334,37 +2350,42 @@ impl PlaySession {
         }
     }
 
-    /// The window the Zoom pose is fitted to and mouse motion is counted in
-    /// (the app sets it as the view changes size).
-    pub fn set_gui_view(&mut self, shape: crate::gui_runtime::ViewShape) {
-        self.gui.view = shape;
+    /// The window the Zoom pose of the player at `place` is fitted to and
+    /// their look is counted in (the app sets it as their view changes size).
+    pub fn set_gui_view(&mut self, place: usize, shape: crate::gui_runtime::ViewShape) {
+        if let Some(p) = self.players.get_mut(place) {
+            p.gui.view = shape;
+        }
     }
 
     /// Tab: leave the engaged Zoom screen.
     pub fn leave_gui(&mut self) {
-        self.gui.request_leave();
+        self.players.gui.request_leave();
     }
 
     /// The HUD's use prompt while a Zoom screen is aimed at.
     pub fn gui_prompt(&self) -> Option<&'static str> {
-        self.gui.prompt()
+        self.players.gui.prompt()
     }
 
     /// Whether a Zoom screen holds the player (the app then draws through
     /// [`PlaySession::gui_camera`] and does not invert the mouse).
     pub fn gui_holds_player(&self) -> bool {
-        self.gui.holds_player()
+        self.players.gui.holds_player()
     }
 
     /// The camera while a Zoom screen holds the player, or `None`.
     pub fn gui_camera(&self) -> Option<Eye> {
-        let t = self.tick_part();
-        self.gui.camera(self.view().eye, t)
+        self.gui_camera_of(0)
+    }
+
+    pub fn gui_camera_of(&self, place: usize) -> Option<Eye> {
+        self.players[place].gui.camera(self.view_of(place).eye, self.tick_part())
     }
 
     /// `published_focus()`: the focused screen's cursor, hover and press.
     pub fn gui_focus(&self) -> Option<crate::gui_runtime::Published> {
-        self.gui.published_focus(self.clock)
+        self.players.gui.published_focus(self.clock)
     }
 
     /// What every GUI screen shows now, resolved against the session's
@@ -2381,9 +2402,7 @@ impl PlaySession {
         let live = crate::gui_runtime::Live {
             movers: &self.gameplay.state.movers,
             portals: Some(&self.portals),
-            combat: Some(&self.monsters.combat),
-            keys: Some(&self.gameplay.state.collected_keys),
-            player: Some(&self.player),
+            player: Some(&self.players),
         };
         let lookup = crate::gui::WorldLookup {
             world,
@@ -2399,13 +2418,13 @@ impl PlaySession {
 
     /// Feet height (bottom of the hull).
     pub fn feet(&self) -> f64 {
-        self.player.pos.y as f64 - self.player.half.y as f64
+        self.players.body.pos.y as f64 - self.players.body.half.y as f64
     }
 
     /// How deep the hull is inside any box it collides with as a box (0
     /// when clear).
     pub fn penetration(&self) -> f64 {
-        let p = &self.player;
+        let p = &self.players.body;
         let (lo, hi) = (p.pos - p.half, p.pos + p.half);
         let mut worst = 0.0f64;
         for r in self.grid.get_potential_colliders(lo, hi) {
@@ -2447,32 +2466,6 @@ mod tests {
         // radians(90 - 0) + pi = 3pi/2 (faces -x).
         assert!((game_angle(0.0) - 1.5 * PI).abs() < 1e-12);
         assert!((game_angle(90.0) - PI).abs() < 1e-12);
-    }
-
-    #[test]
-    fn held_keys_build_move_dir() {
-        let m = Held {
-            forward: true,
-            left: true,
-            ..Default::default()
-        }
-        .to_move();
-        assert_eq!((m.x, m.z), (1.0, 1.0));
-        let m = Held {
-            back: true,
-            right: true,
-            sprint: true,
-            ..Default::default()
-        }
-        .to_move();
-        assert_eq!((m.x, m.z, m.sprint), (-1.0, -1.0, true));
-        let m = Held {
-            forward: true,
-            back: true,
-            ..Default::default()
-        }
-        .to_move();
-        assert_eq!(m.z, 0.0);
     }
 
     fn test_world() -> World {
@@ -2560,10 +2553,10 @@ mod tests {
 
         assert_eq!(a.ticks, 360);
         assert_eq!(b.ticks, 360);
-        assert_eq!(a.player.pos, b.player.pos);
-        assert_eq!(a.player.velocity, b.player.velocity);
-        assert_eq!(a.player.angle, b.player.angle);
-        assert_eq!(a.player.pitch, b.player.pitch);
+        assert_eq!(a.players.body.pos, b.players.body.pos);
+        assert_eq!(a.players.body.velocity, b.players.body.velocity);
+        assert_eq!(a.players.body.angle, b.players.body.angle);
+        assert_eq!(a.players.body.pitch, b.players.body.pitch);
         a.stop(&mut world_a);
         b.stop(&mut world_b);
     }
@@ -2590,24 +2583,23 @@ mod tests {
     fn mouse_motion_and_action_edges_are_consumed_once() {
         let mut world = test_world();
         let mut session = PlaySession::start(&mut world).unwrap();
-        let angle = session.player.angle;
-        let pitch = session.player.pitch;
+        let angle = session.players.body.angle;
+        let pitch = session.players.body.pitch;
         session.add_mouse(10.0, -5.0);
         session.queue_use_key();
         session.queue_shot();
         session.queue_weapon_slot(2);
         session.tick(&mut world, Held::default());
-        assert!((session.player.angle - (angle - 0.02)).abs() < 1e-12);
-        assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
-        let actions = session.drain_actions();
-        assert_eq!(actions.len(), 1);
-        assert!(actions[0].use_key && actions[0].shoot);
-        assert_eq!(actions[0].weapon_slots, [2]);
+        assert!((session.players.body.angle - (angle - 0.02)).abs() < 1e-12);
+        assert!((session.players.body.pitch - (pitch + 0.01)).abs() < 1e-12);
+        let did = &session.players.last;
+        assert!(did.does(Action::Use) && did.does(Action::Fire));
+        assert_eq!(did.slots, [2]);
 
         session.tick(&mut world, Held::default());
-        assert!((session.player.angle - (angle - 0.02)).abs() < 1e-12);
-        assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
-        assert!(session.drain_actions().is_empty());
+        assert!((session.players.body.angle - (angle - 0.02)).abs() < 1e-12);
+        assert!((session.players.body.pitch - (pitch + 0.01)).abs() < 1e-12);
+        assert_eq!(session.players.last, Default::default());
         session.stop(&mut world);
     }
 
@@ -2627,7 +2619,7 @@ mod tests {
             for _ in 0..240 {
                 s.tick(world, Held::default());
             }
-            s.player.pos.y
+            s.players.body.pos.y
         };
         let on_drum = settle(&mut s, &mut world);
         assert!(!s.toggle_model_collision(&mut world));
@@ -2636,7 +2628,7 @@ mod tests {
         assert!(on_floor < on_drum - 20.0, "{on_drum} -> {on_floor}");
         assert!(s.toggle_model_collision(&mut world));
         assert_eq!((s.grid.scenery().len(), s.meshes.proxies.len()), solid);
-        s.player.pos.y = 300.0;
+        s.players.body.pos.y = 300.0;
         let again = settle(&mut s, &mut world);
         assert!((again - on_drum).abs() < 0.5, "{on_drum} / {again}");
         s.stop(&mut world);

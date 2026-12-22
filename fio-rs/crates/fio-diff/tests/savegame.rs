@@ -839,7 +839,7 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     // the cell comes in, and one shown stays shown.
     let mut save = save;
     let (mut far, mut at) = (String::new(), 0.0);
-    let player = a.session.player.pos;
+    let player = a.session.players.body.pos;
     for (r, p) in a.world.things.props.iter().enumerate() {
         let d = (a.world.things.pos[r].x - f64::from(player.x)).abs();
         if p.contains_key("_bw_parked_hidden") && d > at {
@@ -885,7 +885,7 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
         .iter()
         .position(|p| p.get("id").and_then(Value::as_str) == Some(far.as_str()));
     let at = b.world.things.pos[r.expect("there")];
-    b.session.player.pos = fio_math::Vec3::new(at.x as f32, at.y as f32 + 200.0, at.z as f32);
+    b.session.players.body.pos = fio_math::Vec3::new(at.x as f32, at.y as f32 + 200.0, at.z as f32);
     b.play(61, 90);
     let p = of(&b.world);
     assert!(
@@ -922,7 +922,7 @@ impl Play {
     }
 
     fn put_player(&mut self, at: [f32; 3]) {
-        self.session.player.pos = at.into();
+        self.session.players.body.pos = at.into();
     }
 
     /// `emit_bigworld_save_fixtures.py`'s `play`: things changed in the
@@ -1052,7 +1052,7 @@ fn pythons_big_world_saves_load() {
                 .get("player")
                 .and_then(|p| p.get("pos")?.as_vec3())
                 .expect("a place");
-            let is = play.session.player.pos;
+            let is = play.session.players.body.pos;
             assert_eq!([is.x, is.y, is.z], at.map(|v| v as f32));
         }
     }

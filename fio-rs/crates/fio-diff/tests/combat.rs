@@ -107,14 +107,14 @@ fn state(s: &PlaySession, world: &fio_world::World) -> Vec<(&'static str, Value)
             "projectiles",
             Value::Int(s.monsters.combat.projectiles.len() as i64),
         ),
-        ("armor", Value::Float(s.monsters.combat.armor)),
+        ("armor", Value::Float(s.players.vitals.armor)),
         (
             "collected",
             Value::Array(collected.into_iter().map(Value::Int).collect()),
         ),
         (
             "hud",
-            Value::Str(s.gameplay.state.interaction.hud_message.as_str().into()),
+            Value::Str(s.players.hud.hud_message.as_str().into()),
         ),
         ("monsters", Value::Object(monsters)),
     ]

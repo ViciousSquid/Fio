@@ -115,7 +115,7 @@ fn state(s: &PlaySession, world: &World) -> Map {
         out.insert(format!("rot.{name}").as_str(), Value::Array(row));
     }
     out.insert("path", Value::Object(game.light_paths.snapshot(world)));
-    let p = &s.player;
+    let p = &s.players.body;
     out.insert(
         "player",
         floats([
@@ -126,8 +126,8 @@ fn state(s: &PlaySession, world: &World) -> Map {
             p.pitch,
         ]),
     );
-    out.insert("health", f(s.monsters.combat.health));
-    let held = s.pickups.held_thing();
+    out.insert("health", f(s.players.vitals.health));
+    let held = s.players.hands.held_thing();
     out.insert(
         "held",
         held.map_or(Value::Null, |h| text(&name_of(world, h))),

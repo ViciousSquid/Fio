@@ -763,8 +763,8 @@ impl App {
             // A cinematic's shot, a dolly zoom.
             cam.fov_y = s.view_fov() as f32;
         }
-        let mode = s.play_camera.mode();
-        if mode == CameraMode::Overhead && !s.play_camera.changing() && !s.cutscene.active() {
+        let mode = s.players.camera.mode();
+        if mode == CameraMode::Overhead && !s.players.camera.changing() && !s.cutscene.active() {
             // Nothing is near a camera so high: a further near plane tells
             // surfaces at the ground apart (Python's `_near`).
             cam.near = (fio_sim::play_camera::OVERHEAD_HEIGHT * 0.1) as f32;
@@ -784,7 +784,7 @@ impl App {
             player: s.render_eye().pos,
         };
         self.gui_play.read(s);
-        let interaction = &s.gameplay.state.interaction;
+        let interaction = &s.players.hud;
         self.key_hud.read(
             &interaction.hud_message,
             interaction.hud_key_name.as_deref(),
@@ -806,10 +806,10 @@ impl App {
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
         let player = !s.cutscene.active();
-        let under = player && s.player.eye_underwater;
-        self.underwater = under.then(|| water_tint(&s.player));
+        let under = player && s.players.body.eye_underwater;
+        self.underwater = under.then(|| water_tint(&s.players.body));
         // The lens it leaves wet; it stands still while the game does.
-        let wading = player && fio_app::lens_water::wets_bottom_half(s.player.water_depth_frac, under);
+        let wading = player && fio_app::lens_water::wets_bottom_half(s.players.body.water_depth_frac, under);
         let look = s.render_eye();
         self.lens.frame(if run { dt } else { 0.0 }, under, wading, [look.angle, look.pitch]);
         self.read_player2();
@@ -1867,7 +1867,7 @@ fn water_tint(p: &fio_physics::Player) -> [f64; 3] {
 }
 
 fn report(s: &PlaySession, label: &str) {
-    let p = &s.player;
+    let p = &s.players.body;
     println!(
         "fio-app: player {label}: tick {} pos ({:.2}, {:.2}, {:.2}) feet {:.2} vel ({:.2}, {:.2}, {:.2}) on_ground {} ducked {} in_water {} penetration {:.4}",
         s.ticks, p.pos.x, p.pos.y, p.pos.z, s.feet(), p.velocity.x, p.velocity.y, p.velocity.z, p.on_ground, p.ducked, p.in_water, s.penetration()
@@ -2523,9 +2523,9 @@ fn main() {
         app.toggle_play();
         // `--camera` in Play: the player there, looking that way.
         if let (Some(n), Some(s)) = (&camera, app.session.as_mut()) {
-            s.player.pos = fio_math::Vec3::new(n[0], n[1], n[2]);
-            s.player.angle = std::f64::consts::FRAC_PI_2 - f64::from(n[3]).to_radians();
-            s.player.pitch = f64::from(n[4]).to_radians();
+            s.players.body.pos = fio_math::Vec3::new(n[0], n[1], n[2]);
+            s.players.body.angle = std::f64::consts::FRAC_PI_2 - f64::from(n[3]).to_radians();
+            s.players.body.pitch = f64::from(n[4]).to_radians();
         }
         if let Some(s) = &app.session {
             report(s, "spawn");

@@ -33,6 +33,7 @@ use fio_math::DVec3;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::movers::MoverTable;
+use crate::players::Players;
 use crate::writes::WriteLog;
 
 pub const GROUP_KEY: &str = "brush_group";
@@ -348,15 +349,14 @@ impl Groups {
     }
 
     /// `LogicGroups.update()`: once a tick, after the doors, each leader
-    /// that moved carries its followers and entities. `ground`: the brush
-    /// the player stands on; `carry`: moves the player by a displacement.
+    /// that moved carries its followers and entities. `players`: carried
+    /// too, by the follower each stands on.
     pub fn update(
         &mut self,
         table: &mut MoverTable,
         world: &mut World,
         writes: &mut WriteLog,
-        ground: Option<Handle>,
-        mut carry: impl FnMut([f64; 3]),
+        players: &mut Players,
     ) {
         use fio_physics::MoverRuntime;
         for link in &mut self.links {
@@ -386,9 +386,9 @@ impl Groups {
             };
             for &(f, offset) in &link.followers {
                 let p = carried(offset);
-                if ground == Some(f) {
+                for rider in players.iter_mut().filter(|r| r.ground() == Some(f)) {
                     if let Some(was) = table.position_of(f) {
-                        carry([p[0] - was[0], p[1] - was[1], p[2] - was[2]]);
+                        rider.carry([p[0] - was[0], p[1] - was[1], p[2] - was[2]]);
                     }
                 }
                 table.restore_placement(f, p, angle);
@@ -513,7 +513,7 @@ impl CarriedModels {
         }
     }
 
-    /// `follow(player, ground)`: place each proxy where its model is drawn
+    /// `follow(players)`: place each proxy where its model is drawn
     /// now (its thing's position; its Rotate angle, `angle_of`); a player
     /// standing on one goes with the surface under them. Whether any moved.
     pub fn follow(
@@ -523,12 +523,8 @@ impl CarriedModels {
         angle_of: impl Fn(Handle) -> Option<(f64, u8)>,
         meshes: &mut fio_physics::MeshWorld,
         grid: &mut fio_physics::SpatialGrid,
-        player: &mut fio_physics::player::Player,
+        players: &mut Players,
     ) -> bool {
-        let ground = match player.ground_object {
-            Some(fio_physics::Ground::Brush(h)) => Some(h),
-            _ => None,
-        };
         let mut changed = false;
         for item in &mut self.items {
             let Some(row) = world.things.row(item.thing) else {
@@ -591,8 +587,8 @@ impl CarriedModels {
                     )
                 }
             };
-            if ground == Some(item.handle) {
-                carry_rider(player, was.0, item.was_turn.as_ref(), pos, turn.as_ref());
+            for rider in players.iter_mut().filter(|r| r.ground() == Some(item.handle)) {
+                carry_rider(&mut rider.body, was.0, item.was_turn.as_ref(), pos, turn.as_ref());
             }
             item.was_turn = turn;
             changed = true;

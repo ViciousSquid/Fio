@@ -1914,7 +1914,7 @@ impl crate::App {
     pub(crate) fn cancel_level_complete(&mut self) {
         self.sim_home();
         if let Some(s) = self.session.as_mut() {
-            s.gameplay.state.interaction.level_complete_ui = None;
+            s.gameplay.state.level_complete_ui = None;
         }
         self.play_hud.state.level_complete = None;
         self.play_hud.level_button = None;

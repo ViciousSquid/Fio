@@ -114,6 +114,8 @@ pub struct Explosions {
     pub outputs: Option<Vec<(String, &'static str, Option<String>)>>,
     /// Where the monsters blasts have killed stood, for the blood.
     pub gibbed: Vec<[f64; 3]>,
+    /// The one player a blast going off now may hurt (`None`: all of them).
+    pub(crate) only_player: Option<u32>,
     /// Barrels lit whose fire is still to be made (in the order they caught).
     unlit: Vec<Handle>,
     /// `_heard`: the bodies and the standing explosives when their impacts
@@ -150,6 +152,7 @@ impl Default for Explosions {
             physics_enabled: true,
             outputs: None,
             gibbed: Vec::new(),
+            only_player: None,
             unlit: Vec::new(),
             heard: None,
             bounds: ModelBounds::default(),
@@ -315,9 +318,12 @@ impl Explosions {
         while !cx.gameplay.state.explosion_requests.is_empty() {
             let request = cx.gameplay.state.explosion_requests.remove(0);
             let rest = cx.gameplay.io.resume();
+            // Whoever's doing the chain was, its outputs are.
+            cx.parts.players.act_as_id(request.context.player());
             let before = cx.gameplay.io.swap_context(request.context);
             self.run_request(cx, request.what);
             cx.gameplay.io.swap_context(before);
+            cx.parts.players.act_as(0);
             for piece in rest {
                 cx.gameplay.replay(cx.parts.reborrow(), piece);
                 self.take_requests(cx);
@@ -352,8 +358,6 @@ impl Explosions {
                 let mut pcx = crate::pickups::Cx {
                     parts: cx.parts.reborrow(),
                     gameplay: &mut *cx.gameplay,
-                    combat: &mut cx.monsters.combat,
-                    arms: &mut *cx.arms,
                     grid: cx.grid,
                     kill_height: cx.kill_height,
                     physics: &mut *cx.physics,
@@ -1014,21 +1018,19 @@ impl Explosions {
                 * BURN_REACH;
             let (foot, crown) = (fy - height * 0.5, fy + height * 0.5);
             let source = self.blame.iter().find(|e| e.0 == h).map(|e| e.1);
-            if !cx.monsters.combat.dead {
-                let p = cx.parts.player.pos;
-                let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
-                let half = cx.parts.player.height * 0.5;
-                let side = cx.parts.player.width * 0.5;
+            for p in cx.parts.players.iter_mut().filter(|p| !p.vitals.dead) {
+                let [px, py, pz] = p.pos();
+                let half = p.body.height * 0.5;
+                let side = p.body.width * 0.5;
                 if (px - fx).abs() <= reach + side
                     && (pz - fz).abs() <= reach + side
                     && py - half <= crown
                     && py + half >= foot
                 {
-                    let at = crate::sounds::player_at(cx.parts.player);
-                    cx.monsters.combat.hurt_player(
+                    p.hurt(
                         BURN_DAMAGE as f64,
                         Some([fx, fy, fz]),
-                        at,
+                        &mut cx.monsters.combat.rng,
                         &mut cx.gameplay.state.sounds,
                     );
                 }
@@ -1433,8 +1435,10 @@ impl Explosions {
         if strength <= 0.0 {
             return 0.0;
         }
-        let p = cx.parts.player.pos;
-        let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
+        // As the player nearest to it feels it.
+        let players = &cx.parts.players;
+        let near = players.nearest_living(centre).unwrap_or(0);
+        let [px, py, pz] = players[near].pos();
         let [cx_, cy, cz] = centre;
         let reach = (radius * SHAKE_REACH_RADII).max(SHAKE_MIN_REACH);
         let d = det::powf(
@@ -1571,11 +1575,14 @@ impl Explosions {
             }
         };
 
-        // The player.
-        if !cx.monsters.combat.dead {
-            let p = cx.parts.player.pos;
-            let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
-            let half = cx.parts.player.height * 0.5;
+        // The players, in order.
+        let only = self.only_player;
+        for p in cx.parts.players.iter_mut() {
+            if p.vitals.dead || only.is_some_and(|id| id != p.id) {
+                continue;
+            }
+            let [px, py, pz] = p.pos();
+            let half = p.body.height * 0.5;
             let ny = f64::min(f64::max(cy, py - half), py + half);
             let d = det::powf(
                 (px - cx_) * (px - cx_) + (ny - cy) * (ny - cy) + (pz - cz) * (pz - cz),
@@ -1583,11 +1590,10 @@ impl Explosions {
             );
             if d <= radius && seen(px, ny, pz) {
                 if hurt(d) > 0.0 {
-                    let at = crate::sounds::player_at(cx.parts.player);
-                    cx.monsters.combat.hurt_player(
+                    p.hurt(
                         hurt(d),
                         Some([cx_, cy, cz]),
-                        at,
+                        &mut cx.monsters.combat.rng,
                         &mut cx.gameplay.state.sounds,
                     );
                 }
@@ -1595,7 +1601,7 @@ impl Explosions {
                 if push > 0.0 {
                     let (hx, hz) = (px - cx_, pz - cz);
                     let flat = det::powf(hx * hx + hz * hz, 0.5);
-                    let v = &mut cx.parts.player.velocity;
+                    let v = &mut p.body.velocity;
                     if flat > 1e-3 {
                         v.x = (v.x as f64 + hx / flat * push) as f32;
                         v.z = (v.z as f64 + hz / flat * push) as f32;
@@ -1721,7 +1727,7 @@ impl Explosions {
                 near[i] = f64::min(f64::max(centre[i], lo[i]), hi[i]);
             }
             cx.physics.impulse(prop, vec, Some(near));
-            if source == Some(Blame::Player) {
+            if matches!(source, Some(Blame::Player(_))) {
                 cx.physics.blame_player(prop);
             }
         }
@@ -1740,7 +1746,7 @@ impl Explosions {
             };
             let b = fio_geometry::placement::world_bounds(rec, cx.parts.solver, pose.as_ref());
             let near = [0, 1, 2].map(|i| f64::min(f64::max(centre[i], b[i]), b[i + 3]));
-            let blamed = source == Some(Blame::Player);
+            let blamed = matches!(source, Some(Blame::Player(_)));
             cx.physics.impulse_brush(brush, vec, near, blamed);
         }
     }
@@ -1904,7 +1910,7 @@ fn hurt_monster(
         _ => None,
     };
     ai.apply_monster_damage(ax, m, damage, attacker, None);
-    if source == Some(Blame::Player) && !props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
+    if matches!(source, Some(Blame::Player(_))) && !props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
         ax.world.remove_thing_property(m, "_aggro_target");
         ax.world.set_thing_property(m, "awake", Value::Bool(true));
     }

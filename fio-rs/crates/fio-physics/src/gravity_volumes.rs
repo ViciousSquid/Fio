@@ -396,8 +396,8 @@ pub struct GravityVolumes {
     pub version: u64,
     /// The grid epoch the volumes were read at.
     epoch: Option<u64>,
-    player: Tracked,
-    player2: Tracked,
+    /// Each player asked for so far, by its id (`owner`).
+    players: Vec<Tracked>,
     /// Volumes whose gravity changed this tick.
     pub changed: Vec<Handle>,
     touched: Vec<Handle>,
@@ -461,8 +461,7 @@ impl GravityVolumes {
             }
         }
         self.reindex();
-        self.player = Tracked::default();
-        self.player2 = Tracked::default();
+        self.players.clear();
         self.changed = self.volumes.iter().map(|v| v.brush).collect();
         self.version += 1;
         self.reads += 1;
@@ -689,47 +688,41 @@ impl GravityVolumes {
         (state, entered, left)
     }
 
-    /// `player_gravity(pos, delta)`: the primary player's gravity this
+    /// Where player `id`'s tracking is.
+    fn tracked_player(&mut self, id: u32) -> usize {
+        self.players.iter().position(|t| t.owner == u64::from(id)).unwrap_or_else(|| {
+            self.players.push(Tracked::new(id.into()));
+            self.players.len() - 1
+        })
+    }
+
+    /// Player `id` left the session.
+    pub fn forget_player(&mut self, id: u32) {
+        self.players.retain(|t| t.owner != u64::from(id));
+    }
+
+    /// `player_gravity(pos, delta)`: player `id`'s gravity this
     /// tick, with the volume it went out of and the one it came into (the
     /// caller fires OnPlayerLeave, then OnPlayerEnter).
-    pub fn player_gravity(&mut self, grid: &SpatialGrid, pos: [f64; 3], delta: f64) -> (GravityState, Option<Handle>, Option<Handle>) {
+    pub fn player_gravity(&mut self, id: u32, grid: &SpatialGrid, pos: [f64; 3], delta: f64) -> (GravityState, Option<Handle>, Option<Handle>) {
         if !self.active {
             return (GravityState::WORLD, None, None);
         }
-        let mut tracked = std::mem::take(&mut self.player);
+        let at = self.tracked_player(id);
+        let mut tracked = std::mem::take(&mut self.players[at]);
         let (state, entered, left) = self.tracked_gravity(grid, &mut tracked, pos[0], pos[1], pos[2], delta, AFFECTS_PLAYER);
-        self.player = tracked;
+        self.players[at] = tracked;
         (state, left, entered)
     }
 
-    /// `player2_gravity(pos, delta, player)`: split-screen Player 2's,
-    /// tracked on its own; `owner` names the Player 2 asking (a new one is
-    /// tracked afresh).
-    pub fn player2_gravity(&mut self, grid: &SpatialGrid, pos: [f64; 3], delta: f64, owner: u64) -> GravityState {
-        if !self.active {
-            return GravityState::WORLD;
-        }
-        if self.player2.owner != owner {
-            self.player2 = Tracked::new(owner);
-        }
-        let mut tracked = std::mem::take(&mut self.player2);
-        let (state, _, _) = self.tracked_gravity(grid, &mut tracked, pos[0], pos[1], pos[2], delta, AFFECTS_PLAYER);
-        self.player2 = tracked;
-        state
-    }
-
-    /// Player 1's tracking and Player 2's change places (Player 2 does
-    /// what is written for "the player").
-    pub fn swap_players(&mut self) {
-        std::mem::swap(&mut self.player, &mut self.player2);
-    }
-
-    /// `take_player(volume)`: the player was put into `volume` (a portal
+    /// `take_player(volume)`: player `id` was put into `volume` (a portal
     /// transit): its gravity from now on, no grace from where it came from.
-    pub fn take_player(&mut self, volume: Option<Handle>) {
-        self.player.volume = volume;
-        self.player.grace = if volume.is_some() { GRACE_TIME } else { 0.0 };
-        self.player.state = None;
+    pub fn take_player(&mut self, id: u32, volume: Option<Handle>) {
+        let at = self.tracked_player(id);
+        let player = &mut self.players[at];
+        player.volume = volume;
+        player.grace = if volume.is_some() { GRACE_TIME } else { 0.0 };
+        player.state = None;
     }
 
     // -- I/O -------------------------------------------------------------

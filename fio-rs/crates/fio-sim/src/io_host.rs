@@ -27,7 +27,6 @@
 //! (`fio-diff/tests/play_inputs.rs` goes through them all).
 
 use fio_math::det;
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use fio_geometry::placement::{authored_box, world_bounds, world_box};
@@ -43,15 +42,15 @@ use fio_logic::store::LogicStateMut;
 use fio_logic::triggers::{ActorCategory, Contact, PlayerView, TriggerHost, TriggerKey};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StoreRegistry};
 use fio_math::DVec3;
-use fio_physics::{Ground, MoverRuntime, Player};
+use fio_physics::MoverRuntime;
 use fio_world::journal::{Cursor, Drained};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::index::EntityIndex;
-use crate::interact::Interaction;
 use crate::movers::{
     self, MoverCtx, MoverTable, PathNodeView, CLOSED, CLOSING, OPEN, OPENING, STOPPED,
 };
+use crate::players::Players;
 use crate::writes::WriteLog;
 
 /// A level change the session asked for (`LevelChanger.change_level` /
@@ -73,26 +72,16 @@ pub struct GameState {
     pub movers: MoverTable,
     /// Brush groups: what each mover or door carries (`mover_runtime.groups`).
     pub groups: crate::groups::Groups,
-    /// Use-key interaction and the HUD line (`logic.interaction_runtime`).
-    pub interaction: Interaction,
-    /// `player_runtime.collected_keys`.
-    pub collected_keys: BTreeSet<String>,
+    /// The LevelChangers the use key reaches (`logic.interaction_runtime`).
+    pub changers: crate::interact::LevelChangers,
+    /// `level_complete_ui`: while set, the players' input is frozen.
+    pub level_complete_ui: Option<crate::interact::LevelCompleteUi>,
     /// The table's cursor on the brush journal.
     pub(crate) brush_cursor: Option<Cursor>,
     /// `collision_runtime._dirty`.
     pub collision_dirty: bool,
     /// The latest level change asked for, until the application takes it.
     pub level_change: Option<LevelChange>,
-    /// Damage dealt to the player by triggers, awaiting the system that
-    /// owns the player's health (`_apply_player_damage`).
-    pub pending_player_damage: Vec<i64>,
-    /// Split screen's Player 2 (`crate::player2`), how many there were, and
-    /// the damage triggers dealt it.
-    pub player2: Option<Box<crate::player2::Player2>>,
-    pub(crate) player2_serial: u64,
-    pub(crate) pending_player2_damage: i64,
-    /// Player 2 acts: it stands in Player 1's place (`act_as_player2`).
-    pub(crate) second_acts: bool,
     /// `game_state.queue_console_command`.
     pub console_commands: Vec<String>,
     /// How many inputs no system took: always 0.
@@ -109,10 +98,6 @@ pub struct GameState {
     pub light_paths: crate::light_paths::LightPaths,
     /// The lights and decals parented to movers (`logic.parenting_runtime`).
     pub parenting: crate::parenting::Parenting,
-    /// The dolly zoom triggers' view (`trigger_runtime.dolly`).
-    pub dolly: crate::dolly_zoom::DollyZoom,
-    /// The Overhead camera is chosen (`camera.is_overhead()`).
-    pub overhead: bool,
     /// The explosions' inputs delivered (Effect `Explode`, Prop `Explode`
     /// and `Damage`), run by the session's explosions as soon as the phase
     /// that delivered them ends (`crate::explosions::Explosions::run_requests`).
@@ -123,9 +108,6 @@ pub struct GameState {
     /// output, value)`, when a caller wants them (`Some`): a trace, as
     /// Python's tests wrap `fire_output` to see them.
     pub outputs: Option<Vec<(String, String, Option<String>)>>,
-    /// The player was moved by a teleport this tick
-    /// (`portal_runtime.note_player_teleported`).
-    pub player_teleported: bool,
     /// An input wrote a thing since the physics world last looked
     /// (`_refresh_flags`: a hidden or disabled body sleeps).
     pub things_touched: bool,
@@ -166,7 +148,7 @@ pub struct Host<'a> {
     pub world: &'a mut World,
     pub index: &'a mut EntityIndex,
     pub writes: &'a mut WriteLog,
-    pub player: &'a mut Player,
+    pub players: &'a mut Players,
     pub state: &'a mut GameState,
     pub solver: &'a GeoCache,
     /// The cinematic camera: LogicCamera inputs go to it.
@@ -181,7 +163,7 @@ pub struct Parts<'a> {
     pub world: &'a mut World,
     pub index: &'a mut EntityIndex,
     pub writes: &'a mut WriteLog,
-    pub player: &'a mut Player,
+    pub players: &'a mut Players,
     pub solver: &'a GeoCache,
     pub cutscene: &'a mut CutsceneRuntime,
     pub root: &'a Path,
@@ -194,7 +176,7 @@ impl Parts<'_> {
             world: &mut *self.world,
             index: &mut *self.index,
             writes: &mut *self.writes,
-            player: &mut *self.player,
+            players: &mut *self.players,
             solver: self.solver,
             cutscene: &mut *self.cutscene,
             root: self.root,
@@ -207,7 +189,7 @@ impl Parts<'_> {
 /// are dispatched by the session's manager, synchronously.
 pub struct CutsceneBridge<'b> {
     pub io: &'b mut IoManager,
-    pub player: &'b mut Player,
+    pub players: &'b mut Players,
     pub state: &'b mut GameState,
     pub solver: &'b GeoCache,
 }
@@ -279,7 +261,7 @@ impl CutsceneIo for CutsceneBridge<'_> {
             world: &mut *cx.world,
             index: &mut *cx.index,
             writes: &mut *cx.log,
-            player: &mut *self.player,
+            players: &mut *self.players,
             state: &mut *self.state,
             solver: self.solver,
             cutscene,
@@ -303,7 +285,7 @@ impl CutsceneIo for CutsceneBridge<'_> {
             world: &mut *cx.world,
             index: &mut *cx.index,
             writes: &mut *cx.log,
-            player: &mut *self.player,
+            players: &mut *self.players,
             state: &mut *self.state,
             solver: self.solver,
             cutscene,
@@ -327,7 +309,7 @@ impl CutsceneIo for CutsceneBridge<'_> {
             world: &mut *cx.world,
             index: &mut *cx.index,
             writes: &mut *cx.log,
-            player: &mut *self.player,
+            players: &mut *self.players,
             state: &mut *self.state,
             solver: self.solver,
             cutscene,
@@ -372,7 +354,7 @@ impl<'a> Host<'a> {
             world: parts.world,
             index: parts.index,
             writes: parts.writes,
-            player: parts.player,
+            players: parts.players,
             state,
             solver: parts.solver,
             cutscene: parts.cutscene,
@@ -486,13 +468,13 @@ impl<'a> Host<'a> {
         let Some(n) = self.path_node_view(node) else {
             return false;
         };
-        self.player.pos.x = n.pos[0] as f32;
-        self.player.pos.y = n.pos[1] as f32;
-        self.player.pos.z = n.pos[2] as f32;
-        self.player.velocity.x = 0.0;
-        self.player.velocity.y = 0.0;
-        self.player.velocity.z = 0.0;
-        self.state.player_teleported = true;
+        self.players.body.pos.x = n.pos[0] as f32;
+        self.players.body.pos.y = n.pos[1] as f32;
+        self.players.body.pos.z = n.pos[2] as f32;
+        self.players.body.velocity.x = 0.0;
+        self.players.body.velocity.y = 0.0;
+        self.players.body.velocity.z = 0.0;
+        self.players.teleported = true;
         true
     }
 }
@@ -635,9 +617,16 @@ impl<'a> IoHost for Host<'a> {
     fn player_inside_trigger(&self, e: EntityRef) -> Option<bool> {
         let h = self.index.brush_handle(e)?;
         let b = self.brush_world_bounds(h);
-        let p = self.player.pos;
-        let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
-        Some(b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5])
+        Some(self.players.iter().any(|p| {
+            let [x, y, z] = p.pos();
+            b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5]
+        }))
+    }
+    fn acting_player(&self) -> u32 {
+        self.players.acting_id()
+    }
+    fn act_as_player(&mut self, id: u32) -> bool {
+        self.players.act_as_id(id)
     }
 
     /// `_gui_entity_io`'s outputs: one per button and list of the GUIs.
@@ -683,9 +672,7 @@ impl<'a> IoHost for Host<'a> {
             let live = crate::gui_runtime::Live {
                 movers: &self.state.movers,
                 portals: None,
-                combat: None,
-                keys: Some(&self.state.collected_keys),
-                player: Some(&*self.player),
+                player: None,
             };
             let lookup = crate::gui::WorldLookup {
                 world: &*self.world,
@@ -789,7 +776,7 @@ impl<'a> IoHost for Host<'a> {
                 };
                 let mut bridge = CutsceneBridge {
                     io,
-                    player: &mut *self.player,
+                    players: &mut *self.players,
                     state: &mut *self.state,
                     solver: self.solver,
                 };
@@ -1140,28 +1127,18 @@ fn door_reverse(cx: &mut Cx<'_, '_>, h: Handle) {
 
 impl<'a> TriggerHost for Host<'a> {
     fn player(&self) -> Option<PlayerView> {
-        let p = &self.player;
+        let p = &self.players.body;
         Some(PlayerView {
+            id: self.players.id,
+            used: self.players.use_key,
             entity: None,
             pos: [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64],
             angle: p.angle,
             flat_forward: None,
         })
     }
-    /// The two bodies change places, so that whatever a trigger does to
-    /// "the player" is done to the one who touched it.
-    fn act_as_player2(&mut self, on: bool) -> bool {
-        let state = &mut *self.state;
-        let Some(two) = state.player2.as_deref_mut().filter(|p| !p.dead) else {
-            return false;
-        };
-        std::mem::swap(self.player, &mut two.body);
-        state.second_acts = on;
-        std::mem::swap(&mut state.player_teleported, &mut two.teleported);
-        if !on && std::mem::take(&mut two.teleported) {
-            two.put_there();
-        }
-        true
+    fn player_ids(&self) -> Vec<u32> {
+        self.players.iter().map(|p| p.id).collect()
     }
     fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
         self.actors("propphysics")
@@ -1222,12 +1199,12 @@ impl<'a> TriggerHost for Host<'a> {
             "south" => (2, -1.0),
             _ => return true,
         };
-        let v = self.player.velocity;
+        let v = self.players.body.velocity;
         let moving = [v.x as f64, v.y as f64, v.z as f64][axis] * sign;
         if moving.abs() >= 20.0 {
             return moving > 0.0;
         }
-        let angle = self.player.angle;
+        let angle = self.players.body.angle;
         let facing = [det::sin(angle), 0.0, det::cos(angle)][axis] * sign;
         facing > 0.0
     }
@@ -1254,20 +1231,15 @@ impl<'a> TriggerHost for Host<'a> {
         }
     }
     fn apply_player_damage(&mut self, damage: i64) {
-        if self.state.second_acts {
-            let sum = self.state.pending_player2_damage.saturating_add(damage);
-            self.state.pending_player2_damage = sum;
-            return;
-        }
-        self.state.pending_player_damage.push(damage);
+        self.players.pending_damage.push(damage);
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
         if is_default {
-            self.state
-                .interaction
+            self.players
+                .hud
                 .hint(crate::interact::Hint::Trigger, prompt, None);
         } else {
-            self.state.interaction.set_message(prompt);
+            self.players.hud.set_message(prompt);
         }
     }
     /// `_begin_dolly(brush, trigger_id)`.
@@ -1275,35 +1247,35 @@ impl<'a> TriggerHost for Host<'a> {
         let Some(h) = self
             .index
             .brush_handle(trigger)
-            .filter(|_| !self.state.overhead)
+            .filter(|_| self.players.camera.mode() != crate::play_camera::CameraMode::Overhead)
         else {
             return;
         };
-        let p = &*self.player;
+        let p = &self.players.body;
         let eye = [
             p.pos.x as f64,
             p.pos.y as f64 + p.view_height(),
             p.pos.z as f64,
         ];
         let look = (p.angle, p.pitch);
-        self.state
+        self.players
             .dolly
             .begin(self.world, self.solver, key, h, eye, look);
     }
     fn end_dolly(&mut self, key: &TriggerKey) {
-        self.state.dolly.end(key);
+        self.players.dolly.end(key);
     }
     fn reset_dolly(&mut self) {
-        self.state.dolly.reset();
+        self.players.dolly.reset();
     }
     fn dolly_tick(&mut self, step: f64) {
-        if self.state.dolly.at_rest() {
+        if self.players.dolly.at_rest() {
             return;
         }
-        let p = &*self.player;
+        let p = &self.players.body;
         let at = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
         let forward = crate::dolly_zoom::forward(p.angle, p.pitch);
-        self.state
+        self.players
             .dolly
             .update(step, at, crate::dolly_zoom::PLAYER_FOV, forward);
     }
@@ -1346,34 +1318,18 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
     fn sync_table(&mut self) {
         self.host.sync_movers();
     }
-    fn ground(&self) -> Option<Handle> {
-        match self.host.player.ground_object {
-            Some(Ground::Brush(h)) => Some(h),
-            _ => None,
-        }
+    fn grounds(&self) -> movers::Grounds {
+        self.host.players.grounds()
     }
-    fn carry_player(&mut self, d: [f64; 3]) {
-        let p = &mut self.host.player.pos;
-        p.x += d[0] as f32;
-        p.y += d[1] as f32;
-        p.z += d[2] as f32;
+    fn carry_player(&mut self, place: usize, d: [f64; 3]) {
+        self.host.players[place].carry(d);
     }
     fn player_boxes(&self, out: &mut Vec<([f64; 3], [f64; 3], Option<Handle>)>) {
-        let one = (&*self.host.player, self.ground());
-        let two = self.host.state.player2.as_deref().map(|p| {
-            let ground = match p.body.ground_object {
-                Some(Ground::Brush(h)) => Some(h),
-                _ => None,
-            };
-            (&p.body, ground)
-        });
-        for (p, ground) in std::iter::once(one).chain(two) {
-            if !p.physics_enabled {
-                continue;
-            }
-            let (pos, half) = (p.pos, p.half);
+        let players = self.host.players.iter().filter(|p| p.body.physics_enabled);
+        out.extend(players.map(|p| {
+            let (pos, half) = (p.body.pos, p.body.half);
             // `float(pos.x - half.x)`: f32 arithmetic.
-            out.push((
+            (
                 [
                     (pos.x - half.x) as f64,
                     (pos.y - half.y) as f64,
@@ -1384,13 +1340,12 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
                     (pos.y + half.y) as f64,
                     (pos.z + half.z) as f64,
                 ],
-                ground,
-            ));
-        }
+                p.ground(),
+            )
+        }));
     }
     fn player_pos(&self) -> Option<[f64; 3]> {
-        let p = self.host.player.pos;
-        Some([p.x as f64, p.y as f64, p.z as f64])
+        Some(self.host.players.pos())
     }
     fn path_node(&self, name: &str) -> Option<PathNodeView> {
         self.host.path_node_view(name)

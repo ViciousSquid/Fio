@@ -63,8 +63,7 @@ impl Gameplay {
         state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
         state.brush_cursor = Some(world.subscribe_brushes(ALL));
-        state.interaction.reset_hints();
-        state.interaction.refresh_levelchangers(world, index);
+        state.changers.refresh_levelchangers(world, index);
         io.triggers.reset_state();
         io.triggers.fired_once.clear();
         io.triggers.hurt_timers.clear();
@@ -145,7 +144,9 @@ impl Gameplay {
         self.refresh_lists(parts.world, parts.index);
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
-        host.state.player_teleported = false;
+        for p in host.players.iter_mut() {
+            p.teleported = false;
+        }
         let mut cx = Cx {
             io,
             host: &mut host,
@@ -156,17 +157,8 @@ impl Gameplay {
         // Movers and doors are where this tick put them: carry what is
         // grouped with them (`groups.update()`).
         if !host.state.groups.is_empty() {
-            let ground = match host.player.ground_object {
-                Some(fio_physics::Ground::Brush(h)) => Some(h),
-                _ => None,
-            };
             let GameState { groups, movers, .. } = &mut *host.state;
-            let player = &mut *host.player;
-            groups.update(movers, host.world, host.writes, ground, |d| {
-                player.pos.x += d[0] as f32;
-                player.pos.y += d[1] as f32;
-                player.pos.z += d[2] as f32;
-            });
+            groups.update(movers, host.world, host.writes, host.players);
         }
     }
 
@@ -204,7 +196,7 @@ impl Gameplay {
         io.update_light_fades(&mut host, TICK_DT);
         host.flush();
         host.sync_movers();
-        host.state.interaction.level_complete_ui.is_none()
+        host.state.level_complete_ui.is_none()
     }
 
     /// `timing_runtime.screen_timer()`: the logic_timer shown on screen,
@@ -246,11 +238,12 @@ impl Gameplay {
         host.flush();
     }
 
-    /// `trigger_runtime._handle_triggers(use_key, delta)`.
-    pub fn triggers(&mut self, parts: Parts<'_>, use_key: bool) {
+    /// `trigger_runtime._handle_triggers(use_key, delta)` (each player's use
+    /// key: `PlayerSlot::use_key`).
+    pub fn triggers(&mut self, parts: Parts<'_>) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
-        io.handle_triggers(&mut host, use_key, TICK_DT);
+        io.handle_triggers(&mut host, false, TICK_DT);
         host.flush();
         host.state.collision_dirty = false;
     }
@@ -412,7 +405,7 @@ mod tests {
             let mut w = world(&[&gate(r#","door_locked":true"#)], &[]);
             let mut s = PlaySession::start(&mut w).unwrap();
             step(&mut s, &mut w, use_key);
-            assert_eq!(s.gameplay.state.interaction.hud_message, "");
+            assert_eq!(s.players.hud.hud_message, "");
             assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
         }
     }
@@ -427,7 +420,7 @@ mod tests {
         );
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, false);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "Locked");
+        assert_eq!(s.players.hud.hud_message, "Locked");
     }
 
     #[test]
@@ -438,13 +431,13 @@ mod tests {
         );
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, true);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "Need");
+        assert_eq!(s.players.hud.hud_message, "Need");
         assert_eq!(
-            s.gameplay.state.interaction.hud_key_name.as_deref(),
+            s.players.hud.hud_key_name.as_deref(),
             Some("red")
         );
         assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
-        s.gameplay.state.collected_keys.insert("red".into());
+        s.players.keys.insert("red".into());
         step(&mut s, &mut w, true);
         assert_eq!(s.gameplay.state.movers.doors[0].code, OPENING);
     }
@@ -512,7 +505,7 @@ mod tests {
                     ..TickInput::default()
                 },
             );
-            if s.gameplay.state.interaction.hud_message == "[RMB] Complete Level" {
+            if s.players.hud.hud_message == "[RMB] Complete Level" {
                 shown = true;
                 break;
             }
@@ -522,14 +515,13 @@ mod tests {
         let ui = s
             .gameplay
             .state
-            .interaction
             .level_complete_ui
             .clone()
             .unwrap();
         assert_eq!(ui.change.target_map.as_deref(), Some("maps/NextMap.json"));
         assert_eq!(ui.change.destination_spawn, "");
         // The screen freezes the player.
-        let before = s.player.pos;
+        let before = s.players.body.pos;
         s.step(
             &mut w,
             &TickInput {
@@ -537,7 +529,7 @@ mod tests {
                 ..TickInput::default()
             },
         );
-        assert_eq!(s.player.pos, before);
+        assert_eq!(s.players.body.pos, before);
     }
 
     // -- tests/logic/test_door_gives_way.py, test_swing_doors.py ------------
@@ -550,12 +542,12 @@ mod tests {
     }
 
     fn place(s: &mut PlaySession, w: &mut World, x: f32, z: f32, ticks: usize) {
-        s.player.pos.x = x;
-        s.player.pos.y = (s.player.height / 2.0 + 0.5) as f32;
-        s.player.pos.z = z;
-        s.player.velocity.x = 0.0;
-        s.player.velocity.y = 0.0;
-        s.player.velocity.z = 0.0;
+        s.players.body.pos.x = x;
+        s.players.body.pos.y = (s.players.body.height / 2.0 + 0.5) as f32;
+        s.players.body.pos.z = z;
+        s.players.body.velocity.x = 0.0;
+        s.players.body.velocity.y = 0.0;
+        s.players.body.velocity.z = 0.0;
         for _ in 0..ticks {
             step(s, w, false);
         }
@@ -580,7 +572,7 @@ mod tests {
         s.fire_input(&mut w, "leaf", "Close", "");
         for _ in 0..180 {
             step(&mut s, &mut w, false);
-            assert!((s.player.pos.x + 64.0).abs() < 0.5 && (s.player.pos.z - 208.0).abs() < 0.5);
+            assert!((s.players.body.pos.x + 64.0).abs() < 0.5 && (s.players.body.pos.z - 208.0).abs() < 0.5);
         }
         assert_eq!(code(&s), OPEN);
         // Out of the doorway, it closes.
@@ -603,7 +595,7 @@ mod tests {
         for _ in 0..120 {
             step(&mut s, &mut w, false);
         }
-        assert!((s.player.pos.z - 120.0).abs() < 0.5);
+        assert!((s.players.body.pos.z - 120.0).abs() < 0.5);
         assert_eq!(code(&s), crate::movers::STOPPED);
         place(&mut s, &mut w, 300.0, 0.0, 120);
         assert_eq!(code(&s), OPEN);

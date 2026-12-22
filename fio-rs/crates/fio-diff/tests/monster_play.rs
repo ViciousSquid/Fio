@@ -63,12 +63,12 @@ fn apply(session: &mut PlaySession, world: &mut World, ops: &Value) {
                     .ai
                     .knock_back(m, num(&op[2]), num(&op[3]), num(&op[4]));
             }
-            "notarget" => session.monsters.combat.notarget = op[1].as_bool().unwrap(),
+            "notarget" => session.players.vitals.notarget = op[1].as_bool().unwrap(),
             "set" => {
                 let m = named(world, text(1));
                 world.set_thing_property(m, text(2), op[3].clone());
             }
-            "heal" => session.monsters.combat.health = num(&op[1]),
+            "heal" => session.players.vitals.health = num(&op[1]),
             other => panic!("op {other}"),
         }
     }
@@ -201,7 +201,7 @@ fn differs(
             return Some(format!("shot {i}: {ours:?}, Python {:?}", nums(w)));
         }
     }
-    let p = session.player.pos;
+    let p = session.players.body.pos;
     let combat = &session.monsters.combat;
     let ours = [
         p.x as f64,

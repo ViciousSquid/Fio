@@ -283,7 +283,7 @@ impl App {
         }
         let seconds = timed.unwrap_or(1.0);
         let s = self.session.as_mut().unwrap();
-        let mode = target.unwrap_or_else(|| s.play_camera.mode().next());
+        let mode = target.unwrap_or_else(|| s.players.camera.mode().next());
         s.change_camera(mode, seconds);
         self.ui.camera_mode = mode;
         let name = mode.name();

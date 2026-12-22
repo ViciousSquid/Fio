@@ -67,7 +67,7 @@ fn state(world: &World, s: &PlaySession) -> [(&'static str, Value); 4] {
         floats(&row)
     });
     [
-        ("one", body(&s.player)),
+        ("one", body(&s.players.body)),
         ("two", body(&s.player2().expect("Player 2").body)),
         ("bodies", Value::Array(bodies.collect())),
         ("doors", Value::Array(doors.collect())),
@@ -196,7 +196,7 @@ fn it_goes_through_portals_alone() {
     s.set_player2(true);
     walk(&mut world, &mut s, 110, 1.0);
     assert!(two(&s).pos.x < -400.0, "out of the other portal: {:?}", two(&s).pos);
-    assert_eq!((s.player.pos.x, s.player.pos.z), (0.0, 0.0));
+    assert_eq!((s.players.body.pos.x, s.players.body.pos.z), (0.0, 0.0));
 }
 
 #[test]

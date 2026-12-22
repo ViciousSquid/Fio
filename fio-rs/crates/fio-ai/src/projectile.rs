@@ -8,8 +8,19 @@
 
 use fio_world::Handle;
 
-/// `PLAYER_PROJECTILE_OWNER`.
+/// `PLAYER_PROJECTILE_OWNER`: the first player's.
 pub const PLAYER_PROJECTILE_OWNER: i64 = 0;
+
+/// The owner id the shots of player `id` carry (ids count from 1): the
+/// first's is [`PLAYER_PROJECTILE_OWNER`], the others' go down from it.
+pub fn player_key(id: u32) -> i64 {
+    PLAYER_PROJECTILE_OWNER + 1 - i64::from(id)
+}
+
+/// The player an owner id names (the inverse of [`player_key`]).
+pub fn owner_player(owner: i64) -> Option<u32> {
+    (owner <= PLAYER_PROJECTILE_OWNER).then(|| (PLAYER_PROJECTILE_OWNER + 1 - owner) as u32)
+}
 
 /// The owner id a monster's projectiles carry (Python: `id(monster)`; any
 /// nonzero integer unique per live monster).

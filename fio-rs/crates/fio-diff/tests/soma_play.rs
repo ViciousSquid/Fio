@@ -90,13 +90,13 @@ fn apply_op(session: &mut PlaySession, world: &mut World, op: &Value) {
     let kind = op.get("op").and_then(Value::as_str).unwrap();
     match kind {
         "physics" => {
-            session.player.physics_enabled = op.get("on").and_then(Value::as_bool).unwrap();
+            session.players.body.physics_enabled = op.get("on").and_then(Value::as_bool).unwrap();
             return;
         }
         "place" => {
             let [x, y, z] = arr::<3>(op.get("at").unwrap());
-            session.player.pos = Vec3::new(x as f32, y as f32, z as f32);
-            session.player.velocity = Vec3::ZERO;
+            session.players.body.pos = Vec3::new(x as f32, y as f32, z as f32);
+            session.players.body.velocity = Vec3::ZERO;
             return;
         }
         _ => {}
@@ -138,7 +138,7 @@ fn apply_op(session: &mut PlaySession, world: &mut World, op: &Value) {
 fn ground_of(session: &PlaySession, world: &World) -> Value {
     let named =
         |kind: &str, index: i64| Value::Array(vec![Value::Str(kind.into()), Value::Int(index)]);
-    match session.player.ground_object {
+    match session.players.body.ground_object {
         None => Value::Null,
         Some(Ground::Terrain) => Value::Array(vec![Value::Str("other".into())]),
         Some(g @ Ground::Body(_)) => {
@@ -168,7 +168,7 @@ fn agree(a: &Value, b: &Value) -> bool {
 /// Tick `t`'s record against the session; the first difference.
 fn compare(t: usize, rec: &Value, session: &PlaySession, world: &World) -> Option<String> {
     let want = rec.get("player").unwrap();
-    let p = &session.player;
+    let p = &session.players.body;
     for (name, have, py) in [
         ("pos", v3(p.pos), arr::<3>(want.get("pos").unwrap())),
         ("v", v3(p.velocity), arr::<3>(want.get("v").unwrap())),
@@ -285,7 +285,7 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
             // After the player's death the world keeps ticking in Rust
             // (owner rule, 2026-12-16) where Python's tick returns early:
             // the fixture is compared up to the death and no further.
-            if session.monsters.combat.dead {
+            if session.players.vitals.dead {
                 eprintln!("{level}: compared to tick {}, where the player died (the world goes on in Rust: owner rule)", t - 1);
                 return (None, on_body);
             }
@@ -306,7 +306,7 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
                 it.next().unwrap().parse::<usize>().unwrap(),
             );
             if level.contains(name) && (a..=b).contains(&t) {
-                let p = &session.player;
+                let p = &session.players.body;
                 eprintln!(
                     "DBG {t} pos {:?} v {:?} pv {:?} on {} ground {:?} hp {} dead {} bodies {:?}",
                     v3(p.pos),
@@ -315,7 +315,7 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
                     p.on_ground,
                     ground_of(&session, &world),
                     session.player_health(),
-                    session.monsters.combat.dead,
+                    session.players.vitals.dead,
                     (0..session.props.soma.len())
                         .map(|i| (
                             session.props.soma.rows.position[i],
@@ -330,7 +330,7 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
             return (Some(format!("{level}: {d}")), on_body);
         }
         on_body += usize::from(matches!(
-            session.player.ground_object,
+            session.players.body.ground_object,
             Some(Ground::Body(_))
         ));
     }

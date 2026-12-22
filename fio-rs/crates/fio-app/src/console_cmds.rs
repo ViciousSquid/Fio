@@ -740,8 +740,8 @@ impl App {
             return self.log("Error", "Usage: setpos x y z   (example: setpos 0 50 100)");
         }
         let s = self.session.as_mut().unwrap();
-        s.player.pos = fio_math::Vec3::new(xyz[0] as f32, xyz[1] as f32, xyz[2] as f32);
-        s.player.velocity = fio_math::Vec3::ZERO;
+        s.players.body.pos = fio_math::Vec3::new(xyz[0] as f32, xyz[1] as f32, xyz[2] as f32);
+        s.players.body.velocity = fio_math::Vec3::ZERO;
         self.log("Info", format!("Player teleported to [{:.1}, {:.1}, {:.1}]", xyz[0], xyz[1], xyz[2]));
         self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
     }

@@ -20,6 +20,7 @@ use fio_math::det;
 use fio_physics::grid::world_planes;
 use fio_world::World;
 
+use crate::players::PlayerSlot;
 use crate::session::{Eye, PlaySession};
 
 /// `Camera` on the editor's bottom bar.
@@ -206,16 +207,32 @@ impl PlayCamera {
     }
 }
 
+/// The player's up: their gravity's.
+fn up_of(p: &PlayerSlot) -> [f64; 3] {
+    p.body.view_up.unwrap_or([0.0, 1.0, 0.0])
+}
+
+/// The middle of the player's hull, as smooth as their eye.
+fn body_middle(p: &PlayerSlot, eye: &Eye) -> [f64; 3] {
+    add(eye.pos, scale(up_of(p), -p.body.view_height()))
+}
+
 impl PlaySession {
     /// `set_camera_mode(mode)`: at once.
     pub fn set_camera_mode(&mut self, mode: CameraMode) {
         self.change_camera(mode, 0.0);
     }
 
+    /// [`Self::change_camera_of`] the first player.
+    pub fn change_camera(&mut self, mode: CameraMode, duration: f64) {
+        self.change_camera_of(0, mode, duration);
+    }
+
     /// `start_camera_transition(target_mode, duration)`: to `mode` over
     /// `duration` seconds; turned back half way, from where it is.
-    pub fn change_camera(&mut self, mode: CameraMode, duration: f64) {
-        let c = &mut self.play_camera;
+    pub fn change_camera_of(&mut self, place: usize, mode: CameraMode, duration: f64) {
+        let p = &mut self.players[place];
+        let c = &mut p.camera;
         if mode != c.mode {
             if mode == CameraMode::ThirdPerson {
                 c.reach = 1.0;
@@ -238,13 +255,17 @@ impl PlaySession {
         } else if duration <= 0.0 {
             c.tween = None;
         }
-        self.player.aim_level = mode == CameraMode::Overhead;
+        p.body.aim_level = mode == CameraMode::Overhead;
     }
 
     /// The view as last placed; the player's own before that.
     pub fn view(&self) -> Placed {
-        self.play_camera.placed.unwrap_or(Placed {
-            eye: self.render_eye(),
+        self.view_of(0)
+    }
+
+    pub fn view_of(&self, place: usize) -> Placed {
+        self.players[place].camera.placed.unwrap_or(Placed {
+            eye: self.render_eye_of(place),
             body: None,
             aim: None,
         })
@@ -258,24 +279,33 @@ impl PlaySession {
     /// with the player's; here its shots are drawn as they were set up (the
     /// Cutscene Wizard shows them so).
     pub fn view_fov(&self) -> f64 {
+        self.view_fov_of(0)
+    }
+
+    pub fn view_fov_of(&self, place: usize) -> f64 {
         let own = crate::dolly_zoom::PLAYER_FOV;
         if let Some(shot) = &self.cutscene.state {
             return shot.fov.filter(|_| shot.cam_pos.is_some()).unwrap_or(own);
         }
-        let c = &self.play_camera;
+        let c = &self.players[place].camera;
         if c.mode != CameraMode::FirstPerson || c.tween.is_some() {
             return own;
         }
         let t = (self.accumulator / crate::TICK_DT).clamp(0.0, 1.0);
-        self.gameplay.state.dolly.view_fov(own, t)
+        self.players[place].dolly.view_fov(own, t)
     }
 
     /// Work out this frame's view. A cinematic has the camera to itself; a
     /// zoomed screen takes it from here ([`PlaySession::gui_camera`]).
     pub fn place_camera(&mut self, world: &World) {
-        let eye = self.render_eye();
+        self.place_camera_of(0, world);
+    }
+
+    pub fn place_camera_of(&mut self, place: usize, world: &World) {
+        let eye = self.render_eye_of(place);
         let clock = self.render_clock();
-        let mut c = std::mem::take(&mut self.play_camera);
+        let mut c = std::mem::take(&mut self.players[place].camera);
+        let p = &self.players[place];
         let dt = c.at.map_or(0.0, |t| (clock - t).clamp(0.0, 0.25));
         c.at = Some(clock);
         if let Some(t) = &mut c.tween {
@@ -295,15 +325,15 @@ impl PlaySession {
             plain
         } else {
             let mode = c.mode;
-            let to = self.seen_from(&mut c, mode, &eye, dt);
+            let to = self.seen_from(p, &mut c, mode, &eye, dt);
             match c.tween {
                 None => Placed {
                     eye: to,
-                    body: self.body(&mut c, &eye, &to),
+                    body: self.body(p, &mut c, &eye, &to),
                     aim: (c.mode == CameraMode::ThirdPerson).then(|| self.aim_point(world, &eye)),
                 },
                 Some(mut t) => {
-                    let from = self.seen_from(&mut c, t.from, &eye, dt);
+                    let from = self.seen_from(p, &mut c, t.from, &eye, dt);
                     let s = (t.elapsed / t.duration).clamp(0.0, 1.0);
                     let between = tween(&from, &to, s * s * (3.0 - 2.0 * s), &mut t);
                     c.tween = Some(t);
@@ -313,37 +343,37 @@ impl PlaySession {
                         eye: between,
                         // The ground sprite waits for the camera to arrive;
                         // the marine comes and goes by its distance.
-                        body: third.then(|| self.marine(&eye, &between)).flatten(),
+                        body: third.then(|| self.marine(p, &eye, &between)).flatten(),
                         aim: third.then(|| self.aim_point(world, &eye)),
                     }
                 }
             }
         };
         c.placed = Some(placed);
-        self.play_camera = c;
-        let zoomed = self.gui_holds_player();
-        if let (Some(p), true) = (&mut self.play_camera.placed, zoomed) {
+        let me = &mut self.players[place];
+        me.camera = c;
+        if let (Some(p), true) = (&mut me.camera.placed, me.gui.holds_player()) {
             // A zoomed screen fills the view: nobody stands in front of it.
             (p.body, p.aim) = (None, None);
         }
     }
 
     /// The camera of `mode` for a player looking from `eye`.
-    fn seen_from(&self, c: &mut PlayCamera, mode: CameraMode, eye: &Eye, dt: f64) -> Eye {
+    fn seen_from(&self, p: &PlayerSlot, c: &mut PlayCamera, mode: CameraMode, eye: &Eye, dt: f64) -> Eye {
         match mode {
             CameraMode::FirstPerson => *eye,
             CameraMode::Overhead => {
                 // `_overhead_camera`: over the player's middle, north up.
-                let p = self.body_middle(eye);
+                let at = body_middle(p, eye);
                 Eye {
-                    pos: [p[0], p[1] + OVERHEAD_HEIGHT, p[2]],
+                    pos: [at[0], at[1] + OVERHEAD_HEIGHT, at[2]],
                     basis: Some([[0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
                     ..*eye
                 }
             }
             CameraMode::ThirdPerson => {
                 let [f, u] = frame(eye);
-                let up = self.up();
+                let up = up_of(p);
                 let whole = add(scale(up, ABOVE), scale(f, -BACK));
                 let length = norm(whole);
                 let room = self.clear(eye.pos, scale(whole, 1.0 / length), length, MARGIN) / length;
@@ -367,48 +397,37 @@ impl PlaySession {
         }
     }
 
-    /// The player's up: their gravity's.
-    fn up(&self) -> [f64; 3] {
-        self.player.view_up.unwrap_or([0.0, 1.0, 0.0])
-    }
-
-    /// The middle of the player's hull, as smooth as their eye.
-    fn body_middle(&self, eye: &Eye) -> [f64; 3] {
-        add(eye.pos, scale(self.up(), -self.player.view_height()))
-    }
-
-    fn body(&self, c: &mut PlayCamera, eye: &Eye, camera: &Eye) -> Option<Body> {
+    fn body(&self, p: &PlayerSlot, c: &mut PlayCamera, eye: &Eye, camera: &Eye) -> Option<Body> {
         match c.mode {
             CameraMode::FirstPerson => None,
-            CameraMode::ThirdPerson => self.marine(eye, camera),
-            CameraMode::Overhead => Some(self.ground_sprite(c, eye)),
+            CameraMode::ThirdPerson => self.marine(p, eye, camera),
+            CameraMode::Overhead => Some(self.ground_sprite(p, c, eye)),
         }
     }
 
     /// The player as a mirror shows them, whatever the camera.
     pub fn reflected_body(&self) -> Option<Body> {
-        let eye = self.render_eye();
-        self.marine(&eye, &far_from(&eye))
+        self.body_seen(0)
     }
 
-    fn firing(&self) -> bool {
-        (0.0..SHOOT_HOLD).contains(&(self.clock - self.arms.last_shot))
+    /// The player at `place` as a mirror and the others see them.
+    pub fn body_seen(&self, place: usize) -> Option<Body> {
+        let p = self.players.get(place)?;
+        let eye = self.render_eye_of(place);
+        self.marine(p, &eye, &far_from(&eye))
     }
 
-    fn marine(&self, eye: &Eye, camera: &Eye) -> Option<Body> {
-        marine_of(&self.player, eye, camera, self.firing(), self.monsters.combat.dead)
+    fn firing(&self, p: &PlayerSlot) -> bool {
+        (0.0..SHOOT_HOLD).contains(&(self.clock - p.arms.last_shot))
     }
 
-    /// Split screen's Player 2, as Player 1 and the mirrors see them.
-    pub fn player2_body(&self) -> Option<Body> {
-        let eye = self.player2_eye()?;
-        let two = self.player2()?;
-        marine_of(&two.body, &eye, &far_from(&eye), false, two.dead)
+    fn marine(&self, p: &PlayerSlot, eye: &Eye, camera: &Eye) -> Option<Body> {
+        marine_of(&p.body, eye, camera, self.firing(p), p.vitals.dead)
     }
 
     /// `_draw_overhead_sprite`: a square on the ground under the player.
-    fn ground_sprite(&self, c: &mut PlayCamera, eye: &Eye) -> Body {
-        let at = [f64::from(self.player.pos.x), f64::from(self.player.pos.z)];
+    fn ground_sprite(&self, p: &PlayerSlot, c: &mut PlayCamera, eye: &Eye) -> Body {
+        let at = [f64::from(p.body.pos.x), f64::from(p.body.pos.z)];
         // Moving: as of the last tick that ran (Python: the last frame).
         let moving = match c.walked {
             Some((tick, _, moving)) if tick == self.ticks => moving,
@@ -419,10 +438,10 @@ impl PlaySession {
             None => false,
         };
         c.walked = Some((self.ticks, at, moving));
-        let armed = self.arms.active.is_some();
+        let armed = p.arms.active.is_some();
         let step = (self.clock * WALK_FPS) as i64 % 2 == 0;
         let frame = match (armed, moving) {
-            (true, _) if self.firing() => "player_shoot_g",
+            (true, _) if self.firing(p) => "player_shoot_g",
             (true, false) => "player1_g",
             (true, true) if step => "player2_g",
             (true, true) => "player3_g",
@@ -430,7 +449,7 @@ impl PlaySession {
             (false, true) if step => "player2",
             (false, true) => "player3",
         };
-        let mut pos = self.body_middle(eye);
+        let mut pos = body_middle(p, eye);
         pos[1] += 2.0;
         Body {
             pos,
@@ -702,8 +721,8 @@ mod tests {
         .unwrap();
         let mut world = World::from_level(&doc).unwrap();
         let mut s = PlaySession::start(&mut world).unwrap();
-        s.player.angle = 0.0;
-        s.player.pitch = 0.0;
+        s.players.body.angle = 0.0;
+        s.players.body.pitch = 0.0;
         run(&mut world, &mut s, 0.5);
         (world, s)
     }
@@ -748,7 +767,7 @@ mod tests {
         assert!((z - (-100.0 + MARGIN)).abs() < 1e-3, "{z}");
         assert!(s.view().body.unwrap().alpha < 1.0);
         // Turned round there is room again: not at once, but soon.
-        s.player.angle = std::f64::consts::PI;
+        s.players.body.angle = std::f64::consts::PI;
         run(&mut world, &mut s, 0.1);
         let z = s.view().eye.pos[2];
         assert!(z > 90.0 && z < BACK - 10.0, "{z}");
@@ -791,18 +810,18 @@ mod tests {
     #[test]
     fn overhead_looks_down_north_up_and_aims_level() {
         let (world, mut s) = play("");
-        s.player.pitch = 0.5;
+        s.players.body.pitch = 0.5;
         s.set_camera_mode(CameraMode::Overhead);
         s.place_camera(&world);
         let v = s.view();
-        let middle = s.body_middle(&s.render_eye());
+        let middle = body_middle(&s.players[0], &s.render_eye());
         assert_eq!(v.eye.pos, [middle[0], middle[1] + 800.0, middle[2]]);
         assert_eq!(v.eye.basis, Some([[0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]));
         assert!(matches!(v.body.unwrap().pose, Pose::Ground { .. }));
         assert_eq!(v.aim, None);
-        assert_eq!(crate::combat::aim(&s.player).1.y, 0.0);
+        assert_eq!(crate::combat::aim(&s.players.body).1.y, 0.0);
         s.set_camera_mode(CameraMode::FirstPerson);
-        assert!(crate::combat::aim(&s.player).1.y > 0.4);
+        assert!(crate::combat::aim(&s.players.body).1.y > 0.4);
     }
 
     #[test]
@@ -820,7 +839,7 @@ mod tests {
         run(&mut world, &mut s, 0.02);
         assert!((up(&s) - part).abs() < 60.0, "{part} {}", up(&s));
         run(&mut world, &mut s, 0.3);
-        assert!(!s.play_camera.changing());
+        assert!(!s.players.camera.changing());
         assert_eq!(s.view().eye, s.render_eye());
     }
 

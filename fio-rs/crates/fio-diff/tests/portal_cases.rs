@@ -90,7 +90,7 @@ fn event(world: &World, e: &PluginEvent) -> Value {
 
 /// The fixture's record of one tick, from the session.
 fn state(world: &World, s: &mut PlaySession, fired: Vec<String>) -> Vec<(&'static str, Value)> {
-    let p = &s.player;
+    let p = &s.players.body;
     let mut out = vec![
         ("pos", vec(p.pos)),
         ("vel", vec(p.velocity)),

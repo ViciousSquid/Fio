@@ -29,7 +29,7 @@ use fio_geometry::placement;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
 use fio_logic::timing::LightFade;
-use fio_logic::triggers::{ActorCategory, Contact, TriggerKey};
+use fio_logic::triggers::{ActorCategory, Contact, TriggerKey, FIRST_PLAYER};
 use fio_logic::PendingEvent;
 use fio_math::DVec3;
 use fio_physics::gravity_frame::frame_for;
@@ -37,6 +37,7 @@ use fio_physics::MoverRuntime;
 use fio_world::spatial::SIM_TIER_KEY;
 use fio_world::{Handle, ObjectRef, World};
 
+use crate::players::PlayerSlot;
 use crate::session::PlaySession;
 use crate::writes::WriteLog;
 
@@ -202,6 +203,87 @@ fn capture_player(p: &fio_physics::Player) -> Value {
         m.insert("gravity_down", floats(frame.down));
     }
     Value::Object(m)
+}
+
+/// A player's weapons and ammunition, by the names Python has for them.
+fn capture_arms(arms: &crate::combat::Arms, out: &mut Map) {
+    let held = arms
+        .active_id()
+        .map_or(Value::Null, |id| Value::Str(id.into()));
+    out.insert("active_weapon", held);
+    let mut weapons: Vec<String> = (0..crate::items::ITEM_IDS.len())
+        .filter(|&i| arms.weapons[i])
+        .map(|i| crate::items::ITEM_IDS[i].to_string())
+        .collect();
+    weapons.sort();
+    out.insert("weapons", Value::Array(weapons.into_iter().map(Value::Str).collect()));
+    out.insert("player_ammo", Value::Int(arms.ammo.max(0)));
+}
+
+/// The hints that have been shown, and are being.
+fn capture_hints(it: &crate::interact::Interaction, out: &mut Map) {
+    let hints = [it.hints_done, it.hints_before, it.hints_now];
+    if hints != [0; 3] {
+        out.insert(
+            "hints",
+            Value::Array(hints.iter().map(|&h| Value::Int(h.into())).collect()),
+        );
+    }
+}
+
+fn restore_hints(it: &mut crate::interact::Interaction, data: &Map) {
+    let bits = |i: usize| list(data, "hints").get(i).and_then(Value::as_i64).unwrap_or(0) as u8;
+    (it.hints_done, it.hints_before, it.hints_now) = (bits(0), bits(1), bits(2));
+}
+
+/// The `players` entry of one player: whole, by the names the runtime block
+/// has for the first.
+fn capture_slot(p: &PlayerSlot) -> Value {
+    let mut out = Map::new();
+    out.insert("id", Value::Int(p.id.into()));
+    out.insert("body", capture_player(&p.body));
+    let v = &p.vitals;
+    out.insert("god_mode", Value::Bool(v.god_mode));
+    out.insert("buddha_mode", Value::Bool(v.buddha_mode));
+    out.insert("notarget", Value::Bool(v.notarget));
+    out.insert("player_health", whole(v.health));
+    out.insert("player_armor", whole(v.armor));
+    out.insert("player_dead", Value::Bool(v.dead));
+    out.insert("camera_mode", Value::Str(p.camera.mode().name().into()));
+    capture_arms(&p.arms, &mut out);
+    if p.arms.last_shot.is_finite() {
+        out.insert("last_shot", Value::Float(p.arms.last_shot));
+    }
+    let keys = p.keys.iter().cloned().map(Value::Str).collect();
+    out.insert("collected_keys", Value::Array(keys));
+    out.insert("current_hud_message", Value::Str(p.hud.hud_message.clone()));
+    capture_hints(&p.hud, &mut out);
+    Value::Object(out)
+}
+
+/// A player's health and cheats from `data` (the runtime block, or a
+/// `players` entry).
+fn restore_vitals(v: &mut crate::players::Vitals, data: &Map) {
+    for (key, flag) in [
+        ("god_mode", &mut v.god_mode),
+        ("buddha_mode", &mut v.buddha_mode),
+        ("notarget", &mut v.notarget),
+        ("player_dead", &mut v.dead),
+    ] {
+        if let Some(v) = data.get(key) {
+            *flag = v.truthy();
+        }
+    }
+    v.health = number(data, "player_health").unwrap_or(v.health);
+    v.armor = number(data, "player_armor").unwrap_or(v.armor).max(0.0);
+}
+
+fn text_set(data: &Map, key: &str) -> std::collections::BTreeSet<String> {
+    list(data, key)
+        .iter()
+        .filter(|v| !v.is_null())
+        .map(py_str)
+        .collect()
 }
 
 /// `_apply_player`.
@@ -420,9 +502,14 @@ impl PlaySession {
         out.insert("saved_at", Value::Str(saved_at.into()));
         out.insert("map", Value::Str(map.into()));
         out.insert("level", level);
-        out.insert("player", capture_player(&self.player));
-        let two = self.player2().map_or(Value::Null, |p| capture_player(&p.body));
+        out.insert("player", capture_player(&self.players.body));
+        let two = self.players.get(1).map_or(Value::Null, |p| capture_player(&p.body));
         out.insert("player2", two);
+        if self.players.len() > 1 {
+            // (Python keeps no more of the second than its body and health.)
+            let all = self.players.iter().map(capture_slot).collect();
+            out.insert(doc::PLAYERS, Value::Array(all));
+        }
         out.insert("runtime", Value::Object(self.capture_runtime(world)));
         out
     }
@@ -430,7 +517,8 @@ impl PlaySession {
     fn capture_runtime(&mut self, world: &World) -> Map {
         let explosions = self.explosions.capture(world, self.clock);
         let strings = |v: Vec<String>| Value::Array(v.into_iter().map(Value::Str).collect());
-        let combat = &self.monsters.combat;
+        // The first player's, by Python's names.
+        let (combat, arms) = (&self.players.vitals, &self.players.arms);
         let state = &self.gameplay.state;
         let io = &self.gameplay.io;
         let mut out = Map::new();
@@ -440,7 +528,7 @@ impl PlaySession {
         // Python takes "Third Person" (Rust-only) for First Person.
         out.insert(
             "camera_mode",
-            Value::Str(self.play_camera.mode().name().into()),
+            Value::Str(self.players.camera.mode().name().into()),
         );
         out.insert(
             "overhead_height",
@@ -449,33 +537,24 @@ impl PlaySession {
         // Python has settings for these that nothing changes.
         out.insert("overhead_tilt", Value::Float(0.0));
         out.insert("overhead_orientation", Value::Str("north".into()));
-        let held = self
-            .arms
-            .active_id()
-            .map_or(Value::Null, |id| Value::Str(id.into()));
-        out.insert("active_weapon", held);
-        let mut weapons: Vec<String> = (0..crate::items::ITEM_IDS.len())
-            .filter(|&i| self.arms.weapons[i])
-            .map(|i| crate::items::ITEM_IDS[i].to_string())
-            .collect();
-        weapons.sort();
-        out.insert("weapons", strings(weapons));
-        out.insert("player_ammo", Value::Int(self.arms.ammo.max(0)));
+        capture_arms(arms, &mut out);
         out.insert(
             "current_hud_message",
-            Value::Str(state.interaction.hud_message.clone()),
+            Value::Str(self.players.hud.hud_message.clone()),
         );
         out.insert("player_health", whole(combat.health));
         out.insert("player_max_health", Value::Int(100));
         out.insert("player_armor", whole(combat.armor));
         out.insert("player_dead", Value::Bool(combat.dead));
-        let two = self.player2().map_or((100.0, 100.0, false), |p| (p.health, p.max_health, p.dead));
+        let two = self.players.get(1).map_or((100.0, 100.0, false), |p| {
+            (p.vitals.health, p.vitals.max_health, p.vitals.dead)
+        });
         out.insert("player2_health", whole(two.0));
         out.insert("player2_max_health", whole(two.1));
         out.insert("player2_dead", Value::Bool(two.2));
         out.insert(
             "collected_keys",
-            strings(state.collected_keys.iter().cloned().collect()),
+            strings(self.players.keys.iter().cloned().collect()),
         );
         let mut fired: Vec<&TriggerKey> = io.triggers.fired_once.iter().collect();
         fired.sort_by_key(|k| k.py_str());
@@ -519,6 +598,9 @@ impl PlaySession {
                 ("activator_id", &e.activator_id),
             ] {
                 m.insert(key, Value::Str(text.clone()));
+            }
+            if e.player > FIRST_PLAYER {
+                m.insert("player", Value::Int(e.player.into()));
             }
             Value::Object(m)
         });
@@ -619,18 +701,10 @@ impl PlaySession {
                 floats(io.pending_events().iter().map(|e| e.fire_time)),
             );
         }
-        if self.arms.last_shot.is_finite() {
-            out.insert("last_shot", Value::Float(self.arms.last_shot));
+        if self.players.arms.last_shot.is_finite() {
+            out.insert("last_shot", Value::Float(self.players.arms.last_shot));
         }
-        // The hints that have been shown, and are being.
-        let it = &self.gameplay.state.interaction;
-        let hints = [it.hints_done, it.hints_before, it.hints_now];
-        if hints != [0; 3] {
-            out.insert(
-                "hints",
-                Value::Array(hints.iter().map(|&h| Value::Int(h.into())).collect()),
-            );
-        }
+        capture_hints(&self.players.hud, &mut out);
         let mut put = |key: &str, m: Map| {
             if !m.is_empty() {
                 out.insert(key, Value::Object(m));
@@ -789,6 +863,7 @@ impl PlaySession {
             levels,
             player,
             player2,
+            players,
             runtime,
             brush_ids,
             rest_authored,
@@ -806,20 +881,21 @@ impl PlaySession {
         }
         self.normalize_portals(world);
         if let Some(player) = player.as_ref().and_then(Value::as_object) {
-            apply_player(&mut self.player, player);
+            apply_player(&mut self.players.body, player);
             // Put back, not walked back: no portal crossing, no splash.
-            self.portals.note_player_teleported();
-            self.was_in_water = self.player.in_water;
-            self.waterwalk_timer = 0.0;
+            self.players.portal_pos = None;
+            self.players.was_in_water = self.players.body.in_water;
+            self.players.waterwalk_timer = 0.0;
         }
         if let (Some(two), Some(data)) = (
-            self.player2_mut(),
+            self.players.get_mut(1),
             player2.as_ref().and_then(Value::as_object),
         ) {
             apply_player(&mut two.body, data);
             two.put_there();
         }
         self.restore_runtime(world, &runtime, brush_ids.as_deref());
+        self.restore_players(&players, &runtime);
         self.write_log.flush(world);
         self.settle_restored(world);
     }
@@ -838,7 +914,10 @@ impl PlaySession {
         self.cutscene
             .camera_stop(&mut cx, &mut crate::cutscene::NoIo);
         self.leave_screen(world);
-        if let Some(held) = self.pickups.forget_held() {
+        for place in 0..self.players.len() {
+            let Some(held) = self.pickups.forget_held(&mut self.players[place].hands) else {
+                continue;
+            };
             if let Some(row) = self.props.row_of_body(held) {
                 self.props.soma.let_go(row, Some([0.0; 3]));
             }
@@ -848,17 +927,56 @@ impl PlaySession {
             }
         }
         let state = &mut self.gameplay.state;
-        state.interaction.level_complete_ui = None;
+        state.level_complete_ui = None;
         state.level_change = None;
         state.explosion_requests.clear();
-        state.pending_player_damage.clear();
-        state.pending_player2_damage = 0;
         let combat = &mut self.monsters.combat;
         combat.projectiles = Default::default();
         combat.projectile_sprites.clear();
         combat.projectile_owner = None;
-        combat.damage_marks.clear();
         combat.noise.events.clear();
+        for p in self.players.iter_mut() {
+            p.pending_damage.clear();
+            p.vitals.damage_marks.clear();
+        }
+    }
+
+    /// The `players` list, each entry to the player at its place: who plays
+    /// is the session's matter, so one the session has not is passed over,
+    /// and one the save has not stays as they are.
+    fn restore_players(&mut self, saved: &[Value], runtime: &Map) {
+        let none = Map::new();
+        let rust = object(runtime, RUST_KEY).unwrap_or(&none);
+        let saved_clock = number(rust, "clock");
+        let now = self.clock;
+        let ids = saved.iter().map(|p| p.as_object().and_then(|p| number(p, "id")));
+        self.players.take_ids(&ids.map(|id| id.map_or(0, |id| id as u32)).collect::<Vec<_>>());
+        for (place, data) in saved.iter().enumerate() {
+            let (Some(p), Some(data)) = (self.players.get_mut(place), data.as_object()) else {
+                continue;
+            };
+            if let Some(body) = object(data, "body") {
+                apply_player(&mut p.body, body);
+                p.put_there();
+                p.was_in_water = p.body.in_water;
+                p.waterwalk_timer = 0.0;
+            }
+            restore_vitals(&mut p.vitals, data);
+            let last_shot = number(data, "last_shot").zip(saved_clock).map(|(t, was)| now - (was - t));
+            p.arms.restore(data, last_shot);
+            p.keys = text_set(data, "collected_keys");
+            if let Some(text) = data.get("current_hud_message").and_then(Value::as_str) {
+                p.hud.set_message(text);
+            }
+            restore_hints(&mut p.hud, data);
+        }
+        for (place, data) in saved.iter().enumerate().take(self.players.len()) {
+            let name = data.as_object().and_then(|d| d.get("camera_mode")?.as_str());
+            if let Some(name) = name {
+                let mode = crate::play_camera::CameraMode::parse(name).unwrap_or_default();
+                self.change_camera_of(place, mode, 0.0);
+            }
+        }
     }
 
     /// What the session has changed and `levels` say nothing about, as
@@ -980,26 +1098,13 @@ impl PlaySession {
         let rebase = move |t: f64| saved_clock.map(|was| now - (was - t));
         self.gameplay.state.gravity.reload(world, &self.solver);
 
-        let combat = &mut self.monsters.combat;
-        for (key, flag) in [
-            ("god_mode", &mut combat.god_mode),
-            ("buddha_mode", &mut combat.buddha_mode),
-            ("notarget", &mut combat.notarget),
-            ("player_dead", &mut combat.dead),
-        ] {
-            if let Some(v) = runtime.get(key) {
-                *flag = v.truthy();
-            }
-        }
-        combat.health = number(runtime, "player_health").unwrap_or(combat.health);
-        if let Some(two) = self.gameplay.state.player2.as_deref_mut() {
+        restore_vitals(&mut self.players.vitals, runtime);
+        if let Some(two) = self.players.get_mut(1).map(|p| &mut p.vitals) {
             two.health = number(runtime, "player2_health").unwrap_or(two.health);
             two.max_health = number(runtime, "player2_max_health").unwrap_or(two.max_health);
             two.dead = runtime.get("player2_dead").map_or(two.dead, Value::truthy);
         }
-        combat.armor = number(runtime, "player_armor")
-            .unwrap_or(combat.armor)
-            .max(0.0);
+        let combat = &mut self.monsters.combat;
         for n in list(rust, "noises").iter().filter_map(Value::as_object) {
             let time = number(n, "time").and_then(rebase);
             if let (Some(pos), Some(time)) = (point(n, "pos"), time) {
@@ -1024,15 +1129,11 @@ impl PlaySession {
             self.set_camera_mode(crate::play_camera::CameraMode::parse(name).unwrap_or_default());
         }
         if let Some(text) = runtime.get("current_hud_message").and_then(Value::as_str) {
-            self.gameplay.state.interaction.set_message(text);
+            self.players.hud.set_message(text);
         }
         let last_shot = number(rust, "last_shot").and_then(rebase);
-        self.arms.restore(runtime, last_shot);
-        self.gameplay.state.collected_keys = list(runtime, "collected_keys")
-            .iter()
-            .filter(|v| !v.is_null())
-            .map(py_str)
-            .collect();
+        self.players.arms.restore(runtime, last_shot);
+        self.players.keys = text_set(runtime, "collected_keys");
 
         self.restore_movers(world, runtime, brush_ids);
         self.texture_lights
@@ -1119,6 +1220,7 @@ impl PlaySession {
                 target_id: text(m, "target_id"),
                 source_id: text(m, "source_id"),
                 activator_id: text(m, "activator_id"),
+                player: number(m, "player").map_or(0, |id| id as u32),
             });
             let events: Vec<PendingEvent> = events.collect();
             io.set_pending_events(events);
@@ -1240,14 +1342,7 @@ impl PlaySession {
             io.gate_inputs.insert(key.to_string(), signals);
         }
         if !rust.is_empty() {
-            let bits = |i: usize| {
-                list(rust, "hints")
-                    .get(i)
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0) as u8
-            };
-            let it = &mut self.gameplay.state.interaction;
-            (it.hints_done, it.hints_before, it.hints_now) = (bits(0), bits(1), bits(2));
+            restore_hints(&mut self.players.hud, rust);
             let index = &self.index;
             io.triggers
                 .restore_saved(object(rust, "triggers").unwrap_or(&none), |id| {
@@ -1264,6 +1359,7 @@ impl PlaySession {
                     Some(Contact {
                         category,
                         entity: Some(e),
+                        player: 0,
                     })
                 });
         }
@@ -1397,9 +1493,9 @@ impl PlaySession {
         self.portals.rebuild_links(world);
         self.portals.sync(world);
         let at = [
-            self.player.pos.x as f64,
-            self.player.pos.y as f64,
-            self.player.pos.z as f64,
+            self.players.body.pos.x as f64,
+            self.players.body.pos.y as f64,
+            self.players.body.pos.z as f64,
         ];
         if let Some(streaming) = self.streaming.as_mut() {
             // Everything is filed where it was put, then the cells round
@@ -1417,10 +1513,10 @@ impl PlaySession {
             .effects
             .project(world, &mut self.monsters.combat.rng);
         // Drawn where it is, not on its way there.
-        self.prev_eye_pos = self.eye_now().pos;
-        self.last_use_key = false;
-        self.last_shot = false;
-        self.last_slots.clear();
+        for p in self.players.iter_mut() {
+            p.prev_eye_pos = crate::session::eye_of(&p.body).pos;
+            p.last = Default::default();
+        }
     }
 }
 

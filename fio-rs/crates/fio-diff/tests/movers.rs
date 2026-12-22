@@ -187,7 +187,7 @@ fn first_divergence(name: &str) -> Result<[Option<(u64, String)>; 2], String> {
         if keys != want_keys {
             out[1].get_or_insert((t, format!("keys: rust {keys:?} python {want_keys:?}")));
         }
-        let ground = match session.player.ground_object {
+        let ground = match session.players.body.ground_object {
             None => -1,
             Some(Ground::Terrain | Ground::Body(_)) => -2,
             Some(Ground::Brush(h)) => world.brushes.row(h).map_or(-2, |r| r as i64),

@@ -122,7 +122,8 @@ pub const STANDARD_MASS: f64 = fio_physics::rules::STANDARD_MASS;
 /// Who set an explosion off (`source`): `BLAME_PLAYER`, or a monster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blame {
-    Player,
+    /// A player, by id.
+    Player(u32),
     Monster(Handle),
 }
 
@@ -163,8 +164,6 @@ pub struct Cx<'a> {
     pub physics: &'a mut crate::props::PropPhysics,
     /// The Prop index (`prop_runtime.props_within`).
     pub pickups: &'a mut Pickups,
-    /// The player's weapons and ammunition: what a Prop collected gives.
-    pub arms: &'a mut crate::combat::Arms,
     /// `LogicPlayer.kill_height()`.
     pub kill_height: f64,
     /// `time.perf_counter()`.

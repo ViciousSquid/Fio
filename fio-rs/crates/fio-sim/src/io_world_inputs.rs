@@ -822,7 +822,7 @@ mod tests {
         assert!(!s.gameplay.state.gravity.volumes[0].enabled);
         step(&mut s, &mut w);
         assert!(
-            s.player.gravity_frame.is_none(),
+            s.players.body.gravity_frame.is_none(),
             "a disabled volume does not pull"
         );
         // And Stop puts back what the designer authored.
@@ -848,12 +848,12 @@ mod tests {
         assert!(v.down == [0.0, 1.0, 0.0] && !v.blending());
         // The player, standing in it, now stands on the ceiling.
         assert_eq!(
-            s.player.gravity_frame.map(|f| f.down),
+            s.players.body.gravity_frame.map(|f| f.down),
             Some([0.0, 1.0, 0.0])
         );
         // Its eye hangs below its feet and the view is drawn by its basis.
         let eye = s.eye_now();
-        assert!(eye.basis.is_some() && eye.pos[1] < s.player.pos.y as f64);
+        assert!(eye.basis.is_some() && eye.pos[1] < s.players.body.pos.y as f64);
         assert_eq!(s.render_eye().basis.is_some(), true);
     }
 
@@ -870,17 +870,17 @@ mod tests {
         for _ in 0..4 {
             step(&mut s, &mut w);
         }
-        assert!(!gate_moved(&s) && !s.monsters.combat.dead);
+        assert!(!gate_moved(&s) && !s.players.vitals.dead);
         s.step_monster_ai(&mut w);
-        assert!(!s.monsters.combat.dead);
-        s.monsters.combat.health = 0.0;
+        assert!(!s.players.vitals.dead);
+        s.players.vitals.health = 0.0;
         for _ in 0..2 {
             step(&mut s, &mut w);
             s.step_monster_ai(&mut w);
         }
-        assert!(s.monsters.combat.dead, "noticed after the monster step");
+        assert!(s.players.vitals.dead, "noticed after the monster step");
         assert!(gate_moved(&s), "OnPlayerDeath fired");
-        let at = s.player.pos;
+        let at = s.players.body.pos;
         let walk = TickInput {
             keys: crate::input::Keys::W,
             ..Default::default()
@@ -888,7 +888,7 @@ mod tests {
         for _ in 0..10 {
             s.step(&mut w, &walk);
         }
-        assert_eq!(s.player.pos, at, "a dead player does not move");
+        assert_eq!(s.players.body.pos, at, "a dead player does not move");
     }
 
     #[test]
@@ -902,7 +902,7 @@ mod tests {
         let g = &s.gameplay.state.gravity;
         assert!(g.volumes.is_empty() && !g.active, "nothing to ask");
         assert_eq!(g.version, version, "and nothing re-read per tick");
-        assert!(s.player.gravity_frame.is_none() && s.player.view_up.is_none());
+        assert!(s.players.body.gravity_frame.is_none() && s.players.body.view_up.is_none());
     }
 
     #[test]
