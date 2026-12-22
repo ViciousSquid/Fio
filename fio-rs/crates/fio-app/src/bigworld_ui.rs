@@ -30,11 +30,23 @@ fn thousands(n: usize) -> String {
     out
 }
 
+/// What the overlay shows, read where the World is home (Play's ticks run
+/// on their own thread while a frame is drawn).
+pub(crate) struct BigWorldView {
+    lines: Vec<(&'static str, String)>,
+    /// Each cell about the player's, across and down: loaded, and active.
+    cells: Vec<(bool, bool)>,
+}
+
 impl App {
-    /// Drawn over the Play view at `rect`.
-    pub(crate) fn draw_big_world(&self, painter: &Painter, rect: Rect) {
-        let Some(session) = &self.session else { return };
-        let Some(streaming) = session.streaming.as_ref().filter(|s| s.config.show_cell_debug) else { return };
+    /// Read the overlay's facts, if Play shows it.
+    pub(crate) fn sync_big_world(&mut self) {
+        self.big_world = self.read_big_world();
+    }
+
+    fn read_big_world(&self) -> Option<BigWorldView> {
+        let session = self.session.as_ref()?;
+        let streaming = session.streaming.as_ref().filter(|s| s.config.show_cell_debug)?;
         let cells = &streaming.cells;
         let stats = cells.stats();
         let of = |(live, all): (usize, usize)| [thousands(live), thousands(all)];
@@ -54,7 +66,16 @@ impl App {
         if let Some(disk) = session.paging(&self.ed.world) {
             lines.push(("On Disk", thousands(disk.away)));
         }
+        let (px, pz) = stats.player_cell.unwrap_or((0, 0));
+        let about = -SPAN..=SPAN;
+        let cells = about.clone().flat_map(|z| about.clone().map(move |x| (px + x, pz + z)));
+        let cells = cells.map(|c| (streaming.cells.has_cell(c), streaming.cells.active_cells().contains(&c))).collect();
+        Some(BigWorldView { lines, cells })
+    }
 
+    /// Drawn over the Play view at `rect`.
+    pub(crate) fn draw_big_world(&self, painter: &Painter, rect: Rect) {
+        let Some(BigWorldView { lines, cells }) = &self.big_world else { return };
         let back = Color32::from_rgba_unmultiplied(10, 12, 20, 200);
         let edge = Stroke::new(1.0, Color32::from_rgb(120, 90, 200));
         // Below the top-left texts.
@@ -65,7 +86,7 @@ impl App {
             painter.text(at, Align2::LEFT_TOP, text, FontId::monospace(size), colour);
         };
         text(at, "BIG WORLD", 12.0, Color32::from_rgb(180, 150, 240));
-        for (label, value) in &lines {
+        for (label, value) in lines {
             at.y += ROW;
             text(at, label, 11.0, Color32::from_rgb(150, 150, 170));
             text(at + vec2(130.0, 0.0), value, 11.0, Color32::from_rgb(230, 230, 245));
@@ -74,22 +95,16 @@ impl App {
         // Top-down: the loaded cells, the active ones green, the player's ringed.
         let map = Rect::from_min_size(pos2(panel.min.x, panel.max.y + 8.0), egui::Vec2::splat((2 * SPAN + 1) as f32 * CELL));
         painter.rect(map, 0.0, back, edge, StrokeKind::Inside);
-        let (px, pz) = stats.player_cell.unwrap_or((0, 0));
         let square = |x: i64, z: i64| {
             Rect::from_min_size(map.min + vec2(x as f32, z as f32) * CELL + vec2(1.0, 1.0), egui::Vec2::splat(CELL - 2.0))
         };
-        for x in 0..=2 * SPAN {
-            for z in 0..=2 * SPAN {
-                let cell = (px - SPAN + x, pz - SPAN + z);
-                if cells.has_cell(cell) {
-                    let colour = if cells.active_cells().contains(&cell) {
-                        Color32::from_rgba_unmultiplied(110, 200, 130, 230)
-                    } else {
-                        Color32::from_rgba_unmultiplied(60, 60, 80, 200)
-                    };
-                    painter.rect_filled(square(x, z), 0.0, colour);
-                }
-            }
+        for (i, &(loaded, active)) in cells.iter().enumerate().filter(|(_, c)| c.0) {
+            let i = i as i64;
+            let colour = match loaded && active {
+                true => Color32::from_rgba_unmultiplied(110, 200, 130, 230),
+                false => Color32::from_rgba_unmultiplied(60, 60, 80, 200),
+            };
+            painter.rect_filled(square(i % (2 * SPAN + 1), i / (2 * SPAN + 1)), 0.0, colour);
         }
         painter.rect_stroke(square(SPAN, SPAN), 0.0, Stroke::new(1.0, Color32::from_rgb(255, 220, 120)), StrokeKind::Inside);
     }

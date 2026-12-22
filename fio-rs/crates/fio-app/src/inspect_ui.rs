@@ -84,6 +84,8 @@ fn rows(ui: &mut egui::Ui, entity: &Inspected) {
     ui.add_space(4.0);
     let (font, bold) = (qt::font(ui), qt::bold(ui));
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
+        ui.spacing_mut().item_spacing.y = 3.0;
         let labels = entity.sections.iter().flat_map(|s| &s.1).map(|r| qt::text_width(ui, &r.0, &font));
         let first = labels.fold(130.0f32, f32::max).min(220.0);
         for (heading, rows) in &entity.sections {
@@ -92,9 +94,10 @@ fn rows(ui: &mut egui::Ui, entity: &Inspected) {
                     for (label, value) in rows {
                         ui.label(label);
                         // One line, the whole of it on hovering, selectable to copy.
-                        let mut shown = value.as_str();
-                        ui.add(egui::TextEdit::singleline(&mut shown).frame(egui::Frame::NONE).desired_width(ui.available_width().max(140.0)))
-                            .on_hover_text(value);
+                        let r = ui.add(egui::Label::new(value).selectable(true).truncate());
+                        if !value.is_empty() {
+                            r.on_hover_text(value);
+                        }
                         ui.end_row();
                     }
                 });

@@ -263,6 +263,8 @@ pub(crate) struct App {
     pub(crate) ai_debug: ai_debug_ui::AiDebug,
     /// The Inspect windows (`inspect_ui.rs`).
     pub(crate) inspectors: inspect_ui::Inspectors,
+    /// Big World's debug overlay (`bigworld_ui.rs`).
+    big_world: Option<bigworld_ui::BigWorldView>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
     /// The System Monitor (F3, `sysmon_ui.rs`).
@@ -1835,6 +1837,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         kiosk: Default::default(),
         ai_debug: Default::default(),
         inspectors: Default::default(),
+        big_world: None,
         splash: None,
         sysmon: Default::default(),
         saves: Default::default(),
@@ -2284,6 +2287,7 @@ fn main() {
         pause_fx: Default::default(),
         ai_debug: Default::default(),
         inspectors: Default::default(),
+        big_world: None,
         splash,
         sysmon,
         kiosk: Default::default(),
