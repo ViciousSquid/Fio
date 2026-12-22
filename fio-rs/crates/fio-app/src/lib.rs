@@ -48,6 +48,7 @@ pub mod play;
 pub mod mirror_views;
 pub mod portal_views;
 pub mod present_stats;
+pub mod procedural;
 pub mod props;
 pub mod renderers;
 pub mod scene;

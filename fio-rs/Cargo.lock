@@ -785,6 +785,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "fio-ai",
  "fio-audio",
  "fio-diff",
  "fio-editor",
