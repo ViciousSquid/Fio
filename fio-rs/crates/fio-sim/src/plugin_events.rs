@@ -4,7 +4,8 @@
 //! (`engine/physics/rules.py::PHYSICS_EVENTS`), the bodies that crossed a
 //! cell on a step (`CROSSED_CELL_EVENT`), a body's portal transit
 //! (`portal_body_transit`), the player's (`portal_transit`) and a monster
-//! pushed out of the player's way at an exit (`portal_exit_push`).
+//! pushed out of the player's way at an exit (`portal_exit_push`) or walked
+//! through a pair (`portal_monster_transit`).
 //!
 //! A listener is a name: whoever hosts plugins in Play (the app, a test)
 //! [`listen`](PluginEvents::listen)s to the events its plugins subscribe
@@ -34,6 +35,9 @@ pub const PORTAL_BODY_TRANSIT: &str = "portal_body_transit";
 pub const PORTAL_TRANSIT: &str = "portal_transit";
 /// `_push_from_exit`'s event for a monster in the player's way.
 pub const PORTAL_EXIT_PUSH: &str = "portal_exit_push";
+
+/// `MonsterAI._carry_monster`'s event.
+pub const PORTAL_MONSTER_TRANSIT: &str = "portal_monster_transit";
 
 /// One emitted event and its data (an entity as its thing's handle).
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +83,13 @@ pub enum PluginEvent {
         push: [f64; 3],
         portal: Handle,
     },
+    /// `portal_monster_transit`: `monster` walked through `portal_from` and
+    /// came out of `portal_to`.
+    PortalMonsterTransit {
+        monster: Handle,
+        portal_from: Handle,
+        portal_to: Handle,
+    },
 }
 
 impl PluginEvent {
@@ -93,6 +104,7 @@ impl PluginEvent {
             PluginEvent::PortalBodyTransit { .. } => PORTAL_BODY_TRANSIT,
             PluginEvent::PortalTransit { .. } => PORTAL_TRANSIT,
             PluginEvent::PortalExitPush { .. } => PORTAL_EXIT_PUSH,
+            PluginEvent::PortalMonsterTransit { .. } => PORTAL_MONSTER_TRANSIT,
         }
     }
 }

@@ -927,12 +927,18 @@ impl PlaySession {
             .portals
             .begin_update(world, [p.x as f64, p.y as f64, p.z as f64], TICK_DT)
         {
+            if !self.monsters.ai.portal_sight.is_empty() {
+                self.monsters.ai.portal_sight.rebuild([]);
+            }
             return;
         }
         // `_update_auto_open`: the groups written back (`set_group_active`)
         // and their outputs fired, before the transit, as Python does.
         self.portals.flush(world, &mut self.write_log);
         self.dispatch_portal_events(world);
+        self.portals.sync(world);
+        self.portals
+            .update_sight(&mut self.monsters.ai.portal_sight);
         {
             let scene = Scene {
                 world,
@@ -1809,6 +1815,14 @@ impl PlaySession {
             now,
             Some(&mut self.explosions),
         );
+        for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
+            self.plugin_events
+                .emit(crate::plugin_events::PluginEvent::PortalMonsterTransit {
+                    monster,
+                    portal_from,
+                    portal_to,
+                });
+        }
         // `MonsterAI.update`'s death check: the start this session began
         // at reports the death (`fire_output(start, 'OnPlayerDeath')`).
         if !was_dead && self.monsters.combat.dead {

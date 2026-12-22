@@ -1,0 +1,572 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    4096,
+    16,
+    4096
+   ],
+   "id": "20000000-0000-4000-8000-000000000001",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "floor2",
+   "pos": [
+    5000,
+    -8,
+    5000
+   ],
+   "size": [
+    512,
+    16,
+    512
+   ],
+   "id": "20000000-0000-4000-8000-000000000002",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "wall",
+   "pos": [
+    0,
+    200,
+    0
+   ],
+   "size": [
+    2400,
+    400,
+    32
+   ],
+   "id": "20000000-0000-4000-8000-000000000003",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "Carrier",
+   "pos": [
+    900,
+    160,
+    -580
+   ],
+   "size": [
+    240,
+    320,
+    16
+   ],
+   "id": "20000000-0000-4000-8000-000000000008",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "is_mover": true,
+   "start_on": true,
+   "speed": 40.0,
+   "distance": 150.0,
+   "direction": [
+    1,
+    0,
+    0
+   ],
+   "io_enabled": true
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    5000.0,
+    40.0,
+    5000.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "10000000-0000-4000-8000-000000000001"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    -600,
+    128,
+    17
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "A",
+    "id": "20000000-0000-4000-8000-000000000004",
+    "io_enabled": true,
+    "portal_target": "B",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     0.0,
+     0.0,
+     0
+    ],
+    "angle": 0.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    -600,
+    128,
+    -500
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "B",
+    "id": "20000000-0000-4000-8000-000000000005",
+    "io_enabled": true,
+    "portal_target": "A",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     180.0,
+     0.0,
+     0
+    ],
+    "angle": 180.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    700,
+    128,
+    17
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "C",
+    "id": "20000000-0000-4000-8000-000000000006",
+    "io_enabled": true,
+    "portal_target": "D",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     0.0,
+     0.0,
+     0
+    ],
+    "angle": 0.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    900,
+    160,
+    -600
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "D",
+    "id": "20000000-0000-4000-8000-000000000007",
+    "io_enabled": true,
+    "portal_target": "C",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     180.0,
+     0.0,
+     0
+    ],
+    "angle": 180.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "Carrier",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "path_node",
+   "pos": [
+    -500,
+    96,
+    -900
+   ],
+   "properties": {
+    "type": "path_node",
+    "name": "N1",
+    "id": "20000000-0000-4000-8000-000000000009",
+    "io_enabled": true,
+    "radius": 48.0,
+    "show_radius": false,
+    "affects_type": "both",
+    "next_node": "N2",
+    "wait_time": 0.4,
+    "speed": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "path_node",
+   "pos": [
+    -560,
+    96,
+    700
+   ],
+   "properties": {
+    "type": "path_node",
+    "name": "N2",
+    "id": "20000000-0000-4000-8000-000000000010",
+    "io_enabled": true,
+    "radius": 48.0,
+    "show_radius": false,
+    "affects_type": "both",
+    "next_node": "N1",
+    "wait_time": 0.0,
+    "speed": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "path_node",
+   "pos": [
+    860,
+    96,
+    -1000
+   ],
+   "properties": {
+    "type": "path_node",
+    "name": "N3",
+    "id": "20000000-0000-4000-8000-000000000011",
+    "io_enabled": true,
+    "radius": 80.0,
+    "show_radius": false,
+    "affects_type": "both",
+    "next_node": "N4",
+    "wait_time": 0.0,
+    "speed": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "path_node",
+   "pos": [
+    700,
+    96,
+    800
+   ],
+   "properties": {
+    "type": "path_node",
+    "name": "N4",
+    "id": "20000000-0000-4000-8000-000000000012",
+    "io_enabled": true,
+    "radius": 48.0,
+    "show_radius": false,
+    "affects_type": "both",
+    "next_node": "N3",
+    "wait_time": 0.0,
+    "speed": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "path_node",
+   "pos": [
+    -200,
+    96,
+    500
+   ],
+   "properties": {
+    "type": "path_node",
+    "name": "Near",
+    "id": "20000000-0000-4000-8000-000000000013",
+    "io_enabled": true,
+    "radius": 48.0,
+    "show_radius": false,
+    "affects_type": "both",
+    "next_node": "",
+    "wait_time": 0.0,
+    "speed": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -640,
+    96,
+    500
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Aware",
+    "id": "20000000-0000-4000-8000-000000000014",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": true,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "patrol_target": "N1",
+    "portal_aware": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -350,
+    96,
+    200
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Beside",
+    "id": "20000000-0000-4000-8000-000000000015",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": true,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "patrol_target": "N1",
+    "portal_aware": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -900,
+    96,
+    400
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Plain",
+    "id": "20000000-0000-4000-8000-000000000016",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": true,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "patrol_target": "N1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    640,
+    260,
+    600
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "AwareFly",
+    "id": "20000000-0000-4000-8000-000000000017",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": true,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "patrol_target": "N3",
+    "portal_aware": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    760,
+    96,
+    500
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Carried",
+    "id": "20000000-0000-4000-8000-000000000018",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": true,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "patrol_target": "N3",
+    "portal_aware": true
+   },
+   "io_connections": []
+  }
+ ]
+}

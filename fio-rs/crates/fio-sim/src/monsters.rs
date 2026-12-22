@@ -181,9 +181,13 @@ struct Host<'a> {
     root: &'a Path,
     /// `lt.explosion_runtime` (`None` where explosions call the AI).
     barrels: Option<&'a mut Explosions>,
+    portal_transits: &'a mut Vec<(Handle, Handle, Handle)>,
 }
 
 impl MonsterHost for Host<'_> {
+    fn monster_through_portal(&mut self, monster: Handle, from: Handle, to: Handle) {
+        self.portal_transits.push((monster, from, to));
+    }
     fn fire_output(&mut self, world: &mut World, source: Handle, output: &str) {
         // Synchronous, as `io_manager.fire_output` is inside the AI's pass.
         let parts = Parts {
@@ -341,6 +345,9 @@ impl MonsterHost for Host<'_> {
 pub struct Monsters {
     pub ai: MonsterAi,
     pub combat: Combat,
+    /// The monsters the last step took through a portal pair: `(monster,
+    /// entrance, exit)`, for `portal_monster_transit`.
+    pub portal_transits: Vec<(Handle, Handle, Handle)>,
     /// `world_runtime.monster_things`: every monster, in thing order.
     handles: Vec<Handle>,
     /// The thing count `handles` was read at.
@@ -374,6 +381,7 @@ impl Monsters {
         let mut m = Monsters {
             ai: MonsterAi::new(),
             combat: Combat::new(),
+            portal_transits: Vec::new(),
             handles,
             thing_count: 0,
             shadow: Vec::new(),
@@ -501,6 +509,7 @@ impl Monsters {
             cutscene,
             root,
             barrels,
+            portal_transits: &mut self.portal_transits,
         };
         let mut cx = Cx {
             world,
@@ -552,6 +561,7 @@ impl Monsters {
             cutscene,
             root,
             barrels: None,
+            portal_transits: &mut self.portal_transits,
         };
         let mut cx = Cx {
             world,

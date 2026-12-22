@@ -16,13 +16,15 @@
 //! [`crate::gravity`]) sit the dense pass out and run the per-monster tick
 //! with `gravity.current` naming their row (`_update_with_gravity`).
 //!
-//! Not ported (each needs a system another lane owns; a session without
-//! them takes exactly the code paths here): portal sight and transit
-//! (`_portal_sight is None`), the Big World overhead rectangle (`_view_rect() is None`) and the
-//! F7 debug view (`monster_debug_active` false).
+//! What monsters do with open portal pairs is in [`crate::portals`], over
+//! [`crate::portal_sight`].
+//!
+//! Not ported (a session without them takes exactly the code paths here):
+//! the Big World overhead rectangle (`_view_rect() is None`) and the F7
+//! debug view (`monster_debug_active` false).
 
 use fio_math::det;
-use fio_world::fasthash::FastMap as HashMap;
+use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 
 use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::{Map, Value};
@@ -33,6 +35,8 @@ use fio_world::{Handle, World};
 use crate::constants::*;
 use crate::facing::face_direction;
 use crate::host::{MonsterHost, PlayerView, ProjectileSpawn};
+use crate::portal_sight::PortalSight;
+use crate::portals::{mouth_clear, ShotLegs, Wall};
 use crate::projectile::{owner_handle, owner_key};
 use crate::props::{get_f64_or, monster_type, py_eq, py_int, team, truthy, truthy_or};
 use crate::state::{MonsterState, StuckRec};
@@ -204,6 +208,21 @@ pub struct MonsterAi {
     /// `gravity`: the monsters in gravity volumes (`engine.monster_gravity`).
     pub gravity: crate::gravity::MonsterGravity,
     scratch: Scratch,
+    // -- portals (`crate::portals`) --
+    /// `_portal_sight`: the open pairs (empty: Python's `None`).
+    pub portal_sight: PortalSight,
+    /// `_portal_via_rows`: the table's `portal_via` holds pairs.
+    portal_via_rows: bool,
+    /// `_portal_sides`: how far in front of each open entrance (by its
+    /// handle) the monsters near it stood last tick.
+    pub(crate) portal_sides: HashMap<(Handle, Handle), f64>,
+    /// The next tick's `portal_sides`, its storage reused.
+    pub(crate) portal_sides_next: HashMap<(Handle, Handle), f64>,
+    /// `_portal_goals`: the monsters walking through a pair for a PathNode.
+    pub(crate) portal_goals: HashSet<Handle>,
+    pub portal_route_checks: u64,
+    /// `_shot_legs`: this tick's shots through a pair, by table row.
+    shot_legs: Vec<(usize, ShotLegs)>,
 }
 
 /// The outcome of [`MonsterAi::stuck_step`].
@@ -359,6 +378,10 @@ impl MonsterAi {
             for &h in monsters {
                 self.update_monster(cx, h, delta);
             }
+        }
+
+        if !self.portal_sight.is_empty() || !self.portal_sides.is_empty() {
+            self.portal_transit(cx);
         }
 
         // ---- Player death check (after all monsters processed) ----
@@ -592,6 +615,11 @@ impl MonsterAi {
         let dist_now: Vec<f32> = t.dist_sq[..n].to_vec();
         let sight_now: Vec<bool> = t.in_sight[..n].to_vec();
         let target_pos_now: Vec<[f32; 3]> = t.target_pos[..n].to_vec();
+        let via_now: Vec<i32> = if self.portal_via_rows {
+            t.portal_via[..n].to_vec()
+        } else {
+            Vec::new()
+        };
         let sight_changed = std::mem::take(&mut self.sight_changed);
         let mut python_rows = 0;
         for row in 0..n {
@@ -628,10 +656,17 @@ impl MonsterAi {
                     pos32[row][1] as f64 + monster_eye_rise(p),
                     pos32[row][2] as f64,
                 );
+                let via = via_now.get(row).copied().unwrap_or(-1);
                 let target_eye = match aggro_monster {
                     Some(a) => v3(
                         target_pos.x as f64,
                         target_pos.y as f64 + monster_eye_rise(props(cx.world, a)),
+                        target_pos.z as f64,
+                    ),
+                    // The player's image through a portal pair: its eye.
+                    None if via >= 0 => v3(
+                        target_pos.x as f64,
+                        target_pos.y as f64 + cx.player.camera_height,
                         target_pos.z as f64,
                     ),
                     None => v3(
@@ -641,6 +676,7 @@ impl MonsterAi {
                     ),
                 };
                 let flying = monster_type(p) == "flying";
+                let legs = self.shot_legs.iter().find(|l| l.0 == row).map(|l| l.1);
                 self.monster_attack(
                     cx,
                     thing,
@@ -651,6 +687,8 @@ impl MonsterAi {
                     eye,
                     target_eye,
                     true,
+                    legs,
+                    via,
                 );
             }
             if mode_now[row] == MODE_SEARCH {
@@ -661,6 +699,7 @@ impl MonsterAi {
                 self.search(cx, thing, flying, delta);
             }
         }
+        self.shot_legs.clear();
         self.table.python_rows = python_rows;
         self.sight_changed = sight_changed;
     }
@@ -837,6 +876,34 @@ impl MonsterAi {
                 let p = self.table.pos[target[i] as usize];
                 target_pos[i] = [p[0] as f32, p[1] as f32, p[2] as f32];
             }
+        }
+        // Seen through an open portal pair, nearer that way: aim, move and
+        // measure to the target's image behind the entrance.
+        let portals = !self.portal_sight.is_empty();
+        let mut via: Vec<i32> = Vec::new();
+        let mut straight: Vec<[f32; 3]> = Vec::new(); // where each really is
+        if portals {
+            straight.clone_from(&target_pos);
+            via.resize(k, -1);
+            for (i, &row) in rows.iter().enumerate() {
+                let (a, b) = (p32[i], target_pos[i]);
+                if let Some((pair, image)) = self.portal_sight.aim(
+                    [a[0] as f64, a[1] as f64, a[2] as f64],
+                    [b[0] as f64, b[1] as f64, b[2] as f64],
+                ) {
+                    via[i] = pair as i32;
+                    target_pos[i] = [image[0] as f32, image[1] as f32, image[2] as f32];
+                }
+                self.table.portal_via[row] = via[i];
+            }
+            self.portal_via_rows = true;
+        } else if self.portal_via_rows {
+            // The portals closed: straight again.
+            self.table.portal_via.fill(-1);
+            self.portal_via_rows = false;
+        }
+        let through = |i: usize| via.get(i).is_some_and(|&v| v >= 0);
+        for i in 0..k {
             self.table.target[rows[i]] = target[i];
             self.table.target_pos[rows[i]] = target_pos[i];
         }
@@ -904,7 +971,10 @@ impl MonsterAi {
                 for (key, rec) in &self.chase_stuck {
                     if let Some(&row) = self.table.row_of.get(key) {
                         if row < n {
-                            if let Some(at) = m.iter().position(|&i| rows[i] == row) {
+                            // (A row whose way runs through a pair holds
+                            // its line on the aperture: never stuck.)
+                            if let Some(at) = m.iter().position(|&i| rows[i] == row && !through(i))
+                            {
                                 stuck_recs.push((at, *key, rec.sidestep > 0));
                             }
                         }
@@ -969,9 +1039,32 @@ impl MonsterAi {
                     s.z.push(cs[c][2] as f64);
                 }
             }
-            let blocked =
+            let mut blocked =
                 cx.grid
                     .overlaps_wall_batch(&s.x, &s.y, &s.z, MONSTER_WALL_MARGIN, PASS_MONSTERS);
+            // An open portal's mouth is a way through its wall, and only its
+            // wall; `refused`: the rows whose step itself a mouth refused.
+            let mut refused: Vec<usize> = Vec::new();
+            if portals {
+                for j in 0..3 * km {
+                    if !blocked[j] {
+                        continue;
+                    }
+                    let at = [s.x[j], s.y[j], s.z[j]];
+                    let no = match mouth_clear(&self.portal_sight, cx.grid, at, MONSTER_WALL_MARGIN)
+                    {
+                        Ok(true) => {
+                            blocked[j] = false;
+                            false
+                        }
+                        Ok(false) => true, // in the mouth, not let through
+                        Err(refused) => refused,
+                    };
+                    if no && j < km {
+                        refused.push(j);
+                    }
+                }
+            }
             let mut progressed = vec![false; km];
             let mut all_progressed = true;
             for (j, &i) in m.iter().enumerate() {
@@ -1003,6 +1096,16 @@ impl MonsterAi {
                     (disp[0] * way[0] as f64 + disp[1] * way[1] as f64) + disp[2] * way[2] as f64;
                 progressed[j] =
                     moved && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * delta;
+                // Held on a portal, or pressed against a mouth that refuses
+                // it: it holds there, never stuck.
+                progressed[j] |= through(i);
+                if !progressed[j] && refused.binary_search(&j).is_ok() {
+                    progressed[j] = true;
+                    if let Some(at) = stuck_recs.iter().position(|r| r.0 == j) {
+                        let (_, key, _) = stuck_recs.remove(at);
+                        self.chase_stuck.retain(|e| e.0 != key);
+                    }
+                }
                 all_progressed &= progressed[j];
             }
             if !stuck_recs.is_empty() || !all_progressed {
@@ -1017,8 +1120,8 @@ impl MonsterAi {
             self.chase_stuck
                 .retain(|(key, _)| match table.row_of.get(key) {
                     Some(&row) if row < n => {
-                        let here =
-                            rows.binary_search(&row).is_ok() && !m.iter().any(|&i| rows[i] == row);
+                        let here = rows.binary_search(&row).is_ok()
+                            && !m.iter().any(|&i| rows[i] == row && !through(i));
                         !here
                     }
                     _ => false,
@@ -1069,9 +1172,34 @@ impl MonsterAi {
                     } else {
                         cx.player.camera_height
                     };
-                    let real = target_pos[i];
+                    let real = if portals { straight[i] } else { target_pos[i] };
                     let target_eye = v3(real[0] as f64, real[1] as f64 + rise, real[2] as f64);
-                    fired = cx.grid.has_line_of_sight(eye, target_eye, true);
+                    if !through(i) {
+                        fired = cx.grid.has_line_of_sight(eye, target_eye, true);
+                    } else if let Some(legs) =
+                        self.portal_shot_legs(cx, via[i] as usize, eye, target_eye)
+                    {
+                        fired = true;
+                        self.shot_legs.push((row, legs));
+                    } else if self.straight_shot_clear(
+                        cx,
+                        Vec3::from_array(p32[i]),
+                        Vec3::from_array(real),
+                        eye,
+                        target_eye,
+                    ) {
+                        // The shot goes straight: the row says so (events
+                        // read its target there).
+                        fired = true;
+                        let d = [
+                            p32[i][0] - real[0],
+                            p32[i][1] - real[1],
+                            p32[i][2] - real[2],
+                        ];
+                        self.table.portal_via[row] = -1;
+                        self.table.target_pos[row] = real;
+                        self.table.dist_sq[row] = (d[0] * d[0] + d[1] * d[1]) + d[2] * d[2];
+                    }
                     self.table.ray_cast[row] = true;
                     rays += 1;
                     shoot = if fired { MONSTER_SHOOT_INTERVAL } else { 0.1 };
@@ -1377,7 +1505,7 @@ impl MonsterAi {
 
         // ---- Resolve target (player or aggro monster for infighting) ----
         let mut aggro_monster: Option<Handle> = None;
-        let target_pos = match override_target {
+        let mut target_pos = match override_target {
             Some(t) => t,
             None => {
                 match props(cx.world, thing).get("_aggro_target") {
@@ -1419,12 +1547,65 @@ impl MonsterAi {
         };
 
         // ---- Line of sight check ----
-        let (monster_eye, target_eye) = match g {
+        let (monster_eye, mut target_eye) = match g {
             // Each eye along its own up.
             Some(row) => self.gravity_eyes(cx, row, thing, target_pos, aggro_monster),
             None => self.eye_line(cx, thing, thing_pos, target_pos, aggro_monster),
         };
-        let has_los = cx.grid.has_line_of_sight(monster_eye, target_eye, true);
+        let mut via = -1;
+        let mut shot_legs = None;
+        // The way through is blocked but the target is in plain sight: the
+        // shot goes straight (the monster still walks the shorter way).
+        let mut straight_shot = None;
+        let aim = self.portal_sight.aim(
+            [thing_pos.x as f64, thing_pos.y as f64, thing_pos.z as f64],
+            [
+                target_pos.x as f64,
+                target_pos.y as f64,
+                target_pos.z as f64,
+            ],
+        );
+        let has_los = match aim {
+            None => cx.grid.has_line_of_sight(monster_eye, target_eye, true),
+            // Seen through a portal pair: the sight line in its two legs, to
+            // the entrance and on from the exit; aimed, moved and measured
+            // to the target's image.
+            Some((k, image)) => {
+                via = k as i32;
+                // The eye carried back through the pair (turned with it).
+                let e = self.portal_sight.image(
+                    k,
+                    [
+                        target_eye.x as f64,
+                        target_eye.y as f64,
+                        target_eye.z as f64,
+                    ],
+                );
+                let image_eye = v3(e[0], e[1], e[2]);
+                shot_legs = self.clear_legs(
+                    cx,
+                    k,
+                    monster_eye,
+                    [image_eye.x as f64, image_eye.y as f64, image_eye.z as f64],
+                    target_eye,
+                );
+                if shot_legs.is_none()
+                    && self.straight_shot_clear(cx, thing_pos, target_pos, monster_eye, target_eye)
+                {
+                    let d = thing_pos - target_pos;
+                    straight_shot = Some((target_pos, target_eye, gdot(d, d) as f64));
+                }
+                target_pos = v3(image[0], image[1], image[2]);
+                target_eye = image_eye;
+                shot_legs.is_some() || straight_shot.is_some()
+            }
+        };
+        if !self.portal_sight.is_empty() || self.portal_via_rows {
+            if let Some(&row) = self.table.row_of.get(&thing) {
+                self.table.portal_via[row] = if straight_shot.is_none() { via } else { -1 };
+                self.portal_via_rows = via >= 0 || !self.portal_sight.is_empty();
+            }
+        }
 
         let dist_diff = thing_pos - target_pos;
         let distance_sq = gdot(dist_diff, dist_diff) as f64;
@@ -1464,6 +1645,18 @@ impl MonsterAi {
                     direction = if flying { Some(d) } else { self.flatten(d) };
                 }
                 match direction {
+                    // Through an open portal pair: it holds its line on the
+                    // aperture, and is never stuck.
+                    Some(direction) if dir_len > 0.001 && via >= 0 => {
+                        self.chase_stuck_pop(thing);
+                        let step = direction * MONSTER_MOVE_SPEED as f32 * delta as f32;
+                        if let Some(mut moved) = self.try_step(cx, thing_pos, step) {
+                            if flying && moved.y < thing_pos.y {
+                                moved = self.floor_clamp(cx, thing, moved);
+                            }
+                            set_pos_v(cx.world, thing, moved);
+                        }
+                    }
                     Some(direction) if dir_len > 0.001 => {
                         let rec = self.chase_stuck.iter().find(|e| e.0 == thing).map(|e| e.1);
                         let out = self.stuck_step(
@@ -1504,16 +1697,20 @@ impl MonsterAi {
                     st.shoot_timer = MONSTER_SHOOT_INTERVAL;
                     st.anim_timer = MONSTER_SHOOT_ANIM_TIME;
                 }
+                let (shot_pos, shot_eye, shot_dist_sq) =
+                    straight_shot.unwrap_or((target_pos, target_eye, distance_sq));
                 self.monster_attack(
                     cx,
                     thing,
                     flying,
-                    target_pos,
+                    shot_pos,
                     aggro_monster,
-                    distance_sq,
+                    shot_dist_sq,
                     monster_eye,
-                    target_eye,
+                    shot_eye,
                     false,
+                    shot_legs,
+                    via,
                 );
             } else if shoot_timer <= 0.0 && !has_los {
                 self.states.get_mut(&thing).expect("state").shoot_timer = 0.1; // re-check soon
@@ -1596,7 +1793,9 @@ impl MonsterAi {
     }
 
     /// `_monster_attack(...)`: one shot's effects (damage, projectile,
-    /// sound, outputs). `table_crossfire` is the dense pass's crossfire.
+    /// sound, outputs). `table_crossfire` is the dense pass's crossfire;
+    /// `legs`, for a shot through portal pair `via`, are the physical
+    /// segments it flies, tested in that order; else the one line.
     #[allow(clippy::too_many_arguments)]
     fn monster_attack(
         &mut self,
@@ -1609,6 +1808,8 @@ impl MonsterAi {
         monster_eye: Vec3,
         target_eye: Vec3,
         table_crossfire: bool,
+        legs: Option<ShotLegs>,
+        via: i32,
     ) {
         let p = props(cx.world, thing);
         let damage = p.get("damage").map_or(Some(20), py_int).unwrap_or(20);
@@ -1620,30 +1821,40 @@ impl MonsterAi {
                 let bite = (damage as f64 * MONSTER_BITE_DAMAGE_MULT).trunc();
                 let source = pos64(cx.world, thing);
                 cx.host.damage_player(cx.world, bite, source);
+            } else if let Some([(eye, at_a), _]) = legs {
+                // Through the pair it flies its own checked entry leg, aimed
+                // at the target's hit sphere; where that leg misses the
+                // aperture or is walled, the eye line's.
+                let centre = match aggro_monster {
+                    Some(a) => pos64(cx.world, a),
+                    None => cx.player.pos64(),
+                };
+                let at = usize::try_from(via)
+                    .ok()
+                    .and_then(|k| self.portal_projectile_aim(cx, k, eye, centre));
+                self.spawn_monster_projectile(cx, thing, at.unwrap_or(at_a), damage, Some(eye));
             } else {
-                self.spawn_monster_projectile(cx, thing, target_pos, damage);
+                self.spawn_monster_projectile(cx, thing, target_pos, damage, None);
             }
         } else {
             // ---- Human monsters: instant hitscan damage ----
-            let start = [
-                monster_eye.x as f64,
-                monster_eye.y as f64,
-                monster_eye.z as f64,
-            ];
-            let end = [
-                target_eye.x as f64,
-                target_eye.y as f64,
-                target_eye.z as f64,
-            ];
-            if cx
-                .host
-                .shot_hits_barrel(cx.world, thing, start, end, damage)
-            {
-                // a barrel in the way took it
-            } else if let Some(aggro) = aggro_monster {
-                // ---- Infighting: damage the aggro target monster ----
-                self.apply_monster_damage(cx, aggro, damage, Some(thing), None);
-            } else {
+            // Leg by leg (one leg for a straight shot): a barrel in the way
+            // takes it; else, shooting at the player, a monster in the way.
+            let line = [(monster_eye, target_eye)];
+            let mut taken = false;
+            for &(from, to) in legs.as_ref().map_or(&line[..], |l| &l[..]) {
+                let start = [from.x as f64, from.y as f64, from.z as f64];
+                let end = [to.x as f64, to.y as f64, to.z as f64];
+                if cx
+                    .host
+                    .shot_hits_barrel(cx.world, thing, start, end, damage)
+                {
+                    taken = true;
+                    break;
+                }
+                if aggro_monster.is_some() {
+                    continue;
+                }
                 // ---- Check for crossfire (Doom-style infighting) ----
                 let row = if table_crossfire {
                     self.table.row_of.get(&thing).copied()
@@ -1655,10 +1866,18 @@ impl MonsterAi {
                         .table
                         .crossfire(cx.world, row, start, end)
                         .map(|r| self.table.monsters[r]),
-                    None => self.find_monster_in_crossfire(cx, thing, monster_eye, target_eye),
+                    None => self.find_monster_in_crossfire(cx, thing, from, to),
                 };
-                match victim {
-                    Some(v) => self.apply_monster_damage(cx, v, damage, Some(thing), None),
+                if let Some(v) = victim {
+                    self.apply_monster_damage(cx, v, damage, Some(thing), None);
+                    taken = true;
+                    break;
+                }
+            }
+            if !taken {
+                match aggro_monster {
+                    // ---- Infighting: damage the aggro target monster ----
+                    Some(aggro) => self.apply_monster_damage(cx, aggro, damage, Some(thing), None),
                     None => {
                         let source = pos64(cx.world, thing);
                         cx.host.damage_player(cx.world, damage as f64, source);
@@ -1996,10 +2215,11 @@ impl MonsterAi {
         thing: Handle,
         target_pos: Vec3,
         damage: i64,
+        start: Option<Vec3>,
     ) {
         let p = props(cx.world, thing);
         let at = pos64(cx.world, thing);
-        let start = v3(at[0], at[1] + monster_eye_rise(p), at[2]);
+        let start = start.unwrap_or_else(|| v3(at[0], at[1] + monster_eye_rise(p), at[2]));
         let mut direction = target_pos - start;
         let mut dir_len = glen(direction) as f64;
         if dir_len < 0.001 {
@@ -2032,19 +2252,23 @@ impl MonsterAi {
 
     /// `_monster_overlaps_wall(mx, my, mz, MONSTER_WALL_MARGIN)`.
     #[inline]
-    pub(crate) fn overlaps_wall(&self, cx: &Cx, x: f64, y: f64, z: f64) -> bool {
-        cx.grid
-            .overlaps_wall(x, y, z, MONSTER_WALL_MARGIN, PASS_MONSTERS)
+    pub fn overlaps_wall(&self, cx: &Cx, x: f64, y: f64, z: f64) -> bool {
+        self.wall_test(cx, x, y, z).blocked
     }
 
     /// `_step_blocked(pos)`: the monster's body at `pos` meets a wall
     /// (stood along a gravity row's up, under a volume).
     #[inline]
     pub(crate) fn step_blocked(&self, cx: &Cx, pos: Vec3) -> bool {
+        self.step_wall(cx, pos).blocked
+    }
+
+    #[inline]
+    fn step_wall(&self, cx: &Cx, pos: Vec3) -> Wall {
         if let Some(g) = self.gravity.current {
-            return self.gravity_blocked_v(cx.grid, g, pos);
+            return self.gravity_wall_v(cx.grid, g, pos);
         }
-        self.overlaps_wall(cx, pos.x as f64, pos.y as f64, pos.z as f64)
+        self.wall_test(cx, pos.x as f64, pos.y as f64, pos.z as f64)
     }
 
     /// `_flatten(direction)`: a ground monster's walking direction --
@@ -2100,22 +2324,29 @@ impl MonsterAi {
 
     /// `_try_step(pos, step)`: where a step lands, sliding along walls.
     pub(crate) fn try_step(&self, cx: &Cx, pos: Vec3, step: Vec3) -> Option<Vec3> {
+        self.try_step_at(cx, pos, step).0
+    }
+
+    /// [`Self::try_step`], and whether an open portal's mouth refused the
+    /// step itself (`_way_refused`).
+    fn try_step_at(&self, cx: &Cx, pos: Vec3, step: Vec3) -> (Option<Vec3>, bool) {
         if let Some(g) = self.gravity.current {
-            return self.gravity_try_step(cx.grid, g, pos, step);
+            return self.gravity_try_step_at(cx.grid, g, pos, step);
         }
         let new_pos = pos + step;
-        if !self.step_blocked(cx, new_pos) {
-            return Some(new_pos);
+        let wall = self.step_wall(cx, new_pos);
+        if !wall.blocked {
+            return (Some(new_pos), false);
         }
         let slide_x = Vec3::new(pos.x + step.x, pos.y, pos.z);
         if !self.step_blocked(cx, slide_x) {
-            return Some(slide_x);
+            return (Some(slide_x), wall.refused);
         }
         let slide_z = Vec3::new(pos.x, pos.y, pos.z + step.z);
         if !self.step_blocked(cx, slide_z) {
-            return Some(slide_z);
+            return (Some(slide_z), wall.refused);
         }
-        None
+        (None, wall.refused)
     }
 
     /// `_stuck_step(store, key, pos, direction, factors, flyer, dist)` with
@@ -2140,7 +2371,7 @@ impl MonsterAi {
         for f in factors {
             step = step * (*f as f32);
         }
-        let moved = self.try_step(cx, pos, step);
+        let (moved, way_refused) = self.try_step_at(cx, pos, step);
         let mut progressed = false;
         if let Some(mv) = moved {
             let mut need = MONSTER_STUCK_PROGRESS;
@@ -2151,6 +2382,14 @@ impl MonsterAi {
                 + (mv.y as f64 - pos.y as f64) * way.y as f64)
                 + (mv.z as f64 - pos.z as f64) * way.z as f64
                 >= need;
+        }
+        if way_refused && !progressed {
+            // Held at a portal that refuses it for its size: never stuck.
+            return Stepped {
+                moved,
+                free: moved.is_some(),
+                rec: None,
+            };
         }
         let mut rec = match rec {
             None => {

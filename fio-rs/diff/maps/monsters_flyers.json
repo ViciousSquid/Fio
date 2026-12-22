@@ -1,0 +1,475 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    4096,
+    16,
+    4096
+   ],
+   "id": "20000000-0000-4000-8000-000000000001",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "floor2",
+   "pos": [
+    5000,
+    -8,
+    5000
+   ],
+   "size": [
+    512,
+    16,
+    512
+   ],
+   "id": "20000000-0000-4000-8000-000000000002",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "step1",
+   "pos": [
+    -300,
+    30,
+    200
+   ],
+   "size": [
+    200,
+    60,
+    200
+   ],
+   "id": "20000000-0000-4000-8000-000000000003",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "step2",
+   "pos": [
+    -300,
+    70,
+    0
+   ],
+   "size": [
+    200,
+    140,
+    160
+   ],
+   "id": "20000000-0000-4000-8000-000000000004",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "lid",
+   "pos": [
+    300,
+    230,
+    150
+   ],
+   "size": [
+    400,
+    20,
+    500
+   ],
+   "id": "20000000-0000-4000-8000-000000000005",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "pillar",
+   "pos": [
+    0,
+    200,
+    60
+   ],
+   "size": [
+    60,
+    400,
+    60
+   ],
+   "id": "20000000-0000-4000-8000-000000000006",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "sill",
+   "pos": [
+    700,
+    90,
+    0
+   ],
+   "size": [
+    40,
+    180,
+    500
+   ],
+   "id": "20000000-0000-4000-8000-000000000007",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -300.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "10000000-0000-4000-8000-000000000001"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -300,
+    140,
+    420
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Low",
+    "id": "20000000-0000-4000-8000-000000000008",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    300,
+    120,
+    520
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Lid",
+    "id": "20000000-0000-4000-8000-000000000009",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0,
+    150,
+    400
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Pillar",
+    "id": "20000000-0000-4000-8000-000000000010",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    980,
+    90,
+    20
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Sill",
+    "id": "20000000-0000-4000-8000-000000000011",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -520,
+    700,
+    200
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "High",
+    "id": "20000000-0000-4000-8000-000000000012",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 96,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    40,
+    90,
+    -230
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Biter",
+    "id": "20000000-0000-4000-8000-000000000013",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 3,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -120,
+    300,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Sprite",
+    "id": "20000000-0000-4000-8000-000000000014",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "projectile_sprite": "assets/sprites/x.png"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    520,
+    500,
+    420
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Dying",
+    "id": "20000000-0000-4000-8000-000000000015",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 20,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "r"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    700,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Foe",
+    "id": "20000000-0000-4000-8000-000000000016",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 30,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -900,
+    200,
+    700
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Asleep",
+    "id": "20000000-0000-4000-8000-000000000017",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": true,
+    "awake": false,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  }
+ ]
+}

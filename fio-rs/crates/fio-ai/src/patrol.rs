@@ -3,9 +3,9 @@
 //! `_build_patrol_chain`, the detour search) and the PathNode accessors of
 //! `editor/things.py::PathNode` it reads.
 //!
-//! Not ported: the walk through a portal pair (`portal_aware`; no pair is
-//! ever open without the portal system) and the `debug_log("Pathfinding")`
-//! lines, which nothing in the simulation reads.
+//! A portal-aware monster's way through a pair is in [`crate::portals`]. Not
+//! ported: the `debug_log("Pathfinding")` lines, which nothing in the
+//! simulation reads.
 
 use fio_json::Map;
 use fio_math::Vec3;
@@ -128,6 +128,7 @@ impl MonsterAi {
                 st.patrol_chain.clear();
             }
             st.detour_node.clear();
+            self.drop_portal_goal_if_any(monster, false);
             return;
         }
         let target_name = get_str(p, "patrol_target");
@@ -292,6 +293,29 @@ impl MonsterAi {
         // Python raises; the node's speed is the one sensible reading.)
         let speed_mult = speed_mult.unwrap_or_else(|| node_speed(props(cx.world, node)));
 
+        // ---- Through a portal pair (portal-aware monsters) ----
+        let portal_want = self.portal_work(cx, monster).then(|| {
+            let st = &self.states[&monster];
+            let name = if st.detour_node.is_empty() {
+                &st.patrol_chain[idx]
+            } else {
+                &st.detour_node
+            };
+            (
+                name.clone(),
+                cx.host.find_path_node(cx.world, name).unwrap_or(node),
+            )
+        });
+        if let Some((name, want)) = &portal_want {
+            if let Some(aim) = self.portal_patrol_aim(cx, monster, *want, name, m_pos, flying) {
+                to_node = if flying {
+                    aim - m_pos
+                } else {
+                    self.ground_vec(aim, m_pos)
+                };
+            }
+        }
+
         // ---- Movement toward node ----
         let dir_len = glen(to_node);
         if dir_len as f64 <= 0.001 {
@@ -356,6 +380,17 @@ impl MonsterAi {
             st.patrol_blocked_count += 1;
             st.patrol_blocked_count
         };
+        if let Some((name, want)) = &portal_want {
+            if blocked_count >= MONSTER_STUCK_THRESHOLD
+                && self.portal_patrol_stuck(cx, monster, *want, name, m_pos, flying)
+            {
+                self.states
+                    .get_mut(&monster)
+                    .expect("state")
+                    .patrol_blocked_count = 0;
+                return; // on its way through a pair instead
+            }
+        }
         if blocked_count >= MONSTER_STUCK_THRESHOLD
             && self.states[&monster].detour_node.is_empty()
             && self.detour_search_due(monster, m_pos, idx, blocked_count)

@@ -48,10 +48,8 @@
 //! noises and the transit sound. Projectiles pass through in
 //! `combat::update_projectiles` ([`Portals::transit_projectile`]).
 //!
-//! # Not ported
-//!
-//! * `PortalSight` for the monster AI ([`Portals::open_pairs`] gives it the
-//!   pairs; `fio-sim::debug_tables` holds its rows for the Debug Tables).
+//! The open pairs as monsters see through them (`fio_ai::portal_sight`)
+//! are handed to the AI by [`Portals::update_sight`].
 
 use fio_math::det;
 use std::collections::HashMap;
@@ -560,6 +558,9 @@ pub struct Portals {
     /// Held bodies the hands took through a pair this tick
     /// ([`Portals::take_held_through`]), for `portal_body_transit`.
     pub held_transits: Vec<BodyTransit>,
+    /// `_sight_signature`: the open entrances the AI's sight table was made
+    /// of (`None`: it is to be made again).
+    sight_signature: Option<Vec<Handle>>,
 }
 
 /// `deque(maxlen=32)` of `monster_exit_pushes`.
@@ -672,6 +673,7 @@ impl Portals {
         self.epoch = Some(world.epoch);
         self.body_sides.clear();
         self.body_step = None;
+        self.sight_signature = None;
     }
 
     /// `_auto_open_groups()`.
@@ -932,6 +934,43 @@ impl Portals {
     pub fn open_pairs(&self) -> impl Iterator<Item = (&PortalRow, &PortalRow)> + '_ {
         (0..self.rows.len())
             .filter_map(|i| self.pair_open(i).map(|t| (&self.rows[i], &self.rows[t])))
+    }
+
+    /// `update(delta)`'s sight table: the open pairs as monsters see, shoot
+    /// and walk through them, made again only when which pairs are open
+    /// changes, or a carried portal among them may have moved.
+    pub fn update_sight(&mut self, sight: &mut fio_ai::portal_sight::PortalSight) {
+        let carried = !self.carried.is_empty()
+            && self.open_pairs().any(|(a, b)| {
+                self.carried
+                    .iter()
+                    .any(|c| c.portal == a.handle || c.portal == b.handle)
+            });
+        let same = self.sight_signature.as_ref().is_some_and(|s| {
+            s.iter()
+                .copied()
+                .eq(self.open_pairs().map(|(a, _)| a.handle))
+        });
+        if same && !carried {
+            return;
+        }
+        let mut signature = self.sight_signature.take().unwrap_or_default();
+        signature.clear();
+        signature.extend(self.open_pairs().map(|(a, _)| a.handle));
+        self.sight_signature = Some(signature);
+        sight.rebuild(
+            self.open_pairs()
+                .map(|(a, b)| fio_ai::portal_sight::SightPair {
+                    entrance: a.handle,
+                    exit: b.handle,
+                    a_pos: a.pos,
+                    a_basis: a.basis,
+                    b_pos: b.pos,
+                    b_basis: b.basis,
+                    w2: a.width * 0.5,
+                    h2: a.height * 0.5,
+                }),
+        );
     }
 
     /// `_open_holes()` into the reused buffers.

@@ -33,8 +33,7 @@
 //!
 //! Python's NumPy arrays become plain loops over the rows in row order; each
 //! row's answer is its own, so the results are the same. Not ported (no Rust
-//! system owns them): open portal mouths in [`MonsterAi::gravity_blocked`]
-//! (`_portal_sight is None`), the grid-less editor fallback of `_boxes`.
+//! system owns it): the grid-less editor fallback of `_boxes`.
 
 use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::{Map, Value};
@@ -42,12 +41,15 @@ use fio_math::Vec3;
 use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_MONSTERS, GRACE_TIME, ZERO_G};
 use fio_physics::grid::kind;
 use fio_physics::num::{floor_i, py_floordiv};
+use fio_physics::portal_holes::HOLE_FRONT;
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::FastSet as HashSet;
 use fio_world::{Handle, World};
 
 use crate::ai::{glen, pop_prop, pos32, pos64, props, set_pos, v3, Cx, MonsterAi};
 use crate::constants::{monster_eye_rise, MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN};
+use crate::portal_sight::Mouths;
+use crate::portals::{portal_point, Wall};
 use crate::table::MonsterTable;
 
 /// The six ups a monster can stand along (`GRow::axis` and `_sprite_up`
@@ -157,7 +159,7 @@ fn cell_index(x: f64, size: f64) -> i64 {
 /// filed travel. Brushes monsters pass through are left out. `f` gets each
 /// box and whether it can move, and returns true to stop; the result is
 /// whether it stopped.
-fn each_box(
+pub(crate) fn each_box(
     grid: &SpatialGrid,
     lo: &[f64; 3],
     hi: &[f64; 3],
@@ -610,24 +612,58 @@ impl MonsterAi {
     /// its centre at the point, meets anything solid (a walker's feet clear
     /// a step).
     pub fn gravity_blocked(&self, grid: &SpatialGrid, row: usize, p: [f64; 3]) -> bool {
+        self.gravity_wall(grid, row, p).blocked
+    }
+
+    /// [`Self::gravity_blocked`], and whether an open portal's mouth refused
+    /// the body. A mouth is a way through the wall it stands in, as
+    /// `portals::mouth_clear` has it for the upright box, asked at the point
+    /// the transit carries through an aperture: a body that would not be
+    /// taken through finds the wall solid.
+    pub(crate) fn gravity_wall(&self, grid: &SpatialGrid, row: usize, p: [f64; 3]) -> Wall {
         let t = &self.table;
         let half = t.sprite_height[row] * 0.5;
         let bottom = -half + if t.flying[row] { 0.0 } else { STEP };
         let (lo, hi) = self.g_box(row, p, bottom, half - 0.5);
-        each_box(grid, &lo, &hi, |b, _| {
+        let sight = &self.portal_sight;
+        let mut mouths = Mouths::default();
+        if !sight.is_empty() {
+            let point = portal_point(p);
+            let mut depth = (0..3).fold(f64::MIN, |d, i| py_max(d, (hi[i] - lo[i]) * 0.5));
+            let (k, s) = AXIS[t.g[row].axis as usize];
+            if k != 1 || s < 0.0 {
+                // Not stood up along world up: the portal point is off the
+                // body's middle, so the depth is the whole body's reach
+                // from the point.
+                for i in 0..3 {
+                    depth = py_max(depth, py_max(hi[i] - point[i], point[i] - lo[i]));
+                }
+            }
+            mouths = sight.mouths(point, depth);
+        }
+        let blocked = each_box(grid, &lo, &hi, |b, _| {
             hi[0] > b[0]
                 && lo[0] < b[3]
                 && hi[1] > b[1]
                 && lo[1] < b[4]
                 && hi[2] > b[2]
                 && lo[2] < b[5]
-        })
+                && mouths
+                    .pairs
+                    .iter()
+                    .all(|&k| sight.front(k as usize, b) > HOLE_FRONT)
+        });
+        Wall {
+            blocked,
+            // In the mouth and not let through, or refused for its size.
+            refused: mouths.refused || (blocked && !mouths.pairs.is_empty()),
+        }
     }
 
     /// `blocked(row, pos)` at a PyGLM point.
     #[inline]
-    pub(crate) fn gravity_blocked_v(&self, grid: &SpatialGrid, row: usize, p: Vec3) -> bool {
-        self.gravity_blocked(grid, row, [p.x as f64, p.y as f64, p.z as f64])
+    pub(crate) fn gravity_wall_v(&self, grid: &SpatialGrid, row: usize, p: Vec3) -> Wall {
+        self.gravity_wall(grid, row, [p.x as f64, p.y as f64, p.z as f64])
     }
 
     /// `_ground(row, pos, reach, above)`: `(height, moving)` of the highest
@@ -827,12 +863,25 @@ impl MonsterAi {
         pos: Vec3,
         step: Vec3,
     ) -> Option<Vec3> {
+        self.gravity_try_step_at(grid, row, pos, step).0
+    }
+
+    /// [`Self::gravity_try_step`], and whether a portal's mouth refused the
+    /// step itself (`_way_refused`).
+    pub(crate) fn gravity_try_step_at(
+        &self,
+        grid: &SpatialGrid,
+        row: usize,
+        pos: Vec3,
+        step: Vec3,
+    ) -> (Option<Vec3>, bool) {
         if !self.g_may_walk(row) {
-            return None;
+            return (None, false);
         }
         let new = pos + step;
-        if !self.gravity_blocked_v(grid, row, new) {
-            return Some(new);
+        let wall = self.gravity_wall_v(grid, row, new);
+        if !wall.blocked {
+            return (Some(new), false);
         }
         let k = AXIS[self.table.g[row].axis as usize].0;
         let flying = self.table.flying[row];
@@ -842,11 +891,11 @@ impl MonsterAi {
             }
             let mut slide = pos;
             set_at(&mut slide, axis, at(pos, axis) + at(step, axis));
-            if !self.gravity_blocked_v(grid, row, slide) {
-                return Some(slide);
+            if !self.gravity_wall_v(grid, row, slide).blocked {
+                return (Some(slide), wall.refused);
             }
         }
-        None
+        (None, wall.refused)
     }
 
     /// The player's up for a gravity row (its gravity frame's, or +y).

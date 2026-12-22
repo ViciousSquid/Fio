@@ -182,6 +182,13 @@ pub struct MonsterState {
     pub detour_miss: Option<DetourMiss>,
     /// The patrol's own spell of being stuck (`state['sidestep']`).
     pub sidestep: Option<StuckRec>,
+    // -- through a portal pair (`portal_aware`; never saved, as Python) --
+    /// `_portal_goal`: the pair it walks through for its PathNode.
+    pub portal_goal: Option<crate::portals::PortalGoal>,
+    /// `_portal_checked`: what the last route search answered for.
+    pub portal_checked: Option<crate::portals::PortalKey>,
+    /// `_portal_stuck`: what a stuck monster last searched for.
+    pub portal_stuck: Option<crate::portals::PortalKey>,
 }
 
 impl MonsterState {
@@ -219,6 +226,9 @@ impl MonsterState {
             patrol_blocked_count: 0,
             detour_miss: None,
             sidestep: None,
+            portal_goal: None,
+            portal_checked: None,
+            portal_stuck: None,
         }
     }
 

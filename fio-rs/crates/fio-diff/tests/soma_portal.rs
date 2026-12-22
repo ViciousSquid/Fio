@@ -102,6 +102,16 @@ fn event_json(world: &World, e: &PluginEvent) -> String {
                 t(*portal_to)
             )
         }
+        PluginEvent::PortalMonsterTransit {
+            monster,
+            portal_from,
+            portal_to,
+        } => format!(
+            "\"monster\":{},\"portal_from\":{},\"portal_to\":{}",
+            t(*monster),
+            t(*portal_from),
+            t(*portal_to)
+        ),
         PluginEvent::PortalExitPush {
             monster,
             push,

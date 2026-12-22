@@ -612,10 +612,7 @@ fn shove(
         dy = 0.0;
     }
     let (mut nx, mut ny, mut nz) = (x + dx, y + dy, z + dz);
-    if cx
-        .grid
-        .overlaps_wall(nx, ny, nz, MONSTER_WALL_MARGIN, PASS_MONSTERS)
-    {
+    if ai.overlaps_wall(cx, nx, ny, nz) {
         return false;
     }
     if flying {

@@ -249,6 +249,7 @@ impl MonsterAi {
         st.investigation = Some(inv);
         let here = pos64(cx.world, monster);
         face_direction(cx.world, monster, pos[0] - here[0], pos[2] - here[2]);
+        self.drop_portal_goal_if_any(monster, false);
     }
 
     /// `sight_changed(monster, gained, aggro_monster)`.

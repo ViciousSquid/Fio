@@ -140,6 +140,9 @@ pub struct InFlight {
 /// The simulation side of the monster AI. Every method has a do-nothing
 /// default so a host implements only what its game has.
 pub trait MonsterHost {
+    /// `portal_monster_transit`: `monster` walked through `from` and came
+    /// out of `to`.
+    fn monster_through_portal(&mut self, _monster: Handle, _from: Handle, _to: Handle) {}
     /// `io_manager.fire_output(source, output)`: `OnSeePlayer`,
     /// `OnLostPlayer`, `OnAttack`, `OnDamaged`, `OnDeath` (monsters) and
     /// `OnMonsterArrived`, `OnMonsterLeft`, `OnWaitStart`, `OnWaitEnd`

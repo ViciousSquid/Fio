@@ -1,0 +1,1461 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    4096,
+    16,
+    4096
+   ],
+   "id": "20000000-0000-4000-8000-000000000001",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "floor2",
+   "pos": [
+    5000,
+    -8,
+    5000
+   ],
+   "size": [
+    512,
+    16,
+    512
+   ],
+   "id": "20000000-0000-4000-8000-000000000002",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -300.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "10000000-0000-4000-8000-000000000001"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -430,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M0",
+    "id": "20000000-0000-4000-8000-000000000003",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 20,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -310,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M1",
+    "id": "20000000-0000-4000-8000-000000000004",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 23,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -190,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M2",
+    "id": "20000000-0000-4000-8000-000000000005",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 26,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M3",
+    "id": "20000000-0000-4000-8000-000000000006",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 29,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    50,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M4",
+    "id": "20000000-0000-4000-8000-000000000007",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 32,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    170,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M5",
+    "id": "20000000-0000-4000-8000-000000000008",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 35,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    290,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M6",
+    "id": "20000000-0000-4000-8000-000000000009",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 38,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    410,
+    96,
+    40
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M7",
+    "id": "20000000-0000-4000-8000-000000000010",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 41,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -430,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M8",
+    "id": "20000000-0000-4000-8000-000000000011",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 44,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -310,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M9",
+    "id": "20000000-0000-4000-8000-000000000012",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 47,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -190,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M10",
+    "id": "20000000-0000-4000-8000-000000000013",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 50,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M11",
+    "id": "20000000-0000-4000-8000-000000000014",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 53,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    50,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M12",
+    "id": "20000000-0000-4000-8000-000000000015",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 56,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    170,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M13",
+    "id": "20000000-0000-4000-8000-000000000016",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 59,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    290,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M14",
+    "id": "20000000-0000-4000-8000-000000000017",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 62,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    410,
+    96,
+    150
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M15",
+    "id": "20000000-0000-4000-8000-000000000018",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 65,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -430,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M16",
+    "id": "20000000-0000-4000-8000-000000000019",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 68,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -310,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M17",
+    "id": "20000000-0000-4000-8000-000000000020",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 71,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -190,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M18",
+    "id": "20000000-0000-4000-8000-000000000021",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 74,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M19",
+    "id": "20000000-0000-4000-8000-000000000022",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 77,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    50,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M20",
+    "id": "20000000-0000-4000-8000-000000000023",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 80,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    170,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M21",
+    "id": "20000000-0000-4000-8000-000000000024",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 83,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    290,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M22",
+    "id": "20000000-0000-4000-8000-000000000025",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 86,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    410,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M23",
+    "id": "20000000-0000-4000-8000-000000000026",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 89,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -430,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M24",
+    "id": "20000000-0000-4000-8000-000000000027",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 92,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -310,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M25",
+    "id": "20000000-0000-4000-8000-000000000028",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 95,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -190,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M26",
+    "id": "20000000-0000-4000-8000-000000000029",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 98,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M27",
+    "id": "20000000-0000-4000-8000-000000000030",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 101,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    50,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M28",
+    "id": "20000000-0000-4000-8000-000000000031",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 104,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    170,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M29",
+    "id": "20000000-0000-4000-8000-000000000032",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 107,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    290,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M30",
+    "id": "20000000-0000-4000-8000-000000000033",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 110,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    410,
+    96,
+    370
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M31",
+    "id": "20000000-0000-4000-8000-000000000034",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 113,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -430,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M32",
+    "id": "20000000-0000-4000-8000-000000000035",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 116,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -310,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M33",
+    "id": "20000000-0000-4000-8000-000000000036",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 119,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -190,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M34",
+    "id": "20000000-0000-4000-8000-000000000037",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 122,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M35",
+    "id": "20000000-0000-4000-8000-000000000038",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 125,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    50,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M36",
+    "id": "20000000-0000-4000-8000-000000000039",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 128,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    170,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M37",
+    "id": "20000000-0000-4000-8000-000000000040",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 131,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    290,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M38",
+    "id": "20000000-0000-4000-8000-000000000041",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 134,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    410,
+    96,
+    480
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M39",
+    "id": "20000000-0000-4000-8000-000000000042",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 137,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -430,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M40",
+    "id": "20000000-0000-4000-8000-000000000043",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 140,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -310,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M41",
+    "id": "20000000-0000-4000-8000-000000000044",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 143,
+    "damage": 10,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -190,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M42",
+    "id": "20000000-0000-4000-8000-000000000045",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 146,
+    "damage": 4,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M43",
+    "id": "20000000-0000-4000-8000-000000000046",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 149,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "b"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    50,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M44",
+    "id": "20000000-0000-4000-8000-000000000047",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 152,
+    "damage": 6,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "c"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    170,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M45",
+    "id": "20000000-0000-4000-8000-000000000048",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 155,
+    "damage": 7,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    290,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M46",
+    "id": "20000000-0000-4000-8000-000000000049",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 158,
+    "damage": 8,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    410,
+    96,
+    590
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "M47",
+    "id": "20000000-0000-4000-8000-000000000050",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 161,
+    "damage": 9,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  }
+ ]
+}

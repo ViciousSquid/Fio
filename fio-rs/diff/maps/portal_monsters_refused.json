@@ -1,0 +1,441 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    4096,
+    16,
+    4096
+   ],
+   "id": "20000000-0000-4000-8000-000000000001",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "floor2",
+   "pos": [
+    5000,
+    -8,
+    5000
+   ],
+   "size": [
+    512,
+    16,
+    512
+   ],
+   "id": "20000000-0000-4000-8000-000000000002",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "wall",
+   "pos": [
+    700,
+    300,
+    -16
+   ],
+   "size": [
+    2600,
+    600,
+    32
+   ],
+   "id": "20000000-0000-4000-8000-000000000003",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  },
+  {
+   "name": "between",
+   "pos": [
+    900,
+    300,
+    700
+   ],
+   "size": [
+    32,
+    600,
+    1400
+   ],
+   "id": "20000000-0000-4000-8000-000000000004",
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    1200.0,
+    40.0,
+    500.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "10000000-0000-4000-8000-000000000001"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    0,
+    50,
+    0
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "Low",
+    "id": "20000000-0000-4000-8000-000000000005",
+    "io_enabled": true,
+    "portal_target": "LowOut",
+    "width": 160,
+    "height": 100,
+    "rotation": [
+     0.0,
+     0.0,
+     0
+    ],
+    "angle": 0.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    1200,
+    50,
+    0
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "LowOut",
+    "id": "20000000-0000-4000-8000-000000000006",
+    "io_enabled": true,
+    "portal_target": "Low",
+    "width": 160,
+    "height": 100,
+    "rotation": [
+     0.0,
+     0.0,
+     0
+    ],
+    "angle": 0.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    500,
+    128,
+    0
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "Good",
+    "id": "20000000-0000-4000-8000-000000000007",
+    "io_enabled": true,
+    "portal_target": "GoodOut",
+    "width": 220,
+    "height": 256,
+    "rotation": [
+     0.0,
+     0.0,
+     0
+    ],
+    "angle": 0.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    1700,
+    128,
+    900
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "GoodOut",
+    "id": "20000000-0000-4000-8000-000000000008",
+    "io_enabled": true,
+    "portal_target": "Good",
+    "width": 220,
+    "height": 256,
+    "rotation": [
+     200.0,
+     0.0,
+     0
+    ],
+    "angle": 200.0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    10,
+    96,
+    300
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Holder",
+    "id": "20000000-0000-4000-8000-000000000009",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -70,
+    96,
+    420
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Holder2",
+    "id": "20000000-0000-4000-8000-000000000010",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": false,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": "",
+    "target_name": "Mark"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "path_node",
+   "pos": [
+    1190,
+    64,
+    400
+   ],
+   "properties": {
+    "type": "path_node",
+    "name": "Mark",
+    "id": "20000000-0000-4000-8000-000000000011",
+    "io_enabled": true,
+    "radius": 48.0,
+    "show_radius": false,
+    "affects_type": "both",
+    "next_node": "",
+    "wait_time": 0.0,
+    "speed": 1.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    500,
+    96,
+    260
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Flung",
+    "id": "20000000-0000-4000-8000-000000000012",
+    "io_enabled": true,
+    "monster_type": "human",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "sight": 1024,
+    "non_hostile": true,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    540,
+    110,
+    330
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Flung2",
+    "id": "20000000-0000-4000-8000-000000000013",
+    "io_enabled": true,
+    "monster_type": "flying",
+    "health": 300,
+    "damage": 5,
+    "triggered": false,
+    "wake_on_sight": false,
+    "awake": true,
+    "sprite_width": 128,
+    "sprite_height": 128,
+    "sight": 1024,
+    "non_hostile": true,
+    "patrol": false,
+    "variant": "variant1",
+    "angle": 0.0,
+    "team": ""
+   },
+   "io_connections": []
+  }
+ ]
+}

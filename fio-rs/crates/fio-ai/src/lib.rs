@@ -13,6 +13,8 @@ pub mod facing;
 pub mod gravity;
 pub mod host;
 pub mod patrol;
+pub mod portal_sight;
+pub mod portals;
 pub mod projectile;
 pub mod props;
 pub mod rng;
