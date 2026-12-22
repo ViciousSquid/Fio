@@ -276,6 +276,9 @@ pub(crate) struct App {
     closed_down: bool,
     /// The map being read (`loading.rs`).
     pub(crate) loading: Option<loading::Loading>,
+    /// A game package named on the command line: played once there is a
+    /// window to play it in.
+    package_at_start: Option<PathBuf>,
     /// The game package played, if any.
     pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
@@ -1537,6 +1540,9 @@ impl ApplicationHandler for App {
         if std::mem::take(&mut self.kiosk.at_start) {
             self.enter_kiosk();
         }
+        if let Some(path) = self.package_at_start.take() {
+            self.open_asked(path);
+        }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
@@ -2011,6 +2017,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         want_grab: false,
         closed_down: false,
         loading: None,
+        package_at_start: None,
         package: None,
         pause: None,
         pause_fx: Default::default(),
@@ -2461,6 +2468,7 @@ fn main() {
         want_grab: false,
         closed_down: false,
         loading: None,
+        package_at_start: None,
         package: None,
         pause: None,
         pause_fx: Default::default(),
@@ -2569,7 +2577,12 @@ fn main() {
     }
     app.kiosk.at_start = kiosk;
     if let Some(path) = asked_for {
-        app.open_asked(std::path::absolute(&path).unwrap_or(path));
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+            app.package_at_start = Some(path);
+        } else {
+            app.open_asked(path);
+        }
     }
     // (On demand: a plain run would end at once, the splash having ended its own.)
     winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut el, &mut app).expect("run");
