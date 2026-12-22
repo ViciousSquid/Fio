@@ -18,16 +18,20 @@
 //!
 //! A cutscene's tracks are parsed **once**, at start, into typed keyframes
 //! ([`Key`]) sorted by time; a tick samples them without allocating or
-//! touching JSON. Actors are thing handles resolved at start.
+//! touching JSON. Actors are thing handles resolved at start, or made then
+//! (`"spawn": true` with a `definition`, [`CutsceneIo::spawn_actor`]) and
+//! taken away at the end. `fight` events hand their attackers to the
+//! monster AI for their time (`cutscene/fights.rs`).
+//!
+//! # Deviations
+//!
+//! * a Monster actor turns by its track (`angle`); Python writes a `yaw`
+//!   property nothing reads, so its monsters never turn;
+//! * a spawned actor is marked `_cutscene_temporary`, so a game saved while
+//!   it is on stage does not keep it (Python's save does, for good).
 //!
 //! # Not ported (documented deviations)
 //!
-//! * actors a cutscene *spawns* (`"spawn": true` with a `definition`): the
-//!   entity is not created, its track is ignored (as Python does for an
-//!   actor that is not present);
-//! * `fight` events (they hand monsters to the AI: the monster lane's
-//!   `_aggro_target` is a Python object id) — they still count toward the
-//!   duration;
 //! * `image` events' on-screen list (GUI only) — duration is counted, the
 //!   assets rule (`filter_image_events`) is not applied, so an image event
 //!   Python would have refused at load still lengthens the cutscene here;
@@ -45,6 +49,10 @@ use fio_world::{Handle, ObjectRef, World};
 
 use crate::index::EntityIndex;
 use crate::writes::WriteLog;
+
+mod fights;
+
+use fights::Fight;
 
 /// What the cutscene asks of the session's I/O system. Calls are
 /// synchronous, as in Python: an input or output may stop or replace the
@@ -79,6 +87,28 @@ pub trait CutsceneIo {
         parameter: Option<&Value>,
         target_id: &str,
     );
+    /// An actor the cutscene brings with it: a thing of the class
+    /// `type_name` names (`ENTITY_TYPES`, exactly or ignoring case) made at
+    /// `pos` with `props` and added to the world for this session, not yet
+    /// indexed. `None`, said on the console, when it cannot be made.
+    fn spawn_actor(
+        &mut self,
+        _: &mut Cx<'_>,
+        _type_name: &str,
+        _pos: [f64; 3],
+        _props: Map,
+    ) -> Option<Handle> {
+        None
+    }
+    /// The actors [`CutsceneIo::spawn_actor`] made, taken away again.
+    fn remove_actors(&mut self, cx: &mut Cx<'_>, actors: &[Handle]) {
+        for &h in actors {
+            cx.world.remove_thing(h);
+        }
+        cx.index.rebuild(cx.world);
+    }
+    /// `debug_log(category, message)`.
+    fn log(&mut self, _category: &str, _message: &str) {}
 }
 
 /// An I/O sink that drops everything (a session without an I/O manager:
@@ -371,6 +401,13 @@ pub struct JsonCutscene {
     /// `(time, line, text)`, text already stripped and cut to 50 chars.
     messages: Vec<(f64, String, String)>,
     next_message: usize,
+    /// The actors made for this cutscene, taken away at its end.
+    spawned: Vec<Handle>,
+    /// `fight_events`, by time.
+    fights: Vec<Fight>,
+    /// `active_fights`: the fights going on, in the order they began, as
+    /// `(index in fights, what each attacker was)`.
+    fighting: Vec<(usize, Vec<(Handle, fights::Before)>)>,
 }
 
 /// A legacy PathNode camera run (`camera_start` without a cutscene file).
@@ -533,6 +570,32 @@ fn sorted_keys(rows: Option<&Value>, radians: bool) -> Vec<Key> {
     keys
 }
 
+/// `_start_json_cutscene`'s spawning of the actor `aid` from its
+/// `definition` (`type`, `pos`, `yaw`, `properties`).
+fn spawn_actor(
+    cx: &mut Cx<'_>,
+    io: &mut dyn CutsceneIo,
+    aid: &str,
+    definition: &Map,
+) -> Option<Handle> {
+    let mut type_name = text(definition, "type");
+    if type_name.is_empty() {
+        type_name = "monster".to_string();
+    }
+    let mut props = definition
+        .get("properties")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    props.insert("id", Value::Str(aid.into()));
+    props.insert("_cutscene_runtime", Value::Bool(true));
+    props.insert("_cutscene_temporary", Value::Bool(true));
+    let pos = vec3(definition.get("pos")).unwrap_or([0.0; 3]);
+    let h = io.spawn_actor(cx, &type_name, pos, props)?;
+    set_actor_yaw(cx, h, number(definition.get("yaw"), 0.0));
+    Some(h)
+}
+
 impl CutsceneRuntime {
     /// `bool(cutscene_runtime.state)`: player input and gameplay are frozen.
     pub fn active(&self) -> bool {
@@ -560,7 +623,7 @@ impl CutsceneRuntime {
     ) -> bool {
         match input_lower {
             "start" => self.camera_start(cx, io, entity),
-            "stop" => self.camera_stop(cx),
+            "stop" => self.camera_stop(cx, io),
             "pause" => {
                 if let Some(s) = self.state.as_mut() {
                     s.paused = true;
@@ -593,7 +656,7 @@ impl CutsceneRuntime {
     }
 
     /// `camera_stop`.
-    pub fn camera_stop(&mut self, cx: &mut Cx<'_>) {
+    pub fn camera_stop(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo) {
         if matches!(
             self.state,
             Some(CutsceneState {
@@ -601,7 +664,7 @@ impl CutsceneRuntime {
                 ..
             })
         ) {
-            self.finish_json(cx, &mut NoIo, false);
+            self.finish_json(cx, io, false);
         } else {
             self.state = None;
         }
@@ -758,6 +821,7 @@ impl CutsceneRuntime {
         }
         let tracks = data.get("actor_tracks").and_then(Value::as_object);
         let mut actors: Vec<Actor> = Vec::new();
+        let mut spawned: Vec<Handle> = Vec::new();
         for row in data
             .get("actors")
             .and_then(Value::as_array)
@@ -769,10 +833,28 @@ impl CutsceneRuntime {
             if aid.is_empty() {
                 continue;
             }
-            // An actor that is not in the world is ignored (spawning one is
-            // not ported: see the module docs).
-            let Some(thing) = find_thing(cx.index, &aid) else {
-                continue;
+            let thing = match find_thing(cx.index, &aid) {
+                Some(thing) => thing,
+                None => {
+                    let definition = row
+                        .get("definition")
+                        .and_then(Value::as_object)
+                        .filter(|_| row.get("spawn").is_some_and(Value::truthy));
+                    let Some(definition) = definition else {
+                        io.log(
+                            "IO",
+                            &format!(
+                                "LogicCamera: actor '{aid}' is not present; its track will be ignored"
+                            ),
+                        );
+                        continue;
+                    };
+                    let Some(thing) = spawn_actor(cx, io, &aid, definition) else {
+                        continue;
+                    };
+                    spawned.push(thing);
+                    thing
+                }
             };
             let r = cx.world.things.row(thing).expect("indexed thing");
             let snapshot = Actor {
@@ -800,6 +882,9 @@ impl CutsceneRuntime {
                 Some(slot) => *slot = snapshot,
                 None => actors.push(snapshot),
             }
+        }
+        if !spawned.is_empty() {
+            cx.index.rebuild(cx.world);
         }
         let camera = sorted_keys(data.get("camera"), true);
         let mut events: Vec<&Map> = data
@@ -895,14 +980,24 @@ impl CutsceneRuntime {
                     })
                     .collect(),
                 next_message: 0,
+                spawned,
+                fights: events
+                    .iter()
+                    .filter(|e| kind(e) == "fight")
+                    .map(|e| Fight::parse(e))
+                    .collect(),
+                fighting: Vec::new(),
             }),
         });
     }
 
     /// `_finish_json_cutscene(cs, fire_finished)`.
     fn finish_json(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, fire_finished: bool) {
-        let Some(cs) = self.state.take() else { return };
-        if let Track::Json(json) = &cs.track {
+        let Some(mut cs) = self.state.take() else {
+            return;
+        };
+        if let Track::Json(json) = &mut cs.track {
+            fights::restore_all(cx, json);
             for a in &json.actors {
                 if cx.world.things.row(a.thing).is_none() {
                     continue;
@@ -920,6 +1015,9 @@ impl CutsceneRuntime {
                     STATE | VISIBILITY,
                 );
                 set_prop(cx, a.thing, "_cutscene_runtime", None, 0);
+            }
+            if !json.spawned.is_empty() {
+                io.remove_actors(cx, &json.spawned);
             }
         }
         if fire_finished {
@@ -1035,6 +1133,7 @@ impl CutsceneRuntime {
                 }
             }
         }
+        fights::update(cx, json, elapsed);
         for k in 0..json.actors.len() {
             let a = &json.actors[k];
             let thing = a.thing;
@@ -1253,6 +1352,35 @@ mod tests {
             vec3(Some(&Value::vec3([1.0, 2.0, 3.0]))),
             Some([1.0, 2.0, 3.0])
         );
+    }
+
+    /// Stop, and a save, in the middle of a cutscene with spawned actors and
+    /// a fight on (the scene `fio-diff` plays against Python): the world is
+    /// the authored one again, and the save has no actor of the cutscene's.
+    #[test]
+    fn stop_and_a_save_during_a_fight_keep_no_actor() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../diff");
+        let bytes = std::fs::read(root.join("maps/monsters_cutscene.json")).unwrap();
+        let doc = fio_json::parse_bytes(&bytes).unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let before = world.to_level();
+        let mut s = crate::PlaySession::start_in(&mut world, &root).unwrap();
+        s.fire_input(&mut world, "Cam", "Start", "");
+        for _ in 0..150 {
+            s.step(&mut world, &Default::default());
+            s.step_monster_ai(&mut world);
+        }
+        let things = |level: &Value| level.get("things").unwrap().as_array().unwrap().len();
+        assert_eq!(world.things.len(), things(&before) + 2);
+        let Track::Json(json) = &s.cutscene.state.as_ref().unwrap().track else {
+            panic!("a JSON cutscene");
+        };
+        assert_eq!(json.fighting.len(), 2);
+        let save = s.capture_save(&world, "maps/monsters_cutscene.json", "now");
+        let save = fio_json::dumps_compact(&Value::Object(save));
+        assert!(save.contains("Bystander") && !save.contains("Extra") && !save.contains("Spot"));
+        s.stop(&mut world);
+        assert_eq!(world.to_level(), before);
     }
 
     /// The shipped showcase cutscene: 20 seconds, 1200 ticks of 1/60.

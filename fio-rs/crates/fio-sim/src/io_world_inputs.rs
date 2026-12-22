@@ -41,7 +41,7 @@ impl fmt::Debug for SpawnFactory {
 }
 
 impl SpawnFactory {
-    fn new(root: &std::path::Path) -> Self {
+    pub(crate) fn new(root: &std::path::Path) -> Self {
         let mut registry = Registry::core(EntityEnv::from_project_root(root));
         // A plugin's class can be spawned too; one that fails to register
         // is left out, as the editor's registry would report it.
@@ -50,6 +50,28 @@ impl SpawnFactory {
             registry,
             cx: EntityContext::new(Box::new(RandomIds::new())),
             rng: PyRandom::new(0),
+        }
+    }
+
+    /// The map record of a new thing of the class `type_name` names
+    /// (`Ok(None)`: none does), as its constructor leaves it.
+    pub(crate) fn build(
+        &mut self,
+        type_name: &str,
+        pos: [f64; 3],
+        props: Map,
+    ) -> Result<Option<Map>, String> {
+        let Some(class) = self.class_named(type_name, false) else {
+            return Ok(None);
+        };
+        let at = Value::Array(pos.iter().map(|v| Value::Float(*v)).collect());
+        let thing = self
+            .registry
+            .construct(&class, Some(&at), Some(props), &mut self.cx)
+            .map_err(|e| e.to_string())?;
+        match thing.to_dict() {
+            Value::Object(rec) => Ok(Some(rec)),
+            _ => Err(format!("{class} has no map record")),
         }
     }
 

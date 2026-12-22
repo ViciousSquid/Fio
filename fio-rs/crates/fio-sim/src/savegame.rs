@@ -825,7 +825,8 @@ impl PlaySession {
             log: &mut self.write_log,
             root: &self.root,
         };
-        self.cutscene.camera_stop(&mut cx);
+        self.cutscene
+            .camera_stop(&mut cx, &mut crate::cutscene::NoIo);
         self.leave_screen(world);
         if let Some(held) = self.pickups.forget_held() {
             if let Some(row) = self.props.row_of_body(held) {

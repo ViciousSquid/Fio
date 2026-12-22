@@ -1,7 +1,8 @@
 //! Monsters at work, against the Python reference over whole Play sessions:
 //! seeing, shooting and walking through open portal pairs
 //! (`engine/portal_sight.py`, `engine/monster_ai.py`), crossfire and
-//! infighting, flyers, knockback.
+//! infighting, flyers, knockback, a cutscene's actors and fights
+//! (`engine/cutscene_runtime.py`).
 //!
 //! `diff/python/emit_monster_play_fixtures.py` writes the scenario maps and,
 //! per map (`diff/fixtures/monster_play/<map>.json`), what every monster,
@@ -73,12 +74,38 @@ fn apply(session: &mut PlaySession, world: &mut World, ops: &Value) {
     }
 }
 
+/// What a cutscene does to the world, as the emitter's `scene`.
+fn scene(world: &World, session: &PlaySession) -> Vec<(&'static str, Value)> {
+    let t = &world.things;
+    let rows = || 0..t.len();
+    let floats = |v: &[f64]| Value::Array(v.iter().map(|x| Value::Float(*x)).collect());
+    let disabled = rows()
+        .filter(|&r| t.props[r].get("disabled").is_some_and(Value::truthy))
+        .map(|r| Value::Int(r as i64));
+    let marks = rows().filter(|&r| &*t.kind[r] == "monster").map(|r| {
+        let mark = t.props[r].get("target_name").and_then(Value::as_str);
+        Value::Str(mark.unwrap_or("").into())
+    });
+    let camera = session.cutscene.state.as_ref().map_or(vec![], |c| {
+        let mut v = c.cam_pos.unwrap().to_vec();
+        v.extend([c.cam_angle, c.cam_pitch, c.fov].map(Option::unwrap));
+        v
+    });
+    vec![
+        ("things", floats(&[t.len() as f64])),
+        ("disabled", Value::Array(disabled.collect())),
+        ("marks", Value::Array(marks.collect())),
+        ("camera", floats(&camera)),
+    ]
+}
+
 /// The first place `tick` differs from the session, `None` where the same.
 fn differs(
     world: &World,
     session: &PlaySession,
     events: &[PluginEvent],
     columns: &[&str],
+    actors: &[&str],
     tick: &Value,
 ) -> Option<String> {
     let ai = &session.monsters.ai;
@@ -88,6 +115,11 @@ fn differs(
         let p = &world.things.props[thing];
         let h = world.things.handle(thing);
         let name = p.get("name").and_then(Value::as_str).unwrap_or("?");
+        // A cutscene's actor: Python never turns one (see the emitter).
+        let actor = p
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| actors.contains(&id));
         let prop = |k: &str| p.get(k).map_or(f64::NAN, num);
         let flag = |k: &str| p.get(k).is_some_and(Value::truthy) as i64 as f64;
         let st = ai.states.get(&h);
@@ -112,6 +144,9 @@ fn differs(
             row.map_or(-2.0, |r| ai.table.target[r] as f64),
         ];
         for (i, &v) in ours.iter().enumerate() {
+            if actor && i == 3 {
+                continue;
+            }
             let want = num(&m[i + 1]);
             // Python's `atan2` is glibc's, ours `fio_math::det`'s: without
             // `platform-libm` a heading may differ in its last place.
@@ -124,6 +159,24 @@ fn differs(
         let want = m[16].as_str().unwrap();
         if detour != want {
             return Some(format!("{name}: detour {detour:?}, Python {want:?}"));
+        }
+    }
+    if let Some(want) = tick.get("scene") {
+        let ours = scene(world, session);
+        for (key, v) in ours {
+            let (v, w) = (v.as_array().unwrap(), get(want, key).as_array().unwrap());
+            let same = v.len() == w.len()
+                && v.iter().zip(w).all(|(a, b)| match a {
+                    Value::Str(_) => a == b,
+                    _ => {
+                        let (a, b) = (num(a), num(b));
+                        // The camera's look-at angles are `atan2` / `asin`.
+                        a == b || (cfg!(not(feature = "platform-libm")) && (a - b).abs() < 1e-9)
+                    }
+                });
+            if !same {
+                return Some(format!("scene {key}: {v:?}, Python {w:?}"));
+            }
         }
     }
     let shots = &session.monsters.combat.projectiles;
@@ -214,7 +267,16 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
     let doc = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
     let level = get(&doc, "level").as_str().unwrap();
     let mut world = load_world(&root.join("..").join(level)).unwrap();
-    let mut session = PlaySession::start_in(&mut world, &root.join("..")).unwrap();
+    // Python's project folder: the repository, unless the scene names one.
+    let project = root
+        .join("..")
+        .join(doc.get("root").and_then(Value::as_str).unwrap_or(""));
+    let mut session = PlaySession::start_in(&mut world, &project).unwrap();
+    let actors: Vec<&str> = doc
+        .get("actors")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     for e in [PORTAL_TRANSIT, PORTAL_EXIT_PUSH, PORTAL_MONSTER_TRANSIT] {
         session.plugin_events.listen(e);
     }
@@ -231,7 +293,7 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
             session.step_monster_ai(&mut world);
         }
         let events: Vec<PluginEvent> = session.plugin_events.drain().collect();
-        if let Some(d) = differs(&world, &session, &events, &columns, tick) {
+        if let Some(d) = differs(&world, &session, &events, &columns, &actors, tick) {
             found = Some(format!("{level}: tick {t}: {d}"));
             break;
         }

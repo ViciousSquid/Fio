@@ -1,0 +1,87 @@
+{
+ "version": 1,
+ "camera": [
+  {
+   "time": 0.0,
+   "pos": [
+    0,
+    300,
+    -400
+   ]
+  },
+  {
+   "time": 2.0,
+   "pos": [
+    0,
+    300,
+    0
+   ]
+  }
+ ],
+ "actors": [
+  {
+   "id": "20000000-0000-4000-8000-000000000003"
+  },
+  {
+   "id": "30000000-0000-4000-8000-000000000001",
+   "spawn": true,
+   "definition": {
+    "type": "monster",
+    "pos": [
+     0,
+     96,
+     700
+    ],
+    "properties": {
+     "name": "Extra",
+     "monster_type": "human",
+     "health": 90,
+     "damage": 7,
+     "triggered": false,
+     "wake_on_sight": false,
+     "awake": true,
+     "team": "blue",
+     "sprite_width": 128,
+     "sprite_height": 192,
+     "variant": "variant1"
+    }
+   }
+  }
+ ],
+ "actor_tracks": {
+  "20000000-0000-4000-8000-000000000003": [
+   {
+    "time": 0.0,
+    "pos": [
+     -300,
+     96,
+     200
+    ]
+   },
+   {
+    "time": 0.4,
+    "pos": [
+     -260,
+     96,
+     260
+    ]
+   }
+  ]
+ },
+ "events": [
+  {
+   "type": "fight",
+   "time": 0.2,
+   "duration": 9.0,
+   "attackers": [
+    "30000000-0000-4000-8000-000000000001"
+   ],
+   "defenders": [
+    "20000000-0000-4000-8000-000000000003"
+   ]
+  }
+ ],
+ "settings": {
+  "restore_actors": false
+ }
+}

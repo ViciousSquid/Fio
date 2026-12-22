@@ -1,7 +1,7 @@
 """Emit whole Play sessions of monsters at work, every monster after each
 tick: seeing, shooting and walking through open portal pairs
 (`engine/portal_sight.py` and what `engine/monster_ai.py` does with it),
-crossfire and infighting, flyers, knockback.
+crossfire and infighting, flyers, knockback, a cutscene's fights.
 
     PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen \
         python fio-rs/diff/python/emit_monster_play_fixtures.py [names...]
@@ -14,6 +14,13 @@ the projectiles in flight, the player's place and health, the plugin events
 of the portals, `portal_route_checks`; and the `ops` before each tick:
 `input` (an I/O input), `knock` (`MonsterAI.knock_back`), `notarget`,
 `set` (a property of a monster), `heal` (the player's health).
+
+A scene with a cutscene (`Level.cutscene`) writes it to
+`fio-rs/diff/cutscenes/` and is played with `fio-rs/diff` as the project
+folder (`root`); its ticks also have `scene`: how many things there are, the
+`disabled` ones, each monster's `target_name`, and the cinematic camera.
+`actors`: the things whose heading is not compared (Python writes a
+monster actor's turn to `yaw`, which nothing reads; Rust turns it).
 
 Scenes are listed at `scenarios`. Read by
 `fio-rs/crates/fio-diff/tests/monster_play.rs`.
@@ -38,6 +45,7 @@ class Level:
     def __init__(self, name, start=SPAWN, angle=0, ticks=360, floor=True):
         self.name, self.ticks, self.n = name, ticks, 0
         self.brushes, self.script = [], {}
+        self.scenes = {}
         self.things = [{'type': 'playerstart', 'pos': list(start), 'properties': {
             'type': 'playerstart', 'name': 'PlayerStart', 'primary': True, 'angle': angle,
             'id': '10000000-0000-4000-8000-000000000001'}, 'io_connections': []}]
@@ -88,6 +96,13 @@ class Level:
             'radius': 48.0, 'show_radius': False, 'affects_type': 'both',
             'next_node': next_node, 'wait_time': 0.0, 'speed': 1.0}, over)
 
+    def cutscene(self, name, **data):
+        """A LogicCamera called *name* playing a cutscene file of its own."""
+        file = 'cutscenes/%s_%s.json' % (self.name, name)
+        self.scenes[file] = dict({'version': 1, 'camera': [], 'actors': [], 'actor_tracks': {},
+                                  'events': []}, **data)
+        return self._thing('logic_camera', name, (0, 300, -400), {'cutscene_file': file}, {})
+
     def at(self, tick, *op):
         self.script.setdefault(tick, []).append(list(op))
 
@@ -120,6 +135,10 @@ def scenarios():
       pillars, biting, dying in the air, in two teams.
     * `monsters_knockback`: knocks into walls, corners, off a ledge, fast,
       twice, on sleeping, hidden, dead monsters and flyers over a step.
+    * `monsters_cutscene`: a cutscene with actors of the map, actors it
+      spawns and `fight` events (overlapping, of a monster that is no actor,
+      against things that are no monster, past the last keyframe), played to
+      its end, replaced by another and stopped in the middle of a fight.
     """
     out = []
 
@@ -303,6 +322,64 @@ def scenarios():
             (92, 'Wall', 1.0, 0.0, -5.0), (100, 'Corner', -1.0, 0.1, 15.0)):
         lv.at(t, 'knock', name, dx, dz, speed)
     out.append(lv)
+
+    lv = Level('monsters_cutscene', start=(0.0, 40.0, -300.0), ticks=900)
+    uid = lambda t: t['properties']['id']
+    red = uid(lv.monster('Red', (-200, 96, 300), 'red', damage=15))
+    blue = uid(lv.monster('Blue', (200, 96, 420), 'blue', awake=False, wake_on_sight=True))
+    loose = uid(lv.monster('Loose', (-600, 96, 900), target_name='Mark', triggered=True,
+                           awake=False))
+    fly = uid(lv.flyer('Fly', (400, 260, 800), 'red', disabled=True))
+    lv.monster('Bystander', (900, 96, 900), 'green')
+    lv.node('Mark', (-900, 64, 1200))
+    lamp = uid(lv._thing('light', 'Lamp', (0, 200, 600), {}, {}))
+    pillar = '20000000-0000-4000-8000-000000000099'
+    lv.brush('Pillar', (600, 100, 300), (80, 200, 80), id=pillar)
+    new = '30000000-0000-4000-8000-00000000000%d'
+    key = lambda t, *pos, **more: dict({'time': t, 'pos': list(pos)}, **more)
+    extra = {'id': new % 1, 'spawn': True, 'definition': {
+        'type': 'monster', 'pos': [0, 96, 700], 'properties': {
+            'name': 'Extra', 'monster_type': 'human', 'health': 90, 'damage': 7,
+            'triggered': False, 'wake_on_sight': False, 'awake': True, 'team': 'blue',
+            'sprite_width': 128, 'sprite_height': 192, 'variant': 'variant1'}}}
+    lv.cutscene('Cam', camera=[key(0.0, 0, 300, -400, yaw=0.0, pitch=-10.0, fov=80.0),
+                               key(3.0, 300, 260, -200, yaw=-40.0, pitch=-20.0, fov=60.0,
+                                   look_at={'actor': new % 1})],
+                actors=[{'id': red}, {'id': blue}, {'id': fly}, extra,
+                        {'id': new % 2, 'spawn': True, 'definition': {
+                            'type': 'Light', 'pos': [100, 200, 100],
+                            'properties': {'name': 'Spot'}}},
+                        {'id': new % 3, 'spawn': True, 'definition': {
+                            'type': 'Nothing Such', 'pos': [0, 0, 0]}},
+                        {'id': new % 4}],
+                actor_tracks={blue: [key(0.5, 200, 96, 420), key(2.5, 120, 96, 520)],
+                              new % 1: [key(3.5, 0, 96, 700), key(5.0, 260, 96, 640)],
+                              new % 2: [key(0.0, 100, 200, 100), key(4.0, 0, 260, 100)]},
+                events=[{'type': 'fight', 'time': 2.0, 'duration': 1.5,
+                         'attackers': [new % 1, blue], 'defenders': [new % 4, red]},
+                        {'type': 'fight', 'time': 0.5, 'duration': 2.5,
+                         'attackers': [red, fly, lamp], 'defenders': [blue]},
+                        {'type': 'fight', 'time': 1.0, 'duration': 1.0,
+                         'attackers': [loose], 'defenders': [pillar]},
+                        {'type': 'fight', 'time': 2.5, 'duration': 1.0,
+                         'attackers': [loose], 'defenders': [lamp]},
+                        {'type': 'fight', 'time': 1.0, 'duration': 1.0,
+                         'attackers': [red], 'defenders': [new % 9]},
+                        {'type': 'fight', 'time': 4.0, 'duration': 2.0,
+                         'attackers': [new % 1, red], 'defenders': [fly]}])
+    lv.cutscene('Cam2', camera=[key(0.0, 0, 300, -400), key(2.0, 0, 300, 0)],
+                actors=[{'id': red}, extra], settings={'restore_actors': False},
+                actor_tracks={red: [key(0.0, -300, 96, 200), key(0.4, -260, 96, 260)]},
+                events=[{'type': 'fight', 'time': 0.2, 'duration': 9.0,
+                         'attackers': [new % 1], 'defenders': [red]}])
+    lv.at(20, 'input', 'Cam', 'Start', '')
+    lv.at(440, 'heal', 100)
+    lv.at(500, 'input', 'Cam', 'Start', '')
+    lv.at(600, 'input', 'Cam2', 'Start', '')
+    lv.at(700, 'input', 'Cam2', 'Stop', '')
+    lv.at(700, 'heal', 100)
+    lv.actors = [red, blue, fly, new % 1]
+    out.append(lv)
     return out
 
 
@@ -323,7 +400,7 @@ def apply(session, ops):
             logic.player_runtime.player_health = op[1]
 
 
-def snapshot(session, things, events):
+def snapshot(session, things, events, scene=False):
     logic = session.logic
     ai, player = logic.monster_ai, logic.player_runtime
     t = ai.table
@@ -346,8 +423,18 @@ def snapshot(session, things, events):
     shots = logic.combat_runtime._monster_projectiles
     n = shots.count
     pos = player.player.pos
+    more = {}
+    if scene:
+        cs = logic.cutscene_runtime.state
+        more['scene'] = {
+            'things': [len(things)],
+            'disabled': [k for k, m in enumerate(things) if m.properties.get('disabled')],
+            'marks': [m.properties.get('target_name') or '' for m in things
+                      if m.properties.get('type') == 'monster'],
+            'camera': [*cs['cam_pos'], cs['cam_angle'], cs['cam_pitch'], cs['fov']] if cs else [],
+        }
     return {
-        'monsters': rows,
+        **more, 'monsters': rows,
         'shots': [[float(v) for v in (*shots.pos[i], *shots.vel[i], shots.damage[i],
                                       shots.lifetime[i])] for i in range(n)],
         'player': [float(pos.x), float(pos.y), float(pos.z)],
@@ -373,6 +460,15 @@ def main():
         session.publish()
         things = session.state.things
         session.logic.threaded_ai = False
+        more = {}
+        if lv.scenes:
+            root = os.path.join('fio-rs', 'diff')
+            os.makedirs(os.path.join(root, 'cutscenes'), exist_ok=True)
+            for file, data in lv.scenes.items():
+                with open(os.path.join(root, file), 'w') as f:
+                    json.dump(data, f, indent=1)
+            session.logic.root_dir = os.path.abspath(root)
+            more = {'root': root, 'actors': lv.actors}
         session.start_play()
         seen = []
 
@@ -386,7 +482,8 @@ def main():
             return on
         for kind in EVENTS:
             session.logic.plugins.events.on(kind, listener(kind))
-        ticks = [snapshot(session, things, [])]
+        scene = bool(lv.scenes)
+        ticks = [snapshot(session, things, [], scene)]
         ops = []
         for tick in range(lv.ticks):
             now = lv.script.get(tick, [])
@@ -394,9 +491,9 @@ def main():
             apply(session, now)
             seen.clear()
             session.step(1)
-            ticks.append(snapshot(session, things, list(seen)))
+            ticks.append(snapshot(session, things, list(seen), scene))
         with open(os.path.join(FIX_OUT, lv.name + '.json'), 'w') as f:
-            json.dump({'level': path, 'columns': COLUMNS, 'ops': ops, 'ticks': ticks}, f, separators=(',', ':'))
+            json.dump({'level': path, **more, 'columns': COLUMNS, 'ops': ops, 'ticks': ticks}, f, separators=(',', ':'))
         name_of = lambda k: things[k].properties.get('name')
         print(lv.name, 'shots', sum(len(t['shots']) for t in ticks),
               'routes', ticks[-1]['routes'], 'player', ticks[-1]['health'], ticks[-1]['dead'],

@@ -185,6 +185,54 @@ pub struct CutsceneBridge<'b> {
 }
 
 impl CutsceneIo for CutsceneBridge<'_> {
+    fn spawn_actor(
+        &mut self,
+        cx: &mut cutscene::Cx<'_>,
+        type_name: &str,
+        pos: [f64; 3],
+        props: fio_json::Map,
+    ) -> Option<Handle> {
+        let id = props.get("id").map(py_str).unwrap_or_default();
+        let factory = self
+            .state
+            .spawn_factory
+            .get_or_insert_with(|| Box::new(crate::io_world_inputs::SpawnFactory::new(cx.root)));
+        match factory.build(type_name, pos, props) {
+            Ok(Some(rec)) => {
+                let h = cx.world.add_thing_record(&rec);
+                self.state.session_things.push(h);
+                self.state.things_touched = true;
+                Some(h)
+            }
+            Ok(None) => {
+                self.log(
+                    "IO",
+                    &format!("LogicCamera: cannot spawn unknown cutscene actor type '{type_name}'"),
+                );
+                None
+            }
+            Err(e) => {
+                self.log(
+                    "IO",
+                    &format!("LogicCamera: failed to spawn cutscene actor '{id}': {e}"),
+                );
+                None
+            }
+        }
+    }
+    fn remove_actors(&mut self, cx: &mut cutscene::Cx<'_>, actors: &[Handle]) {
+        for &h in actors {
+            cx.world.remove_thing(h);
+        }
+        self.state.session_things.retain(|h| !actors.contains(h));
+        self.state.things_touched = true;
+        cx.index.rebuild(cx.world);
+    }
+    fn log(&mut self, category: &str, message: &str) {
+        if let Some(log) = self.state.log.as_mut() {
+            log.push((category.to_string(), message.to_string()));
+        }
+    }
     fn fire_output(
         &mut self,
         cutscene: &mut CutsceneRuntime,
