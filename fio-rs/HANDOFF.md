@@ -231,10 +231,13 @@ Agreed 2026-12-22; nothing of it is built except where said.
   template and placed again, linked as Hammer's instances are (values per
   copy, "Break Link" makes a prefab of it); one box in the Logic Graph.
   Every copy's objects have UUIDs of their own, its wires staying inside it.
-* **The 2D views' right-click menu gets no more built-in entries** (owner).
-  People add their own entities as templates (approved): these live in the project, are
-  placed from the Asset Browser, and only a project that has some shows one
-  extra submenu for them. New powers go into existing entities' properties.
+* **The 2D views' right-click menu gets no more built-in entries** (owner),
+  but a game adds a submenu of its own, named after it, with its entities, as
+  Python's plugins do (`FioPlugin.category`, `top_level_menu`); shown only
+  while that game's project is open. People add their own entities as
+  templates (approved): these live in the project and are placed from that
+  submenu or the Asset Browser. New powers go into existing entities'
+  properties.
 * **A project can extend the editor, as data** (approved; owner: "the property editor,
   etc can be extended when needed by games"): property rows and tabs for its
   templates, extra rows on Fio's own entities, item and monster kinds, I/O
