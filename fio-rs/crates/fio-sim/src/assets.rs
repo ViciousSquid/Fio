@@ -378,6 +378,28 @@ impl Assets {
         found
     }
 
+    /// `asset_listdir(path)`: the names in folder `rel`, loose or in an
+    /// archive, files and folders, sorted; none when it is no folder.
+    pub fn list(&mut self, rel: &str) -> Vec<String> {
+        let mut names = std::collections::BTreeSet::new();
+        if let Ok(dir) = std::fs::read_dir(self.root.join(rel)) {
+            names.extend(dir.filter_map(|e| e.ok()?.file_name().into_string().ok()));
+        }
+        if rel.starts_with("assets/") {
+            let below = format!("{}/", rel.trim_end_matches('/').to_lowercase());
+            for a in self.index() {
+                for (lower, name) in &a.names.folded {
+                    if lower.starts_with(&below) {
+                        let rest = name.splitn(below.matches('/').count() + 1, '/').last();
+                        names.extend(rest.and_then(|r| r.split('/').next()).map(String::from));
+                    }
+                }
+            }
+        }
+        names.remove(".gitkeep");
+        names.into_iter().collect()
+    }
+
     fn look_for(&mut self, rel: &str) -> bool {
         if self.root.join(rel).is_file() {
             return true;

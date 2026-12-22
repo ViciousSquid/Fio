@@ -841,13 +841,14 @@ impl App {
         }
 
         // The display options.
+        let terrain_id = s.rec.get("id").and_then(Value::as_str).unwrap_or("");
         let r = f.line(ROW_H);
         let checks = [
             ("Tex", "use_textures", "Textured: draw the terrain with its textures"),
             (
                 "W/F",
-                "",
-                "Wireframe: draw the terrain as lines\n\nNot in the native editor yet: its renderers have no pipeline that draws lines of the ground",
+                "wireframe",
+                "Wireframe: draw the terrain as lines",
             ),
             ("Flat", "flat_mode", "Disable height and colors (Greyscale Flat)"),
             ("Solid", "solid", "Enable collision - player can walk on terrain"),
@@ -863,17 +864,10 @@ impl App {
                 r.min + vec2(4.0 + w * k as f32, 4.0),
                 vec2(w - 6.0, ROW_H - 8.0),
             );
-            if key.is_empty() {
-                f.ui.scope(|ui| {
-                    ui.set_opacity(0.4);
-                    let mut off = false;
-                    qt::check(ui, at, sid(text), &mut off, text).on_hover_text(tip);
-                });
-                continue;
-            }
             let was = match key {
                 "fixed_lighting" => flag(&s.look, key),
                 "solid" => s.rec.get(key).is_none_or(Value::truthy),
+                "wireframe" => self.scene.terrain.lines.contains(terrain_id),
                 _ => flag(&s.rec, key),
             };
             let mut on = was;
@@ -881,7 +875,16 @@ impl App {
             if on == was {
                 continue;
             }
-            if key == "fixed_lighting" {
+            if key == "wireframe" {
+                // The view's alone: never written to the map.
+                let t = &mut self.scene.terrain;
+                if on {
+                    t.lines.insert(terrain_id.to_string());
+                } else {
+                    t.lines.remove(terrain_id);
+                }
+                t.lines_version += 1;
+            } else if key == "fixed_lighting" {
                 f.look(key, Value::Bool(on));
             } else {
                 f.put("Terrain Options", key, move |r| {

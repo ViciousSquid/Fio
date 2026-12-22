@@ -417,7 +417,7 @@ pub const ACCEPTED: &[&str] = &[
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
     // Advanced's material maps (owner additions, [`RUST_COMMANDS`]).
     "r_parallax", "r_lodbias", "image_lodbias",
-    "r_shadows", "shadows",
+    "r_shadows", "shadows", "r_wireframe", "wireframe",
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
@@ -434,7 +434,6 @@ pub const UNAVAILABLE: &[(&[&str], &str)] = &[
     (&["botdebug"], "there is no bot debug window"),
     (&["monsterdebug"], "there is no monster debug window"),
     (&["r_nativekiosk"], "there is no kiosk mode"),
-    (&["r_wireframe", "wireframe"], "there is no wireframe display"),
 ];
 
 /// Why Python's `cmd` does not run here (`None`: it does, or is not one).

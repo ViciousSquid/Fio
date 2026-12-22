@@ -267,6 +267,11 @@ pub(crate) struct App {
     pub(crate) tools: console_tools::Tools,
 }
 
+/// The clock the animated textures play by: unpaused Play seconds.
+fn texture_clock(s: &PlaySession) -> f64 {
+    s.render_clock()
+}
+
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
     // Eye dir (sin a·cos p, sin p, cos a·cos p) == Camera dir
     // (cos y·cos p, sin p, sin y·cos p) for y = pi/2 - a.
@@ -813,6 +818,16 @@ impl App {
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
         self.scene.set_filters(filters);
+        let display = if self.playing() {
+            self.ui.display.in_play()
+        } else {
+            self.ui.display
+        };
+        self.scene.set_display(display);
+        let tools = &mut self.scene.tools;
+        tools.shown = self.session.is_none();
+        tools.filled = self.ui.opaque_triggers;
+        tools.opacity = self.ui.settings.tool_opacity;
         // Nodraw faces are drawn while editing and dropped in Play, as
         // Python's renderer does, or by Filter > Nodraw: a uniform, so the
         // mesh is not rewritten either way.
@@ -820,7 +835,8 @@ impl App {
             self.playing() || !self.ui.view_filters.shows(fio_app::filters::group::NODRAW);
         let playing = self.playing();
         if let Some(g) = self.gfx.as_mut() {
-            g.hide_nodraw = hide_nodraw;
+            g.hide_nodraw = hide_nodraw && display != fio_app::brush_shapes::Display::SolidLit;
+            g.display = display;
             g.playing = playing;
         }
         let picked = self.console_pick.as_ref().and_then(|pick| pick.selected);
@@ -887,6 +903,11 @@ impl App {
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
         self.scene
             .sync_effects(&self.ed.world, self.session.as_ref(), eye);
+        // The GIFs on brush faces, by Play's texture clock.
+        let texture_clock = self.session.as_ref().map(texture_clock);
+        if let Some(t) = self.scene.textures.as_mut() {
+            t.animate(texture_clock);
+        }
         // Play's portals, as their views are drawn.
         self.scene
             .sync_portals(&self.ed.world, self.session.as_ref());
@@ -1848,6 +1869,7 @@ fn main() {
     if max_frames.is_some() || bench.is_some() || suite_out.is_some() {
         if let Some(t) = scene.textures.as_mut() {
             t.wait();
+            t.gifs.wait = true;
         }
         scene.sky.panoramas.wait = true;
     }

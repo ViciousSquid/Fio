@@ -4,6 +4,7 @@
 //! when its camera, its size or the scene changed: an idle editor frame
 //! re-renders no view and uploads nothing. Then egui onto the surface.
 
+use fio_app::brush_shapes::Display;
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -43,6 +44,7 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            hd: vec4<f32>, hd_fog: vec4<f32>,
            // The camera's right (w: the view distance, past which nothing is
            // drawn) and up (billboards).
+           // up.w: 1 while nothing is drawn with its texture (Solid Lit).
            right: vec4<f32>, up: vec4<f32>,
            // Advanced's environment (hd_env.rs): the sky's light on an
            // upward, a sideways and a downward surface (w: the sky light
@@ -116,12 +118,134 @@ fn octahedral(d0: vec3<f32>) -> vec2<f32> {
     }
     return p * 0.5 + vec2<f32>(0.5);
 }
+// ---- Water caustics (engine/water_caustics.py, fio_app::water_caustics) ----
+// The fragment's face, towards the eye, and whether the fuller pattern is
+// drawn (Advanced): set by `light_pixel`.
+var<private> light_face: vec3<f32>;
+var<private> light_fine: bool;
+// fioCookiePixel: a fragment's size at `wp`, taken before the light loop.
+fn light_pixel(wp: vec3<f32>, fine: bool) -> f32 { return light_pixel_of(wp, dpdx(wp), dpdy(wp), fine); }
+fn light_pixel_of(wp: vec3<f32>, px: vec3<f32>, py: vec3<f32>, fine: bool) -> f32 {
+    let f = cross(px, py);
+    light_face = select(-f, f, dot(f, u.cam.xyz - wp) >= 0.0);
+    light_fine = fine;
+    return max(length(px), length(py));
+}
+// A caustic light's row: xyz where it stands; half sizes x, z, y; minus its
+// mode (1 up, 2 sideways, 3 both). Its water's top.
+fn caustic_top(k: i32) -> f32 {
+    let h = lights.l[6 * k + 2];
+    let half_y = max(h.z, 1.0);
+    return lights.l[6 * k].y + select(half_y, min(8.0, half_y), h.w > -1.5);
+}
+// fioCausticTile: a network of bright lines that drift and change, an
+// iterated warp over one tile.
+fn caustic_tile(uv: vec2<f32>, t: f32, steps: i32, divide: f32) -> f32 {
+    let q = uv * 6.2831853;
+    let p = q - floor(q / 6.2831853) * 6.2831853 - 250.0;
+    var i = p;
+    var c = 1.0;
+    for (var n = 0; n < steps; n++) {
+        let tt = t * (1.0 - (3.5 / f32(n + 1)));
+        i = p + vec2<f32>(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+        c += 1.0 / length(vec2<f32>(p.x * 0.005 / sin(i.x + tt), p.y * 0.005 / cos(i.y + tt)));
+    }
+    c = 1.17 - pow(c / divide, 1.4);
+    return clamp(pow(abs(c), 8.0), 0.0, 1.0);
+}
+// fioCausticNet: two tiles of different sizes, one turned; Classic one, of
+// half the warps (CAUSTIC_LOW_GLSL).
+fn caustic_net(p: vec2<f32>, scale: f32, t: f32) -> f32 {
+    if (!light_fine) { return caustic_tile(p / (300.0 * scale), t, 2, 3.0); }
+    let q = vec2<f32>(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866);
+    return max(caustic_tile(p / (260.0 * scale), t, 4, 4.0),
+               0.8 * caustic_tile(q / (410.0 * scale), t * 0.83 + 7.0, 4, 4.0));
+}
+// fioToLight for a caustic light: the nearest of the water the surface
+// faces, a little inside, rather than one point under its middle.
+fn caustic_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
+    let lp = lights.l[6 * k].xyz;
+    let h = lights.l[6 * k + 2];
+    let sideways = h.w < -1.5;
+    let half_y = max(h.z, 1.0);
+    let top = caustic_top(k);
+    let inset = max(h.xy - 8.0, vec2<f32>(0.0));
+    let len = length(light_face);
+    if (h.w != -2.0 && wp.y >= top) {
+        let face = select(vec3<f32>(0.0, -1.0, 0.0), light_face / len, len > 0.0);
+        let at = clamp(wp.xz + face.xz * (wp.y - top), lp.xz - inset, lp.xz + inset);
+        return vec3<f32>(at.x, top - min(16.0, half_y), at.y) - wp;
+    }
+    if (sideways) {
+        let inset_y = max(half_y - 8.0, 0.0);
+        let middle = top - half_y;
+        let half = vec3<f32>(inset.x, inset_y, inset.y);
+        let centre = vec3<f32>(lp.x, middle, lp.z);
+        let at = clamp(wp, centre - half, centre + half);
+        if (len > 0.0 && abs(light_face.y) > 0.7 * len) {
+            // A floor or ceiling beside the water, level with some of it:
+            // the light falls across it from the water's edge.
+            let edge = select(middle - inset_y, middle + inset_y, light_face.y > 0.0);
+            let slant = vec3<f32>(at.x, edge, at.z) - wp;
+            if (slant.y * light_face.y > 0.0) {
+                return normalize(slant) * max(length(at - wp), 1.0);
+            }
+        }
+        return at - wp;
+    }
+    return lp - wp;
+}
+// fioCaustic: how bright light `k`'s pattern is at `wp`.
+fn caustic_tint(k: i32, wp: vec3<f32>) -> vec3<f32> {
+    let lp = lights.l[6 * k].xyz;
+    let h = lights.l[6 * k + 2];
+    let top = caustic_top(k);
+    let bottom = top - 2.0 * max(h.z, 1.0);
+    let reach = max(lights.l[6 * k + 1].w - length(h.xy), 16.0);
+    let t = u.fog_col.w * 0.6;
+    let outside = max(abs(wp.xz - lp.xz) - h.xy, vec2<f32>(0.0));
+    let off = length(outside);
+    let len = max(length(light_face), 1.0e-6);
+    var light = 0.0;
+    if (h.w != -2.0) {
+        // Up: over the footprint, above the surface and on the bed.
+        let above = abs(wp.y - top);
+        let mask = (1.0 - smoothstep(0.0, 24.0 + above * 0.35, off)) * (1.0 - smoothstep(reach * 0.5, reach, above));
+        if (mask > 0.0) { light = mask * caustic_net(wp.xz, 1.0 + above * 0.0015, t); }
+    }
+    if (h.w < -1.5 && off > 0.0) {
+        // Sideways: beside the sides, about the water's own height, in the
+        // plane of the surface it falls on.
+        let vertical = max(max(wp.y - top, bottom - wp.y), 0.0);
+        let mask = (1.0 - smoothstep(reach * 0.5, reach, off)) * (1.0 - smoothstep(0.0, 24.0 + off * 0.35, vertical));
+        if (mask > 0.0) {
+            var wall = select(wp.xy, wp.zy, outside.x > outside.y);
+            if (abs(light_face.y) / len > 0.7) { wall = wp.xz; }
+            light = max(light, mask * caustic_net(wall, 1.0 + off * 0.0015, t));
+        }
+    }
+    if (light > 0.0) {
+        // Lit at least about as well as 0.6 of a face straight at the water.
+        let to = caustic_from(k, wp);
+        let facing = dot(light_face / len, to / max(length(to), 1.0e-6));
+        if (facing > 0.05) { light *= clamp(0.6 / facing, 1.0, 3.0); }
+    }
+    return vec3<f32>(light * 2.5);
+}
+// fioToLight: from `wp` to where it sees light `k`.
+fn light_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
+    if (lights.l[6 * k + 2].w < 0.0) { return caustic_from(k, wp); }
+    return lights.l[6 * k].xyz - wp;
+}
 // fioLightColor's cookie: the image light `k` projects at `wp` (white for a
 // light without one), its mip by the fragment's size `px` (fioCookiePixel)
 // and softened towards the light's radius (COOKIE_SOFTEN_LODS 3).
 fn cookie_tint(k: i32, wp: vec3<f32>, px: f32) -> vec3<f32> {
     let code = lights.l[6 * k + 2].w;
-    if (code < 1.0) { return vec3<f32>(1.0); }
+    if (code < 1.0) {
+        if (code < 0.0) { return caustic_tint(k, wp); }
+        return vec3<f32>(1.0);
+    }
     let from_light = wp - lights.l[6 * k].xyz;
     let dist = max(length(from_light), 0.001);
     let uv = octahedral(from_light / dist);
@@ -273,7 +397,27 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
     let gz = clamp(i32(g.z), 0, n - 1);
     return cells[(gy * n + gz) * n + gx];
 }
-@fragment fn fs(i: VO) -> @location(0) vec4<f32> {
+@fragment fn fs(i: VO) -> @location(0) vec4<f32> { return shade_classic(i); }
+// The Overlay display's lines over the brushes' own triangles.
+@vertex fn lines_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
+                    @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
+    var o = vs_common(p, n, c, bits, uv, layer);
+    if (o.unlit == 1u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    return o;
+}
+@fragment fn lines_fs(i: VO) -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
+@fragment fn lines_fs_hd(i: VO) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(vec3<f32>(1.0)), 1.0); }
+// The Wireframe display's colour of a point (`wireframe/distance.py`):
+// red and orange up close, through yellow, green and cyan to blue.
+fn wire_colour(wp: vec3<f32>) -> vec3<f32> {
+    let ramp = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.12, 0.04), vec3<f32>(1.0, 0.45, 0.05), vec3<f32>(1.0, 0.85, 0.10),
+                                   vec3<f32>(0.30, 1.0, 0.20), vec3<f32>(0.10, 0.85, 0.90), vec3<f32>(0.12, 0.25, 1.0));
+    let t = length(wp - u.cam.xyz) / 1500.0;
+    let x = clamp(t, 0.0, 1.0) * 5.0;
+    let k = min(u32(x), 4u);
+    return mix(ramp[k], ramp[k + 1u], x - f32(k)) * (1.0 - 0.75 * smoothstep(0.85, 1.6, t));
+}
+fn shade_classic(i: VO) -> vec4<f32> {
     // The texture id: its size class (bucket) and layer. Gradients are
     // taken here, in uniform control flow, for the per-bucket samples.
     let dx = dpdx(i.uv);
@@ -285,7 +429,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
     // nothing to it (lightgrid.rs), and the order stays lowest first, so
     // the sum is the same either way.
     let cell = CELLS_OF(cell_bits(i.wp));
-    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
+    let cookie_px = light_pixel(i.wp, false);
     let l = i32(i.tex_id & 0xffffu);
     var t: vec4<f32>;
     switch (i.tex_id >> 16u) {
@@ -313,7 +457,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
         let b = lights.l[6 * k + 1];
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
-        var to = a.xyz - i.wp;
+        var to = light_from(k, i.wp);
         var colour = b.rgb * cookie_tint(k, i.wp, cookie_px);
         if (shape.w > 0.0) {
             // A light volume (fioToLight, fioVolumeFalloff): lit from its
@@ -542,7 +686,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     let dx = dpdx(i.uv) * mat_params.p.y;
     let dy = dpdy(i.uv) * mat_params.p.y;
     let cell = CELLS_OF(cell_bits(i.wp));
-    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
+    let cookie_px = light_pixel(i.wp, true);
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
     if (dot(ng, to_eye) < 0.0) { ng = -ng; }
@@ -591,7 +735,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         let lin = lights.l[6 * k + 5];
-        let to = a.xyz - i.wp;
+        let to = light_from(k, i.wp);
         // Radiance: to_lin(colour * fade) * (level * att)^2.2 * GAIN, the
         // colour decoded and the gain folded in when the lights changed.
         var radiance: vec3<f32>;
@@ -1209,9 +1353,12 @@ pub struct Gfx {
     /// fire changes its intensity alone).
     /// (Effects' lights, their lamps, the armed projectiles' lights and
     /// how many) last packed.
-    fx_lights_seen: Option<(u64, u64, u64, usize)>,
+    fx_lights_seen: Option<(u64, u64, u64, usize, u64)>,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     light_count: usize,
+    /// The water's clock, seconds: its waves' and its caustics'.
+    water_time: f32,
+    water_started: std::time::Instant,
     light_layout: wgpu::BindGroupLayout,
     /// The light grid's uniform rows and its cells (built when the lights
     /// change, never per frame).
@@ -1224,6 +1371,10 @@ pub struct Gfx {
     pub fog: fio_app::view_distance::FogUniform,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
+    /// The Display box's mode, as Play shows it while playing.
+    pub display: Display,
+    /// The Overlay display's pipelines, Classic's and Advanced's.
+    line_pipes: Option<[wgpu::RenderPipeline; 2]>,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
@@ -1728,6 +1879,9 @@ impl Gfx {
         if depth_clamp {
             features |= wgpu::Features::DEPTH_CLIP_CONTROL;
         }
+        // Triangles drawn as lines, where the adapter has it: the Wireframe
+        // display's models and terrain, the Overlay display.
+        features |= adapter.features() & wgpu::Features::POLYGON_MODE_LINE;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_features: features,
             // Advanced's surfaces read more than the downlevel 16 textures:
@@ -1971,6 +2125,43 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
+        // `draw_triangle_overlay`: white, pulled towards the eye so a line
+        // wins against its own surface.
+        let line_pipes = device.features().contains(wgpu::Features::POLYGON_MODE_LINE).then(|| {
+            [("lines_fs", SCENE_FORMAT), ("lines_fs_hd", HDR_FORMAT)].map(|(fs, format)| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("triangle overlay"),
+                    layout: Some(&layout3d),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("lines_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attrs,
+                        })],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fs),
+                        compilation_options: Default::default(),
+                        targets: &[Some(format.into())],
+                    }),
+                    primitive: wgpu::PrimitiveState { polygon_mode: wgpu::PolygonMode::Line, ..Default::default() },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                        stencil: Default::default(),
+                        bias: wgpu::DepthBiasState { constant: -1, slope_scale: -1.0, clamp: 0.0 },
+                    }),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+        });
         let tint_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("classic tint"),
             source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
@@ -2038,6 +2229,7 @@ impl Gfx {
             queue: &queue,
             groups: [&bgl, &tex_layout, &light_layout],
             prelude: &prelude,
+            materials: &hd_materials,
             scene_format: SCENE_FORMAT,
             hdr_format: HDR_FORMAT,
             depth_format: DEPTH_FORMAT,
@@ -2193,6 +2385,8 @@ impl Gfx {
             fx_lights_seen: None,
             reach_seen: None,
             light_count: 0,
+            water_time: 0.0,
+            water_started: std::time::Instant::now(),
             light_layout,
             grid_params: fio_app::lightgrid::LightGrid::default().params(),
             cull,
@@ -2200,6 +2394,8 @@ impl Gfx {
             // Classic's far plane is the view distance (fog is full by then).
             fog: Default::default(),
             hide_nodraw: false,
+            display: Display::default(),
+            line_pipes,
             playing: false,
             uploaded_last: 0,
             views_drawn_last: 0,
@@ -2289,13 +2485,19 @@ impl Gfx {
         }
         // The lights, packed only when one changed: the first MAX_LIGHTS
         // enabled ones in slot order (the editor's whole light list).
+        scene.sync_caustics();
+        if !scene.see_through.water.is_empty() {
+            self.water_time = fio_app::clock::since(self.water_started) as f32;
+        }
         let rockets = &scene.sprites.rocket_lights;
-        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version, scene.sprites.rocket_lights_version, rockets.len());
+        // What the water casts: lights that are no entity's, after the rest.
+        let caustics = &scene.caustics.lights;
+        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version, scene.sprites.rocket_lights_version, rockets.len(), scene.caustics.version);
         if self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen != Some(fx_seen) {
             // A rocket's light is a lamp while it flies (Python's session
             // Light thing is a row of `light_slots`).
             let lamps_moved = self.lights_seen != Some(scene.lights_version)
-                || self.fx_lights_seen.map(|f| (f.1, f.3)) != Some((fx_seen.1, fx_seen.3));
+                || self.fx_lights_seen.map(|f| (f.1, f.3, f.4)) != Some((fx_seen.1, fx_seen.3, fx_seen.4));
             self.lights_seen = Some(scene.lights_version);
             self.fx_lights_seen = Some(fx_seen);
             // The entities' lights and the Effects' in slot order (an
@@ -2314,6 +2516,7 @@ impl Gfx {
             rows.extend(fx.map(|(_, r)| r));
             // The armed projectiles' lights: session things, after the map's.
             rows.extend(rockets.iter());
+            rows.extend(caustics.iter());
             let packed: Vec<f32> = rows.iter().take(MAX_LIGHTS).flat_map(|r| r.iter()).copied().collect();
             self.light_count = packed.len() / 16;
             if lamps_moved {
@@ -2324,7 +2527,7 @@ impl Gfx {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
-                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().map(|r| {
+                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().chain(caustics.iter()).map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 }));
@@ -2379,8 +2582,7 @@ impl Gfx {
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
-        let materials = advanced.then_some(&self.hd_materials);
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials, uploaded: 0 };
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, uploaded: 0 };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -2685,7 +2887,7 @@ impl Gfx {
                 continue;
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (generation, size, self.lights_seen, self.fx_lights_seen, self.look_seen, self.renderer).hash(&mut h);
+            (generation, self.display, size, self.lights_seen, self.fx_lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
                     (self.textures.map_seen, self.gui.version, self.hd_materials.version).hash(&mut h);
@@ -2968,7 +3170,8 @@ impl Gfx {
         let [r, g, b] = fu.color;
         u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
         u.extend(fu.fog);
-        u.extend([r, g, b, self.light_count as f32]);
+        // (w: the water's clock.)
+        u.extend([r, g, b, self.water_time]);
         u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], if self.playing { 1.0 } else { 0.0 }]);
         u.extend(self.grid_params);
         // Advanced: the exposure, what an indoor reflection finds,
@@ -2980,7 +3183,7 @@ impl Gfx {
         u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
         let (_, right, up) = cam.basis();
         u.extend([right[0], right[1], right[2], fu.far]);
-        u.extend([up[0], up[1], up[2], 0.0]);
+        u.extend([up[0], up[1], up[2], if self.display == Display::SolidLit { 1.0 } else { 0.0 }]);
         // Advanced's environment: the sky's ambient, the sky
         // light volume, the reflections' fallbacks, the sun.
         let fx = self.hd_effects();
@@ -2988,7 +3191,9 @@ impl Gfx {
         let at = env.len() - 28;
         env[at..].copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
         u.extend(env);
-        let clear = if self.renderer == fio_app::renderers::Renderer::Advanced {
+        let clear = if self.display == Display::Wireframe {
+            wgpu::Color::BLACK
+        } else if self.renderer == fio_app::renderers::Renderer::Advanced {
             // The clear colour is a display colour too, held as
             // linear light like the rest of the HDR frame.
             let c = fog.map(|v| v.max(0.0));
@@ -3017,6 +3222,7 @@ impl Gfx {
         {
             fio_prof::scope!("shadow maps");
             let view = crate::passes::View {
+                display: self.display,
                 hd,
                 cam,
                 mirror,
@@ -3059,7 +3265,7 @@ impl Gfx {
         // anything blended) among it.
         let frame = hd.then(|| self.hd_frame(slot, cam));
         let mut reads = Reads::default();
-        for p in &self.passes {
+        for p in self.passes.iter().filter(|p| p.shown(self.display)) {
             p.reads(&mut reads);
         }
         if frame.as_ref().is_some_and(|f| f.fx.resolves()) {
@@ -3078,7 +3284,7 @@ impl Gfx {
         let plan = Plan::new(&reads, |st| {
             matches!(st, Stage::Opaque | Stage::Translucent)
                 || (shimmer && st == Stage::Decals)
-                || passes.iter().any(|p| p.stages().contains(&st))
+                || passes.iter().any(|p| p.shown(self.display) && p.stages().contains(&st))
         });
         if plan.splits() {
             self.frame_reads(slot, hd, &plan);
@@ -3094,6 +3300,7 @@ impl Gfx {
             _ => &self.light_bind,
         };
         let view = crate::passes::View {
+            display: self.display,
             hd,
             cam,
             mirror,
@@ -3103,7 +3310,7 @@ impl Gfx {
             device: &self.device,
             queue: &self.queue,
         };
-        for p in &mut self.passes {
+        for p in self.passes.iter_mut().filter(|p| p.shown(view.display)) {
             fio_prof::scope!(p.name());
             p.prepare(enc, &view);
         }
@@ -3137,7 +3344,7 @@ impl Gfx {
                     if let Some([x, y, w, h]) = self.view_part {
                         pass.set_scissor_rect(x, y, w, h);
                     }
-                    if self.tris.len > 0 {
+                    if self.tris.len > 0 && self.display != Display::Wireframe {
                         // The material maps (hd_material_gpu.rs).
                         pass.set_bind_group(3, &self.hd_materials.bind, &[]);
                         pass.set_pipeline(&self.pipeline_hd);
@@ -3147,8 +3354,11 @@ impl Gfx {
                     }
                     // The passes' own opaque surfaces (models), with their
                     // data too, so the resolve reflects them.
-                    for p in &self.passes {
-                        p.draw_surfaces(&mut pass, &view);
+                    // (Wireframe: lines, drawn with the passes of the stage.)
+                    if self.display != Display::Wireframe {
+                        for p in &self.passes {
+                            p.draw_surfaces(&mut pass, &view);
+                        }
                     }
                 }
                 let resolved = self.draw_stages(enc, slot, &view, &plan, None, Some((x, frame)), &mut work);
@@ -3173,6 +3383,10 @@ impl Gfx {
     fn hd_effects(&self) -> fio_app::hd::Effects {
         let mut fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
         fx.reflections &= !self.no_reflections;
+        if self.display == Display::Wireframe {
+            // Lines on black: nothing to occlude, reflect or bloom.
+            (fx.reflections, fx.ambient_occlusion, fx.bloom, fx.sun_shafts) = (false, 0.0, 0.0, 0.0);
+        }
         fx
     }
 
@@ -3292,7 +3506,8 @@ impl Gfx {
         pass.set_bind_group(1, &self.textures.bind, &[]);
         pass.set_bind_group(2, &self.light_bind, &[]);
         let mut lights = &self.light_bind;
-        if hd.is_none() && self.tris.len > 0 {
+        let wire = self.display == Display::Wireframe;
+        if hd.is_none() && self.tris.len > 0 && !wire {
             pass.set_pipeline(&self.pipeline);
             pass.set_vertex_buffer(0, self.tris.buf.slice(..));
             // The chunks the culling pass kept, in pool order.
@@ -3323,7 +3538,7 @@ impl Gfx {
                             work.hooks += 1;
                         }
                     }
-                    for p in passes {
+                    for p in passes.iter().filter(|p| p.shown(self.display)) {
                         let mut r = Reads::default();
                         p.reads(&mut r);
                         if r.at(st).hook {
@@ -3352,8 +3567,15 @@ impl Gfx {
                 // The apertures' shimmer over the opaque world (its copy).
                 self.portal.draw_shimmer(&mut pass, hd.is_some());
             }
-            for p in passes.iter().filter(|p| p.stages().contains(&st)) {
+            for p in passes.iter().filter(|p| p.stages().contains(&st) && p.shown(self.display)) {
                 p.draw(st, &mut pass, view);
+            }
+            if let (Stage::Opaque, Display::Overlay, Some(pipes)) = (st, self.display, &self.line_pipes) {
+                if self.tris.len > 0 {
+                    pass.set_pipeline(&pipes[usize::from(hd.is_some())]);
+                    pass.set_vertex_buffer(0, self.tris.buf.slice(..));
+                    pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
+                }
             }
             if slot == 0 && st == Stage::Opaque {
                 // The portal views over their apertures, the opaque world

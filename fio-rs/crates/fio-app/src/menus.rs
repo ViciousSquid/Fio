@@ -54,6 +54,8 @@ pub(super) enum A {
     SurfaceInspector,
     Autocaulk,
     DecalTool,
+    /// View > Opaque Triggers.
+    OpaqueTriggers,
     /// Not in the native editor yet.
     Todo,
 }
@@ -147,7 +149,7 @@ const VIEW: &[Item] = &[
     act("Restore Layout", "", A::RestoreLayout, ""),
     act("Reset Layout", "Ctrl+Shift+R", A::ResetLayout, ""),
     Item::Sep,
-    todo_check("Opaque Triggers", ""),
+    check("Opaque Triggers", "", A::OpaqueTriggers, "Trigger and gravity volumes filled; off: their edges"),
 ];
 
 /// `engine.view_filters.FILTERS`, plus Tool brushes and Nodraw (`fio_app::filters`).
@@ -419,6 +421,7 @@ impl App {
             A::Visgroups => self.ui.visgroups.open,
             A::SurfaceInspector => self.ui.surface.open,
             A::DecalTool => self.ui.decal.active,
+            A::OpaqueTriggers => self.ui.opaque_triggers,
             A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
             A::Thumb(k) => fio_app::asset_browser::THUMBNAIL_SIZES.get(k as usize).is_some_and(|(n, _)| *n == self.ui.assets.thumb_name),
             _ => false,
@@ -509,6 +512,7 @@ impl App {
             A::SurfaceInspector => self.toggle_surface_inspector(),
             A::Autocaulk => self.edit(fio_editor::Command::Autocaulk),
             A::DecalTool => self.set_decal_tool(!self.ui.decal.active),
+            A::OpaqueTriggers => self.ui.opaque_triggers = !self.ui.opaque_triggers,
             A::AssetBrowser => self.toggle_asset_browser(),
             A::Thumb(k) => self.set_thumbnail_size(k as usize),
             A::Todo => {}

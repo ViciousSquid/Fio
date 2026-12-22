@@ -283,6 +283,46 @@ pub fn brush_mesh(
     drawn
 }
 
+/// `brush_mesh` for the Solid Lit display: every brush but the see-through
+/// and editor-only ones -- water, nodraw and caulk faces included -- in its
+/// colour (`RenderTable.colour`), no textures.
+pub fn solid_mesh(
+    rec: &fio_json::Map,
+    flags: u16,
+    verts: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+) -> bool {
+    use crate::brush_shapes::{kind, Kind};
+    let shader = rec.get("shader").and_then(fio_json::Value::as_str);
+    if shader == Some("Glow") {
+        return brush_mesh(rec, flags, verts, indices, None);
+    }
+    if kind(rec, flags) != Some(Kind::Body) || shader == Some("Glass") {
+        return false;
+    }
+    let Some(shape) = brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid()) else {
+        return false;
+    };
+    let col = normalize_color(rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour")));
+    let from = indices.len();
+    for face in shape.faces().filter(|f| f.indices.len() >= 3) {
+        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let first = verts.len() as u32;
+        for &i in &face.indices {
+            let p = shape.mesh.verts[i as usize];
+            let mut v = [0.0; 16];
+            v[..3].copy_from_slice(&[p.x as f32, p.y as f32, p.z as f32]);
+            v[3..6].copy_from_slice(&n);
+            v[6..9].copy_from_slice(&col);
+            verts.push(v);
+        }
+        for t in 1..face.indices.len() as u32 - 1 {
+            indices.extend([first, first + t, first + t + 1]);
+        }
+    }
+    indices.len() > from
+}
+
 pub fn build_mesh(world: &World) -> Mesh {
     let mut m = Mesh {
         vertices: vec![],

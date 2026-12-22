@@ -28,15 +28,24 @@
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
 use super::{Build, ScenePass, Stage, Sync, View};
+use std::sync::OnceLock;
+
+use fio_app::brush_shapes::Display;
 use fio_app::models::{GpuMaterial, ModelInstance, Run, FADING};
 
 pub struct Models {
     /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
     /// opaque one writes the surfaces' data as well.
     pipes: [[wgpu::RenderPipeline; 2]; 2],
+    /// The Wireframe display's, Classic's and Advanced's, made when first
+    /// drawn.
+    wire: [OnceLock<wgpu::RenderPipeline>; 2],
+    maker: Maker,
     mat_layout: wgpu::BindGroupLayout,
     mat_buf: wgpu::Buffer,
     mat_bind: wgpu::BindGroup,
+    /// The material maps' `bound` it was made with.
+    bound: Option<u64>,
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
@@ -77,12 +86,73 @@ fn instances(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
-fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buf: &wgpu::Buffer) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("model materials"),
-        layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() }],
-    })
+fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buf: &wgpu::Buffer, maps: &crate::hd_material_gpu::HdMaterials) -> wgpu::BindGroup {
+    let mut entries = maps.entries();
+    entries.push(wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() });
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("model materials"), layout, entries: &entries })
+}
+
+/// What the pipelines are made from.
+struct Maker {
+    module: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    /// Classic's target's, Advanced's.
+    formats: [wgpu::TextureFormat; 2],
+    /// Written; tested alone.
+    depth: [wgpu::DepthStencilState; 2],
+}
+
+impl Maker {
+    /// `lines`: the triangles as lines, where the adapter has them.
+    fn pipe(&self, device: &wgpu::Device, entry: &str, hd: bool, blended: bool, surface: bool, lines: bool) -> wgpu::RenderPipeline {
+        let format = self.formats[usize::from(hd)];
+        let lines = lines && device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("models"),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: &self.module,
+                entry_point: Some("model_vs"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<fio_app::model_obj::ModelVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &VERTEX_ATTRS,
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<ModelInstance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &INSTANCE_ATTRS,
+                    }),
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format,
+                        blend: blended.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    // Advanced's opaque rows: the surfaces' data too.
+                    surface.then(|| crate::hd_post::DATA_FORMAT.into()),
+                ][..1 + usize::from(surface)],
+            }),
+            // Double-sided: an OBJ's winding is the asset's own.
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                polygon_mode: if lines { wgpu::PolygonMode::Line } else { wgpu::PolygonMode::Fill },
+                ..Default::default()
+            },
+            depth_stencil: Some(self.depth[usize::from(blended)].clone()),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
 }
 
 impl Models {
@@ -97,72 +167,43 @@ impl Models {
         let module = b.module("models", &wgsl);
         let mat_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("model materials"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &{
+                // The rows, then Advanced's material maps.
+                let mut entries = crate::hd_material_gpu::HdMaterials::layout_entries();
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                });
+                entries
+            },
         });
         let layout = b.layout("models", &[&mat_layout]);
-        let pipe = |entry: &str, format: wgpu::TextureFormat, blended: bool, surface: bool| {
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("models"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("model_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<fio_app::model_obj::ModelVertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &VERTEX_ATTRS,
-                        }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<ModelInstance>() as u64,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &INSTANCE_ATTRS,
-                        }),
-                    ],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format,
-                            blend: blended.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        // Advanced's opaque rows: the surfaces' data too.
-                        surface.then(|| crate::hd_post::DATA_FORMAT.into()),
-                    ][..1 + usize::from(surface)],
-                }),
-                // Double-sided: an OBJ's winding is the asset's own.
-                primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
-                depth_stencil: Some(b.depth(!blended)),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+        let maker = Maker {
+            module,
+            layout,
+            formats: [b.scene_format, b.hdr_format],
+            depth: [b.depth(true), b.depth(false)],
         };
         let mat_buf = storage(b.device, "model materials", 1024);
-        let mat_bind = bind(b.device, &mat_layout, &mat_buf);
+        let mat_bind = bind(b.device, &mat_layout, &mat_buf, b.materials);
         Models {
             pipes: [
-                [pipe("model_fs", b.scene_format, false, false), pipe("model_fs_blend", b.scene_format, true, false)],
+                [maker.pipe(b.device, "model_fs", false, false, false, false), maker.pipe(b.device, "model_fs_blend", false, true, false, false)],
                 // The opaque rows drawn in the world's pass (`draw_surfaces`).
-                [pipe("model_fs_hd", b.hdr_format, false, true), pipe("model_fs_hd_blend", b.hdr_format, true, false)],
+                [maker.pipe(b.device, "model_fs_hd", true, false, true, false), maker.pipe(b.device, "model_fs_hd_blend", true, true, false, false)],
             ],
+            wire: [OnceLock::new(), OnceLock::new()],
+            maker,
             mat_layout,
             mat_buf,
             mat_bind,
+            bound: Some(b.materials.bound),
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
             balls: Vec::new(),
@@ -181,6 +222,11 @@ impl Models {
         let [x, y, z] = view.cam.pos;
         let eye = [x, y, z, view.far];
         let mut bound: Option<usize> = None;
+        // Wireframe: one pipeline for every group, writing depth.
+        let wire = (view.display == Display::Wireframe).then(|| {
+            let entry = if view.hd { "model_wire_fs_hd" } else { "model_wire_fs" };
+            self.wire[usize::from(view.hd)].get_or_init(|| self.maker.pipe(view.device, entry, view.hd, false, false, true))
+        });
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
         for run in self.runs.iter().filter(|r| (r.class == FADING) == fading) {
@@ -196,7 +242,7 @@ impl Models {
                 }
                 let p = usize::from(blended);
                 if bound != Some(p) {
-                    pass.set_pipeline(&pipes[p]);
+                    pass.set_pipeline(wire.unwrap_or(&pipes[p]));
                     bound = Some(p);
                 }
                 for n in &near {
@@ -280,12 +326,19 @@ impl ScenePass for Models {
             let data: &[u8] = bytemuck::cast_slice(&models.materials);
             if data.len() as u64 > self.mat_buf.size() {
                 self.mat_buf = storage(s.device, "model materials", (data.len() as u64).next_power_of_two());
-                self.mat_bind = bind(s.device, &self.mat_layout, &self.mat_buf);
+                self.bound = None;
             }
             if !data.is_empty() {
                 s.queue.write_buffer(&self.mat_buf, 0, data);
                 s.uploaded += data.len();
             }
+            self.key += 1;
+        }
+        // Bound again when the rows' buffer or the material maps' textures
+        // were made again.
+        if self.bound != Some(s.materials.bound) {
+            self.bound = Some(s.materials.bound);
+            self.mat_bind = bind(s.device, &self.mat_layout, &self.mat_buf, s.materials);
             self.key += 1;
         }
         let size = std::mem::size_of::<ModelInstance>();
@@ -361,7 +414,7 @@ impl ScenePass for Models {
         let fading = stage == Stage::Decals;
         // Advanced's opaque groups of the standing rows were drawn in the
         // world's pass (`draw_surfaces`); their clear ones are drawn here.
-        let opaque = fading || !view.hd;
+        let opaque = fading || !view.hd || view.display == Display::Wireframe;
         self.draw_runs(pass, view, fading, opaque, true);
     }
 
@@ -382,7 +435,7 @@ struct ModelMat {
     surface: vec4<f32>,     // its roughness, metalness
     tex: u32,
     textured: u32,
-    pad0: u32,
+    solid: u32,             // its colour where nothing is textured (Solid Lit)
     pad1: u32,
 };
 @group(3) @binding(0) var<storage, read> model_mats: array<ModelMat>;
@@ -396,6 +449,8 @@ struct MO {
     // The group's texture's slot (`tex_map` is read in the vertex stage).
     @location(5) @interpolate(flat) tex: u32,
     @location(6) @interpolate(flat) pick: vec4<f32>,
+    // Its texture's material maps (`mat_row`), Advanced only.
+    @location(7) @interpolate(flat) maps: vec4<f32>,
 };
 @vertex fn model_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>,
                     @location(3) group: u32,
@@ -415,6 +470,8 @@ struct MO {
     o.alpha = n0.w;
     o.tex = tex_map[model_mats[o.mat].tex];
     o.pick = pick;
+    o.maps = vec4<f32>(0.0, 0.0, -1.0, 0.0);
+    if (model_mats[o.mat].textured == 1u) { o.maps = mat_row(model_mats[o.mat].tex); }
     return o;
 }
 // The lamps and light volumes of `fs` (lit.frag / textured.frag's loop)
@@ -430,7 +487,7 @@ fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) 
         let b = lights.l[6 * k + 1];
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
-        var to = a.xyz - wp;
+        var to = light_from(k, wp);
         var colour = b.rgb * cookie_tint(k, wp, cookie_px);
         if (shape.w > 0.0) {
             let off = abs(wp - lights.l[6 * k + 2].xyz);
@@ -461,8 +518,11 @@ fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) 
 }
 // The group's surface colour and opacity (texel x tint, or its colour),
 // or a negative opacity where the texel is cut out (alpha under 0.1).
-fn model_base(i: MO, m: ModelMat, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-    let t = texel(i.uv, i.tex, dx, dy);
+fn model_base(i: MO, m: ModelMat, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    let t = texel(uv, i.tex, dx, dy);
+    if (m.textured == 1u && u.up.w > 0.5) {
+        return vec4<f32>(unpack4x8unorm(m.solid).rgb, m.colour.a * i.alpha);
+    }
     if (m.textured == 1u) {
         if (t.a < 0.1) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); }
         return vec4<f32>(t.rgb * m.colour.rgb, t.a * m.colour.a * i.alpha);
@@ -473,9 +533,9 @@ fn model_classic(i: MO) -> vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     let cell = CELLS_OF(cell_bits(i.wp));
-    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
+    let cookie_px = light_pixel(i.wp, false);
     let m = model_mats[i.mat];
-    let s = model_base(i, m, dx, dy);
+    let s = model_base(i, m, i.uv, dx, dy);
     if (s.a < 0.0 || beyond(i.wp)) { discard; }
     let base = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
@@ -483,32 +543,57 @@ fn model_classic(i: MO) -> vec4<f32> {
     r += m.emissive.rgb;
     return vec4<f32>(mix(r, u.fog_col.rgb, fog_amount(i.wp)), s.a);
 }
+// The Wireframe display: its lines coloured by their distance.
+fn model_wire(i: MO) -> vec3<f32> {
+    if (beyond(i.wp)) { discard; }
+    return mix(wire_colour(i.wp), vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
+}
+@fragment fn model_wire_fs(i: MO) -> @location(0) vec4<f32> { return vec4<f32>(model_wire(i), 1.0); }
+@fragment fn model_wire_fs_hd(i: MO) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(model_wire(i)), 1.0); }
 @fragment fn model_fs(i: MO) -> @location(0) vec4<f32> { return model_classic(i); }
 @fragment fn model_fs_blend(i: MO) -> @location(0) vec4<f32> { return model_classic(i); }
 // Advanced: `_TEXTURED_MAIN` / `_LIT_MAIN`, then `fioShade` as `fs_hd`
 // (no sky: the map's lamps and ambient, the environment's one colour for
 // reflections, distance fog).
 fn model_hd(i: MO, blended: bool) -> vec4<f32> {
-    let dx = dpdx(i.uv);
-    let dy = dpdy(i.uv);
+    // (the texture LOD bias as a scale on the gradients, as in shade_hd)
+    let dx = dpdx(i.uv) * mat_params.p.y;
+    let dy = dpdy(i.uv) * mat_params.p.y;
     let cell = CELLS_OF(cell_bits(i.wp));
-    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
+    let cookie_px = light_pixel(i.wp, true);
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
     // A thin, two-sided surface seen from behind.
     if (dot(ng, to_eye) < 0.0) { ng = -ng; }
+    // The surface's own axes of u and v, in world units per repeat, from
+    // how the place and the coordinate change across the pixel; none, no
+    // normal map and no relief.
+    let px = dpdx(i.wp);
+    let py = dpdy(i.wp);
+    let det = dx.x * dy.y - dx.y * dy.x;
+    var tu = vec3<f32>(0.0);
+    var tv = vec3<f32>(0.0);
+    if (abs(det) > 1e-16) {
+        tu = (px * dy.y - py * dx.y) * (mat_params.p.y / det);
+        tv = (py * dx.x - px * dy.x) * (mat_params.p.y / det);
+    }
+    // Its texture's material maps: parallax first, so the texture (and its
+    // alpha test) is read where the maps are.
+    let ms = hd_surface(i.uv, i.maps, tu, tv, ng, to_eye, dx, dy);
+    let n = ms.n;
     // fioShade's spread of the normal across the pixel (taken here, while
     // every lane runs).
-    let nx = dpdx(ng);
-    let ny = dpdy(ng);
+    let nx = dpdx(n);
+    let ny = dpdy(n);
     let m = model_mats[i.mat];
-    let s = model_base(i, m, dx, dy);
+    let s = model_base(i, m, ms.uv, dx, dy);
     if (s.a < 0.0 || beyond(i.wp)) { discard; }
     let picked = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var albedo: vec3<f32>;
     var emission = to_lin(m.hd_emissive.rgb) * EMISSIVE_GAIN;
     if (m.textured == 1u) {
         albedo = to_lin(picked);
+        emission += albedo * ms.glow;
     } else {
         // An overbright colour is a light source.
         let over = max(picked.r, max(picked.g, picked.b));
@@ -517,15 +602,15 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     }
     var rough = u.hd.w;
     var metal = u.hd_fog.w;
-    if (m.hd_emissive.w > 0.5) {
+    // The maps say it for a texture that has them.
+    if (i.maps.z >= 0.0) {
+        rough = ms.rough;
+        metal = ms.metal;
+    } else if (m.hd_emissive.w > 0.5) {
         rough = m.surface.x;
         metal = m.surface.y;
     }
-    // Material maps (normal, occlusion / roughness / metalness, emission)
-    // for a textured group belong here, as for the world's surfaces: they
-    // would turn `ng`, set `rough` / `metal`, darken the ambient and add
-    // `albedo * glow` to `emission`. Not drawn yet (the material-map lane).
-    let n = ng;
+    let occlusion = ms.occlusion;
     // fioShade.
     let eye_dist = length(to_eye);
     let v = to_eye / max(eye_dist, 1e-4);
@@ -536,9 +621,9 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let diffuse = albedo * (1.0 - metal);
     let nov = max(dot(n, v), 1e-3);
     let open = sky_visible(i.wp, ng);
-    var result = diffuse * (sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz));
+    var result = diffuse * (sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz)) * occlusion;
     let sf = surf(n, v, diffuse, f0, rough);
-    result += sun_light(sf, i.wp, ng, 1.0);
+    result += sun_light(sf, i.wp, ng, occlusion);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
       while (bits != 0u) {
@@ -548,7 +633,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         let lin = lights.l[6 * k + 5];
-        let to = a.xyz - i.wp;
+        let to = light_from(k, i.wp);
         var radiance: vec3<f32>;
         var l: vec3<f32>;
         if (shape.w > 0.0) {
@@ -585,10 +670,10 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let traced = u.refl_fallback.w < 0.5 && solid && rough < 0.5;
     if (u.refl_fallback.w < 0.5) {
         if (solid && !traced) {
-            result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov);
+            result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov) * mix(1.0, occlusion, 0.7);
         }
     } else {
-        result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov);
+        result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov) * occlusion;
     }
     result += emission;
     result = haze(result, i.wp, v, eye_dist, open);

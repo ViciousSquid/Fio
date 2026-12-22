@@ -64,6 +64,7 @@
 //! draws Classic into the scene target and Advanced into the HDR target
 //! (`View::hd`), building one pipeline per target format ([`Build`]).
 
+use fio_app::brush_shapes::Display;
 use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
@@ -73,6 +74,7 @@ mod debug_draw;
 mod effects;
 mod models;
 mod placed_decals;
+mod shapes;
 pub mod shadows;
 pub mod sun_map;
 mod fog_volumes;
@@ -239,6 +241,10 @@ pub struct Build<'a> {
     /// The 3D shader's WGSL (`U`, `texel`, `fio_light`, fog, the HD
     /// helpers): a pass's module is this plus its own entry points.
     pub prelude: &'a str,
+    /// Advanced's material maps (none yet): a pass whose textures have them
+    /// adds [`HdMaterials::layout_entries`](crate::hd_material_gpu::HdMaterials)
+    /// to its own group.
+    pub materials: &'a crate::hd_material_gpu::HdMaterials,
     /// Classic's target, Advanced's, and the depth buffer's.
     pub scene_format: wgpu::TextureFormat,
     pub hdr_format: wgpu::TextureFormat,
@@ -283,8 +289,10 @@ pub struct Sync<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub scene: &'a mut Scene,
-    /// Advanced's material maps, while it draws (the terrain's layers').
-    pub materials: Option<&'a crate::hd_material_gpu::HdMaterials>,
+    /// Advanced's material maps.
+    pub materials: &'a crate::hd_material_gpu::HdMaterials,
+    /// Whether Advanced draws.
+    pub advanced: bool,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
 }
@@ -292,6 +300,8 @@ pub struct Sync<'a> {
 /// One view a pass draws into.
 #[allow(dead_code)] // `groups`: for the offscreen passes (shadows, portals).
 pub struct View<'a> {
+    /// The Display box's mode.
+    pub display: Display,
     /// Advanced (the HDR target) or Classic (the scene target).
     pub hd: bool,
     pub cam: &'a Camera,
@@ -324,6 +334,12 @@ pub trait ScenePass: Send {
     /// the scene's lights and look (already in the view's key): a version
     /// that moves whenever what it draws changes.
     fn key(&self) -> u64;
+
+    /// Whether it draws in this display mode (Wireframe leaves out what is
+    /// seen through, Solid Lit what is painted on).
+    fn shown(&self, _display: Display) -> bool {
+        true
+    }
 
     /// Offscreen work before the view's pass, for a view that is drawn.
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>) {}
@@ -402,6 +418,9 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(effects::Effects::new(b, fx.clone())),
         Box::new(sprites::Sprites::new(b)),
         Box::new(sky::Sky::new(b, sky.clone())),
+        Box::new(shapes::Wire::new(b)),
+        // The volumes of one stage before the water, as Python draws them.
+        Box::new(shapes::Tools::new(b)),
         Box::new(water::Water::new(b, sky, fx)),
         Box::new(glass::Glass::new(b)),
         Box::new(fog_volumes::FogVolumes::new(b)),

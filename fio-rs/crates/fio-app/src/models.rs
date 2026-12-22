@@ -67,7 +67,10 @@ pub struct GpuMaterial {
     /// is textured.
     pub tex: u32,
     pub textured: u32,
-    pub _pad: [u32; 2],
+    /// The colour a textured group is shaded in where nothing is textured
+    /// (the Solid Lit display), as `unpack4x8unorm` reads it.
+    pub solid: u32,
+    pub _pad: u32,
 }
 
 /// The classes the model pass draws, in draw order.
@@ -337,19 +340,7 @@ fn loader(
                 let staged = parsed.map(|p| match p {
                     Err((g, tex)) => Staged::Gltf(g, tex),
                     Ok((file, d)) => {
-                        let mut materials = Vec::new();
-                        if let Some(lib) = &d.mtllib {
-                            let dir = file.rfind('/').map_or("", |i| &file[..i]);
-                            if let Some(mtl) = model_obj::join_confined(&[dir, lib]) {
-                                if let Some(text) =
-                                    assets.bytes(&mtl).and_then(|b| String::from_utf8(b).ok())
-                                {
-                                    let mtl_dir =
-                                        mtl.rfind('/').map_or("", |i| &mtl[..i]).to_string();
-                                    model_obj::parse_mtl(&text, &mtl_dir, &mut materials);
-                                }
-                            }
-                        }
+                        let materials = model_obj::load_materials(&mut assets, &file, &d);
                         let refs: Vec<Option<TexRef>> = materials
                             .iter()
                             .map(|(_, m)| {
@@ -431,6 +422,12 @@ fn tinted(c: [f32; 3], tint: Option<[f32; 3]>) -> [f32; 3] {
         Some(t) => [c[0] * t[0], c[1] * t[1], c[2] * t[2]],
         None => c,
     }
+}
+
+/// A colour packed for the shader's `unpack4x8unorm`.
+fn unorm8(c: [f32; 3]) -> u32 {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    b(c[0]) | b(c[1]) << 8 | b(c[2]) << 16 | 255 << 24
 }
 
 pub struct Models {
@@ -717,7 +714,11 @@ impl Models {
                     surface: [0.0; 4],
                     tex,
                     textured: 1,
-                    _pad: [0; 2],
+                    solid: unorm8(tinted(
+                        mesh.groups.first().map_or([0.8; 3], |g| g.colour),
+                        tint,
+                    )),
+                    _pad: 0,
                 });
                 self.recipe_draw[r] = Some(RecipeDraw {
                     model,
@@ -738,6 +739,9 @@ impl Models {
                             .as_deref()
                             .and_then(|t| t.lookup_path(&e.key))
                             .unwrap_or(crate::textures::MISSING);
+                        if let Some(t) = textures.as_deref_mut() {
+                            t.note_model(tex, &e.key, Some(&e.bytes));
+                        }
                         (tint.unwrap_or(white), tex, 1)
                     }
                     Some(TexRef {
@@ -747,10 +751,16 @@ impl Models {
                     }) => {
                         let tex = match textures.as_deref_mut() {
                             None => crate::textures::MISSING,
-                            Some(t) => direct
-                                .as_deref()
-                                .and_then(|p| t.resolve_path(p))
-                                .unwrap_or_else(|| t.resolve(name).0),
+                            Some(t) => match direct.as_deref() {
+                                Some(p) => match t.resolve_path(p) {
+                                    Some(id) => {
+                                        t.note_model(id, p, None);
+                                        id
+                                    }
+                                    None => t.resolve(name).0,
+                                },
+                                None => t.resolve(name).0,
+                            },
                         };
                         (tint.unwrap_or(white), tex, 1)
                     }
@@ -766,7 +776,8 @@ impl Models {
                     surface: s.map_or([0.0; 4], |s| [s[0], s[1], 0.0, 0.0]),
                     tex,
                     textured,
-                    _pad: [0; 2],
+                    solid: unorm8(tinted(g.colour, tint)),
+                    _pad: 0,
                 });
             }
             self.recipe_draw[r] = Some(RecipeDraw {
