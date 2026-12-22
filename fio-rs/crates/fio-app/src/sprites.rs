@@ -433,10 +433,6 @@ impl Gait {
     }
 }
 
-/// Whether every look has its `top_pistol_*` and `top_unarmed_*` pictures.
-/// Until then a player seen from above holds the long gun, whatever they have.
-const HANDS_DRAWN: bool = false;
-
 /// The pictures a player who looks like `look` may need, to load together:
 /// standing up, or from above.
 fn body_images(look: &Look, pose: Pose) -> Vec<String> {
@@ -451,13 +447,12 @@ fn body_images(look: &Look, pose: Pose) -> Vec<String> {
         // Whatever is in hand: a change of weapon is no time to load.
         Pose::Ground { .. } => ["top", "top_pistol"]
             .iter()
-            .take(if HANDS_DRAWN { 2 } else { 1 })
             .flat_map(|top| {
                 let steps = (1..=4).flat_map(move |n| [format!("{top}_walk_{n}"), format!("{top}_shoot_walk_{n}")]);
                 [format!("{top}_idle"), format!("{top}_shoot")].into_iter().chain(steps)
             })
-            .chain(HANDS_DRAWN.then(|| "top_unarmed_idle".to_string()))
-            .chain((1..=4).filter(|_| HANDS_DRAWN).map(|n| format!("top_unarmed_walk_{n}")))
+            .chain(["top_unarmed_idle".to_string()])
+            .chain((1..=4).map(|n| format!("top_unarmed_walk_{n}")))
             .collect(),
     };
     names.iter().map(|n| look.picture(n)).collect()
@@ -473,7 +468,6 @@ fn body_image(look: &Look, b: &Body, eye: [f64; 3], walk: Option<u8>) -> String 
             (firing, format!("_{view}"), "")
         }
         Pose::Ground { frame, held } => {
-            let held = if HANDS_DRAWN { held } else { InHand::Long };
             let top = match held {
                 InHand::Nothing => "top_unarmed_",
                 InHand::Pistol => "top_pistol_",
@@ -1521,7 +1515,6 @@ mod tests {
             assert!(body_images(&Look::new("hazmat", "", ""), b.pose).contains(&path));
             // They hold what they have in hand, or nothing.
             for (held, top) in [(InHand::Pistol, "top_pistol_"), (InHand::Nothing, "top_unarmed_")] {
-                let (held, top) = if HANDS_DRAWN { (held, top) } else { (InHand::Long, "top_") };
                 let b = body(Pose::Ground { frame, held });
                 let path = body_image(&Look::new("hazmat", "", ""), &b, eye, walk);
                 let name = if held == InHand::Nothing { name.replace("shoot", "idle") } else { name.to_string() };
