@@ -14,7 +14,8 @@ use fio_world::{Handle, World};
 use crate::ai::{pos32, props, v3, Cx, MonsterAi};
 use crate::constants::{monster_eye_rise, MONSTER_SIGHT_RANGE};
 use crate::projectile::owner_handle;
-use crate::props::{py_int, team, truthy};
+use crate::props::{hunts_player, py_int, truthy};
+use crate::table::{MODE_CHASE, TARGET_NONE};
 
 /// What a sight line shows, by its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +77,19 @@ impl MonsterAi {
         }
     }
 
+    /// The monster this one goes for of its own accord: its row's target in
+    /// the last tick, else (its tick was not a row's) searched for now.
+    pub fn enemy_of(&self, world: &World, monster: Handle) -> Option<Handle> {
+        let t = &self.table;
+        match t.row_of.get(&monster) {
+            Some(&r) if r < t.count && t.mode[r] == MODE_CHASE && t.target[r] > TARGET_NONE => {
+                let row = usize::try_from(t.target[r]).ok()?; // else the player
+                t.monsters.get(row).copied()
+            }
+            _ => self.find_closest_enemy_scalar(world, monster, MONSTER_SIGHT_RANGE),
+        }
+    }
+
     /// The sight lines as the tick left the monsters.
     pub(crate) fn watch_sight(&mut self, cx: &Cx) {
         let Some(mut watch) = self.watch.take() else {
@@ -120,14 +134,26 @@ impl MonsterAi {
         let turned_on = turned_on
             .and_then(owner_handle)
             .filter(|&a| cx.world.things.row(a).is_some() && !truthy(props(cx.world, a), "dead"));
-        let foe = || {
-            let mine = team(p).filter(|t| !t.is_empty())?;
-            self.find_closest_enemy_scalar(cx, h, mine, MONSTER_SIGHT_RANGE)
-        };
+        let foe = || self.find_closest_enemy_scalar(cx.world, h, MONSTER_SIGHT_RANGE);
         let monster = match named {
             Some(_) => None,
             None => turned_on.or_else(foe),
         };
+        if !hunts_player(p) && monster.is_none() {
+            // An ally with nobody to fight, or sent somewhere: to there.
+            if let Some(t) = named {
+                let (eye, _) = self.eye_line(cx, h, me, me, None);
+                let to = pos32(cx.world, t);
+                let clear = cx.grid.has_line_of_sight(eye, to, true);
+                let sight = if clear { Sight::Clear } else { Sight::Blocked };
+                out.push(SightLine {
+                    from: eye,
+                    to,
+                    sight,
+                });
+            }
+            return;
+        }
         let target = match (named, monster) {
             (Some(t), _) | (None, Some(t)) => pos32(cx.world, t),
             _ => cx.player.pos,

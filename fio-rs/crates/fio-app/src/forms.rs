@@ -1578,7 +1578,7 @@ pub const MONSTER: &[Field] = &[
                 key: "team",
                 label: "Team",
                 items: &["(none)", "1", "2", "3", "player"],
-                tip: "Monsters on DIFFERENT teams are enemies",
+                tip: "(none): attacks the player and takes no side among monsters.\n1, 2, 3: attacks monsters of every other team, else the player.\nplayer: on the player's side; attacks the monsters that hunt the player.",
             },
             Field::When {
                 cond: Cond::Is("monster_type", "flying", "human"),
@@ -1622,10 +1622,10 @@ pub const MONSTER: &[Field] = &[
             },
             Field::Check {
                 key: "wake_on_sight",
-                label: "Wake when sees player",
+                label: "Wake when sees enemy",
                 default: true,
                 invert: false,
-                tip: "Auto-wakes when player enters sight range",
+                tip: "Wakes when an enemy comes within sight range: the player,\nor a monster of an enemy team",
             },
             Field::Check { key: "dead", label: "Dead", default: false, invert: false, tip: "Placed in dead/inactive state at level start" },
             Field::Check {
@@ -1633,7 +1633,7 @@ pub const MONSTER: &[Field] = &[
                 label: "Non-hostile",
                 default: false,
                 invert: false,
-                tip: "Never chases or attacks the player: it patrols and\ninvestigates noises, as monsters do under notarget",
+                tip: "A neutral NPC: never attacks anyone, even when hurt.\nIt patrols and looks into noises. Leave Team at (none)\nand no monster attacks it either.",
             },
             Field::Check {
                 key: "portal_aware",

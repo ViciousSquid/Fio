@@ -144,8 +144,8 @@ Evaluated top to bottom each tick for each monster.
 | --- | --- |
 | `triggered` true | Stays asleep; ignores sight and sound. Only the `Wake` input wakes it. |
 | `wake_on_sight` false | Wakes immediately. |
-| Player within `MONSTER_SIGHT_RANGE` (straight-line distance; no line-of-sight test) | Wakes. |
-| It has a `team` and a living, visible monster of another team is within `MONSTER_SIGHT_RANGE` | Wakes. |
+| Player within `MONSTER_SIGHT_RANGE` (straight-line distance; no line-of-sight test), unless its team is `player` (*new in 4.0*) | Wakes. |
+| It has a `team` and a living, visible enemy monster (see [Teams](#teams)) is within `MONSTER_SIGHT_RANGE` | Wakes. |
 | `can_hear` and it hears a player noise (`alerts.hear`: from the last 2 s, within hearing range, along a clear line) | Wakes, already alerted toward the noise (yellow "!"). |
 | Otherwise | Stays asleep. |
 
@@ -161,8 +161,10 @@ Being hurt also wakes it (`_apply_monster_damage` sets `awake`; a hurt from an a
 
 1. `target_name` (set by the `SetTarget` input): the named entity's position. An empty string or an unresolved name removes the override.
 2. `_aggro_target`: the monster that last damaged this one, while it is alive.
-3. Team targeting: with a non-empty `team`, the nearest living, non-hidden monster of a different non-empty team within `MONSTER_SIGHT_RANGE`.
-4. The player.
+3. Team targeting: with a non-empty `team`, the nearest living, non-hidden enemy monster (see [Teams](#teams)) within `MONSTER_SIGHT_RANGE`.
+4. The player. *New in 4.0:* for a monster of team `player`, nobody: it goes on to step 9.
+
+*New in 4.0:* a monster of team `player` fights a monster that `SetTarget` names until it is dead, whoever it is, and only walks to anything else named.
 
 **8. In sight** (squared distance to the target ≤ `MONSTER_SIGHT_RANGE²`) → *chase*:
 
@@ -319,7 +321,25 @@ After any attack: the type's shoot sound is queued and `OnAttack` fires. Before 
 
 ## Teams
 
-`team` is a free string. An empty team is neutral: a neutral monster never team-targets and is never team-targeted. Monsters with different non-empty teams are enemies and are preferred over the player; same-team monsters never hit each other by crossfire or projectile. The nearest-enemy search is answered for all monsters at once per tick (`_enemy_batch` → `_nearest_enemy_rows`): a single N×N distance matrix for small or many-team populations (up to 1024 monsters), per-team blocks otherwise.
+`team` is a free string. An empty team takes no side: such a monster never team-targets, and only team `player` team-targets it. Monsters with different non-empty teams are enemies and are preferred over the player; same-team monsters never hit each other by crossfire or projectile. The nearest-enemy search is answered for all monsters at once per tick (`_enemy_batch` → `_nearest_enemy_rows`): a single N×N distance matrix for small or many-team populations (up to 1024 monsters), per-team blocks otherwise.
+
+### The player's team
+
+*New in 4.0.* Team `player` is the player's own side; in 3.x it is a team like any other. Who goes for whom of its own accord (`fio-ai`, `props::hostile`):
+
+| Monster | The player | Team (none) | Another team | Team `player` |
+| --- | --- | --- | --- | --- |
+| Team (none) | yes | no | no | no |
+| Team `1`, `2`, `3` or any other name | when no enemy monster is near | no | yes | yes |
+| Team `player` | no | yes, unless `non_hostile` | yes, unless `non_hostile` | no |
+| `non_hostile`, any team | no | no | no | no |
+
+* An ally never chases, shoots or shouts about the player, and never fires `OnSeePlayer` or `OnLostPlayer`; `OnAttack` fires for its shots at monsters. The red "!" shows over it when it meets an enemy monster.
+* The player's shots and projectiles pass an ally by, and its projectiles pass the player by, as between monsters of one team. Explosions hurt everybody.
+* With nobody to fight it patrols; without a patrol it returns to its post, where it first stood. It investigates noises, but not the player's own shots, splashes and steps through portals.
+* A monster of another team, or of none, whose shot at the player strikes an ally in the way is fought like any that hurts a monster.
+
+A monster that is `non_hostile` and has no team is a neutral NPC: no monster of any team goes for it, and it does not fight back.
 
 ## MonsterTable
 

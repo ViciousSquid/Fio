@@ -69,7 +69,7 @@
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::MONSTER_KIND;
 use fio_ai::projectile::{owner_handle, PLAYER_PROJECTILE_OWNER};
-use fio_ai::props::{py_int, radians};
+use fio_ai::props::{py_int, radians, TEAM_PLAYER};
 use fio_geometry::kinds::{self, PASS_SHOTS};
 use fio_geometry::placement::world_box;
 use fio_geometry::GeoCache;
@@ -440,7 +440,11 @@ impl Arms {
 
     /// `carried_loadout()`: what the player takes through a level change.
     pub fn loadout(&self) -> Loadout {
-        Loadout { active: self.active, weapons: self.weapons, ammo: self.ammo }
+        Loadout {
+            active: self.active,
+            weapons: self.weapons,
+            ammo: self.ammo,
+        }
     }
 
     /// `restore_loadout(loadout)`, once Play has started on the new level.
@@ -792,6 +796,11 @@ impl Arms {
                 if truthy(p, "dead") || truthy(p, "hidden") {
                     continue;
                 }
+                // The player's allies: a shot passes them by, as a
+                // monster's does its own team (Rust only).
+                if !fio_ai::props::hunts_player(p) {
+                    continue;
+                }
                 let (centre, radius) = hit_sphere(t.pos[r].to_array(), p);
                 self.monsters.push(t.handle(r));
                 self.centres
@@ -1075,7 +1084,7 @@ impl Arms {
             if stopped {
                 continue;
             }
-            if player_can_be_hit && owner_id != PLAYER_PROJECTILE_OWNER {
+            if player_can_be_hit && hits_player(cx.parts.world, owner_id) {
                 let d = [
                     at[0] - player_at[0],
                     at[1] - player_at[1],
@@ -1098,9 +1107,7 @@ impl Arms {
             let owner = owner_handle(owner_id);
             let hit = {
                 let t = &cx.parts.world.things;
-                let owner_team = owner
-                    .and_then(|o| t.row(o))
-                    .and_then(|r| fio_ai::props::team(&t.props[r]));
+                let owner_team = team_of(cx.parts.world, owner_id);
                 cx.monsters.handles().iter().copied().find(|&m| {
                     if Some(m) == owner {
                         return false;
@@ -1268,7 +1275,8 @@ impl Arms {
         }
         let store = &cx.monsters.combat.projectiles;
         let owner_id = store.owner_id[i];
-        if owner_id != PLAYER_PROJECTILE_OWNER && player_can_be_hit {
+        let owner_team = team_of(cx.parts.world, owner_id);
+        if player_can_be_hit && hits_player(cx.parts.world, owner_id) {
             if let Some(t) = ray_sphere(prev, u, player_at, PROJECTILE_PLAYER_RADIUS) {
                 if t < best {
                     best = t;
@@ -1277,9 +1285,6 @@ impl Arms {
         }
         let owner = owner_handle(owner_id);
         let t = &cx.parts.world.things;
-        let owner_team = owner
-            .and_then(|o| t.row(o))
-            .and_then(|r| fio_ai::props::team(&t.props[r]));
         let radius = PROJECTILE_MONSTER_RADIUS;
         let (lo_x, hi_x) = (sx.min(ex) - radius, sx.max(ex) + radius);
         let (lo_z, hi_z) = (sz.min(ez) - radius, sz.max(ez) + radius);
@@ -1327,6 +1332,21 @@ impl Arms {
         ];
         true
     }
+}
+
+/// The team of whoever a projectile belongs to; the player's own is
+/// [`TEAM_PLAYER`] (Rust only).
+fn team_of(world: &World, owner_id: i64) -> Option<&str> {
+    if owner_id == PLAYER_PROJECTILE_OWNER {
+        return Some(TEAM_PLAYER);
+    }
+    let row = world.things.row(owner_handle(owner_id)?)?;
+    fio_ai::props::team(&world.things.props[row])
+}
+
+/// Whether a projectile hurts the player: not theirs, nor an ally's.
+fn hits_player(world: &World, owner_id: i64) -> bool {
+    team_of(world, owner_id) != Some(TEAM_PLAYER)
 }
 
 fn truthy(p: &Map, key: &str) -> bool {
