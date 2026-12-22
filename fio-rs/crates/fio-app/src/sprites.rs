@@ -44,7 +44,7 @@
 use crate::monster_looks::Look;
 use fio_sim::entity_rows::{render_kind, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
-use fio_sim::play_camera::{Body, Pose};
+use fio_sim::play_camera::{Body, InHand, Pose};
 
 /// One billboard: what `sprite.vert` reads per instance, and the pickup
 /// pass's columns (`PICKUP_INSTANCE_FLOATS`).
@@ -433,6 +433,10 @@ impl Gait {
     }
 }
 
+/// Whether every look has its `top_pistol_*` and `top_unarmed_*` pictures.
+/// Until then a player seen from above holds the long gun, whatever they have.
+const HANDS_DRAWN: bool = false;
+
 /// The pictures a player who looks like `look` may need, to load together:
 /// standing up, or from above.
 fn body_images(look: &Look, pose: Pose) -> Vec<String> {
@@ -444,9 +448,16 @@ fn body_images(look: &Look, pose: Pose) -> Vec<String> {
             })
             .chain(["dead".to_string()])
             .collect(),
-        Pose::Ground { .. } => ["top_idle".to_string(), "top_shoot".to_string()]
-            .into_iter()
-            .chain((1..=4).flat_map(|n| [format!("top_walk_{n}"), format!("top_shoot_walk_{n}")]))
+        // Whatever is in hand: a change of weapon is no time to load.
+        Pose::Ground { .. } => ["top", "top_pistol"]
+            .iter()
+            .take(if HANDS_DRAWN { 2 } else { 1 })
+            .flat_map(|top| {
+                let steps = (1..=4).flat_map(move |n| [format!("{top}_walk_{n}"), format!("{top}_shoot_walk_{n}")]);
+                [format!("{top}_idle"), format!("{top}_shoot")].into_iter().chain(steps)
+            })
+            .chain(HANDS_DRAWN.then(|| "top_unarmed_idle".to_string()))
+            .chain((1..=4).filter(|_| HANDS_DRAWN).map(|n| format!("top_unarmed_walk_{n}")))
             .collect(),
     };
     names.iter().map(|n| look.picture(n)).collect()
@@ -461,7 +472,15 @@ fn body_image(look: &Look, b: &Body, eye: [f64; 3], walk: Option<u8>) -> String 
             let view = view_rotation(b.pos, b.angle.to_degrees(), eye) + 1;
             (firing, format!("_{view}"), "")
         }
-        Pose::Ground { frame } => (frame == "player_shoot_g", String::new(), "top_"),
+        Pose::Ground { frame, held } => {
+            let held = if HANDS_DRAWN { held } else { InHand::Long };
+            let top = match held {
+                InHand::Nothing => "top_unarmed_",
+                InHand::Pistol => "top_pistol_",
+                InHand::Long => "top_",
+            };
+            (frame == "player_shoot_g" && held != InHand::Nothing, String::new(), top)
+        }
     };
     let name = match (walk, firing) {
         (Some(n), true) => format!("{top}shoot_walk_{}{view}", n + 1),
@@ -476,7 +495,7 @@ fn body_image(look: &Look, b: &Body, eye: [f64; 3], walk: Option<u8>) -> String 
 fn standing(b: &Body) -> Body {
     let pose = match b.pose {
         Pose::Marine { dead, grounded, .. } => Pose::Marine { firing: false, dead, grounded },
-        Pose::Ground { .. } => Pose::Ground { frame: "player1" },
+        Pose::Ground { held, .. } => Pose::Ground { frame: "player1", held },
     };
     Body { pose, ..*b }
 }
@@ -1067,7 +1086,7 @@ impl Sprites {
         use fio_sim::entity_rows::{monster_sprite_candidates, MonsterState};
         let mut paths: Vec<String> = Vec::new();
         for look in looks {
-            for pose in [Pose::Marine { firing: false, dead: false, grounded: true }, Pose::Ground { frame: "player1" }] {
+            for pose in [Pose::Marine { firing: false, dead: false, grounded: true }, Pose::Ground { frame: "player1", held: InHand::Long }] {
                 paths.extend(body_images(look, pose));
             }
         }
@@ -1496,10 +1515,19 @@ mod tests {
         assert_eq!(body_image(&look, &marine, eye, Some(1)), format!("{at}/helmet_variant2/shoot_walk_2_1.png"));
         assert_eq!(body_image(&Look::default(), &marine, eye, None), format!("{at}/shoot_1.png"));
         for (frame, walk, name) in [("player1", None, "top_idle"), ("player2_g", Some(0), "top_walk_1"), ("player_shoot_g", None, "top_shoot")] {
-            let b = body(Pose::Ground { frame });
+            let b = body(Pose::Ground { frame, held: InHand::Long });
             let path = body_image(&Look::new("hazmat", "", ""), &b, eye, walk);
             assert_eq!(path, format!("{at}/hazmat/{name}.png"));
             assert!(body_images(&Look::new("hazmat", "", ""), b.pose).contains(&path));
+            // They hold what they have in hand, or nothing.
+            for (held, top) in [(InHand::Pistol, "top_pistol_"), (InHand::Nothing, "top_unarmed_")] {
+                let (held, top) = if HANDS_DRAWN { (held, top) } else { (InHand::Long, "top_") };
+                let b = body(Pose::Ground { frame, held });
+                let path = body_image(&Look::new("hazmat", "", ""), &b, eye, walk);
+                let name = if held == InHand::Nothing { name.replace("shoot", "idle") } else { name.to_string() };
+                assert_eq!(path, format!("{at}/hazmat/{}.png", name.replace("top_", top)));
+                assert!(body_images(&Look::new("hazmat", "", ""), b.pose).contains(&path));
+            }
         }
     }
 

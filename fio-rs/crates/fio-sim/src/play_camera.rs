@@ -96,6 +96,27 @@ const WALK_FPS: f64 = 6.0;
 const MOVE_EPSILON: f64 = 0.75;
 const SHOOT_HOLD: f64 = 0.18;
 
+/// What a player seen from above has in their hands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InHand {
+    /// No weapon, or an item that is none (a cigarette, a glass).
+    Nothing,
+    Pistol,
+    /// Held in both hands: the shotgun, the rocket launcher.
+    Long,
+}
+
+impl InHand {
+    /// With the item of this slot in hand (`items::ITEM_IDS`).
+    fn of(slot: Option<usize>) -> InHand {
+        match slot {
+            Some(0) => InHand::Pistol,
+            Some(1 | 2) => InHand::Long,
+            _ => InHand::Nothing,
+        }
+    }
+}
+
 /// How the player's own body is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pose {
@@ -108,7 +129,7 @@ pub enum Pose {
     },
     /// Lying on the ground, seen from above, turned as the player faces:
     /// `SpriteController.frame()`.
-    Ground { frame: &'static str },
+    Ground { frame: &'static str, held: InHand },
 }
 
 /// The player as others see them, for the cameras that show them.
@@ -457,7 +478,7 @@ impl PlaySession {
             size: [128.0; 2],
             up: [0.0, 1.0, 0.0],
             alpha: 1.0,
-            pose: Pose::Ground { frame },
+            pose: Pose::Ground { frame, held: InHand::of(p.arms.active) },
         }
     }
 
@@ -876,5 +897,12 @@ mod tests {
         }
         assert_eq!(CameraMode::parse("topdown"), Some(CameraMode::Overhead));
         assert_eq!(CameraMode::parse("side"), None);
+    }
+
+    #[test]
+    fn what_is_in_hand_is_what_is_seen_from_above() {
+        let held = [None, Some(0), Some(1), Some(2), Some(3), Some(4)].map(InHand::of);
+        let (none, long) = (InHand::Nothing, InHand::Long);
+        assert_eq!(held, [none, InHand::Pistol, long, long, none, none]);
     }
 }
