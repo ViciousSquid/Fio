@@ -25,6 +25,9 @@ pub(crate) struct FormState {
     /// The fields are an entity's properties (`forms::set_thing`), not a
     /// brush.
     pub thing: bool,
+    /// The eye by an entity's hearing range or blast radius: its circle
+    /// shows in the 2D views.
+    pub eye: bool,
     /// An entity page's path nodes and cutscene files.
     pub lists: forms::Lists,
     /// The entity's own name (a path node is not its own Next Node).
@@ -195,6 +198,28 @@ fn combo_tip(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, widt
     ui.add_enabled_ui(enabled, |ui| crate::qt::combo(ui, r, id, idx, labels)).inner
 }
 
+/// The eye button (`assets/ui/controls/eye.svg`), orange while it is on.
+fn eye(ui: &mut egui::Ui, on: &mut bool, t: &str) {
+    let (r, resp) = ui.allocate_exact_size(vec2(34.0, 24.0), Sense::click());
+    let fill = match (*on, resp.hovered()) {
+        (_, true) => egui::Color32::from_rgb(0x5a, 0x7a, 0x82),
+        (true, _) => egui::Color32::from_rgb(0xb3, 0x47, 0),
+        _ => egui::Color32::from_rgb(0x42, 0x5f, 0x5d),
+    };
+    let ink = egui::Stroke::new(1.5, egui::Color32::from_gray(0xe0));
+    let (p, c) = (ui.painter(), r.center());
+    p.rect_filled(r, 0.0, fill);
+    let lid = |s: f32| -> Vec<egui::Pos2> {
+        (0..=12).map(|i| i as f32 / 12.0).map(|t| c + vec2(14.0 * t - 7.0, s * 16.0 * t * (1.0 - t))).collect()
+    };
+    p.line(lid(-1.0), ink);
+    p.line(lid(1.0), ink);
+    p.circle_stroke(c, 3.0, ink);
+    if tip(resp, t).clicked() {
+        *on = !*on;
+    }
+}
+
 fn put(thing: bool, b: &mut Map, key: &str, v: Value, refused: &mut Vec<String>) {
     if thing {
         forms::set_thing(b, key, v);
@@ -300,10 +325,17 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Spin { key, label, min, max, step, decimals, suffix, default, store, tip: t } => {
             label_cell(ui, label, enabled);
             let mut v = forms::number(b, key, default).clamp(min, max);
-            let r = ui.add_enabled(
-                enabled,
-                egui::DragValue::new(&mut v).range(min..=max).speed(step * 0.25).fixed_decimals(decimals).suffix(suffix),
-            );
+            let drag = egui::DragValue::new(&mut v).range(min..=max).speed(step * 0.25).fixed_decimals(decimals).suffix(suffix);
+            let r = if st.thing && matches!(key, "sight" | "explosion_radius") {
+                ui.horizontal(|ui| {
+                    let r = ui.add_enabled(enabled, drag);
+                    eye(ui, &mut st.eye, if key == "sight" { "Show the hearing range in the 2D views" } else { "Show the blast radius in the 2D views" });
+                    r
+                })
+                .inner
+            } else {
+                ui.add_enabled(enabled, drag)
+            };
             if tip(r, t).changed() {
                 let value = match store {
                     Store::Int => Value::Int(v.round() as i64),

@@ -120,6 +120,12 @@ impl App {
         self.page_tabs(ui);
         ui.add_space(6.0);
         let tab = self.page.tab;
+        let shown = match o {
+            ObjectRef::Thing(h) => Some(h),
+            ObjectRef::Brush(_) => None,
+        };
+        let eye = shown.is_some() && self.ui.things2d.radius_of == shown;
+        self.page.form.eye = eye;
         // A Prop's Collision rows, as its working copy has it now.
         if let (ObjectRef::Thing(h), true) = (o, matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics)) {
             if let Some(p) = self.page.brush.take() {
@@ -209,6 +215,10 @@ impl App {
                     }
                 }
             }
+        }
+        // One entity's circle shows at a time.
+        if self.page.form.eye != eye {
+            self.ui.things2d.radius_of = shown.filter(|_| !eye);
         }
         // "Refresh Live Values": the page again.
         if std::mem::take(&mut self.page.form.refresh) {
