@@ -292,6 +292,17 @@ Agreed 2026-12-22; nothing of it is built except where said.
   (`navigation`, `moving_navigation`, `runtime`, ...) may be ported.
   To check before a release: the player's movement (`fio-physics::player`,
   "Quake 2's pmove rules"), curves and fog brushes for the same question.
+  **From MiniWind (MIT), general behaviours** (owner: "the monster additions
+  above are good"), one version where a bot has the same: allegiances (who is
+  hostile, neutral or friendly to whom, and who hunts the player:
+  `engine/hostility.py`); fleeing and calling for help; daily routines over
+  PathNodes and Fio's time of day; following, waiting and escorting, across
+  levels; witnesses (`OnWitnessed` from sight and hearing). Next to those:
+  ranged fighters keeping their distance, weapon switching, stamina, memory of
+  the player, small talk, ownership, off-screen travel in Big World. Dice,
+  spells, bounties, rumours, the storyteller and the like stay MiniWind's.
+  **Ask the owner first** (their words): show the design of the Monster's new
+  settings, and of each of the features below, before building any of it.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
