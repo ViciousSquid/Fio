@@ -347,6 +347,8 @@ pub struct Monsters {
     thing_count: usize,
     /// Each monster's record and position as the write log last saw them.
     shadow: Vec<Map>,
+    /// Where in `handles` each monster is.
+    places: fio_world::fasthash::FastMap<Handle, u32>,
     shadow_pos: Vec<DVec3>,
 }
 
@@ -375,6 +377,7 @@ impl Monsters {
             handles,
             thing_count: 0,
             shadow: Vec::new(),
+            places: Default::default(),
             shadow_pos: Vec::new(),
         };
         m.reshadow(world);
@@ -393,8 +396,32 @@ impl Monsters {
         self.reshadow(world);
     }
 
+    /// The records of `paged` (every one a monster's) were taken away or
+    /// brought back (`crate::paging`): what stands in the World for each is
+    /// no change of the AI's. Whether `h` may go is asked first
+    /// ([`Monsters::settled`]).
+    pub(crate) fn paged(&mut self, paged: Vec<(Handle, Map)>) {
+        for (h, rec) in paged {
+            if let Some(i) = self.place(h) {
+                self.shadow[i] = rec;
+            }
+        }
+    }
+
+    /// Whether everything `h`'s record says is in the write log already.
+    pub(crate) fn settled(&self, h: Handle, rec: &Map) -> bool {
+        self.place(h).is_some_and(|i| self.shadow[i] == *rec)
+    }
+
+    fn place(&self, h: Handle) -> Option<usize> {
+        self.places.get(&h).map(|&i| i as usize)
+    }
+
     fn reshadow(&mut self, world: &World) {
         self.thing_count = world.things.len();
+        self.places.clear();
+        let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
+        self.places.extend(places);
         self.shadow.clear();
         self.shadow_pos.clear();
         for &h in &self.handles {

@@ -176,7 +176,15 @@ impl EntityIndex {
         let read = fio_par::map_range(nb + nt, REBUILD_PARALLEL_MIN, |i| {
             let props = if i < nb { &world.brushes.records[i] } else { &world.things.props[i - nb] };
             let text = |k: &str| props.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-            (text("name"), text("id"), this.changed_connections(world, refs[i]))
+            // A record that is away (`crate::paging`) left its name here;
+            // its id is the store's.
+            let away = i < nb && world.brushes.is_away(i);
+            let id = if away {
+                Some(world.brushes.ids[i].to_string()).filter(|s| !s.is_empty())
+            } else {
+                text("id")
+            };
+            (text("name"), id, this.changed_connections(world, refs[i]))
         });
         self.id_cache.reserve(nb + nt);
         for (&e, (name, id, conns)) in refs.iter().zip(read) {

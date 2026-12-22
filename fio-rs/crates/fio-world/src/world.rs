@@ -41,6 +41,8 @@ pub struct World {
     pub mode: Mode,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
+    /// Records away ([`World::page_out_brush`]).
+    away: usize,
 }
 
 /// A raw entity record taken apart into the store's columns: type, pos,
@@ -170,6 +172,7 @@ impl World {
     pub fn subset(&self, brush_rows: &[usize], thing_rows: &[usize]) -> World {
         let mut w = World::new();
         w.level_extra = self.level_extra.clone();
+        self.all_here();
         for &r in brush_rows {
             w.add_brush(self.brushes.records[r].clone());
         }
@@ -179,7 +182,83 @@ impl World {
         w
     }
 
+    /// Take a brush's record away, `stand_in` left in its place: the row,
+    /// its handle and its columns stay as they are, and nobody is told
+    /// (nothing about the brush has changed). For a system that keeps the
+    /// record elsewhere and brings it back ([`World::page_in_brush`]) before
+    /// anything reads or writes it. `None` when it is already away.
+    pub fn page_out_brush(&mut self, h: Handle, stand_in: Map) -> Option<Map> {
+        let r = self.brushes.row(h).filter(|&r| !self.brushes.away[r])?;
+        self.brushes.away[r] = true;
+        self.away += 1;
+        Some(std::mem::replace(&mut self.brushes.records[r], stand_in))
+    }
+
+    /// Put back the record [`World::page_out_brush`] took.
+    pub fn page_in_brush(&mut self, h: Handle, rec: Map) -> bool {
+        let Some(r) = self.brushes.row(h).filter(|&r| self.brushes.away[r]) else {
+            return false;
+        };
+        self.brushes.away[r] = false;
+        self.away -= 1;
+        self.brushes.records[r] = rec;
+        true
+    }
+
+    /// [`World::page_out_brush`] for a thing: its properties and its
+    /// record's layout. One with I/O connections stays.
+    pub fn page_out_thing(&mut self, h: Handle, stand_in: Map) -> Option<(Map, Map)> {
+        let r = self.things.row(h)?;
+        let t = &mut self.things;
+        if t.away[r] || !t.io[r].is_empty() {
+            return None;
+        }
+        t.away[r] = true;
+        self.away += 1;
+        let props = std::mem::replace(&mut t.props[r], stand_in);
+        Some((props, std::mem::take(&mut t.shape[r])))
+    }
+
+    /// Put back what [`World::page_out_thing`] took.
+    pub fn page_in_thing(&mut self, h: Handle, props: Map, shape: Map) -> bool {
+        let Some(r) = self.things.row(h).filter(|&r| self.things.away[r]) else {
+            return false;
+        };
+        self.things.away[r] = false;
+        self.away -= 1;
+        self.things.props[r] = props;
+        self.things.shape[r] = shape;
+        true
+    }
+
+    /// A thing's raw record taken apart as [`World::page_out_thing`] gives
+    /// it: its properties, and its layout.
+    pub fn split_record(rec: &Map) -> (Map, Map) {
+        let (_, _, props, _, shape) = split_thing_record(rec);
+        (props, shape)
+    }
+
+    /// How many objects' records are away.
+    pub fn away(&self) -> usize {
+        self.away
+    }
+
+    /// Every top-level map key other than `brushes`/`things`.
+    pub fn level_values(&self) -> impl Iterator<Item = &Value> {
+        self.level_extra.values()
+    }
+
+    /// A document of stand-ins would be a map with its objects gone.
+    fn all_here(&self) {
+        assert!(
+            self.away == 0,
+            "{} records are away: bring them back first",
+            self.away
+        );
+    }
+
     fn brushes_value(&self) -> Value {
+        self.all_here();
         Value::Array(
             self.brushes
                 .records
@@ -191,6 +270,7 @@ impl World {
     }
 
     fn things_value(&self) -> Value {
+        self.all_here();
         let s = &self.things;
         Value::Array(
             (0..s.len())
@@ -255,6 +335,8 @@ impl World {
     }
 
     pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
+        let r = self.brushes.row(h)?;
+        assert!(!self.brushes.away[r], "the brush's record is away");
         let rec = self.brushes.remove_ordered(h, &mut self.brush_journal)?;
         if let Some(id) = rec.get("id").and_then(Value::as_str) {
             self.unfile_id(id, ObjectRef::Brush(h));
@@ -284,6 +366,7 @@ impl World {
     /// Remove an entity preserving authored order; returns its map record.
     pub fn remove_thing(&mut self, h: Handle) -> Option<Map> {
         let row = self.things.row(h)?;
+        assert!(!self.things.away[row], "the thing's record is away");
         let rec = self.thing_record(row);
         let id = self.things.ids[row].clone();
         if !self.things.remove_ordered(h, &mut self.thing_journal) {
@@ -301,6 +384,7 @@ impl World {
         let Some(r) = self.things.row(h) else {
             return false;
         };
+        assert!(!self.things.away[r], "the thing's record is away");
         let old_id = self.things.ids[r].clone();
         let (kind, pos, props, io, shape) = split_thing_record(rec);
         let t = &mut self.things;
@@ -325,6 +409,7 @@ impl World {
         let Some(r) = self.brushes.row(h) else {
             return false;
         };
+        assert!(!self.brushes.away[r], "the brush's record is away");
         self.brushes.records[r] = rec;
         self.commit_brush(h, crate::journal::ALL)
     }
@@ -441,6 +526,10 @@ impl World {
     /// hot columns, the id index and the journal in step.
     pub fn brush_record_mut(&mut self, h: Handle) -> Option<&mut Map> {
         let r = self.brushes.row(h)?;
+        debug_assert!(
+            !self.brushes.away[r],
+            "a write to a brush whose record is away"
+        );
         Some(&mut self.brushes.records[r])
     }
 
@@ -499,6 +588,10 @@ impl World {
     /// [`World::commit_thing`].
     pub fn thing_props_mut(&mut self, h: Handle) -> Option<&mut Map> {
         let r = self.things.row(h)?;
+        debug_assert!(
+            !self.things.away[r],
+            "a write to a thing whose record is away"
+        );
         Some(&mut self.things.props[r])
     }
 

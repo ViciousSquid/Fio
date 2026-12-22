@@ -342,9 +342,18 @@ impl PlaySession {
     /// session as [`PlaySession::capture_save`] has it but with only the
     /// records play may have changed, and those records as authored. No map
     /// file is needed, and the cost is that of the changes, not the world's.
+    /// With the map streaming from the disk, [`PlaySession::changes_here`]
+    /// comes first.
     pub fn capture_cells(&mut self, world: &World, map: &str, saved_at: &str) -> (Map, Value, Map) {
         fio_prof::scope!("capture save");
         self.write_log_is_whole();
+        debug_assert!(
+            self.streaming
+                .as_ref()
+                .and_then(|s| s.paging.as_ref())
+                .is_none_or(|p| p.changed().is_empty()),
+            "changes are still on the disk"
+        );
         let (brushes, things) = self.changed_rows(world);
         let added = self.added_things(world);
         let log = &self.write_log;
@@ -776,6 +785,7 @@ impl PlaySession {
             ..
         } = plan;
         self.write_log.flush(world);
+        self.whole_world(world);
         self.release_the_moment(world);
         if rest_authored {
             let rest = self.authored_but(world, &levels);

@@ -113,10 +113,14 @@ impl BrushPrep {
                 self.cursor = Some(world.subscribe_brushes(ALL));
             }
             Some(c) => match world.drain_brushes(c) {
-                Drained::Overflow => self.rows.clear(),
+                // A brush whose record is away has not changed since its
+                // entry was settled ([`BrushPrep::settle`]).
+                Drained::Overflow => self.rows.retain(|&slot, _| away(world, slot)),
                 Drained::Rows(rows) => {
                     for (slot, _) in rows {
-                        self.rows.remove(&slot);
+                        if !away(world, slot) {
+                            self.rows.remove(&slot);
+                        }
                     }
                 }
             },
@@ -135,6 +139,42 @@ impl BrushPrep {
         });
         self.made += made.len() as u64;
         self.rows.extend(made);
+    }
+
+    /// Bring brush `h`'s entry up to its record as it is now, whatever the
+    /// journal still holds of it: the record is about to go away
+    /// (`World::page_out_brush`), and until it is back the entry stands for
+    /// it. `parked`: nothing but its being switched off by the streaming has
+    /// changed since the entry was made.
+    pub(crate) fn settle(&mut self, h: Handle, rec: &Map, parked: bool) {
+        let solver = &self.solver;
+        match self
+            .rows
+            .get_mut(&h.slot)
+            .filter(|p| parked && p.gen == h.gen)
+        {
+            Some(p) => {
+                p.passes = kinds::passes_mask(rec);
+                if let Data::Static(c) = &mut p.data {
+                    c.blocks_player = classify::blocks_player(rec, p.passes);
+                }
+                if p.baked.is_some() != (brush_has_geometry(rec) && angled_brush_is_solid(rec)) {
+                    p.baked = baked(rec, solver);
+                }
+                #[cfg(debug_assertions)]
+                {
+                    let fresh = prepare(h, rec, solver);
+                    debug_assert_eq!(
+                        format!("{p:?}"),
+                        format!("{fresh:?}"),
+                        "settled entry of {h:?}"
+                    );
+                }
+            }
+            None => {
+                self.rows.insert(h.slot, prepare(h, rec, solver));
+            }
+        }
     }
 
     /// Whether every brush's entry is current: refreshed, and nothing
@@ -156,6 +196,13 @@ impl BrushPrep {
         }
         self.rows.clear();
     }
+}
+
+fn away(world: &World, slot: u32) -> bool {
+    world
+        .brushes
+        .slot_row(slot)
+        .is_some_and(|r| world.brushes.is_away(r))
 }
 
 /// Brush `h`'s entry, from its record alone.
