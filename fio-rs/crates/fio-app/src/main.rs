@@ -757,7 +757,8 @@ impl App {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
-            if let Some(prep) = s.stop_with_policy(&mut self.ed.world, policy) {
+            let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
             }
             self.audio.stop_all(None);
@@ -769,6 +770,17 @@ impl App {
             }
             self.grab(false);
             self.edit(fio_editor::Command::PruneSelection);
+            // What the console did to the map stays with it, as edits.
+            if !kept.removed.is_empty() {
+                self.edit_now(fio_editor::Command::RemoveObjects { label: "Delete (in Play)".into(), objects: kept.removed });
+            }
+            if !kept.made.is_empty() {
+                self.edit_now(fio_editor::Command::AddRecords {
+                    label: "Spawn (in Play)".into(),
+                    brushes: Vec::new(),
+                    things: kept.made,
+                });
+            }
             self.ui.status = match restore {
                 true => "Play stopped: the world is back as authored".into(),
                 false => "Play stopped: the world is as Play left it".into(),

@@ -34,6 +34,17 @@ pub struct MapEdits {
     /// The entities wired anew, with the connections the map gave them (a
     /// brush's are in its record: the write log has those).
     rewired: Vec<(Handle, Vec<Value>)>,
+    /// What the console added (session things, all of them).
+    pub(crate) made: Vec<Handle>,
+}
+
+/// What a Stop that keeps play's changes leaves for the editor to do.
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    /// Objects the console deleted (they are in the world again).
+    pub removed: Vec<ObjectRef>,
+    /// The records of the things it added (they are not in it).
+    pub made: Vec<Map>,
 }
 
 impl MapEdits {
@@ -42,19 +53,29 @@ impl MapEdits {
         self.removed.iter().filter(move |r| r.brush == brushes).filter_map(Removed::id)
     }
 
+    /// The records of the things the console added that still are.
+    pub(crate) fn made_records(&self, world: &World) -> Vec<Map> {
+        let rows = self.made.iter().filter_map(|&h| world.things.row(h));
+        rows.map(|r| world.thing_record(r)).collect()
+    }
+
     /// Stop, once the write log is back and the session's own things are
-    /// out: the wires, then the objects, last taken first, each in its row.
-    pub(crate) fn undo(&mut self, world: &mut World) {
+    /// out: the wires (unless `keep`), then the objects, last taken first,
+    /// each in its row. Those objects.
+    pub(crate) fn undo(&mut self, world: &mut World, keep: bool) -> Vec<ObjectRef> {
         for (h, io) in self.rewired.drain(..) {
-            world.set_thing_io(h, io);
-        }
-        for r in self.removed.drain(..).rev() {
-            if r.brush {
-                world.insert_brush_at(r.row, r.record);
-            } else {
-                world.insert_thing_record_at(r.row, &r.record);
+            if !keep {
+                world.set_thing_io(h, io);
             }
         }
+        let back = self.removed.drain(..).rev().map(|r| {
+            if r.brush {
+                ObjectRef::Brush(world.insert_brush_at(r.row, r.record))
+            } else {
+                ObjectRef::Thing(world.insert_thing_record_at(r.row, &r.record))
+            }
+        });
+        back.collect()
     }
 }
 
