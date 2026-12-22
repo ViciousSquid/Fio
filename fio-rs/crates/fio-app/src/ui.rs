@@ -729,6 +729,7 @@ impl App {
         self.ui.outline = Outline::default();
         self.logic_graph_map_changed();
         self.cutscene_map_changed();
+        self.scan_missing_files();
         // The map's model collision, read ahead in the background
         // (`warm_level_collision`): F5 finds it read.
         fio_sim::model_cache::warm(
