@@ -36,6 +36,7 @@
 // testing, then goes nowhere unless redirected).
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
+mod autosave_ui;
 mod bench_suite;
 mod collision_ui;
 mod console_cmds;
@@ -66,10 +67,12 @@ mod hd_ssr;
 mod hud;
 mod hud_text;
 mod io_ui;
+mod items_ui;
 mod key_hud;
 mod level_change;
 mod mirror_gfx;
 mod mirror_ui;
+mod csg_ui;
 mod cutscene_wizard_ui;
 #[cfg(test)]
 mod cutscene_wizard_tests;
@@ -82,6 +85,7 @@ mod logic_wizard_ui;
 mod owner;
 mod passes;
 mod play_ui;
+mod preview_ui;
 mod portal_gfx;
 mod procedural_ui;
 mod profiler;
@@ -92,11 +96,13 @@ mod savegame_ui;
 #[cfg(test)]
 mod savegame_ui_tests;
 mod settings_ui;
+mod sysmon_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
 mod ui;
 mod view_messages;
 mod visgroups_ui;
+mod windows_ui;
 
 use fio_app::console::ToastLevel;
 use fio_app::scene::Scene;
@@ -235,6 +241,8 @@ pub(crate) struct App {
     pub(crate) pause_fx: play_ui::PauseFx,
     /// Save games being written and read (`savegame_ui`).
     pub(crate) saves: savegame_ui::Saves,
+    /// The autosave thread and when the next is due (`autosave_ui`).
+    pub(crate) autosave: fio_app::autosave::Autosave,
     /// Editor mouse look: latched by Z, or while the right button is held
     /// after a drag began in the 3D view.
     pub(crate) freelook: bool,
@@ -696,6 +704,7 @@ impl App {
     /// F5: enter Play on the editor's own World, or stop and restore it.
     pub(crate) fn toggle_play(&mut self) {
         self.clear_console_pick();
+        self.ui.previews.stop();
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
@@ -837,14 +846,17 @@ impl App {
                 selection.push(target);
             }
         }
+        self.preview_frame();
         self.scene.sync(&mut self.ed.world, &selection);
+        self.scene.entities.set_preview(self.ui.previews.turn());
         // Play's movers, doors and brush bodies drawn where they are now.
         let runtime = self.session.as_ref().map(|s| s.brush_runtime());
         self.scene.sync_brush_poses(
             &self.ed.world,
             runtime
                 .as_ref()
-                .map(|r| r as &dyn fio_physics::MoverRuntime),
+                .map(|r| r as &dyn fio_physics::MoverRuntime)
+                .or(self.ui.previews.brush().map(|r| r as &dyn fio_physics::MoverRuntime)),
         );
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
@@ -940,6 +952,14 @@ impl App {
     /// build, which may predate the renderer; with nothing pending this is a
     /// few flag checks.
     fn upload_scene(&mut self) {
+        // View > HD preview off: the editor's view is Classic's, Play's not.
+        let shown = match self.renderer {
+            fio_app::renderers::Renderer::Advanced if !self.ui.hd_preview && self.session.is_none() => fio_app::renderers::Renderer::Classic,
+            r => r,
+        };
+        if let Some(g) = self.gfx.as_mut().filter(|g| g.renderer() != shown) {
+            g.set_renderer(shown);
+        }
         if let Some(g) = self.gfx.as_mut() {
             g.apply(&mut self.scene);
             g.apply_gui(&mut self.gui_screens);
@@ -1057,6 +1077,7 @@ impl App {
             self.render_home();
             self.save_layout();
             self.saves.finish();
+            self.wait_for_autosave();
             textures.clear();
             el.exit();
             return;
@@ -1200,6 +1221,8 @@ impl App {
             || self.saves.busy()
             // An Effect animates (a fire, a fireball, particles).
             || self.scene.effects.animating
+            // A mover, door or model previews its motion.
+            || self.ui.previews.running()
             // A GIF plays on a GUI screen.
             || self.gui_screens.animating
             || self.scene.aux_lights.measuring()
@@ -1640,6 +1663,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         pause: None,
         pause_fx: Default::default(),
         saves: Default::default(),
+        autosave: Default::default(),
         freelook: false,
         rmb_look: false,
         raw_motion: false,
@@ -2043,6 +2067,7 @@ fn main() {
         pause: None,
         pause_fx: Default::default(),
         saves: Default::default(),
+        autosave: Default::default(),
         freelook: false,
         rmb_look: false,
         raw_motion: false,
@@ -2066,7 +2091,10 @@ fn main() {
         tools,
     };
     app.load_view_filters();
+    app.read_autosave_settings();
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
+    let shown = fio_app::settings::get_ini(&app.ui.settings.read_text(), "Display", "always_show_sysmon");
+    app.ui.sysmon.on = shown.and_then(|v| fio_app::settings::parse_bool(&v)).unwrap_or(false);
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
     app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());

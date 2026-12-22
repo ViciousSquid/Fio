@@ -102,6 +102,9 @@ impl App {
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_page(focus_free);
         let Some((o, _)) = self.page.target else {
+            if self.terrain_page(ui) {
+                return;
+            }
             ui.label(if self.ed.selection.is_empty() { "Nothing selected" } else { "?" });
             return;
         };
@@ -127,6 +130,8 @@ impl App {
                 self.page.brush = Some(p);
             }
         }
+        self.page.form.previewing = self.ui.previews.of(o);
+        self.page.form.eye = matches!(o, ObjectRef::Thing(h) if self.ui.previews.eye == Some(h));
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
@@ -208,6 +213,18 @@ impl App {
                         self.page.other = other;
                     }
                 }
+            }
+        }
+        if let Some(what) = self.page.form.preview.take() {
+            self.toggle_preview(o, what);
+        }
+        if let ObjectRef::Thing(h) = o {
+            if let Some(on) = self.page.form.eye_action.take() {
+                self.ui.previews.eye = on.then_some(h);
+            }
+            if let Some(what) = self.page.form.flames_action.take() {
+                self.flames_action(h, what);
+                self.page.target = None;
             }
         }
         // "Refresh Live Values": the page again.
@@ -375,7 +392,19 @@ impl App {
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
                 }
+                page.form.flames = self.ed.fire_spawner(h).and_then(|s| w.things.row(s)).map(|r| {
+                    let p = &w.things.props[r];
+                    let fire = p.get("spawn_properties").and_then(|v| v.get("fire_texture")).map(py_str);
+                    (p.get("name").map(py_str).unwrap_or_default(), fire.unwrap_or_default())
+                });
                 page.form.primary_start = self.ed.primary_start() == Some(h);
+                page.form.hd_sky = page.form.primary_start.then(|| {
+                    let mut set = fio_json::Map::new();
+                    for (k, v) in self.ed.hd_sky_properties() {
+                        set.insert(k, v);
+                    }
+                    (set, self.ed.sky_image_path())
+                });
                 if props::token(&kind) == "decal" {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
@@ -387,7 +416,7 @@ impl App {
                 }
                 page.base = Some(p.clone());
                 page.brush = Some(p.clone());
-                let ported = !fio_app::forms::thing_groups(&kind).is_empty() && !props::has_unported_groups(class);
+                let ported = (props::token(&kind) == "effect" || !fio_app::forms::thing_groups(&kind).is_empty()) && !props::has_unported_groups(class);
                 if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
                     let mut grouped = Vec::new();
                     fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);

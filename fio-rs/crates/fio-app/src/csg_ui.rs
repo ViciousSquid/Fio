@@ -1,0 +1,144 @@
+//! The tool strip's Subtract, Hollow and Room (`perform_subtraction`,
+//! `hollow_selected_brush`, `create_room_from_brush`): the wall thickness
+//! asked for, and the terrain a cutter goes through (`fio_editor::csg`).
+
+use super::App;
+use crate::qt::ShowDialog;
+use crate::ui::surface_inspector_ui::{spin, Spin};
+use crate::windows_ui::{button, note, sid};
+use egui::{vec2, Align2, Sense};
+use fio_app::console::ToastLevel;
+use fio_editor::Command;
+use fio_sim::terrain::{edit, records};
+use fio_world::{Handle, ObjectRef};
+
+/// The question before a Hollow or a Room.
+pub(crate) struct Walls {
+    brush: Handle,
+    room: bool,
+    thickness: f64,
+    most: f64,
+    fresh: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Csg {
+    ask: Option<Walls>,
+    /// The last Hollow's thickness (`last_hollow_thickness`).
+    last: Option<f64>,
+}
+
+impl App {
+    fn csg_say(&mut self, level: ToastLevel, text: String) {
+        self.ui.console.toast(level, &text, None);
+        self.ui.status = text;
+    }
+
+    fn csg_brush(&mut self, or: &str) -> Option<Handle> {
+        if self.playing() {
+            return None;
+        }
+        self.sim_home();
+        match self.ed.primary() {
+            Some(ObjectRef::Brush(h)) => Some(h),
+            _ => {
+                self.csg_say(ToastLevel::Error, or.into());
+                None
+            }
+        }
+    }
+
+    /// Cut the selected brush out of the boxes it meets, and out of the
+    /// terrain under it: one undo step.
+    pub(crate) fn subtract_brush(&mut self) {
+        let Some(brush) = self.csg_brush("Select a brush for CSG Subtract") else { return };
+        self.whole_world();
+        let mut commands = vec![Command::Subtract(brush)];
+        let mut angled = false;
+        let mut cut_ground = false;
+        if let Some(rec) = self.ed.world.brushes.record(brush) {
+            let mut list: Vec<fio_json::Map> = records(&self.ed.world).into_iter().cloned().collect();
+            if fio_geometry::brush::is_plain_aabb_brush(rec) {
+                let (lo, hi) = fio_editor::pick::brush_bounds(rec);
+                for t in list.iter_mut().filter(|t| !edit::is_locked(t)) {
+                    cut_ground |= edit::subtract_aabb(t, lo, hi);
+                }
+            } else {
+                angled = !list.is_empty();
+            }
+            if cut_ground {
+                commands.push(Command::SetLevel { label: "Subtract".into(), values: edit::level_values(list), run: 0 });
+            }
+        }
+        let left = self.ed.subtract_leaves(brush);
+        self.edit_now(Command::Together { label: "Subtract".into(), commands });
+        if angled {
+            self.csg_say(ToastLevel::Error, "Terrain CSG requires a plain axis-aligned box brush".into());
+        } else if left > 0 {
+            let s = if left == 1 { "brush" } else { "brushes" };
+            self.csg_say(ToastLevel::Info, format!("Subtracted. {left} angled or special {s} left as they were"));
+        } else if cut_ground {
+            self.csg_say(ToastLevel::Info, "Subtracted AABB from terrain".into());
+        }
+    }
+
+    /// Hollow, or Room (`room`): asks how thick the walls are.
+    pub(crate) fn ask_walls(&mut self, room: bool) {
+        let or = if room { "Please select a brush to convert to a room." } else { "Select a brush to hollow." };
+        let Some(brush) = self.csg_brush(or) else { return };
+        // Whatever is wrong but the thickness, said before it is asked.
+        if let Some(why) = self.ed.hollow_refusal(brush, 0.0) {
+            return self.csg_say(ToastLevel::Error, why);
+        }
+        let least = self.ed.world.brushes.record(brush).map_or(0.0, |rec| {
+            let (lo, hi) = fio_editor::pick::brush_bounds(rec);
+            (0..3).map(|k| hi[k] - lo[k]).fold(f64::INFINITY, f64::min)
+        });
+        let most = ((least / 2.0).floor() - 1.0).max(8.0);
+        let first = if room { 16.0 } else { self.ui.csg.last.unwrap_or(16.0) };
+        self.ui.csg.ask = Some(Walls { brush, room, thickness: first.clamp(8.0, most), most, fresh: true });
+    }
+
+    pub(crate) fn walls_window(&mut self, ctx: &egui::Context) {
+        let Some(mut w) = self.ui.csg.ask.take() else { return };
+        if self.playing() {
+            return;
+        }
+        let title = if w.room { "Create Room" } else { "Hollow Brush" };
+        let (mut open, mut ok, mut cancel) = (true, false, false);
+        let refused = self.ed.hollow_refusal(w.brush, w.thickness);
+        egui::Window::new(title)
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show_dialog(ctx, |ui| {
+                ui.set_width(300.0);
+                ui.label("Wall thickness (grid units):");
+                let (r, _) = ui.allocate_exact_size(vec2(300.0, 28.0), Sense::hover());
+                spin(ui, r, sid("wall thickness"), &mut w.thickness, &Spin::new(8.0, w.most, 1.0, 0), "How thick each wall is");
+                if let Some(why) = &refused {
+                    note(ui, why);
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(refused.is_none(), |ui| ok = button(ui, "OK", true).clicked());
+                    cancel = button(ui, "Cancel", false).clicked();
+                });
+            });
+        // The key that opened the window is not its answer.
+        if !std::mem::take(&mut w.fresh) {
+            ok |= refused.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
+            cancel |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        }
+        if ok {
+            if !w.room {
+                self.ui.csg.last = Some(w.thickness);
+            }
+            self.sim_home();
+            self.edit_now(Command::Hollow { brush: w.brush, thickness: w.thickness, room: w.room });
+        } else if open && !cancel && self.ed.world.brushes.row(w.brush).is_some() {
+            self.ui.csg.ask = Some(w);
+        }
+    }
+}

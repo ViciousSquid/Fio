@@ -398,20 +398,20 @@ impl PlaySession {
         Self::start_prepared_at(world, root, prep, None)
     }
 
-    /// [`PlaySession::start_prepared`] at the PlayerStart named `spawn` (a
+    /// [`PlaySession::start_prepared`] at the PlayerStart named `at` (a
     /// LevelChanger's `destination_spawn`; None: the map's primary).
     pub fn start_prepared_at(
         world: &mut World,
         root: &std::path::Path,
         prep: &mut fio_physics::grid_prep::BrushPrep,
-        spawn: Option<&str>,
+        at: Option<&str>,
     ) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
             return None;
         }
-        let start = pick_start_named(world, spawn)?;
+        let start = pick_start_named(world, at)?;
         fio_prof::scope!("play start");
         let stage = fio_prof::Scope::new("groups attach");
         let solver = GeoCache::new();

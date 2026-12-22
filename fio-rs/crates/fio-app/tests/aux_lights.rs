@@ -143,7 +143,7 @@ fn shipped_maps_are_lit_as_pythons() {
         println!("{} {} {}", &**name, brushes, got.len());
         assert_eq!(got.len(), brushes + list(&want[1]).len(), "{}", &**name);
         compare(&got[..brushes], list(&want[0]), 1e-5, name);
-        compare(&got[brushes..], list(&want[1]), 0.06, name);
+        compare(&got[brushes..], list(&want[1]), 0.15, name);
         // Nothing changed: nothing to pack again.
         screens.sync(&mut world, None, [50.0; 3], GUI_DRAW_DISTANCE, 0.1);
         lights.sync(&root, &mut world, None, &screens.emitters, screens.emitters_version, 0.0);

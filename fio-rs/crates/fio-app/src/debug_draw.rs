@@ -85,6 +85,22 @@ pub fn grid_lines(cells: impl IntoIterator<Item = (i64, i64)>, cell_size: f64, o
     }
 }
 
+/// `set_grid(world_size, grid_size)`: the editor's ground grid, a line each
+/// way every `step` out to `half` from the middle of the world.
+pub fn editor_grid(half: i64, step: i64) -> Vec<Line> {
+    const GREY: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
+    if step <= 0 || half <= 0 {
+        return Vec::new();
+    }
+    let s = half as f64;
+    (0..=2 * half / step)
+        .flat_map(|k| {
+            let i = (k * step - half) as f64;
+            [line([-s, 0.0, i], [s, 0.0, i], GREY), line([i, 0.0, -s], [i, 0.0, s], GREY)]
+        })
+        .collect()
+}
+
 /// `hitboxes`: a sphere as three circles, one in each plane.
 pub fn sphere_lines(centre: [f64; 3], radius: f64, out: &mut Vec<Line>) {
     let at = |plane: usize, k: usize| {

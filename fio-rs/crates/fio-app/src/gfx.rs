@@ -1219,7 +1219,7 @@ pub struct Gfx {
     /// fire changes its intensity alone).
     /// (Effects' lights, their lamps, the armed projectiles' lights and
     /// how many) last packed.
-    fx_lights_seen: Option<(u64, u64, u64, usize)>,
+    fx_lights_seen: Option<(u64, (u64, u64), (u64, u64), usize)>,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     light_count: usize,
     light_layout: wgpu::BindGroupLayout,

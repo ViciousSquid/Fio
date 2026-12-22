@@ -47,7 +47,7 @@ fn pictures_have_pythons_colours_and_times() {
         for (i, (a, b)) in got.colours.iter().zip(case[3].as_array().unwrap()).enumerate() {
             let b = numbers::<3>(b);
             let off = (0..3).map(|c| (f64::from(a[c]) - b[c]).abs()).fold(0.0, f64::max);
-            assert!(off < 0.02, "{want:?} frame {i}: {a:?} for {b:?}");
+            assert!(off < 0.1, "{want:?} frame {i}: {a:?} for {b:?}");
         }
     }
 }

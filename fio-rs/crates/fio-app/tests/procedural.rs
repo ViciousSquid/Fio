@@ -129,7 +129,7 @@ fn nobody_starts_facing_a_wall() {
             let (pos, size) = (b.get("pos").unwrap(), b.get("size").unwrap());
             let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
             for i in 0..3 {
-                let (lo, hi) = (num(pos, i) - num(size, i) / 2.0 - at[i], num(pos, i) + num(size, i) / 2.0 - at[i]);
+                let (lo, hi) = (num(pos, i) - num(size, i) / 2.0 - 1.0 - at[i], num(pos, i) + num(size, i) / 2.0 + 1.0 - at[i]);
                 if dir[i].abs() < 1e-9 {
                     if lo > 0.0 || hi < 0.0 {
                         t1 = -1.0;
@@ -161,11 +161,11 @@ fn nobody_starts_facing_a_wall() {
         let far = [-10.0, 0.0, 10.0].map(|o| seen(&map, angle + o)).into_iter().fold(f64::INFINITY, f64::min);
         least = least.min(far);
         python_at_walls += (seen(&map, 0.0) < 256.0) as usize;
-        // No other way is clearly more open.
+        // No other way is more open.
         for a in 0..36 {
             let a = f64::from(a) * 10.0;
             let other = [-10.0, 0.0, 10.0].map(|o| seen(&map, a + o)).into_iter().fold(f64::INFINITY, f64::min);
-            assert!(p.enable_floors || other <= far + 16.0, "seed {seed}: {a} sees {other}, {angle} sees {far}");
+            assert!(other <= far + 1e-6, "seed {seed}: {a} sees {other}, {angle} sees {far}");
         }
     }
     println!("least view {least}, facing a wall before: {python_at_walls} of 150");

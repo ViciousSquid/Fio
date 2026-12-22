@@ -105,6 +105,11 @@ pub fn auto_radius(area: f64) -> f64 {
     (RADIUS_PER_UNIT * area.max(0.0).sqrt()).clamp(RADIUS.0, RADIUS.1)
 }
 
+/// How large a GUI is drawn to be measured. Python's 48 (`MEASURE_SIDE`)
+/// is too few pixels for this baker's text, which comes out a third too
+/// bright; from here on it measures as Python's does.
+const MEASURE_SIDE: f32 = 512.0;
+
 /// `light_colour(mean)`: a screen's mean display colour (0..255) as its
 /// light's colour (0..1).
 pub fn light_colour(mean: V3) -> V3 {
@@ -435,7 +440,7 @@ fn film_key(name: &str, region: Option<Region>) -> (String, Option<[u64; 4]>) {
 fn measure(baker: &mut Baker, assets: &mut fio_sim::assets::Assets, job: Job) -> Found {
     match job {
         Job::Gui(key, layout, views) => {
-            let p = baker.bake(&layout, &views);
+            let p = baker.bake_within(&layout, &views, MEASURE_SIDE);
             Found::Gui(key, texture_light::mean_colour(&p.px, (p.w, p.h), None).map(f64::from))
         }
         Job::Film(name, region) => {

@@ -160,6 +160,7 @@ pub struct GuiScreens {
     baker: Baker,
     dark: Arc<Map>,
     terminal: Arc<Map>,
+    terminal_views: Arc<Vec<ElementView>>,
     empty: Arc<Vec<ElementView>>,
     /// The views of every lock screen ([`gui::lock_screen`]).
     lock_views: Arc<Vec<ElementView>>,
@@ -206,6 +207,7 @@ impl GuiScreens {
             baker,
             dark: parse_layout(DARK_LAYOUT),
             terminal: parse_layout(TERMINAL_LAYOUT),
+            terminal_views: Arc::new(gui::resolve(&parse_layout(TERMINAL_LAYOUT), &gui::NoLookup)),
             empty: Arc::new(Vec::new()),
             lock_views: Arc::new(gui::resolve(
                 &gui::lock_screen(&Map::new(), ""),
@@ -573,7 +575,7 @@ impl GuiScreens {
             let Some(settings) = f.light else { continue };
             let (layout, views) = match f.shows {
                 Shows::Dark => continue,
-                Shows::Terminal => (self.terminal.clone(), self.empty.clone()),
+                Shows::Terminal => (self.terminal.clone(), self.terminal_views.clone()),
                 Shows::Own => {
                     let Some(layout) = f.layout.clone() else { continue };
                     let views = shown_views(&layout, play, &self.empty, &self.lock_views, || {
@@ -627,7 +629,7 @@ impl GuiScreens {
                 Shows::Terminal => (
                     PictureKey::Terminal,
                     self.terminal.clone(),
-                    self.empty.clone(),
+                    self.terminal_views.clone(),
                 ),
                 Shows::Own => {
                     let reach = near + 0.5 * (fr.width + fr.height);

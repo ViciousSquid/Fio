@@ -1,0 +1,267 @@
+{
+ "fire": {
+  "things": [
+   {
+    "type": "effect",
+    "pos": [
+     10.5,
+     16.0,
+     -3.0
+    ],
+    "properties": {
+     "name": "Blaze",
+     "effect_type": "FIRE",
+     "height": 60.0,
+     "lifetime": 0.8
+    },
+    "io_connections": []
+   }
+  ],
+  "spawner": {
+   "type": "logic_spawner",
+   "pos": [
+    10.5,
+    2.0,
+    -3.0
+   ],
+   "properties": {
+    "name": "Blaze_fires",
+    "spawn_type": "Effect",
+    "spawn_count": 4,
+    "spawn_radius": 96.0,
+    "max_spawn": 4,
+    "spawn_properties": {
+     "effect_type": "FIRE",
+     "width": 22.0,
+     "height": 32.0,
+     "light_enabled": true,
+     "light_radius": 160.0,
+     "light_intensity": 1.2,
+     "emitter": "SMOKE",
+     "emitter_rate": 0.5,
+     "fire_texture": "assets/textures/effects/fire01.gif"
+    },
+    "type": "logic_spawner",
+    "io_enabled": true,
+    "target_node": ""
+   },
+   "io_connections": []
+  },
+  "connections": [
+   {
+    "output": "OnExplode",
+    "target": "Blaze_fires",
+    "input": "Spawn",
+    "parameter": "",
+    "delay": 0.32,
+    "fire_once": false,
+    "target_id": true
+   }
+  ],
+  "said": "Added fire spawner 'Blaze_fires': 4 fires within 96 u when this explodes"
+ },
+ "explosion": {
+  "things": [
+   {
+    "type": "effect",
+    "pos": [
+     10.5,
+     16.0,
+     -3.0
+    ],
+    "properties": {
+     "name": "Boom",
+     "effect_type": "EXPLOSION",
+     "lifetime": 1.23
+    },
+    "io_connections": []
+   }
+  ],
+  "spawner": {
+   "type": "logic_spawner",
+   "pos": [
+    10.5,
+    32.0,
+    -3.0
+   ],
+   "properties": {
+    "name": "Boom_fires",
+    "spawn_type": "Effect",
+    "spawn_count": 4,
+    "spawn_radius": 96.0,
+    "max_spawn": 4,
+    "spawn_properties": {
+     "effect_type": "FIRE",
+     "width": 22.0,
+     "height": 32.0,
+     "light_enabled": true,
+     "light_radius": 160.0,
+     "light_intensity": 1.2,
+     "emitter": "SMOKE",
+     "emitter_rate": 0.5,
+     "fire_texture": "assets/textures/effects/fire01.gif"
+    },
+    "type": "logic_spawner",
+    "io_enabled": true,
+    "target_node": ""
+   },
+   "io_connections": []
+  },
+  "connections": [
+   {
+    "output": "OnExplode",
+    "target": "Boom_fires",
+    "input": "Spawn",
+    "parameter": "",
+    "delay": 0.49,
+    "fire_once": false,
+    "target_id": true
+   }
+  ],
+  "said": "Added fire spawner 'Boom_fires': 4 fires within 96 u when this explodes"
+ },
+ "taken": {
+  "things": [
+   {
+    "type": "effect",
+    "pos": [
+     10.5,
+     16.0,
+     -3.0
+    ],
+    "properties": {
+     "name": "Boom",
+     "effect_type": "EXPLOSION"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "effect",
+    "pos": [
+     10.5,
+     16.0,
+     -3.0
+    ],
+    "properties": {
+     "name": "Boom_fires",
+     "effect_type": "ORB"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "effect",
+    "pos": [
+     10.5,
+     16.0,
+     -3.0
+    ],
+    "properties": {
+     "name": "Boom_fires_2",
+     "effect_type": "ORB"
+    },
+    "io_connections": []
+   }
+  ],
+  "spawner": {
+   "type": "logic_spawner",
+   "pos": [
+    10.5,
+    32.0,
+    -3.0
+   ],
+   "properties": {
+    "name": "Boom_fires_3",
+    "spawn_type": "Effect",
+    "spawn_count": 4,
+    "spawn_radius": 96.0,
+    "max_spawn": 4,
+    "spawn_properties": {
+     "effect_type": "FIRE",
+     "width": 22.0,
+     "height": 32.0,
+     "light_enabled": true,
+     "light_radius": 160.0,
+     "light_intensity": 1.2,
+     "emitter": "SMOKE",
+     "emitter_rate": 0.5,
+     "fire_texture": "assets/textures/effects/fire01.gif"
+    },
+    "type": "logic_spawner",
+    "io_enabled": true,
+    "target_node": ""
+   },
+   "io_connections": []
+  },
+  "connections": [
+   {
+    "output": "OnExplode",
+    "target": "Boom_fires_3",
+    "input": "Spawn",
+    "parameter": "",
+    "delay": 0.2,
+    "fire_once": false,
+    "target_id": true
+   }
+  ],
+  "said": "Added fire spawner 'Boom_fires_3': 4 fires within 96 u when this explodes"
+ },
+ "prop": {
+  "things": [
+   {
+    "type": "prop_physics",
+    "pos": [
+     1,
+     2,
+     3
+    ],
+    "io_connections": [],
+    "properties": {
+     "name": "Barrel",
+     "explosive": true
+    }
+   }
+  ],
+  "spawner": {
+   "type": "logic_spawner",
+   "pos": [
+    1.0,
+    18.0,
+    3.0
+   ],
+   "properties": {
+    "name": "Barrel_fires",
+    "spawn_type": "Effect",
+    "spawn_count": 4,
+    "spawn_radius": 96.0,
+    "max_spawn": 4,
+    "spawn_properties": {
+     "effect_type": "FIRE",
+     "width": 22.0,
+     "height": 32.0,
+     "light_enabled": true,
+     "light_radius": 160.0,
+     "light_intensity": 1.2,
+     "emitter": "SMOKE",
+     "emitter_rate": 0.5,
+     "fire_texture": "assets/textures/effects/fire01.gif"
+    },
+    "type": "logic_spawner",
+    "io_enabled": true,
+    "target_node": ""
+   },
+   "io_connections": []
+  },
+  "connections": [
+   {
+    "output": "OnExplode",
+    "target": "Barrel_fires",
+    "input": "Spawn",
+    "parameter": "",
+    "delay": 0.2,
+    "fire_once": false,
+    "target_id": true
+   }
+  ],
+  "said": "Added fire spawner 'Barrel_fires': 4 fires within 96 u when this explodes"
+ }
+}

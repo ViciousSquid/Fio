@@ -606,6 +606,7 @@ const IMP: &str = r#",
 #[test]
 fn debug_drawing_is_play_only_and_ends_with_it() {
     let mut a = app_with("debugdraw", IMP);
+    a.ui.ground_grid = false; // the editor's own lines
     assert_eq!(run(&mut a, "sg"), ["[Error] Command 'sg' can only be used in Play Mode."]);
     assert_eq!(run(&mut a, "hitboxes"), ["[Error] Command 'hitboxes' can only be used in Play Mode."]);
     assert_eq!(run(&mut a, "debugsounds maybe"), ["[Error] Usage: debugsounds [on|off]"]);

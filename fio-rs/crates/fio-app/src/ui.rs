@@ -29,7 +29,7 @@ use hierarchy_tree_ui::Outline;
 mod menus;
 pub(crate) use menus::Pending;
 #[path = "surface_inspector_ui.rs"]
-mod surface_inspector_ui;
+pub(crate) mod surface_inspector_ui;
 #[cfg(test)]
 #[path = "surface_tests.rs"]
 mod surface_tests;
@@ -136,6 +136,21 @@ pub(crate) struct UiState {
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     /// Tools > Cutscenes....
     pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
+    /// Tools > Custom Items..., and the reports, Colours and About a
+    /// plugin (`windows_ui`).
+    pub items: Option<crate::items_ui::ItemsWin>,
+    pub windows: crate::windows_ui::Windows,
+    /// The System Monitor (`crate::sysmon_ui`).
+    pub sysmon: crate::sysmon_ui::SysMon,
+    /// The 3D view's ground grid is drawn (G), this far each way
+    /// (`set_world_size`).
+    pub ground_grid: bool,
+    pub world_size: i64,
+    /// View > HD preview: Advanced draws the editor's 3D view too.
+    pub hd_preview: bool,
+    /// Hollow and Room (`crate::csg_ui`).
+    pub csg: crate::csg_ui::Csg,
+    pub previews: crate::preview_ui::Previews,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -215,6 +230,14 @@ impl UiState {
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
             cutscene: Default::default(),
+            items: None,
+            windows: Default::default(),
+            csg: Default::default(),
+            previews: Default::default(),
+            sysmon: Default::default(),
+            ground_grid: true,
+            world_size: 2048,
+            hd_preview: true,
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -272,15 +295,11 @@ fn ui_no_by_default(ctx: &egui::Context) -> Option<bool> {
 const TAB_LABELS: [&str; 3] = ["Top (XZ)", "Side (YZ)", "Front (XY)"];
 const TAB_VIEWS: [usize; 3] = [0, 2, 1];
 
-/// The 2D views' grid: the Python editor's steps (background, minor,
-/// major; the origin lines green) on the editor's slate background.
-const fn hex(r: u8, g: u8, b: u8) -> [f32; 4] {
-    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
+/// The 2D views' grid colours (Edit > Colours...; the origin lines green).
+const fn hex(c: fio_app::colours::Rgb) -> [f32; 4] {
+    [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
 }
-const GRID_BG: [f32; 4] = hex(0x1b, 0x21, 0x2b);
-const GRID_MINOR: [f32; 4] = hex(0x29, 0x31, 0x3e);
-const GRID_MAJOR: [f32; 4] = hex(0x3a, 0x44, 0x55);
-const GRID_ORIGIN: [f32; 4] = hex(0, 255, 0);
+const GRID_ORIGIN: [f32; 4] = hex([0, 255, 0]);
 
 /// Cull Dist's tooltip (`editor/ui.py`).
 const CULL_TIP: &str = "Maximum render distance. Nothing is drawn beyond it, and the fog \
@@ -370,6 +389,10 @@ impl App {
         self.logic_graph_window(ui.ctx());
         self.logic_wizard_window(ui.ctx());
         self.cutscene_window(ui.ctx());
+        self.tool_windows(ui.ctx());
+        self.walls_window(ui.ctx());
+        self.items_window(ui.ctx());
+        self.autosave_frame(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -460,6 +483,9 @@ impl App {
             } else {
                 self.edit(Command::SetRotateMode(false));
             }
+        }
+        if k(Modifiers::NONE, Key::G) {
+            self.ui.ground_grid = !self.ui.ground_grid;
         }
         if k(Modifiers::NONE, Key::OpenBracket) {
             self.edit(Command::GridHalve);
@@ -595,6 +621,11 @@ impl App {
     pub(crate) fn after_load(&mut self) {
         self.ui.generated = None;
         self.close_gui_editors();
+        // They are the last map's.
+        self.ui.items = None;
+        self.ui.windows = Default::default();
+        self.ui.csg = Default::default();
+        self.autosave.map_changed();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();
@@ -638,14 +669,18 @@ impl App {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
             let not_yet = "Not in the native editor yet";
-            let spin = |ui: &mut egui::Ui, label: &str, v: i64, tip: &str| {
-                ui.label(label);
-                let mut v = v;
-                ui.add_enabled(false, egui::DragValue::new(&mut v))
-                    .on_disabled_hover_text(format!("{tip}\n\n{not_yet}"));
-                ui.add_space(8.0);
-            };
-            spin(ui, "Grid Size:", 1024, "The 2D views' world size");
+            ui.label("Grid Size:");
+            egui::ComboBox::from_id_salt("bar-grid-size")
+                .width(70.0)
+                .selected_text(self.ui.world_size.to_string())
+                .show_ui(ui, |ui| {
+                    for n in (9..=14).map(|k| 1i64 << k) {
+                        ui.selectable_value(&mut self.ui.world_size, n, n.to_string());
+                    }
+                })
+                .response
+                .on_hover_text("How far the 3D view's ground grid (G) reaches from the middle of the world, in units");
+            ui.add_space(8.0);
             // The view distance (`set_cull_distance`), live; the console's
             // `r_viewdistance` moves the same one. Not saved, as Python's.
             ui.label("Cull Dist:");
@@ -866,6 +901,7 @@ impl App {
                 egui::FontId::proportional(13.0),
             );
             self.play_hud.edit_fps(&painter, rect);
+            self.sysmon_overlay(ui, rect);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
@@ -899,6 +935,7 @@ impl App {
                     self.want_grab = true;
                 }
             }
+            self.sysmon_overlay(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
             return;
@@ -956,9 +993,9 @@ impl App {
             zoom: (v.zoom * ppp as f64) as f32,
             ysign: if kind.y_up() { -1.0 } else { 1.0 },
             grid,
-            background: GRID_BG,
-            minor: GRID_MINOR,
-            major: GRID_MAJOR,
+            background: hex(self.ui.settings.colours.background),
+            minor: hex(self.ui.settings.colours.minor),
+            major: hex(self.ui.settings.colours.major),
             origin: GRID_ORIGIN,
         }
     }
@@ -1011,6 +1048,7 @@ impl App {
         let font = crate::qt::font(ui).family;
         let (labels, _) = self.scene.labels_2d();
         type_labels_2d(&painter, labels, idx, &v, c, rect, font);
+        self.draw_reaches(&painter, kind, &v, c, rect);
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)

@@ -249,6 +249,8 @@ pub struct EntityTable {
     turns: Vec<ModelTurn>,
     /// Whether any row is drawn turned (so leaving Play can put them back).
     any_turned: bool,
+    /// A model turned while editing: the panel's Rotate preview.
+    preview: Option<(Handle, ModelTurn)>,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
     prop_states: Vec<fio_world::Handle>,
     /// The things drawn at a blended body pose last frame
@@ -320,6 +322,7 @@ impl Clone for EntityTable {
             sprite_inputs: self.sprite_inputs.clone(),
             turns: self.turns.clone(),
             any_turned: self.any_turned,
+            preview: self.preview,
             prop_states: self.prop_states.clone(),
             blended: self.blended.clone(),
             poses: Poses::default(),
@@ -1020,6 +1023,12 @@ impl EntityTable {
     /// Whether Play has state the table draws that no thing holds (a
     /// Rotate animation turning, a Prop fading or carried), now or last
     /// frame: such a frame refreshes even with no thing changed.
+    /// Turn `turn.0` as the panel's Rotate preview has it now, while not in
+    /// Play; `None`: as placed.
+    pub fn set_preview(&mut self, turn: Option<(Handle, ModelTurn)>) {
+        self.preview = turn;
+    }
+
     pub fn runtime_pending(&self, session: Option<&PlaySession>) -> bool {
         let busy = session.is_some_and(|s| {
             !s.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
@@ -1027,6 +1036,7 @@ impl EntityTable {
         let bodies = session.is_some_and(|s| !s.props.soma.stepped.is_empty());
         busy || bodies
             || self.any_turned
+            || self.preview.is_some()
             || !self.prop_states.is_empty()
             || !self.blended.is_empty()
     }
@@ -1043,6 +1053,15 @@ impl EntityTable {
                     if let Some(row) = things.row(item.handle) {
                         self.turn_row(world, row, item.turn());
                     }
+                }
+                self.any_turned = true;
+            }
+            None if self.preview.is_some() => {
+                let (h, turn) = self.preview.unwrap();
+                let at = things.row(h);
+                for row in 0..n {
+                    let turn = if Some(row) == at { turn } else { ModelTurn::default() };
+                    self.turn_row(world, row, turn);
                 }
                 self.any_turned = true;
             }

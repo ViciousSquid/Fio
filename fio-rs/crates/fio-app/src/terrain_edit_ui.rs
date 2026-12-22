@@ -493,6 +493,42 @@ impl App {
         }
     }
 
+    /// The Properties of the selected terrain (`populate_for_terrain`):
+    /// its name, its lock and the way into its editor. Whether one is.
+    pub(crate) fn terrain_page(&mut self, ui: &mut Ui) -> bool {
+        if !self.ui.terrain.selected || self.playing() || !self.refresh_terrain_shown() {
+            return false;
+        }
+        let Some(i) = self.active_terrain() else { return false };
+        let Some((name, _, locked)) = self.ui.terrain.shown.as_ref().and_then(|s| s.names.get(i)).cloned() else {
+            return false;
+        };
+        ui.label(egui::RichText::new(format!("Terrain: {name}")).strong().color(Color32::from_rgb(0x8F, 0xBC, 0x8F)));
+        ui.add_space(8.0);
+        let mut lock = locked;
+        let tip = "Locked, the terrain is not picked by Shift+click in the 3D view and\n\
+                   its editor does not open -- the same lock a brush has.\n\
+                   Select it from the Scene Hierarchy to unlock it.";
+        ui.checkbox(&mut lock, "Prevent selection/editing").on_hover_text(tip);
+        if lock != locked {
+            self.edit_terrain(i, if lock { "Lock Terrain" } else { "Unlock Terrain" }, 0, |r| {
+                if lock {
+                    r.insert("lock", Value::Bool(true));
+                } else {
+                    r.remove("lock");
+                }
+            });
+            // An editor open on a terrain that may not be edited.
+            self.ui.terrain.open &= !lock;
+        }
+        ui.add_space(8.0);
+        let edit = ui.add_enabled_ui(!lock, |ui| crate::windows_ui::button(ui, "EDIT", true)).inner;
+        if edit.on_hover_text("Open the Terrain Editor").clicked() && !lock {
+            self.open_terrain_editor();
+        }
+        true
+    }
+
     /// `open_terrain_editor`: a map without a terrain gets one.
     pub(crate) fn open_terrain_editor(&mut self) {
         if self.playing() {

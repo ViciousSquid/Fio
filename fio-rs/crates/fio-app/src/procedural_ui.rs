@@ -84,7 +84,7 @@ impl App {
 
         let q = qt::p();
         let split = |r: Rect| {
-            let c = qt::columns(r, &[None, Some(150.0)], 6.0);
+            let c = qt::columns(r, &[None, Some(190.0)], 6.0);
             (c[0], c[1])
         };
         let (l, f) = split(rows.row(ROW));
@@ -104,7 +104,7 @@ impl App {
         }
         let (l, f) = split(rows.row(ROW));
         qt::label(ui, l, "Wall Texture:", q.text);
-        ui.put(f, egui::TextEdit::singleline(&mut p.wall_tex).id(id("wall")).vertical_align(egui::Align::Center))
+        ui.put(f, egui::TextEdit::singleline(&mut p.wall_tex).id(id("wall")).align(egui::Align2::LEFT_CENTER))
             .on_hover_text("A file of assets/textures; default.png where there is none of that name");
         qt::check(ui, rows.row(ROW), id("random wall"), &mut p.random_wall_texture, "Random Wall Texture");
         qt::check(ui, rows.row(ROW), id("random floor"), &mut p.random_floor_texture, "Random Floor Texture");
