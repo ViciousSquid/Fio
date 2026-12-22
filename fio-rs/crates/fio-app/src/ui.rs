@@ -27,6 +27,9 @@ mod menus;
 pub(crate) use menus::Pending;
 #[path = "surface_inspector_ui.rs"]
 mod surface_inspector_ui;
+#[cfg(test)]
+#[path = "surface_tests.rs"]
+mod surface_tests;
 #[path = "toolbar.rs"]
 mod toolbar;
 

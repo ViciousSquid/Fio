@@ -567,6 +567,11 @@ fn renderer_switches_set_what_the_renderer_reads() {
     assert_eq!(run(&mut a, "reflections on"), ["[Info] Screen-space reflections set to ON"]);
     assert_eq!(run(&mut a, "reflections 2"), ["[Error] Usage: reflections [1|0]"]);
     assert!(!a.scene.no_reflections);
+    assert_eq!(run(&mut a, "decalfade"), ["[Info] Decal reflection fade: 1536 units"]);
+    assert_eq!(run(&mut a, "decalfade 800"), ["[Info] Decal reflection fade set to 800 units"]);
+    assert_eq!((a.scene.placed.fade, a.ui.status.as_str()), (Some(800.0), "Decal reflections fade: 800 units"));
+    assert_eq!(run(&mut a, "decalfade 0"), ["[Info] Decal reflection fade set to off"]);
+    assert_eq!(run(&mut a, "decalfade far"), ["[Error] Usage: decalfade <distance>  (0 = no decal reflections)"]);
     // VSync is saved; absent, it is on.
     assert!(a.ui.settings.vsync());
     assert_eq!(run(&mut a, "vsync"), ["[Info] VSync: OFF"]);

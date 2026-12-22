@@ -20,7 +20,7 @@ use fio_world::Handle;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-const W: f32 = 360.0;
+const W: f32 = 404.0;
 const ROW: f32 = 28.0;
 const ORANGE: Color32 = Color32::from_rgb(0xF0, 0x80, 0x00);
 
@@ -246,7 +246,11 @@ pub(super) fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut f64, s: &Spin, tip: &st
             }
             ui.ctx().request_repaint_after(Duration::from_millis(50));
         } else {
-            ui.data_mut(|d| d.remove::<f64>(next));
+            // Pressed and let go within one frame: it was never seen held.
+            let held = ui.data_mut(|d| d.remove_temp::<f64>(next)).is_some();
+            if b.clicked() && !held {
+                step = Some(up);
+            }
         }
     }
     if let Some(up) = step {
@@ -322,7 +326,7 @@ pub(super) fn enabled<R>(ui: &mut Ui, on: bool, f: impl FnOnce(&mut Ui) -> R) ->
 }
 
 /// What a control of the panel asked for.
-enum Do {
+pub(super) enum Do {
     Set(Set, &'static str),
     Natural(bool),
     Axial,
@@ -688,7 +692,7 @@ impl App {
         }
     }
 
-    fn surface_do(&mut self, what: Do) {
+    pub(super) fn surface_do(&mut self, what: Do) {
         let faces = self.target_faces();
         match what {
             Do::Pick(on) => return self.toggle_face_mode(on),
@@ -834,7 +838,8 @@ impl App {
     }
 
     /// The orange faces of the 3D view: the panel's, and in Face Mode the
-    /// one under the cursor (`hovered`), fainter while another is selected.
+    /// one under the cursor (`hovered`), faint and white while another is
+    /// selected.
     pub(super) fn draw_face_highlights(
         &self,
         painter: &egui::Painter,
@@ -849,16 +854,19 @@ impl App {
             let ring = fio_editor::pick::face_outline(&self.ed.world.brushes.records[r], key);
             let pts = self.project_ring(rect, &ring);
             if pts.len() >= 3 {
-                let (fill, line) = if strong { (0.25, 1.0) } else { (0.12, 0.5) };
+                // `draw_face_highlight`; `draw_face_hover`: white, faint.
+                let (colour, fill, line) = if strong {
+                    (ORANGE, 0.25, 1.0)
+                } else {
+                    (Color32::WHITE, 0.15, 0.6)
+                };
                 painter.add(egui::Shape::convex_polygon(
                     pts.clone(),
-                    ORANGE.gamma_multiply(fill),
+                    colour.gamma_multiply(fill),
                     Stroke::NONE,
                 ));
-                painter.add(egui::Shape::closed_line(
-                    pts,
-                    Stroke::new(2.0, ORANGE.gamma_multiply(line)),
-                ));
+                let edge = Stroke::new(2.0, colour.gamma_multiply(line));
+                painter.add(egui::Shape::closed_line(pts, edge));
             }
         };
         if let Some(t) = &selected {

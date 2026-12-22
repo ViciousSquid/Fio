@@ -1052,8 +1052,12 @@ impl Scene {
         self.placed
             .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
         let selected = &self.selected;
-        self.placed
-            .sync(world, play, |o| selected.contains(&o), self.textures.as_mut());
+        self.placed.sync(
+            world,
+            play,
+            |o| selected.contains(&o),
+            self.textures.as_mut(),
+        );
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);

@@ -3033,3 +3033,25 @@ and the `human` monsters. `--film FILE` and `--turn N` (`main.rs`) are how the
 video of it was made.
 
 Tests: the cameras 1537 passed, 0 failed.
+
+## Surface Inspector, Decal tool, placed decals (2026-12-22)
+
+What works, differs and is missing: PARITY.md, "Face texture / surface
+inspector, decals".
+
+`Command::Burst { run, label, commands }` is how a run of edits is one undo
+step: bursts with the same `run`, one after another, join. `surface_inspector_ui::Run`
+hands the numbers out (a new one after a pause, or for each drag).
+
+Found on the way: a texture put on one face stripped the brush's colour, door
+and trigger settings, whatever the texture was (`asset_browser::with_texture`).
+Only a brush now clip or nodraw on every face loses them, as in Python.
+
+Checked in the app (Classic): a face textured, moved, scaled and turned; a decal
+placed on a floor, resized by a handle, dragged onto a wall; each undone.
+Placed decals looked at in both renderers in `_SHOWCASE`, `Wet_Decal_Test` and
+`Elevator_Test`; no comparison with captures of Python.
+
+Tests: fio-editor and fio-app 381 passed, 0 failed, 4 ignored; fio-diff `editor_commands`
+2 passed, `groups` 2 passed and 2 ignored (they need `platform-libm`); fio-math
+`portable_calls` passed. The other crates were not run.
