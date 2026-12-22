@@ -3067,3 +3067,9 @@ Overhead the monsters have pictures from above, and soldiers walk as they shoot
 (PARITY.md, "Monsters from above", "Walking soldiers").
 
 Tests: @@T@@.
+
+## Blood round corners, too big for a portal (2026-12-22)
+
+Blood folds where a wall meets the floor (PARITY.md, "Blood round corners"),
+seen in both renderers. What is held that does not fit a portal holds the
+player back (PARITY.md, "Too big for a portal").

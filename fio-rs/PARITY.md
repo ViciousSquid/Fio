@@ -415,3 +415,19 @@ picture.
   distance back. (Through a portal, blood and scorches were misplaced before.)
 * A reflection's own reflections and ambient occlusion (Advanced) are left out,
   as in a portal's view.
+
+## Blood round corners (Rust-only)
+
+A blood mark lies flat on the face it hit (a box brush that stands square; on
+anything else it faces the way it flew, as before). Where another surface
+meets that one inside the picture, the picture folds and goes on at its true
+size: down a wall and across the floor (`decal_place` in `passes/effects.rs`).
+A surface of another room behind the wall gets none. Scorch marks keep
+Python's projection.
+
+## Too big for a portal (Rust-only)
+
+What is held that does not fit a portal's aperture, as it is turned now, sticks
+on the frame, still in the hands, and the player cannot go through until they
+let go of it, or turn it so that it fits (`Portals::jammed`,
+`hold_player_back`). Python drops it at the portal and lets the player go on.
