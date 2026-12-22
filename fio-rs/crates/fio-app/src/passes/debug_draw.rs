@@ -131,6 +131,10 @@ impl ScenePass for DebugDraw {
         "debug draw"
     }
 
+    fn in_probes(&self) -> bool {
+        false
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         if self.seen == s.scene.debug.version {
             return;

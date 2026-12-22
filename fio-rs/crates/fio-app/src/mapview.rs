@@ -43,7 +43,7 @@ pub fn player_start(world: &World) -> Option<[f64; 3]> {
 }
 
 /// Whether the 3D view draws this brush at all (tool, trigger, volume and
-/// hidden brushes are not drawn; curves have no mesh here yet).
+/// hidden brushes are not drawn).
 pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
     !(flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
         || kinds::is_water_or_fog(rec)
@@ -51,8 +51,7 @@ pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
         || faces::is_clip(rec)
         // Glass has its own pass in Python (the scene behind, refracted):
         // not drawn until that is ported, rather than drawn opaque.
-        || rec.get("shader").and_then(fio_json::Value::as_str) == Some("Glass")
-        || brush::is_curve(rec))
+        || rec.get("shader").and_then(fio_json::Value::as_str) == Some("Glass"))
 }
 
 /// A 3D vertex: position, normal, colour, face bits, texture UV, layer,
@@ -96,7 +95,7 @@ pub type TextureOf<'a> = &'a mut dyn FnMut(&str) -> (u32, (u32, u32));
 pub const UNLOADED_SIZE: (u32, u32) = (128, 128);
 
 /// `normalize_color(rgb, default)`: 0-255 or 0-1 components.
-fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
+pub(crate) fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
     let a = match v.and_then(fio_json::Value::as_array) {
         Some(a) if a.len() >= 3 => a,
         _ => return [0.8, 0.8, 0.8],
@@ -113,7 +112,7 @@ fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
 /// scaled and shifted, as `textured.vert` does. Affine in the base, so
 /// working it out per vertex is the shader's interpolation exactly. `v` is
 /// flipped: Python uploads images bottom row first.
-fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f64, f64)) -> [f64; 2] {
+pub(crate) fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f64, f64)) -> [f64; 2] {
     let (s, c) = angle.sin_cos();
     let (x, y) = (bu - 0.5, bv - 0.5);
     let (rx, ry) = (x * c - y * s, x * s + y * c);
@@ -141,6 +140,10 @@ pub fn brush_mesh(
 ) -> bool {
     if !brush_drawn(rec, flags) {
         return false;
+    }
+    if brush::is_curve(rec) {
+        let m = crate::curve_mesh::mesh(rec, None);
+        return m.is_some_and(|m| crate::curve_mesh::emit(rec, &m, verts, indices, tex));
     }
     let Some(shape) = brush::get_shape(rec, &brush::Solve) else { return false };
     if !shape.is_valid() {
@@ -281,6 +284,46 @@ pub fn brush_mesh(
         drawn = true;
     }
     drawn
+}
+
+/// `brush_mesh` for the Solid Lit display: every brush but the see-through
+/// and editor-only ones -- water, nodraw and caulk faces included -- in its
+/// colour (`RenderTable.colour`), no textures.
+pub fn solid_mesh(
+    rec: &fio_json::Map,
+    flags: u16,
+    verts: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+) -> bool {
+    use crate::brush_shapes::{kind, Kind};
+    let shader = rec.get("shader").and_then(fio_json::Value::as_str);
+    if shader == Some("Glow") {
+        return brush_mesh(rec, flags, verts, indices, None);
+    }
+    if kind(rec, flags) != Some(Kind::Body) || shader == Some("Glass") {
+        return false;
+    }
+    let Some(shape) = brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid()) else {
+        return false;
+    };
+    let col = normalize_color(rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour")));
+    let from = indices.len();
+    for face in shape.faces().filter(|f| f.indices.len() >= 3) {
+        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let first = verts.len() as u32;
+        for &i in face.indices {
+            let p = shape.mesh.verts[i as usize];
+            let mut v = [0.0; 16];
+            v[..3].copy_from_slice(&[p.x as f32, p.y as f32, p.z as f32]);
+            v[3..6].copy_from_slice(&n);
+            v[6..9].copy_from_slice(&col);
+            verts.push(v);
+        }
+        for t in 1..face.indices.len() as u32 - 1 {
+            indices.extend([first, first + t, first + t + 1]);
+        }
+    }
+    indices.len() > from
 }
 
 pub fn build_mesh(world: &World) -> Mesh {

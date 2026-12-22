@@ -410,31 +410,28 @@ pub const ACCEPTED: &[&str] = &[
     "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql",
     // Soma's controls (`fio_sim::phys_console`).
     "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys",
-    "phys_reset",
+    "phys_reset", "phys_mode",
     "r_viewdistance", "r_culldistance", "r_cullfogdist", "r_cullfogdistance", "viewdistance", "culldistance",
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
     // Advanced's material maps (owner additions, [`RUST_COMMANDS`]).
     "r_parallax", "r_lodbias", "image_lodbias",
-    "r_shadows", "shadows",
+    "r_shadows", "shadows", "r_wireframe", "wireframe",
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
-    "bind", "missing", "pos", "r_presentation", "r_vsync", "vsync", "r_waterquality", "waterquality",
+    "bind", "missing", "pos", "r_presentation", "r_nativekiosk", "r_vsync", "vsync", "r_waterquality", "waterquality",
     "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
 ];
 
 /// Python's commands this console does not run, and why: each works on a
 /// part of Fio the Rust version does not have. Typed, they say so.
 pub const UNAVAILABLE: &[(&[&str], &str)] = &[
-    (&["phys_mode"], "Play always runs Soma"),
     (&["ss"], "there is no split screen"),
     (&["showglasses"], "there is no second player to show glasses on"),
     (&["botdebug"], "there is no bot debug window"),
     (&["monsterdebug"], "there is no monster debug window"),
-    (&["r_nativekiosk"], "there is no kiosk mode"),
-    (&["r_wireframe", "wireframe"], "there is no wireframe display"),
 ];
 
 /// Why Python's `cmd` does not run here (`None`: it does, or is not one).
@@ -561,7 +558,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
         (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
-        (&["r_nativekiosk"], "[on|off|toggle] - Kiosk mode on a native window of its own"),
+        (&["r_nativekiosk"], "[on|off|toggle] - Python Fio's kiosk window of its own ([Kiosk] native_surface); this Fio always presents directly"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (the Display box); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
         (&["r_waterquality", "waterquality"], "[cheap|expensive] - Debug cap: cheap forces all water cheap; expensive lets each brush's High quality decide"),
@@ -597,7 +594,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["portal_list"], "- List all portals and their links"),
         (&["portal_create"], "<name1> <name2> [x y z] - Create a linked portal pair"),
         (&["portal_link"], "<name> <target> - Link an existing portal to another"),
-        (&["portal_color"], "<name> <R> <G> <B> - Set rim color (0-255)"),
+        (&["portal_color"], "<name> <R> <G> <B> - Set rim colour (0-255)"),
         (&["portal_enable"], "<name> - Activate a portal"),
         (&["portal_disable"], "<name> - Deactivate a portal"),
         (&["portal_delete"], "<name> [and_pair] - Remove portal(s)"),

@@ -134,6 +134,11 @@ impl ScenePass for Glass {
         self.version
     }
 
+    fn shown(&self, display: fio_app::brush_shapes::Display) -> bool {
+        use fio_app::brush_shapes::Display;
+        display != Display::Wireframe
+    }
+
     fn stages(&self) -> &'static [Stage] {
         &[Stage::Translucent]
     }

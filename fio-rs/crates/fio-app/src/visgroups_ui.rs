@@ -633,6 +633,7 @@ impl App {
                     )
                     .on_hover_text("Type a new name, or pick a group to join");
                     let drop = ui.menu_button("    ", |ui| {
+                        crate::qt::menu(ui);
                         for (name, _) in brush_groups::groups(world) {
                             if ui.button(&name).clicked() {
                                 d.name = name;

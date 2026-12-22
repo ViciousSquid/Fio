@@ -135,7 +135,8 @@ impl Caster {
 /// (`mapview::brush_drawn`: not hidden, disabled, a trigger, water, fog,
 /// a gravity volume, clip or glass) that is not a glowing Glow brush nor a
 /// subtract brush; `None` otherwise.
-pub fn caster_of(rec: &Map, flags: u16) -> Option<Arc<Caster>> {
+/// `curve`: a curve's tessellation ([`crate::curve_mesh::mesh`]).
+pub fn caster_of(rec: &Map, flags: u16, curve: Option<&fio_geometry::patch_mesh::PatchMesh>) -> Option<Arc<Caster>> {
     if !crate::mapview::brush_drawn(rec, flags) {
         return None;
     }
@@ -145,18 +146,22 @@ pub fn caster_of(rec: &Map, flags: u16) -> Option<Arc<Caster>> {
         return None;
     }
     let solver = fio_geometry::brush::Solve;
-    let shape = fio_geometry::brush::get_shape(rec, &solver)?;
-    if !shape.is_valid() {
-        return None;
-    }
     let mut tris = Vec::new();
-    for face in shape.faces() {
-        let p = |i: u32| {
-            let v = shape.mesh.verts[i as usize];
-            [v.x as f32, v.y as f32, v.z as f32]
-        };
-        for t in 1..face.indices.len().saturating_sub(1) {
-            tris.extend([p(face.indices[0]), p(face.indices[t]), p(face.indices[t + 1])]);
+    if let Some(m) = curve {
+        tris = crate::curve_mesh::shadow_triangles(rec, m);
+    } else {
+        let shape = fio_geometry::brush::get_shape(rec, &solver)?;
+        if !shape.is_valid() {
+            return None;
+        }
+        for face in shape.faces() {
+            let p = |i: u32| {
+                let v = shape.mesh.verts[i as usize];
+                [v.x as f32, v.y as f32, v.z as f32]
+            };
+            for t in 1..face.indices.len().saturating_sub(1) {
+                tris.extend([p(face.indices[0]), p(face.indices[t]), p(face.indices[t + 1])]);
+            }
         }
     }
     if tris.is_empty() {

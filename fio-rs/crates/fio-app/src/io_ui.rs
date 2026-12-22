@@ -27,9 +27,10 @@ use fio_json::{Map, Value};
 use fio_logic::connection::OutputConnection;
 use fio_logic::groups::GroupScene;
 use fio_logic::index::{
-    validate_all_scene_connections, validate_connection, ResolvedTarget, SceneEntity,
-    PROBLEM_MISSING_TARGET, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
+    validate_connection, ResolvedTarget, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
 };
+#[cfg(test)]
+use fio_logic::index::{validate_all_scene_connections, SceneEntity, PROBLEM_MISSING_TARGET};
 use fio_logic::manager::{entity_type_for_io, EntityKind, EntityRef};
 use fio_logic::pystr::{py_str, py_strip};
 use fio_logic::registry::IoRegistry;
@@ -448,6 +449,7 @@ pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5]
 /// `MainWindow.validate_io_connections`: every broken connection in the
 /// map, and every PathNode whose next node is not one; missing targets
 /// first.
+#[cfg(test)]
 pub(crate) fn validation_report(w: &World) -> String {
     let scene = Scene::of(w);
     let conns: Vec<Vec<OutputConnection>> = scene
@@ -1261,6 +1263,7 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
     let mut open = None;
     let mut action: Option<IoEdit> = None;
     resp.context_menu(|ui| {
+        crate::qt::menu(ui);
         if ui.button("Add Connection...").clicked() {
             open = Some(None);
             ui.close();
@@ -1280,6 +1283,7 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
                 ui.close();
             }
         }
+        crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
     });
     if let Some(editing) = open {
         tab.dialog = Some(Dialog::open(w, tab, editing));
@@ -1991,6 +1995,10 @@ mod tests {
                 "\n  Later.OnZap targets '<unnamed>', which is not in this map\n  Odd. fires",
             );
             assert_eq!(validation_report(&w), said, "{path}");
+            // The window (`map_reports`) finds as many.
+            let window = fio_app::map_reports::validate(&w);
+            let count = format!("{} of {} connection(s)", window.problems.len(), window.total);
+            assert!(said.starts_with(&count), "{path}: {count}");
         }
     }
 

@@ -761,6 +761,11 @@ impl Portals {
         }
     }
 
+    /// Whether a portal is parented to a mover.
+    pub fn any_carried(&self) -> bool {
+        !self.carried.is_empty()
+    }
+
     /// `_update_parented_portals()`: carry each parented portal with its
     /// mover (before the I/O update in the tick). The world's record is
     /// written by [`Portals::flush`].

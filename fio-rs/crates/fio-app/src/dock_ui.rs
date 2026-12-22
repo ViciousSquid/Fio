@@ -314,7 +314,7 @@ impl App {
         let playing = self.playing();
         match id {
             DockId::Scene => {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(8.0)), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(vec2(2.0, 4.0))), |ui| {
                     ui.add_enabled_ui(!playing, |ui| self.outliner(ui));
                 });
             }

@@ -1,0 +1,530 @@
+{
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "feb071f2-dba2-58c1-81c7-f877c556b583",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b7650be7-ccdc-5671-9ee0-e85eede80bda",
+   "name": "ceiling",
+   "pos": [
+    0.0,
+    272.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "d6d03636-e844-5d13-a0b0-58e26241d0a0",
+   "name": "north_wall",
+   "pos": [
+    0.0,
+    128.0,
+    816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "bd178891-d211-5667-848a-5c396342dd76",
+   "name": "south_wall",
+   "pos": [
+    0.0,
+    128.0,
+    -816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "674c91a7-2ed0-52db-b513-d16145dfc7d7",
+   "name": "east_wall",
+   "pos": [
+    816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "5dcc782e-2e53-5b31-88ca-706b01ad16f2",
+   "name": "west_wall",
+   "pos": [
+    -816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "89e3bdad-18f6-5c49-8e81-fc63e43b8636",
+   "name": "lift",
+   "pos": [
+    300.0,
+    16.0,
+    0.0
+   ],
+   "size": [
+    128.0,
+    32.0,
+    128.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_mover": true,
+   "start_on": true,
+   "speed": 96.0,
+   "distance": 160.0,
+   "direction": [
+    0,
+    1,
+    0
+   ],
+   "io_enabled": true
+  },
+  {
+   "id": "321f5621-e13b-5bbf-9d73-6ec5eb1778e9",
+   "name": "wheel",
+   "pos": [
+    -300.0,
+    96.0,
+    0.0
+   ],
+   "size": [
+    128.0,
+    128.0,
+    16.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_mover": true,
+   "start_on": true,
+   "rotate": true,
+   "rot_axis": [
+    0,
+    0,
+    1
+   ],
+   "speed": 90.0,
+   "distance": 0.0,
+   "io_enabled": true
+  },
+  {
+   "id": "268ace11-33c1-5d08-afa0-0365c9056141",
+   "name": "tilted",
+   "pos": [
+    0.0,
+    96.0,
+    400.0
+   ],
+   "size": [
+    128.0,
+    32.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_mover": true,
+   "start_on": true,
+   "rotate": true,
+   "rot_axis": [
+    0.3,
+    0.8,
+    -0.4
+   ],
+   "speed": 70.0,
+   "distance": 0.0
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    0.0
+   ],
+   "properties": {
+    "io_enabled": true,
+    "name": "spawn",
+    "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+    "type": "playerstart",
+    "angle": 0.0,
+    "primary": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    320.0,
+    80.0,
+    10.0
+   ],
+   "properties": {
+    "parent_mover": "lift",
+    "io_enabled": true,
+    "name": "on_lift",
+    "id": "e299947d-c738-52f9-b9a5-331af883420f",
+    "type": "light",
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "intensity": 1.0,
+    "radius": 512.0,
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    300.0,
+    90.0,
+    0.0
+   ],
+   "properties": {
+    "parent_mover": "lift",
+    "parent_offset": [
+     8.0,
+     24.0,
+     -4.0
+    ],
+    "io_enabled": true,
+    "name": "given",
+    "id": "60ae9221-2b92-5716-afb4-efd86a89773e",
+    "type": "light",
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "intensity": 1.0,
+    "radius": 512.0,
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -260.0,
+    96.0,
+    0.0
+   ],
+   "properties": {
+    "parent_mover": "wheel",
+    "io_enabled": true,
+    "name": "on_wheel",
+    "id": "1d1b22de-f989-5b0d-a1c3-529a2c39f483",
+    "type": "light",
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "intensity": 1.0,
+    "radius": 512.0,
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    0.0,
+    90.0,
+    0.0
+   ],
+   "properties": {
+    "parent_mover": "nowhere",
+    "io_enabled": true,
+    "name": "lost",
+    "id": "c3111519-55e7-5183-8f33-793f0dd7018b",
+    "type": "light",
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "intensity": 1.0,
+    "radius": 512.0,
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    300.0,
+    60.0,
+    -64.0
+   ],
+   "properties": {
+    "parent_mover": "lift",
+    "yaw": -90.0,
+    "pitch": 0.0,
+    "io_enabled": true,
+    "name": "sign",
+    "id": "7e0708d0-3c8e-56ab-ab2f-9240d7a881ab",
+    "type": "decal",
+    "texture": "Banner01.png",
+    "width": 128.0,
+    "height": 128.0,
+    "depth": 32.0,
+    "roll": 0.0,
+    "mirrored": false,
+    "opacity": 1.0,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "text": "",
+    "font": "Fio UI",
+    "text_colour": "Black",
+    "text_scale": 1.0,
+    "text_offset_x": 0.0,
+    "text_offset_y": 0.0,
+    "emissive": false,
+    "emissive_intensity": 1.0,
+    "emissive_radius": 256.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    -260.0,
+    96.0,
+    -8.0
+   ],
+   "properties": {
+    "parent_mover": "wheel",
+    "yaw": 90.0,
+    "pitch": 0.0,
+    "roll": 0.0,
+    "io_enabled": true,
+    "name": "spoke",
+    "id": "e6efb8ce-de21-5768-a50e-28dc59154837",
+    "type": "decal",
+    "texture": "Banner01.png",
+    "width": 128.0,
+    "height": 128.0,
+    "depth": 32.0,
+    "mirrored": false,
+    "opacity": 1.0,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "text": "",
+    "font": "Fio UI",
+    "text_colour": "Black",
+    "text_scale": 1.0,
+    "text_offset_x": 0.0,
+    "text_offset_y": 0.0,
+    "emissive": false,
+    "emissive_intensity": 1.0,
+    "emissive_radius": 256.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    20.0,
+    112.0,
+    410.0
+   ],
+   "properties": {
+    "parent_mover": "tilted",
+    "yaw": 35.0,
+    "pitch": -50.0,
+    "roll": 20.0,
+    "io_enabled": true,
+    "name": "askew",
+    "id": "324bc509-bbad-547a-8fa5-ae58cedaca0c",
+    "type": "decal",
+    "texture": "Banner01.png",
+    "width": 128.0,
+    "height": 128.0,
+    "depth": 32.0,
+    "mirrored": false,
+    "opacity": 1.0,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "text": "",
+    "font": "Fio UI",
+    "text_colour": "Black",
+    "text_scale": 1.0,
+    "text_offset_x": 0.0,
+    "text_offset_y": 0.0,
+    "emissive": false,
+    "emissive_intensity": 1.0,
+    "emissive_radius": 256.0
+   },
+   "io_connections": []
+  }
+ ]
+}

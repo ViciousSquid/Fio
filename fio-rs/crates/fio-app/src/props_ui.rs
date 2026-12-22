@@ -55,6 +55,8 @@ pub(crate) struct Page {
     kinds: Vec<BrushTab>,
     form: crate::forms_ui::FormState,
     curve: bool,
+    /// "Light volume" was ticked: the brush is to be replaced by one.
+    to_light_volume: bool,
     /// The type token of an entity.
     kind: String,
     tabs: Vec<&'static str>,
@@ -102,6 +104,9 @@ impl App {
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_page(focus_free);
         let Some((o, _)) = self.page.target else {
+            if self.terrain_page(ui) {
+                return;
+            }
             ui.label(if self.ed.selection.is_empty() { "Nothing selected" } else { "?" });
             return;
         };
@@ -127,9 +132,19 @@ impl App {
                 self.page.brush = Some(p);
             }
         }
+        self.page.form.previewing = self.ui.previews.of(o);
+        // Only while a key door is on show: the first Prop that opens it.
+        self.page.form.key = match o {
+            ObjectRef::Brush(h) if tab == "Door" => self.key_of_door(h).map(|(_, said)| said),
+            _ => None,
+        };
+        self.page.form.eye = matches!(o, ObjectRef::Thing(h) if self.ui.previews.eye == Some(h));
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
+                if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.to_light_volume), o) {
+                    return self.light_volume_from_brush(h);
+                }
                 self.mirror_rows(ui, o);
                 self.gui_rows(ui, o);
             }
@@ -210,6 +225,23 @@ impl App {
                 }
             }
         }
+        if let Some(what) = self.page.form.preview.take() {
+            self.toggle_preview(o, what);
+        }
+        if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.form.key_action), o) {
+            if let Some((prop, _)) = self.key_of_door(h) {
+                self.edit(Command::Select(vec![ObjectRef::Thing(prop)]));
+            }
+        }
+        if let ObjectRef::Thing(h) = o {
+            if let Some(on) = self.page.form.eye_action.take() {
+                self.ui.previews.eye = on.then_some(h);
+            }
+            if let Some(what) = self.page.form.flames_action.take() {
+                self.flames_action(h, what);
+                self.page.target = None;
+            }
+        }
         // "Refresh Live Values": the page again.
         if std::mem::take(&mut self.page.form.refresh) {
             self.page.target = None;
@@ -237,8 +269,11 @@ impl App {
         if idle {
             if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
                 if w != base {
+                    // Several keys of an entity at once (an Effect's Type sets
+                    // its size too) go to the rest of the selection key by key.
+                    let several = matches!(changes(base, w), Edit::Record(..));
                     let prop = matches!(o, ObjectRef::Thing(_))
-                        && matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics);
+                        && (several || matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics));
                     let e = if prop {
                         let changed: Vec<String> =
                             w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.to_string()).collect();
@@ -371,11 +406,24 @@ impl App {
                 page.form.root = self.root.clone();
                 if keep_tab {
                     page.form.revealed = std::mem::take(&mut self.page.form.revealed);
+                    page.form.customise = self.page.form.customise.take();
                 }
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
                 }
+                page.form.flames = self.ed.fire_spawner(h).and_then(|s| w.things.row(s)).map(|r| {
+                    let p = &w.things.props[r];
+                    let fire = p.get("spawn_properties").and_then(|v| v.get("fire_texture")).map(py_str);
+                    (p.get("name").map(py_str).unwrap_or_default(), fire.unwrap_or_default())
+                });
                 page.form.primary_start = self.ed.primary_start() == Some(h);
+                page.form.hd_sky = page.form.primary_start.then(|| {
+                    let mut set = fio_json::Map::new();
+                    for (k, v) in self.ed.hd_sky_properties() {
+                        set.insert(k, v);
+                    }
+                    (set, self.ed.sky_image_path())
+                });
                 if props::token(&kind) == "decal" {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
@@ -387,7 +435,7 @@ impl App {
                 }
                 page.base = Some(p.clone());
                 page.brush = Some(p.clone());
-                let ported = !fio_app::forms::thing_groups(&kind).is_empty() && !props::has_unported_groups(class);
+                let ported = (props::token(&kind) == "effect" || !fio_app::forms::thing_groups(&kind).is_empty()) && !props::has_unported_groups(class);
                 if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
                     let mut grouped = Vec::new();
                     fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);
@@ -533,7 +581,9 @@ impl App {
                     )
                     .clicked()
                 {
-                    edits.push(Edit::Record("Curve Collision".into(), props::set_curve_collision(&b, !on), None));
+                    // `_create_curve_group`: of every selected curve.
+                    let curves = self.ed.selected_curves();
+                    self.edit(Command::Curve(fio_editor::CurveCommand::Collision { curves, on: !on }));
                 }
                 ui.add_space(28.0);
                 if check(ui, "Lock", locked, true).on_hover_text("Prevent selection/editing").clicked() {
@@ -571,7 +621,10 @@ impl App {
                 for (i, (key, label, tip)) in props::BEHAVIOURS.iter().enumerate() {
                     let on = props::behaviour_on(&b, key);
                     let enabled = props::behaviour_enabled(&b, key);
-                    if check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled {
+                    let hit = check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled;
+                    if hit && *key == "is_light_volume" {
+                        self.page.to_light_volume = true;
+                    } else if hit {
                         match props::set_behaviour(&b, key, !on) {
                             Ok(rec) => {
                                 let to = match (*key, !on) {
@@ -617,6 +670,13 @@ impl App {
                             ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value },
                             ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value },
                         });
+                    }
+                    if key == "water_high_quality" {
+                        let waters: Vec<_> = cmds.iter().filter_map(|c| match c {
+                            Command::SetBrushField { brush, .. } => Some(ObjectRef::Brush(*brush)),
+                            _ => None,
+                        }).collect();
+                        cmds.extend(waters.into_iter().filter_map(|w| self.goes_with(w, &key, &value)));
                     }
                     cmds.extend(self.portal_sync(o, &key, &value));
                     // One step, as Python's one save_state for the panel edit.

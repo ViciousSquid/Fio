@@ -22,7 +22,7 @@ use fio_world::ObjectRef;
 /// which a map's own logic may run often.
 fn leaves_objects_alone(cmd: &str) -> bool {
     cmd.starts_with("phys_")
-        || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows"))
+        || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows" | "r_wireframe"))
         || matches!(
             cmd,
             "help" | "clear" | "condump" | "play" | "stop" | "quit" | "map" | "fire" | "ent_fire" | "send"
@@ -141,6 +141,7 @@ impl App {
             "cam" | "camera" => self.cmd_cam(a),
             "noclip" => self.cmd_noclip(),
             "physics" => self.cmd_physics(a),
+            "phys_mode" => self.cmd_phys_mode(a),
             "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"
             | "phys" | "phys_reset" => self.cmd_phys(&cmd, a),
             "save" | "savegame" => {
@@ -176,6 +177,7 @@ impl App {
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
+            "r_wireframe" | "wireframe" => self.cmd_wireframe(a),
             "tip" => self.cmd_tip(a),
             "pick" => self.cmd_pick(),
             "hudstyle" | "hudtext" => self.cmd_hudstyle(a),
@@ -188,6 +190,7 @@ impl App {
             "bind" => self.cmd_bind(a),
             "missing" => self.cmd_missing(a),
             "pos" => self.cmd_pos(),
+            "r_nativekiosk" => self.cmd_native_kiosk(a),
             "r_presentation" => self.cmd_presentation(a),
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
@@ -226,8 +229,15 @@ impl App {
         self.drain_missing();
         let Some(s) = self.session.as_mut() else { return };
         let queued = std::mem::take(&mut s.gameplay.state.console_commands);
+        self.map_command = true;
         for line in queued {
             self.console_command(&line, true);
+        }
+        self.map_command = false;
+        // A LevelChanger's ChangeLevel or Trigger input.
+        let change = self.session.as_mut().and_then(|s| s.gameplay.state.level_change.take());
+        if let Some(change) = change {
+            self.follow_level_change(change);
         }
     }
 
@@ -250,6 +260,26 @@ impl App {
             self.log("Info", "pick: click a monster, door, mover or physics Prop (Esc cancels)");
         }
         self.request_redraw();
+    }
+
+    /// `cmd_phys_mode`: the Physics setting, saved as the Settings window
+    /// saves it and taken from the next Play.
+    fn cmd_phys_mode(&mut self, a: &str) {
+        let wanted = a.split_whitespace().next().unwrap_or("").to_lowercase();
+        let label = |on: bool| if on { "Soma" } else { "Off" };
+        let on = match wanted.as_str() {
+            "" => {
+                let now = label(self.ui.settings.prefs.physics);
+                return self.log("Info", format!("Physics: {now} (phys_mode off | soma)"));
+            }
+            "off" => false,
+            "soma" => true,
+            _ => return self.log("Warning", format!("No physics setting '{wanted}': off or soma")),
+        };
+        match self.ui.settings.set_physics(on) {
+            Ok(()) => self.log("Info", format!("Physics: {} (from the next Play)", label(on))),
+            Err(e) => self.log("Error", format!("Settings not saved: {e}")),
+        }
     }
 
     /// `cmd_phys_*` (`phys` is `phys_info`): Soma's controls in Play.
@@ -328,10 +358,14 @@ impl App {
             }
             return self.log("Error", format!("map: '{name}' not found"));
         }
+        self.sim_home();
         if self.playing() {
-            self.toggle_play();
+            // Play goes on in it (`open_level_file`), a map's own command's
+            // only where there is a PlayerStart.
+            self.change_level(crate::level_change::To::File(path), "", self.map_command);
+        } else {
+            self.guard_unsaved(crate::ui::Pending::Open(path));
         }
-        self.open(&path);
     }
 
     fn cmd_list(&mut self) {
@@ -694,6 +728,27 @@ impl App {
     /// `cmd_sky_cycle`: `skycycle [speed <x> | stage <n> | seek <seconds> |
     /// hold | go | restart]`, the map's sky cycle for previewing it; with no
     /// argument, where it is. Play only.
+    /// `cmd_render_wireframe`: the Display box to Wireframe, and back to
+    /// what it showed before; no argument turns it over.
+    fn cmd_wireframe(&mut self, a: &str) {
+        use fio_app::brush_shapes::Display::Wireframe;
+        let on = self.ui.display == Wireframe;
+        let wanted = match a.split_whitespace().next().map(str::to_lowercase).as_deref() {
+            Some("1" | "on" | "true" | "yes") => true,
+            Some("0" | "off" | "false" | "no") => false,
+            None => !on,
+            Some(_) => return self.log("Warning", "Usage: r_wireframe [on|off]"),
+        };
+        if wanted && !on {
+            self.ui.display_before = self.ui.display;
+            self.ui.display = Wireframe;
+        } else if !wanted && on {
+            self.ui.display = self.ui.display_before;
+        }
+        let shown = self.ui.display.name();
+        self.log("Info", format!("Display: {shown}"));
+    }
+
     fn cmd_sky_cycle(&mut self, a: &str) {
         if !self.require_play("skycycle") {
             return;

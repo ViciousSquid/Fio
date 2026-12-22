@@ -296,27 +296,25 @@ impl Groups {
             let p = world.things.pos[row];
             let pos = [p.x, p.y, p.z];
             let h = fio_physics::grid::scenery_handle(i);
+            let mesh = meshes.iter().position(|m| m.source == h);
+            if let Some(m) = mesh {
+                // A mesh proxy's: its triangles' box (`_mesh_box`).
+                let (lo, hi) = meshes[m].bounds;
+                let centre = [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5);
+                let size = (0..3).map(|k| Value::Float(hi[k] - lo[k])).collect();
+                let rec = crate::model_collision::proxy_record(centre, size, "mesh");
+                scenery.records.push((i, rec));
+            }
             let rec = scenery
                 .records
                 .iter_mut()
                 .find(|(k, _)| *k == i)
                 .map(|(_, r)| r);
-            let mesh = meshes.iter().position(|m| m.source == h);
-            let centre = match (&rec, mesh) {
-                (Some(r), _) => {
-                    let b = authored_box(r, solver);
-                    [b[0], b[1], b[2]]
-                }
-                (None, Some(m)) => {
-                    let (lo, hi) = meshes[m].bounds;
-                    [
-                        (lo[0] + hi[0]) * 0.5,
-                        (lo[1] + hi[1]) * 0.5,
-                        (lo[2] + hi[2]) * 0.5,
-                    ]
-                }
-                (None, None) => continue,
+            let Some(rec) = rec else {
+                continue;
             };
+            let b = authored_box(rec, solver);
+            let centre = [b[0], b[1], b[2]];
             let (mut low, mut high) = match leader.and_then(|l| world.brushes.record(l)) {
                 Some(lrec) => carried_travel(props, pos, lrec, solver),
                 None => ([0.0; 3], [0.0; 3]),
@@ -324,17 +322,15 @@ impl Groups {
             if basis.is_some() {
                 (low, high) = turn_travel(low, high, centre, pos);
             }
-            if let Some(rec) = rec {
-                rec.insert("is_mover", Value::Bool(true));
-                rec.insert(
-                    CARRIED_TRAVEL_KEY,
-                    Value::Array(vec![
-                        Value::vec3(low),
-                        Value::vec3(high),
-                        Value::Bool(basis.is_some()),
-                    ]),
-                );
-            }
+            rec.insert("is_mover", Value::Bool(true));
+            rec.insert(
+                CARRIED_TRAVEL_KEY,
+                Value::Array(vec![
+                    Value::vec3(low),
+                    Value::vec3(high),
+                    Value::Bool(basis.is_some()),
+                ]),
+            );
             let axis = props_axis(world, thing);
             self.models.items.push(CarriedModel {
                 index: i,
@@ -513,6 +509,7 @@ impl CarriedModels {
         world: &World,
         angle_of: impl Fn(Handle) -> Option<(f64, u8)>,
         meshes: &mut fio_physics::MeshWorld,
+        grid: &mut fio_physics::SpatialGrid,
         player: &mut fio_physics::player::Player,
     ) -> bool {
         let ground = match player.ground_object {
@@ -618,6 +615,7 @@ impl CarriedModels {
                 if let Some(proxy) =
                     fio_physics::MeshProxy::new(item.handle, tris, meshes.cell_size)
                 {
+                    grid.set_turned_mesh(item.handle, turn.is_some().then(|| proxy.shape.clone()));
                     if let Some(slot) = meshes.proxies.get_mut(*m) {
                         *slot = proxy;
                     }

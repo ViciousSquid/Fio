@@ -25,8 +25,9 @@
 //! occlusion and reflections see the ground as any other surface.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use fio_app::brush_shapes::Display;
 use fio_sim::terrain::frame::{Frame, SKIRT_LEAN};
 use fio_sim::terrain::grass::{Blade, MAX_DISTANCE};
 use fio_sim::terrain::look::{effective_layers, MAX_PALETTE, TILING_SCALE};
@@ -373,6 +374,8 @@ struct Item {
     origin: [f64; 2],
     size: f64,
     y: [f64; 2],
+    /// Drawn as lines ([`Style::Lines`]).
+    lines: bool,
     /// A Blocks chunk's vertices; else the heightfield's detail.
     blocks: Option<(wgpu::Buffer, u32)>,
     res: u32,
@@ -389,22 +392,150 @@ struct Item {
 #[derive(PartialEq)]
 struct Seen {
     version: u64,
+    lines: u64,
     hidden: bool,
 }
 
 /// Ground, weld passes, walls, grass.
 struct Pipes {
     ground: wgpu::RenderPipeline,
-    ground_weld: wgpu::RenderPipeline,
     blocks: wgpu::RenderPipeline,
-    blocks_weld: wgpu::RenderPipeline,
     walls: wgpu::RenderPipeline,
-    grass: wgpu::RenderPipeline,
+    /// Drawn over or among filled ground alone.
+    ground_weld: Option<wgpu::RenderPipeline>,
+    blocks_weld: Option<wgpu::RenderPipeline>,
+    grass: Option<wgpu::RenderPipeline>,
+}
+
+/// How the ground is drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
+    Filled,
+    /// The Terrain Editor's W/F: its triangles' lines in its own colours.
+    Lines,
+    /// The Wireframe display: lines coloured by their distance.
+    Distance,
+}
+
+/// What the pipelines are made from.
+struct Maker {
+    module: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    /// Classic's target's, Advanced's.
+    formats: [wgpu::TextureFormat; 2],
+    /// Written; tested alone.
+    depth: [wgpu::DepthStencilState; 2],
+}
+
+impl Maker {
+    fn pipes(&self, device: &wgpu::Device, hd: bool, style: Style) -> Pipes {
+        let distance = style == Style::Distance;
+        // Lines where the adapter draws them, else filled.
+        let lines =
+            style != Style::Filled && device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        // The Wireframe display draws in the stage's pass, which has no
+        // surfaces' data (`draw_surfaces`).
+        let data_target = hd && !distance;
+        let instance = |size: usize, attributes| wgpu::VertexBufferLayout {
+            array_stride: size as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes,
+        };
+        let recs = || Some(instance(std::mem::size_of::<Rec>(), &REC_ATTRS));
+        let pipe = |vs: &str,
+                    fs: &str,
+                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                    weld: bool,
+                    strip: bool| {
+            // The pass's alpha blends; the target keeps its own.
+            let blend = wgpu::BlendState {
+                color: wgpu::BlendState::ALPHA_BLENDING.color,
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Zero,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            };
+            let mut data: wgpu::ColorTargetState = crate::hd_post::DATA_FORMAT.into();
+            if weld {
+                data.write_mask = wgpu::ColorWrites::empty();
+            }
+            let fs = match (distance, fs) {
+                (true, "skirt_fs") => "skirt_wire_fs",
+                (true, _) => "ground_wire_fs",
+                (false, fs) => fs,
+            };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("terrain"),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &self.module,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.module,
+                    entry_point: Some(&(fs.to_owned() + if hd { "_hd" } else { "" })),
+                    compilation_options: Default::default(),
+                    targets: &[
+                        Some(wgpu::ColorTargetState {
+                            format: self.formats[usize::from(hd)],
+                            blend: weld.then_some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(data),
+                    ][..1 + usize::from(data_target)],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: if strip {
+                        wgpu::PrimitiveTopology::TriangleStrip
+                    } else {
+                        wgpu::PrimitiveTopology::TriangleList
+                    },
+                    // A wall is culled seen from behind; the ground is not.
+                    cull_mode: strip.then_some(wgpu::Face::Back),
+                    polygon_mode: if lines {
+                        wgpu::PolygonMode::Line
+                    } else {
+                        wgpu::PolygonMode::Fill
+                    },
+                    ..Default::default()
+                },
+                depth_stencil: Some(self.depth[usize::from(weld)].clone()),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let blocks = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<BlockVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &BLOCK_ATTRS,
+            }),
+            recs(),
+        ];
+        let blades = [Some(instance(std::mem::size_of::<Blade>(), &BLADE_ATTRS))];
+        // Neither lines nor the walls' strip are welded or grown.
+        let filled = style == Style::Filled;
+        Pipes {
+            ground: pipe("ground_vs", "ground_fs", &[None, recs()], false, false),
+            blocks: pipe("blocks_vs", "ground_fs", &blocks, false, false),
+            walls: pipe("skirt_vs", "skirt_fs", &[None, recs()], false, true),
+            ground_weld: filled
+                .then(|| pipe("ground_vs", "ground_fs", &[None, recs()], true, false)),
+            blocks_weld: filled.then(|| pipe("blocks_vs", "ground_fs", &blocks, true, false)),
+            grass: filled.then(|| pipe("grass_vs", "grass_fs", &blades, false, false)),
+        }
+    }
 }
 
 pub struct Terrain {
-    /// [Classic, Advanced].
-    pipes: [Pipes; 2],
+    /// By [`Style`], then [Classic, Advanced]; the line ones are made when
+    /// first drawn.
+    pipes: [[OnceLock<Pipes>; 2]; 3],
+    maker: Maker,
     layout: wgpu::BindGroupLayout,
     bind: wgpu::BindGroup,
     looks: wgpu::Buffer,
@@ -511,89 +642,16 @@ impl Terrain {
                 entries: &entries,
             });
         let pipe_layout = b.layout("terrain", &[&layout]);
-        let instance = |size: usize, attributes| wgpu::VertexBufferLayout {
-            array_stride: size as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes,
+        let maker = Maker {
+            module,
+            layout: pipe_layout,
+            formats: [b.scene_format, b.hdr_format],
+            depth: [b.depth(true), b.depth(false)],
         };
-        let recs = || Some(instance(std::mem::size_of::<Rec>(), &REC_ATTRS));
-        let pipe = |hd: bool,
-                    vs: &str,
-                    fs: &str,
-                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
-                    weld: bool,
-                    strip: bool| {
-            // The pass's alpha blends; the target keeps its own.
-            let blend = wgpu::BlendState {
-                color: wgpu::BlendState::ALPHA_BLENDING.color,
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            };
-            let mut data: wgpu::ColorTargetState = crate::hd_post::DATA_FORMAT.into();
-            if weld {
-                data.write_mask = wgpu::ColorWrites::empty();
-            }
-            b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("terrain"),
-                    layout: Some(&pipe_layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some(vs),
-                        compilation_options: Default::default(),
-                        buffers,
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(&(fs.to_owned() + if hd { "_hd" } else { "" })),
-                        compilation_options: Default::default(),
-                        targets: &[
-                            Some(wgpu::ColorTargetState {
-                                format: if hd { b.hdr_format } else { b.scene_format },
-                                blend: weld.then_some(blend),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            }),
-                            Some(data),
-                        ][..1 + usize::from(hd)],
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        topology: if strip {
-                            wgpu::PrimitiveTopology::TriangleStrip
-                        } else {
-                            wgpu::PrimitiveTopology::TriangleList
-                        },
-                        // A wall is culled seen from behind; the ground is not.
-                        cull_mode: strip.then_some(wgpu::Face::Back),
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(b.depth(!weld)),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-        };
-        let pipes = [false, true].map(|hd| {
-            let blocks = [
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<BlockVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &BLOCK_ATTRS,
-                }),
-                recs(),
-            ];
-            let blades = [Some(instance(std::mem::size_of::<Blade>(), &BLADE_ATTRS))];
-            Pipes {
-                ground: pipe(hd, "ground_vs", "ground_fs", &[None, recs()], false, false),
-                ground_weld: pipe(hd, "ground_vs", "ground_fs", &[None, recs()], true, false),
-                blocks: pipe(hd, "blocks_vs", "ground_fs", &blocks, false, false),
-                blocks_weld: pipe(hd, "blocks_vs", "ground_fs", &blocks, true, false),
-                walls: pipe(hd, "skirt_vs", "skirt_fs", &[None, recs()], false, true),
-                grass: pipe(hd, "grass_vs", "grass_fs", &blades, false, false),
-            }
-        });
+        let pipes = [Style::Filled, Style::Lines, Style::Distance].map(|_| [OnceLock::new(), OnceLock::new()]);
+        for (hd, p) in pipes[Style::Filled as usize].iter().enumerate() {
+            let _ = p.set(maker.pipes(b.device, hd == 1, Style::Filled));
+        }
         let storage = wgpu::BufferUsages::STORAGE;
         let looks = buffer(
             b.device,
@@ -624,6 +682,7 @@ impl Terrain {
         );
         Terrain {
             pipes,
+            maker,
             layout,
             bind: bound,
             looks,
@@ -876,6 +935,7 @@ impl Terrain {
                     origin,
                     size,
                     y: [c.low, c.high],
+                    lines: s.scene.terrain.lines.contains(&t.id),
                     blocks,
                     res: if c.grid.is_some() { c.res } else { 0 },
                     rec: first,
@@ -903,6 +963,18 @@ impl Terrain {
     }
 
     fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
+        if view.display == Display::Wireframe {
+            return self.draw_style(pass, view, Style::Distance);
+        }
+        if self.items.iter().any(|i| !i.lines) {
+            self.draw_style(pass, view, Style::Filled);
+        }
+        if self.items.iter().any(|i| i.lines) {
+            self.draw_style(pass, view, Style::Lines);
+        }
+    }
+
+    fn draw_style(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>, style: Style) {
         if self.items.is_empty() {
             return;
         }
@@ -919,9 +991,14 @@ impl Terrain {
                 .max(0.0);
             dx * dx + dz * dz
         };
+        let of_style = |i: &&Item| match style {
+            Style::Distance => true,
+            _ => i.lines == (style == Style::Lines),
+        };
         let mut seen: Vec<(f64, &Item)> = self
             .items
             .iter()
+            .filter(of_style)
             .filter(|i| visible(i.origin, i.size, Some(i.y), &planes))
             .map(|i| (dist(i), i))
             // Nothing past the view distance.
@@ -929,7 +1006,8 @@ impl Terrain {
             .collect();
         // Nearest first: what it hides is not shaded.
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let p = &self.pipes[usize::from(view.hd)];
+        let p = self.pipes[style as usize][usize::from(view.hd)]
+            .get_or_init(|| self.maker.pipes(view.device, view.hd, style));
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
         let field = |pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline, weld: bool| {
@@ -985,7 +1063,7 @@ impl Terrain {
                 })
         };
         let mut set = false;
-        for i in self.items.iter().filter(stands) {
+        for i in self.items.iter().filter(of_style).filter(stands) {
             if !set {
                 pass.set_pipeline(&p.walls);
                 set = true;
@@ -993,12 +1071,13 @@ impl Terrain {
             let r = i.rec + 1 + i.welds;
             pass.draw(0..2 * (i.res + 1), r..r + i.walls);
         }
-        if any_weld {
-            field(pass, &p.ground_weld, true);
+        if let (true, Some(ground), Some(blocks)) = (any_weld, &p.ground_weld, &p.blocks_weld) {
+            field(pass, ground, true);
             if any_blocks {
-                blocky(pass, &p.blocks_weld, true);
+                blocky(pass, blocks, true);
             }
         }
+        let Some(grass) = &p.grass else { return };
         let mut set = false;
         for (d, i) in &seen {
             let Some((buf, n)) = &i.grass else { continue };
@@ -1006,7 +1085,7 @@ impl Terrain {
                 break;
             }
             if !set {
-                pass.set_pipeline(&p.grass);
+                pass.set_pipeline(grass);
                 set = true;
             }
             // (`grass_vs`: the look and the detail in the vertex's number.)
@@ -1028,6 +1107,7 @@ impl ScenePass for Terrain {
         let hidden = view.hidden || view.ground.source().is_none();
         let seen = Seen {
             version: view.ground.version,
+            lines: view.lines_version,
             hidden,
         };
         let layers = view.layers;
@@ -1062,7 +1142,7 @@ impl ScenePass for Terrain {
         }
         f[4..8].fill(-1.0);
         f[10] = 1.0;
-        if let Some(m) = s.materials {
+        if let Some(m) = s.advanced.then_some(s.materials) {
             f[10] = m.lod_scale();
             if let Some(ids) = layers {
                 let (slots, view) = m.layer_maps(ids);
@@ -1113,7 +1193,8 @@ impl ScenePass for Terrain {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        if !view.hd {
+        // (Advanced's Wireframe display has no surfaces pass.)
+        if !view.hd || view.display == Display::Wireframe {
             self.draw_all(pass, view);
         }
     }

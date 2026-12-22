@@ -616,7 +616,8 @@ pub fn set_behaviour(brush: &Map, key: &str, on: bool) -> Result<Map, String> {
         ("is_physics", false) => fio_physics::brush_body::unmake(&mut b),
         ("is_gravity_volume", true) => kinds::make_gravity_volume(&mut b),
         ("is_gravity_volume", false) => kinds::unmake_gravity_volume(&mut b),
-        _ => return Err("Converting a brush to a light volume is not in this version of Fio yet".into()),
+        // The brush is replaced by an entity: `App::light_volume_from_brush`.
+        _ => return Err("A light volume is not a brush".into()),
     }
     Ok(b)
 }
@@ -685,15 +686,6 @@ pub fn set_shader(brush: &Map, shader: &str) -> Result<Map, String> {
         b.remove("is_trigger");
     }
     Ok(b)
-}
-
-/// A curve's Collision box (`patch_geometry.collides` / its `solid`).
-pub fn set_curve_collision(brush: &Map, on: bool) -> Map {
-    let mut b = brush.clone();
-    if let Some(Value::Object(p)) = b.get_mut("patch") {
-        p.insert("solid", Value::Bool(on));
-    }
-    b
 }
 
 #[cfg(test)]

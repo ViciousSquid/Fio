@@ -27,17 +27,12 @@
 //! ## Physics
 //!
 //! Every push of a physics body goes through one seam,
-//! [`seam::BlastPush`], implemented on `crate::props::PropPhysics`: it reads
-//! bodies but moves none yet (see `seam.rs`).
+//! [`seam::BlastPush`], implemented on `crate::props::PropPhysics`. A
+//! barrel's hard knocks (`impact_damage`) are heard from Soma's listeners
+//! after each physics step (`PropPhysics::take_impacts`).
 //!
 //! ## Not ported
 //!
-//! * Impact damage is not heard: Soma reports no impacts
-//!   (`_listen_for_impacts`); [`Explosions::impact`] is `_impact` for the
-//!   caller that will.
-//! * Brushes made `prop_physics` are not shoved (none exist in Rust's Soma).
-//! * A `.glb` model's bounds (the 64-unit fallback box is used, as for a
-//!   model that is not found).
 //! * `runtime.damage_source` (the HUD's hurt direction): Rust's player
 //!   health keeps none.
 //! * The order of side effects in two places: a barrel a monster's shot
@@ -65,7 +60,7 @@ use crate::monsters::Monsters;
 use crate::pickups::Pickups;
 
 pub use effects::{EffectRow, EffectStore};
-pub use feedback::{Scorch, ShakeRuntime, Wobble};
+pub use feedback::{Scorch, ShakeRuntime, Wobble, SHAKE_DURATION_RANGE};
 pub use runtime::{Burning, Explosions};
 pub use seam::{BlastPush, BodyPose};
 
@@ -134,7 +129,8 @@ pub enum Blame {
 }
 
 /// An explosions input the I/O host took (`effect_explode`,
-/// `prop_explode`, `prop_damage` of `editor/io_handlers.py`), for
+/// `prop_explode`, `prop_damage`, `effect_set_type`, `shake_shake`,
+/// `shake_stop` of `editor/io_handlers.py`), for
 /// [`Explosions::run_requests`], and the chain of connections it is in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
@@ -148,6 +144,11 @@ pub enum Asked {
     ExplodeProp(Handle),
     /// The amount (`param`, default 10).
     DamageProp(Handle, f64),
+    /// An Effect's `effect_type` was set (`effect_store.set_type`).
+    EffectType(Handle),
+    /// `shake_runtime.start(intensity, duration)`, `shake_runtime.stop()`.
+    Shake(f64, f64),
+    StopShake,
 }
 
 /// What explosions touch, for one call.

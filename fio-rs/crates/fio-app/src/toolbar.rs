@@ -159,15 +159,17 @@ impl App {
             T::Select => self.ui.tool == Tool::Select,
             T::Brush => self.ui.tool == Tool::Brush,
             T::Visgroups => self.ui.visgroups.open,
-            T::Procedural => self.ui.terrain.open,
+            T::Procedural => self.ui.terrain.open || self.ui.procedural.open,
+            T::Grid3D => self.ui.ground_grid,
             T::Cutscenes => self.ui.cutscene.open,
+            T::Curves => self.ui.curves.open,
             _ => false,
         }
     }
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural)
+        matches!(t, T::Select | T::Brush | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural | T::Curves)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -175,9 +177,13 @@ impl App {
             T::Select => self.ui.tool = Tool::Select,
             T::Brush => self.ui.tool = Tool::Brush,
             T::Clone => self.clone_sel(),
+            T::Grid3D => self.ui.ground_grid = !self.ui.ground_grid,
+            T::Room => self.ask_walls(true),
+            T::Hollow => self.ask_walls(false),
+            T::Subtract => self.subtract_brush(),
             T::Visgroups => self.toggle_visgroups(),
-            T::Procedural => self.toggle_terrain_editor(),
             T::Cutscenes => self.open_cutscene_wizard(),
+            T::Curves => self.set_curves_panel(true),
             _ => {}
         }
     }
@@ -254,6 +260,7 @@ impl App {
         // Right-click: move the strip to an edge at once (the 2D views'
         // menu look, its orange strip along the top).
         gresp.context_menu(|ui| {
+            crate::qt::menu(ui);
             for (label, place) in [("Top", ToolbarPlace::Top), ("Right", ToolbarPlace::Right)] {
                 let here = self.ui.docks.toolbar == place;
                 if ui.add(egui::Button::new(label).selected(here)).clicked() {
@@ -317,7 +324,19 @@ impl App {
                     }
                     let tip = if works { tip.to_string() } else { format!("{tip}\n\n{NOT_YET_TOOL}") };
                     let resp = resp.on_hover_text(tip);
-                    if resp.clicked() {
+                    if t == T::Procedural {
+                        // Two tools behind one button, as Python's.
+                        egui::Popup::menu(&resp).show(|ui| {
+                            crate::qt::menu(ui);
+                            if ui.button("Terrain Editor").clicked() {
+                                self.toggle_terrain_editor();
+                            }
+                            if ui.button("Procedural Map Generator").clicked() {
+                                self.toggle_procedural();
+                            }
+                            crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
+                        });
+                    } else if resp.clicked() {
                         self.tool_click(t);
                     }
                 }

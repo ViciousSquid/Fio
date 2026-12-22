@@ -337,6 +337,9 @@ mod tests {
         fn exists(&mut self, rel: &str) -> bool {
             self.0.iter().any(|(p, _)| p == rel)
         }
+        fn list(&mut self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
     }
 
     fn f32s(v: &[f32]) -> String {

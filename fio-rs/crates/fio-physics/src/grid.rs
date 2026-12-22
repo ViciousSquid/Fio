@@ -41,13 +41,14 @@
 //! are dispatch-cost optimisations whose answers equal the scalar paths;
 //! only the scalar paths exist here. Parked ("asleep") movers are answered
 //! by the [`MoverRuntime`], which always knows where a brush is. Solid
-//! scenery models' boxes (`_collision_mode == 'aabb'` proxies) are rows
-//! after the brushes ([`SpatialGrid::set_scenery`], handles from
-//! [`SCENERY_SLOT`]); their Mesh / Simplified proxies are the player's
-//! `MeshWorld` entries, not rows here (Python's rows for them -- columns
-//! of their triangles for physics, sight -- are not ported), nor are
-//! physics-ball proxies or carried / turning models' proxies. Solid angled
-//! brushes baked to Mesh collision at Play start are world brushes and are
+//! scenery models' proxies are rows after the brushes
+//! ([`SpatialGrid::set_scenery`], handles from [`SCENERY_SLOT`]), carried
+//! and turning ones among the movers; the solid curves' are rows between
+//! the two ([`SpatialGrid::set_curves`]). A row of triangles
+//! ([`kind::PROXY`]) answers sight, monsters and rays down by its box and
+//! physics by its columns (a curve's: triangle by triangle), as Python's
+//! does; the player meets those triangles in the `MeshWorld`, so its row
+//! never blocks the player. Solid angled brushes baked to Mesh collision at Play start are world brushes and are
 //! ported ([`SpatialGrid::bake_angled`]).
 
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
@@ -97,6 +98,13 @@ pub mod kind {
     /// ([`SpatialGrid::bake_angled`]): its column is its triangles', or
     /// its box when none is usable.
     pub const BAKED: u8 = 64;
+    /// A mesh proxy that is no brush: a Mesh / Simplified scenery model's
+    /// ([`SpatialGrid::set_scenery`]; also `BAKED`, its column its
+    /// triangles') or a solid curve's ([`SpatialGrid::set_curves`]; not
+    /// `BAKED`: a surface with no inside, met triangle by triangle). The
+    /// player meets both as triangles (`crate::mesh::MeshWorld`), so its
+    /// row never blocks it as a box.
+    pub const PROXY: u8 = 128;
 }
 
 /// Live bits, re-derived when the journal says the row changed.
@@ -273,6 +281,15 @@ struct MoverRow {
     filed: Bounds,
     /// Travel too long to file: off range always.
     always_off: bool,
+    /// How far its centre is from the authored one now.
+    shift: [f64; 3],
+}
+
+/// How far `rt` has carried the box authored at `a`.
+fn shift_of(a: &CentreHalf, rt: Option<&Runtime>) -> [f64; 3] {
+    rt.map_or([0.0; 3], |t| {
+        [t.centre[0] - a[0], t.centre[1] - a[1], t.centre[2] - a[2]]
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -324,6 +341,50 @@ pub fn scenery_handle(i: usize) -> Handle {
     Handle {
         slot: SCENERY_SLOT + i as u32,
         gen: 0,
+    }
+}
+
+/// The first handle slot of the solid curves' rows (one bit under the
+/// scenery's): like those, no brush of the world.
+const CURVE_SLOT: u32 = 1 << 30;
+
+/// The triangles of a mesh proxy as the grid reads them: their solid
+/// columns, prepared when first asked about (`mesh_columns.prepare`, kept
+/// on the proxy): most of a level's models are never touched by a body.
+pub struct ProxyMesh {
+    shape: Arc<crate::mesh::MeshShape>,
+    columns: std::sync::OnceLock<Option<MeshColumns>>,
+}
+
+impl ProxyMesh {
+    pub fn new(shape: Arc<crate::mesh::MeshShape>) -> Self {
+        ProxyMesh {
+            shape,
+            columns: std::sync::OnceLock::new(),
+        }
+    }
+    fn columns(&self) -> Option<&MeshColumns> {
+        self.columns
+            .get_or_init(|| MeshColumns::prepare(self.shape.triangles.iter().map(|t| &t.0)))
+            .as_ref()
+    }
+    /// `_mesh_box`: `(centre, half)` of its triangles' bounds.
+    fn centre_half(&self) -> CentreHalf {
+        let (lo, hi) = self.shape.bounds;
+        [
+            (lo[0] + hi[0]) * 0.5,
+            (lo[1] + hi[1]) * 0.5,
+            (lo[2] + hi[2]) * 0.5,
+            (hi[0] - lo[0]) * 0.5,
+            (hi[1] - lo[1]) * 0.5,
+            (hi[2] - lo[2]) * 0.5,
+        ]
+    }
+}
+
+impl std::fmt::Debug for ProxyMesh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ProxyMesh({} triangles)", self.shape.triangles.len())
     }
 }
 
@@ -397,6 +458,12 @@ pub struct SpatialGrid {
     /// world's brushes by every population, as Python's
     /// `world_collision_brushes()` lists them.
     scenery: Vec<Collider>,
+    /// The Mesh / Simplified ones' triangles, by scenery handle; their
+    /// boxes are in `scenery` with the others.
+    scenery_mesh: HashMap<Handle, Arc<ProxyMesh>>,
+    /// Those of them a turn has turned now (`_mesh_columns_turned`), where
+    /// it put them ([`set_turned_mesh`](Self::set_turned_mesh)).
+    turned_mesh: HashMap<Handle, Arc<ProxyMesh>>,
     /// The scenery proxies a brush group carries or Rotate turns
     /// (`logic_groups.CarriedModels`): their records (`is_mover`, with
     /// `_carried_travel`), filed as movers, by their scenery handle.
@@ -683,6 +750,7 @@ impl SpatialGrid {
                 }
             }
         }
+        self.file_curves();
         self.file_scenery(Some(movers));
         self.mover_generation = Some(movers.generation());
         self.recompute_off_range();
@@ -734,6 +802,7 @@ impl SpatialGrid {
             always_off = true;
         }
         let row = self.push_row(h, c, passes);
+        let shift = shift_of(&authored_box(rec, solver), rt.as_ref());
         self.mover_of_row.insert(row, self.movers.len());
         self.movers.push(MoverRow {
             row,
@@ -742,6 +811,7 @@ impl SpatialGrid {
             travel,
             filed,
             always_off,
+            shift,
         });
         self.index
             .insert(row, filed[0], filed[2], filed[3], filed[5]);
@@ -750,22 +820,55 @@ impl SpatialGrid {
     /// File the scenery boxes after the brushes (`populate`'s list goes on
     /// with `_model_collision_brushes`; a box too large is left out).
     fn file_scenery(&mut self, movers: Option<&dyn MoverRuntime>) {
-        let cs = self.cell_size;
         for i in 0..self.scenery.len() {
             if let Some(rec) = self.scenery_carried.get(&self.scenery[i].handle).cloned() {
                 let h = self.scenery[i].handle;
                 let rt = movers.and_then(|m| m.runtime(h));
                 self.file_moving(h, &rec, &fio_geometry::brush::Solve, rt, 0);
+                if self.scenery_mesh.contains_key(&h) {
+                    let r = self.handles.len() - 1;
+                    self.kinds[r] |= kind::BAKED | kind::PROXY;
+                    self.live[r] = 0;
+                    self.shape[r] = None;
+                }
                 continue;
             }
-            let c = self.scenery[i].clone();
+            self.file_proxy(self.scenery[i].clone());
+        }
+    }
+
+    /// File the solid curves' boxes, between the brushes and the scenery
+    /// (`world_collision_brushes`).
+    fn file_curves(&mut self) {
+        let Some(curves) = self.curves.clone() else {
+            return;
+        };
+        for (i, b) in curves.filed.iter().enumerate() {
+            self.file_proxy(Collider {
+                handle: Handle {
+                    slot: CURVE_SLOT + i as u32,
+                    gen: 0,
+                },
+                aabb: aabb_of(b),
+                bounds: to_bounds(b),
+                shape: None,
+                kind: kind::SHAPED | kind::PROXY,
+                blocks_player: false,
+            });
+        }
+    }
+
+    /// File one proxy that never moves (`_passes` 0).
+    fn file_proxy(&mut self, c: Collider) {
+        let cs = self.cell_size;
+        {
             if travel_cells(&c.bounds, cs) > MAX_STATIC_CELLS {
                 eprintln!(
                     "[SpatialGrid] a brush covering {:.0} x {:.0} units is too large to collide with and was left out",
                     c.bounds[3] - c.bounds[0],
                     c.bounds[5] - c.bounds[2]
                 );
-                continue;
+                return;
             }
             let b = c.bounds;
             let row = self.handles.len() as u32;
@@ -793,9 +896,31 @@ impl SpatialGrid {
     /// after the brushes by every later population. Replaces any filed
     /// before only at the next population: give them once, right after
     /// the first.
-    pub fn set_scenery(&mut self, boxes: Vec<Collider>) {
+    ///
+    /// `meshes`: the Mesh / Simplified ones, by scenery handle, whose row is
+    /// their triangles' box and whose solid is the triangles' columns.
+    pub fn set_scenery(
+        &mut self,
+        boxes: Vec<Collider>,
+        meshes: Vec<(Handle, Arc<crate::mesh::MeshShape>)>,
+    ) {
         debug_assert!(self.scenery.is_empty(), "scenery is set once per session");
         self.scenery = boxes;
+        for (handle, shape) in meshes {
+            let mesh = ProxyMesh::new(shape);
+            let b = mesh.centre_half();
+            self.scenery.push(Collider {
+                handle,
+                aabb: aabb_of(&b),
+                bounds: to_bounds(&b),
+                shape: None,
+                kind: kind::SHAPED | kind::BAKED | kind::PROXY,
+                blocks_player: false,
+            });
+            self.scenery_mesh.insert(handle, Arc::new(mesh));
+        }
+        // In the things' order, boxes and meshes among each other.
+        self.scenery.sort_by_key(|c| c.handle.slot);
         self.file_scenery(None);
         self.recompute_off_range();
         self.build_los();
@@ -805,15 +930,62 @@ impl SpatialGrid {
     /// carries or Rotate turns (`(index, record)`: the index of its
     /// [`scenery_handle`]; `is_mover`, with its `_carried_travel`) filed as
     /// movers.
-    pub fn set_scenery_carried(&mut self, boxes: Vec<Collider>, carried: Vec<(usize, Map)>) {
+    pub fn set_scenery_carried(
+        &mut self,
+        boxes: Vec<Collider>,
+        meshes: Vec<(Handle, Arc<crate::mesh::MeshShape>)>,
+        carried: Vec<(usize, Map)>,
+    ) {
         self.scenery_carried = carried
             .into_iter()
             .map(|(i, r)| (scenery_handle(i), r))
             .collect();
-        self.set_scenery(boxes);
+        self.set_scenery(boxes, meshes);
     }
 
-    /// The scenery boxes given by [`set_scenery`](Self::set_scenery).
+    /// The scenery proxies, taken out (`toggle_model_collision` off) or put
+    /// back: what the grid holds changes at the next population. A mesh's
+    /// triangles stay, for when its box is back.
+    pub fn swap_scenery(&mut self, boxes: Vec<Collider>) -> Vec<Collider> {
+        std::mem::replace(&mut self.scenery, boxes)
+    }
+
+    /// The scenery boxes (not the mesh proxies) filed in the cells a ray or
+    /// a point is over, each once: their rows, where they are now.
+    pub fn scenery_along(&self, start: [f64; 3], dir: [f64; 3], reach: f64) -> Vec<u32> {
+        let mut out = Vec::new();
+        if self.scenery.is_empty() || !start.iter().chain(&dir).all(|v| v.is_finite()) {
+            return out;
+        }
+        let mut take = |rows: &[u32]| {
+            for &row in rows {
+                if self.handles[row as usize].slot >= SCENERY_SLOT
+                    && self.kinds[row as usize] & kind::PROXY == 0
+                    && !out.contains(&row)
+                {
+                    out.push(row);
+                }
+            }
+        };
+        for cell in self.cells_along_ray(start, dir, reach) {
+            take(self.index.cell(cell));
+        }
+        take(&self.off_range);
+        out.sort_unstable();
+        out
+    }
+
+    /// Where a turn has put a carried mesh proxy's triangles now
+    /// (`turned_mesh_array`), or `None` when nothing turns it any more: the
+    /// grid's columns of it are theirs.
+    pub fn set_turned_mesh(&mut self, h: Handle, shape: Option<Arc<crate::mesh::MeshShape>>) {
+        match shape {
+            Some(s) => self.turned_mesh.insert(h, Arc::new(ProxyMesh::new(s))),
+            None => self.turned_mesh.remove(&h),
+        };
+    }
+
+    /// The scenery proxies' boxes (a mesh's too, `kind::PROXY`) given by [`set_scenery`](Self::set_scenery).
     pub fn scenery(&self) -> &[Collider] {
         &self.scenery
     }
@@ -1056,11 +1228,12 @@ impl SpatialGrid {
     /// Re-derive every mover's and door's row from `movers` (`refresh_movers`):
     /// numbers only, no record is read.
     pub fn refresh_movers(&mut self, movers: &dyn MoverRuntime) {
-        for m in &self.movers {
+        for m in &mut self.movers {
             let r = m.row as usize;
             let h = self.handles[r];
             let rt = movers.runtime(h);
             let a = m.authored;
+            m.shift = shift_of(&a, rt.as_ref());
             let b: CentreHalf = match &rt {
                 None => a,
                 Some(t) => {
@@ -1074,7 +1247,11 @@ impl SpatialGrid {
             };
             self.bounds[r] = to_bounds(&b);
             self.aabb[r] = aabb_of(&b);
-            self.shape[r] = mover_shape(m, self.kinds[r], rt.as_ref());
+            self.shape[r] = if self.kinds[r] & kind::PROXY != 0 {
+                None // met as triangles
+            } else {
+                mover_shape(m, self.kinds[r], rt.as_ref())
+            };
         }
         self.mover_generation = Some(movers.generation());
         self.recompute_off_range();
@@ -1288,6 +1465,9 @@ impl SpatialGrid {
             }
         }
         for r in 0..self.handles.len() {
+            if self.kinds[r] & kind::PROXY != 0 {
+                continue; // a mesh of its own
+            }
             match self.baked.get(&self.handles[r]) {
                 Some(mesh) => {
                     self.kinds[r] |= kind::BAKED;
@@ -1322,9 +1502,21 @@ impl SpatialGrid {
     pub fn row_baked(&self, row: u32) -> bool {
         self.kinds[row as usize] & kind::BAKED != 0
     }
+    /// Whether `row` is a solid curve's (`rows.curves`).
+    pub fn row_curve(&self, row: u32) -> bool {
+        self.kinds[row as usize] & (kind::PROXY | kind::BAKED) == kind::PROXY
+    }
     /// The curve rows (`build_curve_collision_brushes`' proxies), or `None`.
     pub fn set_curves(&mut self, curves: Option<Arc<crate::rigid::curves::CurveRows>>) {
+        debug_assert!(
+            self.scenery.is_empty(),
+            "curves are filed before the scenery"
+        );
         self.curves = curves.filter(|c| !c.is_empty());
+        if self.curves.is_some() {
+            self.file_curves();
+            self.build_los();
+        }
     }
     /// The curve rows, if any (`rows.any_curves`).
     pub fn curves(&self) -> Option<&crate::rigid::curves::CurveRows> {
@@ -1777,6 +1969,27 @@ impl SpatialGrid {
         }
         if self.kinds[r] & kind::SHAPED == 0 {
             return (bottom, top);
+        }
+        if self.kinds[r] & kind::PROXY != 0 {
+            let h = self.handles[r];
+            let Some(mesh) = self.scenery_mesh.get(&h) else {
+                return (bottom, top);
+            };
+            let home = mesh.columns();
+            if home.is_none() {
+                return (bottom, top); // nothing usable: its box
+            }
+            let (mesh, shift) = match self.turned_mesh.get(&h) {
+                Some(turned) => (turned.columns(), [0.0; 3]),
+                None => (
+                    home,
+                    match self.mover_of_row.get(&row).map(|&m| &self.movers[m]) {
+                        Some(m) => m.shift,
+                        None => [0.0; 3],
+                    },
+                ),
+            };
+            return mesh.map_or((bottom, top), |m| m.column(x, z, shift));
         }
         if self.kinds[r] & kind::BAKED != 0 {
             // `_collision_mode == 'mesh'`: its triangles (mesh_columns), or

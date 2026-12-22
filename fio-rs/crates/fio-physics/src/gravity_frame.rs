@@ -461,7 +461,9 @@ pub fn hull_fits(
     let lo = v3(cx - hx, cy - hy, cz - hz);
     let hi = v3(cx + hx, cy + hy, cz + hz);
     let clear = |c: &Collider| {
-        if !c.blocks_player {
+        // A mesh (a curve's, a model's) too, by its box: it blocks the
+        // player, though not as one (`kind::PROXY`).
+        if !c.blocks_player && c.kind & crate::grid::kind::PROXY == 0 {
             return true;
         }
         let b = &c.bounds;

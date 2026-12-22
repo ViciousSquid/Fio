@@ -354,6 +354,8 @@ pub struct Look {
     pub haze_falloff: f64,
     pub sun_elevation: f64,
     pub shadow_strength: f64,
+    /// A procedural sky's own settings and light.
+    pub atmosphere: Option<crate::atmosphere::Atmosphere>,
 }
 
 /// `hd_graphics.SKY_MODES`.
@@ -364,7 +366,7 @@ pub enum Sky {
     None,
     /// The map's panorama lights the world and is the environment map.
     Panorama,
-    /// The atmosphere's sky (not drawn by Rust yet: lit as `None`).
+    /// The atmosphere's sky and its clouds (`crate::atmosphere`).
     Procedural,
 }
 
@@ -411,6 +413,7 @@ impl Default for Look {
             haze_falloff: field_default("hd_haze_falloff"),
             sun_elevation: field_default("hd_sun_elevation"),
             shadow_strength: 0.0,
+            atmosphere: None,
         }
     }
 }
@@ -418,6 +421,10 @@ impl Default for Look {
 impl Look {
     /// The look of HD sky settings `hd`, with a Classic tint.
     pub fn new(hd: &fio_sim::hd_sky::HdSky, classic_tint: Option<[f64; 3]>) -> Look {
+        let sun = Sun {
+            dir: sun_direction(hd.sun_azimuth, hd.sun_elevation),
+            rgb: sun_radiance(hd),
+        };
         Look {
             exposure_ev: hd.exposure,
             tint: hd.tint.unwrap_or([1.0; 3]).map(|c| c as f32),
@@ -427,16 +434,14 @@ impl Look {
             grain: hd.grain as f32,
             bloom: hd.bloom,
             ao: hd.ao,
-            sun: (hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE).then(|| Sun {
-                dir: sun_direction(hd.sun_azimuth, hd.sun_elevation),
-                rgb: sun_radiance(hd),
-            }),
+            sun: (hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE).then_some(sun),
             classic_tint: classic_tint.map(|c| c.map(|v| v as f32)),
             sky: Sky::of(hd.sky),
             haze: if hd.sky != fio_sim::hd_sky::SKY_NONE { hd.haze } else { 0.0 },
             haze_falloff: hd.haze_falloff,
             sun_elevation: hd.sun_elevation,
             shadow_strength: if hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE { hd.shadow_strength } else { 0.0 },
+            atmosphere: crate::atmosphere::Atmosphere::of(hd, sun.dir, sun.rgb),
         }
     }
 }

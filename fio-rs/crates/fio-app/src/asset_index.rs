@@ -396,6 +396,9 @@ impl crate::model_obj::AssetSource for &AssetIndex {
     fn exists(&mut self, rel: &str) -> bool {
         AssetIndex::exists(self, rel)
     }
+    fn list(&mut self, rel: &str) -> Vec<String> {
+        self.list_dir(rel)
+    }
 }
 
 #[cfg(test)]

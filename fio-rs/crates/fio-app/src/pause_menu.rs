@@ -18,6 +18,8 @@ pub enum Act {
     VideoMode(usize),
     /// Leave Play for the editor.
     Exit,
+    /// Kiosk mode's Quit, answered Yes: leave it and Play.
+    QuitGame,
     /// Go up one page (every sub-page's last row).
     Back,
 }
@@ -29,6 +31,8 @@ pub enum PageKind {
     Load,
     Options,
     Video,
+    /// Kiosk mode's "Quit game and return to editor?".
+    Quit,
 }
 
 /// A slider's setting (`[Audio] sound_volume` / `music_volume`).

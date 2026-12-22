@@ -510,6 +510,24 @@ impl Spec {
     }
 }
 
+/// Every sound a Speaker can play: loose under `assets/sounds` and
+/// `assets/music`, in their archives and in the user packs.
+pub fn speaker_sounds(root: &std::path::Path) -> Vec<String> {
+    let index = AssetIndex::scan(root);
+    let exts: Vec<&str> = AUDIO_EXTENSIONS.iter().map(|e| e.trim_start_matches('.')).collect();
+    let mut out = std::collections::BTreeSet::new();
+    for mode in SPEAKER_AUDIO_FOLDERS {
+        let spec = Spec::audio(mode);
+        out.extend(crate::forms::asset_files(root, &spec.root, &exts));
+        if let Some(archive) = spec.audio_archive(&index) {
+            out.extend(archive_audio(&index, &archive, mode));
+        }
+        out.extend(index.pack_assets(&format!("{}/", spec.root)).into_iter().flat_map(|(_, held)| held));
+    }
+    out.retain(|p| speaker_sound_path(p).as_deref() == Some(p.as_str()));
+    out.into_iter().collect()
+}
+
 /// `list_speaker_audio(root, folder)` over an authoritative archive: its
 /// audio members under `assets/<folder>`, and the user packs'.
 fn archive_audio(index: &AssetIndex, archive: &str, folder: &str) -> Vec<String> {

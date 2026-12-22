@@ -20,7 +20,7 @@ use fio_sim::PlaySession;
 use fio_world::{ObjectRef, World};
 
 /// Classes whose `pending` cases are not played yet.
-const PENDING_CLASSES: &[&str] = &["light", "effect", "prop", "shake", "decal"];
+const PENDING_CLASSES: &[&str] = &[];
 
 fn get<'a>(v: &'a Value, key: &str) -> &'a Value {
     v.get(key).unwrap_or_else(|| panic!("no {key}"))

@@ -582,7 +582,7 @@ impl App {
             };
             let pos = t.pos[r];
             lines.push(format!(
-                "  '{name}' → '{target}' [{active}] at ({}, {}, {}) color=({}, {}, {})",
+                "  '{name}' → '{target}' [{active}] at ({}, {}, {}) colour=({}, {}, {})",
                 f0(pos.x),
                 f0(pos.y),
                 f0(pos.z),
@@ -707,7 +707,7 @@ impl App {
             self.edit_now(Command::Together { label: "Portal colour".into(), commands });
         }
         for _ in &portals {
-            self.log("Info", format!("Portal '{name}' color set to ({r}, {g}, {b})"));
+            self.log("Info", format!("Portal '{name}' colour set to ({r}, {g}, {b})"));
         }
     }
 

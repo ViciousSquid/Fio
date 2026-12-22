@@ -27,7 +27,6 @@ const ORANGE: Color32 = Color32::from_rgb(240, 128, 0);
 const GREEN: Color32 = Color32::from_rgb(120, 200, 80);
 /// The floating windows' chrome (`floating_windows.DEFAULT_THEME`): the
 /// pause window is drawn focused, so its bar is `header_active`.
-const HEADER_ACTIVE: Color32 = Color32::from_rgb(0x5a, 0x82, 0x80);
 const BACKGROUND: Color32 = Color32::from_rgba_unmultiplied_const(0x14, 0x14, 0x19, 235);
 const BORDER: Color32 = Color32::from_rgb(0x50, 0x50, 0x5a);
 
@@ -142,7 +141,13 @@ impl App {
     }
 
     /// Resume, Save, Load, Options, then Exit (`_pause_root_page`).
+    /// In kiosk mode the last row is Quit, which asks first.
     fn pause_root_page(&self) -> Page {
+        let exit = if self.kiosk.on {
+            Item::act("Quit", Act::Open(PageKind::Quit))
+        } else {
+            Item::act("Exit to Editor", Act::Exit)
+        };
         Page::new(
             "Paused",
             vec![
@@ -150,7 +155,7 @@ impl App {
                 Item::act("Save Game", Act::Open(PageKind::Save)),
                 Item::act("Load Game", Act::Open(PageKind::Load)),
                 Item::act("Options", Act::Open(PageKind::Options)),
-                Item::act("Exit to Editor", Act::Exit),
+                exit,
             ],
         )
     }
@@ -176,6 +181,12 @@ impl App {
                     .collect();
                 Page::new("Video", items)
             }
+            // `exit_kiosk_mode`'s question, on the menu itself (Back, or
+            // Esc, is its No).
+            PageKind::Quit => Page::new(
+                "Quit game and return to editor?",
+                vec![Item::act("Quit Game", Act::QuitGame)],
+            ),
         }
     }
 
@@ -192,10 +203,7 @@ impl App {
             Act::LoadSlot(n) => self.run_slot(n, false),
             Act::Back => {}
             Act::VideoMode(i) => {
-                let mode = fio_app::settings::Settings::KIOSK_WINDOW_MODES[i];
-                if let Err(e) = self.ui.settings.save_key("Kiosk", "window_mode", mode) {
-                    self.ui.status = format!("Could not save the window mode: {e}");
-                }
+                self.set_kiosk_mode(fio_app::settings::Settings::KIOSK_WINDOW_MODES[i]);
                 // The page shows the new choice checked.
                 if let Some(m) = self.pause.as_mut() {
                     let sel = m.selected();
@@ -209,6 +217,25 @@ impl App {
             Act::Exit => {
                 self.drop_pause();
                 self.toggle_play();
+            }
+            Act::QuitGame => {
+                self.drop_pause();
+                self.toggle_play();
+                self.exit_kiosk();
+            }
+        }
+    }
+
+    /// The pause menu, open on kiosk mode's question.
+    pub(crate) fn ask_quit_game(&mut self) {
+        if self.ui.console_overlay {
+            self.close_console_overlay();
+        }
+        self.open_pause();
+        let page = self.pause_page(PageKind::Quit);
+        if let Some(m) = self.pause.as_mut() {
+            if m.page().title != page.title {
+                m.push(page);
             }
         }
     }
@@ -258,7 +285,7 @@ impl App {
                 let c = m.adjust(1);
                 self.pause_slider(c);
             }
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space | KeyCode::KeyE => {
                 if !repeat {
                     if let Some(act) = m.activate(None) {
                         self.pause_act(act);
@@ -314,7 +341,8 @@ impl App {
         let painter = ui.painter_at(view);
         painter.rect(win, 0.0, BACKGROUND, Stroke::new(1.0, BORDER), StrokeKind::Inside);
         let header = Rect::from_min_size(win.min, vec2(WIDTH, HEADER_H));
-        painter.rect_filled(header, 0.0, HEADER_ACTIVE);
+        let [r, g, b] = self.ui.settings.colours.header_active();
+        painter.rect_filled(header, 0.0, Color32::from_rgb(r, g, b));
         painter.line_segment(
             [pos2(win.min.x, win.min.y + HEADER_H), pos2(win.max.x, win.min.y + HEADER_H)],
             Stroke::new(1.0, BORDER),
