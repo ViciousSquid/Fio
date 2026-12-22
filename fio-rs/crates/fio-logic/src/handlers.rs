@@ -96,7 +96,7 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
         "prop",
         &[
             "explode", "damage", "enable", "disable", "collect", "respawn", "setvalue", "wake", "drop", "startrotate",
-            "stoprotate", "togglerotate", "reverserotate", "setrotatespeed",
+            "stoprotate", "togglerotate", "reverserotate", "setrotatespeed", "reset",
         ],
     ),
     ("levelchanger", &["changelevel", "trigger"]),
@@ -105,6 +105,8 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
     ("shake", &["shake", "stop"]),
     ("portal", &["enable", "disable", "toggle", "setcolor", "settarget", "showrim", "hiderim", "setwidth", "setheight"]),
     ("decal", &["settint", "setfont", "settextcolor"]),
+    ("tidyreceptacle", &["enable", "disable", "reset"]),
+    ("tidygoal", &["enable", "disable"]),
 ];
 
 /// `register_all_input_handlers(io_manager)`.

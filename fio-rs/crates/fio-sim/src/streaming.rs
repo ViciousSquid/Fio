@@ -1018,7 +1018,7 @@ impl Streaming {
         player: [f64; 3],
     ) -> Option<Streaming> {
         let config = Config::of(world)?;
-        if !config.enabled {
+        if !config.enabled || world.streaming_off {
             return None;
         }
         let authored = if config.activation_radius > 0.0 {

@@ -161,6 +161,9 @@ pub struct GameState {
 pub enum PropRequest {
     Collect(Handle),
     Respawn(Handle),
+    /// Tidy's `Reset` of a Prop, and of a receptacle.
+    TidyReset(Handle),
+    TidyEmpty(Handle),
 }
 
 /// Everything the I/O handlers and triggers may touch, borrowed for one
@@ -855,6 +858,17 @@ impl<'a> IoHost for Host<'a> {
             }
             ("prop", input) => {
                 self.prop_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            // `plugins/tidy` `register_runtime`.
+            ("tidyreceptacle" | "tidygoal", input @ ("enable" | "disable")) => {
+                fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
+                Ok(())
+            }
+            ("tidyreceptacle", "reset") => {
+                if let Some(h) = self.index.thing_handle(target) {
+                    self.state.prop_requests.push(PropRequest::TidyEmpty(h));
+                }
                 Ok(())
             }
             ("shake", input) => {

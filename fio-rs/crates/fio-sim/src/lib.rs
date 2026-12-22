@@ -70,3 +70,4 @@ pub mod items;
 pub mod pickups;
 pub mod streaming;
 pub mod terrain;
+pub mod tidy;

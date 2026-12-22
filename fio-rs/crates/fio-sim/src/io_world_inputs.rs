@@ -483,6 +483,7 @@ impl Host<'_> {
                     }
                 }
             }
+            "reset" => self.state.prop_requests.push(PropRequest::TidyReset(h)),
             "wake" => self.state.bodies_woken.push(h),
             "drop" => self.state.drop_requested.push(h),
             "startrotate" | "stoprotate" | "togglerotate" | "reverserotate" | "setrotatespeed" => {
