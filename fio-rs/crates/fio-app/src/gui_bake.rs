@@ -16,7 +16,9 @@
 //! still, and a split-flap board as its text at rest (its flaps do not
 //! turn: see STATUS).
 
+use crate::gui_film::{Entry, Images, Playing};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use ab_glyph::{Font, FontArc, Glyph, PxScale, ScaleFont};
 use fio_json::{Map, Value};
@@ -348,7 +350,10 @@ impl Picture {
 pub struct Baker {
     assets: Assets,
     fonts: HashMap<String, Option<FontArc>>,
-    images: HashMap<String, Option<Picture>>,
+    /// Shared with this one's [`Baker::sharing`]s.
+    images: Images,
+    /// The clock GIFs are drawn at.
+    pub now: f64,
     /// Split-flap cells by character, colours and size (a turning board is
     /// drawn again every frame).
     flaps: HashMap<(char, [u8; 3], [u8; 3], u32, u32), Picture>,
@@ -383,7 +388,18 @@ struct Line {
 
 impl Baker {
     pub fn new(root: &std::path::Path) -> Baker {
-        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: HashMap::new(), flaps: HashMap::new() }
+        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: Images::default(), now: 0.0, flaps: HashMap::new() }
+    }
+
+    /// Another baker of this project, with the same images.
+    pub fn sharing(&self) -> Baker {
+        Baker { images: self.images.clone(), ..Baker::new(self.assets.root()) }
+    }
+
+    /// The GIFs `layout` shows.
+    pub fn films(&mut self, layout: &Map) -> Vec<Arc<Playing>> {
+        let names = crate::gui_film::names(layout);
+        names.iter().filter_map(|n| self.entry(n)?.film).collect()
     }
 
     /// `_font(name, size)`'s face: its file, else Fio UI's.
@@ -406,24 +422,33 @@ impl Baker {
         found
     }
 
-    /// `_image(name)`: a texture under `assets/textures`.
-    fn image(&mut self, name: &str) -> Option<Picture> {
+    /// `_image(name)`: a texture under `assets/textures`; a GIF's frame at
+    /// `now`, once its frames are decoded.
+    fn image(&mut self, name: &str) -> Option<Arc<Picture>> {
+        let e = self.entry(name)?;
+        let film = e.film.as_ref().and_then(|p| p.film.get()).and_then(Option::as_ref);
+        Some(film.map_or(e.first, |f| f.frames[f.at(self.now)].clone()))
+    }
+
+    fn entry(&mut self, name: &str) -> Option<Entry> {
         if name.is_empty() {
             return None;
         }
-        if let Some(p) = self.images.get(name) {
-            return p.clone();
+        if let Some(e) = self.images.lock().expect("GUI images").get(name) {
+            return e.clone();
         }
         let sprite = name.starts_with("assets/sprites/").then(|| name.to_string());
         let found = sprite
             .or_else(|| crate::textures::asset_path(name))
             .and_then(|p| self.assets.bytes(&p))
-            .and_then(|b| image::load_from_memory(&b).ok())
-            .map(|i| {
-                let i = i.into_rgba8();
-                Picture { w: i.width(), h: i.height(), px: i.into_raw() }
+            .and_then(|b| {
+                let i = image::load_from_memory(&b).ok()?.into_rgba8();
+                let first = Arc::new(Picture { w: i.width(), h: i.height(), px: i.into_raw() });
+                let gif = b.starts_with(b"GIF8");
+                let film = gif.then(|| Arc::new(Playing { bytes: b.to_vec(), film: Default::default() }));
+                Some(Entry { first, film })
             });
-        self.images.insert(name.to_string(), found.clone());
+        self.images.lock().expect("GUI images").insert(name.to_string(), found.clone());
         found
     }
 

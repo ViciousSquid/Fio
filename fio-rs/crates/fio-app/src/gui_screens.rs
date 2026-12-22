@@ -31,6 +31,7 @@ use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{ObjectRef, World};
 
 use crate::gui_bake::{self, Baker, Picture};
+use crate::gui_film::Films;
 
 /// `play_passes.GUI_DRAW_DISTANCE`: a screen further than this from the eye
 /// shows the blank picture every such screen shares.
@@ -162,7 +163,10 @@ pub struct GuiScreens {
     /// What each held picture was baked from.
     baked: HashMap<PictureKey, (Arc<Map>, Arc<Vec<ElementView>>)>,
     /// Pictures baked since the renderer last took them.
-    pub uploads: Vec<(PictureKey, Picture)>,
+    pub uploads: Vec<(PictureKey, Arc<Picture>)>,
+    /// The screens with GIFs on them, and whether one in view plays.
+    films: Films,
+    pub animating: bool,
     /// Pictures no screen shows any more, for the renderer to free.
     pub forget: Vec<PictureKey>,
     /// This frame's screens.
@@ -173,7 +177,10 @@ pub struct GuiScreens {
 
 impl GuiScreens {
     pub fn new(root: &std::path::Path) -> GuiScreens {
+        let baker = Baker::new(root);
         GuiScreens {
+            films: Films::new(baker.sharing()),
+            animating: false,
             brush_cursor: None,
             thing_cursor: None,
             play: false,
@@ -186,7 +193,7 @@ impl GuiScreens {
             verts: Vec::new(),
             verts_version: 0,
             editor_views: GuiViews::default(),
-            baker: Baker::new(root),
+            baker,
             dark: parse_layout(DARK_LAYOUT),
             terminal: parse_layout(TERMINAL_LAYOUT),
             empty: Arc::new(Vec::new()),
@@ -474,13 +481,14 @@ impl GuiScreens {
     /// Bring the screens up to date for a frame seen from `eye`: in Play
     /// with `session` (its values and its aim), else as the editor shows
     /// them. `near`: [`GUI_DRAW_DISTANCE`] (0 or less: every screen shows
-    /// its GUI).
+    /// its GUI). `now`: the clock GIFs play by.
     pub fn sync(
         &mut self,
         world: &mut World,
         session: Option<&mut PlaySession>,
         eye: [f64; 3],
         near: f64,
+        now: f64,
     ) {
         let play = session.is_some();
         let changed = {
@@ -583,6 +591,9 @@ impl GuiScreens {
         order.sort_by(|&a, &b| list[a].distance2.total_cmp(&list[b].distance2));
         let started = Instant::now();
         let mut baked_any = false;
+        self.films.collect();
+        self.animating = false;
+        self.baker.now = now;
         for i in order {
             let w = &list[i];
             let fresh = self
@@ -590,6 +601,12 @@ impl GuiScreens {
                 .get(&w.key)
                 .is_some_and(|(l, v)| Arc::ptr_eq(l, &w.layout) && Arc::ptr_eq(v, &w.views));
             if fresh {
+                self.animating |= self.films.plays(&w.key);
+                if let Some(p) = self.films.turn(&w.key, now) {
+                    self.uploads.retain(|(k, _)| *k != w.key);
+                    self.uploads.push((w.key.clone(), p));
+                    baked_any = true;
+                }
                 continue;
             }
             if baked_any && started.elapsed() >= BAKE_BUDGET {
@@ -597,7 +614,10 @@ impl GuiScreens {
             }
             let picture = self.baker.bake(&w.layout, &w.views);
             self.uploads.retain(|(k, _)| *k != w.key);
-            self.uploads.push((w.key.clone(), picture));
+            self.uploads.push((w.key.clone(), Arc::new(picture)));
+            let films = self.baker.films(&w.layout);
+            self.films.baked(&w.key, (w.layout.clone(), w.views.clone()), films, now);
+            self.animating |= self.films.plays(&w.key);
             self.baked
                 .insert(w.key.clone(), (w.layout.clone(), w.views.clone()));
             baked_any = true;
@@ -631,6 +651,7 @@ impl GuiScreens {
             .collect();
         for k in gone {
             self.baked.remove(&k);
+            self.films.forget(&k);
             self.uploads.retain(|(u, _)| *u != k);
             self.forget.push(k);
         }
@@ -807,7 +828,7 @@ mod tests {
         let front = [n[0] * 300.0, 100.0 + n[1] * 300.0, n[2] * 300.0];
         let back = [-n[0] * 300.0, 100.0 - n[1] * 300.0, -n[2] * 300.0];
         let v0 = s.version;
-        s.sync(&mut w, None, front, GUI_DRAW_DISTANCE);
+        s.sync(&mut w, None, front, GUI_DRAW_DISTANCE, 0.0);
         assert_eq!(s.draws.len(), 1, "drawn from the front");
         assert_eq!(s.draws[0].count, 6, "a quad: two triangles");
         assert!(s.version > v0);
@@ -817,16 +838,16 @@ mod tests {
         s.uploads.clear();
         // Nothing changed: nothing baked, nothing moves.
         let v1 = s.version;
-        s.sync(&mut w, None, front, GUI_DRAW_DISTANCE);
+        s.sync(&mut w, None, front, GUI_DRAW_DISTANCE, 0.0);
         assert_eq!(s.version, v1);
         assert!(s.uploads.is_empty());
         // From behind: not drawn, still held.
-        s.sync(&mut w, None, back, GUI_DRAW_DISTANCE);
+        s.sync(&mut w, None, back, GUI_DRAW_DISTANCE, 0.0);
         assert!(s.draws.is_empty());
         assert!(s.forget.is_empty());
         // Far away: the shared blank picture.
         let far = [n[0] * 5000.0, 100.0 + n[1] * 5000.0, n[2] * 5000.0];
-        s.sync(&mut w, None, far, GUI_DRAW_DISTANCE);
+        s.sync(&mut w, None, far, GUI_DRAW_DISTANCE, 0.0);
         assert_eq!(s.draws.len(), 1);
         assert_eq!(s.draws[0].picture, PictureKey::Dark);
         assert_eq!(s.forget.len(), 1, "its own picture let go");

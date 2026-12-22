@@ -901,8 +901,12 @@ impl App {
             None => eye,
         };
         let near = fio_app::gui_screens::GUI_DRAW_DISTANCE;
+        let now = match self.session.as_ref() {
+            Some(s) => s.render_clock(),
+            None => self.scene.effects.editor_clock(),
+        };
         self.gui_screens
-            .sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near);
+            .sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near, now);
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
@@ -1177,6 +1181,8 @@ impl App {
             || self.saves.busy()
             // An Effect animates (a fire, a fireball, particles).
             || self.scene.effects.animating
+            // A GIF plays on a GUI screen.
+            || self.gui_screens.animating
             || self.opts.max_frames.is_some()
             || self.ui.flying
             || full

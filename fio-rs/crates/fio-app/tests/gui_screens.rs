@@ -11,7 +11,7 @@ fn screens(map: &str, draw: bool) -> (usize, usize, usize) {
     let root = workspace_root().join("..");
     let mut w = load_world(&root.join(map)).unwrap();
     let mut s = GuiScreens::new(&root);
-    s.sync(&mut w, None, [0.0; 3], 0.0);
+    s.sync(&mut w, None, [0.0; 3], 0.0, 0.0);
     let list = s.screens();
     let own = list.iter().filter(|(k, _, _)| matches!(k, PictureKey::Face(..))).count();
     let terminal = list.iter().filter(|(k, _, _)| *k == PictureKey::Terminal).count();
@@ -20,7 +20,7 @@ fn screens(map: &str, draw: bool) -> (usize, usize, usize) {
     for (key, c, n) in list.iter().filter(|_| draw) {
         let eye = [c[0] + n[0] * 100.0, c[1] + n[1] * 100.0, c[2] + n[2] * 100.0];
         for _ in 0..8 {
-            s.sync(&mut w, None, eye, 0.0);
+            s.sync(&mut w, None, eye, 0.0, 0.0);
         }
         assert!(s.draws.iter().any(|d| d.picture == *key), "{map}: {key:?} drawn from in front");
         baked += s.uploads.drain(..).filter(|(_, p)| p.w > 0 && p.h > 0).count();

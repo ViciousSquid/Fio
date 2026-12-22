@@ -301,9 +301,15 @@ impl GuiPass {
 
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: PictureKey, p: &Picture) {
         let levels = mip_chain(p);
+        let size = wgpu::Extent3d { width: p.w, height: p.h, depth_or_array_layers: 1 };
+        if let Some(h) = self.pictures.get(&key).filter(|h| h.view.texture().size() == size) {
+            // The next frame of a GIF, or a changed value.
+            Self::write(queue, h.view.texture(), &levels);
+            return;
+        }
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("gui screen"),
-            size: wgpu::Extent3d { width: p.w, height: p.h, depth_or_array_layers: 1 },
+            size,
             mip_level_count: levels.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -312,10 +318,17 @@ impl GuiPass {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        Self::write(queue, &texture, &levels);
+        let view = texture.create_view(&Default::default());
+        let bind = self.bind(device, &view);
+        self.pictures.insert(key, Held { bind, view });
+    }
+
+    fn write(queue: &wgpu::Queue, texture: &wgpu::Texture, levels: &[(u32, u32, Vec<u8>)]) {
         for (level, (w, h, px)) in levels.iter().enumerate() {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
+                    texture,
                     mip_level: level as u32,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
@@ -325,9 +338,6 @@ impl GuiPass {
                 wgpu::Extent3d { width: *w, height: *h, depth_or_array_layers: 1 },
             );
         }
-        let view = texture.create_view(&Default::default());
-        let bind = self.bind(device, &view);
-        self.pictures.insert(key, Held { bind, view });
     }
 
     /// Take what `screens` changed: pictures, triangles, this frame's

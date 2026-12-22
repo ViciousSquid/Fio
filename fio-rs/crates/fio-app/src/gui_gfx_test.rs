@@ -243,7 +243,7 @@ fn the_gui_pass_draws_a_screen_with_its_hover_and_cursor() {
     let mut screens = GuiScreens::new(&root);
     // The panel's GUI face looks along +z or -z: from 300 out on its side.
     for z in [300.0, -300.0] {
-        screens.sync(&mut world, None, [0.0, 100.0, z], GUI_DRAW_DISTANCE);
+        screens.sync(&mut world, None, [0.0, 100.0, z], GUI_DRAW_DISTANCE, 0.0);
         if !screens.draws.is_empty() {
             break;
         }

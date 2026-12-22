@@ -4,6 +4,7 @@
 use crate::gui_editor_ui::{picture, Act, Win};
 use egui::{pos2, vec2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_app::gui_bake::{glass_rect, SCANLINE_PERIOD};
+use fio_app::gui_canvas::Scene;
 use fio_json::{Map, Value};
 use fio_sim::{gui, gui_edit};
 use fio_world::World;
@@ -86,6 +87,17 @@ pub(crate) fn draw(
             .iter()
             .map(|(i, p)| (*i, picture(ctx, name("moving"), p)))
             .collect();
+        w.turn = b.next;
+    }
+    // A GIF's next frame.
+    if let (Some(at), false) = (w.turn, w.baker.working()) {
+        let now = w.started.elapsed().as_secs_f64();
+        if now >= at {
+            let (layout, views) = (w.shown(), w.views.clone());
+            w.baker.show(Scene { layout, views, now });
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+        }
     }
     let resp = ui.interact(r, id, Sense::click_and_drag());
     let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));

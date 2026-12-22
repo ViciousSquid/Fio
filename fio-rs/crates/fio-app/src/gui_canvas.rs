@@ -18,6 +18,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 pub struct Scene {
     pub layout: Map,
     pub views: Vec<ElementView>,
+    /// The clock its GIFs are drawn at.
+    pub now: f64,
 }
 
 /// A layout's pictures.
@@ -28,11 +30,20 @@ pub struct Baked {
     pub moving: Vec<(usize, Picture)>,
     /// A terminal's still in inverse video (what the player's aim lights).
     pub inverse: Option<Picture>,
+    /// When one of its GIFs is at its next frame.
+    pub next: Option<f64>,
 }
 
 /// Bake `scene`: its still elements, then each moving one.
 pub fn bake(baker: &mut Baker, scene: Scene) -> Baked {
-    let Scene { layout, views } = &scene;
+    let Scene { layout, views, now } = &scene;
+    baker.now = *now;
+    let films = baker.films(layout);
+    let next = films
+        .iter()
+        .filter_map(|p| p.film.get_or_init(|| crate::gui_film::decode(&p.bytes)).as_ref())
+        .map(|f| now + f.wait(*now))
+        .min_by(f64::total_cmp);
     let on = layout.get("enabled").map_or(true, fio_json::Value::truthy);
     let mut stills = views.clone();
     let mut moving = Vec::new();
@@ -64,6 +75,7 @@ pub fn bake(baker: &mut Baker, scene: Scene) -> Baked {
         still,
         moving,
         inverse,
+        next,
     }
 }
 
@@ -155,7 +167,7 @@ mod tests {
         );
         let layout = fio_json::parse(&text).unwrap().as_object().unwrap().clone();
         let views = gui::resolve(&layout, &gui::NoLookup);
-        Scene { layout, views }
+        Scene { layout, views, now: 0.0 }
     }
 
     #[test]

@@ -122,6 +122,8 @@ pub(crate) struct Win {
     pub baker: CanvasBaker,
     pub pictures: Pictures,
     pub started: Instant,
+    /// When (since then) a GIF on the canvas is at its next frame.
+    pub turn: Option<f64>,
     /// The world's revision an edit was queued at: until it moves, the
     /// design is ahead of the map.
     ahead: Option<u64>,
@@ -455,6 +457,7 @@ impl App {
             baker,
             pictures: Pictures::default(),
             started: Instant::now(),
+            turn: None,
             ahead: blank.then_some(self.ed.revision),
             revision: None,
             views: Vec::new(),
@@ -922,6 +925,7 @@ impl App {
             w.baker.show(Scene {
                 layout,
                 views: w.views.clone(),
+                now: w.started.elapsed().as_secs_f64(),
             });
         }
         w.revision = (!ahead).then_some(revision);
@@ -1590,7 +1594,7 @@ fn load_list(
         match read(index, &l.path) {
             Ok(layout) => {
                 let views = gui::resolve(&layout, &gui::NoLookup);
-                l.baker.show(Scene { layout, views });
+                l.baker.show(Scene { layout, views, now: 0.0 });
             }
             Err(e) if !l.path.is_empty() => l.said = e,
             Err(_) => {}

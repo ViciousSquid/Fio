@@ -21,6 +21,7 @@ pub mod fog_volume;
 pub mod forms;
 pub mod gui_bake;
 pub mod gui_canvas;
+pub mod gui_film;
 pub mod gui_flap;
 pub mod gui_props;
 pub mod gui_screens;
