@@ -32,6 +32,12 @@
 //! pass over the whole world is at Play start (index, park everything), as
 //! in Python.
 //!
+//! What comes and goes during Play (a spawner's things, debris, a pickup) is
+//! filed and forgotten as the world's epoch moves ([`Cells::sync_things`],
+//! `sync_world`): one pass over the handles then, a compare on any other
+//! tick. A cutscene's own actors are left alone (Python parks those far from
+//! the player, out of the cutscene's sight).
+//!
 //! # Not ported
 //!
 //! * The overhead-camera fit (`_fitted_view`, `_sync_fit`, the near
@@ -40,8 +46,7 @@
 //!   activation radius (`bound_view_horizon`), so with a first-person camera
 //!   the authored radii stand, which is what is used here.
 //! * Deferred model collision (`on_play_prepare`, `_queue_builds`,
-//!   `_drain_builds`), `sync_world` for things spawned during Play, and the
-//!   debug overlay. Python's disk session (`streaming.py`) is replaced by
+//!   `_drain_builds`) and the debug overlay. Python's disk session (`streaming.py`) is replaced by
 //!   [`paging`], and its cell delta registry (`persistence.py`,
 //!   `commit_cell`) by the write log each record takes with it; savegames
 //!   have Python's per-cell shape (`crate::savegame`).
@@ -415,49 +420,140 @@ impl Cells {
                 }
             }
         }
-        // A thing's filing, and a light's radius.
         let filed = fio_par::map_range(world.things.len(), INDEX_PARALLEL_MIN, |r| {
-            let props = &world.things.props[r];
-            let kind = normalise_type(type_of(world, r));
-            if props.get("bw_persistent").is_some_and(Value::truthy)
-                || persistent_types.contains(&kind.as_str())
-            {
-                (Filing::Persistent, 0.0)
-            } else if kind == "light" {
-                (Filing::Light, props.get("radius").and_then(Value::as_f64).unwrap_or(cs))
-            } else {
-                (Filing::Point, 0.0)
-            }
+            Self::filing_of(world, r, persistent_types, cs)
         });
-        for (r, (filing, radius)) in filed.into_iter().enumerate() {
-            let h = world.things.handle(r);
-            let slot = h.slot as usize;
-            grow(&mut self.thing_handles, slot, None);
-            grow(&mut self.thing_ref, slot, 0);
-            grow(&mut self.light_ref, slot, 0);
-            grow(&mut self.filing, slot, Filing::None);
-            grow(&mut self.thing_cell, slot, NONE);
-            self.thing_handles[slot] = Some(h);
-            self.filing[slot] = filing;
-            let pos = world.things.pos[r];
-            match filing {
-                Filing::Persistent => self.persistent.push(h.slot),
-                Filing::Light => {
-                    let cells = self.light_coords(pos.x, pos.z, radius);
-                    for &c in &cells {
-                        let id = self.cell(c) as usize;
-                        self.cell_lights[id].push(h.slot);
-                    }
-                    let anchor = cell_of_point(pos.x, pos.z, cs);
-                    self.light_cells.insert(h.slot, (cells, anchor, radius));
+        for (r, filed) in filed.into_iter().enumerate() {
+            self.file(world, r, filed);
+        }
+    }
+
+    /// The thing at `r`'s filing, and a light's radius.
+    fn filing_of(world: &World, r: usize, persistent_types: &[&str], cs: f64) -> (Filing, f64) {
+        let props = &world.things.props[r];
+        let kind = normalise_type(type_of(world, r));
+        if props.get("bw_persistent").is_some_and(Value::truthy)
+            || persistent_types.contains(&kind.as_str())
+        {
+            (Filing::Persistent, 0.0)
+        } else if kind == "light" {
+            (Filing::Light, props.get("radius").and_then(Value::as_f64).unwrap_or(cs))
+        } else {
+            (Filing::Point, 0.0)
+        }
+    }
+
+    /// `add_thing(thing)`: the thing at `r` into its cells.
+    fn file(&mut self, world: &World, r: usize, (filing, radius): (Filing, f64)) {
+        let cs = self.cell_size;
+        let h = world.things.handle(r);
+        let slot = h.slot as usize;
+        grow(&mut self.thing_handles, slot, None);
+        grow(&mut self.thing_ref, slot, 0);
+        grow(&mut self.light_ref, slot, 0);
+        grow(&mut self.filing, slot, Filing::None);
+        grow(&mut self.thing_cell, slot, NONE);
+        self.thing_handles[slot] = Some(h);
+        self.filing[slot] = filing;
+        let pos = world.things.pos[r];
+        match filing {
+            Filing::Persistent => self.persistent.push(h.slot),
+            Filing::Light => {
+                let cells = self.light_coords(pos.x, pos.z, radius);
+                for &c in &cells {
+                    let id = self.cell(c) as usize;
+                    self.cell_lights[id].push(h.slot);
                 }
-                Filing::Point | Filing::None => {
-                    let id = self.cell(cell_of_point(pos.x, pos.z, cs));
-                    self.thing_cell[slot] = id;
-                    self.cell_things[id as usize].push(h.slot);
+                let anchor = cell_of_point(pos.x, pos.z, cs);
+                self.light_cells.insert(h.slot, (cells, anchor, radius));
+            }
+            Filing::Point | Filing::None => {
+                let id = self.cell(cell_of_point(pos.x, pos.z, cs));
+                self.thing_cell[slot] = id;
+                self.cell_things[id as usize].push(h.slot);
+            }
+        }
+    }
+
+    /// `_unfile(uuid, thing, delta)`: a thing no longer in the world.
+    fn unfile(&mut self, slot: u32) {
+        let s = slot as usize;
+        let drop_from = |list: &mut Vec<u32>| {
+            if let Some(i) = list.iter().position(|&o| o == slot) {
+                list.remove(i);
+            }
+        };
+        match self.filing[s] {
+            Filing::Persistent => drop_from(&mut self.persistent),
+            Filing::Light => {
+                for c in self.light_cells.remove(&slot).into_iter().flat_map(|l| l.0) {
+                    if let Some(&id) = self.ids.get(&c) {
+                        drop_from(&mut self.cell_lights[id as usize]);
+                    }
+                }
+                drop_from(&mut self.active_lights);
+            }
+            Filing::Point => {
+                let id = std::mem::replace(&mut self.thing_cell[s], NONE);
+                if id != NONE {
+                    drop_from(&mut self.cell_things[id as usize]);
+                }
+                drop_from(&mut self.active_things);
+            }
+            Filing::None => {}
+        }
+        self.thing_ref[s] = 0;
+        self.light_ref[s] = 0;
+        self.filing[s] = Filing::None;
+        self.thing_handles[s] = None;
+    }
+
+    /// `sync_things(things, player_pos)`: the things no longer in `world`
+    /// unfiled, and those not filed yet filed, each with the references its
+    /// cells hold for it (an empty cell in reach is activated). Returns the
+    /// slots filed; what they switched on is in `delta`.
+    pub fn sync_things(&mut self, world: &World, persistent_types: &[&str], px: f64, pz: f64, delta: &mut Delta) -> Vec<u32> {
+        delta.clear();
+        for s in 0..self.thing_handles.len() {
+            if self.thing_handles[s].is_some_and(|h| world.things.row(h).is_none()) {
+                self.unfile(s as u32);
+                delta.changed = true;
+            }
+        }
+        let (cs, r2) = (self.cell_size, self.activation_radius * self.activation_radius);
+        let mut registered = Vec::new();
+        for r in 0..world.things.len() {
+            let h = world.things.handle(r);
+            let slot = h.slot;
+            if self.thing_handle(slot) == Some(h)
+                || world.things.props[r].get("_cutscene_runtime").is_some_and(Value::truthy)
+            {
+                continue;
+            }
+            let filed = Self::filing_of(world, r, persistent_types, cs);
+            self.file(world, r, filed);
+            registered.push(slot);
+            delta.changed = true;
+            // `_admit`.
+            let coords = match filed.0 {
+                Filing::Persistent => continue,
+                Filing::Light => self.light_cells[&slot].0.clone(),
+                _ => vec![self.coords[self.thing_cell[slot as usize] as usize]],
+            };
+            for c in coords {
+                if self.active.contains(&c) {
+                    let (refs, live, entering) = match filed.0 {
+                        Filing::Light => (&mut self.light_ref, &mut self.active_lights, &mut delta.lights_entering),
+                        _ => (&mut self.thing_ref, &mut self.active_things, &mut delta.things_entering),
+                    };
+                    Self::ref_up(&[slot], refs, Some(live), entering);
+                } else if cell_distance_sq(c.0, c.1, px, pz, cs) <= r2 {
+                    self.activate_cell(c, delta);
+                    delta.entering_cells.push(c);
                 }
             }
         }
+        registered
     }
 
     /// `_light_coords(pos, radius)`.
@@ -937,6 +1033,8 @@ pub struct Streaming {
     pub tiers: Tiers,
     delta: Delta,
     moved: Delta,
+    /// The world's epoch when what is in it was last filed.
+    epoch: u64,
     /// What is parked far away is on the disk ([`paging`]).
     pub(crate) paging: Option<paging::Paging>,
 }
@@ -1035,6 +1133,7 @@ impl Streaming {
             tiers,
             delta: Delta::default(),
             moved: Delta::default(),
+            epoch: world.epoch,
             paging: None,
         };
         // Python parks everything, switches on the cells round the player,
@@ -1265,6 +1364,43 @@ impl Streaming {
         }
     }
 
+    /// `sync_world()`: what came into the world since the last look is parked
+    /// or kept live by its cell and stamped with its tier, as if it had been
+    /// there from the start; what left it is forgotten. Returns whether
+    /// anything changed.
+    fn sync_world(&mut self, world: &mut World, log: &mut WriteLog, px: f64, pz: f64) -> bool {
+        if self.epoch == world.epoch {
+            return false;
+        }
+        self.epoch = world.epoch;
+        let mut delta = std::mem::take(&mut self.moved);
+        let registered = self.cells.sync_things(world, &PERSISTENT_TYPES, px, pz, &mut delta);
+        let changed = delta.changed;
+        for &slot in &registered {
+            let Some(h) = self.cells.thing_handle(slot) else { continue };
+            match self.cells.filing[slot as usize] {
+                Filing::Persistent => Self::write_thing(world, log, h, |p| {
+                    p.insert("bw_active", Value::Bool(true));
+                    p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
+                }),
+                _ if self.cells.is_thing_active(slot) => {}
+                Filing::Light => self.set_light_active(world, log, h, false),
+                _ => self.set_thing_active(world, log, h, false),
+            }
+        }
+        if changed {
+            self.apply(world, log, &delta);
+            if !delta.entering_cells.is_empty() {
+                self.retier(world, log, px, pz);
+            }
+            // `tiers.place(manager, entities)`.
+            delta.things_refiled = registered;
+            self.place_refiled(world, log, &delta);
+        }
+        self.moved = delta;
+        changed
+    }
+
     /// `tick()`: one compare until the player crosses a cell edge; then the
     /// resident things that walked into another cell are re-filed, the
     /// active set is recomputed and only what entered or left is touched.
@@ -1277,8 +1413,9 @@ impl Streaming {
             }
             paging.look(&self.cells, player);
         }
+        let synced = self.sync_world(world, log, px, pz);
         if !self.cells.crossed(px, pz) {
-            return false;
+            return synced;
         }
         let mut moved = std::mem::take(&mut self.moved);
         self.cells.refile_moved_things(world, px, pz, &mut moved);
@@ -1292,7 +1429,7 @@ impl Streaming {
         }
         self.retier(world, log, px, pz);
         self.place_refiled(world, log, &moved);
-        let changed = delta.changed || moved.changed;
+        let changed = synced || delta.changed || moved.changed;
         self.delta = delta;
         self.moved = moved;
         changed
