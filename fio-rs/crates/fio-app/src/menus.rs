@@ -14,6 +14,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum A {
     NewMap,
+    ConnectionLinks,
     Open,
     Save,
     SaveAs,
@@ -140,7 +141,7 @@ const VIEW: &[Item] = &[
     Item::Sub("Thumbnail Size", THUMBNAILS),
     check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
-    todo_check("Connection Links", "F1"),
+    check("Connection Links", "F12", A::ConnectionLinks, "Show I/O connection links in the editor views"),
     todo_check("Show whole world", ""),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
@@ -417,6 +418,7 @@ impl App {
             A::ObjectMode => true,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
+            A::ConnectionLinks => self.ui.settings.show_connections,
             A::SurfaceInspector => self.ui.surface.open,
             A::DecalTool => self.ui.decal.active,
             A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
@@ -490,6 +492,14 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
+            A::ConnectionLinks => {
+                let on = !self.ui.settings.show_connections;
+                let saved = self.ui.settings.set_show_connections(on);
+                self.ui.status = match saved {
+                    Ok(()) => format!("Connection Links: {}", if on { "ON" } else { "OFF" }),
+                    Err(e) => format!("Connection Links: not saved ({e})"),
+                };
+            }
             A::GuiEditor => self.open_gui_editor_from_tools(),
             A::Terrain => self.open_terrain_editor(),
             A::LogicGraph => self.open_logic_graph(),

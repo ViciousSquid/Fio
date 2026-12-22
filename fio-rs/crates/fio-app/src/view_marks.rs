@@ -50,6 +50,9 @@ pub mod shape {
     pub const DIAMOND: u32 = 10;
     /// A cross (+) about `a`, `extra` px each way, `size` px wide.
     pub const CROSS: u32 = 11;
+    /// The ground under the line `a` to `b`, down (or up) to the height
+    /// `extra`.
+    pub const SLOPE: u32 = 12;
 }
 /// Its pen (Qt's `DashLine`, `DotLine`).
 pub const DASH: u32 = 1 << 8;
@@ -161,6 +164,9 @@ pub struct Previews {
 }
 
 pub struct ViewMarks {
+    /// The terrains, as each 2D view shows them ([`ViewMarks::sync_ground`]).
+    pub ground: [crate::view_ground::Ground; 3],
+    pub terrains: crate::view_ground::Held,
     cursor: Option<Cursor>,
     entities: Vec<Option<Entity>>,
     pub layers: [Pool<Mark>; LAYERS],
@@ -193,6 +199,8 @@ pub struct ViewMarks {
 impl Default for ViewMarks {
     fn default() -> Self {
         ViewMarks {
+            ground: Default::default(),
+            terrains: Default::default(),
             cursor: None,
             entities: Vec::new(),
             layers: std::array::from_fn(|_| Pool::new(Mark::default())),
@@ -368,7 +376,9 @@ impl ViewMarks {
             let mark = |kind: u32, a, b, size, colour| Mark { a, b, size, colour, kind: kind | ALL_VIEWS, ..Mark::default() };
             out.push(mark(shape::LINE | pen, a, b, width, c));
             if l.kind != Kind::Pair {
-                out.push(mark(shape::HEAD, a, b, 10.0, c));
+                // (`tex` 1: an I/O link's, travelling when they are animated.)
+                let tex = u32::from(matches!(l.kind, Kind::Logic | Kind::Io));
+                out.push(Mark { tex, ..mark(shape::HEAD, a, b, 10.0, c) });
             }
             if l.kind == Kind::Nav {
                 out.push(mark(shape::HEAD, b, a, 10.0, c));
@@ -379,6 +389,18 @@ impl ViewMarks {
             pool.place(None, &marks, |m| *m);
         }
         self.lines_version += 1;
+    }
+
+    /// The ground view `i` shows; whether it changed.
+    pub fn sync_ground(&mut self, world: &World, i: usize, lo: [f64; 2], hi: [f64; 2], zoom: f64) -> bool {
+        let changed = self.ground[i].sync(world, &mut self.terrains, fio_editor::ViewKind::ALL[i], lo, hi, zoom);
+        self.version += u64::from(changed);
+        changed
+    }
+
+    /// Whether an I/O connection is drawn.
+    pub fn has_io_links(&self) -> bool {
+        self.drawn.iter().any(|l| matches!(l.2, Kind::Logic | Kind::Io))
     }
 
     /// The text to write in the views.

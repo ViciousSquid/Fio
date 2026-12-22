@@ -65,6 +65,8 @@ pub mod textures;
 pub mod type_labels;
 pub mod user_paths;
 pub mod view2d;
+pub mod view_aids;
+pub mod view_ground;
 pub mod view_links;
 pub mod view_marks;
 pub mod window_place;
