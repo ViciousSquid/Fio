@@ -79,7 +79,7 @@ pub struct Anim {
 pub const DECAL_LIFETIME: f64 = 90.0;
 pub const DECAL_FADE: f64 = 20.0;
 /// `decal_table.CAPACITY`: the most decals alive at once.
-pub const DECAL_CAPACITY: usize = 128;
+pub const DECAL_CAPACITY: usize = 512;
 /// `decal_table.IMAGE`.
 pub const DECAL_IMAGE: f32 = 2.0;
 /// The scorch image (`explosions.SCORCH_IMAGE`, in `assets/textures/decals`).
@@ -377,12 +377,15 @@ pub struct Effects {
     pub particles: Vec<[f32; PARTICLE_FLOATS]>,
     pub hazes: Vec<[f32; HAZE_FLOATS]>,
     pub decals: Vec<DecalInstance>,
+    /// Blood in the air: each drop's place and size, and how it moves.
+    pub drops: Vec<[f32; 8]>,
     /// Bumped when the list beside it changes (what the pass uploads).
     pub fires_version: u64,
     pub explosions_version: u64,
     pub particles_version: u64,
     pub hazes_version: u64,
     pub decals_version: u64,
+    pub drops_version: u64,
     /// The render clock wrapped for the shaders, and whether anything drawn
     /// moves with it (the view is then drawn every frame).
     pub time: f32,
@@ -398,7 +401,7 @@ pub struct Effects {
     lamps_key: Option<(usize, i64)>,
     /// What the instance rows were last made from.
     made: Option<(u64, u64, [i64; 2])>,
-    scorch_seen: Option<(usize, u64, bool)>,
+    scorch_seen: Option<(usize, u64, bool, bool)>,
     /// When the editor's clock started (its Effects animate from it).
     editor_start: Option<std::time::Instant>,
 }
@@ -479,7 +482,8 @@ impl Effects {
             && self.fires.is_empty()
             && self.hazes.is_empty()
         {
-            self.animating = false;
+            self.sync_drops(session, now);
+            self.animating = !self.drops.is_empty();
             self.sync_scorches(session, now, &mut textures);
             return;
         }
@@ -525,7 +529,8 @@ impl Effects {
         }
         self.sync_fires(eye, now, &mut textures);
         self.sync_scorches(session, now, &mut textures);
-        self.animating = any_alive || !self.particles.is_empty();
+        self.sync_drops(session, now);
+        self.animating = any_alive || !self.particles.is_empty() || !self.drops.is_empty();
     }
 
     /// The fire billboards (`draw_fire_effects_instanced`): every live
@@ -633,6 +638,28 @@ impl Effects {
         }
     }
 
+    /// The drops of blood in the air at `now` (`BloodSpurt::drop_at`).
+    fn sync_drops(&mut self, session: Option<&PlaySession>, now: f64) {
+        let spurts = session.map_or(&[][..], |s| &s.arms.spurts[..]);
+        if spurts.is_empty() && self.drops.is_empty() {
+            return;
+        }
+        let had = !self.drops.is_empty();
+        self.drops.clear();
+        for s in spurts {
+            for k in 0..s.drops {
+                if let Some((p, v, size)) = s.drop_at(k, now) {
+                    let [p, v] = [p, v].map(|a| a.map(|c| c as f32));
+                    self.drops
+                        .push([p[0], p[1], p[2], size as f32, v[0], v[1], v[2], 0.0]);
+                }
+            }
+        }
+        if had || !self.drops.is_empty() {
+            self.drops_version += 1;
+        }
+    }
+
     /// Merge scorch and blood marks into one age-ordered projected-decal
     /// stream. Blood maps are decoded once and shared by both renderers.
     fn sync_scorches(
@@ -644,6 +671,7 @@ impl Effects {
         let scorches = session.map_or(&[][..], |s| &s.explosions.scorches[..]);
         let blood = session.map_or(&[][..], |s| &s.arms.blood[..]);
         let blood_version = session.map_or(0, |s| s.arms.blood_version);
+        let vivid = session.is_some_and(|s| s.arms.gore_level >= fio_sim::combat::VERHOEVEN);
         let live_scorches: Vec<_> = scorches
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)
@@ -658,7 +686,7 @@ impl Effects {
             || live_blood
                 .iter()
                 .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
-        let key = (scorches.len(), blood_version, fading);
+        let key = (scorches.len(), blood_version, fading, vivid);
         if self.scorch_seen == Some(key) && !fading {
             return;
         }
@@ -728,7 +756,8 @@ impl Effects {
                         mark.variant as f32,
                         opacity,
                         kind,
-                        if mark.mirrored { 1.0 } else { 0.0 },
+                        // (Bit 1: brighter, as on that screen.)
+                        f32::from(mark.mirrored) + if vivid { 2.0 } else { 0.0 },
                     ],
                 },
             ));
@@ -755,6 +784,7 @@ impl Effects {
             self.particles_version,
             self.hazes_version,
             self.decals_version,
+            self.drops_version,
         )
             .hash(&mut h);
         if self.animating {

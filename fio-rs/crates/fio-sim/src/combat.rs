@@ -94,6 +94,10 @@ pub const WOUND_STEPS: i64 = 15;
 pub const WOUND_PER_HIT: [(i64, i64); 4] = [(0, 0), (2, 5), (3, 8), (5, 15)];
 pub const BLOOD_HEAVY_DAMAGE: i64 = 50;
 pub const MAX_BLOOD_DECALS: usize = 128;
+/// The gore level that spares nothing (Rust-only beyond Python's more and
+/// larger marks: [`verhoeven`]), and how many marks it keeps.
+pub const VERHOEVEN: usize = 3;
+pub const MAX_VERHOEVEN_DECALS: usize = 384;
 pub const BLOOD_LIFETIME: f64 = 90.0;
 pub const BLOOD_FADE_TIME: f64 = 20.0;
 pub const BLOOD_WALL_VARIANTS: usize = 8;
@@ -116,6 +120,63 @@ pub const NOISE_KEPT_SECONDS: f64 = 3.0;
 pub enum Phase {
     Lower,
     Raise,
+}
+
+/// Blood in the air: `drops` of it leave `from` round `dir` over `lasts`
+/// seconds, thrown at up to `speed`, and fall ([`BloodSpurt::drop_at`]).
+/// Only seen; the marks on the world are made as the shot lands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BloodSpurt {
+    pub from: [f64; 3],
+    pub dir: [f64; 3],
+    pub speed: f64,
+    /// How wide of `dir` they go (0: along it, 1: every way).
+    pub spread: f64,
+    pub drops: u32,
+    pub lasts: f64,
+    pub seed: u64,
+    pub born: f64,
+}
+
+impl BloodSpurt {
+    /// How long a drop is in the air, and what pulls it down.
+    pub const AIR: f64 = 1.6;
+    pub const FALL: f64 = 620.0;
+
+    /// Drop `k` at the clock `now`: where it is, how it moves and its size.
+    pub fn drop_at(&self, k: u32, now: f64) -> Option<([f64; 3], [f64; 3], f64)> {
+        let n = (self.seed.wrapping_mul(97) + k as u64) as f64;
+        let r = |s: f64| (n * s).fract();
+        let (a, b, c, e) = (
+            r(0.618_033_988_75),
+            r(0.754_877_666_25),
+            r(0.569_840_290_99),
+            r(0.819_172_513_39),
+        );
+        let t = now - self.born - self.lasts * k as f64 / self.drops.max(1) as f64;
+        if !(0.0..Self::AIR).contains(&t) {
+            return None;
+        }
+        // A point on the sphere, `spread` of the way from `dir` to it.
+        let (y, turn) = (1.0 - 2.0 * b, a * std::f64::consts::TAU);
+        let flat = (1.0 - y * y).max(0.0).sqrt();
+        let any = [flat * det::cos(turn), y, flat * det::sin(turn)];
+        // A fountain beats like a pulse.
+        let beat = if self.lasts > 0.5 {
+            0.65 + 0.35 * det::sin(k as f64 / self.drops as f64 * self.lasts * 14.0)
+        } else {
+            1.0
+        };
+        let v0 = [0, 1, 2]
+            .map(|i| (self.dir[i] + any[i] * self.spread) * self.speed * (0.35 + 0.65 * c) * beat);
+        let v = [v0[0], v0[1] - Self::FALL * t, v0[2]];
+        let at = [0, 1, 2].map(|i| self.from[i] + v0[i] * t);
+        Some((
+            [at[0], at[1] - 0.5 * Self::FALL * t * t, at[2]],
+            v,
+            1.4 + 5.0 * e * e * e,
+        ))
+    }
 }
 
 /// An armed projectile row (`ProjectileStore.blast` / `.light`).
@@ -194,6 +255,8 @@ pub struct Arms {
     pub blood: Vec<BloodDecal>,
     pub blood_version: u64,
     blood_serial: u64,
+    /// Blood in the air (gore level [`VERHOEVEN`]), oldest first.
+    pub spurts: Vec<BloodSpurt>,
     /// `muzzle_flash_active`.
     pub muzzle_flash_active: bool,
     /// `gore_level`.
@@ -239,6 +302,7 @@ impl Default for Arms {
             blood: Vec::new(),
             blood_version: 0,
             blood_serial: 0,
+            spurts: Vec::new(),
             muzzle_flash_active: false,
             gore_level: 1,
             shots: 0,
@@ -685,6 +749,7 @@ impl Arms {
         let now = cx.now;
         let mut any_miss = false;
         let mut bleeding: Vec<([f64; 3], Vec3)> = Vec::new();
+        let mut burst: Vec<([f64; 3], Vec3)> = Vec::new();
         self.killed.clear();
         self.landed.clear();
         let Arms {
@@ -699,6 +764,7 @@ impl Arms {
             blood,
             blood_version,
             blood_serial,
+            spurts,
             ..
         } = self;
         let parts = Parts {
@@ -753,6 +819,7 @@ impl Arms {
                             ai.died(ax, target);
                             ax.host.fire_output(ax.world, target, "OnDeath");
                             killed.push(target);
+                            burst.push((centres[hit_row].map(f64::from), d));
                         }
                         continue;
                     }
@@ -807,11 +874,52 @@ impl Arms {
                 now,
                 gore,
             );
+            if gore >= VERHOEVEN {
+                verhoeven(
+                    blood,
+                    blood_version,
+                    blood_serial,
+                    spurts,
+                    &bleeding,
+                    &burst,
+                    &*cx.parts.world,
+                    cx.parts.solver,
+                    &cx.gameplay.state.movers,
+                    cx.meshes,
+                    now,
+                );
+            }
         }
         // The fire a barrel the shot set burning catches (`_ignite`).
         let (barrels, mut ecx) = cx.blast();
         barrels.light_fires(&mut ecx);
         any_miss
+    }
+
+    /// At gore level [`VERHOEVEN`], a monster a blast kills bursts.
+    pub fn bleed_blasted(&mut self, cx: &mut Cx<'_>) {
+        let burst: Vec<_> = cx
+            .explosions
+            .gibbed
+            .drain(..)
+            .map(|at| (at, Vec3::new(0.0, 0.0, 0.0)))
+            .collect();
+        if burst.is_empty() || self.gore_level < VERHOEVEN {
+            return;
+        }
+        verhoeven(
+            &mut self.blood,
+            &mut self.blood_version,
+            &mut self.blood_serial,
+            &mut self.spurts,
+            &burst,
+            &burst,
+            &*cx.parts.world,
+            cx.parts.solver,
+            &cx.gameplay.state.movers,
+            cx.meshes,
+            cx.now,
+        );
     }
 
     /// Set the gore level (0..3). Disabling it clears existing marks.
@@ -823,6 +931,7 @@ impl Arms {
         self.gore_level = level;
         if level == 0 && !self.blood.is_empty() {
             self.blood.clear();
+            self.spurts.clear();
             self.blood_version = self.blood_version.wrapping_add(1);
         }
     }
@@ -1558,7 +1667,12 @@ fn spawn_blood(
         };
 
         if let Some(decal) = decal {
-            if blood.len() >= MAX_BLOOD_DECALS {
+            let most = if level >= VERHOEVEN {
+                MAX_VERHOEVEN_DECALS
+            } else {
+                MAX_BLOOD_DECALS
+            };
+            if blood.len() >= most {
                 blood.remove(0);
             }
             blood.push(decal);
@@ -1567,6 +1681,120 @@ fn spawn_blood(
     }
     if changed {
         *version = version.wrapping_add(1);
+    }
+}
+
+/// What gore level [`VERHOEVEN`] adds to [`spawn_blood`]'s marks: blood
+/// thrown every way, back at the shooter and up at the ceiling too, a pool
+/// under the victim, squibs that burst from each side of it; and at a kill
+/// far more of all of it, and a fountain.
+#[allow(clippy::too_many_arguments)]
+fn verhoeven(
+    blood: &mut Vec<BloodDecal>,
+    version: &mut u64,
+    serial: &mut u64,
+    spurts: &mut Vec<BloodSpurt>,
+    bleeding: &[([f64; 3], Vec3)],
+    burst: &[([f64; 3], Vec3)],
+    world: &World,
+    solver: &GeoCache,
+    movers: &dyn MoverRuntime,
+    meshes: &MeshWorld,
+    now: f64,
+) {
+    spurts.retain(|s| now - s.born < s.lasts + BloodSpurt::AIR);
+    // The pellets of one shot in one victim are one wound.
+    let mut wounds: Vec<([f64; 3], Vec3)> = Vec::new();
+    for &(at, d) in bleeding {
+        if !wounds.iter().any(|w| w.0 == at) {
+            wounds.push((at, d));
+        }
+    }
+    for (at, d) in wounds {
+        let dead = burst.iter().any(|b| b.0 == at);
+        let origin = Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32);
+        let (thrown, pools) = if dead { (56, 7) } else { (16, 2) };
+        for k in 0..thrown + pools {
+            *serial = serial.wrapping_add(1);
+            let n = *serial;
+            let r = |s: f64| (n as f64 * s).fract();
+            let (a, b, c, e) = (
+                r(0.618_033_988_75),
+                r(0.754_877_666_25),
+                r(0.569_840_290_99),
+                r(0.819_172_513_39),
+            );
+            let turn = a * std::f64::consts::TAU;
+            let pool = k >= thrown;
+            let dir = if pool {
+                Vec3::new(
+                    det::cos(turn) as f32 * 0.35,
+                    -1.0,
+                    det::sin(turn) as f32 * 0.35,
+                )
+            } else {
+                // Every way, more of it onward than back.
+                let y = 0.95 - 1.7 * b;
+                let flat = (1.0 - y * y).max(0.0).sqrt();
+                Vec3::new(
+                    (det::cos(turn) * flat) as f32 + d.x * 0.6,
+                    y as f32,
+                    (det::sin(turn) * flat) as f32 + d.z * 0.6,
+                )
+            };
+            let dir = glm_normalize(dir);
+            let reach = if dead { 900.0 } else { 600.0 };
+            let (_, hit, face) = trace_faces(world, solver, movers, meshes, origin, dir, reach);
+            let Some(p) = hit else { continue };
+            let width = if pool {
+                110.0 + 130.0 * c
+            } else {
+                40.0 + 150.0 * c * c
+            };
+            let on_wall = face.map_or(dir.y.abs() < 0.8, |n| n.y == 0.0);
+            let into = face.map_or(dir, |n| Vec3::new(-n.x, -n.y, -n.z));
+            if blood.len() >= MAX_VERHOEVEN_DECALS {
+                blood.remove(0);
+            }
+            blood.push(BloodDecal {
+                centre: [p.x as f64, p.y as f64, p.z as f64],
+                forward: [into.x as f64, into.y as f64, into.z as f64],
+                width,
+                depth: (width * 0.6).max(28.0),
+                height: width * (0.7 + 0.8 * e),
+                roll: if on_wall { (e - 0.5) * 0.9 } else { turn },
+                variant: n as u32,
+                kind: if on_wall {
+                    BloodKind::Wall
+                } else {
+                    BloodKind::Floor
+                },
+                mirrored: b > 0.5,
+                born: now,
+            });
+        }
+        *version = version.wrapping_add(1);
+        let mut spurt = |dir: [f64; 3], speed, spread, drops, lasts| {
+            *serial = serial.wrapping_add(1);
+            spurts.push(BloodSpurt {
+                from: at,
+                dir,
+                speed,
+                spread,
+                drops,
+                lasts,
+                seed: *serial,
+                born: now,
+            });
+        };
+        let d = [d.x as f64, d.y as f64, d.z as f64];
+        // Out behind it, and back at the shooter.
+        spurt([d[0], d[1] + 0.35, d[2]], 420.0, 0.45, 140, 0.08);
+        spurt([-d[0], -d[1] + 0.45, -d[2]], 260.0, 0.5, 90, 0.08);
+        if dead {
+            spurt([0.0, 0.5, 0.0], 400.0, 1.0, 600, 0.05);
+            spurt([d[0] * 0.15, 1.0, d[2] * 0.15], 600.0, 0.13, 1100, 3.0);
+        }
     }
 }
 
@@ -2103,6 +2331,61 @@ mod tests {
             assert_eq!(m.kind == BloodKind::Wall, m.forward[1] == 0.0);
         }
         s.stop(&mut w);
+    }
+
+    /// Level 3 throws blood behind the victim, in front of it and on the
+    /// floor, and into the air; level 2 does not.
+    #[test]
+    fn verhoeven_spares_nothing() {
+        let blood = |level: usize| {
+            let mut w = arena(MONSTER, r#","starting_weapon":"gun2""#);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.arms.set_gore_level(level);
+            for _ in 0..30 {
+                s.step(&mut w, &TickInput::default());
+            }
+            shoot(&mut s, &mut w);
+            assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
+            let made = (s.arms.blood.clone(), s.arms.spurts.clone());
+            s.stop(&mut w);
+            made
+        };
+        let (marks, spurts) = blood(VERHOEVEN);
+        assert!(marks.len() > 40, "{}", marks.len());
+        assert!(marks.len() <= MAX_VERHOEVEN_DECALS);
+        assert!(
+            marks.iter().any(|m| m.centre[2] > -350.0),
+            "back at the shooter"
+        );
+        assert!(marks.iter().any(|m| m.centre[2] < -450.0), "behind it");
+        assert_eq!(spurts.len(), 4);
+        let s = spurts[2];
+        let up = (0..s.drops).filter_map(|k| s.drop_at(k, s.born + 0.2));
+        assert!(up.count() > 300);
+        assert!((0..s.drops).all(|k| s.drop_at(k, s.born + 3.0).is_none()));
+        let (fewer, none) = blood(2);
+        assert!(fewer.len() * 3 < marks.len() && none.is_empty());
+    }
+
+    /// A monster a blast kills bursts too, at that level only.
+    #[test]
+    fn a_blasted_monster_bursts() {
+        for (level, spurts) in [(2, 0), (VERHOEVEN, 4)] {
+            let mut w = arena(MONSTER, r#","starting_weapon":"gun3""#);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.arms.set_gore_level(level);
+            for _ in 0..30 {
+                s.step(&mut w, &TickInput::default());
+            }
+            shoot(&mut s, &mut w);
+            for _ in 0..60 {
+                s.step(&mut w, &TickInput::default());
+            }
+            assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
+            assert_eq!(s.arms.spurts.len(), spurts);
+            assert!(s.explosions.gibbed.is_empty());
+            s.stop(&mut w);
+        }
     }
 
     #[test]

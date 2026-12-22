@@ -1665,6 +1665,21 @@ impl PlaySession {
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
         self.explosions.update(&mut blast_cx!(self, world, now));
+        if !self.explosions.gibbed.is_empty() {
+            let mut cx = crate::combat::Cx {
+                parts: parts!(self, world),
+                gameplay: &mut self.gameplay,
+                monsters: &mut self.monsters,
+                grid: &self.grid,
+                meshes: &self.meshes,
+                now,
+                explosions: &mut self.explosions,
+                pickups: &mut self.pickups,
+                physics: &mut self.props,
+                portals: &mut self.portals,
+            };
+            self.arms.bleed_blasted(&mut cx);
+        }
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
         self.explosions

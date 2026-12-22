@@ -89,6 +89,8 @@ struct Pipes {
     decal: wgpu::RenderPipeline,
     /// Additive wet reflection/specular response, rendered after the stain.
     blood_gloss: wgpu::RenderPipeline,
+    /// Blood in the air.
+    drop: wgpu::RenderPipeline,
 }
 
 pub struct Effects {
@@ -116,6 +118,7 @@ pub struct Effects {
     hazes: Rows,
     particles: Rows,
     decals: Rows,
+    drops: Rows,
     time: f32,
     animating: bool,
     /// The group 3 bind group, and the particle buffer generation it was
@@ -379,8 +382,10 @@ impl Effects {
             alpha: blend(F::Zero, F::One),
         };
         let stain = wgpu::BlendState {
-            color: blend(F::Dst, F::OneMinusSrcAlpha),
-            alpha: blend(F::DstAlpha, F::OneMinusSrcAlpha),
+            // Tints the surface as it was before any mark (the frame's copy),
+            // so that marks upon marks go to the mark's own colour, not black.
+            color: blend(F::One, F::OneMinusSrcAlpha),
+            alpha: blend(F::Zero, F::One),
         };
         // Wet highlights are additive in colour and leave scene alpha intact.
         let additive = wgpu::BlendState {
@@ -396,6 +401,8 @@ impl Effects {
         const FIRE_ATTRS: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
         const EXPLOSION_ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        const DROP_ATTRS: [wgpu::VertexAttribute; 2] =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         const HAZE_ATTRS: [wgpu::VertexAttribute; 2] =
             wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
         const DECAL_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
@@ -466,6 +473,8 @@ impl Effects {
                     ("particle", true) => "particle_fs_hd",
                     ("blood_gloss", false) => "blood_spec_fs",
                     ("blood_gloss", true) => "blood_spec_fs_hd",
+                    ("drop", false) => "drop_fs",
+                    ("drop", true) => "drop_fs_hd",
                     (_, false) => "decal_fs",
                     (_, true) => "decal_fs_hd",
                 }
@@ -543,6 +552,20 @@ impl Effects {
                     },
                     format,
                 ),
+                drop: pipe(
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "drop_vs",
+                        fs: fs("drop"),
+                        buffers: vec![Some(inst(32, &DROP_ATTRS))],
+                        blend: alpha,
+                        strip: true,
+                        cull: None,
+                        depth: less,
+                    },
+                    format,
+                ),
                 decal: pipe(
                     P {
                         module: &module,
@@ -605,6 +628,7 @@ impl Effects {
             hazes: Rows::new(d, "hazes", vertex),
             particles: Rows::new(d, "particles", storage),
             decals: Rows::new(d, "decals", vertex),
+            drops: Rows::new(d, "drops of blood", vertex),
             time: 0.0,
             animating: false,
             fx_bind: None,
@@ -729,6 +753,13 @@ impl ScenePass for Effects {
         );
         s.uploaded += n;
         moved |= n > 0;
+        let (n, _) = self.drops.sync(
+            s,
+            fx.drops_version,
+            bytemuck::cast_slice::<[f32; 8], u8>(&fx.drops),
+            fx.drops.len(),
+        );
+        s.uploaded += n;
         if self.time != fx.time || self.animating != fx.animating {
             self.time = fx.time;
             self.animating = fx.animating;
@@ -748,6 +779,7 @@ impl ScenePass for Effects {
             self.hazes.seen,
             self.particles.seen,
             self.decals.seen,
+            self.drops.seen,
         )
             .hash(&mut h);
         (
@@ -854,7 +886,7 @@ impl ScenePass for Effects {
     }
 
     fn stages(&self) -> &'static [Stage] {
-        &[Stage::Decals, Stage::Effects, Stage::Haze]
+        &[Stage::Decals, Stage::Effects, Stage::Haze, Stage::Translucent]
     }
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
@@ -899,6 +931,15 @@ impl ScenePass for Effects {
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
                     pass.draw(0..4, 0..self.explosions.count);
+                }
+            }
+            // Blood in the air: after the sprites, in front of whose it flies.
+            Stage::Translucent => {
+                if let (Some(fx), true) = (fx, self.drops.count > 0) {
+                    pass.set_pipeline(&p.drop);
+                    pass.set_bind_group(3, fx, &[]);
+                    pass.set_vertex_buffer(0, self.drops.buf.slice(..));
+                    pass.draw(0..4, 0..self.drops.count);
                 }
             }
             Stage::Haze => {
@@ -1394,6 +1435,33 @@ fn decal_place(i: DecO, local: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     if (abs(q.z) > 0.5 && dot(q.xy, n.xy) * q.z < 0.0) { return vec3<f32>(at, -1.0); }
     return vec3<f32>(at, 1.0);
 }
+// Blood in the air: a drop is a streak along its way across the view.
+struct DropO { @builtin(position) pos: vec4<f32>, @location(0) at: vec2<f32>, @location(1) lit: f32 };
+@vertex fn drop_vs(@builtin(vertex_index) vi: u32, @location(0) p: vec4<f32>, @location(1) v: vec4<f32>) -> DropO {
+    let at = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    let to_eye = normalize(u.cam.xyz - p.xyz);
+    let flat = v.xyz - to_eye * dot(v.xyz, to_eye);
+    let fast = length(flat);
+    let along = select(u.up.xyz, flat / max(fast, 1e-3), fast > 1.0);
+    let side = normalize(cross(along, to_eye));
+    var o: DropO;
+    o.pos = u.vp * vec4<f32>(p.xyz + side * (at.x * p.w * (0.65 + 0.7 * at.y)) + along * (at.y * (p.w + fast * 0.035)), 1.0);
+    o.at = at * 2.0;
+    o.lit = fract(p.w * 7.31);
+    return o;
+}
+fn drop_colour(i: DropO) -> vec4<f32> {
+    let r = dot(i.at, i.at);
+    if (r > 1.0) { discard; }
+    // Wet: a lighter core.
+    let c = mix(vec3<f32>(0.20, 0.0, 0.005), vec3<f32>(0.52, 0.02, 0.02), (1.0 - r) * (0.4 + 0.6 * i.lit));
+    return vec4<f32>(c, smoothstep(1.0, 0.6, r));
+}
+@fragment fn drop_fs(i: DropO) -> @location(0) vec4<f32> { return drop_colour(i); }
+@fragment fn drop_fs_hd(i: DropO) -> @location(0) vec4<f32> {
+    let c = drop_colour(i);
+    return vec4<f32>(pow(c.rgb, vec3<f32>(2.2)) * 0.8, c.a);
+}
 // What the decal multiplies the surface by (`dst * (rgb + 1 - a)`).
 fn decal_colour(i: DecO) -> vec4<f32> {
     let to_box = mat4x4<f32>(i.i0, i.i1, i.i2, i.i3);
@@ -1428,18 +1496,24 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     if (amount <= 0.004) { discard; }
     // Pigment is darker than the original scorch stamp; the wet response
     // is added independently using normal and roughness maps.
-    let strength = select(2.0, 0.95, is_blood);
+    let vivid = i.params.w > 1.5;
+    let strength = select(2.0, select(0.95, 1.9, vivid), is_blood);
     return vec4<f32>(texel.rgb * (amount * strength), amount);
 }
-@fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> { return decal_colour(i); }
+fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec2<i32>(p.xy), 0).rgb; }
+@fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> {
+    let c = decal_colour(i);
+    return vec4<f32>(c.rgb * decal_under(i.pos), c.a);
+}
 // Advanced: Python converts the output to a gamma-encoded scene value and
 // multiplies its gamma-encoded frame; the HDR target here is linear, so
 // the factor is raised to 2.2 (the same picture).
 @fragment fn decal_fs_hd(i: DecO) -> @location(0) vec4<f32> {
     let c = decal_colour(i);
-    let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
+    // (The brighter blood is bright enough here at a little over half.)
+    let g = pow(display_to_scene(c.rgb * select(1.0, 0.6, i.params.w > 1.5)), vec3<f32>(1.0 / 2.2));
     let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
-    return vec4<f32>(m - vec3<f32>(1.0 - c.a), c.a);
+    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_under(i.pos), c.a);
 }
 
 // How far the point `p` is behind what the frame shows there (y), and

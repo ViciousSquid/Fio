@@ -112,6 +112,8 @@ pub struct Explosions {
     /// With `Some`, every output explosions fire is noted here
     /// (`(source's name, output, value)`), for tests and tools.
     pub outputs: Option<Vec<(String, &'static str, Option<String>)>>,
+    /// Where the monsters blasts have killed stood, for the blood.
+    pub gibbed: Vec<[f64; 3]>,
     /// Barrels lit whose fire is still to be made (in the order they caught).
     unlit: Vec<Handle>,
     bounds: ModelBounds,
@@ -144,6 +146,7 @@ impl Default for Explosions {
             scorches: Vec::new(),
             physics_enabled: true,
             outputs: None,
+            gibbed: Vec::new(),
             unlit: Vec::new(),
             bounds: ModelBounds::default(),
             assets: None,
@@ -1524,6 +1527,7 @@ impl Explosions {
         }
 
         // Monsters.
+        let gibbed = &mut self.gibbed;
         let parts = cx.parts.reborrow();
         cx.monsters
             .with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
@@ -1550,6 +1554,9 @@ impl Explosions {
                     let amount = hurt(d);
                     if amount > 0.0 && (!damage_falloff || py_round(amount) > 0) {
                         hurt_monster(ai, ax, m, py_round(amount), source);
+                        if props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
+                            gibbed.push([mx, my, mz]);
+                        }
                     }
                     // By momentum: the push is the speed it gives the standard
                     // 20 kg body.

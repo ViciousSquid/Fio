@@ -506,6 +506,7 @@ impl App {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn seek_cutscene_preview(&mut self, at: f64) {
         if let Some(p) = &mut self.ui.cutscene.preview {
             p.time = at;
