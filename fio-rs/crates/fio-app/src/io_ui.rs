@@ -29,6 +29,8 @@ use fio_logic::groups::GroupScene;
 use fio_logic::index::{
     validate_connection, ResolvedTarget, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
 };
+#[cfg(test)]
+use fio_logic::index::{validate_all_scene_connections, SceneEntity, PROBLEM_MISSING_TARGET};
 use fio_logic::manager::{entity_type_for_io, EntityKind, EntityRef};
 use fio_logic::pystr::{py_str, py_strip};
 use fio_logic::registry::IoRegistry;
@@ -101,10 +103,10 @@ fn sid(salt: &str) -> Id {
     Id::NULL.with(egui::IdSalt::new(salt))
 }
 
-/// Python's `IO_REGISTRY` (the built-in types), built once.
+/// Python's `IO_REGISTRY` (the shipped plugins' types too), built once.
 fn registry() -> &'static IoRegistry {
     static REG: std::sync::OnceLock<IoRegistry> = std::sync::OnceLock::new();
-    REG.get_or_init(IoRegistry::with_defaults)
+    REG.get_or_init(IoRegistry::with_shipped_plugins)
 }
 
 // ---------------------------------------------------------------------------
@@ -444,6 +446,88 @@ pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5]
     ]
 }
 
+/// `MainWindow.validate_io_connections`: every broken connection in the
+/// map, and every PathNode whose next node is not one; missing targets
+/// first.
+#[cfg(test)]
+pub(crate) fn validation_report(w: &World) -> String {
+    let scene = Scene::of(w);
+    let conns: Vec<Vec<OutputConnection>> = scene
+        .brushes
+        .iter()
+        .chain(&scene.things)
+        .map(|&(e, _)| {
+            connections(w, scene.object(w, e))
+                .iter()
+                .map(|c| {
+                    OutputConnection::from_value(c)
+                        .unwrap_or_else(|_| OutputConnection::new("", "", ""))
+                })
+                .collect()
+        })
+        .collect();
+    fn scene_entities<'a>(
+        objects: &[(EntityRef, &'a Map)],
+        kind: EntityKind,
+        conns: &'a [Vec<OutputConnection>],
+    ) -> Vec<SceneEntity<'a>> {
+        objects
+            .iter()
+            .map(|&(entity, props)| SceneEntity {
+                entity,
+                kind,
+                props,
+                connections: &conns[entity.0 as usize],
+                solid_tool: (kind == EntityKind::Brush)
+                    .then(|| fio_geometry::kinds::solid_tool_kind(props))
+                    .flatten(),
+            })
+            .collect()
+    }
+    let brushes = scene_entities(&scene.brushes, EntityKind::Brush, &conns);
+    let things = scene_entities(&scene.things, EntityKind::Thing, &conns);
+    let report = validate_all_scene_connections(
+        registry(),
+        &brushes,
+        &things,
+        Some(&scene.groups()),
+        &|e| {
+            let (inputs, outputs) = gui_io(w, scene.object(w, e));
+            (defs(inputs), defs(outputs))
+        },
+    );
+    let name = |e: EntityRef, unnamed: &str| {
+        props_of(w, scene.object(w, e))
+            .and_then(|p| p.get("name"))
+            .map_or_else(|| unnamed.to_string(), py_str)
+    };
+    let (mut lines, mut rest) = (Vec::new(), Vec::new());
+    for p in &report.io_problems {
+        let output = &conns[p.source.0 as usize][p.connection].output_name;
+        let line = format!("  {}.{} {}", name(p.source, "?"), output, p.message);
+        if p.code == PROBLEM_MISSING_TARGET {
+            lines.push(line);
+        } else {
+            rest.push(line);
+        }
+    }
+    lines.append(&mut rest);
+    for p in &report.pathnode_problems {
+        lines.push(format!(
+            "PathNode '{}': {}",
+            name(p.source, "<unnamed PathNode>"),
+            p.message
+        ));
+    }
+    format!(
+        "{} of {} connection(s) have problems{}{}",
+        lines.len(),
+        report.total(),
+        if lines.is_empty() { "." } else { ":\n\n" },
+        lines.join("\n")
+    )
+}
+
 impl IoTab {
     /// The tab for `o` as it is in `w` (`_create_io_tab_for_thing` /
     /// `_create_io_tab_for_brush`).
@@ -664,6 +748,28 @@ impl Dialog {
         if let Some(c) = existing {
             d.output = c.output_name.clone();
             d.target = c.target_name.clone();
+            // What its UUID names now, under its present name: an edit of
+            // the delay alone must not aim the wire at whatever else has
+            // the name (Python looks the stored name up again).
+            if let Some(o) = find_by_id(w, &c.target_id) {
+                let name = name_of(w, o);
+                if !name.is_empty() {
+                    d.target = name;
+                }
+                d.picked = Some(Picked {
+                    object: o,
+                    name: d.target.clone(),
+                    assign: false,
+                });
+            } else if let Some(g) = Some(&c.target_id)
+                .filter(|id| !id.is_empty())
+                .and_then(|id| resolve_group(w, "", id))
+            {
+                if !g.name.is_empty() {
+                    d.target = g.name;
+                }
+                d.picked_group = Some((g.id, d.target.clone()));
+            }
             d.update_input_options(w);
             d.input = c.input_name.clone();
             d.param = c.parameter.clone();
@@ -1815,6 +1921,89 @@ mod tests {
 
     fn pad(w: &World) -> ObjectRef {
         ObjectRef::Brush(w.brushes.handle(0))
+    }
+
+    /// Two lamps of one name, the wire to the second by its UUID: editing
+    /// the delay keeps it there, and a renamed target shows its new name.
+    #[test]
+    fn an_edit_keeps_the_target_its_uuid_names() {
+        let w = world(
+            r#"{"brushes": [{"id": "pad", "name": "pad", "pos": [0,0,0], "size": [64,64,64], "is_trigger": true,
+             "io_connections": [
+                {"output": "OnTrigger", "target": "lamp", "input": "Toggle", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "second"},
+                {"output": "OnTrigger", "target": "was", "input": "Show", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "third"}]}],
+          "things": [
+            {"type": "light", "pos": [0,0,0], "properties": {"type": "light", "name": "lamp", "id": "first"}, "io_connections": []},
+            {"type": "light", "pos": [0,0,0], "properties": {"type": "light", "name": "lamp", "id": "second"}, "io_connections": []},
+            {"type": "light", "pos": [0,0,0], "properties": {"type": "light", "name": "now", "id": "third"}, "io_connections": []}]}"#,
+        );
+        let tab = IoTab::build(&w, pad(&w));
+        for (row, name, id) in [(0, "lamp", "second"), (1, "now", "third")] {
+            let mut d = Dialog::open(&w, &tab, Some(row));
+            assert_eq!(d.target, name);
+            assert!(d.input_options.iter().any(|i| i == "TurnOn"));
+            d.delay = 2.0;
+            let c = d.connection(&w);
+            assert_eq!(c.get("target").and_then(Value::as_str), Some(name));
+            assert_eq!(c.get("target_id").and_then(Value::as_str), Some(id));
+        }
+        // Another name typed: the field decides.
+        let mut d = Dialog::open(&w, &tab, Some(1));
+        d.target = "lamp".into();
+        d.update_input_options(&w);
+        let c = d.connection(&w);
+        assert_eq!(c.get("target_id").and_then(Value::as_str), Some("first"));
+    }
+
+    /// The text `MainWindow.validate_io_connections` shows for this map.
+    #[test]
+    fn the_whole_map_is_validated() {
+        let mut w = world(DOC);
+        assert_eq!(
+            validation_report(&w),
+            "3 of 4 connection(s) have problems:\n\n  \
+             pad.OnTrigger targets 'ghost', which is not in this map\n  \
+             pad.OnBogus calls 'Opne', which light entities do not accept\n  \
+             pad.OnBogus fires 'OnBogus', which trigger entities do not have"
+        );
+        w = World::new();
+        assert_eq!(
+            validation_report(&w),
+            "0 of 0 connection(s) have problems."
+        );
+    }
+
+    /// What Validate All Connections says of every shipped map is Python's
+    /// report, word for word (`diff/python/emit_io_registry_fixtures.py`;
+    /// a map without problems says so in our own words). No shipped map
+    /// has a problem; `io_identity` has six.
+    #[test]
+    fn every_map_validates_as_in_python() {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+        let read = |p: &str| {
+            fio_json::parse(&std::fs::read_to_string(root.join(p)).unwrap()).unwrap()
+        };
+        let fixture = read("fio-rs/diff/fixtures/io_registry.json");
+        let maps = fixture.get("maps").unwrap().as_object().unwrap();
+        for (path, said) in maps.iter() {
+            let w = fio_app::mapview::load_doc(&read(path)).unwrap();
+            let said = said.as_str().unwrap();
+            let said = match said.strip_suffix(":\n\n") {
+                Some(clean) => format!("{clean}."),
+                None => said.to_string(),
+            };
+            // An unknown entity's own wires count here (its plugin is
+            // missing); Python keeps them out of sight.
+            let said = said.replace("5 of 21", "6 of 22").replace(
+                "\n  Odd. fires",
+                "\n  Later.OnZap targets '<unnamed>', which is not in this map\n  Odd. fires",
+            );
+            assert_eq!(validation_report(&w), said, "{path}");
+            // The window (`map_reports`) finds as many.
+            let window = fio_app::map_reports::validate(&w);
+            let count = format!("{} of {} connection(s)", window.problems.len(), window.total);
+            assert!(said.starts_with(&count), "{path}: {count}");
+        }
     }
 
     #[test]

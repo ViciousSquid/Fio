@@ -145,6 +145,9 @@ pub struct Editor {
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
+    /// The map is saved as minified JSON (`map_minified`): it was opened
+    /// so, or Save As was asked for it.
+    pub minified: bool,
     /// Bumped on every change to the world made here (undo/redo included),
     /// so views can tell cheaply that something changed.
     pub revision: u64,
@@ -197,6 +200,7 @@ impl Editor {
             burst_step: None,
             gui_burst: None,
             level_dirty: false,
+            minified: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
             grid_prep: Default::default(),
@@ -272,8 +276,11 @@ impl Editor {
             std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         let doc = fio_json::parse_bytes(&bytes)
             .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
+        // `_is_minified_json`: all on one line.
+        let minified = !bytes.trim_ascii().contains(&b'\n');
         drop(bytes);
         let mut ed = Editor::load_doc_owned(doc, registry, cx, now_iso)?;
+        ed.minified = minified;
         ed.path = Some(path.to_path_buf());
         Ok(ed)
     }
@@ -323,6 +330,15 @@ impl Editor {
                 });
             }
         }
+        if let Some(Value::Array(brushes)) =
+            level.as_object_mut().and_then(|l| l.get_mut("brushes"))
+        {
+            for b in brushes.iter_mut().filter_map(Value::as_object_mut) {
+                if b.contains_key("io_connections") {
+                    *b = fio_world::saved_brush(std::mem::take(b));
+                }
+            }
+        }
         // A visgroup is saved with the members there are; the group itself
         // keeps the ids of deleted ones, for an undo.
         if self.world.level_value("visgroups").is_some() {
@@ -363,7 +379,7 @@ impl Editor {
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), EditorError> {
         self.commit();
         let path = path.as_ref();
-        let (text, stamps) = self.map_text(false)?;
+        let (text, stamps) = self.map_text(self.minified)?;
         keep_backup(path, text.as_bytes());
         fio_format::fileio::commit_map_texts(path, &text, stamps.as_ref())
             .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;

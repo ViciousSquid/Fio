@@ -306,3 +306,10 @@ impl ModelPreview {
         ModelTurn { angle: self.motion.angle, axis: self.axis }
     }
 }
+/// `shake_settings(props)`: how hard (0..1) and how long, seconds.
+pub fn shake_settings(p: &Map) -> (f64, f64) {
+    let (lo, hi) = fio_sim::explosions::SHAKE_DURATION_RANGE;
+    let number = crate::forms::number;
+    (number(p, "intensity", 0.5).clamp(0.0, 1.0), number(p, "duration", 1.0).clamp(lo, hi))
+}
+

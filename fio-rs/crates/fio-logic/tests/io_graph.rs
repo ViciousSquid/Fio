@@ -405,7 +405,7 @@ fn entity_links_resolve_both_ways() {
 fn codes(h: &MockHost) -> Vec<&'static str> {
     let reg = IoRegistry::with_defaults();
     let (b, t_) = h.scene_lists();
-    let mut c: Vec<&'static str> = validate_scene_connections(&reg, &b, &t_, None).into_iter().map(|p| p.code).collect();
+    let mut c: Vec<&'static str> = validate_scene_connections(&reg, &b, &t_, None, &no_own_io).into_iter().map(|p| p.code).collect();
     c.sort();
     c
 }
@@ -440,7 +440,7 @@ fn validation() {
     assert_eq!(codes(&h), [PROBLEM_UNKNOWN_INPUT]);
     let reg = IoRegistry::with_defaults();
     let (b, t_) = h.scene_lists();
-    let report = validate_scene_connections(&reg, &b, &t_, None);
+    let report = validate_scene_connections(&reg, &b, &t_, None, &no_own_io);
     assert_eq!(report[0].message, "calls 'Opne', which door entities do not accept");
     // test_an_output_the_source_does_not_have_is_reported
     let mut h = MockHost::new();
@@ -478,7 +478,7 @@ fn validation_registered_versus_unknown_types() {
     let button = h.brush("button", &[("is_trigger", t())]);
     h.connect(button, "OnTrigger", g, "Wobble", true);
     let (b, t_) = h.scene_lists();
-    let c: Vec<_> = validate_scene_connections(&reg, &b, &t_, None).into_iter().map(|p| p.code).collect();
+    let c: Vec<_> = validate_scene_connections(&reg, &b, &t_, None, &no_own_io).into_iter().map(|p| p.code).collect();
     assert_eq!(c, [PROBLEM_UNKNOWN_INPUT]);
     // a clip brush accepts Hide and Show only, not the generic inputs
     let mut h = MockHost::new();
@@ -500,7 +500,7 @@ fn pathnode_graph_validation() {
     h.thing("light", "lamp", &[]);
     let reg = IoRegistry::with_defaults();
     let (b, t_) = h.scene_lists();
-    let r = validate_all_scene_connections(&reg, &b, &t_, None);
+    let r = validate_all_scene_connections(&reg, &b, &t_, None, &no_own_io);
     assert_eq!(r.pathnode_count, 3);
     let codes: Vec<&str> = r.pathnode_problems.iter().map(|p| p.code).collect();
     assert_eq!(codes, ["missing_pathnode_target", "invalid_pathnode_target"]);
@@ -821,7 +821,7 @@ fn group_membership_and_validation() {
     let brushes: Vec<(EntityRef, &Map)> = b.iter().map(|s| (s.entity, s.props)).collect();
     let things: Vec<(EntityRef, &Map)> = t_.iter().map(|s| (s.entity, s.props)).collect();
     let gs = GroupScene { visgroups: &sc.h.visgroups, brushes: &brushes, things: &things };
-    let report = validate_scene_connections(&reg, &b, &t_, Some(&gs));
+    let report = validate_scene_connections(&reg, &b, &t_, Some(&gs), &no_own_io);
     let missing: Vec<String> = report
         .iter()
         .filter(|p| p.code == PROBLEM_MISSING_TARGET)

@@ -32,7 +32,7 @@ fn temp_root(tag: &str) -> PathBuf {
     dir
 }
 
-fn app(tag: &str) -> App {
+pub(crate) fn app(tag: &str) -> App {
     app_with(tag, "")
 }
 
@@ -51,25 +51,25 @@ fn app_with(tag: &str, more: &str) -> App {
 }
 
 /// Type `line`; what it logged, as the console shows each message.
-fn run(app: &mut App, line: &str) -> Vec<String> {
+pub(crate) fn run(app: &mut App, line: &str) -> Vec<String> {
     let before = app.ui.console.entries().len();
     app.console_submit(line);
     app.ui.console.entries().iter().skip(before).filter(|e| !matches!(e, Entry::Echo(_))).map(Entry::plain).collect()
 }
 
-fn level(app: &App) -> String {
+pub(crate) fn level(app: &App) -> String {
     fio_json::dumps_compact(&app.ed.level_data())
 }
 
-fn thing(app: &App, name: &str) -> ObjectRef {
+pub(crate) fn thing(app: &App, name: &str) -> ObjectRef {
     fio_app::console::find_by_name(&app.ed.world, name).unwrap_or_else(|| panic!("no '{name}'"))
 }
 
-fn props<'a>(app: &'a App, name: &str) -> &'a fio_json::Map {
+pub(crate) fn props<'a>(app: &'a App, name: &str) -> &'a fio_json::Map {
     app.record_of(thing(app, name)).unwrap()
 }
 
-fn undo(app: &mut App) {
+pub(crate) fn undo(app: &mut App) {
     app.edit_now(Command::Undo);
 }
 

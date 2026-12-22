@@ -71,6 +71,12 @@ pub(crate) struct FormState {
     pub collision: fio_app::collision::Rows,
     /// The object is being previewed, and a preview button was pressed.
     pub previewing: bool,
+    /// A key door's key ("Linked to: ..."), or none in the map; and "Select
+    /// Key Prop" was pressed.
+    pub key: Option<String>,
+    pub key_action: bool,
+    /// The Customise Sprites window, while it is open.
+    pub customise: Option<crate::customise_ui::Customise>,
     pub preview: Option<forms::Preview>,
     /// The eye beside a reach is on, and it was pressed.
     pub eye: bool,
@@ -286,7 +292,7 @@ fn hd_sky(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
     }
 }
 
-fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
+pub(crate) fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
     if text.is_empty() {
         ui.label("");
     } else {
@@ -379,7 +385,16 @@ fn spin_box(
     let mut v = forms::number(b, key, default).clamp(min, max);
     let r = ui.add_enabled(
         enabled,
-        egui::DragValue::new(&mut v).range(min..=max).speed(step * 0.25).fixed_decimals(decimals).suffix(suffix),
+        egui::DragValue::new(&mut v)
+            .range(min..=max)
+            .speed(step * 0.25)
+            .fixed_decimals(decimals)
+            .suffix(suffix)
+            // `setSpecialValueText`: 0 is the renderer's own size.
+            .custom_formatter(|v, _| match key {
+                "shadow_map_size" if v < 0.5 => "Default (settings)".into(),
+                _ => format!("{v:.decimals$}"),
+            }),
     );
     if tip(r, t).changed() {
         let value = match store {
@@ -426,14 +441,19 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Choice { key, label, items, default, tip: t } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, default);
-            let mut idx = items
-                .iter()
-                .position(|(s, shown)| s.eq_ignore_ascii_case(current.trim()) || *shown == current)
-                .or_else(|| items.iter().position(|(s, _)| *s == default))
-                .unwrap_or(0);
-            let shown: Vec<&str> = items.iter().map(|(_, s)| *s).collect();
+            let known = items.iter().position(|(s, shown)| s.eq_ignore_ascii_case(current.trim()) || *shown == current);
+            let mut shown: Vec<&str> = items.iter().map(|(_, s)| *s).collect();
+            // A value that is none of them is shown as it is (Python shows
+            // the default, which it is not).
+            let own = known.is_none() && !current.trim().is_empty();
+            let mut idx = if own {
+                shown.push(&current);
+                items.len()
+            } else {
+                known.or_else(|| items.iter().position(|(s, _)| *s == default)).unwrap_or(0)
+            };
             let w = shown.iter().map(|s| s.len()).max().unwrap_or(4) as f32 * 8.0 + 48.0;
-            if combo_tip(ui, ("choice", key), w.max(110.0), &mut idx, &shown, enabled, t) {
+            if combo_tip(ui, ("choice", key), w.max(110.0), &mut idx, &shown, enabled, t) && idx < items.len() {
                 put(st.thing, b, key, Value::Str(items[idx].0.into()), refused);
             }
         }
@@ -484,7 +504,8 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 ui.label(format!("{:.*}", decimals, forms::number(b, key, default)));
             });
         }
-        Field::Vec3 { key, label, default } => {
+        Field::Vec3 { key, label, default } | Field::Vec3Tip { key, label, default, .. } => {
+            let t = if let Field::Vec3Tip { tip, .. } = *f { tip } else { "" };
             label_cell(ui, label, enabled);
             let v = forms::vec3(b, key, default);
             let mut done = false;
@@ -492,7 +513,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 for (i, axis) in ["X:", "Y:", "Z:"].iter().enumerate() {
                     ui.add_enabled(enabled, egui::Label::new(*axis));
                     let initial = || py_str(&Value::Float(v[i]));
-                    done |= text_field(ui, st, format!("{key}#{i}"), initial, 52.0, "", enabled, "").is_some();
+                    done |= text_field(ui, st, format!("{key}#{i}"), initial, 52.0, "", enabled, t).is_some();
                 }
             });
             if done {
@@ -1358,17 +1379,21 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     "Rotate the model in the 3D view, as it will in Play (Turn to angle: there and back again). Stops when pressed \
                      again, the selection changes or Play starts; the model goes back as placed.",
                 ),
+                P::Shake => ("Test shake", "Shake the 3D view once, as it would in Play. Only the view moves."),
                 P::Explosion => (
                     "Play explosion",
                     "Play this Effect's explosion in the 3D view, with its light, sound and particles. In the editor it is a \
                      preview (nothing changes, no outputs fire); in Play it sends Explode.",
                 ),
             };
-            let text = if st.previewing { "\u{25A0} Stop Preview".to_string() } else { format!("\u{25B6} {text}") };
-            if tip(ui.add_enabled_ui(enabled, |ui| crate::windows_ui::button(ui, &text, st.previewing)).inner, t).clicked() && enabled {
+            // The shake and the explosion are over by themselves.
+            let text = if st.previewing { "Stop Preview" } else { text };
+            if tip(ui.add_enabled_ui(enabled, |ui| crate::windows_ui::button(ui, text, st.previewing)).inner, t).clicked() && enabled {
                 st.preview = Some(what);
             }
         }
+        Field::DoorKey => crate::customise_ui::door_key(ui, enabled, b, st),
+        Field::CustomiseSprites => crate::customise_ui::row(ui, enabled, b, st),
         Field::Flames(what) => {
             ui.label("");
             let on = st.flames.is_some();

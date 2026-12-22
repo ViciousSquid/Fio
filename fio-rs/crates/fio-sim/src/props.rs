@@ -105,6 +105,16 @@ pub fn body_of(
     Some(desc)
 }
 
+/// The type of thing row `r` as [`body_of`] asks it: nothing with the
+/// Physics setting Off, when a prop_physics is the scenery it looks like.
+fn body_kind(world: &World, r: usize) -> &str {
+    if world.physics_off {
+        ""
+    } else {
+        &world.things.kind[r]
+    }
+}
+
 /// [`body_of`] with its mesh not worked out yet: the body with no mesh, and
 /// the placed model (`placed_cache` entry) whose columns are its mesh.
 fn body_parts(
@@ -293,7 +303,7 @@ impl PropPhysics {
         for r in 0..world.things.len() {
             let t = &world.things;
             body_of(
-                &t.kind[r],
+                body_kind(world, r),
                 t.pos[r].to_array(),
                 &t.props[r],
                 assets,
@@ -309,7 +319,7 @@ impl PropPhysics {
         for r in 0..world.things.len() {
             let t = &world.things;
             if let Some(parts) = body_parts(
-                &t.kind[r],
+                body_kind(world, r),
                 t.pos[r].to_array(),
                 &t.props[r],
                 assets,
@@ -826,7 +836,7 @@ impl PropPhysics {
         let r = world.things.row(h)?;
         let t = &world.things;
         let desc = body_of(
-            &t.kind[r],
+            body_kind(world, r),
             t.pos[r].to_array(),
             &t.props[r],
             assets,
@@ -861,7 +871,7 @@ impl PropPhysics {
             };
             let t = &world.things;
             if let Some(d) = body_of(
-                &t.kind[r],
+                body_kind(world, r),
                 t.pos[r].to_array(),
                 &t.props[r],
                 assets,
@@ -910,7 +920,7 @@ impl PropPhysics {
                 && world.things.row(h).is_some_and(|r| {
                     let t = &world.things;
                     body_of(
-                        &t.kind[r],
+                        body_kind(world, r),
                         t.pos[r].to_array(),
                         &t.props[r],
                         assets,

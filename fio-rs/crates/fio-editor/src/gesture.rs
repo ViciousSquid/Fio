@@ -191,4 +191,26 @@ impl Editor {
         self.set_selection([o]);
         Some(o)
     }
+
+    /// What a click in the 3D view would select, and how far along `dir`.
+    pub fn nearest_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<(ObjectRef, f64)> {
+        self.bounds.refresh(&mut self.world);
+        pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir, |o| {
+            self.view_hidden.contains(&o)
+        })
+    }
+
+    /// Shift+Alt+click in the 3D view (`cycle_pick`): the next object along
+    /// the ray after the selected one, round to the first again.
+    pub fn cycle_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
+        self.bounds.refresh(&mut self.world);
+        let all = pick::along_ray(&self.world, &self.bounds, origin, dir, |o| {
+            self.view_hidden.contains(&o)
+        });
+        let now = self.primary();
+        let at = all.iter().position(|o| Some(*o) == now);
+        let next = *all.get(at.map_or(0, |i| (i + 1) % all.len()))?;
+        self.set_selection([next]);
+        Some(next)
+    }
 }

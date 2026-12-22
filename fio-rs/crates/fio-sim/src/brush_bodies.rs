@@ -23,8 +23,8 @@
 //! the published transforms, which [`PlayRuntime`] hands the brush table
 //! beside the movers'. Stop therefore has nothing to undo.
 //!
-//! Python's `session_runtime.physics_enabled` switch (physics off: a
-//! physics brush stays scenery) has no Rust counterpart: Play always runs the physics.
+//! With Settings > Physics off (`World::physics_off`, Python's
+//! `session_runtime.physics_enabled`) a physics brush stays scenery.
 
 use fio_geometry::brush::{brush_has_geometry, get_convex, Solver};
 use fio_geometry::kinds;
@@ -44,6 +44,9 @@ fn truthy(rec: &Map, key: &str) -> bool {
 /// `prepare_physics_brushes`' choice: the brushes Soma simulates this
 /// session, in brush order.
 pub fn session_bodies(world: &World) -> Vec<Handle> {
+    if world.physics_off {
+        return Vec::new();
+    }
     let store = &world.brushes;
     (0..store.len())
         .filter(|&r| {
