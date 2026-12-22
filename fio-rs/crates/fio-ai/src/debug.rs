@@ -91,12 +91,13 @@ impl MonsterAi {
     }
 
     /// The sight lines as the tick left the monsters.
-    pub(crate) fn watch_sight(&mut self, cx: &Cx) {
+    pub(crate) fn watch_sight(&mut self, cx: &mut Cx) {
         let Some(mut watch) = self.watch.take() else {
             return;
         };
         watch.lines.clear();
         for &h in &self.tick_monsters {
+            self.hunt_for(cx, h);
             self.sight_of(cx, h, &mut watch.lines);
         }
         self.watch = Some(watch);

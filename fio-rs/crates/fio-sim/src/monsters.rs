@@ -91,11 +91,20 @@ impl Combat {
 /// A player as the AI sees them.
 fn view_of(p: &PlayerSlot) -> PlayerView {
     PlayerView {
+        id: p.id,
         pos: p.body.pos,
         camera_height: p.body.camera_height,
         notarget: p.vitals.notarget,
         dead: p.vitals.dead,
         up: p.body.gravity_frame.as_ref().map(|f| f.up),
+    }
+}
+
+/// All of them, when there are several.
+fn views_of(players: &Players) -> Vec<PlayerView> {
+    match players.len() {
+        1 => Vec::new(),
+        _ => players.iter().map(view_of).collect(),
     }
 }
 
@@ -251,6 +260,9 @@ impl MonsterHost for Host<'_> {
                 distance: p.distance[i],
             })
             .collect()
+    }
+    fn act_as_player(&mut self, id: u32) {
+        self.players.act_as_id(id);
     }
     fn player_health(&self) -> f64 {
         self.players.vitals.health
@@ -423,6 +435,7 @@ impl Monsters {
             return;
         }
         let view = view_of(players);
+        let everyone = views_of(players);
         let mut host = Host {
             combat: &mut self.combat,
             index,
@@ -441,6 +454,7 @@ impl Monsters {
             grid,
             host: &mut host,
             player: view,
+            players: everyone,
             gravity: DEFAULT_GRAVITY,
         };
         self.ai.update(&mut cx, delta, &self.handles);
@@ -469,6 +483,7 @@ impl Monsters {
         } = parts;
         self.refresh(world);
         let view = view_of(players);
+        let everyone = views_of(players);
         let mut host = Host {
             combat: &mut self.combat,
             index,
@@ -487,6 +502,7 @@ impl Monsters {
             grid,
             host: &mut host,
             player: view,
+            players: everyone,
             gravity: DEFAULT_GRAVITY,
         };
         let out = f(&mut self.ai, &mut cx);

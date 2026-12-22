@@ -705,9 +705,8 @@ impl PlaySession {
         // the cells round the player, before `prepare_first_tick`.
         drop(stage);
         let stage = fio_prof::Scope::new("streaming");
-        let at = s.players.body.pos;
-        let at = [at.x as f64, at.y as f64, at.z as f64];
-        s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
+        let (at, n) = s.players.positions();
+        s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, &at[..n]);
         if let Some(streaming) = s.streaming.as_ref() {
             fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
@@ -743,8 +742,7 @@ impl PlaySession {
         world: &World,
         options: &crate::streaming::paging::PagingOptions,
     ) -> bool {
-        let at = self.players.body.pos;
-        let at = [at.x as f64, at.y as f64, at.z as f64];
+        let (at, n) = self.players.positions();
         let Some(streaming) = self.streaming.as_mut().filter(|s| !s.config.keep_in_memory) else {
             return false;
         };
@@ -753,7 +751,7 @@ impl PlaySession {
             &streaming.cells,
             &self.root,
             options,
-            at,
+            &at[..n],
         ) {
             Ok(paging) => {
                 streaming.paging = Some(paging);
@@ -1797,9 +1795,8 @@ impl PlaySession {
                     });
             }
             if let Some(streaming) = self.streaming.as_mut().filter(|_| !crossed.is_empty()) {
-                let at = self.players.body.pos;
-                let at = [at.x as f64, at.y as f64, at.z as f64];
-                let filed = streaming.refile_things(world, &mut self.write_log, &crossed, at);
+                let (at, n) = self.players.positions();
+                let filed = streaming.refile_things(world, &mut self.write_log, &crossed, &at[..n]);
                 if let Some(paging) = streaming.paging.as_mut() {
                     self.monsters.paged(paging.take_monsters());
                 }
@@ -1832,9 +1829,8 @@ impl PlaySession {
         }
         // The streaming tick (`plugins.tick`: after triggers, before the portals).
         if let Some(streaming) = self.streaming.as_mut() {
-            let at = self.players.body.pos;
-            let at = [at.x as f64, at.y as f64, at.z as f64];
-            let switched = streaming.tick(world, &mut self.write_log, at);
+            let (at, n) = self.players.positions();
+            let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
             if let Some(paging) = streaming.paging.as_mut() {
                 self.monsters.paged(paging.take_monsters());
             }
@@ -2150,6 +2146,11 @@ impl PlaySession {
     /// One fixed tick with an explicit held-key state.
     pub fn tick(&mut self, world: &mut World, held: Held) {
         self.players.input.hold(held.to_keys().into());
+        self.tick_on(world);
+    }
+
+    /// One tick on what the players' inputs hold ([`Self::set_input`]).
+    pub fn tick_on(&mut self, world: &mut World) {
         self.run_tick(world);
         self.step_monster_ai(world);
     }

@@ -1492,19 +1492,15 @@ impl PlaySession {
             .sync(world, &self.gameplay.state.movers, &self.solver);
         self.portals.rebuild_links(world);
         self.portals.sync(world);
-        let at = [
-            self.players.body.pos.x as f64,
-            self.players.body.pos.y as f64,
-            self.players.body.pos.z as f64,
-        ];
+        let (at, n) = self.players.positions();
         if let Some(streaming) = self.streaming.as_mut() {
             // Everything is filed where it was put, then the cells round
             // the player are switched on.
             let all: Vec<Handle> = (0..world.things.len())
                 .map(|r| world.things.handle(r))
                 .collect();
-            streaming.refile_things(world, &mut self.write_log, &all, at);
-            streaming.tick(world, &mut self.write_log, at);
+            streaming.refile_things(world, &mut self.write_log, &all, &at[..n]);
+            streaming.tick(world, &mut self.write_log, &at[..n]);
             self.write_log.flush(world);
             self.grid
                 .sync(world, &self.gameplay.state.movers, &self.solver);
