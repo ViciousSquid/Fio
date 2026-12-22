@@ -130,14 +130,32 @@ pub fn names(layout: &Map, views: &[ElementView]) -> Vec<String> {
     names
 }
 
+/// A screen's picture without its moving elements, and theirs.
+#[derive(Clone)]
+pub struct Shown {
+    pub screen: Arc<Picture>,
+    pub elements: Vec<(u32, Arc<Picture>)>,
+}
+
+impl Shown {
+    fn bytes(&self) -> usize {
+        self.screen.px.len() + self.elements.iter().map(|(_, p)| p.px.len()).sum::<usize>()
+    }
+}
+
 type Content = (Arc<Map>, Arc<Vec<ElementView>>);
 
-/// A picture drawn: whose, of what, at which clock, and the seconds it took.
-type Made = (PictureKey, Content, f64, Picture, f64);
+/// A picture drawn: whose, of what, at which clock, and the seconds it took;
+/// or a split-flap board's characters.
+enum Made {
+    Screen(PictureKey, Content, f64, Shown, f64),
+    Atlas(PictureKey, Picture),
+}
 
 enum Job {
     Decode(Arc<Playing>),
     Bake(PictureKey, Content, f64),
+    Atlas([u8; 3], [u8; 3]),
 }
 
 /// One screen with GIFs on it.
@@ -146,9 +164,9 @@ struct Screen {
     films: Vec<Arc<Playing>>,
     /// The frames its picture shows now.
     shows: Vec<usize>,
-    drawn: HashMap<Vec<usize>, Arc<Picture>>,
+    drawn: HashMap<Vec<usize>, Arc<Shown>>,
     /// The last picture drawn, not shown yet: shown if its moment is past.
-    late: Option<(Vec<usize>, Arc<Picture>)>,
+    late: Option<(Vec<usize>, Arc<Shown>)>,
     /// Seconds the last one took.
     cost: f64,
 }
@@ -195,11 +213,15 @@ impl Films {
                         Job::Bake(key, content, now) => {
                             baker.now = now;
                             let began = std::time::Instant::now();
-                            let p = baker.bake(&content.0, &content.1);
-                            if give
-                                .send((key, content, now, p, began.elapsed().as_secs_f64()))
-                                .is_err()
-                            {
+                            let p = baker.pictures(&content.0, &content.1, true);
+                            let cost = began.elapsed().as_secs_f64();
+                            if give.send(Made::Screen(key, content, now, p, cost)).is_err() {
+                                return;
+                            }
+                        }
+                        Job::Atlas(flap, ink) => {
+                            let p = crate::gui_flap::atlas(flap, ink);
+                            if give.send(Made::Atlas(PictureKey::Flaps(flap, ink), p)).is_err() {
                                 return;
                             }
                         }
@@ -251,8 +273,14 @@ impl Films {
 
     pub fn forget(&mut self, key: &PictureKey) {
         if let Some(s) = self.screens.remove(key) {
-            self.held -= s.drawn.values().map(|p| p.px.len()).sum::<usize>();
+            self.held -= s.drawn.values().map(|p| p.bytes()).sum::<usize>();
         }
+    }
+
+    /// Have a split-flap board's characters drawn; [`collect`](Self::collect)
+    /// gives them.
+    pub fn ask_atlas(&self, flap: [u8; 3], ink: [u8; 3]) {
+        let _ = self.jobs.send(Job::Atlas(flap, ink));
     }
 
     /// Whether `key` has a GIF that plays, or may once it is decoded.
@@ -271,9 +299,17 @@ impl Films {
             .is_some_and(|s| s.films.iter().any(waits))
     }
 
-    /// Take what the thread has drawn.
-    pub fn collect(&mut self) {
-        while let Ok((key, content, now, picture, cost)) = self.made.try_recv() {
+    /// Take what the thread has drawn; the boards' atlases among it.
+    pub fn collect(&mut self) -> Vec<(PictureKey, Arc<Picture>)> {
+        let mut atlases = Vec::new();
+        while let Ok(made) = self.made.try_recv() {
+            let (key, content, now, picture, cost) = match made {
+                Made::Screen(key, content, now, picture, cost) => (key, content, now, picture, cost),
+                Made::Atlas(key, p) => {
+                    atlases.push((key, Arc::new(p)));
+                    continue;
+                }
+            };
             self.busy.retain(|k| *k != key);
             let Some(s) = self
                 .screens
@@ -282,9 +318,9 @@ impl Films {
             else {
                 continue;
             };
-            let size = picture.px.len();
+            let size = picture.bytes();
             if self.held + size > DRAWN_BYTES {
-                self.held -= s.drawn.drain().map(|(_, p)| p.px.len()).sum::<usize>();
+                self.held -= s.drawn.drain().map(|(_, p)| p.bytes()).sum::<usize>();
             }
             let at = frames(&s.films, now);
             let picture = Arc::new(picture);
@@ -294,11 +330,12 @@ impl Films {
                 self.held += size;
             }
         }
+        atlases
     }
 
     /// The picture `key` changes to at `now`, if it is drawn; what comes up
     /// is asked for ahead.
-    pub fn turn(&mut self, key: &PictureKey, now: f64) -> Option<Arc<Picture>> {
+    pub fn turn(&mut self, key: &PictureKey, now: f64) -> Option<Arc<Shown>> {
         let s = self.screens.get_mut(key)?;
         let at = frames(&s.films, now);
         let wait = |p: &Arc<Playing>| p.film.get().and_then(Option::as_ref).map(|f| f.wait(now));
@@ -404,7 +441,7 @@ pub(crate) mod tests {
         let mut shown = |now: f64, c: usize| {
             for _ in 0..2000 {
                 films.collect();
-                if let Some(p) = films.turn(&key, now).filter(|p| p.px[..3] == COLOURS[c]) {
+                if let Some(p) = films.turn(&key, now).filter(|p| p.screen.px[..3] == COLOURS[c]) {
                     return p;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(2));

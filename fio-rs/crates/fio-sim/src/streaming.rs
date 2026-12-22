@@ -1793,7 +1793,7 @@ mod tests {
         let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
         cells.index_world(world, solver, &PERSISTENT_TYPES);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
-        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default(), paging: None };
+        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default(), paging: None, epoch: world.epoch };
         for r in 0..world.brushes.len() {
             let h = world.brushes.handle(r);
             s.set_brush_active(world, log, h, false);

@@ -183,6 +183,42 @@ impl BoardMotion {
             .collect()
     }
 
+    /// `cells(now)`: what each cell shows, the character coming, and how far
+    /// its falling flap is through its time (`None` with no flap falling);
+    /// `cell_at`.
+    pub fn cells(&self, now: f64) -> impl Iterator<Item = (u8, u8, Option<f64>)> + '_ {
+        let elapsed = now - self.since;
+        let size = DRUM.len() as u32;
+        self.start
+            .iter()
+            .zip(&self.plan)
+            .map(move |(&s, &(delay, rate, flips))| {
+                if flips == 0 || elapsed <= delay {
+                    return (s, s, None);
+                }
+                let at = |n: u32| ((u32::from(s) + n) % size) as u8;
+                let turned = (elapsed - delay) * rate;
+                if turned >= f64::from(flips) {
+                    return (at(flips), at(flips), None);
+                }
+                let done = turned as u32;
+                (at(done), at(done + 1), Some(turned - f64::from(done)))
+            })
+    }
+
+    /// When the board set off for what it is going to.
+    pub fn since(&self) -> f64 {
+        self.since
+    }
+
+    /// Whether a cell has still to land at `now`.
+    pub fn turning(&self, now: f64) -> bool {
+        let e = now - self.since;
+        self.plan
+            .iter()
+            .any(|&(d, r, f)| f > 0 && e < d + f64::from(f) / r)
+    }
+
     /// `falling(now)`: how many cells have a flap falling.
     pub fn falling(&self, now: f64) -> usize {
         let e = now - self.since;
@@ -192,6 +228,22 @@ impl BoardMotion {
             .count()
     }
 }
+
+/// `FALL`: of each flap's time, the part it falls for.
+const FALL: f64 = 0.82;
+
+/// `flap_angle(phase)`: how far over a falling flap is, in degrees (0 up,
+/// 180 down): faster and faster, with a bounce off the flap below.
+pub fn flap_angle(phase: f64) -> f64 {
+    if phase < FALL {
+        return 180.0 * fio_math::det::powf(phase / FALL, 1.7);
+    }
+    let t = (phase - FALL) / (1.0 - FALL);
+    180.0 - 14.0 * fio_math::det::sin(std::f64::consts::PI * t) * (1.0 - t)
+}
+
+/// `CELL_GAP`: the gap round a cell's flaps, of its width and height.
+pub const CELL_GAP: (f64, f64) = (0.07, 0.06);
 
 /// `_tick_boards`' request for `count` flaps falling: the file and how loud.
 pub fn clatter(count: usize, now: f64) -> (String, f64) {

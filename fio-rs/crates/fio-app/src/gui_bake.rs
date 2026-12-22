@@ -12,11 +12,11 @@
 //!
 //! What a screen shows that changes without its layout changing (hover,
 //! the cursor, a press) is not in the picture: the GUI pass draws it from
-//! uniforms (`gui_surface_gl`'s `_FRAG`). Animated elements are drawn as a
-//! still, and a split-flap board as its text at rest (its flaps do not
-//! turn: see STATUS).
+//! uniforms (`gui_surface_gl`'s `_FRAG`). [`Baker::bake`] draws the animated
+//! elements as a still; [`Baker::pictures`] gives each its own picture. A
+//! split-flap board is its text at rest (its flaps: `gui_flap`).
 
-use crate::gui_film::{Entry, Images, Playing};
+use crate::gui_film::{Entry, Images, Playing, Shown};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ use ab_glyph::{Font, FontArc, Glyph, PxScale, ScaleFont};
 use fio_json::{Map, Value};
 use fio_sim::assets::Assets;
 use fio_sim::gui::{self, ElementView};
+use fio_sim::gui_edit;
 
 /// `decal_text.FONTS` (and the terminal's VT323), name -> file under
 /// `assets/fonts`.
@@ -382,6 +383,25 @@ fn text_of(e: &Map, key: &str) -> String {
     }
 }
 
+/// The elements of `layout` that move (`is_animated`), drawn each with its
+/// own picture; none on a GUI that is off. A split-flap board does not.
+pub fn moving_elements(layout: &Map) -> Vec<u32> {
+    if !layout.get("enabled").is_none_or(Value::truthy) {
+        return Vec::new();
+    }
+    let elements = gui::elements(layout).iter().enumerate();
+    let moving = elements.filter(|(_, e)| {
+        e.as_object()
+            .is_some_and(|e| gui_edit::is_animated(e) && gui::kind_of(e) != "flapboard")
+    });
+    moving.map(|(i, _)| i as u32).collect()
+}
+
+/// A split-flap board's flaps' colour and its ink.
+pub fn flap_colours(e: &Map) -> ([u8; 3], [u8; 3]) {
+    (colour(e.get("flap_colour"), FLAP), colour(e.get("ink"), FLAP_INK))
+}
+
 /// Laid-out glyphs of one line.
 struct Line {
     glyphs: Vec<Glyph>,
@@ -600,6 +620,31 @@ impl Baker {
         pic
     }
 
+    /// A screen as the 3D view draws it: its still elements, and each moving
+    /// one shown. `films`: only those of the moving ones that are GIFs.
+    pub fn pictures(&mut self, layout: &Map, views: &[ElementView], films: bool) -> Shown {
+        let mut stills = views.to_vec();
+        let mut elements = Vec::new();
+        for i in moving_elements(layout) {
+            let Some(v) = views.get(i as usize).filter(|v| v.shown) else {
+                continue;
+            };
+            stills[i as usize].shown = false;
+            let plays = |b: &mut Self| {
+                let e = gui::elements(layout)[i as usize].as_object();
+                let name = e.filter(|e| gui::kind_of(e) == "image").map(|e| text_of(e, "image"));
+                name.and_then(|n| b.entry(&n)).is_some_and(|e| e.film.is_some())
+            };
+            if films && !plays(self) {
+                continue;
+            }
+            if let Some(p) = self.bake_element(layout, i as usize, v) {
+                elements.push((i, Arc::new(p)));
+            }
+        }
+        Shown { screen: Arc::new(self.bake(layout, &stills)), elements }
+    }
+
     /// `_draw_element`.
     fn draw_element(&mut self, pic: &mut Picture, layout: &Map, e: &Map, v: &ElementView, scale: f32, r: (f32, f32, f32, f32)) {
         let (x0, y0, x1, y1) = r;
@@ -706,8 +751,7 @@ impl Baker {
         let n = |k: &str, d: f64, lo: f64, hi: f64| num(e.get(k), d, lo, hi) as usize;
         let (rows, cols) = (n("rows", 6.0, 1.0, 32.0), n("cols", 24.0, 1.0, 96.0));
         let align = text_of(e, "align").to_lowercase();
-        let flap = colour(e.get("flap_colour"), FLAP);
-        let ink = colour(e.get("ink"), FLAP_INK);
+        let (flap, ink) = flap_colours(e);
         let (x0, y0, x1, y1) = r;
         pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(colour(e.get("housing"), HOUSING)));
         let text = v.text.replace('\r', "").replace('|', "\n");
