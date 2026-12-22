@@ -987,8 +987,8 @@ impl App {
         let painter = ui.painter_at(rect);
         // Split screen: each player's half, both of one size.
         let half = Rect::from_min_size(rect.min, vec2((rect.width() * 0.5).floor(), rect.height()));
-        let two = self.split.shown.filter(|_| self.playing());
-        let two = two.map(|two| (two, half.translate(vec2(half.width(), 0.0))));
+        let two = self.split.shown.as_ref().filter(|_| self.playing());
+        let two = two.map(|two| (*two, half.translate(vec2(half.width(), 0.0))));
         let one = if two.is_some() { half } else { rect };
         let size = [one.width(), one.height()].map(|v| (v * ppp) as u32);
         let tex = self.view_texture(0, size[0], size[1]);
@@ -1035,9 +1035,12 @@ impl App {
                 self.play_hud
                     .draw(&painter, rect, one, &self.root, &cam, self.play_view, &mut self.key_hud);
                 if let Some((two, half)) = two {
-                    self.play_hud.draw_second(&painter, one, half, two.health, two.dead);
+                    let split = &mut self.split;
+                    let keys = [&mut self.key_hud, &mut split.key_hud];
+                    self.play_hud
+                        .draw_second(&mut split.hud, &painter, one, half, &self.root, &two.cam, two.view, keys);
                 }
-                if self.play_hud.animating() {
+                if self.play_hud.animating() || (two.is_some() && self.split.hud.animating()) {
                     ui.ctx().request_repaint();
                 }
             }

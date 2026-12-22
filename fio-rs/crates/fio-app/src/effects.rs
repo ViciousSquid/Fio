@@ -659,7 +659,7 @@ impl Effects {
 
     /// The drops of blood in the air at `now` (`BloodSpurt::drop_at`).
     fn sync_drops(&mut self, session: Option<&PlaySession>, now: f64) {
-        let spurts = session.map_or(&[][..], |s| &s.arms.spurts[..]);
+        let spurts = session.map_or(&[][..], |s| &s.gunfire.spurts[..]);
         if spurts.is_empty() && self.drops.is_empty() {
             return;
         }
@@ -688,9 +688,9 @@ impl Effects {
         textures: &mut Option<&mut crate::textures::Textures>,
     ) {
         let scorches = session.map_or(&[][..], |s| &s.explosions.scorches[..]);
-        let blood = session.map_or(&[][..], |s| &s.arms.blood[..]);
-        let blood_version = session.map_or(0, |s| s.arms.blood_version);
-        let vivid = session.is_some_and(|s| s.arms.gore_level >= fio_sim::combat::VERHOEVEN);
+        let blood = session.map_or(&[][..], |s| &s.gunfire.blood[..]);
+        let blood_version = session.map_or(0, |s| s.gunfire.blood_version);
+        let vivid = session.is_some_and(|s| s.gunfire.gore_level >= fio_sim::combat::VERHOEVEN);
         let live_scorches: Vec<_> = scorches
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)

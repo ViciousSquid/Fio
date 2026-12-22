@@ -315,7 +315,7 @@ pub struct Mirrors {
     pub all: Vec<Mirror>,
     /// Those the view may show, and the reflections in them ([`plan`]).
     pub near: Vec<Mirror>,
-    /// (Split screen: Player 2's, from `second` on.)
+    /// (Split screen: the second player's, from `second` on.)
     pub nodes: Vec<Node>,
     pub second: usize,
     /// Moves when `near` or `nodes` change.

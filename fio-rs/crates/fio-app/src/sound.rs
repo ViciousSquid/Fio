@@ -114,13 +114,13 @@ impl GameAudio {
     }
 
     /// `_process_sound_queue()`: the session's requests (if it is here),
-    /// played against the listener.
-    pub fn frame(&mut self, session: Option<&mut PlaySession>, world: &World, listener: &Listener) {
+    /// played against the listeners: each player's ears.
+    pub fn frame(&mut self, session: Option<&mut PlaySession>, world: &World, listeners: &[Listener]) {
         if let Some(s) = session {
             s.drain_sounds(&mut self.queue);
         }
         let requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
-        self.view.frame(requests, listener);
+        self.view.frame_at(requests, listeners);
     }
 
     /// `stop_all_sounds()`: the game's sounds stop and the requests still

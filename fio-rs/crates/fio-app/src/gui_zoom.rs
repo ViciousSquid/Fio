@@ -11,6 +11,15 @@ use fio_sim::gui_runtime::ViewShape;
 use fio_sim::session::PlaySession;
 use winit::keyboard::KeyCode;
 
+/// A view of `size` pixels, `fov_y` degrees high, as the Zoom pose fits it.
+pub(crate) fn shape([w, h]: [u32; 2], fov_y: f32) -> ViewShape {
+    ViewShape {
+        aspect: w.max(1) as f64 / h.max(1) as f64,
+        fov_y: (fov_y as f64).to_radians(),
+        height_px: h.max(1) as f64,
+    }
+}
+
 /// What Play's GUI screens need from the app between hand-offs.
 #[derive(Default)]
 pub(crate) struct PlayGui {
@@ -48,12 +57,8 @@ impl PlayGui {
         if std::mem::take(&mut self.leave) {
             s.leave_gui();
         }
-        if let Some([w, h]) = size {
-            s.set_gui_view(ViewShape {
-                aspect: w.max(1) as f64 / h.max(1) as f64,
-                fov_y: (fov_y as f64).to_radians(),
-                height_px: h.max(1) as f64,
-            });
+        if let Some(size) = size {
+            s.set_gui_view(0, shape(size, fov_y));
         }
     }
 

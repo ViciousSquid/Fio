@@ -709,6 +709,17 @@ pub(crate) struct View {
 }
 
 impl View {
+    /// The view of the player at `place`.
+    pub(crate) fn of(s: &fio_sim::session::PlaySession, place: usize) -> View {
+        View {
+            mode: s.players[place].camera.mode(),
+            aim: s.view_of(place).aim.map(|p| p.map(|v| v as f32)),
+            player: s.render_eye_of(place).pos,
+        }
+    }
+}
+
+impl View {
     /// The crosshair's place in a view of `w` by `h` seen by `camera`.
     fn crosshair(&self, camera: &crate::gfx::Camera, w: f32, h: f32) -> Option<(f32, f32)> {
         let Some(p) = self.aim else {
@@ -757,8 +768,6 @@ pub(crate) struct PlayHud {
     pub(crate) level_button: Option<Rect>,
     /// The Play view's middle (where the taken mouse is).
     pub(crate) view_centre: Option<Pos2>,
-    /// The opacities the counts were last drawn with: the HUD's, health's.
-    alphas: [f64; 2],
 }
 
 impl Default for PlayHud {
@@ -785,7 +794,6 @@ impl Default for PlayHud {
             fps_at: None,
             level_button: None,
             view_centre: None,
-            alphas: [1.0; 2],
         }
     }
 }
@@ -810,7 +818,7 @@ impl PlayHud {
             self.health.from = 1.0;
         }
         for slot in 0..5 {
-            self.items[slot] = s.arms.items.by_slot(slot).map(|it| ItemLook {
+            self.items[slot] = s.players.arms.items.by_slot(slot).map(|it| ItemLook {
                 hud_sprite: it.hud_sprite.clone(),
                 hud_align: it.hud_align.clone(),
                 hud_height: it.hud_height,
@@ -840,7 +848,12 @@ impl PlayHud {
     /// flash starts on a new switch, the muzzle flash on a new shot, a
     /// damage mark is dated when first seen.
     pub(crate) fn read(&mut self, world: &fio_world::World, s: &fio_sim::session::PlaySession) {
-        if !self.state.read(world, s) {
+        self.read_of(world, s, 0);
+    }
+
+    /// [`Self::read`] for the player at `place`.
+    pub(crate) fn read_of(&mut self, world: &fio_world::World, s: &fio_sim::session::PlaySession, place: usize) {
+        if !self.state.read_of(world, s, place) {
             return;
         }
         let now = self.now();
@@ -927,9 +940,32 @@ impl PlayHud {
         if self.look.show_fps {
             self.draw_fps(painter, rect);
         }
+        self.draw_own(painter, one, root, camera, view, key_hud);
+        if let Some(label) = &self.pick_label {
+            self.draw_console_pick_label(painter, rect, label);
+        }
+        self.level_button = None;
+        if let Some(ui) = self.state.level_complete.clone() {
+            self.level_button = Some(draw_level_complete(painter, rect, ui.title, ui.button_text));
+        }
+        self.images.draw(painter, rect);
+        self.messages.draw(painter, rect, now);
+    }
+
+    /// What is one player's own, over their view `one`: the HUD, the damage
+    /// indicators, the death screen.
+    fn draw_own(
+        &mut self,
+        painter: &Painter,
+        one: Rect,
+        root: &std::path::Path,
+        camera: &crate::gfx::Camera,
+        view: View,
+        key_hud: &mut crate::key_hud::KeyHud,
+    ) {
+        let now = self.now();
         let hud_alpha = self.cinematic.update(self.state.cinematic, now);
         let health_alpha = self.health.update(self.state.health, now);
-        self.alphas = [hud_alpha, health_alpha];
         if self.look.visible() {
             let cross = view.crosshair(camera, one.width().floor(), one.height().floor());
             self.draw_hud(
@@ -943,9 +979,6 @@ impl PlayHud {
                 key_hud,
             );
         }
-        if let Some(label) = &self.pick_label {
-            self.draw_console_pick_label(painter, rect, label);
-        }
         self.marks.retain(|m| now - m.1 < DAMAGE_MARK_TIME);
         if !self.marks.is_empty()
             && !self.state.dead
@@ -955,22 +988,57 @@ impl PlayHud {
             self.draw_damage(&painter.with_clip_rect(one), one, camera, view.player, now);
         }
         if self.state.dead {
-            draw_death_screen(painter, rect);
+            draw_death_screen(painter, one);
         }
-        self.level_button = None;
-        if let Some(ui) = self.state.level_complete.clone() {
-            self.level_button = Some(draw_level_complete(painter, rect, ui.title, ui.button_text));
-        }
-        self.images.draw(painter, rect);
-        self.messages.draw(painter, rect, now);
         if self.flash_frames > 0 {
             self.flash_frames -= 1;
         }
     }
 
-    /// Split screen (`_draw_hud_splitscreen`): the line between the halves,
-    /// who is who, and Player 2's health, crosshair and death in `half`.
-    pub(crate) fn draw_second(&self, painter: &Painter, one: Rect, half: Rect, health: f64, dead: bool) {
+    /// A HUD for one more player, as this one is set up.
+    pub(crate) fn another(&self) -> PlayHud {
+        let mut hud = PlayHud {
+            look: self.look.clone(),
+            items: self.items.clone(),
+            ..Default::default()
+        };
+        hud.health.enabled = hud.look.fade;
+        if !hud.look.fade {
+            hud.health.alpha = 1.0;
+            hud.health.from = 1.0;
+        }
+        hud
+    }
+
+    /// Split screen (`_draw_hud_splitscreen`; the owner: each half is
+    /// whole): `second`'s HUD in `half`, the line between the halves and who
+    /// is who. This one drew the first player's into `one`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_second(
+        &mut self,
+        second: &mut PlayHud,
+        painter: &Painter,
+        one: Rect,
+        half: Rect,
+        root: &std::path::Path,
+        camera: &crate::gfx::Camera,
+        view: View,
+        key_huds: [&mut crate::key_hud::KeyHud; 2],
+    ) {
+        if second.look != self.look {
+            let fade = second.look.fade;
+            second.look = self.look.clone();
+            if second.look.fade != fade {
+                second.set_fade(self.look.fade);
+            }
+        }
+        // (One set of pictures for both.)
+        let [first_keys, keys] = key_huds;
+        std::mem::swap(&mut second.pictures, &mut self.pictures);
+        keys.swap_images(first_keys);
+        second.draw_own(&painter.with_clip_rect(half), half, root, camera, view, keys);
+        keys.swap_images(first_keys);
+        std::mem::swap(&mut second.pictures, &mut self.pictures);
         let line = |width: f32, colour| {
             painter.vline(half.left(), half.y_range(), egui::Stroke::new(width, colour));
         };
@@ -979,50 +1047,12 @@ impl PlayHud {
         if !self.look.visible() || self.state.cinematic {
             return;
         }
-        let style = self.look.style;
-        let [hud, fade] = self.alphas.map(|a| a.clamp(0.0, 1.0));
-        let (opacity, fade) = if style == 3 { (1.0, 1.0) } else { (self.look.opacity / 100.0, fade) };
         let label = Font::pt(Face::UiBold, 11.0);
-        let mut faded = painter.clone();
-        faded.multiply_opacity(hud as f32);
-        let cyan = Color32::from_rgb(0, 200, 255);
-        let at = |r: Rect| (r.left() + 8.0, r.top() + 22.0);
-        let (x, y) = at(one);
-        hud_text::text_at(&faded, x, y, "P1", label, Color32::from_rgb(255, 200, 50));
-        let (x, y) = at(half);
-        hud_text::text_at(&faded, x, y, "P2", label, cyan);
-        if dead {
-            painter.rect_filled(half, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 140));
-            // As large as the half takes, 64 points at most.
-            let at = |pt: f32| hud_text::advance(painter, Font::pt(Face::UiBold, pt), "P2 DIED");
-            let title = Font::pt(Face::UiBold, (64.0 * (half.width() * 0.9 / at(64.0))).clamp(8.0, 64.0));
-            let x = half.center().x - hud_text::advance(painter, title, "P2 DIED") * 0.5;
-            let y = half.center().y;
-            hud_text::text_at(painter, x + 3.0, y + 3.0, "P2 DIED", title, Color32::from_rgba_unmultiplied(60, 0, 0, 220));
-            hud_text::text_at(painter, x, y, "P2 DIED", title, Color32::from_rgb(255, 60, 60));
-            return;
-        }
-        let high = half.height().floor() as i32;
-        let font = Font::pt(self.look.status_face(), health_point_size(style, high) as f32);
-        let text = (health as i64).to_string();
-        let margin = ((f64::from(high) * 0.012) as i32).max(4) as f32;
-        let ink = hud_text::ink_bottom(painter, font, &text).max(0.0);
-        let mut counts = faded.clone();
-        counts.multiply_opacity((opacity * fade) as f32);
-        hud_text::shadowed(
-            &counts,
-            half.min + vec2(1.0, half.height().floor() - margin - ink),
-            2.0,
-            &text,
-            font,
-            COUNT_SHADOW,
-            ORANGE,
-        );
-        let c = half.center();
-        for (width, colour) in [(4.0, Color32::BLACK), (2.0, cyan)] {
-            let stroke = egui::Stroke::new(width, colour);
-            faded.hline(c.x - 10.0..=c.x + 10.0, c.y, stroke);
-            faded.vline(c.x, c.y - 10.0..=c.y + 10.0, stroke);
+        for (r, name, colour) in [
+            (one, "P1", Color32::from_rgb(255, 200, 50)),
+            (half, "P2", Color32::from_rgb(0, 200, 255)),
+        ] {
+            hud_text::text_at(painter, r.left() + 8.0, r.top() + 22.0, name, label, colour);
         }
     }
 
@@ -1498,7 +1528,9 @@ fn draw_key_fallback(painter: &Painter, name: &str, at: Pos2, size: f32) {
 pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect) {
     let (w, h) = (rect.width().floor(), rect.height().floor());
     painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 160));
-    let title = Font::pt(Face::UiBold, 64.0);
+    // As large as the view takes, 64 points at most.
+    let fits = w * 0.9 / hud_text::advance(painter, Font::pt(Face::UiBold, 64.0), "DIED");
+    let title = Font::pt(Face::UiBold, (64.0 * fits).clamp(8.0, 64.0));
     let tx = ((w - hud_text::advance(painter, title, "DIED")) / 2.0).floor();
     let ty = (h / 2.0).floor() - 20.0;
     let o = rect.min;

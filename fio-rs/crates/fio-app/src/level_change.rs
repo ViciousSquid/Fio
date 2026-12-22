@@ -120,7 +120,8 @@ impl App {
         }
         let can_start = start.is_some();
         let was_playing = self.playing();
-        let loadout = self.session.as_ref().map(|s| s.arms.loadout());
+        // Everyone goes along, armed as they are.
+        let loadouts: Vec<_> = self.session.iter().flat_map(|s| s.players.iter().map(|p| p.arms.loadout())).collect();
         if was_playing {
             self.toggle_play();
         }
@@ -141,8 +142,13 @@ impl App {
         if was_playing && can_start {
             self.next_spawn = spawn.map(str::to_string);
             self.toggle_play();
-            if let (Some(s), Some(l)) = (self.session.as_mut(), loadout) {
-                s.arms.restore_loadout(l);
+            if loadouts.len() > 1 {
+                self.toggle_split_screen();
+            }
+            if let Some(s) = self.session.as_mut() {
+                for (p, l) in s.players.iter_mut().zip(loadouts) {
+                    p.arms.restore_loadout(l);
+                }
             }
         }
         match (&source, was_playing && !can_start) {

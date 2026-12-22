@@ -705,7 +705,9 @@ impl App {
         if !self.require_play(cmd) {
             return;
         }
-        let c = &mut self.session.as_mut().unwrap().monsters.combat;
+        // A cheat is everyone's.
+        let players = &mut self.session.as_mut().unwrap().players;
+        let c = &mut players.vitals;
         let (label, on) = match cmd {
             "god" => {
                 c.god_mode = !c.god_mode;
@@ -726,6 +728,10 @@ impl App {
                 ("Notarget", c.notarget)
             }
         };
+        let (god, buddha, notarget) = (c.god_mode, c.buddha_mode, c.notarget);
+        for p in players.iter_mut() {
+            (p.vitals.god_mode, p.vitals.buddha_mode, p.vitals.notarget) = (god, buddha, notarget);
+        }
         let state = if on { "ON" } else { "OFF" };
         self.ui.status = format!("{label}: {state}");
         self.log("Info", format!("{label} set to {state}"));

@@ -983,7 +983,7 @@ pub struct View2DUniform {
 #[derive(Clone, Copy)]
 pub enum ViewJob {
     D3(Camera),
-    /// Split screen's Player 2 ([`SECOND_SLOT`]).
+    /// Split screen's second player ([`SECOND_SLOT`]).
     Second(Camera),
     D2 {
         slot: usize,
@@ -1215,7 +1215,7 @@ impl ViewJob {
 }
 
 /// The slots the UI shows: the 3D view, the 2D views, and the 3D view of
-/// split screen's Player 2.
+/// split screen's second player.
 pub const UI_VIEWS: usize = 5;
 pub const SECOND_SLOT: usize = 4;
 /// Whether target `slot` is a player's own 3D view.
@@ -1399,7 +1399,8 @@ pub struct Gfx {
     view_part: Option<[u32; 4]>,
     mirrors_seen: Option<u64>,
     /// Play's drops on the lens (`fio_app::lens_water`), and their pass.
-    pub lens_drops: Vec<[f32; 8]>,
+    /// (The second player's after the first's.)
+    pub lens_drops: [Vec<[f32; 8]>; 2],
     lens: Option<crate::lens_gfx::Lens>,
     mirror_slots: [usize; MAX_MIRRORS],
     depth_clamp: bool,
@@ -2449,7 +2450,7 @@ impl Gfx {
             mirror_nodes: Vec::new(),
             view_part: None,
             mirrors_seen: None,
-            lens_drops: Vec::new(),
+            lens_drops: Default::default(),
             lens: None,
             mirror_slots: [0; MAX_MIRRORS],
             probes: Default::default(),
@@ -3032,7 +3033,7 @@ impl Gfx {
                     }
                     self.mirrors_seen.hash(&mut h);
                     self.probes.version.hash(&mut h);
-                    hash_f32(&mut h, self.lens_drops.as_flattened());
+                    hash_f32(&mut h, self.lens_drops[usize::from(slot == SECOND_SLOT)].as_flattened());
                     let (u, clear) = self.view_uniform(cam, size);
                     (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
                     (u, clear)
@@ -3098,11 +3099,11 @@ impl Gfx {
             let hd = is_3d(slot) && self.shows_hd();
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 self.draw_3d(enc, slot, cam, clear, hd);
-                // (Player 1's lens.)
-                if slot == 0 && !self.lens_drops.is_empty() {
+                let drops = &self.lens_drops[usize::from(slot == SECOND_SLOT)];
+                if is_3d(slot) && !drops.is_empty() {
                     let t = self.targets[slot].as_ref().expect("target");
                     let lens = self.lens.get_or_insert_with(|| crate::lens_gfx::Lens::new(&self.device, t.view.texture().format()));
-                    lens.draw(&self.device, &self.queue, enc, &t.view, &self.lens_drops);
+                    lens.draw(&self.device, &self.queue, enc, &t.view, drops);
                 }
                 continue;
             }

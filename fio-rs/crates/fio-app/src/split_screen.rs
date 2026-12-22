@@ -1,35 +1,77 @@
-//! Split screen (F9, `ss`): Player 2 beside Player 1 in the same Play, each
-//! with half the view (`QtGameView._toggle_splitscreen`). Player 2 has the
-//! gamepad when there is one, else the arrow keys: up and down walk, left
-//! and right turn, and the right Ctrl key jumps.
+//! Split screen (F9, `ss`): a second player beside the first in the same
+//! Play, each with half the view (`QtGameView._toggle_splitscreen`): with a
+//! HUD, a weapon and a death of their own.
+//!
+//! The simulation knows nothing of it: it has a list of equal players
+//! (`fio_sim::players`), and the second takes a [`PlayerInput`] as the first
+//! does. This module fills it, from the gamepad when there is one, else from
+//! keys of its own ([`HELD`], [`PRESSED`]).
 
 use crate::gfx::Camera;
-use crate::{camera_from_eye, App};
+use crate::hud::{PlayHud, View};
+use crate::key_hud::{KeyHud, PromptPlace};
+use crate::{camera_from_eye, play_camera_of, App};
 use fio_app::gamepad::{Pads, State};
-use fio_sim::player2::Input;
-use fio_sim::session::{PlaySession, TICK_DT};
+use fio_app::lens_water::LensWater;
+use fio_sim::explosions::Wobble;
+use fio_sim::input::{Action, Actions, PlayerInput};
+use fio_sim::session::PlaySession;
 use winit::keyboard::KeyCode;
 
-/// How fast Player 2 turns, in degrees a second, unless Settings say
-/// (`[Controls] p2_turn_sensitivity`).
+/// How fast the second player turns, in degrees a second, unless Settings
+/// say (`[Controls] p2_turn_sensitivity`).
 const TURN: f64 = 150.0;
-/// A radian of `Input::look_dy`.
-const LOOK_UNIT: f64 = 0.002;
+/// How much slower a stick looks up and down.
+const PITCH: f64 = 0.6;
+
+/// The second player's keys: those held ...
+const HELD: [(KeyCode, Action); 2] = [
+    (KeyCode::ControlRight, Action::Jump),
+    (KeyCode::End, Action::Crouch),
+];
+/// ... and those pressed.
+const PRESSED: [(KeyCode, Action); 5] = [
+    (KeyCode::ShiftRight, Action::Fire),
+    (KeyCode::Enter, Action::Use),
+    (KeyCode::NumpadEnter, Action::Use),
+    (KeyCode::PageDown, Action::NextWeapon),
+    (KeyCode::PageUp, Action::PrevWeapon),
+];
 
 #[derive(Default)]
 pub(crate) struct Split {
     pads: Pads,
-    /// Player 2 as the frame shows it (the session may be away).
+    /// The pad as the frame before found it: a button is a press once.
+    pad: Option<State>,
+    /// Presses since the last hand-off.
+    pressed: Actions,
+    /// A turn at full tilt, in radians a second.
+    turn: f64,
+    pub(crate) hud: PlayHud,
+    pub(crate) key_hud: KeyHud,
+    /// The water on this lens.
+    pub(crate) lens: LensWater,
+    /// The second player as the frame shows them (the session may be away).
     pub(crate) shown: Option<Shown>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Shown {
     pub(crate) cam: Camera,
-    pub(crate) health: f64,
-    pub(crate) dead: bool,
-    /// The water its eye is under.
+    pub(crate) ears: Camera,
+    pub(crate) view: View,
+    /// The water the eye is under.
     pub(crate) tint: Option<[f64; 3]>,
+}
+
+impl Split {
+    /// Nobody beside the first.
+    pub(crate) fn leave(&mut self) {
+        if self.shown.take().is_some() {
+            self.lens.clear();
+            self.pressed = Actions::NONE;
+        }
+    }
 }
 
 /// `p2_turn_sensitivity` in radians a second. Python takes its degrees for
@@ -41,68 +83,136 @@ fn turn_speed(ini: &str) -> f64 {
     degrees.unwrap_or(TURN).to_radians()
 }
 
-/// The pad's sticks, or the keys held, as the tick takes them.
-fn input_of(pad: Option<State>, turn: f64, held: impl Fn(KeyCode) -> bool) -> Input {
-    if let Some(p) = pad {
-        return Input {
-            // The tick's `x` runs to the left, its look down.
-            move_x: -p.left[0],
-            move_z: p.left[1],
-            look_dx: p.right[0],
-            look_dy: -p.right[1] * turn * 0.6 * TICK_DT / LOOK_UNIT,
-            jump: p.jump,
-            crouch: p.crouch,
-        };
+/// The pad (and as it was a frame ago), or the keys held, as the tick takes
+/// them.
+fn input_of(pad: Option<(State, State)>, turn: f64, held: impl Fn(KeyCode) -> bool) -> PlayerInput {
+    let mut input = PlayerInput::default();
+    let does = &mut input.actions;
+    let Some((p, was)) = pad else {
+        let axis = |more, less| f64::from(i8::from(held(more)) - i8::from(held(less)));
+        input.move_z = axis(KeyCode::ArrowUp, KeyCode::ArrowDown);
+        input.turn = (axis(KeyCode::ArrowRight, KeyCode::ArrowLeft) * turn, 0.0);
+        for (key, action) in HELD {
+            does.set(action, held(key));
+        }
+        return input;
+    };
+    for (action, down) in [(Action::Jump, p.jump), (Action::Crouch, p.crouch), (Action::Sprint, p.run)] {
+        does.set(action, down);
     }
-    let axis = |more, less| f64::from(i8::from(held(more)) - i8::from(held(less)));
-    Input {
-        move_z: axis(KeyCode::ArrowUp, KeyCode::ArrowDown),
-        look_dx: axis(KeyCode::ArrowRight, KeyCode::ArrowLeft),
-        jump: held(KeyCode::ControlRight),
-        ..Default::default()
+    for (action, down, before) in [
+        (Action::Fire, p.fire, was.fire),
+        (Action::AltFire, p.alt_fire, was.alt_fire),
+        (Action::Use, p.use_, was.use_),
+        (Action::Reload, p.reload, was.reload),
+        (Action::NextWeapon, p.next, was.next),
+        (Action::PrevWeapon, p.prev, was.prev),
+    ] {
+        does.set(action, down && !before);
     }
+    // The tick's `x` runs to the left, its look down.
+    (input.move_x, input.move_z) = (-p.left[0], p.left[1]);
+    input.turn = (p.right[0] * turn, -p.right[1] * turn * PITCH);
+    input
 }
 
 impl App {
-    /// F9, `ss`: Player 2 in, or out. Entering Play always starts without.
+    /// F9, `ss`: a second player in, or out. Entering Play starts with one.
     pub(crate) fn toggle_split_screen(&mut self) {
         self.whole_world();
         let Some(s) = self.session.as_mut() else { return };
-        let on = s.player2().is_none();
-        s.set_player2(on);
-        if let Some(two) = s.player2_mut() {
+        let on = s.players.len() < 2;
+        if on {
+            s.add_player(&self.ed.world);
             let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root));
-            two.turn_sensitivity = turn_speed(&ini.unwrap_or_default());
+            self.split.turn = turn_speed(&ini.unwrap_or_default());
+            self.split.hud = self.play_hud.another();
+            self.split.key_hud.clear();
+            self.split.key_hud.place = PromptPlace::Off;
+            self.split.pressed = Actions::NONE;
+        } else {
+            while s.players.len() > 1 {
+                s.remove_player(&mut self.ed.world, 1);
+            }
         }
         self.play_toast(format!("Split-Screen: {}  [F9]", if on { "ON" } else { "OFF" }));
     }
 
-    /// Whether key `k` is Player 2's, before it is anyone else's.
-    pub(crate) fn player2_key(&self, k: KeyCode) -> bool {
-        use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ControlRight};
-        self.split.shown.is_some() && matches!(k, ArrowUp | ArrowDown | ArrowLeft | ArrowRight | ControlRight)
+    /// A press of key `k` in Play: true when it is the second player's,
+    /// before it is anyone else's.
+    pub(crate) fn second_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+        if self.split.shown.is_none() {
+            return false;
+        }
+        if let Some(&(_, action)) = PRESSED.iter().find(|p| p.0 == k) {
+            if !repeat {
+                self.split.pressed.set(action, true);
+            }
+            return true;
+        }
+        let ours = matches!(k, ArrowUp | ArrowDown | ArrowLeft | ArrowRight) || HELD.iter().any(|h| h.0 == k);
+        if ours {
+            self.keys.insert(k);
+        }
+        ours
     }
 
-    /// Give Player 2 its input for the next ticks (`set_p2_input`).
-    pub(crate) fn feed_player2(&mut self, s: &mut PlaySession) {
-        let Some(two) = s.player2_mut() else { return };
+    /// Give the second player what they do in the next ticks. While the game
+    /// stands still (`run` is false) a press is nothing.
+    pub(crate) fn feed_second(&mut self, s: &mut PlaySession, run: bool) {
+        if s.players.len() < 2 {
+            return;
+        }
         let pad = self.split.pads.read();
-        two.input = input_of(pad, two.turn_sensitivity, |k| self.keys.contains(&k));
+        let was = std::mem::replace(&mut self.split.pad, pad).unwrap_or_default();
+        let mut input = input_of(pad.map(|p| (p, was)), self.split.turn, |k| self.keys.contains(&k));
+        input.actions = input.actions | std::mem::take(&mut self.split.pressed);
+        if !run {
+            return;
+        }
+        // (A click goes in as the first player's does.)
+        if input.does(Action::Fire) {
+            input.actions.set(Action::Fire, false);
+            s.click_of(1);
+        }
+        // Crouching lets go of a Zoom screen (the first player's Tab).
+        if input.does(Action::Crouch) && s.players[1].gui.holds_player() {
+            s.players[1].gui.request_leave();
+        }
+        if let Some(size) = self.view_sizes[crate::gfx::SECOND_SLOT] {
+            s.set_gui_view(1, crate::gui_zoom::shape(size, crate::PLAY_FOV));
+        }
+        s.set_input(1, input);
+        self.split.key_hud.use_label = Some(if pad.is_some() { "X" } else { "ENTER" });
     }
 
-    /// What this frame shows of Player 2.
-    pub(crate) fn read_player2(&mut self) {
+    /// What this frame shows of the second player; `dt` is how long the game
+    /// went on.
+    pub(crate) fn read_second(&mut self, wobble: Option<&Wobble>, dt: f64) {
         // (A cutscene has the whole view.)
-        let shown = self.session.as_ref().filter(|s| !s.cutscene.active()).and_then(|s| {
-            let two = s.player2()?;
-            Some(Shown {
-                cam: camera_from_eye(&s.player2_eye()?),
-                health: two.health,
-                dead: two.dead,
-                tint: two.body.eye_underwater.then(|| crate::water_tint(&two.body)),
-            })
+        let Some(s) = self.session.as_ref().filter(|s| s.players.len() > 1 && !s.cutscene.active()) else {
+            self.split.leave();
+            return;
+        };
+        let split = &mut self.split;
+        let mut cam = play_camera_of(s, 1);
+        if let Some(w) = wobble {
+            cam = crate::shaken_camera(cam, w);
+        }
+        let me = &s.players[1];
+        split.hud.read_of(&self.ed.world, s, 1);
+        split.key_hud.read(&me.hud.hud_message, me.hud.hud_key_name.as_deref(), me.gui.prompt());
+        let under = me.body.eye_underwater;
+        let look = s.render_eye_of(1);
+        let wading = fio_app::lens_water::wets_bottom_half(me.body.water_depth_frac, under);
+        split.lens.frame(dt, under, wading, [look.angle, look.pitch]);
+        split.shown = Some(Shown {
+            cam,
+            ears: camera_from_eye(&look),
+            view: View::of(s, 1),
+            tint: under.then(|| crate::water_tint(&me.body)),
         });
-        self.split.shown = shown;
     }
 }
 
@@ -111,14 +221,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_and_pad_drive_player_2() {
+    fn keys_and_pad_drive_the_second_player() {
         let keys = input_of(None, 2.0, |k| matches!(k, KeyCode::ArrowUp | KeyCode::ArrowLeft | KeyCode::ControlRight));
-        assert_eq!((keys.move_z, keys.move_x, keys.look_dx, keys.jump), (1.0, 0.0, -1.0, true));
-        let pad = State { left: [1.0, 0.5], right: [0.0, 1.0], jump: false, crouch: true };
-        let i = input_of(Some(pad), 2.0, |_| true);
-        assert_eq!((i.move_x, i.move_z, i.look_dx, i.jump, i.crouch), (-1.0, 0.5, 0.0, false, true));
+        assert_eq!((keys.move_z, keys.move_x, keys.turn), (1.0, 0.0, (-2.0, 0.0)));
+        assert!(keys.does(Action::Jump) && !keys.does(Action::Crouch));
+        let pad = State { left: [1.0, 0.5], right: [0.0, 1.0], crouch: true, fire: true, next: true, ..Default::default() };
+        let i = input_of(Some((pad, State::default())), 2.0, |_| true);
+        assert_eq!((i.move_x, i.move_z), (-1.0, 0.5));
         // Pushed up, the stick looks up, at a steady pace.
-        assert!((i.look_dy * LOOK_UNIT / TICK_DT + 1.2).abs() < 1e-9);
+        assert_eq!(i.turn, (0.0, -1.2));
+        assert!(i.does(Action::Crouch) && i.does(Action::Fire) && i.does(Action::NextWeapon) && !i.does(Action::Jump));
+        // Kept down, a button is a press once.
+        let i = input_of(Some((pad, pad)), 2.0, |_| true);
+        assert!(i.does(Action::Crouch) && !i.does(Action::Fire) && !i.does(Action::NextWeapon));
     }
 
     #[test]

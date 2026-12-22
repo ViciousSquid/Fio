@@ -611,7 +611,7 @@ pub struct Sprites {
     /// The portal views (aperture, destination) whose lists follow the
     /// mirrors' in `mirrored`.
     pub portal_views: Vec<(usize, usize)>,
-    /// Where split screen's Player 2's start among them; its own view's
+    /// Where split screen's second player's start among them; its own view's
     /// list is the last of all.
     pub portal_second: usize,
     /// Which bodies' pictures are loaded (marine, ground).
@@ -675,7 +675,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    /// Show the players as `figures`: none, one or two.
+    /// Show the players as `figures`.
     pub fn set_players(
         &mut self,
         figures: &[Figure<'_>],
@@ -688,7 +688,7 @@ impl Sprites {
             .any(|f| matches!(f.body.pose, Pose::Ground { .. }));
         if self.mirrors.is_empty() {
             // (A mirror may show them walking all the same.)
-            for p in 0..2 {
+            for p in 0..fio_sim::players::MAX_PLAYERS as u32 {
                 if !figures.iter().any(|f| f.player == p) {
                     self.gaits.remove(&(PLAYER_SLOT - p));
                 }
@@ -1259,11 +1259,11 @@ impl Sprites {
             return;
         };
         // The bullet marks: a 2-unit cube about each.
-        let marks_version = s.arms.marks_version;
-        if self.marks_seen != Some(marks_version) || self.marks.len() != s.arms.marks.len() * 36 {
+        let marks_version = s.gunfire.marks_version;
+        if self.marks_seen != Some(marks_version) || self.marks.len() != s.gunfire.marks.len() * 36 {
             self.marks_seen = Some(marks_version);
             self.marks = s
-                .arms
+                .gunfire
                 .marks
                 .iter()
                 .flat_map(|m| {
@@ -1274,7 +1274,7 @@ impl Sprites {
             self.marks_version += 1;
         }
         let store = &s.monsters.combat.projectiles;
-        let armed = s.arms.armed();
+        let armed = s.gunfire.armed();
         let mut tex = |path: &str| -> Option<u32> {
             if let Some(t) = self.play_tex.get(path) {
                 return *t;
