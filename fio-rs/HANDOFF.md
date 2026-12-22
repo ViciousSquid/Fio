@@ -204,6 +204,32 @@ fails under platform-libm by design.
   tool window takes its place from `App::beside_3d` (not the GUI Editor);
   **gore level 3** (PARITY.md, at the end; all Rust-only).
 
+## Owner's plan: Fio as a toolkit for many games (after the port)
+
+Agreed 2026-12-22; nothing of it is built except where said.
+
+* **Priority:** Fio 4 stays as generic as possible, "a world editor for many
+  different games": able to make games such as MiniWind and Levitate (both
+  forks of Fio 3.5 with a `game/` package), and optionally to edit them.
+  The test for a feature: two different games need it -> Fio; one does -> the
+  game. No genre word in the engine or the editor.
+* **One Fio, many games.** A game is played and shared as one `.fiopak`, and
+  in no other form. While it is made it is a project folder that Fio looks
+  after; opening a game's `.fiopak` in the editor unpacks it into one.
+* **"Export Game" is the package manager grown up** (`fio-format::{package,
+  package_assets, package_export}`, Tools > Export Game Package): the same
+  gathering, manifest and layout, plus the game's entities, rules, scripts,
+  controls, HUD, icon and the Fio version it needs. Old packages stay valid.
+* **What a game may replace:** movement (a player's body as data), what named
+  actions do, HUD and menus, rules (teams, rounds, win), data tables. With no
+  game open, Fio is the plain editor with today's rules.
+* **Players are a list of equals** (being built), then multiplayer in the
+  engine: one machine in charge, the others show copies; off unless a game
+  asks for it.
+* **Scripts:** Luau was proposed, not yet decided.
+* **First proof:** Levitate rebuilt as a game without touching the engine;
+  then Deathmatch for multiplayer; then one town and one quest of MiniWind.
+
 ## Next candidates
 
 1. **F5 (Play start), what is left** of about 120 ms warm: writing the
