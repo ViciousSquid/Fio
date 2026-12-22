@@ -12,3 +12,7 @@ getrandom = "0.4"
 # no transitive dependencies beyond `adler2`; writing an inflater by hand
 # would be a needless correctness risk for an untrusted-input path.
 miniz_oxide = "0.8"
+# bzip2 and LZMA members, which Python's zipfile reads too. Both pure Rust
+# (`bzip2` 0.6 is backed by libbz2-rs-sys, a Rust port).
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std"] }

@@ -348,6 +348,28 @@ impl Explosions {
                 self.shake.start(intensity, duration, cx.now)
             }
             Asked::StopShake => self.shake.stop(),
+            Asked::CollectProp(h) | Asked::RespawnProp(h) | Asked::TidyReset(h) | Asked::TidyEmpty(h) => {
+                let mut pcx = crate::pickups::Cx {
+                    parts: cx.parts.reborrow(),
+                    gameplay: &mut *cx.gameplay,
+                    combat: &mut cx.monsters.combat,
+                    arms: &mut *cx.arms,
+                    grid: cx.grid,
+                    kill_height: cx.kill_height,
+                    physics: &mut *cx.physics,
+                    portals: None,
+                };
+                match what {
+                    Asked::CollectProp(_) => {
+                        cx.pickups.collect_prop(&mut pcx, h);
+                    }
+                    Asked::RespawnProp(_) => {
+                        cx.pickups.respawn_prop(&mut pcx, h);
+                    }
+                    Asked::TidyReset(_) => cx.pickups.tidy_reset(&mut pcx, h),
+                    _ => cx.pickups.tidy_empty(&mut pcx, h),
+                }
+            }
             Asked::DamageProp(h, amount) => {
                 let now = cx.now;
                 self.damage_prop(cx.parts.world, h, amount, 0.0, now, None);

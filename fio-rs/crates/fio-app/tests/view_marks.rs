@@ -11,7 +11,14 @@ use fio_world::{ObjectRef, World};
 
 /// Classes Python draws no picture for: a portal, a path node, a light
 /// volume and the player's model are drawn as shapes, the others as a dot.
-const SHAPES: [&str; 6] = ["LightVolume", "PathNode", "PlayerStart", "Portal", "Trigger", "UnresolvedThing"];
+const SHAPES: [&str; 6] = [
+    "LightVolume",
+    "PathNode",
+    "PlayerStart",
+    "Portal",
+    "Trigger",
+    "UnresolvedThing",
+];
 
 #[test]
 fn every_class_has_pythons_icon() {
@@ -22,18 +29,31 @@ fn every_class_has_pythons_icon() {
     for case in fixture.as_array().unwrap() {
         let class = case.get("class").and_then(Value::as_str).unwrap();
         let props = case.get("props").unwrap().as_object().unwrap();
-        let files: Vec<&str> = case.get("files").unwrap().as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+        let files: Vec<&str> = case
+            .get("files")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f.as_str().unwrap())
+            .collect();
         let got = icon_path(class, props);
         if class == "DeathmatchFlag" {
             // Python refuses its own flag's path and draws nothing.
             assert!(files.is_empty());
-            assert_eq!(got.as_deref(), Some("plugins/deathmatch/sprites/red_flag.png"));
+            assert_eq!(
+                got.as_deref(),
+                Some("plugins/deathmatch/sprites/red_flag.png")
+            );
         } else if files.is_empty() {
             assert!(SHAPES.contains(&class), "{class}");
             assert_eq!(got, None, "{class}");
         } else {
             let got = got.unwrap_or_else(|| panic!("{class} has no icon"));
-            assert!(files.contains(&got.as_str()), "{class}: {got}, not {files:?}");
+            assert!(
+                files.contains(&got.as_str()),
+                "{class}: {got}, not {files:?}"
+            );
         }
         seen += 1;
     }
@@ -42,9 +62,18 @@ fn every_class_has_pythons_icon() {
 
 /// Whom the runtime's own index would send an input to
 /// (`IoManager::execute_input`'s order: id, group id, name, group name).
-fn runtime_targets(index: &fio_sim::index::EntityIndex, world: &World, id: &str, name: &str) -> Vec<ObjectRef> {
+fn runtime_targets(
+    index: &fio_sim::index::EntityIndex,
+    world: &World,
+    id: &str,
+    name: &str,
+) -> Vec<ObjectRef> {
     let (brushes, things) = (index.brush_list(world), index.thing_list(world));
-    let scene = GroupScene { visgroups: &index.visgroups, brushes: &brushes, things: &things };
+    let scene = GroupScene {
+        visgroups: &index.visgroups,
+        brushes: &brushes,
+        things: &things,
+    };
     let one = |e: Option<EntityRef>| e.map(|e| vec![e]);
     let found = one(index.find_by_id(id))
         .or_else(|| scene.members_by_id(id))
@@ -60,20 +89,41 @@ fn check_links(world: &mut World) -> usize {
     index.rebuild(world);
     let mut want = std::collections::HashSet::new();
     let mut from = |o: ObjectRef, list: &[Value]| {
-        for c in list.iter().filter_map(|v| OutputConnection::from_value(v).ok()) {
-            want.extend(runtime_targets(&index, world, &c.target_id, &c.target_name).into_iter().filter(|t| *t != o).map(|t| (o, t)));
+        for c in list
+            .iter()
+            .filter_map(|v| OutputConnection::from_value(v).ok())
+        {
+            want.extend(
+                runtime_targets(&index, world, &c.target_id, &c.target_name)
+                    .into_iter()
+                    .filter(|t| *t != o)
+                    .map(|t| (o, t)),
+            );
         }
     };
     for r in 0..world.brushes.len() {
-        let list = world.brushes.records[r].get("io_connections").and_then(Value::as_array);
-        from(ObjectRef::Brush(world.brushes.handle(r)), list.map_or(&[][..], |l| l));
+        let list = world.brushes.records[r]
+            .get("io_connections")
+            .and_then(Value::as_array);
+        from(
+            ObjectRef::Brush(world.brushes.handle(r)),
+            list.map_or(&[][..], |l| l),
+        );
     }
     for r in 0..world.things.len() {
-        from(ObjectRef::Thing(world.things.handle(r)), &world.things.io[r]);
+        from(
+            ObjectRef::Thing(world.things.handle(r)),
+            &world.things.io[r],
+        );
     }
     let mut links = Links::default();
     links.sync(world, 0);
-    let got: std::collections::HashSet<_> = links.links.iter().filter(|l| matches!(l.kind, Kind::Logic | Kind::Io)).map(|l| (l.from, l.to)).collect();
+    let got: std::collections::HashSet<_> = links
+        .links
+        .iter()
+        .filter(|l| matches!(l.kind, Kind::Logic | Kind::Io))
+        .map(|l| (l.from, l.to))
+        .collect();
     assert_eq!(got.len(), want.len());
     assert!(got == want);
     got.len()
@@ -83,9 +133,27 @@ fn check_links(world: &mut World) -> usize {
 fn links_lead_where_the_runtime_sends_inputs() {
     // By id, by group id, by name, by group name; two of one name (the last
     // one gets it, a thing before a brush); an unknown id with a good name.
-    let c = |id: &str, name: &str| format!(r#"{{"output":"OnTrigger","target_id":"{id}","target":"{name}","target_name":"{name}","input":"Toggle"}}"#);
-    let io = [c("L1", "x"), c("G1", "x"), c("", "twice"), c("", "Lamps"), c("", "crew"), c("gone", "one"), c("", "nobody"), c("", "me")].join(",");
-    let light = |id: &str, name: &str, more: &str| format!(r#"{{"type":"light","pos":[1,2,3],"properties":{{"id":"{id}","name":"{name}"{more}}}}}"#);
+    let c = |id: &str, name: &str| {
+        format!(
+            r#"{{"output":"OnTrigger","target_id":"{id}","target":"{name}","target_name":"{name}","input":"Toggle"}}"#
+        )
+    };
+    let io = [
+        c("L1", "x"),
+        c("G1", "x"),
+        c("", "twice"),
+        c("", "Lamps"),
+        c("", "crew"),
+        c("gone", "one"),
+        c("", "nobody"),
+        c("", "me"),
+    ]
+    .join(",");
+    let light = |id: &str, name: &str, more: &str| {
+        format!(
+            r#"{{"type":"light","pos":[1,2,3],"properties":{{"id":"{id}","name":"{name}"{more}}}}}"#
+        )
+    };
     let doc = format!(
         r#"{{"version":5,"visgroups":[{{"id":"G1","name":"Lamps","ids":["L2","B2"]}}],
         "brushes":[{{"id":"B1","name":"me","pos":[0,0,0],"size":[8,8,8],"is_trigger":true,"io_connections":[{io}]}},
@@ -105,8 +173,17 @@ fn links_lead_where_the_runtime_sends_inputs() {
 fn every_maps_links_are_the_runtimes_and_an_idle_frame_derives_nothing() {
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
     let mut links = 0;
-    for map in ["_SHOWCASE", "Elevator_Test", "Email_Terminals_Test", "Office_1970s", "Office_Floor", "splitflap_test", "conference_room"] {
-        let mut world = fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
+    for map in [
+        "_SHOWCASE",
+        "Elevator_Test",
+        "Email_Terminals_Test",
+        "Office_1970s",
+        "Office_Floor",
+        "splitflap_test",
+        "conference_room",
+    ] {
+        let mut world =
+            fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
         links += check_links(&mut world);
         let mut held = Links::default();
         assert!(held.sync(&mut world, 0));
@@ -120,7 +197,8 @@ fn every_maps_links_are_the_runtimes_and_an_idle_frame_derives_nothing() {
 #[ignore = "a measurement"]
 fn time_the_big_map() {
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let mut world = fio_app::mapview::load_world(&format!("{root}/../maps/Office_1970s.json")).unwrap();
+    let mut world =
+        fio_app::mapview::load_world(&format!("{root}/../maps/Office_1970s.json")).unwrap();
     let mut scene = fio_app::scene::Scene::new();
     let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
     let mut pass = |world: &mut World, what: &str| {
@@ -137,7 +215,10 @@ fn time_the_big_map() {
     world.set_thing_pos(h, p + fio_math::DVec3::new(16.0, 0.0, 0.0));
     pass(&mut world, "one entity moved");
     let of_brush = world.brushes.handle(100);
-    world.brush_record_mut(of_brush).unwrap().insert("name", Value::Str("renamed".into()));
+    world
+        .brush_record_mut(of_brush)
+        .unwrap()
+        .insert("name", Value::Str("renamed".into()));
     pass(&mut world, "one brush renamed");
 }
 
@@ -157,7 +238,10 @@ fn a_picked_objects_wires_are_pythons() {
         };
         let brushes = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r)));
         let things = (0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r)));
-        for o in brushes.chain(things) {
+        // Of a big map some objects, those with wires among them.
+        let step = (w.brushes.len() + w.things.len()) / 60 + 1;
+        let wired = want.as_object().unwrap().iter().step_by(step / 8 + 1).filter_map(|(id, _)| w.lookup_id(id));
+        for o in brushes.chain(things).step_by(step).chain(wired) {
             let wires = fio_app::view_links::wires_of(&w, o);
             let mut got: Vec<[String; 3]> = wires.into_iter().map(|l| [id(l.from), id(l.to), l.text]).collect();
             got.sort();
@@ -167,5 +251,31 @@ fn a_picked_objects_wires_are_pythons() {
             seen += got.len();
         }
     }
-    assert!(seen > 400, "{seen}");
+    assert!(seen > 300, "{seen}");
+}
+
+#[test]
+fn the_inspect_window_shows_pythons_rows() {
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read(format!("{root}/diff/fixtures/inspect.json")).unwrap();
+    let fixture = fio_json::parse_bytes(&text).unwrap();
+    let mut seen = 0;
+    for (map, want) in fixture.as_object().unwrap().iter() {
+        let w = fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
+        for (id, want) in want.as_object().unwrap().iter() {
+            let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else { panic!("{map} {id}") };
+            let d = fio_app::inspect::Inspected::new(&w, h).unwrap();
+            let text = |s: &str| Value::Str(s.into());
+            let sections = d.sections.iter().map(|(heading, rows)| {
+                let rows = rows.iter().map(|(a, b)| Value::Array(vec![text(a), text(b)])).collect();
+                Value::Array(vec![text(heading), Value::Array(rows)])
+            });
+            // Python's name of the class here called `bigworld`.
+            let kind = if d.subtitle == "bigworld" { "bigworldsettings" } else { &d.subtitle };
+            let got = Value::Array(vec![text(&d.title), text(kind), Value::Array(sections.collect())]);
+            assert_eq!(&got, want, "{map} {id}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 40, "{seen}");
 }

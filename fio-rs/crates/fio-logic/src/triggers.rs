@@ -249,6 +249,11 @@ pub enum TriggerEvent {
 /// What a trigger needs from the world.
 pub trait TriggerHost: IoHost {
     fn player(&self) -> Option<PlayerView>;
+    /// Split screen's Player 2 takes the player's place for what follows
+    /// (`on`), or gives it back; false when there is none.
+    fn act_as_player2(&mut self, _on: bool) -> bool {
+        false
+    }
     /// The physics props that may activate a trigger (`is_physics_prop`,
     /// not disabled), with positions, in the prop runtime's order.
     fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
@@ -300,6 +305,8 @@ pub struct TriggerRuntime {
     /// `hurt_trigger_timers`.
     pub hurt_timers: Vec<(TriggerKey, f64)>,
     contacts: Vec<(TriggerKey, Vec<Contact>)>,
+    /// What is kept of Player 2, while Player 1's is in use.
+    second: Second,
     /// `player_in_triggers`.
     pub player_in_triggers: BTreeSet<TriggerKey>,
     poll_elapsed: f64,
@@ -316,6 +323,16 @@ pub struct TriggerRuntime {
     pub poll_history: Option<Vec<Vec<TriggerKey>>>,
 }
 
+/// What the runtime keeps of one player: which triggers it is in, how long
+/// until each hurts it again, and which it went into the wrong way.
+#[derive(Clone, Debug, Default)]
+struct Second {
+    contacts: Vec<(TriggerKey, Vec<Contact>)>,
+    hurt_timers: Vec<(TriggerKey, f64)>,
+    wrong_way: BTreeSet<TriggerKey>,
+    player_in_triggers: BTreeSet<TriggerKey>,
+}
+
 fn get_kv<'a, V>(v: &'a [(TriggerKey, V)], k: &TriggerKey) -> Option<&'a V> {
     v.iter().find(|(x, _)| x == k).map(|(_, v)| v)
 }
@@ -327,6 +344,17 @@ fn set_kv<V>(v: &mut Vec<(TriggerKey, V)>, k: &TriggerKey, val: V) {
 }
 
 impl TriggerRuntime {
+    /// Player 2 left (or came anew): it is in no trigger.
+    pub fn forget_player2(&mut self) {
+        self.second = Second::default();
+    }
+    fn swap_players(&mut self) {
+        use std::mem::swap;
+        swap(&mut self.contacts, &mut self.second.contacts);
+        swap(&mut self.hurt_timers, &mut self.second.hurt_timers);
+        swap(&mut self.wrong_way, &mut self.second.wrong_way);
+        swap(&mut self.player_in_triggers, &mut self.second.player_in_triggers);
+    }
     /// `rebuild_trigger_index(brushes)`: the live triggers, in level order.
     pub fn rebuild_trigger_index<'a>(
         &mut self,
@@ -360,6 +388,7 @@ impl TriggerRuntime {
     /// the dolly zoom is the host's: see [`IoManager::reset_trigger_state`]).
     pub fn reset_state(&mut self) {
         self.contacts.clear();
+        self.second = Second::default();
         self.player_in_triggers.clear();
         self.poll_elapsed = 0.0;
         self.poll_elapsed_by_key.clear();
@@ -675,6 +704,12 @@ impl IoManager {
                     h.push(due.clone());
                 }
                 self.poll_triggers(host, false, Some(&due));
+                if host.act_as_player2(true) {
+                    self.triggers.swap_players();
+                    self.poll(host, false, Some(&due), true);
+                    self.triggers.swap_players();
+                    host.act_as_player2(false);
+                }
             }
         }
         host.dolly_tick(step);
@@ -687,6 +722,18 @@ impl IoManager {
         host: &mut H,
         use_key_pressed: bool,
         trigger_ids: Option<&[TriggerKey]>,
+    ) {
+        self.poll(host, use_key_pressed, trigger_ids, false);
+    }
+
+    /// [`Self::poll_triggers`]; `alone`: of the player only, who has no use
+    /// key (Player 2).
+    fn poll<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        use_key_pressed: bool,
+        trigger_ids: Option<&[TriggerKey]>,
+        alone: bool,
     ) {
         let Some(player) = host.player() else { return };
         if use_key_pressed {
@@ -726,7 +773,10 @@ impl IoManager {
             } else {
                 host.trigger_bounds(b)
             };
-            let mask = parse_actor_filters(props.get("trigger_filters"));
+            let mut mask = parse_actor_filters(props.get("trigger_filters"));
+            if alone {
+                mask &= ActorCategory::Player.bit();
+            }
             if mask != 0 {
                 entries.push(Entry {
                     key,
@@ -875,7 +925,7 @@ impl IoManager {
         // Use triggers: the queued use-key generation, the sphere, facing.
         let player_pos = player.pos.map(|x| x as f32);
         for (ti, entry) in entries.iter().enumerate() {
-            if entry.activation != "use" {
+            if alone || entry.activation != "use" {
                 continue;
             }
             let generation = self.triggers.use_generation;

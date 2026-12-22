@@ -51,6 +51,13 @@ impl App {
         self.play_hud.set_console_pick_label(None);
     }
 
+    /// `cancel_actor_pick`: the world goes on, nothing typed happens.
+    pub(crate) fn cancel_console_pick(&mut self) {
+        self.clear_console_pick();
+        self.want_grab = true;
+        self.request_redraw();
+    }
+
     /// What a click at `point` of the view picks (`ViewPicking.actor_at`).
     fn pick_target_at(&mut self, point: Pos2, rect: Rect) -> Option<ObjectRef> {
         let cam = self.play_cam?;

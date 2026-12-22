@@ -33,7 +33,7 @@ fn placing_a_node_is_one_step_and_a_second_settings_is_refused() {
     let floor = r#"{"brushes": [{"id": "f", "pos": [0, -8, 0], "size": [900, 16, 900]}], "things": []}"#;
     let mut ed = editor(&fio_json::parse(floor).unwrap());
     let view = fio_editor::ViewKind::Top;
-    let mut place = |ed: &mut Editor, class: &str, x: f64| ed.apply(&Command::PlaceEntity { class: class.into(), view, at: [x, 0.0] });
+    let place = |ed: &mut Editor, class: &str, x: f64| ed.apply(&Command::PlaceEntity { class: class.into(), view, at: [x, 0.0] });
     place(&mut ed, "DeathmatchNode", 0.0);
     place(&mut ed, "DeathmatchNode", 200.0);
     let first = ed.world.things.names[0].to_string();

@@ -601,8 +601,9 @@ impl App {
         let (map_file, id) = (self.cutscene_map_file(), self.ed.cx.ids.new_id());
         let console = &mut self.ui.console;
         let data = self.ui.cutscene.data.data(&assets, &id, &map_file, &mut |m| console.log("Cutscene", format!("WARNING: {m}")));
-        let path = self.root.join("cutscenes").join(file);
-        let made = std::fs::create_dir_all(self.root.join("cutscenes"))
+        let folder = fio_format::user_files::to_write(&self.root, "cutscenes");
+        let path = folder.join(file);
+        let made = std::fs::create_dir_all(&folder)
             .and_then(|()| fio_format::fileio::write_text_atomic(&path, &dumps(Value::Object(data))));
         if let Err(e) = made {
             self.cutscene_says("Save failed", format!("The cutscene JSON could not be written:\n{e}"));
@@ -626,7 +627,7 @@ impl App {
     /// Save (`_save_and_close`).
     pub(crate) fn save_cutscene(&mut self) {
         let Some(file) = self.cutscene_ready() else { return };
-        if self.root.join("cutscenes").join(&file).exists() {
+        if fio_format::user_files::find(&self.root, format!("cutscenes/{file}")).exists() {
             self.ui.cutscene.ask = Some(Ask::Overwrite(file));
         } else {
             self.save_cutscene_as(&file);
@@ -1173,9 +1174,8 @@ impl App {
                     self.save_cutscene();
                 }
                 if button(ui, "Load", false).clicked() {
-                    let folder = std::fs::read_dir(self.root.join("cutscenes"));
-                    let names = folder.into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
-                    let mut files: Vec<String> = names.filter(|n| n.to_lowercase().ends_with(".json")).map(|n| format!("cutscenes/{n}")).collect();
+                    let names = fio_format::user_files::list(&self.root, "cutscenes");
+                    let mut files: Vec<String> = names.iter().filter(|n| n.to_lowercase().ends_with(".json")).map(|n| format!("cutscenes/{n}")).collect();
                     files.sort();
                     self.ui.cutscene.picker = Some(Picker { title: "Load Cutscene", files, filter: String::new() });
                 }

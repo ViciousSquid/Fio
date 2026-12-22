@@ -55,6 +55,8 @@ fn putting_away_is_pythons_tick_for_tick() {
         assert_eq!(held.as_deref(), frame.get("held").and_then(Value::as_str), "tick {i}");
         let fired: Vec<Value> = std::mem::take(s.gameplay.state.outputs.as_mut().unwrap())
             .into_iter()
+            // This port's alone (PARITY: OnRest of physics Props).
+            .filter(|f| f.1 != "OnRest")
             .map(|(who, output, value)| {
                 Value::Array(vec![Value::Str(who.into()), Value::Str(output.into()), value.map_or(Value::Null, |v| Value::Str(v.into()))])
             })
@@ -96,7 +98,7 @@ fn what_is_put_away_is_in_a_saved_game() {
     assert_eq!(shown(&s, &world).as_deref(), Some("Tidied: 1/4"));
     let book = find(&world, "book1");
     let slot = world.things.pos[world.things.row(book).unwrap()];
-    let base = level.as_object().unwrap().clone();
+    let base = level.clone();
     let save = s.capture_save(&world, "tidy.json", "2026-01-01T00:00:00");
     let load_save = |s: &mut PlaySession, world: &mut World| {
         let plan = doc::plan(save.clone(), Some(&base), "tidy.json", false).expect("accepted");

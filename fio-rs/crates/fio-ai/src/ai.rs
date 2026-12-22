@@ -33,6 +33,7 @@ use fio_physics::SpatialGrid;
 use fio_world::{Handle, World};
 
 use crate::constants::*;
+use crate::debug::name_of;
 use crate::facing::face_direction;
 use crate::host::{MonsterHost, PlayerView, ProjectileSpawn};
 use crate::portal_sight::PortalSight;
@@ -223,6 +224,8 @@ pub struct MonsterAi {
     pub portal_route_checks: u64,
     /// `_shot_legs`: this tick's shots through a pair, by table row.
     shot_legs: Vec<(usize, ShotLegs)>,
+    /// `monster_debug_active` (`crate::debug`).
+    pub watch: Option<Box<crate::debug::Watch>>,
 }
 
 /// The outcome of [`MonsterAi::stuck_step`].
@@ -383,6 +386,7 @@ impl MonsterAi {
         if !self.portal_sight.is_empty() || !self.portal_sides.is_empty() {
             self.portal_transit(cx);
         }
+        self.watch_sight(cx);
 
         // ---- Player death check (after all monsters processed) ----
         if cx.host.player_health() <= 0.0 && !cx.player.dead {
@@ -1396,6 +1400,7 @@ impl MonsterAi {
             set_render_flag(cx.world, thing, "dead", Value::Bool(true));
             pop_prop(cx.world, thing, "is_shooting");
             self.died(cx, thing);
+            self.note(|| format!("{} was killed by an input", name_of(cx.world, thing)));
             return;
         }
 
@@ -1748,7 +1753,7 @@ impl MonsterAi {
 
     /// The eye line of a monster under the world's gravity: its eye over
     /// its centre, the target monster's over its, or the player's camera.
-    fn eye_line(
+    pub(crate) fn eye_line(
         &self,
         cx: &Cx,
         thing: Handle,
@@ -1782,6 +1787,10 @@ impl MonsterAi {
         if aggro_monster.is_none() {
             cx.host.fire_output(cx.world, thing, "OnSeePlayer");
         }
+        self.note(|| {
+            let foe = aggro_monster.map_or("player".into(), |a| name_of(cx.world, a));
+            format!("{} engaging enemy: {foe}", name_of(cx.world, thing))
+        });
     }
 
     /// `_sight_lost(thing, aggro_monster, distance_sq)`.
@@ -1790,6 +1799,7 @@ impl MonsterAi {
         if aggro_monster.is_none() {
             cx.host.fire_output(cx.world, thing, "OnLostPlayer");
         }
+        self.note(|| format!("{} lost target", name_of(cx.world, thing)));
     }
 
     /// `_monster_attack(...)`: one shot's effects (damage, projectile,
@@ -1870,6 +1880,10 @@ impl MonsterAi {
                 };
                 if let Some(v) = victim {
                     self.apply_monster_damage(cx, v, damage, Some(thing), None);
+                    self.note(|| {
+                        let [a, v] = [thing, v].map(|m| name_of(cx.world, m));
+                        format!("CROSSFIRE: {a} hit {v} — infighting!")
+                    });
                     taken = true;
                     break;
                 }
@@ -1891,6 +1905,10 @@ impl MonsterAi {
             thing,
         );
         cx.host.fire_output(cx.world, thing, "OnAttack");
+        self.note(|| {
+            let foe = aggro_monster.map_or("player".into(), |a| name_of(cx.world, a));
+            format!("{} attacks {foe} for {damage} damage (LOS clear)", name_of(cx.world, thing))
+        });
     }
 
     /// `_search(thing, state, mtype, delta, player_pos)`.
@@ -2076,7 +2094,7 @@ impl MonsterAi {
     }
 
     /// `_find_closest_enemy_scalar(thing, my_team, max_range)`.
-    fn find_closest_enemy_scalar(
+    pub(crate) fn find_closest_enemy_scalar(
         &self,
         cx: &Cx,
         thing: Handle,
@@ -2179,12 +2197,18 @@ impl MonsterAi {
         cx.world
             .set_thing_property(victim, "health", Value::Int(new_health));
         cx.host.fire_output(cx.world, victim, "OnDamaged");
+        self.note(|| {
+            let from = attacker.map_or("?".into(), |a| name_of(cx.world, a));
+            let v = name_of(cx.world, victim);
+            format!("Infighting: {v} took {damage} dmg from {from} (health {health} -> {new_health})")
+        });
         if new_health <= 0 {
             set_render_flag(cx.world, victim, "dead", Value::Bool(true));
             pop_prop(cx.world, victim, "is_shooting");
             pop_prop(cx.world, victim, "_aggro_target");
             self.died(cx, victim);
             cx.host.fire_output(cx.world, victim, "OnDeath");
+            self.note(|| format!("{} DIED", name_of(cx.world, victim)));
         } else if let Some(attacker) = attacker {
             // Retaliate: aggro toward the attacker (an investigation is over).
             cx.world
@@ -2192,6 +2216,10 @@ impl MonsterAi {
             self.end_investigation(cx, victim);
             cx.world
                 .set_thing_property(victim, "awake", Value::Bool(true));
+            self.note(|| {
+                let [v, a] = [victim, attacker].map(|m| name_of(cx.world, m));
+                format!("{v} was shot by {a} and turns on it")
+            });
         } else {
             let source = source.or_else(|| self.hurt_source(cx));
             self.hurt(cx, victim, source);

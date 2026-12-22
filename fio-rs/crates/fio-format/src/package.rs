@@ -13,10 +13,9 @@
 //! which maps a map links to by level change, which cutscenes it plays, and
 //! the archive name each map gets.
 //!
-//! Not here: asset discovery (`engine.package_assets.map_assets`,
-//! `ProjectAssets`, model companions) and the version-4 player copy of a
-//! version-5 map (`brush_placement.export_world_level`, geometry). The
-//! caller supplies resolved assets and, optionally, the player copy.
+//! The assets are [`crate::package_assets`]'s; the whole export, with them
+//! and the version-4 player copy of a version-5 map, is
+//! [`crate::package_export`].
 
 use crate::pycompat;
 use crate::terrain_stamp;

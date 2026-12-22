@@ -147,6 +147,13 @@ pub enum Asked {
     /// `shake_runtime.start(intensity, duration)`, `shake_runtime.stop()`.
     Shake(f64, f64),
     StopShake,
+    /// The Prop runtime's (`prop_collect`, `prop_respawn`): it is run from
+    /// here because it too fires outputs inside the chain that asked.
+    CollectProp(Handle),
+    RespawnProp(Handle),
+    /// Tidy's `Reset` of a Prop, and of a receptacle (`crate::tidy`).
+    TidyReset(Handle),
+    TidyEmpty(Handle),
 }
 
 /// What explosions touch, for one call.
@@ -156,9 +163,13 @@ pub struct Cx<'a> {
     pub monsters: &'a mut Monsters,
     pub grid: &'a SpatialGrid,
     /// The physics world (`session_runtime.physics_world`), through the seam.
-    pub physics: &'a mut dyn BlastPush,
+    pub physics: &'a mut crate::props::PropPhysics,
     /// The Prop index (`prop_runtime.props_within`).
     pub pickups: &'a mut Pickups,
+    /// The player's weapons and ammunition: what a Prop collected gives.
+    pub arms: &'a mut crate::combat::Arms,
+    /// `LogicPlayer.kill_height()`.
+    pub kill_height: f64,
     /// `time.perf_counter()`.
     pub now: f64,
 }

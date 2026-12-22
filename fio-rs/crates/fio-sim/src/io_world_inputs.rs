@@ -463,7 +463,7 @@ impl Host<'_> {
         input: &str,
         param: &str,
     ) {
-        use crate::io_host::PropRequest;
+        use crate::explosions::Asked;
         let Some(h) = self.index.thing_handle(target) else {
             return;
         };
@@ -471,19 +471,16 @@ impl Host<'_> {
             "enable" | "disable" => {
                 fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
             }
-            "collect" => self.state.prop_requests.push(PropRequest::Collect(h)),
-            "respawn" => self.state.prop_requests.push(PropRequest::Respawn(h)),
+            "collect" => self.ask_explosions(io, Asked::CollectProp(h)),
+            "respawn" => self.ask_explosions(io, Asked::RespawnProp(h)),
             "setvalue" => {
-                use fio_logic::pystr::{py_int_parse, PyInt};
-                if let Some(PyInt::Small(v)) = py_int_parse(param) {
-                    if let Ok(v) = i64::try_from(v) {
-                        self.edit_object(ObjectRef::Thing(h), |p| {
-                            p.insert("collect_value", Value::Int(v));
-                        });
-                    }
+                if let Some(v) = fio_logic::handlers::int_value_from_text(param) {
+                    self.edit_object(ObjectRef::Thing(h), |p| {
+                        p.insert("collect_value", v);
+                    });
                 }
             }
-            "reset" => self.state.prop_requests.push(PropRequest::TidyReset(h)),
+            "reset" => self.ask_explosions(io, Asked::TidyReset(h)),
             "wake" => self.state.bodies_woken.push(h),
             "drop" => self.state.drop_requested.push(h),
             "startrotate" | "stoprotate" | "togglerotate" | "reverserotate" | "setrotatespeed" => {

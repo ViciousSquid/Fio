@@ -5,22 +5,15 @@
 //! every object, the queue, the gates, the doors, movers and cinematic
 //! camera, the console commands and level changes.
 //!
-//! `FIO_IO_TABLE=<prefix>` plays only the cases whose name starts so and
-//! prints every difference; `FIO_IO_TABLE_PENDING=1` plays the pending
-//! cases as well (the inputs the Rust Play did not run when the table was
-//! written). To switch a class's pending inputs on for good, take it out of
-//! [`PENDING_CLASSES`].
+//! `FIO_IO_TABLE=<prefix>` plays only the cases whose name starts so.
 
 use std::collections::BTreeMap;
 
 use fio_diff::{load_world_doc, workspace_root};
 use fio_json::{Map, Value};
-use fio_sim::input::TickInput;
+use fio_sim::input::{Keys, TickInput};
 use fio_sim::PlaySession;
 use fio_world::{ObjectRef, World};
-
-/// Classes whose `pending` cases are not played yet.
-const PENDING_CLASSES: &[&str] = &[];
 
 fn get<'a>(v: &'a Value, key: &str) -> &'a Value {
     v.get(key).unwrap_or_else(|| panic!("no {key}"))
@@ -264,6 +257,46 @@ fn beside(world: &World, session: &PlaySession, commands: &[Value], levels: &[Va
     out
 }
 
+/// The input of a step's `t`th tick (1 is the first).
+fn held(step: &Value, t: usize) -> TickInput {
+    let Some(play) = step.get("play") else {
+        return TickInput::default();
+    };
+    let on = |key: &str| t == 1 && play.get(key).is_some_and(Value::truthy);
+    let mut keys = Keys::NONE;
+    for k in play
+        .get("keys")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .chars()
+    {
+        keys = keys
+            | match k {
+                'W' => Keys::W,
+                'S' => Keys::S,
+                'A' => Keys::A,
+                'D' => Keys::D,
+                _ => panic!("key {k}"),
+            };
+    }
+    let mouse = play.get("mouse").map_or(&[][..], list);
+    let by = |i: usize| mouse.get(i).and_then(num).unwrap_or(0.0);
+    TickInput {
+        keys,
+        mouse: (by(0), by(1)),
+        use_key: on("use"),
+        shoot: on("shoot"),
+        weapon_slots: Vec::new(),
+    }
+}
+
+/// A Prop's inputs still to be carried out: kept beside the records here
+/// (`GameState::drop_requested`, `bodies_woken`), on them in Python, where
+/// they stay as long as nothing takes them.
+fn beside_the_record(key: &str) -> bool {
+    matches!(key, "_drop_requested" | "_physics_awake")
+}
+
 /// Every difference of one case up to the end of its first differing step.
 fn play(case: &Value) -> Vec<String> {
     let mut world = load_world_doc(get(case, "level")).unwrap();
@@ -288,9 +321,11 @@ fn play(case: &Value) -> Vec<String> {
         let ticks = num(get(step, "ticks")).unwrap() as usize;
         for t in 0..=ticks {
             if t == 0 {
-                session.fire_thing_output(&mut world, src, get(step, "out").as_str().unwrap());
+                if let Some(out) = get(step, "out").as_str() {
+                    session.fire_thing_output(&mut world, src, out);
+                }
             } else {
-                session.step(&mut world, &TickInput::default());
+                session.step(&mut world, &held(step, t));
                 PlaySession::publish(&world, Some(&session), &mut frame);
                 session.step_monster_ai(&mut world);
             }
@@ -349,6 +384,9 @@ fn play(case: &Value) -> Vec<String> {
             };
             let keys: std::collections::BTreeSet<_> = want.keys().chain(have.keys()).collect();
             for k in keys {
+                if beside_the_record(k) {
+                    continue;
+                }
                 let (a, b) = (have.get(k), want.get(k));
                 let ok = match (a, b) {
                     (Some(a), Some(b)) => same(a, b, 1e-9),
@@ -434,19 +472,13 @@ fn every_input_of_every_class_as_python() {
         return;
     };
     let only = std::env::var("FIO_IO_TABLE").unwrap_or_default();
-    let all = std::env::var("FIO_IO_TABLE_PENDING").is_ok();
     let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     files.sort();
-    let (mut report, mut played, mut inputs, mut held) = (Vec::new(), 0, 0, 0);
+    let (mut report, mut played, mut inputs) = (Vec::new(), 0, 0);
     for f in &files {
         let doc = fio_json::parse_bytes(&std::fs::read(f).unwrap()).unwrap();
-        let class = get(&doc, "class").as_str().unwrap();
         for case in list(get(&doc, "cases")) {
             if !get(case, "name").as_str().unwrap().starts_with(&only) {
-                continue;
-            }
-            if get(case, "pending").truthy() && PENDING_CLASSES.contains(&class) && !all {
-                held += 1;
                 continue;
             }
             played += 1;
@@ -457,7 +489,7 @@ fn every_input_of_every_class_as_python() {
             }
         }
     }
-    eprintln!("{played} sessions, {inputs} inputs; {held} sessions pending");
+    eprintln!("{played} sessions, {inputs} inputs");
     assert!(
         report.is_empty(),
         "{} of {played} sessions differ:\n{}",

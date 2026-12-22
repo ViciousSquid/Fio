@@ -18,7 +18,7 @@ use crate::gfx::{Capture, Gfx, ViewJob};
 pub struct FrameJob {
     pub views: Vec<ViewJob>,
     /// Each view target's size in pixels this frame (None: unchanged).
-    pub sizes: [Option<[u32; 2]>; 4],
+    pub sizes: [Option<[u32; 2]>; crate::gfx::UI_VIEWS],
     pub generation: u64,
     pub prims: Vec<egui::ClippedPrimitive>,
     pub textures: egui::TexturesDelta,

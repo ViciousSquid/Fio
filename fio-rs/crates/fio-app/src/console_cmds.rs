@@ -198,6 +198,14 @@ impl App {
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
+            "monsterdebug" => self.cmd_monster_debug(a),
+            "botdebug" => self.cmd_bot_debug(a),
+            "showglasses" => self.cmd_show_glasses(a),
+            "ss" => {
+                if self.require_play("ss") {
+                    self.toggle_split_screen();
+                }
+            }
             "debugsounds" => self.cmd_debug_sounds(a),
             _ => unreachable!("every accepted command is dispatched"),
         }
@@ -208,6 +216,9 @@ impl App {
     pub(crate) fn drain_load_notices(&mut self) {
         for line in std::mem::take(&mut self.ed.load_notices) {
             self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
+        }
+        for line in std::mem::take(&mut self.ed.load_errors) {
+            self.ui.console.toast(fio_app::console::ToastLevel::Error, line, None);
         }
     }
 
@@ -320,7 +331,7 @@ impl App {
         if entries.is_empty() {
             return self.log("Warning", "condump: the console history is empty; nothing written.");
         }
-        let dir = self.root.join("logs");
+        let dir = fio_app::user_paths::writable_dir(&self.root, "logs");
         match console::write_dump(&dir, &entries) {
             Err(e) => self.log("Error", format!("condump: could not write the console log: {e}")),
             Ok(path) => {

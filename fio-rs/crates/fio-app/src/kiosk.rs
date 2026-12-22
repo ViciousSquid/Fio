@@ -66,6 +66,8 @@ impl App {
     pub(crate) fn enter_kiosk(&mut self) {
         if !self.kiosk.on {
             self.kiosk.on = true;
+            // Out of the way (F3 brings it back).
+            self.sysmon.on = false;
             self.kiosk.before = self.window.as_ref().map(|w| Before {
                 size: w.inner_size(),
                 pos: w.outer_position().ok(),

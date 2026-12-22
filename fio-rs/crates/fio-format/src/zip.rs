@@ -13,9 +13,11 @@
 //!   and patched members, refuses overlapping entries ("possible zip bomb"),
 //!   produces at most the declared `file_size` bytes, and verifies CRC-32.
 //!
-//! Python can also inflate bzip2 (12) and LZMA (14) members; this reader
-//! reports those as [`ZipError::Unsupported`]. Fio's exporter only writes
-//! stored and deflated members.
+//! Stored, deflated, bzip2 (12) and LZMA (14) members are read, as Python
+//! reads them; Fio's exporter only writes stored and deflated ones. Memory
+//! follows what a member really holds, never the size it claims: a buffer
+//! grows as bytes come out, and an LZMA dictionary is no larger than the
+//! declared size.
 //!
 //! Writer (`zipfile.ZipFile(..., "w")` + `writestr`): stored or raw-deflate
 //! members, `0o600` permissions, UTF-8 flag for non-ASCII names, no ZIP64
@@ -74,6 +76,8 @@ impl From<io::Error> for ZipError {
 /// Compression methods.
 pub const STORED: u16 = 0;
 pub const DEFLATED: u16 = 8;
+pub const BZIP2: u16 = 12;
+pub const LZMA: u16 = 14;
 
 const SIG_EOCD: &[u8; 4] = b"PK\x05\x06";
 const SIG_EOCD64: &[u8; 4] = b"PK\x06\x06";
@@ -86,6 +90,7 @@ const SIZE_LOC64: usize = 20;
 const SIZE_CENTRAL: usize = 46;
 const SIZE_LOCAL: usize = 30;
 const MASK_ENCRYPTED: u16 = 1 << 0;
+const MASK_LZMA_EOS: u16 = 1 << 1;
 const MASK_COMPRESSED_PATCH: u16 = 1 << 5;
 const MASK_STRONG_ENCRYPTION: u16 = 1 << 6;
 const MASK_UTF_FILENAME: u16 = 1 << 11;
@@ -552,7 +557,7 @@ impl<R: Read + Seek> ZipArchive<R> {
                 crate::pycompat::str_repr(&e.name)
             )));
         }
-        if e.method != STORED && e.method != DEFLATED {
+        if !matches!(e.method, STORED | DEFLATED | BZIP2 | LZMA) {
             return Err(ZipError::Unsupported("That compression method is not supported".into()));
         }
         let available = self.dir.len.saturating_sub(data_start).min(e.compressed_size);
@@ -560,6 +565,9 @@ impl<R: Read + Seek> ZipArchive<R> {
         Ok(RawMember {
             raw,
             method: e.method,
+            // An LZMA stream with an end marker (flag bit 1) need not be
+            // told its size; one without it is.
+            end_marker: e.flags & MASK_LZMA_EOS != 0,
             compressed_size: e.compressed_size,
             file_size: e.file_size,
             crc32: e.crc32,
@@ -577,6 +585,7 @@ impl<R: Read + Seek> ZipArchive<R> {
 pub struct RawMember {
     raw: Vec<u8>,
     method: u16,
+    end_marker: bool,
     compressed_size: u64,
     file_size: u64,
     crc32: u32,
@@ -586,7 +595,7 @@ pub struct RawMember {
 impl RawMember {
     /// Inflate (or copy) and CRC-check: the rest of `read`.
     pub fn finish(self) -> Result<Vec<u8>, ZipError> {
-        let RawMember { raw, method, compressed_size, file_size, crc32: want, name } = self;
+        let RawMember { raw, method, end_marker, compressed_size, file_size, crc32: want, name } = self;
         let limit = usize::try_from(file_size).unwrap_or(usize::MAX);
         let out = if method == STORED {
             let need = compressed_size.min(file_size);
@@ -597,7 +606,11 @@ impl RawMember {
             raw.truncate(need as usize);
             raw
         } else {
-            let out = inflate_limited(&raw, limit)?;
+            let out = match method {
+                BZIP2 => bunzip_limited(&raw, file_size)?,
+                LZMA => unlzma_limited(&raw, file_size, end_marker)?,
+                _ => inflate_limited(&raw, limit)?,
+            };
             if out.len() < limit && (raw.len() as u64) < compressed_size {
                 return Err(ZipError::Eof);
             }
@@ -630,6 +643,43 @@ fn inflate_limited(data: &[u8], limit: usize) -> Result<Vec<u8>, ZipError> {
                 "Error -3 while decompressing data: invalid deflate stream ({other:?})"
             ))),
         },
+    }
+}
+
+/// bzip2 producing at most `limit` bytes (`bz2.BZ2Decompressor`, one stream).
+fn bunzip_limited(data: &[u8], limit: u64) -> Result<Vec<u8>, ZipError> {
+    let mut out = Vec::new();
+    match bzip2::read::BzDecoder::new(data).take(limit).read_to_end(&mut out) {
+        // A stream cut short: the length and CRC checks decide.
+        Err(e) if e.kind() != io::ErrorKind::UnexpectedEof => Err(ZipError::Inflate(format!("Invalid data stream ({e})"))),
+        _ => Ok(out),
+    }
+}
+
+/// A ZIP LZMA member (APPNOTE 5.8.8): two bytes of LZMA SDK version, the
+/// length of the properties (5), the properties (lc/lp/pb, dictionary size),
+/// then the raw LZMA1 stream. At most `limit` bytes come out.
+fn unlzma_limited(data: &[u8], limit: u64, end_marker: bool) -> Result<Vec<u8>, ZipError> {
+    let bad = |e: &dyn fmt::Display| ZipError::Inflate(format!("Corrupt input data ({e})"));
+    let props_len = match data.get(2..4) {
+        Some(b) => u16le(b, 0) as usize,
+        None => return Err(ZipError::Eof),
+    };
+    let Some(props) = data.get(4..4 + props_len) else { return Err(ZipError::Eof) };
+    if props_len != 5 {
+        return Err(bad(&"unexpected filter properties"));
+    }
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    // Nothing further back than the whole output is ever referred to.
+    let dict = u32le(props, 1).min(limit.min(u32::MAX as u64) as u32).max(4096);
+    let size = if end_marker { u64::MAX } else { limit };
+    let mut out = Vec::new();
+    let reader = lzma_rust2::LzmaReader::new_with_props(&data[4 + props_len..], size, props[0], dict, None).map_err(|e| bad(&e))?;
+    match reader.take(limit).read_to_end(&mut out) {
+        Err(e) if e.kind() != io::ErrorKind::UnexpectedEof => Err(bad(&e)),
+        _ => Ok(out),
     }
 }
 
@@ -712,24 +762,26 @@ impl<W: Write> ZipWriter<W> {
 
     /// `writestr(name, data)` with `method` (`STORED` or `DEFLATED`).
     pub fn add(&mut self, name: &str, data: &[u8], method: u16) -> Result<(), ZipError> {
-        let (raw_name, flags) = if name.is_ascii() {
-            (name.as_bytes().to_vec(), 0u16)
-        } else {
-            (name.as_bytes().to_vec(), MASK_UTF_FILENAME)
-        };
-        if raw_name.len() > 0xFFFF {
-            return Err(ZipError::Write("member name too long".into()));
-        }
         let payload = match method {
             STORED => data.to_vec(),
             DEFLATED => deflate(data),
             _ => return Err(ZipError::Write("unsupported compression method".into())),
         };
+        self.add_compressed(name, &payload, crc32::crc32(data), data.len() as u64, method)
+    }
+
+    /// Add a member already compressed (or not: [`STORED`]): `crc` and
+    /// `size` are of its data.
+    pub fn add_compressed(&mut self, name: &str, payload: &[u8], crc: u32, size: u64, method: u16) -> Result<(), ZipError> {
+        let raw_name = name.as_bytes().to_vec();
+        let flags = if name.is_ascii() { 0u16 } else { MASK_UTF_FILENAME };
+        if raw_name.len() > 0xFFFF {
+            return Err(ZipError::Write("member name too long".into()));
+        }
         let too_big = |v: u64| v >= 0xFFFF_FFFF;
-        if too_big(data.len() as u64) || too_big(payload.len() as u64) || too_big(self.offset) {
+        if too_big(size) || too_big(payload.len() as u64) || too_big(self.offset) {
             return Err(ZipError::Write("archive would need ZIP64, which this writer does not write".into()));
         }
-        let crc = crc32::crc32(data);
         let (date, time) = dos_date_time(self.date_time);
         let is_dir = name.ends_with('/');
         let external_attr = if is_dir { (0o40775u32 << 16) | 0x10 } else { 0o600u32 << 16 };
@@ -742,19 +794,19 @@ impl<W: Write> ZipWriter<W> {
         h.extend_from_slice(&date.to_le_bytes());
         h.extend_from_slice(&crc.to_le_bytes());
         h.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        h.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        h.extend_from_slice(&(size as u32).to_le_bytes());
         h.extend_from_slice(&(raw_name.len() as u16).to_le_bytes());
         h.extend_from_slice(&0u16.to_le_bytes());
         h.extend_from_slice(&raw_name);
         self.out.write_all(&h)?;
-        self.out.write_all(&payload)?;
+        self.out.write_all(payload)?;
         self.written.push(Written {
             raw_name,
             flags,
             method,
             crc,
             csize: payload.len() as u32,
-            size: data.len() as u32,
+            size: size as u32,
             offset: self.offset as u32,
             date,
             time,

@@ -676,7 +676,7 @@ fn a_click_in_the_frozen_view_picks_what_is_under_it() {
     let imp = thing(&a, "imp");
     let at = a.session.as_ref().unwrap().position_now(&a.ed.world, imp).unwrap();
     let mut cam = a.cam;
-    cam.pos = [at[0] as f32, at[1] as f32, at[2] as f32 + 90.0];
+    cam.pos = [at[0] as f32, at[1] as f32, at[2] as f32 + 200.0];
     (cam.yaw, cam.pitch) = (-std::f32::consts::FRAC_PI_2, 0.0);
     a.play_cam = Some(cam);
     let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));

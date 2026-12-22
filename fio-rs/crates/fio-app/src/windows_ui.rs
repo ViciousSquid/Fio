@@ -156,7 +156,7 @@ impl App {
                     ui.separator();
                 }
                 let mut ticked = on;
-                if crate::dock_ui::menu_check(ui, &mut ticked, "Enabled", "").clicked() {
+                if crate::ui::menu_check(ui, &mut ticked, "Enabled", "").clicked() {
                     self.switch_plugin(i, !on);
                     ui.close();
                 }
@@ -183,7 +183,7 @@ impl App {
     fn open_demo(&mut self, p: &Plugin, d: &plugins::Demo) {
         let path = self.root.join("plugins").join(p.key).join(d.file);
         if path.is_file() {
-            self.guard_unsaved(crate::menus::Pending::Open(path));
+            self.guard_unsaved(crate::ui::Pending::Open(path));
         } else {
             let said = format!("{} is missing from the {} plugin.", d.file, p.name);
             self.ui.console.toast(fio_app::console::ToastLevel::Error, said, None);
