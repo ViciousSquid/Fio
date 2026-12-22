@@ -96,6 +96,9 @@ pub struct Manip {
     /// The selected components and the one under the cursor.
     pub components: Vec<ComponentRef>,
     pub hover: Option<ComponentRef>,
+    /// While a drag has them away from where they were pressed: the
+    /// components as they were then (`components` follow the drag).
+    pub(crate) pressed: Option<Vec<ComponentRef>>,
     /// `manip_mode == 'rotate'`: the group box's handles spin.
     pub group_rotate: bool,
     /// The 3D gizmo's mode (R).

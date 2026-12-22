@@ -589,7 +589,35 @@ impl Editor {
                 d.rejected = true;
             }
         }
+        self.follow_drag(d);
         changed
+    }
+
+    /// The selected components found in the shapes the drag has made, whose
+    /// corners are numbered anew: those a brush no longer has as they would
+    /// be are shown where they are going.
+    fn follow_drag(&mut self, d: &ComponentDrag) {
+        self.manip.hover = None;
+        let from = match self.manip.pressed.take() {
+            Some(v) => v,
+            None => self.manip.components.clone(),
+        };
+        if d.delta == DVec3::ZERO {
+            self.manip.components = from;
+            return;
+        }
+        if !d.planes {
+            let world = &self.world;
+            self.manip.components = from
+                .iter()
+                .map(|r| {
+                    let to = r.position + d.delta;
+                    let found = world.brushes.record(r.brush).and_then(|rec| resolve(rec, r, Some(d.delta)));
+                    found.filter(|c| (c.position - to).length() < 0.01).unwrap_or_else(|| ComponentRef { indices: Vec::new(), position: to, ..r.clone() })
+                })
+                .collect();
+        }
+        self.manip.pressed = Some(from);
     }
 
     /// The brushes of a finished drag settled (`commit_drag`): the selected
@@ -599,7 +627,8 @@ impl Editor {
             self.edit_brush(e.brush, sync_brush_bounds);
         }
         let shift = (!d.planes).then_some(d.delta);
-        let refs = std::mem::take(&mut self.manip.components);
+        let now = std::mem::take(&mut self.manip.components);
+        let refs = self.manip.pressed.take().unwrap_or(now);
         let world = &self.world;
         let refs = refs.iter().filter_map(|r| resolve(world.brushes.record(r.brush)?, r, shift)).collect();
         self.manip.components = refs;
@@ -609,6 +638,9 @@ impl Editor {
     /// `controller.prune()` after an undo or any other edit: components of
     /// brushes gone or no longer selected are dropped, the rest found again.
     pub fn prune_components(&mut self) {
+        if let Some(v) = self.manip.pressed.take() {
+            self.manip.components = v;
+        }
         if self.manip.components.is_empty() && self.manip.hover.is_none() {
             return;
         }
