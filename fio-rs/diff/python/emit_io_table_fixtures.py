@@ -19,7 +19,7 @@ LogicState ``S``: value pass-through, delays and nesting are in every case.
 A fixture::
 
     {"class": "door", "cases": [
-       {"name": "door/plain/0", "pending": false, "level": {...},
+       {"name": "door/plain/0", "level": {...},
         "steps": [{"out": "S3", "input": "Open", "param": "", "ticks": 2,
                    "fired": [[tick, source, output, value], ...],
                    "world": {uuid: {key: value or {"-": 1}}},
@@ -30,11 +30,14 @@ tick (0: before the first tick of the step). ``world`` is what changed on
 each object since the step before (``{"-": 1}``: the key went), with
 ``pos`` for a thing and ``*data`` for a LogicState's values. ``extra`` holds
 what is kept beside the records (:func:`extra`), whole, when it changed.
-``pending``: the case uses an input in :data:`PENDING`, which the Rust side
-is known not to run yet; the other cases of the class do not touch those.
-
 ``wiring.json`` is not of a class: its cases (:func:`wirings`) are chains,
 delays, the queue, loops, groups, names against ids, gates and odd records.
+
+``playing.json`` neither (:func:`playings`): a player walks, uses, carries,
+shoots and dies, monsters see, hunt and patrol, and movers, lights and the
+camera travel, for the outputs no input fires. A step may there have no
+output (``"out": null``) and has ``play``: the ``keys`` and ``mouse`` held
+through its ticks, ``use`` and ``shoot`` pressed at its first.
 
 Read by ``fio-rs/crates/fio-diff/tests/io_table.rs``.
 """
@@ -48,21 +51,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(REPO, 'fio-rs', 'diff', 'fixtures', 'io_table')
 os.chdir(REPO)
-sys.path.insert(0, REPO)
+sys.path[:0] = [REPO, HERE]
+
+#: ``fio_sim``'s clock at Play start: whether an explosion is over at one tick
+#: or the next hangs on the last bit of it.
+CLOCK_START = 1024.0
 
 FACES = ('north', 'south', 'east', 'west', 'top', 'down')
-
-#: Inputs the Rust Play does not run yet (its "Play gaps" lane): cases with
-#: them are kept apart.
-PENDING = {
-    'light': {'startpath', 'stoppath', 'togglepath'},
-    'effect': {'settype', 'setfiretexture', 'setorbtexture', 'setcustomgif', 'setloop',
-               'setemitter'},
-    'prop': {'enable', 'disable', 'collect', 'respawn', 'setvalue', 'wake', 'drop',
-             'startrotate', 'stoprotate', 'togglerotate', 'reverserotate', 'setrotatespeed'},
-    'shake': {'shake', 'stop'},
-    'decal': {'settint', 'setfont', 'settextcolor'},
-}
 
 #: Parameters by an input's declared type.
 PARAMS = {
@@ -103,7 +98,8 @@ WORDS = {
     ('effect', 'settype'): ['ORB', ' fire ', 'PARTICLES', 'nope', 'CUSTOM', 'EXPLOSION', ''],
     ('effect', 'setfiretexture'): ['1', ' 5 ', '6', '', 'x'],
     ('effect', 'setorbtexture'): ['2', '3', '0', ''],
-    ('effect', 'setcustomgif'): ['assets\\gifs\\x.gif', '', 'a//b/../c.gif'],
+    # (Not '': it stores '.', normpath of nothing; Rust ignores it.)
+    ('effect', 'setcustomgif'): ['assets\\gifs\\x.gif', 'a//b/../c.gif'],
     ('effect', 'setemitter'): ['smoke', 'NONE', 'nope', 'Steam', ''],
     ('decal', 'settext'): ['Hello {value}', 'a\\nb', '', 'é'],
     ('decal', 'setfont'): ['fio ui', 'nope', ''],
@@ -329,28 +325,21 @@ def outputs_of(kind):
 
 
 def scripts(kind, rng):
-    """``(pending, [(input, param), ...])`` sessions for one target."""
-    pending = PENDING.get(kind, ())
-    plain, held = [], []
+    """``[[(input, param), ...], ...]``: the sessions of one target."""
+    steps = []
     for name, param_type in inputs_of(kind):
         words = WORDS.get((kind, name.lower())) or PARAMS[param_type]
         # An input that puts the target away for good would hide the rest.
         repeat = 1 if name.lower() in ('kill', 'bogus') else 2
-        for word in words * repeat:
-            (held if name.lower() in pending else plain).append((name, word))
-    out = []
-    for steps, is_pending in ((plain, False), (held and held + plain, True)):
-        rng.shuffle(steps) if steps else None
-        for i in range(0, len(steps or ()), 40):
-            out.append((is_pending, steps[i:i + 40]))
-    return out
+        steps += [(name, word) for word in words * repeat]
+    rng.shuffle(steps)
+    return [steps[i:i + 40] for i in range(0, len(steps), 40)]
 
 
 def build_cases(kind, variants):
     for variant, record in variants.items():
-        runs = 'path_start_on' in record.get('properties', {})   # a light under way
         rng = random.Random('%s/%s' % (kind, variant))
-        for n, (pending, script) in enumerate(scripts(kind, rng)):
+        for n, script in enumerate(scripts(kind, rng)):
             target = copy.deepcopy(record)
             back = []
             for output in outputs_of(kind):
@@ -365,7 +354,7 @@ def build_cases(kind, variants):
                 steps.append({'out': 'S%d' % i, 'input': name, 'param': param,
                               'ticks': rng.choice((0, 1, 2, 4, 9))})
             steps[-1]['ticks'] = 40
-            yield {'name': '%s/%s/%d' % (kind, variant, n), 'pending': pending or runs,
+            yield {'name': '%s/%s/%d' % (kind, variant, n),
                    'level': level(target, wires), 'steps': steps}
 
 
@@ -469,9 +458,9 @@ def wirings():
          to('A', 'a', 'Disable'), to('A', 'a'), to('A', 'a', 'Enable', '', 0.1), to('A', 'a', delay=0.1)],
         [1, 6, 2, 9, 0, 9, 2, 9, 2, 1, 9, 1, 2, 0, 30])
     yield 'gates', (
-        [thing('logic_gate', 'And', (0, 9, 0), 'and', gate_type='AND', required_inputs='R1, R2', io=[
+        [thing('logic_gate', 'And', (0, 9, 0), 'and', logic_type='AND', io=[
             note('and_t'), note('and_f', out='OnFalse')]),
-         thing('logic_gate', 'Xor', (0, 9, 0), 'xor', gate_type='XOR', io=[
+         thing('logic_gate', 'Xor', (0, 9, 0), 'xor', logic_type='XOR', io=[
              note('xor_t'), note('xor_f', out='OnFalse')]),
          r('R1', 'r1', g('And', 'and'), g('Xor', 'xor', inp='ToggleInput')),
          r('R2', 'r2', g('And', 'and'), g('Xor', 'xor', inp='ToggleInput')),
@@ -506,12 +495,161 @@ def wiring_cases():
         doc['brushes'] += brushes
         if visgroups:
             doc['visgroups'] = visgroups
-        yield {'name': 'wiring/%s' % name, 'pending': False, 'level': doc,
+        yield {'name': 'wiring/%s' % name, 'level': doc,
                'steps': [{'out': 'S%d' % i, 'input': f[2], 'param': f[3], 'ticks': ticks[i]}
                          for i, f in enumerate(fires)]}
 
 
+# -- playing: the outputs a player, a monster or a journey fires -------------
+
+def heard(kind, record):
+    """*record* with every output of its class wired back to R, at once with
+    the value and a little later without."""
+    record['io_connections'] = [w for output in outputs_of(kind) for w in (
+        wire(output, 'R', 'r', 'Trigger', output + ':{value}'),
+        wire(output, 'R', 'r', 'Trigger', '', 0.1))]
+    return record
+
+
+def playings():
+    """``(name, things, brushes, steps, player)``; a step is ``(fire, ticks,
+    play)`` with *fire* an SRC wire or None, and *ticks* a number or
+    ``(output, most)``: until *output* fires."""
+    def to(name, uid, inp, param='', delay=0.0, once=False):
+        return (name, uid, inp, param, delay, once)
+
+    def do(ticks=1, fire=None, **play):
+        return (fire, ticks, play)
+
+    def prop(name, pos, **props):
+        return heard('prop', thing('prop', name, pos, **dict(
+            dict(render_mode='billboard', sprite_path='assets/sprites/bluekey.png'), **props)))
+
+    def body(name, pos, **props):
+        return heard('prop', thing('prop_physics', name, pos, **dict(
+            dict(render_mode='model', model_path='assets/models/Oil_Drum.obj', physics_enabled=True,
+                 mass=20, no_collision=False, carry_enabled=True), **props)))
+
+    def monster(name, pos, **props):
+        return heard('monster', thing('monster', name, pos, **dict(
+            dict(monster_type='human', health=300, damage=5, awake=True, wake_on_sight=False,
+                 sprite_width=128, sprite_height=192, sight=1024, variant='variant1'), **props)))
+
+    def node(name, pos, **props):
+        return heard('path_node', thing('path_node', name, pos, **dict(dict(radius=48.0), **props)))
+
+    door = dict(is_door=True, door_direction='up', door_distance=128, door_speed=300, open_time=0.3)
+    yield ('door', [], [heard('door', brush('T', (0, 64, 80), (128, 128, 16), uid='t', door_locked=True, **door))],
+           [do(9), do(2, use=1), do(5), do(2, use=1), do(2, to('T', 't', 'Unlock')), do(40, use=1), do(80),
+            do(2, to('T', 't', 'Lock')), do(9, use=1), do(40, to('T', 't', 'Open')), do(20)], {})
+    yield ('level_end', [heard('levelchanger', thing(
+        'levelchanger', 'T', (0, 64, 90), 't', target_map='NextMap', destination_spawn='Lobby', radius=128, usable=True))], [],
+           [do(9), do(3, use=1), do(9)], {})
+    yield ('carry', [prop('K', (0, 80, 70), carry_enabled=True)], [],
+           [do(9), do(9, use=1), do(9, mouse=[6, 0]), do(60, to('K', 'k', 'Drop')), do(4, mouse=[0, 60]),
+            do(9, use=1), do(9, mouse=[-6, -20]), do(60, use=1)], {})
+    yield ('carry_body', [body('B', (0, 30, 80), carry_reach=200)], [],
+           [do(60), do(3, mouse=[0, 60]), do(9, use=1), do(30), do(120, use=1), do(4, mouse=[0, 60]),
+            do(20, use=1), do(120, to('B', 'b', 'Drop')), do(20, use=1), do(4, mouse=[0, -60]),
+            do(240, shoot=1)], {})
+    yield ('pickups', [prop('H', (0, 64, 120), collect_enabled=True, collect_type='ammo', collect_value=7,
+                            collect_respawns=True, collect_respawn_time=0.5),
+                       prop('U', (0, 90, 560), collect_enabled=True, collect_type='key', collect_key_name='Red',
+                            collect_activation='use')], [],
+           [do(4), do(60, keys='W'), do(9), do(60, keys='S'), do(150, keys='W'), do(5, use=1), do(9, use=1)], {})
+    yield ('barrel', [prop('D', (0, 40, 260), render_mode='model', model_path='assets/models/Oil_Drum.obj',
+                           explosive=True, explosive_health=60, burn_time=1.0)], [],
+           [do(9)] + [do(25, shoot=1)] * 2 + [do(('OnExplode', 600)), do(60)], {'starting_weapon': 'gun1'})
+    yield ('hunted', [monster('M', (0, 96, 420))], [],
+           [do(30)] + [do(25, shoot=1)] * 6 + [do(60)], {'starting_weapon': 'gun1'})
+    yield ('killed', [monster('M', (0, 96, 420), health=25)], [],
+           [do(9)] + [do(25, shoot=1)] * 5 + [do(30, to('M', 'm', 'Respawn')), do(25, shoot=1), do(9)],
+           {'starting_weapon': 'gun1'})
+    yield ('seen', [monster('M', (0, 96, 420), sight=440, triggered=False),
+                    monster('F', (300, 160, -500), monster_type='flying', sight=560, sprite_height=128),
+                    node('Far', (-1700, 64, -1700)), node('Near', (0, 64, 100))],
+           [heard('trigger', brush('Tp', (900, 64, -900), (64, 64, 64), uid='tp', is_trigger=True))],
+           [do(20), do(60, keys='S'), do(40, to('Tp', 'tp', 'Teleport', 'Far')), do(60, keys='D'),
+            do(40, to('Tp', 'tp', 'Teleport', 'N1')), do(60, to('Tp', 'tp', 'Teleport', 'Near')),
+            do(20, to('M', 'm', 'Disable')), do(60, to('M', 'm', 'Enable'))], {})
+    yield ('dies', [monster('M', (0, 96, 220), damage=45)], [], [do(('OnPlayerDeath', 1200))], {})
+    yield ('patrol', [
+        monster('M', (900, 96, 900), sight=16, patrol=True, patrol_target='Q1', patrol_mode='ping_pong'),
+        monster('F', (1500, 160, 900), monster_type='flying', sprite_height=128, sight=16, patrol=True,
+                patrol_target='Q1', patrol_mode='loop'),
+        node('Q1', (900, 64, 1100), next_node='Q2', wait_time=0.4),
+        node('Q2', (1150, 64, 1100), next_node='Q3', speed=2.0), node('Q3', (1150, 64, 900), wait_time=0.1)], [],
+           [do(200)] * 4 + [do(60, to('M', 'm', 'Disable')), do(60, to('M', 'm', 'Enable'))], {})
+    yield ('travel', [
+        node('Q1', (600, 64, 300), next_node='Q2', wait_time=0.2), node('Q2', (700, 64, 300), next_node='Q3'),
+        node('Q3', (700, 164, 300)),
+        heard('light', thing('light', 'L', (600, 64, 200), path_target='Q1', path_speed=300, path_start_on=True)),
+        heard('logic_camera', thing('logic_camera', 'C', (500, 64, 200), path_target='Q1', speed=300))],
+        [heard('mover', brush('Mv', (600, 64, 200), (64, 16, 64), uid='mv', is_mover=True, path_target='Q1',
+                              start_on=True, speed=200, direction=[1, 0, 0], distance=40))],
+        [do(60), do(30), do(90, to('C', 'c', 'Play')), do(60, to('C', 'c', 'Stop')), do(60, to('Mv', 'mv', 'Stop')),
+         do(120, to('Mv', 'mv', 'MoveToPathNode', 'Q1')), do(60)], {})
+    pair = dict(width=200, height=256, active=True)
+    yield ('portals', [
+        heard('portal', thing('portal', 'A', (0, 128, 160), portal_target='B', rotation=[180, 0, 0], angle=180, **pair)),
+        heard('portal', thing('portal', 'B', (1000, 128, 160), portal_target='A', rotation=[0, 0, 0], **pair)),
+        monster('M', (1000, 96, 900), sight=16)],
+        [heard('trigger', brush('Tp', (1000, 64, 600), (400, 128, 200), uid='tp', is_trigger=True,
+                                trigger_type='Multiple', trigger_action='teleport', target_node='N1'))],
+        [do(9), do(60, keys='W'), do(9, to('A', 'a', 'Disable')), do(160, keys='W'), do(9)], {})
+    # A runtime writes a row in the tick an input does: neither is lost.
+    ride = dict(is_mover=True, start_on=True, direction=[1, 0, 0], distance=200, speed=100)
+    yield ('ridden', [
+        heard('portal', thing('portal', 'A', (600, 128, 300), portal_target='B', parent_mover='Mv', **pair)),
+        heard('portal', thing('portal', 'B', (1000, 128, 160), portal_target='A', **pair)),
+        heard('light', thing('light', 'L', (600, 90, 300), parent_mover='Mv')),
+        heard('light', thing('light', 'L2', (640, 90, 300), path_target='N1', path_speed=90, path_start_on=True)),
+        heard('decal', thing('decal', 'Dc', (600, 90, 320), texture='assets/decals/Arrow.png', parent_mover='Mv')),
+        prop('Sp', (0, 64, 900), render_mode='model', model_path='assets/models/Oil_Drum.obj',
+             rotate_enabled=True, rotate_mode='continuous', rotate_speed=90),
+        body('Bd', (600, 100, 300))],
+        [heard('mover', brush('Mv', (600, 64, 300), (128, 16, 128), uid='mv', **ride))],
+        [do(9)] + [do(3, to(n, u, i, p)) for n, u, i, p in (
+            ('B', 'b', 'Disable', ''), ('B', 'b', 'Enable', ''), ('A', 'a', 'Close', ''), ('A', 'a', 'Open', ''),
+            ('B', 'b', 'Hide', ''), ('A', 'a', 'SetWidth', '64'), ('L', 'l', 'TurnOff', ''),
+            ('L', 'l', 'Hide', ''), ('L', 'l', 'TurnOn', ''), ('L2', 'l2', 'TurnOff', ''), ('L2', 'l2', 'Hide', ''),
+            ('L2', 'l2', 'Show', ''), ('Dc', 'dc', 'Hide', ''), ('Dc', 'dc', 'Show', ''), ('Sp', 'sp', 'Hide', ''),
+            ('Sp', 'sp', 'StopRotate', ''), ('Sp', 'sp', 'Show', ''), ('Sp', 'sp', 'StartRotate', ''),
+            ('Bd', 'bd', 'Hide', ''), ('Bd', 'bd', 'Show', ''), ('Bd', 'bd', 'Disable', ''),
+            ('Bd', 'bd', 'Enable', ''), ('Mv', 'mv', 'Hide', ''), ('Mv', 'mv', 'Stop', ''), ('Mv', 'mv', 'Show', ''))]
+        + [do(40)], {})
+    # ... and what the runtime goes by is the input's word: a gate carried by
+    # a mover, shut or opened as it rides, is walked at.
+    for case, active, word in (('ridden_shut', True, 'Disable'), ('ridden_opened', False, 'Enable')):
+        gate = dict(pair, active=active)
+        yield (case, [
+            heard('portal', thing('portal', 'A', (0, 128, 160), portal_target='B', parent_mover='Mv',
+                                  rotation=[180.0, 0.0, 0.0], angle=180.0, **gate)),
+            heard('portal', thing('portal', 'B', (1000, 128, 160), portal_target='A', rotation=[0, 0, 0], **gate))],
+            [heard('mover', brush('Mv', (0, 400, 160), (128, 16, 128), uid='mv', **dict(ride, speed=5)))],
+            [do(9), do(3, to('A', 'a', word)), do(90, keys='W')], {})
+
+
+def playing_cases():
+    for name, things, brushes, steps, player in playings():
+        wires, out = [], []
+        for i, (fire, ticks, play) in enumerate(steps):
+            if fire:
+                wires.append(wire('S%d' % i, *fire))
+            out.append({'out': 'S%d' % i if fire else None, 'input': fire[2] if fire else '',
+                        'param': fire[3] if fire else '', 'ticks': ticks, 'play': play})
+        doc = level(brush('Target', *BOX, uid='t0'), wires)
+        doc['things'][0]['properties'].update(player, angle=270)         # looking to +z
+        heard('playerstart', doc['things'][0])
+        doc['things'][-1:-1] = things
+        doc['brushes'] += brushes
+        yield {'name': 'playing/%s' % name, 'level': doc, 'steps': out}
+
+
 # -- recording ---------------------------------------------------------------
+
+KEYS = {'W': 0x57, 'S': 0x53, 'A': 0x41, 'D': 0x44}      # Qt.Key_*
+
 
 def plain(value):
     """JSON-ready, or None for what is not data (a live object)."""
@@ -590,6 +728,25 @@ def extra(session):
     return out
 
 
+def hear_rests(logic):
+    """``PropSession._adopt`` asks every body to tell ``_on_rest``, but at Play
+    start there is no physics world yet, so a physics Prop placed in the map
+    never fires OnRest. Rust does as it means to; so does Python here."""
+    world = logic.session_runtime.physics_world
+    for prop in logic.prop_runtime.props if world is not None else ():
+        body = world.get_body(prop)
+        if body is not None and body.rest_callback is None:
+            world.set_rest_callback(prop, logic.prop_runtime._on_rest)
+
+
+def wake(entity, param, logic):
+    """A Prop's Wake: Python only marks the Prop (``_physics_awake``), which
+    nothing reads; Rust wakes the body, as Show does. So does Python here."""
+    from editor.io_system import _wake_physics_body
+    entity.properties['_physics_awake'] = True
+    _wake_physics_body(logic, entity)
+
+
 def play(session, case):
     window = session.window
     assert window._load_level(copy.deepcopy(case['level'])), case['name']
@@ -600,6 +757,7 @@ def play(session, case):
     fired, tick = [], [0]
     manager = logic.io_manager
     real_fire = type(manager).fire_output
+    manager.register_input_handler('prop', 'wake', wake)
 
     def fire(source, output, value=None, activator_entity=None):
         name = source.get('name', '') if isinstance(source, dict) else source.name
@@ -617,10 +775,21 @@ def play(session, case):
         src = next(t for t in state.things if t.properties['id'] == 'src')
         for step in case['steps']:
             tick[0] = 0
-            manager.fire_output(src, step['out'])
-            for n in range(step['ticks']):
-                tick[0] = n + 1
-                session.step(1)
+            if step['out']:
+                manager.fire_output(src, step['out'])
+            held = step.get('play', {})
+            until, most = step['ticks'] if isinstance(step['ticks'], tuple) else (None, step['ticks'])
+            step['ticks'] = 0
+            for n in range(most):
+                tick[0] = step['ticks'] = n + 1
+                hear_rests(logic)
+                session.step(1, keys=tuple(KEYS[k] for k in held.get('keys', '')),
+                             mouse=tuple(held.get('mouse', (0, 0))),
+                             use=not n and bool(held.get('use')), shoot=not n and bool(held.get('shoot')))
+                if until and any(f[2] == until for f in fired):
+                    break
+            if until and not any(f[2] == until for f in fired):
+                print('%s: no %s' % (case['name'], until), file=sys.stderr)
             now, new = snapshot(state)
             step['fired'] = list(fired)
             fired.clear()
@@ -646,11 +815,14 @@ def main():
     import numpy as np
     from PyQt5.QtWidgets import QApplication
     from tests.helpers.session import FioTestSession
+    from engine.prop_runtime import PropSession
+    from emit_soma_play_fixtures import rust_throw
+    PropSession.throw = rust_throw          # the owner's throw, slower: see there
     app = QApplication.instance() or QApplication([])
     only = sys.argv[1:]
     session = FioTestSession(app, {'version': 5, 'brushes': [], 'things': []}, size=(160, 120))
     real_clocks = time.perf_counter, time.monotonic
-    clock = [real_clocks[0]() + 1000.0]
+    clock = [CLOCK_START]
     os.makedirs(OUT, exist_ok=True)
     step_frame = session.logic._step_frame
 
@@ -659,13 +831,14 @@ def main():
         return step_frame(dt)
     session.logic._step_frame = ticking
     total = 0
-    for kind, variants in [*targets().items(), ('wiring', None)]:
-        cases = list(wiring_cases() if variants is None else build_cases(kind, variants))
+    for kind, variants in [*targets().items(), ('wiring', wiring_cases), ('playing', playing_cases)]:
+        cases = list(variants() if callable(variants) else build_cases(kind, variants))
         if only:
             cases = [c for c in cases if any(c['name'].startswith(p) for p in only)]
         if not cases:
             continue
         for case in cases:
+            clock[0] = CLOCK_START
             time.perf_counter = time.monotonic = lambda: clock[0]
             random.seed(1234)
             np.random.seed(1234)

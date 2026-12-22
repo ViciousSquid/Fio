@@ -364,6 +364,8 @@ macro_rules! blast_cx {
             grid: &$s.grid,
             physics: &mut $s.props,
             pickups: &mut $s.pickups,
+            arms: &mut $s.arms,
+            kill_height: $s.kill_height,
             now: $now,
         }
     };
@@ -1598,6 +1600,14 @@ impl PlaySession {
             self.explosions
                 .light_fires(&mut blast_cx!(self, world, now));
         }
+        // `PropSession._on_rest`. (Python means to in every session, but asks
+        // for it before the physics world is there: a deviation.)
+        for h in std::mem::take(&mut self.props.rested) {
+            self.gameplay
+                .fire_thing_output(parts!(self, world), h, "OnRest");
+            let now = self.clock;
+            self.run_requests(world, now);
+        }
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {
             let at = crate::sounds::player_at(&self.player);
@@ -1753,6 +1763,7 @@ impl PlaySession {
             pickups: &mut self.pickups,
             physics: &mut self.props,
             portals: &mut self.portals,
+            kill_height: self.kill_height,
         };
         if shot {
             self.arms.handle_shooting(&mut cx);
@@ -1778,6 +1789,7 @@ impl PlaySession {
                 pickups: &mut self.pickups,
                 physics: &mut self.props,
                 portals: &mut self.portals,
+                kill_height: self.kill_height,
             };
             self.arms.bleed_blasted(&mut cx);
         }
@@ -1911,36 +1923,8 @@ impl PlaySession {
     /// that phase does not hold: explosions, the Effects' clocks, the Shake,
     /// Props collected and brought back, bodies woken.
     fn run_requests(&mut self, world: &mut World, now: f64) {
-        // Collecting and coming back fire outputs that may ask again; two
-        // Props that keep each other going take a round each, this many a
-        // tick (`MAX_CHAIN_DEPTH`, which stops them in Python).
-        for _ in 0..fio_logic::manager::MAX_CHAIN_DEPTH {
-            self.explosions
-                .run_requests(&mut blast_cx!(self, world, now));
-            if self.gameplay.state.prop_requests.is_empty() {
-                break;
-            }
-            for request in std::mem::take(&mut self.gameplay.state.prop_requests) {
-                let mut cx = crate::pickups::Cx {
-                    parts: parts!(self, world),
-                    gameplay: &mut self.gameplay,
-                    combat: &mut self.monsters.combat,
-                    arms: &mut self.arms,
-                    grid: &self.grid,
-                    kill_height: self.kill_height,
-                    physics: &mut self.props,
-                    portals: None,
-                };
-                match request {
-                    crate::io_host::PropRequest::Collect(h) => {
-                        self.pickups.collect_prop(&mut cx, h)
-                    }
-                    crate::io_host::PropRequest::Respawn(h) => {
-                        self.pickups.respawn_prop(&mut cx, h)
-                    }
-                };
-            }
-        }
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
         for h in self.gameplay.state.bodies_woken.drain(..) {
             // `_wake_physics_body`: not one the hands or `pick` hold.
             if let Some(row) = self.props.row_of(h) {
