@@ -63,7 +63,7 @@ use crate::monsters::Monsters;
 use crate::pickups::Pickups;
 
 pub use effects::{EffectRow, EffectStore};
-pub use feedback::{Scorch, ShakeRuntime, Wobble};
+pub use feedback::{Scorch, ShakeRuntime, Wobble, SHAKE_DURATION_RANGE};
 pub use runtime::{Burning, Explosions};
 pub use seam::{BlastPush, BodyPose};
 
