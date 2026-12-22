@@ -18,6 +18,7 @@ use fio_world::ObjectRef;
 mod asset_browser_ui;
 #[path = "dock_ui.rs"]
 mod dock_ui;
+pub(crate) use dock_ui::menu_check;
 #[path = "hierarchy_ui.rs"]
 mod hierarchy_ui;
 #[path = "menus.rs"]
@@ -109,6 +110,8 @@ pub(crate) struct UiState {
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
+    /// The GUI Editor windows (`crate::gui_editor_ui`).
+    pub(crate) gui_editor: crate::gui_editor_ui::GuiEditors,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -179,6 +182,7 @@ impl UiState {
             tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
+            gui_editor: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -473,9 +477,13 @@ impl App {
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
+        self.gui_editor_windows(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
+        if self.gui_editor_keys(ui) {
+            return;
+        }
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -687,6 +695,7 @@ impl App {
     }
 
     fn after_load(&mut self) {
+        self.close_gui_editors();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();

@@ -133,6 +133,8 @@ pub struct Editor {
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
     saved_serial: u64,
+    /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
+    pub(crate) gui_burst: Option<(u64, u64)>,
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
@@ -183,6 +185,7 @@ impl Editor {
             rotate: None,
             rotate_mode: false,
             saved_serial: 0,
+            gui_burst: None,
             level_dirty: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),

@@ -19,6 +19,7 @@ pub mod delta;
 pub mod editor;
 pub mod gesture;
 pub mod grid;
+pub mod gui_edit;
 pub mod history;
 pub mod io_edit;
 pub mod pick;

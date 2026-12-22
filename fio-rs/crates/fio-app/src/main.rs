@@ -51,6 +51,9 @@ mod cookies;
 mod debug_tables_ui;
 mod forms_ui;
 mod gfx;
+mod gui_editor_canvas;
+mod gui_editor_form;
+mod gui_editor_ui;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
@@ -1638,6 +1641,7 @@ fn main() {
     let mut audit_seconds: Option<f64> = None;
     let mut audit_out: Option<PathBuf> = None;
     let mut console_lines: Vec<String> = Vec::new();
+    let mut gui_editor: Option<String> = None;
     let mut play_console: Vec<String> = Vec::new();
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
@@ -1744,6 +1748,8 @@ fn main() {
                     args.next().expect("--audit-json needs a path"),
                 ))
             }
+            // The GUI Editor on a face of the selected object: FACE[:ELEMENT].
+            "--gui-editor" => gui_editor = args.next(),
             "--console" => console_lines.push(args.next().expect("--console needs a command line")),
             // Console lines run once Play has started (`--play`), e.g. `ent_fire Door Open`.
             "--play-console" => {
@@ -2010,6 +2016,9 @@ fn main() {
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
     app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
+    if let Some(spec) = &gui_editor {
+        app.open_gui_editor_at(spec);
+    }
     for line in &console_lines {
         app.console_command(line, false);
     }

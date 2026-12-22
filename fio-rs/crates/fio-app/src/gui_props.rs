@@ -13,12 +13,31 @@ use fio_json::{Map, Value};
 use fio_sim::gui;
 use fio_world::{ObjectRef, World};
 
-/// The Edit GUI... button's tooltip while the GUI Editor is not ported.
-pub const EDIT_GUI_TIP: &str = "GUI editor not ported yet";
+/// The Edit GUI... button's tooltip on a Prop.
+pub const EDIT_GUI_TIP: &str = "Lay out the GUI shown on the model's screen (its tools/gui material). A \
+    screen with no GUI is dark in Play.";
+/// On a brush's face (this port's own: Python's is in the Surface Inspector).
+pub const EDIT_FACE_TIP: &str = "Lay out the GUI on this face in the GUI Editor";
 /// The Zoom box's tooltip.
 pub const ZOOM_TIP: &str = "Zoom: in Play the screen asks to be used (E) before it can be \
     pressed; used, the camera moves square onto it so it fills the view and the mouse moves \
     its cursor. Tab leaves it. Off: aiming at it and pressing E works the screen directly.";
+
+/// The faces of a brush painted with tools/gui, whether they hold a GUI yet
+/// or not, in its textures' order.
+pub fn painted_faces(rec: &Map) -> Vec<String> {
+    let painted = |k: &str| gui::is_gui_texture(&gui::brush_face_texture(rec, k));
+    let textures = rec.get("textures").and_then(Value::as_object);
+    let keys = textures.into_iter().flat_map(Map::iter).map(|(k, _)| k.to_string());
+    let held = gui::layouts(rec).into_iter().flat_map(Map::iter).map(|(k, _)| k.to_string());
+    let mut out: Vec<String> = Vec::new();
+    for k in keys.chain(held) {
+        if painted(&k) && !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
 
 /// A brush's GUI faces and whether each zooms (`gui_faces(brush)` order).
 pub fn brush_faces(rec: &Map) -> Vec<(String, bool)> {
@@ -111,6 +130,15 @@ mod tests {
         let mut faces = brush_faces(rec);
         faces.sort();
         assert_eq!(faces, [("north".to_string(), false), ("south".to_string(), true)]);
+    }
+
+    #[test]
+    fn a_painted_face_is_listed_before_it_has_a_gui() {
+        let rec = r#"{"textures": {"top": "a.png", "east": "tools/gui.png", "north": "tools/gui.png"},
+            "gui_faces": {"north": {"size": [512, 384], "elements": []}, "top": {"size": [1, 1]}}}"#;
+        let rec = fio_json::parse(rec).unwrap().as_object().unwrap().clone();
+        assert_eq!(painted_faces(&rec), ["east", "north"]);
+        assert_eq!(brush_faces(&rec), [("north".to_string(), false)]);
     }
 
     #[test]

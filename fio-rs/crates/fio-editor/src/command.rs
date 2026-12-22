@@ -120,6 +120,15 @@ pub enum Command {
         connections: Vec<Value>,
         name_target: Option<(ObjectRef, String)>,
     },
+    /// The GUI Editor: `face` of `object` gets the GUI `layout`; edits of
+    /// one `burst` (not 0) are one step ([`Editor::edit_gui`]).
+    EditGui {
+        object: ObjectRef,
+        face: String,
+        layout: fio_json::Map,
+        label: String,
+        burst: u64,
+    },
     /// The property editor's Primary box: `thing` becomes the primary
     /// PlayerStart (`_make_primary_start`).
     MakePrimaryStart(Handle),
@@ -370,6 +379,16 @@ impl Editor {
                 name_target,
             } => Outcome::Changed(
                 self.edit_connections(*object, label, connections.clone(), name_target.clone())
+                    .then(|| label.clone()),
+            ),
+            C::EditGui {
+                object,
+                face,
+                layout,
+                label,
+                burst,
+            } => Outcome::Changed(
+                self.edit_gui(*object, face, layout, label, *burst)
                     .then(|| label.clone()),
             ),
             C::MakePrimaryStart(h) => Outcome::Changed(

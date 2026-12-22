@@ -1,8 +1,8 @@
 //! The property page's GUI rows (`fio_app::gui_props`): a brush's "GUI
-//! Screens" group, a Zoom box per GUI face; a Prop's "GUI Screen:" row
+//! Screens" group, Edit GUI... and a Zoom box per face painted tools/gui; a Prop's "GUI Screen:" row
 //! (`property_editor.py::_add_gui_screen_widget`: the screen when the model
 //! has several, Edit GUI..., the GUI / "none (dark in Play)" note) with its
-//! Zoom box. Edit GUI... is greyed: the GUI Editor is not ported yet.
+//! Zoom box. Edit GUI... opens the GUI Editor (`gui_editor_ui.rs`).
 //! props_ui.rs draws these on the General tab.
 
 use crate::props_ui::{check, group_in, LABEL_W};
@@ -18,20 +18,31 @@ impl App {
     /// The GUI rows of the page's object `o` (nothing for one without).
     pub(crate) fn gui_rows(&mut self, ui: &mut egui::Ui, o: ObjectRef) {
         let mut wanted: Option<(String, bool)> = None;
+        let mut open: Option<String> = None;
         match o {
             ObjectRef::Brush(h) => {
                 let Some(rec) = self.ed.world.brushes.record(h) else { return };
-                let faces = gui_props::brush_faces(rec);
+                let zooms = gui_props::brush_faces(rec);
+                let faces = gui_props::painted_faces(rec);
                 if faces.is_empty() {
                     return;
                 }
                 group_in(ui, "GUI Screens", ORANGE, |ui| {
-                    for (face, on) in &faces {
+                    for face in &faces {
+                        let on = zooms.iter().find(|(f, _)| f == face).map(|z| z.1);
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(vec2(LABEL_W, 24.0), Sense::hover());
                             crate::qt::label(ui, r, &format!("{face}:"), Color32::from_gray(0xdd));
-                            if check(ui, "Zoom", *on, true).on_hover_text(gui_props::ZOOM_TIP).clicked() {
-                                wanted = Some((face.clone(), !on));
+                            if ui.button("Edit GUI...").on_hover_text(gui_props::EDIT_FACE_TIP).clicked() {
+                                open = Some(face.clone());
+                            }
+                            let resp = check(ui, "Zoom", on.unwrap_or(false), on.is_some());
+                            if let Some(on) = on {
+                                if resp.on_hover_text(gui_props::ZOOM_TIP).clicked() {
+                                    wanted = Some((face.clone(), !on));
+                                }
+                            } else {
+                                resp.on_hover_text("This face has no GUI yet: Edit GUI... makes one.");
                             }
                         });
                     }
@@ -55,8 +66,9 @@ impl App {
                         let (r, _) = ui.allocate_exact_size(vec2(130.0, 26.0), Sense::hover());
                         crate::qt::combo(ui, r, id.with("combo"), &mut pick, &labels);
                     }
-                    ui.add_enabled(false, egui::Button::new("Edit GUI..."))
-                        .on_disabled_hover_text(gui_props::EDIT_GUI_TIP);
+                    if ui.button("Edit GUI...").on_hover_text(gui_props::EDIT_GUI_TIP).clicked() {
+                        open = Some(names[pick].clone());
+                    }
                     let has = screens.iter().any(|(_, z)| z.is_some());
                     ui.label(if has { "GUI" } else { "none (dark in Play)" });
                     ui.add_space(12.0);
@@ -72,6 +84,9 @@ impl App {
                 });
                 ui.data_mut(|d| d.insert_temp(id, pick));
             }
+        }
+        if let Some(face) = open {
+            self.open_gui_editor(o, &face);
         }
         if let Some((face, on)) = wanted {
             if let Some(c) = gui_props::zoom_command(&self.ed.world, o, &face, on) {

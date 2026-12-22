@@ -34,6 +34,10 @@ const FONTS: [(&str, &str); 7] = [
     ("LCD AT&T Phone Time/Date", "LCDAT&TPhoneTimeDate.ttf"),
     ("VT323", "VT323-Regular.ttf"),
 ];
+/// `decal_text.font_names()`.
+pub fn font_names() -> [&'static str; FONTS.len()] {
+    FONTS.map(|(name, _)| name)
+}
 const DEFAULT_FONT: &str = "Fio UI";
 const TERMINAL_FONT: &str = "VT323";
 
@@ -738,6 +742,43 @@ impl Baker {
         }
     }
 
+    /// `_with_glow`'s two halos of `ink`, the wide one first.
+    fn glow(ink: &Picture, layout: &Map, scale: f32) -> (Picture, Picture) {
+        let radius = (gui::terminal_size(layout) as f32 * scale * 0.12).max(1.0);
+        let mut wide = ink.blurred(radius * 4.0);
+        wide.fade(0.45);
+        let mut glow = ink.blurred(radius);
+        glow.fade(0.9);
+        (wide, glow)
+    }
+
+    /// `bake_element(layout, element, lookup)`: element `index` alone on
+    /// transparency, the size of its rectangle (an animated element's
+    /// picture: whoever shows it moves it). `None` for an empty one.
+    pub fn bake_element(&mut self, layout: &Map, index: usize, view: &ElementView) -> Option<Picture> {
+        let e = gui::elements(layout).get(index)?.as_object()?;
+        let (cw, ch) = gui::canvas_size(layout);
+        let scale = (gui::MAX_BAKE_SIDE as f32 / cw.max(ch) as f32).min(1.0);
+        let (_, _, ew, eh) = gui::element_rect(e);
+        let side = |v: f64| (v as f32 * scale).round();
+        let (w, h) = (side(ew), side(eh));
+        // An element larger than the largest canvas is not drawn whole.
+        if w < 1.0 || h < 1.0 || w > 4096.0 || h > 4096.0 {
+            return None;
+        }
+        let mut pic = Picture::new(w as u32, h as u32, [0, 0, 0, 0]);
+        let r = (0.0, 0.0, w, h);
+        if !gui::is_terminal(layout) {
+            self.draw_element(&mut pic, layout, e, view, scale, r);
+            return Some(pic);
+        }
+        self.draw_terminal_element(&mut pic, layout, e, view, scale, r);
+        let (mut out, glow) = Self::glow(&pic, layout, scale);
+        out.composite(&glow, 0, 0);
+        out.composite(&pic, 0, 0);
+        Some(out)
+    }
+
     fn bake_terminal(&mut self, layout: &Map, views: &[ElementView], scale: f32, w: u32, h: u32) -> Picture {
         let (ink_rgb, glass) = Self::phosphor(layout);
         // `_terminal_glass`: the glass's tint, darker toward its edges, a
@@ -779,12 +820,7 @@ impl Baker {
                 let r = (x as f32 * scale, y as f32 * scale, (x + ew) as f32 * scale, (y + eh) as f32 * scale);
                 self.draw_terminal_element(&mut ink, layout, e, v, scale, r);
             }
-            // `_with_glow`.
-            let radius = (gui::terminal_size(layout) as f32 * scale * 0.12).max(1.0);
-            let mut wide = ink.blurred(radius * 4.0);
-            wide.fade(0.45);
-            let mut glow = ink.blurred(radius);
-            glow.fade(0.9);
+            let (wide, glow) = Self::glow(&ink, layout, scale);
             pic.composite(&wide, 0, 0);
             pic.composite(&glow, 0, 0);
             pic.composite(&ink, 0, 0);
