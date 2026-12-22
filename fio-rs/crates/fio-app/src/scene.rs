@@ -1346,36 +1346,30 @@ impl Scene {
         // each portal's view does.
         let now = session.map_or(0.0, |s| s.render_clock());
         let glasses = self.glasses.as_deref();
-        // Player 2 always wears the classic pair (`glasses.world_glasses`).
+        // Everyone but the first wears the classic pair
+        // (`glasses.world_glasses`).
         let classic = crate::sprites::glasses_path("");
-        let figure = |body: Body| Figure {
-            player: 0,
+        let figure = |player: usize, body: Body| Figure {
+            player: player as u32,
             body,
-            glasses,
+            glasses: glasses.map(|own| if player == 0 { own } else { classic.as_str() }),
         };
-        let two = session
-            .filter(|_| self.eye2.is_some())
-            .and_then(|s| s.player2_body())
-            .map(|body| Figure {
-                player: 1,
-                body,
-                glasses: glasses.map(|_| classic.as_str()),
-            });
-        let shown: Vec<Figure> = session
-            .and_then(|s| s.view().body)
-            .into_iter()
-            .map(figure)
-            .collect();
-        let own_eyes = shown.is_empty();
-        let shown: Vec<Figure> = shown.into_iter().chain(two.clone()).collect();
+        let count = session.map_or(0, |s| s.players.len());
+        // Each player as everyone else and every mirror sees them, and as
+        // their own camera shows them (Third Person, Overhead).
+        let seen = |i: usize| session.and_then(|s| s.body_seen(i)).map(|b| figure(i, b));
+        let own = |i: usize| {
+            let there = session.filter(|_| i < count);
+            there.and_then(|s| s.view_of(i).body).map(|b| figure(i, b))
+        };
+        let others: Vec<Figure> = (0..count).filter_map(seen).collect();
+        let view_of = |i: usize| {
+            let rest = others.iter().filter(move |f| f.player != i as u32).cloned();
+            own(i).into_iter().chain(rest).collect::<Vec<_>>()
+        };
+        let own_eyes = [0, 1].map(|i| own(i).is_none());
         self.sprites
-            .set_players(&shown, eye, now, textures.as_mut());
-        let others: Vec<Figure> = session
-            .and_then(|s| s.reflected_body())
-            .into_iter()
-            .map(figure)
-            .chain(two)
-            .collect();
+            .set_players(&view_of(0), eye, now, textures.as_mut());
         // Each player's eye, and the pairs it looks through.
         let mut through = Vec::new();
         self.sprites.portal_second = 0;
@@ -1397,7 +1391,7 @@ impl Scene {
         for (player, pair, from) in &through {
             let mut seen = others.clone();
             // Glasses on: a mirror of who looks in from their own eyes.
-            if self.portals[pair.0].glasses && (own_eyes || *player == 1) {
+            if self.portals[pair.0].glasses && own_eyes[*player as usize] {
                 if let Some(me) = seen.iter_mut().find(|f| f.player == *player) {
                     me.body = crate::portal_views::reflected(&self.portals, *pair, &me.body);
                 }
@@ -1408,10 +1402,9 @@ impl Scene {
         self.sprites
             .portal_views
             .extend(through.iter().map(|(_, pair, _)| *pair));
-        // Player 2's own view: Player 1, not itself.
+        // The second player's own view.
         if let Some(eye) = self.eye2 {
-            let one = others.iter().filter(|f| f.player == 0).cloned();
-            views.push((eye, one.collect()));
+            views.push((eye, view_of(1)));
         }
         self.sprites.set_views(&views, now, textures.as_mut());
         let sprites = self.sprites.update_with_pick(

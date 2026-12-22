@@ -11,7 +11,7 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | Key | Editor | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `monster_type` | **Monster Type** | `human` / `flying` | `human` | Sprite family and behaviour (`MONSTER_TYPES`). Changing it resets the sprite size and variant. |
-| `variant` | **Variant** | string | `<None>` | Sprite variant folder (`assets/sprites/monsters/<type>/<variant>/`). |
+| `variant` | **Variant** | string | `<None>` | Sprite variant folder (`assets/sprites/monsters/<type>/<variant>/`). `variant1` for both types; *new in 4.0:* the soldier also comes in `red`, `blue` and `yellow`, `variant1` in `variant1_red` and `variant1_blue`, and `hazmat` wears an orange hazmat suit. |
 | `monster_id` | | int | `0` | Stored number shown among the main properties. |
 | `angle` | | float (degrees) | `0.0` | Authored facing. |
 | `health` | | int | `100` | Hit points. |

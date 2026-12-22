@@ -21,7 +21,7 @@
 use super::{after, stow, Soma, SyncWrite};
 use crate::gravity_volumes::GravityVolumes;
 use crate::grid::SpatialGrid;
-use crate::player::Player;
+use super::player::SteppedPlayer;
 use crate::rigid::{self, bodies::Contacts, step::StepScratch};
 
 /// The fixed step's reused buffers.
@@ -87,7 +87,7 @@ impl Soma {
     /// (`drain_events`, `drain_notices`), the player shoved or crushed.
     /// `placement(row)` is the row's entity's `(origin, rotation)` (a
     /// carried body's, `_refresh_carried`); `intact(row)` is as for
-    /// [`Soma::sync`]; `ground` the row whose proxy the player stands on.
+    /// [`Soma::sync`]; `players` those whose bodies touch these, in order.
     /// `audit` is set to the rows the host should `_audit_flags` (empty
     /// but every `AUDIT_FLAGS_EVERY` steps).
     #[allow(clippy::too_many_arguments)]
@@ -95,8 +95,7 @@ impl Soma {
         &mut self,
         grid: &SpatialGrid,
         field: Option<&GravityVolumes>,
-        player: Option<&mut Player>,
-        ground: Option<usize>,
+        players: &mut [SteppedPlayer<'_>],
         placement: P,
         mut intact: I,
         writes: &mut Vec<SyncWrite>,
@@ -226,13 +225,17 @@ impl Soma {
             );
         }
         self.publish(&sc.moving);
-        if let Some(player) = player {
+        if !players.is_empty() {
             let prev_position = std::mem::take(&mut self.prev_position);
             let prev_orientation = std::mem::take(&mut self.prev_orientation);
             let prev = self
                 .prev_valid
                 .then_some((prev_position.as_slice(), prev_orientation.as_slice()));
-            self.player_after(grid, player, ground, prev, &mut intact, writes);
+            for p in players {
+                self.set_player_axes(p.body.gravity_frame.as_ref());
+                self.player_after(grid, p.body, p.ground, prev, &mut intact, writes);
+                p.crushed |= std::mem::take(&mut self.player_crushed);
+            }
             self.prev_position = prev_position;
             self.prev_orientation = prev_orientation;
         }

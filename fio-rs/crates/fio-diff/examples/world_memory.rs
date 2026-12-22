@@ -93,7 +93,7 @@ fn tour(
         for i in 0..n {
             let f = i as f64 / n as f64;
             let at = |k: usize| (leg[0][k] + (leg[1][k] - leg[0][k]) * f) as f32;
-            p.player.pos = [at(0), at(1), at(2)].into();
+            p.players.body.pos = [at(0), at(1), at(2)].into();
             let t = Instant::now();
             p.step(w, &TickInput::trace_play(1));
             p.step_monster_ai(w);
@@ -165,7 +165,7 @@ fn play(path: &str, disk: bool) {
     }
     let mut p = session.unwrap();
     s.say("Play");
-    let from = p.player.pos;
+    let from = p.players.body.pos;
     let home = [from.x as f64, from.y as f64, from.z as f64];
     let idle = |p: &mut PlaySession, w: &mut World, n: usize| {
         for _ in 0..n {

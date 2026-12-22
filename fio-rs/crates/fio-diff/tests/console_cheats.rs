@@ -10,7 +10,7 @@ fn run(notarget: bool, ticks: u64) -> (f64, Vec<String>) {
     let mut world = load_world(&workspace_root().join("../maps/MonsterTest.json")).unwrap();
     let mut s = PlaySession::start(&mut world).expect("MonsterTest has a PlayerStart");
     // Every monster awake, beside the player.
-    let p = s.player.pos;
+    let p = s.players.body.pos;
     let monsters: Vec<_> =
         (0..world.things.len()).filter(|&r| &*world.things.kind[r] == "monster").map(|r| world.things.handle(r)).collect();
     for (i, &h) in monsters.iter().enumerate() {
@@ -26,7 +26,7 @@ fn run(notarget: bool, ticks: u64) -> (f64, Vec<String>) {
         s.step_monster_ai(&mut world);
         // The console takes what map logic queued (the app runs it then).
         queued.append(&mut s.gameplay.state.console_commands);
-        s.monsters.combat.notarget = notarget;
+        s.players.vitals.notarget = notarget;
     }
     (s.player_health(), queued)
 }

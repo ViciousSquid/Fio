@@ -33,11 +33,11 @@ use fio_ai::host::{
     PATH_NODE_KIND,
 };
 use fio_ai::projectile::{owner_key, ProjectileStore};
-use fio_ai::rng::{pain_sound_index, PyRandom};
+use fio_ai::rng::PyRandom;
 use fio_ai::{Cx, MonsterAi};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use fio_physics::{Player, SpatialGrid};
+use fio_physics::SpatialGrid;
 use fio_world::{Handle, ObjectRef, World};
 
 use std::path::Path;
@@ -50,26 +50,17 @@ use crate::explosions::{Blame, Explosions};
 use crate::gameplay::Gameplay;
 use crate::index::EntityIndex;
 use crate::io_host::Parts;
+use crate::players::{PlayerSlot, Players};
 use crate::writes::{diff_records, WriteLog};
 
 /// `random.seed(1234)`: how the trace harness (`tools/trace_play.py`) seeds
 /// Python's `random` before Play. A game seeds [`Monsters::rng`] itself.
 pub const TRACE_SEED: i128 = 1234;
 
-/// The player's side of combat (`LogicPlayer` health fields) and what the
-/// AI's host needs besides the world.
+/// What monsters and players fight with that is no one player's (each
+/// player's health is in its slot: `crate::players::Vitals`).
 #[derive(Debug)]
 pub struct Combat {
-    /// `player_health` (100 at Play start).
-    pub health: f64,
-    pub armor: f64,
-    pub god_mode: bool,
-    pub buddha_mode: bool,
-    /// `player_runtime.notarget` (console `notarget`): monsters ignore the
-    /// player.
-    pub notarget: bool,
-    /// `player_dead`: set when a monster tick ends with no health left.
-    pub dead: bool,
     /// Python's module-level `random`.
     pub rng: PyRandom,
     /// `LogicCombat._gunfire_events`.
@@ -80,90 +71,40 @@ pub struct Combat {
     /// monster's projectiles are drawn with (by owner key, as the store's
     /// `owner_id`), set by its latest shot (`note_projectile_sprite`).
     pub projectile_sprites: Vec<(i64, String)>,
-    /// Pain cries queued (index into `PAIN_SOUNDS`), newest last.
-    pub last_pain: Option<usize>,
     /// `LogicCombat.projectile_damage_owner`: the monster whose projectile
     /// is being applied now.
     pub projectile_owner: Option<Handle>,
-    /// `player_runtime.damage_marks`: where the last hits that hurt the
-    /// player came from (at most [`DAMAGE_MARKS_KEPT`]), oldest first, each
-    /// with its hit number ([`Combat::hits`] when it landed). The HUD dates
-    /// a mark by the frame that first sees its number (Python stamps it
-    /// with `perf_counter`) and fades it over `DAMAGE_MARK_TIME`.
-    pub damage_marks: std::collections::VecDeque<([f64; 3], u64)>,
-    /// Hits with a source that hurt the player, this session.
-    pub hits: u64,
 }
-
-/// `LogicTriggers.DAMAGE_MARKS_KEPT`.
-pub const DAMAGE_MARKS_KEPT: usize = 8;
 
 impl Combat {
     fn new() -> Self {
         Combat {
-            health: 100.0,
-            armor: 0.0,
-            god_mode: false,
-            buddha_mode: false,
-            notarget: false,
-            dead: false,
             rng: PyRandom::new(TRACE_SEED),
             noise: NoiseLog::default(),
             projectiles: ProjectileStore::default(),
             projectile_sprites: Vec::new(),
-            last_pain: None,
             projectile_owner: None,
-            damage_marks: std::collections::VecDeque::new(),
-            hits: 0,
         }
     }
+}
 
-    /// `_apply_player_damage(damage)` with its cry queued, heard from
-    /// `at` (the player's position as the blow lands); `source` is
-    /// `damage_source` (where the blow came from, for the HUD's marks).
-    pub fn hurt_player(&mut self, damage: f64, source: Option<[f64; 3]>, at: [f64; 3], sounds: &mut Vec<crate::sounds::SoundRequest>) {
-        if let Some(file) = self.apply_player_damage_from(damage, source) {
-            sounds.push(crate::sounds::cry(file, at));
-        }
+/// A player as the AI sees them.
+fn view_of(p: &PlayerSlot) -> PlayerView {
+    PlayerView {
+        id: p.id,
+        pos: p.body.pos,
+        camera_height: p.body.camera_height,
+        notarget: p.vitals.notarget,
+        dead: p.vitals.dead,
+        up: p.body.gravity_frame.as_ref().map(|f| f.up),
     }
+}
 
-    /// `_apply_player_damage(damage)` with no `damage_source`: the cry it
-    /// plays, if any.
-    pub fn apply_player_damage(&mut self, damage: f64) -> Option<&'static str> {
-        self.apply_player_damage_from(damage, None)
-    }
-
-    /// `player_runtime.damage_source = source;
-    /// trigger_runtime._apply_player_damage(damage)`: a blow that hurts
-    /// leaves a damage mark where it came from. Returns the cry it plays,
-    /// if any (the death cry for the blow that kills, else a pain cry drawn).
-    pub fn apply_player_damage_from(&mut self, damage: f64, source: Option<[f64; 3]>) -> Option<&'static str> {
-        if self.god_mode {
-            return None;
-        }
-        let was_alive = self.health > 0.0;
-        let absorbed = self.armor.min(if damage > 0.0 { damage } else { 0.0 });
-        self.armor -= absorbed;
-        let left = self.health - (damage - absorbed);
-        self.health = if left > 0.0 { left } else { 0.0 };
-        if self.buddha_mode && self.health < 2.0 {
-            self.health = 2.0;
-        }
-        let became_dead = was_alive && self.health <= 0.0;
-        if let (true, Some(at)) = (was_alive && damage > 0.0, source) {
-            self.hits += 1;
-            self.damage_marks.push_back((at, self.hits));
-            while self.damage_marks.len() > DAMAGE_MARKS_KEPT {
-                self.damage_marks.pop_front();
-            }
-        }
-        if was_alive && damage > 0.0 && !became_dead {
-            // `random.choice(PAIN_SOUNDS)`; the death cry draws nothing.
-            let i = pain_sound_index(&mut self.rng);
-            self.last_pain = Some(i);
-            return Some(crate::sounds::PAIN_SOUNDS[i]);
-        }
-        (became_dead && damage > 0.0).then_some(crate::sounds::DEATH_SOUND)
+/// All of them, when there are several.
+fn views_of(players: &Players) -> Vec<PlayerView> {
+    match players.len() {
+        1 => Vec::new(),
+        _ => players.iter().map(view_of).collect(),
     }
 }
 
@@ -175,7 +116,7 @@ struct Host<'a> {
     /// The session's I/O manager and gameplay state (the door table).
     gameplay: &'a mut Gameplay,
     log: &'a mut WriteLog,
-    player: &'a mut Player,
+    players: &'a mut Players,
     solver: &'a GeoCache,
     cutscene: &'a mut CutsceneRuntime,
     root: &'a Path,
@@ -194,7 +135,7 @@ impl MonsterHost for Host<'_> {
             world,
             index: &mut *self.index,
             writes: &mut *self.log,
-            player: &mut *self.player,
+            players: &mut *self.players,
             solver: self.solver,
             cutscene: &mut *self.cutscene,
             root: self.root,
@@ -265,8 +206,7 @@ impl MonsterHost for Host<'_> {
         true
     }
     fn damage_player(&mut self, _world: &mut World, damage: f64, source: [f64; 3]) {
-        let at = crate::sounds::player_at(self.player);
-        self.combat.hurt_player(damage, Some(source), at, &mut self.gameplay.state.sounds);
+        self.players.hurt(damage, Some(source), &mut self.combat.rng, &mut self.gameplay.state.sounds);
     }
     fn queue_sound(&mut self, file: &str, volume: f64, monster: Handle) {
         use crate::sounds::{Owner, Play, SoundRequest};
@@ -313,7 +253,7 @@ impl MonsterHost for Host<'_> {
     fn player_projectiles(&self) -> Vec<fio_ai::host::InFlight> {
         let p = &self.combat.projectiles;
         (0..p.len())
-            .filter(|&i| p.owner_id[i] == fio_ai::projectile::PLAYER_PROJECTILE_OWNER)
+            .filter(|&i| fio_ai::projectile::owner_player(p.owner_id[i]).is_some())
             .map(|i| fio_ai::host::InFlight {
                 pos: p.pos[i],
                 vel: p.vel[i],
@@ -321,11 +261,14 @@ impl MonsterHost for Host<'_> {
             })
             .collect()
     }
+    fn act_as_player(&mut self, id: u32) {
+        self.players.act_as_id(id);
+    }
     fn player_health(&self) -> f64 {
-        self.combat.health
+        self.players.vitals.health
     }
     fn player_died(&mut self, _world: &mut World) {
-        self.combat.dead = true;
+        self.players.vitals.dead = true;
     }
     fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
         let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
@@ -476,7 +419,7 @@ impl Monsters {
             world,
             index,
             writes: log,
-            player,
+            players,
             solver,
             cutscene,
             root,
@@ -486,25 +429,20 @@ impl Monsters {
             // `MonsterAI.update` runs with no monsters too: its death check
             // (after all monsters processed) still notices a player killed
             // by anything else -- a trigger, a crushing body.
-            if self.combat.health <= 0.0 && !self.combat.dead {
-                self.combat.dead = true;
+            for p in players.iter_mut().filter(|p| p.vitals.health <= 0.0) {
+                p.vitals.dead = true;
             }
             return;
         }
-        let view = PlayerView {
-            pos: player.pos,
-            camera_height: player.camera_height,
-            notarget: self.combat.notarget,
-            dead: self.combat.dead,
-            up: player.gravity_frame.as_ref().map(|f| f.up),
-        };
+        let view = view_of(players);
+        let everyone = views_of(players);
         let mut host = Host {
             combat: &mut self.combat,
             index,
             now,
             gameplay,
             log: &mut *log,
-            player,
+            players,
             solver,
             cutscene,
             root,
@@ -516,6 +454,7 @@ impl Monsters {
             grid,
             host: &mut host,
             player: view,
+            players: everyone,
             gravity: DEFAULT_GRAVITY,
         };
         self.ai.update(&mut cx, delta, &self.handles);
@@ -537,26 +476,21 @@ impl Monsters {
             world,
             index,
             writes: log,
-            player,
+            players,
             solver,
             cutscene,
             root,
         } = parts;
         self.refresh(world);
-        let view = PlayerView {
-            pos: player.pos,
-            camera_height: player.camera_height,
-            notarget: self.combat.notarget,
-            dead: self.combat.dead,
-            up: player.gravity_frame.as_ref().map(|f| f.up),
-        };
+        let view = view_of(players);
+        let everyone = views_of(players);
         let mut host = Host {
             combat: &mut self.combat,
             index,
             now,
             gameplay,
             log: &mut *log,
-            player,
+            players,
             solver,
             cutscene,
             root,
@@ -568,6 +502,7 @@ impl Monsters {
             grid,
             host: &mut host,
             player: view,
+            players: everyone,
             gravity: DEFAULT_GRAVITY,
         };
         let out = f(&mut self.ai, &mut cx);
@@ -651,31 +586,6 @@ fn sync_shadow(shadow: &mut Map, now: &Map) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn damage_takes_armor_first_and_draws_one_pain_cry() {
-        let mut c = Combat::new();
-        let mut reference = PyRandom::new(TRACE_SEED);
-        c.armor = 15.0;
-        c.apply_player_damage(10.0);
-        assert_eq!((c.health, c.armor), (100.0, 5.0));
-        assert_eq!(c.last_pain, Some(pain_sound_index(&mut reference)));
-        c.apply_player_damage(10.0);
-        assert_eq!((c.health, c.armor), (95.0, 0.0));
-        assert_eq!(c.last_pain, Some(pain_sound_index(&mut reference)));
-        c.buddha_mode = true;
-        c.apply_player_damage(500.0);
-        assert_eq!(c.health, 2.0);
-        c.buddha_mode = false;
-        let before = c.last_pain;
-        c.apply_player_damage(500.0);
-        assert_eq!(c.health, 0.0);
-        assert_eq!(c.last_pain, before, "the death cry draws nothing");
-        c.god_mode = true;
-        c.health = 50.0;
-        c.apply_player_damage(20.0);
-        assert_eq!(c.health, 50.0);
-    }
 
     #[test]
     fn sync_shadow_tracks_sets_moves_and_removes() {

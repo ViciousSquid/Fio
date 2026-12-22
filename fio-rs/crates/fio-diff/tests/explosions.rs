@@ -66,10 +66,10 @@ fn state(s: &mut PlaySession, world: &World) -> Map {
     let ex = &s.explosions;
     let mut out = Map::new();
     out.insert("rng", f(s.monsters.combat.rng.clone().random()));
-    let p = &s.player;
+    let p = &s.players.body;
     let mut player = Map::new();
-    player.insert("health", f(s.monsters.combat.health));
-    player.insert("armor", f(s.monsters.combat.armor));
+    player.insert("health", f(s.players.vitals.health));
+    player.insert("armor", f(s.players.vitals.armor));
     player.insert("pos", vec3([p.pos.x as f64, p.pos.y as f64, p.pos.z as f64]));
     player.insert(
         "vel",

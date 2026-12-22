@@ -89,7 +89,7 @@ impl DebugDraw {
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
                             format,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            blend: Some(super::mark_blend(b, format)),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),

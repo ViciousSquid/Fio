@@ -31,7 +31,7 @@ fn tick(s: &mut PlaySession, world: &mut World, frame: &Value) {
         s.fire_input(world, io[0].as_str().unwrap(), io[1].as_str().unwrap(), "");
     }
     if let Some(look) = frame.get("look").and_then(Value::as_array) {
-        (s.player.angle, s.player.pitch) = (look[0].as_f64().unwrap(), look[1].as_f64().unwrap());
+        (s.players.body.angle, s.players.body.pitch) = (look[0].as_f64().unwrap(), look[1].as_f64().unwrap());
     }
     let input = TickInput { use_key: frame.get("use").is_some_and(Value::truthy), ..Default::default() };
     s.step(world, &input);
@@ -50,8 +50,8 @@ fn putting_away_is_pythons_tick_for_tick() {
     for (i, frame) in fixture.get("frames").unwrap().as_array().unwrap().iter().enumerate() {
         tick(&mut s, &mut world, frame);
         let hud = frame.get("hud").and_then(Value::as_str).unwrap().replace("[E]", "[RMB]");
-        assert_eq!(s.gameplay.state.interaction.hud_message, hud, "tick {i}");
-        let held = s.pickups.held_thing().map(|h| world.things.names[world.things.row(h).unwrap()].to_string());
+        assert_eq!(s.players.hud.hud_message, hud, "tick {i}");
+        let held = s.players.hands.held_thing().map(|h| world.things.names[world.things.row(h).unwrap()].to_string());
         assert_eq!(held.as_deref(), frame.get("held").and_then(Value::as_str), "tick {i}");
         let fired: Vec<Value> = std::mem::take(s.gameplay.state.outputs.as_mut().unwrap())
             .into_iter()
@@ -94,7 +94,7 @@ fn what_is_put_away_is_in_a_saved_game() {
     for frame in &fixture.get("frames").unwrap().as_array().unwrap()[..200] {
         tick(&mut s, &mut world, frame);
     }
-    let shown = |s: &PlaySession, w: &World| s.pickups.tidy_line(w, &s.player, false);
+    let shown = |s: &PlaySession, w: &World| s.pickups.tidy_line(w, &s.players[0], false);
     assert_eq!(shown(&s, &world).as_deref(), Some("Tidied: 1/4"));
     let book = find(&world, "book1");
     let slot = world.things.pos[world.things.row(book).unwrap()];

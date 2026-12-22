@@ -697,3 +697,25 @@ fn the_limit_is_deep_enough_and_reset_clears_the_guard() {
     assert_eq!(io.chain_depth(), 0);
     assert!(!io.chain_aborted());
 }
+
+// --- the console's words (Rust only) ---------------------------------------------------
+
+#[test]
+fn explained_lines_say_the_value_who_and_why_not() {
+    let mut n = Net::new();
+    n.add("button", Some("is_trigger"));
+    n.add("door", Some("is_door"));
+    n.add("walker", None);
+    n.connect("button", "OnTrigger", "door", |c| c);
+    recording_handler(&mut n.io, &n.log, "door", "Fire");
+    let (b, w) = (n.by("button"), n.by("walker"));
+    let said = |n: &mut Net| std::mem::take(&mut n.host.log).into_iter().filter(|(c, _)| c == "IO").map(|(_, m)| m).collect::<Vec<_>>();
+    n.io.fire_output(&mut n.host, b, "OnTrigger", Some("5"), Some(w));
+    assert_eq!(said(&mut n), ["button.OnTrigger -> door.Fire"], "Python's words");
+    n.io.explain = true;
+    n.io.fire_output(&mut n.host, b, "OnTrigger", Some("5"), Some(w));
+    assert_eq!(said(&mut n), ["button.OnTrigger -> door.Fire = 5 by walker"]);
+    let d = n.by("door");
+    n.io.deliver_input(&mut n.host, d, "door", "Opne", "", None, "", "");
+    assert_eq!(said(&mut n), ["door.Opne: nothing done, a door has no such input"]);
+}

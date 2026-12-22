@@ -129,7 +129,7 @@ fn data(d: &fio_logic::StateMap) -> Value {
 fn beside(world: &World, session: &PlaySession, commands: &[Value], levels: &[Value]) -> Map {
     let index = session.entity_index();
     let mut out = Map::new();
-    let p = &session.player;
+    let p = &session.players.body;
     out.insert(
         "player",
         floats(

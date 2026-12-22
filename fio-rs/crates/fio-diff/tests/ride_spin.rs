@@ -26,7 +26,7 @@ fn a_player_on_a_turntable_turns_with_it() {
         s.step(&mut world, &TickInput::default());
     }
     assert_eq!(
-        s.player.ground_object,
+        s.players.body.ground_object,
         Some(Ground::Brush(table)),
         "the player stands on the turntable"
     );
@@ -37,13 +37,13 @@ fn a_player_on_a_turntable_turns_with_it() {
             .runtime(table)
             .expect("the turntable turns")
     };
-    let (r0, p0, yaw0) = (rt(&s), s.player.pos, s.player.angle);
+    let (r0, p0, yaw0) = (rt(&s), s.players.body.pos, s.players.body.angle);
     for _ in 0..120 {
         s.step(&mut world, &TickInput::default());
     }
-    let (r1, p1, yaw1) = (rt(&s), s.player.pos, s.player.angle);
+    let (r1, p1, yaw1) = (rt(&s), s.players.body.pos, s.players.body.angle);
     assert_eq!(
-        s.player.ground_object,
+        s.players.body.ground_object,
         Some(Ground::Brush(table)),
         "still on it"
     );

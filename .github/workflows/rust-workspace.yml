@@ -162,6 +162,12 @@ jobs:
         working-directory: fio-rs
         run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
 
+      # The system's menu bar, driven on the main thread (native_menu.rs).
+      - name: Test the macOS menu bar
+        if: runner.os == 'macOS'
+        working-directory: fio-rs
+        run: cargo test -p fio-app --test macos_menu
+
       - name: Leave no build files (own Mac)
         if: ${{ always() && runner.environment == 'self-hosted' }}
         run: rm -rf "$GITHUB_WORKSPACE/fio-rs/target"

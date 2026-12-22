@@ -19,6 +19,7 @@
 //! nothing and allocates nothing.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::time::Instant;
 
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Rect, Stroke, TextureHandle};
@@ -106,6 +107,9 @@ pub(crate) struct KeyHud {
     /// `_play_mode_hint`: shown since.
     hint_since: Option<Instant>,
     pub(crate) place: PromptPlace,
+    /// What the use key is called on this view, where it is not the right
+    /// mouse button (the second player's).
+    pub(crate) use_label: Option<&'static str>,
 }
 
 impl KeyHud {
@@ -134,11 +138,18 @@ impl KeyHud {
         match gui_prompt {
             Some(action) => {
                 self.message.clear();
-                self.message.push_str("[RMB] ");
-                self.message.push_str(action);
+                let _ = write!(self.message, "[{}] {action}", self.use_label.unwrap_or("RMB"));
                 self.item = None;
             }
             None => {
+                let ours;
+                let message = match (self.use_label, message.strip_prefix("[RMB]")) {
+                    (Some(label), Some(rest)) => {
+                        ours = format!("[{label}]{rest}");
+                        &ours
+                    }
+                    _ => message,
+                };
                 if self.message != message {
                     self.message.clear();
                     self.message.push_str(message);
@@ -148,6 +159,12 @@ impl KeyHud {
                 }
             }
         }
+    }
+
+    /// Lend or take back the pictures: two views, one set of them.
+    pub(crate) fn swap_images(&mut self, other: &mut KeyHud) {
+        std::mem::swap(&mut self.images, &mut other.images);
+        std::mem::swap(&mut self.assets, &mut other.assets);
     }
 
     /// `show_key_tip(text)`: whether it named a key.

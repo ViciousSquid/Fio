@@ -192,6 +192,6 @@ struct CO { @builtin(position) pos: vec4<f32>, @location(0) c: vec3<f32> };
 }
 // Advanced: the colour as scene light (the HDR target holds linear light).
 @fragment fn collision_fs_hd(i: CO) -> @location(0) vec4<f32> {
-    return vec4<f32>(display_to_scene(i.c), 1.0);
+    return vec4<f32>(display_to_scene(i.c), -1.0);
 }
 "#;

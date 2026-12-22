@@ -371,7 +371,7 @@ fn cam_picks_a_camera_or_steps_to_the_next() {
     // The Cam box's choice while editing is what Play starts with.
     a.set_camera_mode(ThirdPerson);
     a.toggle_play();
-    let mode = |a: &App| a.session.as_ref().unwrap().play_camera.mode();
+    let mode = |a: &App| a.session.as_ref().unwrap().players.camera.mode();
     assert_eq!(mode(&a), ThirdPerson);
     assert_eq!(run(&mut a, "cam 1"), ["[Info] Camera tweening to First Person over 1s"]);
     for (line, want, said) in [
@@ -398,10 +398,10 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     a.toggle_play();
     assert!(a.session.is_some(), "the map has a PlayerStart");
     assert_eq!(run(&mut a, "noclip"), ["[Info] Noclip set to OFF"]);
-    assert!(!a.session.as_ref().unwrap().player.physics_enabled);
+    assert!(!a.session.as_ref().unwrap().players.body.physics_enabled);
     assert_eq!(run(&mut a, "physics on"), ["[Info] Physics set to ON"]);
     assert_eq!(run(&mut a, "physics"), ["[Info] Physics set to OFF"]);
-    assert!(!a.session.as_ref().unwrap().player.physics_enabled);
+    assert!(!a.session.as_ref().unwrap().players.body.physics_enabled);
     // What is deleted in Play comes back at Stop.
     assert_eq!(run(&mut a, "delete lamp"), ["[Info] Deleted entity: lamp"]);
     a.toggle_play();
@@ -764,4 +764,24 @@ fn a_renderer_switch_is_a_toast() {
     let cards: Vec<_> = a.ui.console.entries().iter().filter(|e| matches!(e, Entry::Toast { .. })).collect();
     let [Entry::Toast { level, text, category, .. }] = cards[..] else { panic!("one card") };
     assert_eq!((*level, text.as_str(), category.as_deref()), (ToastLevel::Success, "Renderer: Advanced", Some("Renderer")));
+}
+
+/// The console's main purpose: Play's I/O, from the first output on.
+#[test]
+fn play_tells_the_console_what_set_off_what() {
+    let mut a = app("io-lines");
+    run(&mut a, "connect start OnPlayerSpawn lamp TurnOn");
+    run(&mut a, "connect lamp OnTurnedOff lamp2 TurnOff");
+    a.toggle_play();
+    a.run_map_commands();
+    let io = |a: &App| {
+        let lines = a.ui.console.entries().iter();
+        lines.filter_map(|e| matches!(e, Entry::Log { category, .. } if category == "IO").then(|| e.plain())).collect::<Vec<_>>()
+    };
+    let said = io(&a);
+    assert!(said.iter().any(|l| l.contains("start.OnPlayerSpawn -> lamp.TurnOn")), "{said:#?}");
+    run(&mut a, "fire lamp TurnOff");
+    a.run_map_commands();
+    let said = io(&a);
+    assert!(said.iter().any(|l| l.contains("lamp.OnTurnedOff -> lamp2.TurnOff")), "{said:#?}");
 }

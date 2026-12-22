@@ -283,7 +283,7 @@ impl App {
         }
         let seconds = timed.unwrap_or(1.0);
         let s = self.session.as_mut().unwrap();
-        let mode = target.unwrap_or_else(|| s.play_camera.mode().next());
+        let mode = target.unwrap_or_else(|| s.players.camera.mode().next());
         s.change_camera(mode, seconds);
         self.ui.camera_mode = mode;
         let name = mode.name();
@@ -302,7 +302,7 @@ impl App {
         if !self.require_play("noclip") {
             return;
         }
-        let p = &mut self.session.as_mut().unwrap().player;
+        let p = &mut self.session.as_mut().unwrap().players.body;
         p.physics_enabled = !p.physics_enabled;
         let state = if p.physics_enabled { "ON" } else { "OFF" };
         self.ui.status = format!("Noclip: {state}");
@@ -315,7 +315,7 @@ impl App {
             return;
         }
         let arg = if a.is_empty() { "toggle".to_string() } else { a.trim().to_lowercase() };
-        let p = &mut self.session.as_mut().unwrap().player;
+        let p = &mut self.session.as_mut().unwrap().players.body;
         p.physics_enabled = match arg.as_str() {
             "on" | "1" | "true" => true,
             "off" | "0" | "false" => false,

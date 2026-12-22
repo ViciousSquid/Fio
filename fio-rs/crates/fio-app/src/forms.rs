@@ -677,7 +677,8 @@ pub fn spawns_fire(p: &Map) -> bool {
 pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
 pub fn monster_variants(kind: &str) -> &'static [&'static str] {
     match kind {
-        "human" | "flying" => &["<None>", "variant1"],
+        "human" => &["<None>", "variant1", "red", "blue", "yellow", "variant1_red", "variant1_blue", "hazmat"],
+        "flying" => &["<None>", "variant1"],
         _ => &["<None>"],
     }
 }

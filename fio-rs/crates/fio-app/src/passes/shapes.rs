@@ -54,7 +54,7 @@ fn pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: (!opaque).then_some(wgpu::BlendState::ALPHA_BLENDING),
+                blend: (!opaque).then_some(super::mark_blend(b, format)),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

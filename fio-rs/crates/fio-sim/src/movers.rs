@@ -322,6 +322,18 @@ pub struct FallbackDoor {
     pub open_timer: f64,
 }
 
+/// What each player stands on, by place ([`MoverCtx::grounds`]).
+pub type Grounds = [Option<Handle>; crate::players::MAX_PLAYERS];
+
+/// Every player `on` says stands on `brush` moves with it.
+fn carry_riders<C: MoverCtx>(cx: &mut C, on: &Grounds, brush: Handle, d: [f64; 3]) {
+    for (place, ground) in on.iter().enumerate() {
+        if *ground == Some(brush) {
+            cx.carry_player(place, d);
+        }
+    }
+}
+
 /// What a tick of the table needs from the session.
 pub trait MoverCtx {
     fn table(&mut self) -> &mut MoverTable;
@@ -335,11 +347,11 @@ pub trait MoverCtx {
     fn fire_thing(&mut self, thing: Handle, output: &'static str, value: Option<&str>);
     /// `table.sync()`: re-read the rows the brush journal names.
     fn sync_table(&mut self);
-    /// The brush the player stands on (`player.ground_object`), when the
-    /// player exists.
-    fn ground(&self) -> Option<Handle>;
-    /// `player.pos += glm.vec3(dx, dy, dz)`.
-    fn carry_player(&mut self, d: [f64; 3]);
+    /// The brush each player stands on (`player.ground_object`), by place in
+    /// the players' list.
+    fn grounds(&self) -> Grounds;
+    /// `player.pos += glm.vec3(dx, dy, dz)` for the player at `place`.
+    fn carry_player(&mut self, place: usize, d: [f64; 3]);
     /// The players a door must not move into: `(lo, hi, ground)` of each
     /// with physics on.
     fn player_boxes(&self, out: &mut Vec<([f64; 3], [f64; 3], Option<Handle>)>);
@@ -1314,14 +1326,12 @@ pub fn tick_movers<C: MoverCtx>(cx: &mut C, delta: f64) {
     if cx.table().active_movers.is_empty() {
         return;
     }
-    // `_ride`: the row the player stands on, decided once for the pass.
-    let ride = cx
-        .ground()
-        .and_then(|g| cx.table().mover_of.get(&g).copied());
+    // `_ride`: what the players stand on, decided once for the pass.
+    let ride = cx.grounds();
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().active_movers, cursor) {
         cursor = row + 1;
-        if mover_one(cx, row as usize, delta, ride) {
+        if mover_one(cx, row as usize, delta, &ride) {
             cx.sync_table();
         }
     }
@@ -1329,7 +1339,7 @@ pub fn tick_movers<C: MoverCtx>(cx: &mut C, delta: f64) {
 
 /// `LinearMovers._one`. Returns whether it ran code that could have changed
 /// another row.
-fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>) -> bool {
+fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> bool {
     let io = cx.has_io();
     let t = cx.table();
     let brush = t.movers[row].handle;
@@ -1403,10 +1413,8 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>)
         original[1] + (direction[1] * distance) * e,
         original[2] + (direction[2] * distance) * e,
     ];
-    if ride == Some(row as u32) {
-        let cur = m.pos;
-        cx.carry_player([new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
-    }
+    let cur = m.pos;
+    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
     cx.table().store_mover(row, new);
     event.is_some()
 }
@@ -1477,16 +1485,14 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
         let speed = cx.brush_speed(brush) * node.speed;
         state.lerp_t += (speed * delta) / segment_len;
     }
-    let riding = cx.ground() == Some(brush);
+    let riding = cx.grounds();
     if state.lerp_t >= 1.0 {
         state.lerp_t = 1.0;
         write_back(cx, brush, &state);
         let cur = position(cx);
         let move_delta = [target[0] - cur[0], target[1] - cur[1], target[2] - cur[2]];
         cx.table().move_to(brush, target);
-        if riding {
-            cx.carry_player(move_delta);
-        }
+        carry_riders(cx, &riding, brush, move_delta);
         let node_name = state.current_node.clone();
         cx.table().reached_nodes.insert(brush, node_name.clone());
         if cx.has_io() {
@@ -1526,9 +1532,7 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
         let cur = position(cx);
         let move_delta = [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]];
         cx.table().move_to(brush, new);
-        if riding {
-            cx.carry_player(move_delta);
-        }
+        carry_riders(cx, &riding, brush, move_delta);
     }
 }
 
@@ -1543,9 +1547,7 @@ pub fn tick_doors<C: MoverCtx>(cx: &mut C, delta: f64) {
     if cx.table().live_doors.is_empty() {
         return;
     }
-    let ride = cx
-        .ground()
-        .and_then(|g| cx.table().door_of.get(&g).copied());
+    let ride = cx.grounds();
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().live_doors, cursor) {
         cursor = row + 1;
@@ -1554,14 +1556,14 @@ pub fn tick_doors<C: MoverCtx>(cx: &mut C, delta: f64) {
             remove_sorted(&mut cx.table().live_doors, row);
             continue;
         }
-        if door_one(cx, row as usize, delta, ride) {
+        if door_one(cx, row as usize, delta, &ride) {
             cx.sync_table();
         }
     }
 }
 
 /// `Doors._one`.
-fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>) -> bool {
+fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> bool {
     let io = cx.has_io();
     let t = cx.table();
     let d = &mut t.doors[row];
@@ -1625,10 +1627,8 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>) 
         new = centre;
         t.swing_store(row, angle, progress);
     }
-    if ride == Some(row as u32) {
-        let cur = t.doors[row].pos;
-        cx.carry_player([new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
-    }
+    let cur = t.doors[row].pos;
+    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
     cx.table().store_door(row, new);
     fired
 }

@@ -273,7 +273,8 @@ impl Hide {
 
 /// "Filter Empty": whether a line only says that nothing is connected.
 pub fn says_empty(text: &str) -> bool {
-    text.contains("(0 connections)") || text.contains("(no connections for output")
+    // Python writes "(no connections)", which its own filter misses.
+    text.contains("(0 connections)") || text.contains("(no connections")
 }
 
 /// `linked_entity_names`: the brushes and entities that are wired -- a name,
@@ -525,7 +526,7 @@ mod tests {
             assert_eq!(hidden(h), *w, "{name}");
         }
         assert!(says_empty("Door1.OnOpen fired (0 connections)") && says_empty("a (no connections for output 'x')"));
-        assert!(!says_empty("0 connections"));
+        assert!(says_empty("Door1.OnOpen (no connections)") && !says_empty("0 connections"));
     }
 
     #[test]

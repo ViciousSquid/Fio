@@ -5,10 +5,11 @@
 //! have yet are shown disabled, saying so; the shortcuts of the working
 //! ones are bound from the same table, so menu and keys cannot disagree.
 //!
-//! macOS will put this table in the system menu bar (the one platform
-//! difference allowed); elsewhere it is drawn in the window.
+//! macOS has this table in the system's menu bar (`native_menu`; the one
+//! platform difference allowed); elsewhere it is drawn in the window.
 
 use super::*;
+use fio_app::native_menu::{tidy, Node};
 
 /// What an item does. `Todo` items are shown disabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -489,13 +490,14 @@ impl App {
         }
     }
 
+    fn recent_list(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        fio_app::settings::recent_files(&text).into_iter().filter(|p| std::path::Path::new(p).exists()).collect()
+    }
+
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
         crate::qt::menu(ui);
-        let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
-        let files: Vec<String> = fio_app::settings::recent_files(&text)
-            .into_iter()
-            .filter(|p| std::path::Path::new(p).exists())
-            .collect();
+        let files = self.recent_list();
         if files.is_empty() {
             ui.add_enabled(false, egui::Button::new("No recent files"));
             return;
@@ -698,6 +700,155 @@ impl App {
     }
 }
 
+/// What a line of the system's menu bar does.
+#[derive(Clone, Debug, PartialEq)]
+enum Line {
+    Run(A),
+    Recent(String),
+    Dock(fio_app::docks::DockId),
+    Demo(usize, usize),
+    Switch(usize),
+    Place(&'static str),
+    AboutPlugin(usize),
+    /// A heading.
+    Nothing,
+}
+
+/// The system's menu bar (macOS), once it is up.
+#[derive(Default)]
+pub(crate) struct NativeMenus {
+    pub up: bool,
+    /// What each tag does, as last shown.
+    lines: Vec<Line>,
+    /// File > Recent, and the settings file's time it was read at.
+    recent: Option<(Option<std::time::SystemTime>, Vec<String>)>,
+}
+
+/// In the application menu, where a Mac has them, and so in no other.
+const APP_MENU: [A; 3] = [A::About, A::Settings, A::Exit];
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl App {
+    /// Put the menus in the system's bar.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn install_native_menus(&mut self, window: std::sync::Arc<winit::window::Window>) {
+        use fio_app::native_menu::{install, AppTags};
+        let titles: Vec<&str> = MENUS.iter().map(|(t, _)| *t).collect();
+        let wake = Box::new(move || window.request_redraw());
+        self.ui.native.up = install(&titles, AppTags { about: 0, settings: 1, quit: 2 }, wake);
+    }
+
+    /// What was chosen there, done; and what the menus hold now, shown.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn native_menus_frame(&mut self) {
+        if !self.ui.native.up {
+            return;
+        }
+        for tag in fio_app::native_menu::chosen() {
+            self.choose_native(tag);
+        }
+        fio_app::native_menu::sync(self.native_menus());
+    }
+
+    pub(crate) fn choose_native(&mut self, tag: usize) {
+        let Some(line) = self.ui.native.lines.get(tag).cloned() else { return };
+        match line {
+            Line::Run(a) => self.run(a),
+            Line::Recent(p) => self.guard_unsaved(Pending::Open(crate::loading::Source::File(p.into()))),
+            Line::Dock(id) => {
+                let on = self.ui.docks.get(id).is_some_and(|d| d.visible);
+                self.ui.docks.set_visible(id, !on);
+            }
+            Line::Demo(p, d) => {
+                let p = &fio_app::plugins::PLUGINS[p];
+                self.open_demo(p, &p.demos[d]);
+            }
+            Line::Switch(i) => self.switch_plugin(i, !self.ui.settings.plugins.on(i)),
+            Line::Place(class) => self.place_at_origin(class),
+            Line::AboutPlugin(i) => self.ui.windows.plugin = Some(&fio_app::plugins::PLUGINS[i]),
+            Line::Nothing => {}
+        }
+    }
+
+    /// Every menu's lines now, in `MENUS`' order.
+    pub(crate) fn native_menus(&mut self) -> Vec<Vec<Node>> {
+        let read = std::fs::metadata(&self.ui.settings.path).and_then(|m| m.modified()).ok();
+        if self.ui.native.recent.as_ref().is_none_or(|(at, _)| *at != read) {
+            self.ui.native.recent = Some((read, self.recent_list()));
+        }
+        let mut lines: Vec<Line> = APP_MENU.into_iter().map(Line::Run).collect();
+        let menus = MENUS.iter().map(|(_, items)| self.native_items(items, &mut lines)).collect();
+        self.ui.native.lines = lines;
+        menus
+    }
+
+    fn native_items(&self, items: &[Item], lines: &mut Vec<Line>) -> Vec<Node> {
+        let mut out = Vec::new();
+        for it in items {
+            match it {
+                Item::Sep => out.push(Node::Sep),
+                Item::Sub(title, sub) => out.push(Node::Sub(title.to_string(), self.native_items(sub, lines))),
+                Item::Act { act, .. } if APP_MENU.contains(act) => {}
+                Item::Act { label, key, act, tip, check } => {
+                    let label = self.dynamic_label(*act, label);
+                    // "Position (Ctrl+P)": the system writes the key itself.
+                    let label = label.strip_suffix(&format!(" ({key})")).map(str::to_string).unwrap_or(label);
+                    let node = native_line(lines, Line::Run(*act), label, tip, self.enabled(*act), check.then(|| self.checked(*act)));
+                    out.push(match node {
+                        Node::Item { label, tip, enabled, check, tag, .. } => Node::Item { label, key, tip, enabled, check, tag },
+                        n => n,
+                    });
+                }
+                Item::Recent => {
+                    let files = self.ui.native.recent.iter().flat_map(|(_, f)| f);
+                    let mut sub: Vec<Node> = files
+                        .map(|p| {
+                            let name = std::path::Path::new(p).file_name().map_or(p.clone(), |n| n.to_string_lossy().into());
+                            native_line(lines, Line::Recent(p.clone()), name, p, true, None)
+                        })
+                        .collect();
+                    if sub.is_empty() {
+                        sub.push(native_line(lines, Line::Nothing, "No recent files", "", false, None));
+                    }
+                    out.push(Node::Sub("Recent".into(), sub));
+                }
+                Item::Docks => {
+                    for d in self.ui.docks.docks.iter().filter(|d| d.id != fio_app::docks::DockId::Assets) {
+                        out.push(native_line(lines, Line::Dock(d.id), d.id.menu_name(), "", true, Some(d.visible)));
+                    }
+                }
+                Item::Plugins => {
+                    for (i, p) in fio_app::plugins::PLUGINS.iter().enumerate() {
+                        let on = self.ui.settings.plugins.on(i);
+                        let mut sub = Vec::new();
+                        if on {
+                            for (k, d) in p.demos.iter().enumerate() {
+                                sub.push(native_line(lines, Line::Demo(i, k), d.label, d.tip, true, None));
+                            }
+                        }
+                        sub.push(Node::Sep);
+                        sub.push(native_line(lines, Line::Switch(i), "Enabled", "", true, Some(on)));
+                        sub.push(Node::Sep);
+                        sub.push(native_line(lines, Line::Nothing, "Add entity (at origin):", "", false, None));
+                        for (label, class) in p.entities {
+                            sub.push(native_line(lines, Line::Place(class), format!("   {label}"), "", on && !self.playing(), None));
+                        }
+                        sub.push(Node::Sep);
+                        sub.push(native_line(lines, Line::AboutPlugin(i), "About…", "", true, None));
+                        out.push(Node::Sub(p.name.into(), tidy(sub)));
+                    }
+                }
+            }
+        }
+        tidy(out)
+    }
+}
+
+fn native_line(lines: &mut Vec<Line>, does: Line, label: impl Into<String>, tip: &str, enabled: bool, check: Option<bool>) -> Node {
+    lines.push(does);
+    Node::Item { label: label.into(), key: "", tip: tip.into(), enabled, check, tag: lines.len() - 1 }
+}
+
 /// What waits on the unsaved-changes question.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Pending {
@@ -741,6 +892,10 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("Shift+5", "Fit the textures"),
     ("Arrows, Shift+Arrows", "Nudge, rotate the Surface Inspector's face"),
     ("Right drag + WASD/QE", "Fly the 3D view"),
+    ("F9, in Play", "Split screen: a second player in, or out"),
+    ("Arrows, Right Ctrl, End", "The second player: walk and turn, jump, crouch"),
+    ("Right Shift, Enter, Page Up / Page Down", "The second player: fire, use, previous / next weapon"),
+    ("Gamepad", "The second player: A jump, B crouch, X use, right trigger fire, bumpers weapon, left stick in: run"),
 ];
 
 #[cfg(test)]
@@ -759,5 +914,43 @@ mod tests {
         assert_eq!(parse_key("Ctrl+Shift+R"), Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::R)));
         assert_eq!(parse_key("F3"), Some((Modifiers::NONE, Key::F3)));
         assert_eq!(parse_key("Ctrl+Num++"), None);
+    }
+
+    fn find<'a>(items: &'a [Node], name: &str) -> Option<&'a Node> {
+        items.iter().find_map(|n| match n {
+            Node::Item { label, .. } if label == name => Some(n),
+            Node::Sub(_, sub) => find(sub, name),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_systems_menus_hold_and_do_what_the_windows_do() {
+        let mut a = crate::console_tests::app("native-menu");
+        let menus = a.native_menus();
+        assert_eq!(menus.len(), MENUS.len());
+        let at = |menus: &[Vec<Node>], title: &str| MENUS.iter().position(|(t, _)| *t == title).map(|i| menus[i].clone()).unwrap();
+        // The application menu has these.
+        for (menu, name) in [("File", "Exit"), ("File", "Settings..."), ("Help", "About")] {
+            assert_eq!(find(&at(&menus, menu), name), None);
+        }
+        assert!(menus.iter().all(|m| !m.is_empty() && m.first() != Some(&Node::Sep) && m.last() != Some(&Node::Sep)));
+        let mut choose = |menu: &str, name: &str| {
+            let menus = a.native_menus();
+            let Some(Node::Item { tag, enabled, check, .. }) = find(&at(&menus, menu), name).cloned() else { panic!("no {name}") };
+            a.choose_native(tag);
+            a.sim_home();
+            (enabled, check)
+        };
+        assert_eq!(choose("View", "Opaque Triggers"), (true, Some(true)));
+        assert_eq!(choose("View", "Opaque Triggers"), (true, Some(false)));
+        assert_eq!(choose("View", "Properties/Console"), (true, Some(true)));
+        assert_eq!(choose("View", "Properties/Console"), (true, Some(false)));
+        assert_eq!(choose("Edit", "Undo"), (false, None));
+        // Big World's submenu is the first.
+        assert_eq!(choose("Plugins", "Enabled"), (true, Some(false)));
+        assert_eq!(choose("Plugins", "   Big World Settings"), (true, None));
+        assert_eq!(choose("Edit", "Undo"), (true, None));
+        assert_eq!(choose("Debug", "Position"), (true, None), "its key is not in its name");
     }
 }

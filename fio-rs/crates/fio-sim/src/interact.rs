@@ -39,21 +39,23 @@ pub struct LevelCompleteUi {
     pub button_text: &'static str,
 }
 
-/// `LogicInteraction`'s state.
+/// A player's HUD line and hints (`LogicInteraction`'s state).
 #[derive(Debug, Default)]
 pub struct Interaction {
     /// `current_hud_message`.
     pub hud_message: String,
     /// `current_hud_key_name`.
     pub hud_key_name: Option<String>,
-    /// `level_complete_ui`: while set, the player's input is frozen.
-    pub level_complete_ui: Option<LevelCompleteUi>,
     /// The hints that have had their showing, those shown last tick and this.
     pub(crate) hints_done: u8,
     pub(crate) hints_before: u8,
     pub(crate) hints_now: u8,
-    /// The LevelChanger table (`levelchanger_centres` / `_radii` /
-    /// `_eligible`), float32 as NumPy packs it.
+}
+
+/// The LevelChanger table (`levelchanger_centres` / `_radii` /
+/// `_eligible`), float32 as NumPy packs it.
+#[derive(Debug, Default)]
+pub struct LevelChangers {
     lc_things: Vec<Handle>,
     lc_centres: Vec<[f32; 3]>,
     lc_radii: Vec<f32>,
@@ -94,6 +96,9 @@ impl Interaction {
         self.hints_now = 0;
     }
 
+}
+
+impl LevelChangers {
     /// `refresh_levelchanger_table()`.
     pub fn refresh_levelchangers(&mut self, world: &World, index: &EntityIndex) {
         self.lc_things.clear();
@@ -153,12 +158,12 @@ impl Interaction {
 /// `LogicInteraction.handle(use_key_pressed)`.
 pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     {
-        let it = &mut cx.host.state.interaction;
+        let it = &mut cx.host.players.hud;
         it.hud_message.clear();
         it.hud_key_name = None;
         it.advance_hints();
     }
-    let p = cx.host.player.pos;
+    let p = cx.host.players.body.pos;
     let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
 
     // The first door in reach, in door order.
@@ -195,7 +200,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                 // A locked door says nothing to a player beside it; one
                 // that also takes a key says it is locked.
                 if needs_key {
-                    cx.host.state.interaction.set_message("Locked");
+                    cx.host.players.hud.set_message("Locked");
                 }
                 if use_key_pressed {
                     cx.fire_brush(brush, "OnLockedUse", None);
@@ -207,21 +212,21 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                     .map(py_str)
                     .unwrap_or_default();
                 let key = (!key_name.is_empty()).then_some(key_name.as_str());
-                if cx.host.state.collected_keys.contains(&key_name) {
-                    cx.host.state.interaction.hint(Hint::Door, "[RMB] Use", key);
+                if cx.host.players.keys.contains(&key_name) {
+                    cx.host.players.hud.hint(Hint::Door, "[RMB] Use", key);
                     if use_key_pressed {
                         movers::trigger_door_open(cx, brush, None);
                         door_consumed_use = true;
                     }
                 } else {
-                    let it = &mut cx.host.state.interaction;
+                    let it = &mut cx.host.players.hud;
                     it.set_message("Need");
                     it.hud_key_name = key.map(str::to_string);
                 }
             } else {
                 cx.host
-                    .state
-                    .interaction
+                    .players
+                    .hud
                     .hint(Hint::Door, "[RMB] Open", None);
                 if use_key_pressed {
                     movers::trigger_door_open(cx, brush, None);
@@ -234,26 +239,26 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     if door_consumed_use || cx.host.index.levelchangers.is_empty() {
         return;
     }
-    if cx.host.state.interaction.lc_centres.len() != cx.host.index.levelchangers.len() {
+    if cx.host.state.changers.lc_centres.len() != cx.host.index.levelchangers.len() {
         let (world, index) = (&*cx.host.world, &*cx.host.index);
         cx.host
             .state
-            .interaction
+            .changers
             .refresh_levelchangers(world, index);
     }
-    let angle = cx.host.player.angle;
+    let angle = cx.host.players.body.angle;
     let Some(row) = cx
         .host
         .state
-        .interaction
+        .changers
         .facing_levelchanger_row([px, py, pz], angle)
     else {
         return;
     };
-    let thing = cx.host.state.interaction.lc_things[row];
+    let thing = cx.host.state.changers.lc_things[row];
     cx.host
-        .state
-        .interaction
+        .players
+        .hud
         .set_message("[RMB] Complete Level");
     if use_key_pressed {
         let change = match cx.host.world.things.row(thing) {
@@ -270,7 +275,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
             }
             None => return,
         };
-        cx.host.state.interaction.level_complete_ui = Some(LevelCompleteUi {
+        cx.host.state.level_complete_ui = Some(LevelCompleteUi {
             change,
             title: "Complete",
             button_text: "Continue",
@@ -312,8 +317,8 @@ mod tests {
         assert!(it.hint(Hint::Door, "[RMB] Use", None));
     }
 
-    fn one(radius: f32, eligible: bool) -> Interaction {
-        let mut it = Interaction::default();
+    fn one(radius: f32, eligible: bool) -> LevelChangers {
+        let mut it = LevelChangers::default();
         it.lc_centres.push([0.0, 0.0, 0.0]);
         it.lc_radii.push(radius);
         it.lc_eligible.push(eligible);
@@ -341,7 +346,7 @@ mod tests {
             None
         );
         assert_eq!(
-            Interaction::default().facing_levelchanger_row([0.0; 3], 0.0),
+            LevelChangers::default().facing_levelchanger_row([0.0; 3], 0.0),
             None
         );
     }

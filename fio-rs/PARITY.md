@@ -134,7 +134,7 @@ keep running after Python is gone.
 | Monster Debug (F7, `monsterdebug`), Bot Debug (`botdebug`) | `editor/monster_debug.py`, `editor/bot_debug.py` | `fio-ai::debug`, `ai_debug.rs`, `ai_debug_ui.rs` | done | state, target, senses, path and timers of a monster, with its sight lines in the 3D view; open beside the 3D view. **Rust-only:** read four times a second while the simulation is home, so nothing is charged when closed; sight lines are worked out after the tick; the noise line is orange; the shout line does not name who shouted; Bot Debug is one page with more rows; both are in the Debug menu. Deathmatch bots do not exist in Rust Fio |
 | System Monitor (F3) | `engine/sysmon.py` | `sysmon.rs`, `sysmon_ui.rs` | done | graph, readouts and counts; smoothing checked against Python's values. **Differs:** Passes, not Draws; VRAM in use and reserved, as the driver's API tells it; the panel stays inside the view; F3 in Play leaves the mouse with the game; its key and `always_show_sysmon` are in Settings |
 | Splash, crash log, console banner | `main.py`, `crash_log.py`, `debug_console.py` | `splash.rs`, `crash_log.rs`, `console_ui.rs` | done | picture, bar and stage while the map is read and the renderer starts (not for scripted runs); a panic goes to `fio_crash.log`, a fatal signal to `fio_fault.log`. **Differs:** stages are Rust Fio's own; the splash goes with the first frame, not after a fixed five seconds; no fault log on Windows (panics are logged there) |
-| Split screen and Player 2 (F9, `ss`, gamepad) | `logic_player.py`, `threaded_game_state.py`, `qt_game_view.py`, `view_hud.py`, `sdl_runtime.py` | `fio-sim::player2`, `fio-logic::triggers`, `split_screen.rs`, `gamepad.rs`, `gfx.rs` (`ViewJob::Second`) | done | arrow keys and right Ctrl, or a pad (Linux: `/dev/input/js*` read directly; Windows and macOS: `gilrs`; without a pad or a backend the game runs on). Walking, swimming, ceilings, pushed bodies and doors match Python tick by tick (`diff/python/emit_player2_fixtures.py`, `fio-diff --test player2`). Both halves have their own mirrors, portals, sprites, tint and HUD, in Classic and Advanced. **Rust-only (better):** Player 2 faces the way Player 1 does (Python: backwards); the pad's crouch works; stick right walks right, stick up looks up, at a usable pace; the turn speed is in degrees a second, and unset or 30 and below (what Python's Settings write unasked) counts as 150; a pad plugged in later is found; Player 2 is carried by movers, goes through portals, sets off triggers with their actions falling on whoever touched them, can be hurt and die, and is kept in savegames. **As Python:** monsters, pickups and the use key know only Player 1; sound is heard from Player 1; Big World streams round Player 1; exposure comes from Player 1's view; always first person. The gamepad reading is unit-tested only (no pad on the build machine), and the Windows build of it type-checked |
+| Split screen and Player 2 (F9, `ss`, gamepad) | `logic_player.py`, `threaded_game_state.py`, `qt_game_view.py`, `view_hud.py`, `sdl_runtime.py` | `fio-sim::{players, input}`, `fio-ai`, `fio-logic::triggers`, `split_screen.rs`, `gamepad.rs`, `gfx.rs` (`ViewJob::Second`) | done | **Rust-only (owner, 2026-12-22): there is no Player 2.** `PlaySession::players` is a list of up to 8 equal players in a fixed order; split screen adds the second. What a player does comes as a `PlayerInput` (axes, look and named actions), never as keys. With one player every parity fixture passes unchanged. With several, unlike Python: each has their own health, armour, weapons, ammunition, keys, hands, view mode, HUD, god / buddha / notarget; a pickup is whoever's touches it (two at once: the first in the list); doors, screens, receptacles and use triggers go by the keys, aim and use key of who uses them; outputs and delayed inputs act on the player who set them off, else on the first; a monster goes for the nearest player it can see (else the nearest), and leaves that one for another only when that is a fifth nearer, looking about every 8th AI tick, or at once when they die; shots, explosions and hazards hurt whoever they reach, players' shots each other only with `PlaySession::gunfire.friendly_fire` (off); Big World is there round every player; everybody is carried by movers and goes through portals; a sound is heard by the nearest player's ear; a save holds a `players` list when there are several, beside Python's `player` and `player2`; the death screen is one's own half, and play is over when all are dead. Every player shoves the bodies they run into, and can be shoved and crushed by them (Python's Player 2 is only stopped by them). Player 2 faces as the first does (Python: backwards); the pad's crouch works; stick right walks right, stick up looks up; the turn speed is in degrees a second, and unset or 30 and below counts as 150; a pad plugged in later is found. Movement still matches Python tick by tick until a body is shoved (`diff/python/emit_player2_fixtures.py`, `fio-diff --test player2`); the rest: `fio-sim/tests/players.rs` (two and three players, also on 1 and 4 cores). The second player's keys are fixed (listed in Help, Keys), the pad's buttons too. Alt fire and reload are named actions nothing uses yet. **As Python:** exposure comes from the first player's view, and `cam` is theirs. The gamepad reading is unit-tested only (no pad on the build machine) |
 | HUD and messages | `view_hud.py`, `view_messages.py`, `overhead_sprite.py` (2k) | `fio-app::{hud, hud_text, view_messages, key_hud}`, `fio-sim::hud` | partial | **owner priority (2026-12-16)**. Done (egui painter overlay, both renderers): health / armour / ammo / weapon readouts in the four `[Display]` HUD styles with Python's bundled fonts and Qt's 96-dpi metrics (from the fonts' hhea tables), opacity and fade, `_hud_stat_lines`, `_hud_corner_layout`, the weapon-switch flash, item icons and keys, damage direction marks, death screen (the world keeps ticking under it: owner deviation, see STATUS), level-complete screen (E / Enter / click continue, Esc cancel), screen timer, FPS counter (every mode), `view_messages` toasts and `message`/`message2`/`message3`, `hudstyle`/`hudtext`/`hudopacity`/`hudfade`/`fps` console commands, key prompts with Python's bold font and margins; HUD state published from the sim only on change (`fio_sim::hud::Hud`). Layout maths unit-tested against Python-computed values. Deviations: muzzle flash and damage marks follow counters (shots, hit numbers) so no frame misses them across hand-offs; a mark is dated by the frame that first sees it. Split screen (F9), `pick`'s clone and wires, a level change's destination and generated levels are done. Not there: F3's editor sprites in Play and its label (F3 is the System Monitor alone here). The render menu is dead code in Python (never shown) |
 | Weapons (player side) | `logic_combat.py`, `items.py`, `projectile_table.py`, `pickup_look.py`, `core/pickup_pass.py`, `qt_game_view.py` (slot keys) | `fio-sim::{combat, items, pickups}`, `fio-app::{hud, sprites}`, `passes/sprites.rs` | partial | **owner priority (2026-12-16)**. Simulation exact (armed fixtures). Done: slot keys 1-5 (Python has no wheel switching in Play), first-person weapon with switch / lower offsets and muzzle flash, crosshair, weapon pickups' look (`[Appearance]` Neon / Flat, spin from the Rotate clock, edge, lit by world with lines of sight to shadow-casting lights) in the sprite pass for both renderers (one program, so the back-to-front order needs no split), rockets (additive) and monster projectiles (blended, per-monster sprites), the armed projectile's light in the renderer's light list (not a session Light thing; also an Advanced lamp), bullet marks. Deviation: projectiles and marks are drawn in the sprite stage (in Advanced, in scene light before the tonemap) rather than after the finished frame. Models stop shots (Combat row). No pixel capture against Python yet |
 
@@ -171,7 +171,7 @@ keep running after Python is gone.
 | Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
 | Procedural map generator | `procedural_map_gen.py`, `procedural_generator.py` | `fio_app::procedural`, `procedural_ui`, `level_change` | done | the generator to the last value for a seed (`tests/procedural.rs`), with `Rules::Fixed` for the maps the app makes; its window beside the 3D view (Tools menu, toolbar). Rust-only (owner, 2026-12-22): the player starts facing the longest open view, never a wall (Python: always angle 0) |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
-| macOS native menu bar | Qt | — | missing | the one platform difference allowed |
+| macOS native menu bar | Qt | `fio-app::native_menu`, `menus.rs` | done | the one platform difference allowed; its menus show their shortcuts and the window answers them |
 | A built Fio's own files | `user_paths.py`, `main_window._map_dialog_dir`, `save_level` | `fio-app::user_paths`, `fio-format::user_files` | done | nothing is written inside the install; see "A built Fio, and macOS" |
 
 ## Object identity (UUIDs)
@@ -321,7 +321,7 @@ Deliberate differences of picture or method; everything else is meant to match.
 * A sky cycle's lamps are written at once at the load, so their colour and
   intensity differ by the step the cycle had not yet applied.
 * Written with Python's default values and ignored on a load, since Rust Fio
-  has no such part: player 2, light paths, texture
+  has no such part: light paths, texture
   lights' `lights` (its `clock` is carried on).
 * Email_Terminals_Test's body pile leaves Python's course at tick 198 with or
   without a save (the known solver divergence), so its comparison stops at 60
@@ -805,3 +805,35 @@ mover, whose words do nothing to it). `spawn`, `delete`, `connect`,
 The Inspect window (`fio-app::inspect`) shows Python's rows (`diff/python/
 emit_inspect_fixtures.py`), read again four times a second in Play too, and
 follows its entity by UUID through Stop.
+
+## The console's I/O, the toolbar's room, a Mac's menus (2026-12-22)
+
+* The Debug Console has Play's I/O (its main purpose, says the owner): every
+  output that fires and input that runs, from the first `OnPlayerSpawn` on.
+  Until now the port's Play kept none (`World::log_io`; the tests and benches
+  still keep none). **Rust only**: a line ends with its value and who set it
+  off (`button.OnTrigger -> door.Fire = 5 by walker`); a touched volume says
+  who came and went; and what did nothing says why (its I/O switched off, no
+  such input on that type). Filter Empty also hides `(no connections)`,
+  which Python writes and its own filter misses.
+* **Rust only** (owner): the tool strip always has every button on screen
+  (`toolbar.rs` `Strip::fitted`). The window has a least size; large buttons
+  shrink to fit, never below the default size; where default buttons do not fit
+  from top to bottom, the strip lies along the top until they do. The setting
+  itself is not changed.
+* macOS: the menus are the system's (`native_menu.rs`), from the one table in
+  `menus.rs`. About, Settings and Quit are in the application menu; Services,
+  Hide and a Window menu are the system's. The keys are shown there and acted
+  on by the window, so typing into a field is never taken for a shortcut.
+  `tests/macos_menu.rs` drives it on a real Mac in CI.
+* `fio-diff` puts Big World's marker back before it compares a trace (Python
+  draws it in Play, this port does not), so both maps are still held to every
+  other bit.
+* **Rust only** (owner): the soldier's variants `red`, `blue` and `yellow`, and `variant1_red`, `variant1_blue` and `hazmat`, the bald man in red, in blue and in an orange hazmat suit
+  (`assets/sprites/monsters/human/<colour>`: every picture, its green armour in
+  the other colour). Fio 3.6 shows them green. A spawner's Random does not draw
+  them, as its choices are Python's.
+* **Rust only** (owner): in Advanced, sprites and the editor's lines, icons and
+  tints do not glow (`passes::NO_BLOOM`: they mark the frame's alpha, and the
+  bloom leaves marked pixels out). Their own colours are as before. A rocket's
+  glow, fires, explosions and GUI screens still do.

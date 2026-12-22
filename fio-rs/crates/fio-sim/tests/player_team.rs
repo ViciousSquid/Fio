@@ -67,7 +67,7 @@ fn an_ally_leaves_the_player_alone() {
             assert!(!has(&w, "A", "is_shooting") && !has(&w, "A", "alert_icon"));
             assert!(!s.monsters.ai.states[&at(&w, "A")].in_sight);
         }
-        assert_eq!(s.monsters.combat.health, 100.0);
+        assert_eq!(s.players.vitals.health, 100.0);
         assert_eq!(s.monsters.combat.projectiles.len(), 0);
         assert!(apart(from, pos(&w, "A")) < 1.0);
     }
@@ -125,7 +125,7 @@ fn the_players_shot_does_not_hurt_an_ally() {
         ..Default::default()
     };
     s.step(&mut w, &shot);
-    assert_eq!(s.arms.shots, 1);
+    assert_eq!(s.players.arms.shots, 1);
     assert_eq!((health(&w, "A"), health(&w, "B")), (100, 75));
 }
 
@@ -142,7 +142,7 @@ fn an_allys_projectile_does_not_hurt_the_player() {
     ]);
     run(&mut s, &mut w, 400);
     assert!(health(&w, "B") < 60, "it was shot at");
-    assert_eq!(s.monsters.combat.health, 100.0);
+    assert_eq!(s.players.vitals.health, 100.0);
 }
 
 /// `SetTarget` names whom an ally fights, whoever that is, or where it goes.
@@ -167,7 +167,7 @@ fn set_target_overrides_an_allys_choice() {
     run(&mut s, &mut w, 900);
     assert!(apart(pos(&w, "A"), pos(&w, "N1")) < 200.0);
     assert!(!has(&w, "A", "is_shooting"));
-    assert_eq!(s.monsters.combat.health, 100.0);
+    assert_eq!(s.players.vitals.health, 100.0);
 }
 
 /// A non-hostile monster of no team, a neutral NPC: nobody of team 1, the
@@ -204,5 +204,5 @@ fn a_non_hostile_monster_of_no_team_is_left_alone() {
     let from = pos(&w, "N");
     run(&mut s, &mut w, 300);
     assert!(apart(from, pos(&w, "N")) > 60.0);
-    assert_eq!(s.monsters.combat.health, 100.0);
+    assert_eq!(s.players.vitals.health, 100.0);
 }

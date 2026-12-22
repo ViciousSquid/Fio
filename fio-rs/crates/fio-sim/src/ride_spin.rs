@@ -49,51 +49,6 @@ fn turn_of(rt: Option<&Runtime>) -> (Option<Rot3>, f64, [f64; 3]) {
     }
 }
 
-/// Where the centre of the brush `h` is: its runtime's, or as authored.
-fn centre_of(rt: Option<&Runtime>, h: Handle, world: &World, solver: &dyn Solver) -> Option<[f64; 3]> {
-    match rt {
-        Some(r) => Some(r.centre),
-        None => world.brushes.record(h).map(|rec| {
-            let b = authored_box(rec, solver);
-            [b[0], b[1], b[2]]
-        }),
-    }
-}
-
-/// [`start`] for a rider nothing else carries (split screen's Player 2),
-/// with where the brush was.
-pub fn start_whole(
-    table: &MoverTable,
-    world: &World,
-    solver: &dyn Solver,
-    player: &Player,
-) -> Option<(SpinStart, [f64; 3])> {
-    let s = start(table, player)?;
-    let at = centre_of(s.runtime.as_ref(), s.ground, world, solver)?;
-    Some((s, at))
-}
-
-/// Carry that rider by the brush's whole move, then round its spin.
-pub fn carry_whole(
-    start: Option<(SpinStart, [f64; 3])>,
-    table: &MoverTable,
-    world: &World,
-    solver: &dyn Solver,
-    player: &mut Player,
-) {
-    let Some((s, was)) = start else { return };
-    let now = table.runtime(s.ground);
-    let Some(at) = centre_of(now.as_ref(), s.ground, world, solver) else {
-        return;
-    };
-    if at != was {
-        player.pos.x += (at[0] - was[0]) as f32;
-        player.pos.y += (at[1] - was[1]) as f32;
-        player.pos.z += (at[2] - was[2]) as f32;
-    }
-    carry(Some(s), table, world, solver, player);
-}
-
 /// Carry the rider round the spin made since [`start`].
 pub fn carry(
     start: Option<SpinStart>,

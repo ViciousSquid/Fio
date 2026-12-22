@@ -42,7 +42,7 @@ pub(crate) struct Windows {
     readiness: Option<Held<Vec<TextureRow>>>,
     colours: Option<ColoursWin>,
     /// The plugin whose About is shown.
-    plugin: Option<&'static Plugin>,
+    pub(crate) plugin: Option<&'static Plugin>,
 }
 
 struct ColoursWin {
@@ -166,7 +166,7 @@ impl App {
                     let b = ui.add_enabled(on && !self.playing(), egui::Button::new(format!("   {label}")));
                     let why = if on { "Stop Play first" } else { "Tick Enabled first" };
                     if b.on_disabled_hover_text(why).clicked() {
-                        self.edit(Command::PlaceEntity { class: (*class).into(), view: fio_editor::ViewKind::Top, at: [0.0; 2] });
+                        self.place_at_origin(class);
                         ui.close();
                     }
                 }
@@ -179,8 +179,12 @@ impl App {
         }
     }
 
+    pub(crate) fn place_at_origin(&mut self, class: &str) {
+        self.edit(Command::PlaceEntity { class: class.into(), view: fio_editor::ViewKind::Top, at: [0.0; 2] });
+    }
+
     /// A plugin's bundled map, after the unsaved-changes question.
-    fn open_demo(&mut self, p: &Plugin, d: &plugins::Demo) {
+    pub(crate) fn open_demo(&mut self, p: &Plugin, d: &plugins::Demo) {
         let path = self.root.join("plugins").join(p.key).join(d.file);
         if path.is_file() {
             self.guard_unsaved(crate::ui::Pending::Open(crate::loading::Source::File(path)));

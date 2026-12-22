@@ -95,13 +95,28 @@ impl ActorCategory {
     }
 }
 
-/// One activator in a trigger: the player, or a prop/monster entity.
+/// One activator in a trigger: a player, or a prop/monster entity.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Contact {
     pub category: ActorCategory,
-    /// `None` for the player.
+    /// `None` for a player.
     pub entity: Option<EntityRef>,
+    /// Which player ([`PlayerView::id`]); 0 for anything else.
+    pub player: u32,
 }
+
+impl Contact {
+    pub fn player(id: u32) -> Contact {
+        Contact { category: ActorCategory::Player, entity: None, player: id }
+    }
+    fn thing(category: ActorCategory, e: EntityRef) -> Contact {
+        Contact { category, entity: Some(e), player: 0 }
+    }
+}
+
+/// The first player's [`PlayerView::id`], who is written in a save as Python
+/// writes the player.
+pub const FIRST_PLAYER: u32 = 1;
 
 /// `engine.actor_filters.parse(value, default=('player',))` as a bit mask.
 pub fn parse_actor_filters(value: Option<&Value>) -> u8 {
@@ -215,9 +230,13 @@ pub fn use_trigger_contains(distance_sq: f64, use_radius: f64) -> bool {
     distance_sq < use_radius * use_radius
 }
 
-/// What the trigger runtime asks of the player.
+/// What the trigger runtime asks of a player.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerView {
+    /// Which player, for as long as the session goes on (from 1).
+    pub id: u32,
+    /// The use key went down this tick.
+    pub used: bool,
     /// The player as an entity, when the host models it as one (its id is
     /// the activator id); `None` like the Python player object, which has
     /// no `properties`.
@@ -248,11 +267,12 @@ pub enum TriggerEvent {
 
 /// What a trigger needs from the world.
 pub trait TriggerHost: IoHost {
+    /// The player who acts: the first, unless [`IoHost::act_as_player`] says
+    /// another.
     fn player(&self) -> Option<PlayerView>;
-    /// Split screen's Player 2 takes the player's place for what follows
-    /// (`on`), or gives it back; false when there is none.
-    fn act_as_player2(&mut self, _on: bool) -> bool {
-        false
+    /// The ids of the players, in order.
+    fn player_ids(&self) -> Vec<u32> {
+        self.player().map(|p| p.id).into_iter().collect()
     }
     /// The physics props that may activate a trigger (`is_physics_prop`,
     /// not disabled), with positions, in the prop runtime's order.
@@ -301,21 +321,21 @@ pub struct TriggerRuntime {
     /// `fired_once_triggers` (saved with the game).
     pub fired_once: BTreeSet<TriggerKey>,
     once_open: BTreeSet<TriggerKey>,
-    wrong_way: BTreeSet<TriggerKey>,
-    /// `hurt_trigger_timers`.
-    pub hurt_timers: Vec<(TriggerKey, f64)>,
+    /// Who went into a dolly trigger against its way.
+    wrong_way: BTreeSet<(TriggerKey, u32)>,
+    /// `hurt_trigger_timers`, each of a player in it.
+    pub hurt_timers: Vec<((TriggerKey, u32), f64)>,
     contacts: Vec<(TriggerKey, Vec<Contact>)>,
-    /// What is kept of Player 2, while Player 1's is in use.
-    second: Second,
-    /// `player_in_triggers`.
+    /// `player_in_triggers`: those any player is in.
     pub player_in_triggers: BTreeSet<TriggerKey>,
     poll_elapsed: f64,
     poll_elapsed_by_key: Vec<(TriggerKey, f64)>,
     /// Broad-phase candidates tested (a work count).
     pub pairs_tested: u64,
-    use_generation: u64,
-    use_seen: Vec<(TriggerKey, u64)>,
-    /// The frame's use prompt.
+    /// How often each player has pressed the use key.
+    use_generation: Vec<(u32, u64)>,
+    use_seen: Vec<((TriggerKey, u32), u64)>,
+    /// The frame's use prompt (the first player's).
     pub use_prompt: String,
     brushes: Vec<(TriggerKey, EntityRef)>,
     /// When `Some`, every scheduled poll's due set is appended (for tests and
@@ -323,20 +343,10 @@ pub struct TriggerRuntime {
     pub poll_history: Option<Vec<Vec<TriggerKey>>>,
 }
 
-/// What the runtime keeps of one player: which triggers it is in, how long
-/// until each hurts it again, and which it went into the wrong way.
-#[derive(Clone, Debug, Default)]
-struct Second {
-    contacts: Vec<(TriggerKey, Vec<Contact>)>,
-    hurt_timers: Vec<(TriggerKey, f64)>,
-    wrong_way: BTreeSet<TriggerKey>,
-    player_in_triggers: BTreeSet<TriggerKey>,
-}
-
-fn get_kv<'a, V>(v: &'a [(TriggerKey, V)], k: &TriggerKey) -> Option<&'a V> {
+fn get_kv<'a, K: PartialEq, V>(v: &'a [(K, V)], k: &K) -> Option<&'a V> {
     v.iter().find(|(x, _)| x == k).map(|(_, v)| v)
 }
-fn set_kv<V>(v: &mut Vec<(TriggerKey, V)>, k: &TriggerKey, val: V) {
+fn set_kv<K: PartialEq + Clone, V>(v: &mut Vec<(K, V)>, k: &K, val: V) {
     match v.iter_mut().find(|(x, _)| x == k) {
         Some(slot) => slot.1 = val,
         None => v.push((k.clone(), val)),
@@ -344,16 +354,13 @@ fn set_kv<V>(v: &mut Vec<(TriggerKey, V)>, k: &TriggerKey, val: V) {
 }
 
 impl TriggerRuntime {
-    /// Player 2 left (or came anew): it is in no trigger.
-    pub fn forget_player2(&mut self) {
-        self.second = Second::default();
+    /// How often player `id` has pressed the use key.
+    fn generation(&self, id: u32) -> u64 {
+        get_kv(&self.use_generation, &id).copied().unwrap_or(0)
     }
-    fn swap_players(&mut self) {
-        use std::mem::swap;
-        swap(&mut self.contacts, &mut self.second.contacts);
-        swap(&mut self.hurt_timers, &mut self.second.hurt_timers);
-        swap(&mut self.wrong_way, &mut self.second.wrong_way);
-        swap(&mut self.player_in_triggers, &mut self.second.player_in_triggers);
+    fn pressed_use(&mut self, id: u32) {
+        let now = self.generation(id) + 1;
+        set_kv(&mut self.use_generation, &id, now);
     }
     /// `rebuild_trigger_index(brushes)`: the live triggers, in level order.
     pub fn rebuild_trigger_index<'a>(
@@ -388,13 +395,12 @@ impl TriggerRuntime {
     /// the dolly zoom is the host's: see [`IoManager::reset_trigger_state`]).
     pub fn reset_state(&mut self) {
         self.contacts.clear();
-        self.second = Second::default();
         self.player_in_triggers.clear();
         self.poll_elapsed = 0.0;
         self.poll_elapsed_by_key.clear();
         self.once_open.clear();
         self.wrong_way.clear();
-        self.use_generation = 0;
+        self.use_generation.clear();
         self.use_seen.clear();
         self.use_prompt.clear();
     }
@@ -421,29 +427,43 @@ impl TriggerRuntime {
         let mut contacts = Vec::new();
         for (key, who) in &self.contacts {
             let mut row = vec![key.to_json()];
-            // The player is null, a thing its id.
+            // The first player is null, another its number, a thing its id.
             row.extend(who.iter().filter_map(|c| match c.entity {
-                None => Some(Value::Null),
+                None if c.player == FIRST_PLAYER => Some(Value::Null),
+                None => Some(Value::Int(c.player.into())),
                 Some(e) => Some(id(e)).filter(|id| !id.is_empty()).map(Value::Str),
             }));
             if row.len() > 1 {
                 contacts.push(Value::Array(row));
             }
         }
+        // A player's: the first's as Python has one, another's with its id.
+        let theirs = |rows: &[((TriggerKey, u32), f64)]| {
+            let row = |((k, id), v): &((TriggerKey, u32), f64)| {
+                let mut row = vec![k.to_json(), Value::Float(*v)];
+                row.extend((*id != FIRST_PLAYER).then(|| Value::Int((*id).into())));
+                Value::Array(row)
+            };
+            Value::Array(rows.iter().map(row).collect())
+        };
+        let wrong_way = self.wrong_way.iter().map(|(k, id)| match *id {
+            FIRST_PLAYER => k.to_json(),
+            id => Value::Array(vec![k.to_json(), Value::Int(id.into())]),
+        });
         let used = self
             .use_seen
             .iter()
-            .map(|(k, g)| (k.clone(), (self.use_generation - g) as f64));
+            .map(|(k, g)| (k.clone(), (self.generation(k.1) - g) as f64));
         let used: Vec<_> = used.filter(|(_, age)| *age < 2.0).collect();
         let mut m = Map::new();
         for (key, v) in [
             ("contacts", Value::Array(contacts)),
             ("once_open", keys(&self.once_open)),
-            ("wrong_way", keys(&self.wrong_way)),
-            ("hurt", pairs(&self.hurt_timers)),
+            ("wrong_way", Value::Array(wrong_way.collect())),
+            ("hurt", theirs(&self.hurt_timers)),
             ("poll", Value::Float(self.poll_elapsed)),
             ("polls", pairs(&self.poll_elapsed_by_key)),
-            ("used", pairs(&used)),
+            ("used", theirs(&used)),
         ] {
             if v.truthy() {
                 m.insert(key, v);
@@ -473,42 +493,48 @@ impl TriggerRuntime {
             };
             list(name).iter().filter_map(row).collect()
         };
-        let player = Contact {
-            category: ActorCategory::Player,
-            entity: None,
+        let player_of = |v: Option<&Value>| match v {
+            Some(Value::Int(id)) => u32::try_from(*id).unwrap_or(FIRST_PLAYER),
+            _ => FIRST_PLAYER,
+        };
+        let theirs = |name: &str| -> Vec<((TriggerKey, u32), f64)> {
+            let row = |v: &Value| {
+                let row = v.as_array()?;
+                Some(((key(row.first()?)?, player_of(row.get(2))), time(row.get(1)?)?))
+            };
+            list(name).iter().filter_map(row).collect()
         };
         self.contacts = list("contacts")
             .iter()
             .filter_map(|row| {
                 let (trigger, who) = row.as_array()?.split_first()?;
                 let who = who.iter().filter_map(|w| match w {
-                    Value::Null => Some(player),
+                    Value::Null | Value::Int(_) => Some(Contact::player(player_of(Some(w)))),
                     w => find(w.as_str()?),
                 });
                 Some((key(trigger)?, who.collect::<Vec<_>>())).filter(|(_, who)| !who.is_empty())
             })
             .collect();
-        self.player_in_triggers = self
-            .contacts
-            .iter()
-            .filter(|(_, c)| c.contains(&player))
-            .map(|(k, _)| k.clone())
-            .collect();
+        self.refresh_player_mirror();
         self.once_open = list("once_open").iter().filter_map(key).collect();
-        self.wrong_way = list("wrong_way").iter().filter_map(key).collect();
-        self.hurt_timers = pairs("hurt");
+        let wrong = |v: &Value| match v.as_array() {
+            Some(row) => Some((key(row.first()?)?, player_of(row.get(1)))),
+            None => Some((key(v)?, FIRST_PLAYER)),
+        };
+        self.wrong_way = list("wrong_way").iter().filter_map(wrong).collect();
+        self.hurt_timers = theirs("hurt");
         self.poll_elapsed = saved
             .get("poll")
             .and_then(time)
             .unwrap_or(0.0)
             .clamp(0.0, 1.0);
         self.poll_elapsed_by_key = pairs("polls");
-        self.use_generation = self.use_generation.max(2);
-        let now = self.use_generation;
-        self.use_seen = pairs("used")
-            .into_iter()
-            .map(|(k, age)| (k, now - (age.clamp(0.0, 2.0) as u64)))
-            .collect();
+        self.use_seen.clear();
+        for (k, age) in theirs("used") {
+            let now = self.generation(k.1).max(2);
+            set_kv(&mut self.use_generation, &k.1, now);
+            self.use_seen.push((k, now - (age.clamp(0.0, 2.0) as u64)));
+        }
     }
 
     /// `trigger_id_of(brush)`.
@@ -667,14 +693,22 @@ impl IoManager {
         use_key_pressed: bool,
         delta: f64,
     ) {
-        if use_key_pressed {
-            self.triggers.use_generation += 1;
+        self.triggers.use_prompt.clear();
+        let ids = host.player_ids();
+        for (place, &id) in ids.iter().enumerate() {
+            host.act_as_player(id);
+            if (use_key_pressed && place == 0) || host.player().is_some_and(|p| p.used) {
+                self.triggers.pressed_use(id);
+            }
+            let prompt = self.sample_use_prompt(host);
+            if !prompt.is_empty() {
+                host.show_use_prompt(&prompt, prompt == DEFAULT_USE_PROMPT);
+            }
+            if place == 0 {
+                self.triggers.use_prompt = prompt;
+            }
         }
-        let prompt = self.sample_use_prompt(host);
-        self.triggers.use_prompt = prompt.clone();
-        if !prompt.is_empty() {
-            host.show_use_prompt(&prompt, prompt == DEFAULT_USE_PROMPT);
-        }
+        host.act_as_player(0);
         let step = delta;
         self.triggers.poll_elapsed += if step > 0.0 { step } else { 0.0 };
         while self.triggers.poll_elapsed + TRIGGER_POLL_EPSILON >= TRIGGER_POLL_TICK {
@@ -704,15 +738,14 @@ impl IoManager {
                     h.push(due.clone());
                 }
                 self.poll_triggers(host, false, Some(&due));
-                if host.act_as_player2(true) {
-                    self.triggers.swap_players();
-                    self.poll(host, false, Some(&due), true);
-                    self.triggers.swap_players();
-                    host.act_as_player2(false);
-                }
             }
         }
-        host.dolly_tick(step);
+        for id in ids {
+            if host.act_as_player(id) {
+                host.dolly_tick(step);
+            }
+        }
+        host.act_as_player(0);
     }
 
     /// `_poll_triggers(use_key_pressed, trigger_ids)`: one occupancy poll of
@@ -723,21 +756,17 @@ impl IoManager {
         use_key_pressed: bool,
         trigger_ids: Option<&[TriggerKey]>,
     ) {
-        self.poll(host, use_key_pressed, trigger_ids, false);
-    }
-
-    /// [`Self::poll_triggers`]; `alone`: of the player only, who has no use
-    /// key (Player 2).
-    fn poll<H: TriggerHost>(
-        &mut self,
-        host: &mut H,
-        use_key_pressed: bool,
-        trigger_ids: Option<&[TriggerKey]>,
-        alone: bool,
-    ) {
-        let Some(player) = host.player() else { return };
+        // The players, in their order: the first rows of the pass.
+        let mut players: Vec<PlayerView> = Vec::new();
+        for id in host.player_ids() {
+            if host.act_as_player(id) {
+                players.extend(host.player());
+            }
+        }
+        host.act_as_player(0);
+        let Some(first) = players.first() else { return };
         if use_key_pressed {
-            self.triggers.use_generation += 1;
+            self.triggers.pressed_use(first.id);
         }
         let ids: Vec<TriggerKey> = match trigger_ids {
             Some(ids) => ids.to_vec(),
@@ -773,10 +802,7 @@ impl IoManager {
             } else {
                 host.trigger_bounds(b)
             };
-            let mut mask = parse_actor_filters(props.get("trigger_filters"));
-            if alone {
-                mask &= ActorCategory::Player.bit();
-            }
+            let mask = parse_actor_filters(props.get("trigger_filters"));
             if mask != 0 {
                 entries.push(Entry {
                     key,
@@ -803,33 +829,18 @@ impl IoManager {
         }
 
         let wanted = entries.iter().fold(0u8, |m, e| m | e.mask);
-        let mut rows: Vec<(Contact, [f32; 3])> = vec![(
-            Contact {
-                category: ActorCategory::Player,
-                entity: None,
-            },
-            player.pos.map(|x| x as f32),
-        )];
+        let mut rows: Vec<(Contact, [f32; 3])> = players
+            .iter()
+            .map(|p| (Contact::player(p.id), p.pos.map(|x| x as f32)))
+            .collect();
         if wanted & 2 != 0 {
             for (e, p) in host.physics_props() {
-                rows.push((
-                    Contact {
-                        category: ActorCategory::Props,
-                        entity: Some(e),
-                    },
-                    p.map(|x| x as f32),
-                ));
+                rows.push((Contact::thing(ActorCategory::Props, e), p.map(|x| x as f32)));
             }
         }
         if wanted & 4 != 0 {
             for (e, p) in host.monsters() {
-                rows.push((
-                    Contact {
-                        category: ActorCategory::Monsters,
-                        entity: Some(e),
-                    },
-                    p.map(|x| x as f32),
-                ));
+                rows.push((Contact::thing(ActorCategory::Monsters, e), p.map(|x| x as f32)));
             }
         }
 
@@ -868,10 +879,11 @@ impl IoManager {
                 }
             }
         }
-        let player_inside: BTreeSet<usize> = pairs
+        // (row, entry) of the players: their rows are the first.
+        let player_inside: BTreeSet<(usize, usize)> = pairs
             .iter()
-            .filter(|(r, _)| *r == 0)
-            .map(|(_, t)| *t)
+            .copied()
+            .filter(|(r, _)| *r < players.len())
             .collect();
         for &(r, ti) in &pairs {
             let key = &entries[ti].key;
@@ -914,27 +926,28 @@ impl IoManager {
                         self.on_trigger_exit(host, brush, key, *c);
                     }
                 }
-                if exited.iter().any(|c| c.category == ActorCategory::Player) {
-                    self.triggers.hurt_timers.retain(|(k, _)| k != key);
-                }
+                self.triggers.hurt_timers.retain(|((k, id), _)| {
+                    k != key || !exited.contains(&Contact::player(*id))
+                });
             }
         }
         self.triggers.contacts = new_contacts;
         self.triggers.refresh_player_mirror();
 
-        // Use triggers: the queued use-key generation, the sphere, facing.
-        let player_pos = player.pos.map(|x| x as f32);
-        for (ti, entry) in entries.iter().enumerate() {
-            if alone || entry.activation != "use" {
-                continue;
-            }
-            let generation = self.triggers.use_generation;
-            let last_seen = get_kv(&self.triggers.use_seen, &entry.key)
+        // Use triggers: the queued use-key generation, the sphere, facing;
+        // each player's own.
+        let uses = entries.iter().enumerate().filter(|(_, e)| e.activation == "use");
+        let uses = uses.flat_map(|e| players.iter().enumerate().map(move |p| (e, p)));
+        for ((ti, entry), (row, player)) in uses {
+            let player_pos = player.pos.map(|x| x as f32);
+            let generation = self.triggers.generation(player.id);
+            let seen = (entry.key.clone(), player.id);
+            let last_seen = get_kv(&self.triggers.use_seen, &seen)
                 .copied()
                 .unwrap_or(generation);
             let use_edge = last_seen < generation;
-            set_kv(&mut self.triggers.use_seen, &entry.key, generation);
-            if !player_inside.contains(&ti) || !use_edge {
+            set_kv(&mut self.triggers.use_seen, &seen, generation);
+            if !player_inside.contains(&(row, ti)) || !use_edge {
                 continue;
             }
             let Some(props) = host.props(entry.brush) else {
@@ -955,7 +968,7 @@ impl IoManager {
             if dsq > 1.0e-8 {
                 let len = dsq.sqrt() as f32;
                 let to = [off[0] / len, off[1] / len, off[2] / len];
-                let f = forward_of(&player).map(|x| x as f32);
+                let f = forward_of(player).map(|x| x as f32);
                 if f[0] * to[0] + f[1] * to[1] + f[2] * to[2] <= 0.5 {
                     continue;
                 }
@@ -967,10 +980,7 @@ impl IoManager {
                 host,
                 entry.brush,
                 &entry.key.clone(),
-                Contact {
-                    category: ActorCategory::Player,
-                    entity: None,
-                },
+                Contact::player(player.id),
             );
         }
 
@@ -989,13 +999,16 @@ impl IoManager {
             if is_hurt && trigger_activation(props) != "use" {
                 let interval = trigger_poll_interval(props);
                 let damage = trigger_damage(props);
-                if let Some(slot) = self.triggers.hurt_timers.iter_mut().find(|(k, _)| k == key) {
-                    slot.1 -= interval;
-                    if slot.1 <= 0.0 {
-                        slot.1 = HURT_INTERVAL;
+                for ((_, id), left) in
+                    self.triggers.hurt_timers.iter_mut().filter(|((k, _), _)| k == key)
+                {
+                    *left -= interval;
+                    if *left <= 0.0 && host.act_as_player(*id) {
+                        *left = HURT_INTERVAL;
                         host.apply_player_damage(damage);
                     }
                 }
+                host.act_as_player(0);
             }
         }
     }
@@ -1007,6 +1020,19 @@ impl IoManager {
         }
     }
 
+    /// `explain`: who went into or out of a trigger.
+    fn tell_touch<H: TriggerHost>(&self, host: &mut H, brush: EntityRef, what: &str, c: Contact) {
+        if !self.explain {
+            return;
+        }
+        let who = match (c.category, c.entity) {
+            (ActorCategory::Player, _) | (_, None) => "the player".to_string(),
+            (_, Some(e)) => Self::entity_name(host, e),
+        };
+        let name = Self::entity_name(host, brush);
+        host.log("IO", &format!("{name} {what} {who}"));
+    }
+
     /// `_on_trigger_enter(brush, trigger_id, activator_type, activator)`.
     pub fn on_trigger_enter<H: TriggerHost>(
         &mut self,
@@ -1015,6 +1041,14 @@ impl IoManager {
         key: &TriggerKey,
         c: Contact,
     ) {
+        // What it does, and what its outputs do, is done to who set it off;
+        // to the first player when no player did.
+        host.act_as_player(c.player);
+        self.enter(host, brush, key, c);
+        host.act_as_player(0);
+    }
+
+    fn enter<H: TriggerHost>(&mut self, host: &mut H, brush: EntityRef, key: &TriggerKey, c: Contact) {
         let Some(props) = host.props(brush) else {
             return;
         };
@@ -1023,7 +1057,7 @@ impl IoManager {
             return;
         }
         if c.category == ActorCategory::Player && !host.going_its_way(brush) {
-            self.triggers.wrong_way.insert(key.clone());
+            self.triggers.wrong_way.insert((key.clone(), c.player));
             return;
         }
         let action_value = props
@@ -1035,6 +1069,7 @@ impl IoManager {
             other => py_str(other),
         };
         let activator = Self::activator_entity(host, c);
+        self.tell_touch(host, brush, "entered by", c);
         match action_value {
             Value::Str(ref s) if s == "teleport" => {
                 let node = host
@@ -1059,7 +1094,7 @@ impl IoManager {
                     let damage = host.props(brush).map(trigger_damage).unwrap_or(10);
                     host.apply_player_damage(damage);
                     if !once {
-                        set_kv(&mut self.triggers.hurt_timers, key, HURT_INTERVAL);
+                        set_kv(&mut self.triggers.hurt_timers, &(key.clone(), c.player), HURT_INTERVAL);
                     }
                 }
             }
@@ -1099,9 +1134,25 @@ impl IoManager {
         key: &TriggerKey,
         c: Contact,
     ) {
+        // (A player who left the session leaves its triggers too.)
+        let here = host.act_as_player(c.player);
+        self.exit(host, brush, key, c, here);
+        host.act_as_player(0);
+    }
+
+    fn exit<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        brush: EntityRef,
+        key: &TriggerKey,
+        c: Contact,
+        here: bool,
+    ) {
         if c.category == ActorCategory::Player {
-            host.end_dolly(key);
-            if self.triggers.wrong_way.remove(key) {
+            if here {
+                host.end_dolly(key);
+            }
+            if self.triggers.wrong_way.remove(&(key.clone(), c.player)) {
                 return;
             }
         }
@@ -1111,6 +1162,7 @@ impl IoManager {
             return;
         }
         let activator = Self::activator_entity(host, c);
+        self.tell_touch(host, brush, "left by", c);
         self.fire_output(host, brush, "OnEndTouch", None, activator);
         host.trigger_event(TriggerEvent::Exit {
             trigger: brush,

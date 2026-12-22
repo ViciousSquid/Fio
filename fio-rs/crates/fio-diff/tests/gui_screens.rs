@@ -152,7 +152,7 @@ fn gui_fixtures_replay() {
             assert_eq!(got, want, "{} tick {t}: sounds", path.display());
             let ammo = frame.get("ammo").and_then(Value::as_f64).unwrap() as i64;
             assert_eq!(
-                session.arms.ammo,
+                session.players.arms.ammo,
                 ammo,
                 "{} tick {t}: ammunition",
                 path.display()

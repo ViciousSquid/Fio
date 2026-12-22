@@ -152,8 +152,10 @@ impl PlaySession {
     /// Everything the session holds of `gone` let go of.
     fn after_removal(&mut self, world: &mut World, gone: &HashSet<ObjectRef>) {
         let is_gone = |h: Handle| gone.contains(&ObjectRef::Thing(h));
-        if self.pickups.held.is_some_and(|o| gone.contains(&o)) {
-            self.pickups.forget_held();
+        for p in self.players.iter_mut() {
+            if p.hands.held.is_some_and(|o| gone.contains(&o)) {
+                self.pickups.forget_held(&mut p.hands);
+            }
         }
         let state = &mut self.gameplay.state;
         state.session_things.retain(|&h| !is_gone(h));

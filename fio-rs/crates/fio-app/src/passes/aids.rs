@@ -62,7 +62,7 @@ impl Aids {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+                        targets: &[Some(wgpu::ColorTargetState { format, blend: Some(super::mark_blend(b, format)), write_mask: wgpu::ColorWrites::ALL })],
                     }),
                     primitive: Default::default(),
                     depth_stencil: Some(depth),

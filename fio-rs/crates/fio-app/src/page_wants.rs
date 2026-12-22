@@ -34,7 +34,7 @@ impl App {
     pub(crate) fn apply_prefs(&mut self) {
         self.sim_home();
         if let Some(s) = self.session.as_mut() {
-            s.arms.set_gore_level(self.ui.settings.prefs.gore);
+            s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
         }
         self.prune_caches();
     }

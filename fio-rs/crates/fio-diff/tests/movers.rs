@@ -169,8 +169,8 @@ fn first_divergence(name: &str) -> Result<[Option<(u64, String)>; 2], String> {
             }
         }
         let hud = (
-            state.interaction.hud_message.clone(),
-            state.interaction.hud_key_name.clone(),
+            session.players.hud.hud_message.clone(),
+            session.players.hud.hud_key_name.clone(),
         );
         // The native Rust control intentionally uses RMB for the action
         // that the Python reference labels E. Compare the action and item
@@ -183,11 +183,11 @@ fn first_divergence(name: &str) -> Result<[Option<(u64, String)>; 2], String> {
         if hud != expected_hud {
             out[1].get_or_insert((t, format!("hud: rust {hud:?} python {want_hud:?}")));
         }
-        let keys: Vec<String> = state.collected_keys.iter().cloned().collect();
+        let keys: Vec<String> = session.players.keys.iter().cloned().collect();
         if keys != want_keys {
             out[1].get_or_insert((t, format!("keys: rust {keys:?} python {want_keys:?}")));
         }
-        let ground = match session.player.ground_object {
+        let ground = match session.players.body.ground_object {
             None => -1,
             Some(Ground::Terrain | Ground::Body(_)) => -2,
             Some(Ground::Brush(h)) => world.brushes.row(h).map_or(-2, |r| r as i64),

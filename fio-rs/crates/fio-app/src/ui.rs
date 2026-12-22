@@ -191,6 +191,11 @@ pub(crate) struct UiState {
     icons: toolbar::Icons,
     /// The tool strip being moved by its grip.
     tool_drag: Option<toolbar::GripDrag>,
+    pub(crate) native: menus::NativeMenus,
+    /// The menu and status bars' height together, as last drawn.
+    bars_height: f32,
+    /// The smallest window asked for (pixels), so it is asked for once.
+    least_window: Option<(u32, u32)>,
     /// The scene's `filtered_version` the editor's pick set was copied at.
     pub filtered_seen: Option<u64>,
     /// The Debug Console's log, history and input line (`console.rs`).
@@ -294,6 +299,9 @@ impl UiState {
             view_filters_written: 0,
             icons: Default::default(),
             tool_drag: None,
+            native: Default::default(),
+            bars_height: 0.0,
+            least_window: None,
             filtered_seen: None,
             console: Default::default(),
             console_tab: true,
@@ -439,21 +447,26 @@ impl App {
             return;
         }
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
-        bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
+        // macOS has the menus along the top of the screen.
+        if !self.ui.native.up {
+            bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
+        }
         // Qt's order: the status bar spans the window; the tool strip runs
         // down the right between the menu and it.
         bar(egui::Panel::bottom("status")).show(ui, |ui| self.status_bar(ui));
         // The tool strip's toolbar areas (Python allows top, bottom, right).
         let area = ui.available_rect_before_wrap();
+        self.ui.bars_height = screen.height() - area.height();
+        let strip = self.strip(self.ui.docks.toolbar, area, ui.ctx());
         let tips = self.ui.settings.prefs.toolbar_tooltips;
         let quiet = hush(ui.ctx(), tips);
-        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Top);
-        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Bottom);
-        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Right);
+        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Top, strip);
+        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Bottom, strip);
+        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Right, strip);
         unhush(ui.ctx(), quiet);
         egui::CentralPanel::no_frame().show(ui, |ui| self.dock_area(ui));
         let quiet = hush(ui.ctx(), tips);
-        self.tool_strip_floating(ui.ctx());
+        self.tool_strip_floating(ui.ctx(), strip);
         unhush(ui.ctx(), quiet);
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
@@ -489,6 +502,39 @@ impl App {
             self.ui.renderer_cycled = Some(now);
             let next = self.renderer.next();
             self.choose_renderer(next);
+        }
+    }
+
+    /// The window is never made too small for the tool strip's buttons: tall
+    /// enough for a strip that runs top to bottom, where the screen has the
+    /// height for one (`Strip::fitted` lays it along the top where not), and
+    /// wide enough for one that runs across.
+    pub(crate) fn keep_strip_room(&mut self, window: &winit::window::Window, ctx: &egui::Context) {
+        /// What the desktop's own bars and the title bar take, about.
+        const DESKTOP: f64 = 90.0;
+        if self.ui.bars_height <= 0.0 {
+            return;
+        }
+        let ppp = ctx.pixels_per_point();
+        let px = |points: f32| (points * ppp).ceil() as u32;
+        let screen = window.current_monitor().map(|m| m.size()).filter(|s| s.width > 0 && s.height > 0);
+        let desktop = (DESKTOP * window.scale_factor()) as u32;
+        let mut h = px(360.0);
+        if self.ui.docks.toolbar.vertical() {
+            let tall = px(toolbar::least_run(true) + self.ui.bars_height);
+            if screen.is_none_or(|s| tall + desktop <= s.height) {
+                h = tall;
+            }
+        }
+        let w = px(toolbar::least_run(false)).min(screen.map_or(u32::MAX, |s| s.width));
+        if self.ui.least_window == Some((w, h)) {
+            return;
+        }
+        self.ui.least_window = Some((w, h));
+        window.set_min_inner_size(Some(winit::dpi::PhysicalSize::new(w, h)));
+        let now = window.inner_size();
+        if (now.width < w || now.height < h) && !window.is_maximized() && window.fullscreen().is_none() {
+            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(now.width.max(w), now.height.max(h)));
         }
     }
 
@@ -985,8 +1031,8 @@ impl App {
         let painter = ui.painter_at(rect);
         // Split screen: each player's half, both of one size.
         let half = Rect::from_min_size(rect.min, vec2((rect.width() * 0.5).floor(), rect.height()));
-        let two = self.split.shown.filter(|_| self.playing());
-        let two = two.map(|two| (two, half.translate(vec2(half.width(), 0.0))));
+        let two = self.split.shown.as_ref().filter(|_| self.playing());
+        let two = two.map(|two| (*two, half.translate(vec2(half.width(), 0.0))));
         let one = if two.is_some() { half } else { rect };
         let size = [one.width(), one.height()].map(|v| (v * ppp) as u32);
         let tex = self.view_texture(0, size[0], size[1]);
@@ -1037,9 +1083,12 @@ impl App {
                 self.play_hud
                     .draw(&painter, rect, one, &self.root, &cam, self.play_view, &mut self.key_hud);
                 if let Some((two, half)) = two {
-                    self.play_hud.draw_second(&painter, one, half, two.health, two.dead);
+                    let split = &mut self.split;
+                    let keys = [&mut self.key_hud, &mut split.key_hud];
+                    self.play_hud
+                        .draw_second(&mut split.hud, &painter, one, half, &self.root, &two.cam, two.view, keys);
                 }
-                if self.play_hud.animating() {
+                if self.play_hud.animating() || (two.is_some() && self.split.hud.animating()) {
                     ui.ctx().request_repaint();
                 }
             }

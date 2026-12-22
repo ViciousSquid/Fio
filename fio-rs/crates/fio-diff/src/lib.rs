@@ -304,6 +304,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                 _ => &world,
             };
             PlaySession::publish(shown, session.as_ref(), &mut published);
+            hang_the_globe(shown, &mut published);
         }
         // `tests/helpers/session.py::step`: the frame is projected inside
         // the logic tick, then the monster AI runs (every other tick).
@@ -319,7 +320,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
             _ => &world,
         };
         if let Some(s) = session.as_ref() {
-            let p = &s.player;
+            let p = &s.players.body;
             for v in [
                 p.pos.x as f64,
                 p.pos.y as f64,
@@ -396,7 +397,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
             }
         }
         if let (Some(w), Some(s)) = (want_player, session.as_ref()) {
-            let p = &s.player;
+            let p = &s.players.body;
             let got = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
             if (0..3).any(|k| !same(got[k], w[k])) {
                 track.fail("player_pos", t, || {
@@ -465,6 +466,20 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
         components: track.verdicts,
         rust_digest: digest.hexdigest(),
     })
+}
+
+/// Python hangs Big World's marker, a globe, in the played map; this port
+/// leaves it out (PARITY.md, "The shipped plugins"). Put back for the
+/// comparison, so that everything else about those maps is still compared.
+fn hang_the_globe(world: &World, published: &mut Frame) {
+    let bits = published.column_mut("class_bits");
+    for (row, kind) in world.things.kind.iter().enumerate() {
+        if kind.eq_ignore_ascii_case("bigworld") {
+            if let Some(b) = bits.get_mut(row * 2) {
+                *b |= fio_sim::entity_rows::ENT_MODE_BILLBOARD as u8;
+            }
+        }
+    }
 }
 
 /// Replay a fixture file.
