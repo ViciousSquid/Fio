@@ -36,7 +36,7 @@ Turning a brush always turns its textures with it. Curves and tool textures are 
 
 ## Opening the Surface Inspector
 
-Press `T` or `Shift+S`, or its button on the toolbar (the orange magnifier), or use **Select > Surface Inspector…** or **View > Surface Inspector**. The same keys close it. It cannot be opened in Play.
+Press `T` or `Shift+S`, or its button on the toolbar (the paintbrush), or use **Select > Surface Inspector…** or **View > Surface Inspector**. The same keys close it. It cannot be opened in Play.
 
 When it opens, it edits the first of these that exists:
 

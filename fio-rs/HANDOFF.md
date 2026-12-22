@@ -390,6 +390,9 @@ Agreed 2026-12-22; nothing of it is built except where said.
   Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
 - **A monster's picture does NOT show the weapon it holds** (owner, 2026-12-22: tried, disliked, dropped).
   Do not draw pistol frames or pick pictures by weapon.
+- **Bottom bar** (owner, 2026-12-22): only Grid Size, Cull Dist and, at the right end, Play. Renderer,
+  Display and Camera are View submenus.
+- **The original dark-haired player does not become a character** (owner, 2026-12-22: scrapped).
 - **The main toolbar stays** (owner, 2026-12-22): useful all the time, as in GtkRadiant and Hammer. A strip at
   the top of the 3D view for the tool in use is liked as an addition, never a replacement. Still being talked
   over; nothing approved to build.
@@ -399,10 +402,11 @@ Agreed 2026-12-22; nothing of it is built except where said.
     and link has its own UUID.
   - A bar over the 3D view (Record, Select, Add node, Add link, Delete, Test route, mesh tabs, suggestion
     counter) plus a Navigation tab docked beside Properties and Console. The owner chose this docked layout,
-    with an Expand button that widens the tab over the Asset Browser; how Expand works awaits approval.
+    with an Expand button that widens the tab over the Asset Browser; Expand and the portal links as drawn: design approved
+    2026-12-22 (building still is not).
   - Suggestions point at the actual problem in the 3D and 2D views (owner: "yes good").
   - Nodes and links can be added, moved and deleted in either view, with undo.
-  - Portal links (proposed, awaiting approval): follow the portal pair by UUID, its direction and on/off state.
+  - Portal links (design approved): follow the portal pair by UUID, its direction and on/off state.
 * **Brainstorm only, NOT approved (owner, 2026-12-22): "Advanced AI", a tick
   box per monster, off by default.** (The inventory and the weapons were
   approved later that day and are done: `fio_ai::inventory`.) PathNodes as a

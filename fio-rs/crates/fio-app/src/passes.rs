@@ -327,7 +327,7 @@ pub struct Sync<'a> {
 /// One view a pass draws into.
 #[allow(dead_code)] // `groups`: for the offscreen passes (shadows, portals).
 pub struct View<'a> {
-    /// The Display box's mode.
+    /// View > Display's mode.
     pub display: Display,
     /// Advanced (the HDR target) or Classic (the scene target).
     pub hd: bool,

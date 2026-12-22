@@ -96,6 +96,8 @@ An entry is dimmed while there is nothing for it to act on.
 | Entry | What it does |
 |---|---|
 | **Scene Hierarchy**, **3D View**, **2D Views**, **Properties/Console** | Show or hide each panel. `P` toggles Properties/Console. |
+| **Display** | How brushes, models and terrain are drawn: Wireframe, Solid Lit, Textured or Overlay. |
+| **Camera** | Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead. |
 | **HD preview** | Draws the editor's 3D view with the Advanced renderer, as Play always is. Enabled only with [Advanced](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer). |
 | **Asset Browser** | Shows or hides the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser). |
 | **Thumbnail Size** | Medium, Small or Smallest thumbnails in the Asset Browser. |

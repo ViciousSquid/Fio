@@ -565,7 +565,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
         (&["r_nativekiosk"], "[on|off|toggle] - Python Fio's kiosk window of its own ([Kiosk] native_surface); this Fio always presents directly"),
-        (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (the Display box); off returns to the previous mode"),
+        (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (View > Display); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
         (&["r_waterquality", "waterquality"], "[cheap|expensive] - Debug cap: cheap forces all water cheap; expensive lets each brush's High quality decide"),
         (&["r_vsync", "vsync"], "- Toggle VSync (saved to settings)"),

@@ -31,7 +31,7 @@ Outputs: `OnStart`, `OnReachNode`, `OnFinished`.
 
 ## The player's own camera
 
-Play is seen through one of three cameras. Choose it with the **Cam** box on the bottom bar or with the console command `cam`; a map can choose it with a [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity.
+Play is seen through one of three cameras. Choose it in **View > Camera** or with the console command `cam`; a map can choose it with a [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity.
 
 | `cam` | Camera | What it shows |
 | --- | --- | --- |
@@ -53,6 +53,7 @@ Play is seen through one of three cameras. Choose it with the **Cam** box on the
 ### Overhead
 
 - The player and, *in 4.0*, the monsters are drawn from above, lying on the ground and turning the way they face.
+- *In 4.0* monsters are always the player's size from above, whatever their sprite size.
 - Shots go level, there is no gun or crosshair, and the item in hand is shown in the corner.
 
 The mode is kept in a [saved game](https://github.com/ViciousSquid/Fio/wiki/Save-Games). Code: `fio-rs/crates/fio-sim/src/play_camera.rs`.

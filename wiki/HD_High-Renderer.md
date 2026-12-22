@@ -23,7 +23,7 @@ The swap happens while Fio runs; nothing needs a restart. With **Low-power Mode 
 
 Advanced draws an HD frame when all of these hold:
 
-- the bottom bar's **Display** box is **Textured** (Wireframe, Solid Lit and Overlay are drawn with the classic shading Advanced still carries);
+- **View > Display** is **Textured** (Wireframe, Solid Lit and Overlay are drawn with the classic shading Advanced still carries);
 - the view is Play, or **View > HD preview** is on (it is on by default, and enabled only while the renderer is Advanced);
 - the frame is not a reflection-probe capture.
 

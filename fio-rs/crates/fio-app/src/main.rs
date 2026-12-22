@@ -17,7 +17,7 @@
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
 //! FILE.ppm` (with --frames: write the last frame), `--view-shot FILE.ppm`
 //! (with --frames: the 3D view's own target, no UI), `--mode NAME` (the
-//! Display box: `"Solid Lit"`), `--select-brush ROW`,
+//! View > Display: `"Solid Lit"`), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--renderer Classic|Advanced` (this
 //! run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
@@ -1982,7 +1982,7 @@ fn main() {
             "--mode" => {
                 let name = args.next().unwrap_or_default();
                 let all = fio_app::brush_shapes::Display::ALL;
-                display = Some(all.into_iter().find(|d| d.name() == name).expect("--mode needs the Display box's name for it"));
+                display = Some(all.into_iter().find(|d| d.name() == name).expect("--mode needs View > Display's name for it"));
             }
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
             "--select-thing" => select_thing = Some(num(args.next(), "--select-thing") as usize),

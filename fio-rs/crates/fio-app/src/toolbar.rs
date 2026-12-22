@@ -26,21 +26,19 @@ pub(super) fn icon_size(big: bool) -> f32 {
 const PLAY_WIDTH: f32 = 310.0;
 const PLAY_LEAST: f32 = 110.0;
 
-/// The least room on either side of it.
+/// The least room between it and the fields.
 const PLAY_GAP: f32 = 12.0;
 
 /// The bar's length that has the fields and Play whole, one clear of the other.
 pub(super) fn least_bar(fields: f32) -> f32 {
-    fields + 2.0 * PLAY_GAP + PLAY_LEAST
+    fields + PLAY_GAP + PLAY_LEAST
 }
 
-/// Where Play is in the bottom bar: in the middle of the room right of its
-/// fields, which end at `fields`; whole, at the bar's end, where there is none.
+/// Where Play is in the bottom bar: at its right end, clear of the fields,
+/// which end at `fields`.
 pub(super) fn play_rect(bar: Rect, fields: f32) -> Rect {
-    let room = bar.right() - fields;
-    let width = PLAY_WIDTH.min(room - 2.0 * PLAY_GAP).max(PLAY_LEAST);
-    let left = (bar.right() - (room + width) / 2.0).round().min(bar.right() - width);
-    Rect::from_min_max(pos2(left, bar.top()), pos2(left + width, bar.bottom()))
+    let width = PLAY_WIDTH.min(bar.right() - fields - PLAY_GAP).max(PLAY_LEAST);
+    Rect::from_min_max(pos2((bar.right() - width).round(), bar.top()), bar.max)
 }
 
 /// Qt toolbar spacing between items, and a separator's extent.
@@ -425,7 +423,7 @@ impl App {
                         let c = pos2(r.center().x, r.top() + 1.0 + icon / 2.0);
                         let mut p = ui.painter().with_clip_rect(r);
                         p.multiply_opacity(if works { 1.0 } else { 0.35 });
-                        crate::ui::asset_browser_ui::magnifier(&p, c, icon * 0.32);
+                        crate::ui::asset_browser_ui::paintbrush(&p, c, icon * 0.42);
                     } else if let Some(tex) = self.ui.icons.get(&ctx, &self.root, path) {
                         let ir = Rect::from_min_size(pos2(r.center().x - icon / 2.0, r.top() + 1.0), vec2(icon, icon));
                         let tint = if works { Color32::WHITE } else { Color32::from_white_alpha(90) };
@@ -554,10 +552,10 @@ mod tests {
     }
 
     #[test]
-    fn play_is_centred_in_its_room_and_never_off_the_bar() {
+    fn play_is_at_the_right_and_never_over_the_fields() {
         let bar = |w: f32| Rect::from_min_size(pos2(10.0, 0.0), vec2(w, 30.0));
         let r = play_rect(bar(1260.0), 676.0);
-        assert_eq!((r.width(), r.center().x), (310.0, (676.0 + 1270.0) / 2.0));
+        assert_eq!((r.width(), r.right()), (310.0, 1270.0));
         for w in 300..2000 {
             let (b, r) = (bar(w as f32), play_rect(bar(w as f32), 676.0));
             assert!(r.width() >= PLAY_LEAST && b.contains_rect(r), "{w}: {r:?}");

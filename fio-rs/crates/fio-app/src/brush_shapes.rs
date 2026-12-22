@@ -18,7 +18,7 @@ use fio_world::{Handle, World};
 
 use crate::see_through::Pose;
 
-/// The bottom bar's Display box (`brush_display_mode`), in its order.
+/// View > Display (`brush_display_mode`), in its order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Display {
     /// Each brush's true edges, models and terrain as lines, coloured by
@@ -40,7 +40,7 @@ impl Display {
         Display::Overlay,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Display::Wireframe => "Wireframe",
             Display::SolidLit => "Solid Lit",

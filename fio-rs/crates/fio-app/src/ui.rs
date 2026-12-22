@@ -221,9 +221,9 @@ pub(crate) struct UiState {
     /// `r_viewdistance`, `r_fog*`, `ambient`); the renderer is given a copy
     /// when it changes.
     pub view_distance: fio_app::view_distance::ViewDistance,
-    /// The bottom bar's Cam box: Play's camera, now or when it starts.
+    /// View > Camera: Play's camera, now or when it starts.
     pub camera_mode: fio_sim::play_camera::CameraMode,
-    /// The Display box, and what it showed before `r_wireframe` turned
+    /// View > Display, and what it showed before `r_wireframe` turned
     /// Wireframe on (`_display_before_wireframe`).
     pub display: fio_app::brush_shapes::Display,
     pub display_before: fio_app::brush_shapes::Display,
@@ -373,7 +373,7 @@ Updates live. Console: r_viewdistance / cullfogdist / \
 cullfogdistance / r_fogdistance / r_fogdensity / r_fogcolor.";
 
 /// The tooltip of View > Renderer's lines (`editor/ui.py`, its box).
-const CAMERA_TIP: &str = "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
+pub(crate) const CAMERA_TIP: &str = "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
 and above. Overhead: a top-down view (GTA 1 / Alien Swarm style). In Play, the\n\
 console's cam command switches it (cam 1, cam 2, cam 3).";
 
@@ -904,40 +904,14 @@ impl App {
             if distance != was {
                 self.set_cull_distance(distance as f64);
             }
-            ui.add_space(8.0);
-            ui.label("Display:");
-            egui::ComboBox::from_id_salt("bar-display")
-                .selected_text(self.ui.display.name())
-                .show_ui(ui, |ui| {
-                    for m in fio_app::brush_shapes::Display::ALL {
-                        ui.selectable_value(&mut self.ui.display, m, m.name());
-                    }
-                });
-            ui.add_space(8.0);
-            // Play's camera (`set_camera_mode`): at once in Play, else what
-            // Play starts with. It follows the `cam` command and loads.
-            ui.label("Cam:");
-            let now = self.ui.camera_mode;
-            let mut pick = now;
-            egui::ComboBox::from_id_salt("bar-cam")
-                .selected_text(now.name())
-                .show_ui(ui, |ui| {
-                    for m in fio_sim::play_camera::CameraMode::ALL {
-                        ui.selectable_value(&mut pick, m, m.name());
-                    }
-                })
-                .response
-                .on_hover_text(CAMERA_TIP);
-            if pick != now {
-                self.set_camera_mode(pick);
-            }
             ui.min_rect().right()
         });
         self.ui.bar_fields = fields.inner;
         self.play_button(ui, toolbar::play_rect(bar, fields.inner));
     }
 
-    /// Play is seen in `mode` from now on.
+    /// Play is seen in `mode` from now on (`set_camera_mode`): at once in
+    /// Play, else what Play starts with.
     pub(crate) fn set_camera_mode(&mut self, mode: fio_sim::play_camera::CameraMode) {
         self.sim_home();
         self.ui.camera_mode = mode;

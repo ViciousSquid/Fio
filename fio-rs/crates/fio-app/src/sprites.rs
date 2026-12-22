@@ -996,9 +996,8 @@ impl Sprites {
                 let step = self.walking.get(&(slot as u32));
                 let step = step.and_then(|&n| t.ids.get(1 + usize::from(n)));
                 tex = Some(*step.unwrap_or(&t.ids[0]));
-                // As wide as it is tall: a soldier's shoulders fill the
-                // picture as the player's do.
-                size = [size[1]; 2];
+                // The player's size, whatever the monster's own (owner).
+                size = [fio_sim::play_camera::GROUND_SPRITE as f32; 2];
                 let turn = table.monster_angle(slot).to_radians();
                 yaw = (-40000.0 - 1000.0 * turn.rem_euclid(std::f64::consts::TAU)) as f32;
             }

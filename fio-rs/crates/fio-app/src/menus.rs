@@ -9,9 +9,11 @@
 //! platform difference allowed); elsewhere it is drawn in the window.
 
 use super::*;
-use crate::ui::RENDERER_TIP;
+use crate::ui::{CAMERA_TIP, RENDERER_TIP};
 use fio_app::native_menu::{tidy, Node};
+use fio_app::brush_shapes::Display;
 use fio_app::renderers::{Renderer, RENDERERS};
+use fio_sim::play_camera::CameraMode;
 
 /// What an item does. `Todo` items are shown disabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,10 @@ pub(super) enum A {
     Autocaulk,
     /// View > Renderer.
     Renderer(Renderer),
+    /// View > Display.
+    Display(Display),
+    /// View > Camera: Play's.
+    Camera(CameraMode),
     HdPreview,
     SysMon,
     ConnectionLinks,
@@ -174,8 +180,20 @@ const fn renderer(r: Renderer) -> Item {
 }
 const RENDERER: &[Item] = &[renderer(RENDERERS[0]), renderer(RENDERERS[1])];
 
+const fn display(d: Display) -> Item {
+    check(d.name(), "", A::Display(d), "")
+}
+const DISPLAY: &[Item] = &[display(Display::ALL[0]), display(Display::ALL[1]), display(Display::ALL[2]), display(Display::ALL[3])];
+
+const fn camera(m: CameraMode) -> Item {
+    check(m.name(), "", A::Camera(m), CAMERA_TIP)
+}
+const CAMERA: &[Item] = &[camera(CameraMode::ALL[0]), camera(CameraMode::ALL[1]), camera(CameraMode::ALL[2])];
+
 const VIEW: &[Item] = &[
     Item::Sub("Renderer", RENDERER),
+    Item::Sub("Display", DISPLAY),
+    Item::Sub("Camera", CAMERA),
     Item::Sep,
     Item::Docks,
     Item::Sep,
@@ -428,7 +446,7 @@ impl App {
                         let mut on = self.checked(*act);
                         let resp = ui.add_enabled_ui(enabled, |ui| dock_ui::menu_check(ui, &mut on, &label, &fio_app::platform::shown_keys(key))).inner;
                         let resp = if *act == A::Todo { resp.on_disabled_hover_text(NOT_YET) } else { resp };
-                        let resp = if matches!(act, A::Renderer(_)) { resp.on_hover_text(*tip) } else { resp };
+                        let resp = if matches!(act, A::Renderer(_) | A::Camera(_)) { resp.on_hover_text(*tip) } else { resp };
                         if resp.clicked() {
                             self.run(*act);
                             ui.close();
@@ -469,7 +487,7 @@ impl App {
         match a {
             A::Todo | A::WholeWorld => false,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
-            A::SysMon | A::ConnectionLinks | A::Renderer(_) => true,
+            A::SysMon | A::ConnectionLinks | A::Renderer(_) | A::Display(_) | A::Camera(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
             A::Play | A::DebugTables | A::MonsterDebug | A::BotDebug | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
@@ -488,6 +506,8 @@ impl App {
             A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
             A::Renderer(r) => self.renderer == r,
+            A::Display(d) => self.ui.display == d,
+            A::Camera(m) => self.ui.camera_mode == m,
             A::ConnectionLinks => self.ui.settings.prefs.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
@@ -535,6 +555,8 @@ impl App {
         match a {
             A::Renderer(r) if r == self.renderer => {}
             A::Renderer(r) => self.choose_renderer(r),
+            A::Display(d) => self.ui.display = d,
+            A::Camera(m) => self.set_camera_mode(m),
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
             A::SysMon => self.toggle_sysmon(),
             A::ConnectionLinks => self.toggle_connection_links(),
@@ -960,7 +982,9 @@ mod tests {
         assert_eq!(choose("View", "Properties/Console"), (true, Some(true)));
         assert_eq!(choose("View", "Properties/Console"), (true, Some(false)));
         // The renderers, first of all, the one in use ticked.
-        assert!(matches!(&at(&menus, "View")[..2], [Node::Sub(t, sub), Node::Sep] if t == "Renderer" && sub.len() == RENDERERS.len()));
+        assert!(matches!(&at(&menus, "View")[..4], [Node::Sub(t, sub), Node::Sub(d, modes), Node::Sub(c, cams), Node::Sep]
+            if t == "Renderer" && sub.len() == RENDERERS.len() && d == "Display" && modes.len() == Display::ALL.len()
+                && c == "Camera" && cams.len() == CameraMode::ALL.len()));
         assert_eq!(choose("View", "Classic"), (true, Some(true)));
         assert_eq!(choose("View", "Advanced"), (true, Some(false)));
         assert_eq!(choose("View", "Advanced"), (true, Some(true)));

@@ -493,7 +493,7 @@ pub struct Scene {
     /// Every brush's edges, followed only while a display mode draws them
     /// ([`Scene::wants_edges`]).
     pub edges: crate::brush_shapes::Shapes,
-    /// The Display box's mode, as it is shown now ([`Scene::set_display`]).
+    /// View > Display's mode, as it is shown now ([`Scene::set_display`]).
     display: crate::brush_shapes::Display,
     /// The brushes' meshes are to be derived again (Solid Lit went on or
     /// off).

@@ -368,7 +368,7 @@ fn cam_picks_a_camera_or_steps_to_the_next() {
     use fio_sim::play_camera::CameraMode::*;
     let mut a = app("cam");
     assert_eq!(run(&mut a, "cam 2"), ["[Error] Command 'cam' can only be used in Play Mode."]);
-    // The Cam box's choice while editing is what Play starts with.
+    // View > Camera's choice while editing is what Play starts with.
     a.set_camera_mode(ThirdPerson);
     a.toggle_play();
     let mode = |a: &App| a.session.as_ref().unwrap().players.camera.mode();

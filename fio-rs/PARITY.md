@@ -278,7 +278,7 @@ Deliberate differences of picture or method; everything else is meant to match.
   source x 1). Not filled, they show their true edges, not triangles. Advanced shades them as
   Classic does and blends in scene light. In a dark room (exposure up) the tint over the view
   is stronger than Python's.
-* **Display box.** In Solid Lit, Wireframe and Overlay Advanced shows Classic's picture, as
+* **View > Display.** In Solid Lit, Wireframe and Overlay Advanced shows Classic's picture, as
   Python does. A selected brush is yellow in Wireframe. Glass is still drawn in Solid Lit.
   Terrain without textures reads its colours against the whole terrain's heights, so chunks do
   not show.
@@ -418,9 +418,11 @@ parked plain brushes, lights and monsters.
 
 ## Play's cameras (First Person, Third Person, Overhead)
 
-`fio-sim::play_camera`; `logic_camera.py`, `overhead_sprite.py`. The Cam box on
-the bottom bar, the `cam` command, saves and a map's own `cam` lines all set the
+`fio-sim::play_camera`; `logic_camera.py`, `overhead_sprite.py`. View > Camera, the `cam` command, saves and a map's own `cam` lines all set the
 same mode; a newly opened map starts in First Person, as Python's.
+
+**Rust only** (owner): in Overhead every monster is drawn at the player's size
+(`GROUND_SPRITE`), whatever its sprite size.
 
 **Overhead** is Python's: 800 above the player, north up, the seven top-down
 pictures lying on the ground, level aim, no gun or crosshair, the held item's
@@ -877,7 +879,9 @@ follows its entity by UUID through Stop.
   their own mapping.
 * **Rust only** (owner): the window is never narrower than the bottom bar's
   fields, as drawn, and Play at its least width (`toolbar::least_bar`).
-* **Rust only** (owner): Play is in the bottom bar, right of its fields, not on the
+* **Rust only** (owner): Display (Wireframe, Solid Lit, Textured, Overlay) is View >
+  Display and Cam is View > Camera, not boxes on the bottom bar.
+* **Rust only** (owner): Play is at the bottom bar's right end, not on the
   tool strip (`toolbar.rs` `play_button`); the bar has no message line. What
   Python writes there goes to the Debug Console (`report_status`), a failure as
   a card that brings the console to the front. The

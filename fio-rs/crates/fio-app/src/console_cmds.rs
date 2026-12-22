@@ -763,7 +763,7 @@ impl App {
         self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
     }
 
-    /// `cmd_render_wireframe`: the Display box to Wireframe, and back to
+    /// `cmd_render_wireframe`: View > Display to Wireframe, and back to
     /// what it showed before; no argument turns it over.
     pub(crate) fn cmd_wireframe(&mut self, a: &str) {
         use fio_app::brush_shapes::Display::Wireframe;

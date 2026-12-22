@@ -10,7 +10,7 @@ Nothing here is saved in a save game: the look is part of the map.
 
 Select the primary PlayerStart and open its property page. The **HD Sky** section is there, expanded when the map has any HD sky value set. It shows only the fields the chosen sky uses, and the sun's fields only while **Sun** is ticked. Each colour field has a colour button and a **Default** button (**From atmosphere** for the sun's colour, which by default takes its colour from the atmosphere and shows "auto").
 
-To see the result in the editor, choose **View > Renderer > Advanced**, keep **View > HD preview** on and the **Display** box on **Textured**. Play is always drawn in HD under Advanced.
+To see the result in the editor, choose **View > Renderer > Advanced**, keep **View > HD preview** on and **View > Display** on **Textured**. Play is always drawn in HD under Advanced.
 
 ## The three skies
 

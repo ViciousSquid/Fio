@@ -199,7 +199,7 @@ They change what is drawn, not what is loaded or simulated. None of them is save
 | `r_fogstart` | `fogstart` | `<units>` \| `auto` | Pins or un-pins the fog start. |
 | `r_fogend` | `fogend` | `<units>` \| `auto` | Pins or un-pins the fog end. |
 | `r_fogdensity` | `fogdensity` | `[value]` | `0` (default) is a linear ramp from start to end; a positive value adds an exponential-squared curve, `1 - exp(-(density * (dist - start))²)`, and the larger of the two is used. |
-| `r_wireframe` | `wireframe` | `[on\|off]` | toggles | Sets the bottom bar's **Display** box to Wireframe, and back to what it was. |
+| `r_wireframe` | `wireframe` | `[on\|off]` | toggles | Sets **View > Display** to Wireframe (a box on the bottom bar in 3.6), and back to what it was. |
 | `r_fogcolor` | `fogcolor`, `r_fogcolour`, `fogcolour` | `[<r> <g> <b>]` | Fog colour, which is also the background past the far plane. Default `(0.10, 0.10, 0.15)`. |
 | `ambient` | `r_ambient` | `<level>` \| `<r> <g> <b>` \| `off` | Level-wide omnidirectional light added on top of each shader's own ambient; no entity is created. A single number is a grey level (a value above 1 is read as 0-255). `off` or `none` sets it to zero. No argument prints it. |
 

@@ -731,8 +731,8 @@ without embedding a developer machine's absolute checkout path.
   Procedural Tools, Curves, Visgroups, 3D Grid), icons decoded once from `assets/` / `editor.fiopak`, 26 px (40 px
   with Large Toolbar Buttons). One look: a toggled tool's strip is the
   accent, the others neutral. Tools not ported yet are dimmed with a
-  tooltip. The bottom bar is Python's: Grid Size, Cull Dist, Display, Cam,
-  Renderer (disabled until their features land), then the message (now in the Debug Console). The
+  tooltip. The bottom bar is Python's: Grid Size and Cull Dist (Display, Camera
+  and Renderer are View submenus), then the message (now in the Debug Console). The
   frame counters moved to Debug Tables.
 * The tool strip moves, as Python's `QToolBar` does (allowed areas Top,
   Bottom, Right; floatable): drag its dotted grip; an accent outline shows

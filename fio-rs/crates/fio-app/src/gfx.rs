@@ -1464,7 +1464,7 @@ pub struct Gfx {
     pub fog: fio_app::view_distance::FogUniform,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
-    /// The Display box's mode, as Play shows it while playing.
+    /// View > Display's mode, as Play shows it while playing.
     pub display: Display,
     /// The Overlay display's pipelines, Classic's and Advanced's.
     line_pipes: Option<[wgpu::RenderPipeline; 2]>,

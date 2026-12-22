@@ -1590,10 +1590,15 @@ fn padlock(p: &egui::Painter, c: egui::Pos2, r: f32, shut: bool) {
     p.circle_filled(body.center(), r * 0.2, crate::qt::p().window);
 }
 
-pub(super) fn magnifier(p: &egui::Painter, c: egui::Pos2, r: f32) {
-    let o = c - vec2(r * 0.25, r * 0.25);
-    p.circle_stroke(o, r * 0.75, Stroke::new(r * 0.3, ORANGE));
-    p.line_segment([o + vec2(r * 0.55, r * 0.55), o + vec2(r * 1.35, r * 1.35)], Stroke::new(r * 0.38, ORANGE));
+/// The Surface Inspector's: a paintbrush, its orange bristles down left.
+pub(super) fn paintbrush(p: &egui::Painter, c: egui::Pos2, r: f32) {
+    // `t` along the brush from its tip, `s` across it.
+    let at = |t: f32, s: f32| c + vec2(-0.95 + t + s, 0.95 - t + s) * r;
+    let part = |pts: Vec<egui::Pos2>, col| p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+    let wood = Color32::from_rgb(0xE6, 0xE9, 0xEE);
+    part(vec![at(0.98, -0.17), at(1.8, -0.1), at(1.9, 0.0), at(1.8, 0.1), at(0.98, 0.17)], wood);
+    part(vec![at(0.74, -0.24), at(1.0, -0.2), at(1.0, 0.2), at(0.74, 0.24)], Color32::from_rgb(0x8A, 0x93, 0xA0));
+    part(vec![at(0.0, 0.0), at(0.2, -0.2), at(0.45, -0.29), at(0.7, -0.24), at(0.7, 0.24), at(0.45, 0.29), at(0.2, 0.2)], ORANGE);
 }
 
 /// The toolbar strip's edge: left (the owner's choice); true puts it on

@@ -39,7 +39,7 @@ impl CameraMode {
         CameraMode::Overhead,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             CameraMode::FirstPerson => "First Person",
             CameraMode::ThirdPerson => "Third Person",
@@ -66,6 +66,9 @@ impl CameraMode {
         })
     }
 }
+
+/// The side of a figure's picture in Overhead, a player's or a monster's.
+pub const GROUND_SPRITE: f64 = 128.0;
 
 /// `overhead_height`: Overhead's height over the player.
 pub const OVERHEAD_HEIGHT: f64 = 800.0;
@@ -475,7 +478,7 @@ impl PlaySession {
         Body {
             pos,
             angle: eye.angle,
-            size: [128.0; 2],
+            size: [GROUND_SPRITE; 2],
             up: [0.0, 1.0, 0.0],
             alpha: 1.0,
             pose: Pose::Ground { frame, held: InHand::of(p.arms.active) },
