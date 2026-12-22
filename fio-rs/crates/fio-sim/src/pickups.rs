@@ -1820,7 +1820,7 @@ fn give_health(combat: &mut Combat, amount: f64) {
 
 /// `_give_ammo(amount)`.
 fn give_ammo(arms: &mut Arms, amount: i64) {
-    arms.ammo = arms.ammo.max(0) + amount.max(0);
+    arms.ammo = arms.ammo.max(0).saturating_add(amount.max(0));
 }
 
 /// `_give_key(key_name)`.

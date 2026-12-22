@@ -90,9 +90,6 @@ pub struct GameState {
     pub console_commands: Vec<String>,
     /// How many inputs no system took: always 0.
     pub unported_inputs: u64,
-    /// The Props' `Collect` and `Respawn` inputs delivered, run by the
-    /// session's Prop runtime as soon as the phase that delivered them ends.
-    pub prop_requests: Vec<PropRequest>,
     /// Props told to `Drop` since the hands last looked.
     pub drop_requested: Vec<Handle>,
     /// Bodies to wake before the next physics step (`_wake_physics_body`,
@@ -154,13 +151,6 @@ pub struct GameState {
     /// (`_door_codes`, for `_door_sounds`).
     pub(crate) door_codes: Option<Vec<u8>>,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
-}
-
-/// An input the Prop runtime carries out (`prop_collect`, `prop_respawn`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PropRequest {
-    Collect(Handle),
-    Respawn(Handle),
 }
 
 /// Everything the I/O handlers and triggers may touch, borrowed for one
@@ -359,9 +349,15 @@ fn truthy(m: &Map, k: &str) -> bool {
 impl<'a> Host<'a> {
     /// Leave the explosions something to do, before anything that comes
     /// after it in this chain (`IoManager::interrupt`).
-    pub(crate) fn ask_explosions(&mut self, io: &mut fio_logic::manager::IoManager, what: crate::explosions::Asked) {
+    pub(crate) fn ask_explosions(
+        &mut self,
+        io: &mut fio_logic::manager::IoManager,
+        what: crate::explosions::Asked,
+    ) {
         let context = io.interrupt();
-        self.state.explosion_requests.push(crate::explosions::Request { what, context });
+        self.state
+            .explosion_requests
+            .push(crate::explosions::Request { what, context });
     }
 
     pub fn new(parts: Parts<'a>, state: &'a mut GameState) -> Host<'a> {
@@ -950,7 +946,10 @@ pub fn level_change(props: &Map, parameter: &str) -> LevelChange {
             target_map: None,
             destination_spawn: String::new(),
             generate: true,
-            generator_params: props.get("generator_params").and_then(Value::as_object).cloned(),
+            generator_params: props
+                .get("generator_params")
+                .and_then(Value::as_object)
+                .cloned(),
         };
     }
     LevelChange {

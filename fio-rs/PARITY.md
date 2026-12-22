@@ -208,20 +208,18 @@ Played in both versions and compared after every input (2026-12-22):
 
 | What | How | Result |
 |---|---|---|
-| Every input a class lists, the generic ones and a bogus one, on 33 kinds of object (every core type, GUI faces, fog, water, ladders, `io_enabled` off, an unknown type), with well-formed and odd parameters, each in many states | `diff/python/emit_io_table_fixtures.py`, `fio-diff --test io_table`: every output fired with its tick and value, every changed value of every object, the queue, fire-once marks, gates, doors, movers, camera, commands, level changes | all the same, but for the cases marked pending (below) |
+| Every input a class lists, the generic ones and a bogus one, on 33 kinds of object (every core type, GUI faces, fog, water, ladders, `io_enabled` off, an unknown type), with well-formed and odd parameters, each in many states | `diff/python/emit_io_table_fixtures.py`, `fio-diff --test io_table`: every output fired with its tick and value, every changed value of every object, the queue, fire-once marks, gates, doors, movers, camera, commands, level changes | all the same: 225 sessions, 7382 inputs |
 | Wirings: same names, stale names, dead ids, ids typed as names, brush groups and visgroups by id and name, nesting, delays (also negative), `{value}`, fire once, loops and the depth guard, explosion chains, `CancelPending`, `Kill` with events queued, gates with several sources, odd hand-written records, spawned things | the same test, `wiring.json` | the same |
+| What no input fires: a player at a locked door, a level changer, carrying, dropping and throwing Props, pickups, a barrel shot until it burns and goes up, monsters shot, killed, losing sight of the player, attacking, killing him, patrolling; movers, lights and the camera along PathNodes; portals walked through; and inputs to what a mover carries or a journey moves in that same tick | the same test, `playing.json` (keys, mouse, use and shots scripted) | the same, but for what is marked in the deviations |
 | The I/O tables (names, order, tooltips, parameter types, what a group accepts, which inputs have code) | `diff/python/emit_io_registry_fixtures.py`, `fio-logic --test io_registry` | the same |
 | Ids and connections through load, clone, copy, paste, delete, rename, hide, undo, redo and save, with duplicate, empty and missing ids, old records and unknown types | `io_copies`, `io_edits` in `fio-editor --test editor_fixtures` | the same |
 
-**Not covered by the table** (they need a player, bodies or monsters under
-way): door `OnLockedUse`, level changer `OnUse`, monster `OnDamaged`,
-`OnLostPlayer`, `OnAttack`, mover `OnPathNodeReached`, path node outputs,
-`OnPlayerSpawn`, `OnPlayerDeath`, portal `OnTeleport` and `OnPlayerEnter`,
-Prop `OnCarried`, `OnDropped`, `OnRest`, `OnBurn`, `OnTidied`. The plugins'
-inputs and outputs are listed and can be wired; nothing runs them in Play.
-
-Deviations (better):
-
+**Not covered by the map fires `OnRest` when its body comes to
+  rest. Python means to, but asks the physics world before there is one.
+* A Prop's `Wake` wakes its body; Python sets a mark nothing reads.
+* A Prop's `Drop` counts for the tick it comes in; in Python one sent to a
+  Prop nobody holds waits, and makes the player drop it on picking it up.
+* An Effect's `SetCustomGif` with nothing is ignored; Python stores `.`.
 * Editing a connection keeps the object its `target_id` names, and shows its
   present name. Python looks the stored name up again: after a rename, or
   with two objects of one name, changing only the delay re-aimed the wire.

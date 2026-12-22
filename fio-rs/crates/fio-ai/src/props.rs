@@ -48,6 +48,8 @@ pub fn get_f64_or(props: &Map, key: &str, default: f64) -> f64 {
 pub fn py_int(v: &Value) -> Option<i64> {
     match v {
         Value::Int(i) => Some(*i),
+        // Beyond 64 bits: as far as it goes (nothing here counts further).
+        Value::BigInt(s) => Some(if s.starts_with('-') { i64::MIN } else { i64::MAX }),
         Value::Float(f) if f.is_finite() => Some(f.trunc() as i64),
         Value::Bool(b) => Some(*b as i64),
         Value::Str(s) => s.trim().replace('_', "").parse::<i64>().ok(),
