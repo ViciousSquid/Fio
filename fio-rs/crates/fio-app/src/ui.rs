@@ -260,9 +260,8 @@ fn ui_no_by_default(ctx: &egui::Context) -> Option<bool> {
     ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter)).then_some(false)
 }
 
-/// The 2D tab bar: height, labels, and the view each tab shows (indices
+/// The 2D tab bar: its labels, and the view each tab shows (indices
 /// into `ViewKind::ALL`: Top, Front, Side).
-const TAB_H: f32 = 35.0;
 const TAB_LABELS: [&str; 3] = ["Top (XZ)", "Side (YZ)", "Front (XY)"];
 const TAB_VIEWS: [usize; 3] = [0, 2, 1];
 
@@ -963,7 +962,7 @@ impl App {
     }
 
     /// The "2D Views" tab bar (the Python editor's `right_tabs`: Top, Side,
-    /// Front; 35 px high): tabs on the view's card, the current one the
+    /// Front): tabs on the view's card, the current one the
     /// accent with white bold text.
     fn tab_strip(&mut self, ui: &mut egui::Ui, strip: Rect) {
         let look = crate::qt::p();

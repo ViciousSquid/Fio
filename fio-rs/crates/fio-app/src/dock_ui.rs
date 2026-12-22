@@ -320,7 +320,7 @@ impl App {
             }
             DockId::View3D => self.view3d(ui, body),
             DockId::Views2D => {
-                let strip = Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + TAB_H));
+                let strip = Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + crate::qt::tab_height(ui) + 10.0));
                 self.tab_strip(ui, strip);
                 let view = Rect::from_min_max(pos2(body.min.x, strip.max.y), body.max);
                 self.view2d(ui, view, TAB_VIEWS[self.ui.tab]);

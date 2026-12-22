@@ -185,6 +185,7 @@ impl App {
                 let chain = if dt.follow { snap.follow_chain() } else { String::new() };
                 ui.monospace(format!("ATTACHED  |  {}{}", chain, if dt.status.is_empty() { String::new() } else { format!("  |  {}", dt.status) }));
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = crate::qt::tab_height(ui);
                     for (i, (name, _)) in TABS.iter().enumerate() {
                         if ui.selectable_label(dt.tab == i, *name).clicked() && dt.tab != i {
                             dt.tab = i;

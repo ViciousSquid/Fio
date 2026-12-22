@@ -617,12 +617,18 @@ pub const GROUP_LEFT: f32 = 17.0;
 pub const GROUP_TOP: f32 = 27.0;
 pub const GROUP_BOTTOM: f32 = 17.0;
 
+/// How tall every set of tabs is, and how wide one down a left edge: the 2D
+/// views' (owner's decision, 2026-12-22). More only for a font too big for it.
+pub fn tab_height(ui: &Ui) -> f32 {
+    (font(ui).size * 1.35).ceil().max(25.0)
+}
+
 /// A `QTabBar` (the Settings window's): field-coloured tabs 6 px apart,
 /// the current one the accent with white bold text. Returns the bar's height.
 pub fn tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &mut usize) -> f32 {
     let q = p();
     let f = font(ui);
-    let h = (f.size * 1.35 + 10.0).round();
+    let h = tab_height(ui);
     let mut x = at.x;
     for (i, t) in titles.iter().enumerate() {
         let w = text_width(ui, t, &f) + 24.0;
@@ -680,7 +686,7 @@ pub fn vertical_tab_bar_in(
     let words: f32 = titles.iter().map(|t| text_width(ui, t, &bold(ui))).sum();
     let spare = (tall - words) / (n * 24.0 + (n - 1.0) * 6.0);
     let (pad, gap) = (24.0 * spare.clamp(0.25, 1.0), 6.0 * spare.clamp(0.35, 1.0));
-    let w = (f.size * 1.35 + 10.0).round();
+    let w = tab_height(ui);
     let mut y = at.y;
     for (i, t) in titles.iter().enumerate() {
         let tf = if i == *current { bold(ui) } else { f.clone() };
@@ -731,7 +737,7 @@ pub fn turned_text(
     );
 }
 
-/// The width of a [`vertical_tab_bar`] strip.
+/// The width of a strip of [`vertical_button`]s.
 pub fn vertical_strip_width(ui: &Ui) -> f32 {
     (font(ui).size * 1.35 + 10.0).round()
 }

@@ -32,7 +32,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The tab bar's height.
-const TABS_H: f32 = 35.0;
 /// The folder panel's width (`splitter.setSizes([180, ...])`).
 const TREE_W: f32 = 180.0;
 const TREE_ROW_H: f32 = 22.0;
@@ -504,7 +503,7 @@ impl App {
         let painter = ui.painter_at(body);
         painter.rect_filled(body, 0.0, crate::qt::p().window);
         // Tabs.
-        let tabs = Rect::from_min_size(body.min + vec2(6.0, 4.0), vec2(body.width() - 12.0, TABS_H - 4.0));
+        let tabs = Rect::from_min_size(body.min + vec2(6.0, 5.0), vec2(body.width() - 12.0, crate::qt::tab_height(ui)));
         self.asset_tabs(ui, tabs);
         // The toolbar: a narrow vertical strip down the right, drawn like
         // the Properties dock's side tabs (owner's choice; Python: a 50 px
