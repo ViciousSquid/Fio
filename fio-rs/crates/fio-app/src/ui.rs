@@ -483,10 +483,10 @@ impl App {
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         // `[Shortcuts]` may move these.
         let keys = &self.ui.settings.prefs.keys;
-        let moved = [&keys.play_mode, &keys.cycle_renderer, &keys.sysmon, &keys.show_connections].map(|k| menus::parse_key(k));
+        let moved = [&keys.play_mode, &keys.cycle_renderer, &keys.sysmon, &keys.toggle_wireframe, &keys.show_connections].map(|k| menus::parse_key(k));
         let console = (self.playing() && keys.console != "`").then(|| menus::parse_key(&keys.console)).flatten();
         let mut hit = |key: Option<(Modifiers, Key)>| key.is_some_and(|(m, key)| k(m, key));
-        let ([play, cycle, sysmon, links], console) = (moved.map(&mut hit), hit(console));
+        let ([play, cycle, sysmon, wire, links], console) = (moved.map(&mut hit), hit(console));
         if play {
             self.toggle_play();
         }
@@ -497,6 +497,9 @@ impl App {
         }
         if sysmon {
             self.toggle_sysmon();
+        }
+        if wire {
+            self.cmd_wireframe("");
         }
         if cycle {
             self.cycle_renderer();
@@ -1637,6 +1640,7 @@ impl App {
                                         (&keys.play_mode, "Play / Stop"),
                                         (&keys.cycle_renderer, "Next renderer"),
                                         (&keys.sysmon, "System Monitor"),
+                                        (&keys.toggle_wireframe, "Wireframe display"),
                                         (&keys.show_connections, "Connection links in the 2D views"),
                                         (&keys.console, "Console"),
                                     ];

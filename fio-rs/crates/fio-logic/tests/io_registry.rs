@@ -10,7 +10,10 @@ use fio_logic::IoManager;
 use std::collections::BTreeSet;
 
 fn fixture() -> Value {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../diff/fixtures/io_registry.json");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../diff/fixtures/io_registry.json"
+    );
     fio_json::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -38,14 +41,24 @@ fn every_types_inputs_and_outputs_are_pythons() {
     for t in types {
         let t = list(t);
         let name = text(&t[0]);
+        // The descriptions are read by a person: British spelling here.
+        let british = |d: Vec<IoDef>| -> Vec<IoDef> {
+            d.into_iter()
+                .map(|d| IoDef { description: d.description.replace("color", "colour"), ..d })
+                .collect()
+        };
         for (what, ours, theirs) in [
-            ("inputs", reg.get_inputs(name), defs(&t[1])),
-            ("outputs", reg.get_outputs(name), defs(&t[2])),
+            ("inputs", reg.get_inputs(name), british(defs(&t[1]))),
+            ("outputs", reg.get_outputs(name), british(defs(&t[2]))),
         ] {
             if ours != theirs {
                 let names = |d: &[IoDef]| d.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
                 let odd: Vec<_> = theirs.iter().filter(|d| !ours.contains(d)).collect();
-                differ.push(format!("{name} {what}: {:?}\n  Python {:?}\n  {odd:?}", names(ours), names(&theirs)));
+                differ.push(format!(
+                    "{name} {what}: {:?}\n  Python {:?}\n  {odd:?}",
+                    names(ours),
+                    names(&theirs)
+                ));
             }
         }
     }
@@ -58,8 +71,14 @@ fn every_types_inputs_and_outputs_are_pythons() {
     for g in list(f.get("generic").unwrap()) {
         assert!(is_generic_input(text(g)), "{g:?}");
     }
-    let solid: BTreeSet<&str> = list(f.get("solid_tools").unwrap()).iter().map(text).collect();
-    assert_eq!(SOLID_TOOL_TYPES.iter().copied().collect::<BTreeSet<_>>(), solid);
+    let solid: BTreeSet<&str> = list(f.get("solid_tools").unwrap())
+        .iter()
+        .map(text)
+        .collect();
+    assert_eq!(
+        SOLID_TOOL_TYPES.iter().copied().collect::<BTreeSet<_>>(),
+        solid
+    );
 }
 
 #[test]
@@ -84,5 +103,8 @@ fn the_same_inputs_have_code_behind_them() {
         .collect();
     let missing: Vec<_> = theirs.difference(&ours).collect();
     let extra: Vec<_> = ours.difference(&theirs).collect();
-    assert!(missing.is_empty() && extra.is_empty(), "missing {missing:?}\nextra {extra:?}");
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:?}\nextra {extra:?}"
+    );
 }

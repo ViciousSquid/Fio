@@ -2726,6 +2726,12 @@ impl Gfx {
         self.hd_exposure = fio_app::hd::final_exposure(base, self.look.exposure_ev);
     }
 
+    /// Whether the 3D view is Advanced's: its Wireframe, Solid Lit and
+    /// Overlay are Classic's (`render_scene`: `environment and not look`).
+    fn shows_hd(&self) -> bool {
+        self.renderer == fio_app::renderers::Renderer::Advanced && self.display == Display::Textured
+    }
+
     /// Whether Advanced's frame is still changing on its own (the exposure
     /// easing toward the view's openness).
     pub fn animating(&self) -> bool {
@@ -3054,7 +3060,7 @@ impl Gfx {
                     self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
                 }
             }
-            let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::Advanced;
+            let hd = matches!(job, ViewJob::D3(_)) && self.shows_hd();
             if let ViewJob::D3(cam) = job {
                 self.draw_3d(enc, slot, cam, clear, hd);
                 if !self.lens_drops.is_empty() {
@@ -3117,7 +3123,7 @@ impl Gfx {
         if views.is_empty() {
             return;
         }
-        let hd = self.renderer == fio_app::renderers::Renderer::Advanced;
+        let hd = self.shows_hd();
         let f32v = |v: [f64; 3]| v.map(|x| x as f32);
         for (i, v) in views.iter().enumerate() {
             let slot = PORTAL_SLOT + i;
@@ -3192,7 +3198,7 @@ impl Gfx {
         let shown = fio_app::mirror_views::in_view(&self.mirrors, &self.mirror_nodes, look, |look, clip| {
             at(look, clip).view_proj(aspect, far).map(f64::from)
         });
-        let hd = self.renderer == fio_app::renderers::Renderer::Advanced;
+        let hd = self.shows_hd();
         // Every view comes after those it is seen in: backwards, before them.
         let mut slot_of = [0; MAX_MIRRORS];
         let mut free: Vec<usize> = (0..MAX_MIRRORS).rev().collect();
@@ -3313,7 +3319,7 @@ impl Gfx {
         u.extend(env);
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK
-        } else if self.renderer == fio_app::renderers::Renderer::Advanced {
+        } else if self.shows_hd() {
             // The clear colour is a display colour too, held as
             // linear light like the rest of the HDR frame.
             let c = fog.map(|v| v.max(0.0));

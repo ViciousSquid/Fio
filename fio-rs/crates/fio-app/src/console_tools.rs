@@ -291,6 +291,8 @@ impl App {
             self.toggle_play();
         } else if is(&keys.cycle_renderer) {
             self.cycle_renderer();
+        } else if is(&keys.toggle_wireframe) {
+            self.cmd_wireframe("");
         } else if is(&keys.sysmon) {
             self.toggle_sysmon();
         } else if is(&keys.console) {
@@ -302,7 +304,7 @@ impl App {
     }
 
     /// What a press of `k` with the modifiers held is called.
-    fn press_names(&self, k: KeyCode) -> Vec<String> {
+    pub(crate) fn press_names(&self, k: KeyCode) -> Vec<String> {
         let Some(key) = code_name(k) else { return Vec::new() };
         let m = self.mods;
         let has = |f: ModifiersState| m.contains(f);
@@ -693,7 +695,7 @@ impl App {
                     let Some(s) = self.session.as_mut() else { return };
                     match s.save_placement(&mut self.ed.world, h) {
                         Some(p) => {
-                            self.ed.touch_level();
+                            self.ed.mark_unsaved();
                             let [x, y, z] = p.to_array().map(|v| fio_geometry::py::py_round(v, 0) as i64);
                             format!("'{name}' saved at ({x}, {y}, {z}): the map has unsaved changes")
                         }

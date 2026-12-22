@@ -1967,10 +1967,7 @@ mod tests {
              pad.OnBogus fires 'OnBogus', which trigger entities do not have"
         );
         w = World::new();
-        assert_eq!(
-            validation_report(&w),
-            "0 of 0 connection(s) have problems."
-        );
+        assert_eq!(validation_report(&w), "0 of 0 connection(s) have problems.");
     }
 
     /// What Validate All Connections says of every shipped map is Python's
@@ -1980,9 +1977,8 @@ mod tests {
     #[test]
     fn every_map_validates_as_in_python() {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-        let read = |p: &str| {
-            fio_json::parse(&std::fs::read_to_string(root.join(p)).unwrap()).unwrap()
-        };
+        let read =
+            |p: &str| fio_json::parse(&std::fs::read_to_string(root.join(p)).unwrap()).unwrap();
         let fixture = read("fio-rs/diff/fixtures/io_registry.json");
         let maps = fixture.get("maps").unwrap().as_object().unwrap();
         for (path, said) in maps.iter() {

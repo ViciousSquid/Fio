@@ -6,11 +6,14 @@
 
 use crate::qt::ShowDialog;
 use crate::props_ui::{check, group_in};
-use egui::{vec2, Sense};
+use egui::{pos2, vec2, Color32, Rect, Sense};
 use fio_app::forms::{self, Field, Store};
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
 use std::collections::HashMap;
+
+/// The Sky cycle dialog's.
+pub(crate) const CYCLE_SIZE: egui::Vec2 = vec2(560.0, 460.0);
 
 /// What a page keeps for its fields between frames.
 #[derive(Default)]
@@ -51,6 +54,8 @@ pub(crate) struct FormState {
     pub make_primary: bool,
     /// The Sky cycle dialog's text, while it is open.
     pub cycle_text: Option<String>,
+    /// Where it opens: beside the 3D view.
+    pub cycle_at: egui::Pos2,
     /// The LogicState table's selected row.
     pub kv_row: Option<usize>,
     /// "Refresh Live Values" asked for the page again.
@@ -869,21 +874,8 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     st.assets.insert(key, forms::project_assets(&st.root, start, exts));
                 }
                 let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
-                let mut chosen = None;
-                egui::Popup::menu(&browse).id(ui.make_persistent_id(("asset", key))).show(|ui| {
-                    if files.is_empty() {
-                        ui.label(format!("No pictures under {dir}"));
-                    }
-                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                        for f in files {
-                            let name = f.strip_prefix(strip).unwrap_or(f);
-                            if ui.selectable_label(name == current, name).clicked() {
-                                chosen = Some(name.to_string());
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                let id = ui.make_persistent_id(("asset", key));
+                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, strip, &format!("No pictures under {dir}")).map(|f| f.strip_prefix(strip).unwrap_or(&f).to_string());
                 let clear = ui.add_enabled(enabled && !current.is_empty(), egui::Button::new("Clear").min_size(vec2(50.0, 0.0)));
                 if clear.clicked() {
                     chosen = Some(String::new());
@@ -995,21 +987,9 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     let exts = ["png", "jpg", "jpeg", "bmp", "webp", "hdr", "exr"];
                     st.assets.insert("sky_image", forms::project_assets(&st.root, "assets/backgrounds", &exts));
                 }
-                let mut chosen = None;
                 let files = st.assets.get("sky_image").map_or(&[][..], Vec::as_slice);
-                egui::Popup::menu(&browse).id(ui.make_persistent_id("sky-browse")).show(|ui| {
-                    if files.is_empty() {
-                        ui.label("No panoramas under assets/backgrounds");
-                    }
-                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                        for f in files {
-                            if ui.selectable_label(*f == value, f.as_str()).clicked() {
-                                chosen = Some(f.clone());
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                let id = ui.make_persistent_id("sky-browse");
+                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &value, "", "No panoramas under assets/backgrounds");
                 let clear = ui.add_enabled(enabled && custom, egui::Button::new("Clear")).on_hover_text("Clear the selected custom panorama");
                 if clear.clicked() {
                     chosen = Some(String::new());
@@ -1044,7 +1024,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             if let Some(mut text) = st.cycle_text.take() {
                 let mut open = true;
                 let mut done = None;
-                egui::Window::new("Sky cycle").collapsible(false).default_size(vec2(560.0, 460.0)).open(&mut open).show_dialog(ui.ctx(), |ui| {
+                egui::Window::new("Sky cycle").collapsible(false).default_pos(st.cycle_at).default_size(CYCLE_SIZE).open(&mut open).show_dialog(ui.ctx(), |ui| {
                     let problems = forms::sky_cycle_problems(&text);
                     egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                         ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_width(f32::INFINITY).desired_rows(18));
@@ -1206,21 +1186,9 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 if browse.clicked() {
                     st.assets.insert("model_path", forms::project_assets(&st.root, "assets/models", &["obj", "glb"]));
                 }
-                let mut chosen = None;
                 let files = st.assets.get("model_path").map_or(&[][..], Vec::as_slice);
-                egui::Popup::menu(&browse).id(ui.make_persistent_id("model-browse")).show(|ui| {
-                    if files.is_empty() {
-                        ui.label("No models under assets/models");
-                    }
-                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                        for f in files {
-                            if ui.selectable_label(*f == current, f.strip_prefix("assets/models/").unwrap_or(f)).clicked() {
-                                chosen = Some(f.clone());
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                let id = ui.make_persistent_id("model-browse");
+                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "assets/models/", "No models under assets/models");
                 if let Some(path) = chosen {
                     forms::choose_model(b, &path);
                 }
@@ -1285,20 +1253,8 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     st.assets.insert(key, forms::project_assets(&st.root, dir, exts));
                 }
                 let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
-                let mut chosen = None;
-                egui::Popup::menu(&browse).id(ui.make_persistent_id(("file", key))).show(|ui| {
-                    if files.is_empty() {
-                        ui.label(format!("No pictures under {dir}"));
-                    }
-                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                        for f in files {
-                            if ui.selectable_label(*f == current, f.as_str()).clicked() {
-                                chosen = Some(f.clone());
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                let id = ui.make_persistent_id(("file", key));
+                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "", &format!("No pictures under {dir}"));
                 if let Some(v) = chosen {
                     put(st.thing, b, key, Value::Str(v), refused);
                 }
@@ -1318,17 +1274,9 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 if browse.clicked() {
                     st.assets.insert(key, fio_app::asset_browser::speaker_sounds(&st.root));
                 }
-                let mut chosen = None;
-                egui::Popup::menu(&browse).id(ui.make_persistent_id(("sound", key))).show(|ui| {
-                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                        for f in st.assets.get(key).into_iter().flatten() {
-                            if ui.selectable_label(*f == current, f.as_str()).clicked() {
-                                chosen = Some(f.clone());
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
+                let id = ui.make_persistent_id(("sound", key));
+                let chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, "", "No sounds");
                 if let Some(v) = chosen {
                     put(st.thing, b, key, Value::Str(v), refused);
                 }
@@ -1386,9 +1334,17 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                      preview (nothing changes, no outputs fire); in Play it sends Explode.",
                 ),
             };
-            // The shake and the explosion are over by themselves.
-            let text = if st.previewing { "Stop Preview" } else { text };
-            if tip(ui.add_enabled_ui(enabled, |ui| crate::windows_ui::button(ui, text, st.previewing)).inner, t).clicked() && enabled {
+            // Room left for the mark, which Fio UI's font has no glyph for.
+            let text = format!("     {}", if st.previewing { "Stop Preview" } else { text });
+            let r = ui.add_enabled_ui(enabled, |ui| crate::windows_ui::button(ui, &text, st.previewing)).inner;
+            let c = pos2(r.rect.min.x + 19.0, r.rect.center().y);
+            if st.previewing {
+                ui.painter().rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0)), 0.0, Color32::WHITE);
+            } else {
+                let tri = [(-4.0, -5.0), (5.0, 0.0), (-4.0, 5.0)].map(|(x, y)| c + vec2(x, y));
+                ui.painter().add(egui::Shape::convex_polygon(tri.to_vec(), crate::qt::p().text, egui::Stroke::NONE));
+            }
+            if tip(r, t).clicked() && enabled {
                 st.preview = Some(what);
             }
         }
@@ -1657,20 +1613,8 @@ fn collect_row(ui: &mut egui::Ui, c: forms::Collect, enabled: bool, b: &mut Map,
                     st.assets.insert("collect_custom_sprite", files);
                 }
                 let files = st.assets.get("collect_custom_sprite").map_or(&[][..], Vec::as_slice);
-                let mut chosen = None;
-                egui::Popup::menu(&choose).id(ui.make_persistent_id("collect-sprite")).show(|ui| {
-                    if files.is_empty() {
-                        ui.label("No pictures under assets/sprites");
-                    }
-                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                        for f in files {
-                            if ui.selectable_label(*f == shown, f.as_str()).clicked() {
-                                chosen = Some(f.clone());
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                let id = ui.make_persistent_id("collect-sprite");
+                let chosen = crate::asset_pick::popup(&choose, id, &st.root, files, &shown, "", "No pictures under assets/sprites");
                 if let Some(rel) = chosen {
                     forms::choose_collect_sprite(b, &rel);
                     st.collection = true;

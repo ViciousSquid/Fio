@@ -71,6 +71,7 @@ impl App {
             }
         }
         let left = self.ed.subtract_leaves(brush);
+        self.ui.status = "Subtracted".into();
         self.edit_now(Command::Together { label: "Subtract".into(), commands });
         if angled {
             self.csg_say(ToastLevel::Error, "Terrain CSG requires a plain axis-aligned box brush".into());

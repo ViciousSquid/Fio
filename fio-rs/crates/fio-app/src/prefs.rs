@@ -102,8 +102,6 @@ pub struct Prefs {
     pub click_select_3d: bool,
     /// While editing, a hidden light gives no light.
     pub hide_hidden_lights: bool,
-    /// How opaque clip, trigger and gravity brushes are in the 3D view, 0..1.
-    pub tool_opacity: f32,
     /// The 3D camera goes to the PlayerStart when a map opens.
     pub camera_at_start: bool,
     /// A middle drag pans the 2D views. (Python's fallback is off; this
@@ -141,7 +139,6 @@ impl Prefs {
             sync_selection: flag(text, "Display", "sync_selection", true),
             click_select_3d: flag(text, "Display", "click_select_3d", true),
             hide_hidden_lights: flag(text, "Display", "hide_hidden_lights", false),
-            tool_opacity: (number(text, "Display", "ToolOpacity").unwrap_or(30.0) / 100.0).clamp(0.0, 1.0) as f32,
             camera_at_start: flag(text, "Display", "place_camera_at_player_start", true),
             middle_click_drag: flag(text, "Controls", "middle_click_drag", mid),
             show_connections: flag(text, "Display", "show_connections", true),
@@ -187,7 +184,7 @@ mod tests {
              [Renderer]\ngui_draw_distance = 0\n[Editor]\ncache_limit_mb = 1\n",
         );
         assert!(!p.physics && !p.middle_click_drag);
-        assert_eq!((p.gore, p.ui_scale, p.tool_opacity, p.cache_limit), (1, Some(200), 1.0, 32 << 20));
+        assert_eq!((p.gore, p.ui_scale, p.cache_limit), (1, Some(200), 32 << 20));
         assert_eq!(p.zoom(2.0), 1.0);
         assert_eq!((p.keys.show_connections.as_str(), p.keys.play_mode.as_str(), p.keys.sysmon.as_str()), ("F12", "Ctrl+P", "F3"));
         assert!(p.gui_draw_distance.is_infinite());
