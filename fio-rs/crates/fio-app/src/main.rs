@@ -627,6 +627,10 @@ impl App {
         let s = self.session.as_ref().unwrap();
         // A zoomed GUI screen takes the camera.
         let mut cam = camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.view().eye));
+        if s.gui_camera().is_none() {
+            // A cinematic's shot, a dolly zoom.
+            cam.fov_y = s.view_fov() as f32;
+        }
         let mode = s.play_camera.mode();
         if mode == CameraMode::Overhead && !s.play_camera.changing() && !s.cutscene.active() {
             // Nothing is near a camera so high: a further near plane tells

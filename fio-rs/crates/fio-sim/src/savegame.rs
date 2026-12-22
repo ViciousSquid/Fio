@@ -15,8 +15,7 @@
 //!
 //! The document is Python's, key for key: Python loads a Rust save and
 //! Rust a Python one. State only one of them has is either written with
-//! Python's default (`player2`, light paths, texture
-//! lights) or kept under `runtime.rust` ([`RUST_KEY`]), which Python
+//! Python's default (`player2`, texture lights) or kept under `runtime.rust` ([`RUST_KEY`]), which Python
 //! ignores and a restore can do without. The deviations and what neither
 //! keeps are listed in PARITY.md ("Savegames").
 
@@ -523,14 +522,15 @@ impl PlaySession {
             "moving_brushes",
             Value::Object(self.capture_moving_brushes(world)),
         );
-        out.insert("light_paths", Value::Object(Map::new()));
+        let paths = &self.gameplay.state.light_paths;
+        out.insert("light_paths", Value::Object(paths.snapshot(world)));
         out.insert("sky_cycle", self.sky_cycle.snapshot(world));
         let mut textures = Map::new();
         textures.insert("clock", Value::Float(self.clock - self.texture_epoch));
         textures.insert("lights", Value::Object(Map::new()));
         out.insert("texture_lights", Value::Object(textures));
         let mut rotations = Map::new();
-        for r in self.rotations.items() {
+        for r in self.gameplay.state.rotations.items() {
             let id = thing_id(world, r.handle);
             if !id.is_empty() {
                 rotations.insert(id, Value::Object(r.motion.snapshot()));
@@ -1021,11 +1021,14 @@ impl PlaySession {
         self.restore_movers(world, runtime, brush_ids);
         self.sky_cycle
             .restore(world, &mut self.write_log, runtime.get("sky_cycle"));
+        if let Some(saved) = object(runtime, "light_paths") {
+            self.gameplay.state.light_paths.restore(world, saved);
+        }
         if let Some(t) = object(runtime, "texture_lights").and_then(|t| number(t, "clock")) {
             self.texture_epoch = self.clock - t;
         }
         if let Some(saved) = object(runtime, "rotations") {
-            for r in self.rotations.items_mut() {
+            for r in self.gameplay.state.rotations.items_mut() {
                 if let Some(entry) = object(saved, &thing_id(world, r.handle)) {
                     r.motion.restore(entry);
                 }

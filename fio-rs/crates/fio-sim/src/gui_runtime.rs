@@ -37,9 +37,6 @@
 //! queues on the session's sounds. Split-flap boards (`_tick_boards`) turn
 //! and clatter by the session clock (`splitflap`), and
 //! [`GuiRuntime::show_boards`] has the screens show the cells as they turn.
-//! Not ported: Prop physics bodies other than brushes and curve meshes do
-//! not block the aim (`_blocked` walks Python's collision rows, which
-//! include them).
 //!
 //! Deviation (Rust better): Python's collision rows do not exist in a map
 //! of fewer than 16 collision brushes (`DENSE_WALK_MIN_BRUSHES`), and its
@@ -212,6 +209,20 @@ pub struct Scene<'a> {
     pub portals: &'a Portals,
     pub meshes: &'a MeshWorld,
     pub rotations: &'a Rotations,
+    /// The Props that collide: those standing still as rows of the grid
+    /// (each one's thing by its scenery index), the others Soma's bodies.
+    pub grid: &'a fio_physics::SpatialGrid,
+    pub scenery: &'a [Handle],
+    pub physics: &'a crate::props::PropPhysics,
+}
+
+impl Scene<'_> {
+    /// Where a brush that moves is now: a mover's, or a physics brush's body.
+    pub fn runtime(&self, h: Handle) -> Option<placement::Runtime> {
+        self.movers
+            .runtime(h)
+            .or_else(|| self.physics.brush_poses.get(h))
+    }
 }
 
 /// What the session lends the GUI for one tick.
@@ -226,7 +237,9 @@ pub struct Cx<'a> {
     pub gameplay: &'a mut Gameplay,
     pub portals: &'a Portals,
     pub meshes: &'a MeshWorld,
-    pub rotations: &'a Rotations,
+    pub grid: &'a fio_physics::SpatialGrid,
+    pub scenery: &'a [Handle],
+    pub physics: &'a crate::props::PropPhysics,
     pub combat: &'a Combat,
     /// The session clock.
     pub now: f64,
@@ -240,7 +253,10 @@ impl Cx<'_> {
             movers: &self.gameplay.state.movers,
             portals: self.portals,
             meshes: self.meshes,
-            rotations: self.rotations,
+            rotations: &self.gameplay.state.rotations,
+            grid: self.grid,
+            scenery: self.scenery,
+            physics: self.physics,
         }
     }
 
@@ -629,7 +645,7 @@ impl GuiRuntime {
         match carrier {
             ObjectRef::Brush(h) => {
                 let rec = world.brushes.record(h)?;
-                let runtime = scene.movers.runtime(h);
+                let runtime = scene.runtime(h);
                 gui::brush_face_frame(
                     rec,
                     face,
@@ -680,7 +696,7 @@ impl GuiRuntime {
                 if rec.get("hidden").is_some_and(Value::truthy) {
                     return false;
                 }
-                let b = placement::placed_box(rec, scene.solver, scene.movers.runtime(h).as_ref());
+                let b = placement::placed_box(rec, scene.solver, scene.runtime(h).as_ref());
                 (
                     [b[0], b[1], b[2]],
                     (b[3] * b[3] + b[4] * b[4] + b[5] * b[5]).sqrt(),
@@ -1262,8 +1278,10 @@ pub fn cursor_step(
 }
 
 /// `_blocked(brush, origin, direction, distance)`: whether a blocking
-/// brush other than `carrier` (or a curve's mesh) is nearer than
-/// `distance` along the ray.
+/// brush other than `carrier`, a curve's mesh or a Prop is nearer than
+/// `distance` along the ray. A Prop's own collision is not in the way of
+/// its screen. A physics Prop is in the way where it is now; Python asks
+/// the box it had at Play start (`crate::combat`, "What stops a shot").
 pub fn blocked(
     scene: &Scene<'_>,
     carrier: Option<ObjectRef>,
@@ -1295,7 +1313,7 @@ pub fn blocked(
         if !crate::combat::blocks_hitscan(rec) {
             continue;
         }
-        let b = placement::world_box(rec, scene.solver, scene.movers.runtime(h).as_ref());
+        let b = placement::world_box(rec, scene.solver, scene.runtime(h).as_ref());
         let aabb = [
             b[0] - b[3],
             b[1] - b[4],
@@ -1315,7 +1333,38 @@ pub fn blocked(
         }
         return true;
     }
+    let thing = match carrier {
+        Some(ObjectRef::Thing(h)) => Some(h),
+        _ => None,
+    };
+    let own_proxy = |h: Handle| {
+        let i = fio_physics::grid::scenery_index(h);
+        thing.is_some() && i.and_then(|i| scene.scenery.get(i)).copied() == thing
+    };
+    let near = |b: &[f64; 6]| {
+        crate::combat::intersect_ray_aabb(origin, dir, b, distance).is_some_and(|d| d < limit)
+    };
+    if scene
+        .grid
+        .scenery_along(origin, dir, distance)
+        .iter()
+        .any(|&row| !own_proxy(scene.grid.handle(row)) && near(scene.grid.row_aabb(row)))
+    {
+        return true;
+    }
+    let past: Vec<Handle> = thing.into_iter().collect();
+    if let Some(d) = scene
+        .physics
+        .stops_shot(world, origin, dir, distance, &past)
+    {
+        if d < limit {
+            return true;
+        }
+    }
     for proxy in &scene.meshes.proxies {
+        if own_proxy(proxy.source) {
+            continue;
+        }
         let (lo, hi) = proxy.bounds;
         let aabb = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
         match crate::combat::intersect_ray_aabb(origin, dir, &aabb, distance) {

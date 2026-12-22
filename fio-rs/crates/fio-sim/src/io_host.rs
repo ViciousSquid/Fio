@@ -17,11 +17,14 @@
 //! the collision grid and mover table hear of the change through the brush
 //! journal.
 //!
-//! Speakers' inputs queue sound requests (`io_sounds`). Inputs that belong
-//! to systems this crate has not ported (effects, props, portals, cameras,
-//! gravity volumes, spawners, shakes, decals, light paths) are accepted and
-//! counted in
-//! [`GameState::unported_inputs`]; they do nothing.
+//! Speakers' inputs queue sound requests (`io_sounds`); those of portals,
+//! gravity volumes, spawners, lights' paths, Effects, Props, Shakes and
+//! decals are in `io_world_inputs`. What an input asks of a system the
+//! host does not hold (explosions, the Effects' clock, collecting) is queued
+//! and run by the session as soon as the phase that delivered it ends.
+//! Every input a class registers is handled: one that is not would be
+//! counted in [`GameState::unported_inputs`]
+//! (`tests::every_registered_input_does_something`).
 
 use fio_math::det;
 use std::collections::BTreeSet;
@@ -83,8 +86,27 @@ pub struct GameState {
     pub pending_player_damage: Vec<i64>,
     /// `game_state.queue_console_command`.
     pub console_commands: Vec<String>,
-    /// How many inputs of unported systems were delivered (and dropped).
+    /// How many inputs no system took: always 0.
     pub unported_inputs: u64,
+    /// The Props' `Collect` and `Respawn` inputs delivered, run by the
+    /// session's Prop runtime as soon as the phase that delivered them ends.
+    pub prop_requests: Vec<PropRequest>,
+    /// Props told to `Drop` since the hands last looked.
+    pub drop_requested: Vec<Handle>,
+    /// Bodies to wake before the next physics step (`_wake_physics_body`,
+    /// the `Wake` input).
+    pub bodies_woken: Vec<Handle>,
+    /// The Rotate animations of the session's model Props
+    /// (`prop_runtime.rotations`).
+    pub rotations: crate::model_rotate::Rotations,
+    /// The lights that travel along PathNodes (`logic.light_path_runtime`).
+    pub light_paths: crate::light_paths::LightPaths,
+    /// The lights and decals parented to movers (`logic.parenting_runtime`).
+    pub parenting: crate::parenting::Parenting,
+    /// The dolly zoom triggers' view (`trigger_runtime.dolly`).
+    pub dolly: crate::dolly_zoom::DollyZoom,
+    /// The Overhead camera is chosen (`camera.is_overhead()`).
+    pub overhead: bool,
     /// The explosions' inputs delivered (Effect `Explode`, Prop `Explode`
     /// and `Damage`), run by the session's explosions as soon as the phase
     /// that delivered them ends (`crate::explosions::Explosions::run_requests`).
@@ -130,6 +152,13 @@ pub struct GameState {
     /// (`_door_codes`, for `_door_sounds`).
     pub(crate) door_codes: Option<Vec<u8>>,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
+}
+
+/// An input the Prop runtime carries out (`prop_collect`, `prop_respawn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropRequest {
+    Collect(Handle),
+    Respawn(Handle),
 }
 
 /// Everything the I/O handlers and triggers may touch, borrowed for one
@@ -400,7 +429,7 @@ impl<'a> Host<'a> {
         }
     }
 
-    fn path_node_view(&self, name: &str) -> Option<PathNodeView> {
+    pub(crate) fn path_node_view(&self, name: &str) -> Option<PathNodeView> {
         let h = self.index.find_path_node(self.world, name)?;
         let r = self.world.things.row(h)?;
         let p = &self.world.things.props[r];
@@ -420,7 +449,7 @@ impl<'a> Host<'a> {
         })
     }
 
-    fn path_next(&self, node: Handle) -> String {
+    pub(crate) fn path_next(&self, node: Handle) -> String {
         let props = self
             .world
             .things
@@ -509,6 +538,11 @@ impl<'a> IoHost for Host<'a> {
                 self.state.things_touched = true;
             }
             self.writes.flush_one(self.world, o);
+        }
+    }
+    fn wake_physics_body(&mut self, e: EntityRef) {
+        if let Some(h) = self.index.thing_handle(e) {
+            self.state.bodies_woken.push(h);
         }
     }
     fn mark_collision_dirty(&mut self) {
@@ -768,6 +802,18 @@ impl<'a> IoHost for Host<'a> {
                 Ok(())
             }
             ("speaker", input) => self.speaker_input(io, target, input, call.parameter),
+            ("light", input) => {
+                if let Some(h) = self.index.thing_handle(target) {
+                    let paths = &mut self.state.light_paths;
+                    match input {
+                        "startpath" => paths.start_path(h),
+                        "stoppath" => paths.stop_path(h),
+                        "togglepath" => paths.toggle_path(h),
+                        _ => self.state.unported_inputs += 1,
+                    }
+                }
+                Ok(())
+            }
             // `effect_explode`, `prop_explode`, `prop_damage`
             // (`editor/io_handlers.py`).
             ("effect", "explode") | ("prop", "explode") | ("prop", "damage") => {
@@ -792,6 +838,22 @@ impl<'a> IoHost for Host<'a> {
                     }
                 };
                 self.state.explosion_requests.push(request);
+                Ok(())
+            }
+            ("effect", input) => {
+                self.effect_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            ("prop", input) => {
+                self.prop_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            ("shake", input) => {
+                self.shake_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            ("decal", input) => {
+                self.decal_input(target, input, call.parameter);
                 Ok(())
             }
             _ => {
@@ -1171,7 +1233,43 @@ impl<'a> TriggerHost for Host<'a> {
             self.state.interaction.set_message(prompt);
         }
     }
-    fn begin_dolly(&mut self, _key: &TriggerKey, _trigger: EntityRef) {}
+    /// `_begin_dolly(brush, trigger_id)`.
+    fn begin_dolly(&mut self, key: &TriggerKey, trigger: EntityRef) {
+        let Some(h) = self
+            .index
+            .brush_handle(trigger)
+            .filter(|_| !self.state.overhead)
+        else {
+            return;
+        };
+        let p = &*self.player;
+        let eye = [
+            p.pos.x as f64,
+            p.pos.y as f64 + p.view_height(),
+            p.pos.z as f64,
+        ];
+        let look = (p.angle, p.pitch);
+        self.state
+            .dolly
+            .begin(self.world, self.solver, key, h, eye, look);
+    }
+    fn end_dolly(&mut self, key: &TriggerKey) {
+        self.state.dolly.end(key);
+    }
+    fn reset_dolly(&mut self) {
+        self.state.dolly.reset();
+    }
+    fn dolly_tick(&mut self, step: f64) {
+        if self.state.dolly.at_rest() {
+            return;
+        }
+        let p = &*self.player;
+        let at = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
+        let forward = crate::dolly_zoom::forward(p.angle, p.pitch);
+        self.state
+            .dolly
+            .update(step, at, crate::dolly_zoom::PLAYER_FOV, forward);
+    }
 }
 
 impl<'a> Host<'a> {

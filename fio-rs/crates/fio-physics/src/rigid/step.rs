@@ -469,27 +469,6 @@ fn need_near(b: &Bodies, grid: &SpatialGrid, s: &mut StepScratch) {
                 s.reach[j] = s.own[s.fast[j]];
             }
         }
-        // A solid curve's mesh is one of Python's shaped (mesh) rows; here
-        // the grid keeps its curves apart from its brush rows.
-        if let Some(curves) = grid.curves() {
-            let cs = curves.cell_size;
-            for (q, &j) in s.loose.iter().enumerate() {
-                let (l, h) = (s.loose_lo[q], s.loose_hi[q]);
-                let (qx0, qz0) = ((l[0] / cs).floor(), (l[2] / cs).floor());
-                let (qx1, qz1) = ((h[0] / cs).floor(), (h[2] / cs).floor());
-                let near = curves.rows.iter().any(|c| {
-                    let (cx0, cz0, cx1, cz1) = c.cells;
-                    qx0 <= cx1 as f64
-                        && qx1 >= cx0 as f64
-                        && qz0 <= cz1 as f64
-                        && qz1 >= cz0 as f64
-                        && (0..3).all(|i| l[i] <= c.hi[i] && c.lo[i] <= h[i])
-                });
-                if near {
-                    s.reach[j] = s.own[s.fast[j]];
-                }
-            }
-        }
     }
     for (j, &k) in s.fast.iter().enumerate() {
         s.need[k] = s.go[k] / s.reach[j];

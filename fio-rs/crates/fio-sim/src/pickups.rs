@@ -60,26 +60,20 @@
 //!
 //! ## Not ported
 //!
-//! * `physics.set_kinematic` on collection, respawn, `_adopt` and
-//!   `_release` (only matters for a collectible that is also a simulated
-//!   model); `freeze` / `unfreeze`.
-//! * `_fall_along` (a dropped Prop inside a gravity volume). Carrying
-//!   through a portal (`_hands_through_portal`) is ported: the hands go on
-//!   through an open pair, and the portal runtime takes the held body
-//!   (`take_held_through`).
 //! * `Prop._carry_before_collect`: a Prop authored already collected has
 //!   `carry_enabled` forced off when it is loaded, and Python puts the
 //!   authored value back at Play start; the loaded record no longer has it,
 //!   so it stays off.
-//! * The `prop_collected` plugin event, `drop_interceptor`, `freeze`.
+//! * The `prop_collected` plugin event and `drop_interceptor` (there is no
+//!   plugin to hear them); `collect_prop`'s `grant` and `collector`.
 
 use fio_math::det;
 use std::collections::HashMap;
 
-use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::props::{degrees, py_float, py_int};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
+use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
 use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
@@ -136,6 +130,8 @@ pub const DEFAULT_COLLECT_WALK_REACH: f64 = 32.0;
 pub const DROP_TERMINAL_VELOCITY: f64 = 2400.0;
 /// `RESPAWN_FADE_DURATION`.
 pub const RESPAWN_FADE_DURATION: f64 = 2.0;
+/// `DROP_PROBE_STEP`.
+const DROP_PROBE_STEP: f64 = 8.0;
 /// `REST_STILL`.
 pub const REST_STILL: f64 = 1e-3;
 /// `LogicPlayer.player_max_health` / `player_max_armor`.
@@ -369,7 +365,37 @@ impl PropCells {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fall {
     velocity: f64,
+    /// It came to rest drifting in zero-g and has not moved since.
     rested: bool,
+    /// The way it was last falling: what it keeps drifting along in zero-g.
+    drift: Option<[f64; 3]>,
+}
+
+/// `_WORLD_DOWN`.
+const WORLD_DOWN: [f64; 3] = [0.0, -1.0, 0.0];
+
+/// Where the player sees from and which way (`tick`'s `eye`, `_forward`):
+/// in their gravity frame when they have one.
+fn view_of(player: &fio_physics::Player) -> ([f64; 3], [f64; 3]) {
+    use fio_physics::gravity_frame as frame;
+    if frame::has_view_basis(player) {
+        let (eye, _, _) = frame::view_basis(player);
+        let (f, _) = frame::view_vectors(player.angle, player.pitch, player.gravity_frame.as_ref());
+        return ([eye.x as f64, eye.y as f64, eye.z as f64], f);
+    }
+    let (angle, pitch) = (player.angle, player.pitch);
+    (
+        [
+            player.pos.x as f64,
+            player.pos.y as f64 + player.view_height(),
+            player.pos.z as f64,
+        ],
+        [
+            det::sin(angle) * det::cos(pitch),
+            det::sin(pitch),
+            det::cos(angle) * det::cos(pitch),
+        ],
+    )
 }
 
 /// A carried model's turn (`Prop._carry_turn`): the player's yaw at pickup
@@ -787,13 +813,9 @@ impl Pickups {
             player.pos.y as f64,
             player.pos.z as f64,
         ];
-        let eye = [pos[0], pos[1] + player.view_height(), pos[2]];
-        let (angle, pitch) = (player.angle, player.pitch);
-        let forward = [
-            det::sin(angle) * det::cos(pitch),
-            det::sin(pitch),
-            det::cos(angle) * det::cos(pitch),
-        ];
+        let (eye, forward) = view_of(player);
+        let dropped = std::mem::take(&mut cx.gameplay.state.drop_requested);
+        let use_pressed = use_pressed || self.held_thing().is_some_and(|h| dropped.contains(&h));
 
         if self.held.is_some() {
             self.carry(cx, eye, forward, use_pressed, delta);
@@ -934,6 +956,7 @@ impl Pickups {
         if !self.collected.contains(&h) {
             self.collected.push(h);
         }
+        Self::set_kinematic(cx, h, true);
         cx.fire(h, "OnCollected");
 
         let (respawns, respawn_time) = match item_respawn {
@@ -961,6 +984,12 @@ impl Pickups {
             }
         }
         true
+    }
+
+    /// `collect_prop(prop)`: the `Collect` input, for the player.
+    pub fn collect_prop(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
+        let can = self.props.contains(&h) && cx.props(h).is_some_and(collectable);
+        can && self.collect(cx, h)
     }
 
     /// `_report_unknown_item(prop)`: once per Prop.
@@ -1005,6 +1034,7 @@ impl Pickups {
         if self.held == Some(ObjectRef::Thing(h)) {
             self.held = None;
         }
+        Self::set_kinematic(cx, h, false);
         cx.fire(h, "OnRespawn");
         true
     }
@@ -1036,6 +1066,7 @@ impl Pickups {
             cx.set(h, "collect_collected", Value::Bool(false));
             self.collected.retain(|c| *c != h);
             self.start_respawn_fade(h);
+            Self::set_kinematic(cx, h, false);
             cx.fire(h, "OnRespawn");
         }
     }
@@ -1397,12 +1428,7 @@ impl Pickups {
         }
         let speed = throw_speed(cx.mass(o, p).as_ref());
         let player = &*cx.parts.player;
-        let (angle, pitch) = (player.angle, player.pitch);
-        let forward = [
-            det::sin(angle) * det::cos(pitch),
-            det::sin(pitch),
-            det::cos(angle) * det::cos(pitch),
-        ];
+        let (_, forward) = view_of(player);
         let moving = player.velocity;
         let velocity = [
             forward[0] * speed + moving.x as f64,
@@ -1506,6 +1532,7 @@ impl Pickups {
             let fall = Fall {
                 velocity,
                 rested: false,
+                drift: None,
             };
             match self.falling.iter_mut().find(|f| f.0 == h) {
                 Some(f) => f.1 = fall,
@@ -1523,7 +1550,8 @@ impl Pickups {
         if self.falling.is_empty() {
             return;
         }
-        let drop_gravity = -DEFAULT_GRAVITY; // `-world_gravity(physics)`
+        // `-world_gravity(physics)`: as bodies fall now.
+        let drop_gravity = -cx.physics.soma.gravity;
         let kill_y = cx.kill_height;
         let mut i = 0;
         while i < self.falling.len() {
@@ -1532,7 +1560,23 @@ impl Pickups {
                 self.falling.remove(i);
                 continue;
             };
-            let velocity = DROP_TERMINAL_VELOCITY.min(state.velocity + drop_gravity * delta);
+            let mut fall = drop_gravity;
+            let field = &cx.gameplay.state.gravity;
+            if field.active {
+                // In a gravity volume, by its gravity.
+                let here = field.gravity_at(cx.grid, at[0], at[1], at[2], AFFECTS_PHYSICS);
+                if here.volume.is_some() && (here.down != WORLD_DOWN || here.zero_g()) {
+                    let half = drop_half(p);
+                    if self.fall_along(cx, i, at, half, here, drop_gravity, delta) {
+                        self.falling.remove(i);
+                    } else {
+                        i += 1;
+                    }
+                    continue;
+                }
+                fall = drop_gravity * here.scale;
+            }
+            let velocity = DROP_TERMINAL_VELOCITY.min(state.velocity + fall * delta);
             let old_y = at[1];
             let new_y = old_y - velocity * delta;
             let half_height = drop_half(p);
@@ -1566,9 +1610,102 @@ impl Pickups {
             self.falling[i].1 = Fall {
                 velocity,
                 rested: false,
+                drift: Some(WORLD_DOWN),
             };
             i += 1;
         }
+    }
+
+    /// `_fall_along(prop, state, here, drop_gravity, delta)`: one tick of a
+    /// dropped Prop (`falling[i]`, at `at`) falling along a gravity volume's
+    /// own down. In zero-g it drifts the way it was going, slowing. It lands
+    /// on the world's surface across its fall. True when it came to rest.
+    #[allow(clippy::too_many_arguments)]
+    fn fall_along(
+        &mut self,
+        cx: &mut Cx<'_>,
+        i: usize,
+        at: [f64; 3],
+        half: f64,
+        here: GravityState,
+        drop_gravity: f64,
+        delta: f64,
+    ) -> bool {
+        use fio_physics::rigid::{step, sweep, world as contacts};
+        let (h, mut state) = self.falling[i];
+        let way = if here.zero_g() {
+            state.velocity *= det::exp(-step::ZERO_G_DAMPING * delta);
+            state.drift.unwrap_or(here.down)
+        } else {
+            let v = state.velocity + drop_gravity * here.scale * delta;
+            state.velocity = DROP_TERMINAL_VELOCITY.min(v);
+            here.down
+        };
+        state.drift = Some(way);
+        self.falling[i].1 = state;
+        let go = state.velocity * delta;
+        if go.is_nan() || go <= 1e-9 {
+            return false;
+        }
+        let along =
+            |p: [f64; 3], s: f64| -> [f64; 3] { std::array::from_fn(|k| p[k] + way[k] * s) };
+        // Longest move before the world is looked at again: under the
+        // thinnest wall.
+        let steps = (go / DROP_PROBE_STEP).ceil().max(1.0) as usize;
+        let mut pos = at;
+        let mut out = contacts::WorldContacts::default();
+        let mut swept = sweep::Sweep::default();
+        let grid = cx.grid;
+        let mut meets = |foot: [f64; 3], from: [f64; 3]| -> Option<f64> {
+            contacts::world_contacts(grid, &[foot], &[from], None, &mut out);
+            let n = out.normal[0];
+            let against = -(n[0] * way[0] + n[1] * way[1] + n[2] * way[2]);
+            (out.depth[0] > 0.0 && against > 0.5).then_some(out.depth[0])
+        };
+        for _ in 0..steps {
+            let before = along(pos, half);
+            let mut next = along(pos, go / steps as f64);
+            let foot = along(next, half);
+            let mut landed = meets(foot, before);
+            if landed.is_none() {
+                // Right through a wall thinner than the step: met where the
+                // fall first enters it (from a hair behind, so a step from
+                // right on a face counts), if that faces it.
+                let back = along(before, -contacts::EDGE);
+                sweep::sweep(grid, &[foot], &[back], 0.0, &mut swept);
+                let share = swept.times[0];
+                if share < 1.0 {
+                    let tip = std::array::from_fn(|k| back[k] + (foot[k] - back[k]) * share);
+                    landed = meets(tip, back);
+                    if landed.is_some() {
+                        next = along(tip, -half);
+                    }
+                }
+            }
+            if let Some(depth) = landed {
+                // Landed: back out along the fall, onto the surface.
+                pos = along(next, -depth);
+                self.move_to(cx, h, pos);
+                let still = (0..3).all(|k| (pos[k] - at[k]).abs() <= REST_STILL);
+                let rested = state.rested && still;
+                if here.zero_g() {
+                    // Drifted into it: stopped there, and come to rest, once.
+                    // Kept falling, so a change of gravity moves it.
+                    state.velocity = 0.0;
+                    state.rested = true;
+                    self.falling[i].1 = state;
+                }
+                if !rested {
+                    cx.fire(h, "OnRest");
+                }
+                return !here.zero_g();
+            }
+            pos = next;
+            state.rested = false;
+        }
+        self.falling[i].1 = state;
+        self.move_to(cx, h, pos);
+        false
     }
 
     fn move_to(&mut self, cx: &mut Cx<'_>, h: Handle, pos: [f64; 3]) {
