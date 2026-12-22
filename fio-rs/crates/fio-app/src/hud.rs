@@ -742,6 +742,8 @@ impl View {
 /// Play's HUD state between frames.
 pub(crate) struct PlayHud {
     pub(crate) look: Look,
+    /// The second half of a split screen: laid out from the right.
+    from_right: bool,
     /// As of the last hand-off.
     pub(crate) state: fio_sim::hud::Hud,
     items: [Option<ItemLook>; 5],
@@ -774,6 +776,7 @@ impl Default for PlayHud {
     fn default() -> Self {
         PlayHud {
             look: Look::default(),
+            from_right: false,
             state: Default::default(),
             items: Default::default(),
             clock: Instant::now(),
@@ -1000,6 +1003,7 @@ impl PlayHud {
         let mut hud = PlayHud {
             look: self.look.clone(),
             items: self.items.clone(),
+            from_right: true,
             ..Default::default()
         };
         hud.health.enabled = hud.look.fade;
@@ -1179,7 +1183,18 @@ impl PlayHud {
             self.item(shown_slot).cloned()
         };
 
-        // The weapon, under the counts.
+        let face = self.look.status_face();
+        let health_font = Font::pt(face, health_point_size(style, hi) as f32);
+        // Style 3's is the health font at 24 points: the same face.
+        let ammo_font = Font::pt(face, ammo_point_size(style, hi) as f32);
+
+        // The weapon, under the counts; beside them where they are on its
+        // side (room for three digits each, so it does not move with them).
+        let clear = if self.from_right {
+            hud_text::advance(&painter, health_font, "000") + hud_text::advance(&painter, ammo_font, "000")
+        } else {
+            0.0
+        };
         if let (Some(_), Some(_), Some(item)) = (active, shown_slot, shown.as_ref()) {
             if drop < 1.0 && mode == CameraMode::FirstPerson {
                 if let Some([pw, ph]) = self.pictures.size(root, &item.hud_sprite) {
@@ -1198,7 +1213,7 @@ impl PlayHud {
                             let x = match item.hud_align.as_str() {
                                 "center" => ((w as i64 - sw).div_euclid(2)) as f32,
                                 "left" => 20.0,
-                                _ => (w as i64 - sw - 20) as f32,
+                                _ => ((w - clear) as i64 - sw - 20).max(0) as f32,
                             };
                             let y = (h as i64 - sh) as f32 + (drop * sh as f64).round() as f32;
                             let size = vec2(sw as f32, sh as f32);
@@ -1220,22 +1235,21 @@ impl PlayHud {
             }
         }
 
-        // Health, bottom left; ammo and armour beside it.
-        let face = self.look.status_face();
-        let health_font = Font::pt(face, health_point_size(style, hi) as f32);
-        // Style 3's is the health font at 24 points: the same face.
-        let ammo_font = Font::pt(face, ammo_point_size(style, hi) as f32);
+        // Health, bottom left (bottom right for the second of two); ammo and
+        // armour beside it.
         let health_text = (self.state.health as i64).to_string();
         // `_hud_count_baseline`: a margin in proportion to the view.
         let margin = ((hi as f64 * 0.012) as i32).max(4) as f32;
         let ink = hud_text::ink_bottom(&painter, health_font, &health_text);
         let health_y = h - margin - ink.max(0.0);
+        let health_w = hud_text::advance(&painter, health_font, &health_text);
+        let health_x = if self.from_right { w - health_w - 2.0 } else { 0.0 };
         {
             let mut p = painter.clone();
             p.multiply_opacity(health_alpha as f32);
             hud_text::shadowed(
                 &p,
-                o + vec2(0.0, health_y),
+                o + vec2(health_x, health_y),
                 2.0,
                 &health_text,
                 health_font,
@@ -1250,10 +1264,11 @@ impl PlayHud {
             self.state.armor,
         );
         if !lines.is_empty() {
-            let mut ammo_x = hud_text::advance(&painter, health_font, &health_text);
-            if style == 3 {
-                ammo_x += 2.0 * hud_text::advance(&painter, health_font, " ");
-            }
+            let gap = if style == 3 {
+                2.0 * hud_text::advance(&painter, health_font, " ")
+            } else {
+                0.0
+            };
             let line_h = ammo_font.metrics().ascent;
             let mut baseline = health_y - line_h * (lines.len() - 1) as f32;
             let colour = if style == 3 {
@@ -1262,6 +1277,11 @@ impl PlayHud {
                 AMMO_GREEN
             };
             for text in &lines {
+                let ammo_x = if self.from_right {
+                    health_x - gap - hud_text::advance(&painter, ammo_font, text)
+                } else {
+                    health_x + health_w + gap
+                };
                 hud_text::shadowed(
                     &painter,
                     o + vec2(ammo_x, baseline),
@@ -1332,6 +1352,10 @@ impl PlayHud {
             item_size.is_some(),
             self.state.keys.len(),
         );
+        // In the corner the counts leave free.
+        let other_side = |r: [i32; 4]| if self.from_right { [wi - r[0] - r[2], r[1], r[2], r[3]] } else { r };
+        let item_rect = item_rect.map(other_side);
+        let key_rects: Vec<[i32; 4]> = key_rects.into_iter().map(other_side).collect();
         if let (Some(r), Some([pw, ph]), Some(it)) = (item_rect, item_size, held.as_ref()) {
             let (sw, sh) = keep_aspect(pw as i64, ph as i64, r[2] as i64, r[2] as i64);
             if let Some(tex) =
