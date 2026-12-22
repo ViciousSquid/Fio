@@ -137,6 +137,6 @@ fn time_the_big_map() {
     world.set_thing_pos(h, p + fio_math::DVec3::new(16.0, 0.0, 0.0));
     pass(&mut world, "one entity moved");
     let of_brush = world.brushes.handle(100);
-    world.brush_record_mut(of_brush).unwrap().insert("name".into(), Value::Str("renamed".into()));
+    world.brush_record_mut(of_brush).unwrap().insert("name", Value::Str("renamed".into()));
     pass(&mut world, "one brush renamed");
 }

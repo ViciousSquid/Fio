@@ -9,6 +9,29 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**The night of 2026-12-22:** many lanes merged; the details are in
+PARITY.md's sections, in short:
+
+* **Curves:** drawn in every view, the Curve menu and panel, control points,
+  Bend. **Water:** touching water brushes are one surface; caustics, lens
+  water. **Renderer:** reflection probes, procedural sky and cloud shadows,
+  GIFs on faces, made material maps, Display modes (Wireframe, Solid Lit).
+* **Lights** of emissive brushes, GUI screens and pictures, in Classic too;
+  a screen on a turning or falling Prop goes with it.
+* **I/O:** every input of every class played in both versions and compared
+  (PARITY.md, "The I/O system, proved against Python"); Validate All
+  Connections; the inputs Play did not run.
+* **Editor:** the hierarchy as a tree with tags on several rows, sprites and
+  links in the 2D views, Overview, Readiness, Colours, Custom Items, HD Sky,
+  every property panel, previews, the settings that did nothing; the
+  Procedural Map Generator's window, its levels facing the longest open view.
+* **Play:** level changes keep the weapons, cutscene images, lights on paths,
+  parents, dolly zoom, F1 / F6 / F11, `spawn` and `pick clone / save`, the
+  scan for missing files; pickup badges are spinning coins by default.
+* A bug found by the suite after the merges: `Portals::flush` took another
+  writer's change as read, so a portal's Disable did nothing while any
+  portal rode a mover (`monster_play`, tick 101).
+
 **Placed meshes kept between Play sessions (owner, 2026-12-21):** a
 Mesh / Simplified Prop's placed triangles (a body's `MeshColumns`, a
 scenery proxy's `MeshShape`) are worked out once per model, position and

@@ -213,11 +213,6 @@ Played in both versions and compared after every input (2026-12-22):
 | The I/O tables (names, order, tooltips, parameter types, what a group accepts, which inputs have code) | `diff/python/emit_io_registry_fixtures.py`, `fio-logic --test io_registry` | the same |
 | Ids and connections through load, clone, copy, paste, delete, rename, hide, undo, redo and save, with duplicate, empty and missing ids, old records and unknown types | `io_copies`, `io_edits` in `fio-editor --test editor_fixtures` | the same |
 
-**Pending:** the inputs the Rust Play did not run when the table was made
-(light paths, `Effect` Set*, `Prop`, `Shake`, `Decal` tint and font) are in
-the table already. `FIO_IO_TABLE_PENDING=1` plays them; take a class out of
-`PENDING_CLASSES` in `io_table.rs` once it has them.
-
 **Not covered by the table** (they need a player, bodies or monsters under
 way): door `OnLockedUse`, level changer `OnUse`, monster `OnDamaged`,
 `OnLostPlayer`, `OnAttack`, mover `OnPathNodeReached`, path node outputs,

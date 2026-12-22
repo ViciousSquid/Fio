@@ -213,24 +213,18 @@ fails under platform-libm by design.
 2. **Soma, what is left** at 1,000 bodies: writing the poses back
    (`PropPhysics::apply`, on the World's thread), separation, rest and the
    shapes' points, all still on one core.
-3. **Procedural Map Generator** (opens beside the 3D view), HD Readiness,
-   Custom Items, vertex/edge/face modes, curve drawing, Ctrl+K drag-link: the
-   menus' `todo(...)` rows are the list. The Surface Inspector's GUI button is
-   still disabled, though the GUI Editor is there now.
-4. **Console, what is left:** 9 of Python's 141 command names, each waiting
-   for a part of Fio that Rust does not have: wireframe display (2), split screen, player glasses,
-   the bot and monster debug windows, kiosk mode, wet decals' reflections,
-   and `phys_mode` (Play always runs Soma). `console::UNAVAILABLE` holds the
-   list and the reasons. Also `pick`'s clone, save, debug and I/O wires, and
-   map-changing commands in Play.
+3. **The menus' `todo(...)` rows** and `console::UNAVAILABLE` are the list of
+   what has no Rust side yet.
+4. **Merging lanes:** PARITY.md's rows are long lines; merge them word by
+   word. Run the whole suite after every merge: lanes that pass alone have
+   broken each other.
 5. **Savegames, what is left:** a Prop body's speed, which Python does not
    keep either.
 6. **Disk streaming, what is left:** props, parked bodies and assets still
    stay in memory; a map opened for Play alone need not hold it all; an
    editor that holds only what it shows (PARITY.md, "Disk streaming").
 7. **Terrain Editor, what is left:** wireframe, outline handles, properties,
-   brush subtraction. **Cutscenes:** on-screen images.
-8. **Others:** player glasses, caustic
-   lights (then on terrain too), plugin bots under gravity.
+   brush subtraction.
+8. **Others:** plugin bots under gravity.
 
 PARITY.md's "partial" and "missing" rows are the full backlog.
