@@ -8,7 +8,7 @@ use fio_math::DVec3;
 use std::collections::HashMap;
 
 /// What an id names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ObjectRef {
     Brush(Handle),
     Thing(Handle),

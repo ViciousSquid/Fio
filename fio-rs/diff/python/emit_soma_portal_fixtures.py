@@ -29,6 +29,8 @@ Scenes (`engine/logic_portals.py::_update_bodies`):
 * `soma_portal_roll`: a ball knocked along the floor into a wall portal
   standing on it, out of another facing the other way, spinning; then a
   drum knocked in at an angle; then a drum knocked across a cell edge.
+* `soma_portal_brushes`: brushes made prop_physics as the bodies (an entity
+  is then its brush's index in the map, `brush`), through all of these.
 
 Read by `fio-rs/crates/fio-diff/tests/soma_portal.rs`. Drums meet bodies as
 cylinders (the owner's rule, `emit_soma_step_fixtures.drums_as_cylinders`).
@@ -63,7 +65,7 @@ def prop(name, pos, model, **over):
     return {"type": "prop_physics", "pos": list(pos), "properties": p, "io_connections": []}
 
 
-def portal(name, pos, target, rotation, width=200, height=256):
+def portal(name, pos, target, rotation, width=200, height=256, **over):
     p = {"type": "portal", "name": name,
          "id": "00000000-0000-5000-9000-%012d" % (sum(map(ord, name)) * 104729 % 10**12),
          "portal_target": target, "width": width, "height": height,
@@ -73,6 +75,7 @@ def portal(name, pos, target, rotation, width=200, height=256):
          "portal_direction": "both", "io_enabled": True, "shimmer": "feather",
          "shimmer_pulse": True, "glasses": False, "fade_distance": 2048.0,
          "transit_sound": "", "auto_open": False, "auto_open_distance": 512.0}
+    p.update(over)
     return {"type": "portal", "pos": list(pos), "properties": p, "io_connections": []}
 
 
@@ -88,6 +91,10 @@ def level(name, brushes, things, start=(0.0, 40.0, -900.0), angle=0):
                          "angle": angle, "id": "00000000-0000-5000-8000-000000000001"}}
     return {"version": 5, "brushes": [brush("floor", (0, -8, 0), (4096, 16, 4096))] + brushes,
             "things": [ps] + things, "_name": name}
+
+
+def crate(name, pos, size, **over):
+    return brush(name, pos, size, is_physics=True, **over)
 
 
 DRUM = "assets/models/Oil_Drum.obj"
@@ -132,6 +139,27 @@ def scenarios():
         prop("Knock", (400, 60, 600), BALL, rolls=True),
         prop("Target", (560, 30, 610), DRUM),
     ], start=(0.0, 40.0, 50.0), angle=-90))
+    # Physics brushes (`engine/physics/brush_body.py`) as the props: a crate
+    # falls through the floor portal and out of the wall one; one too wide for
+    # it falls past; a toppling one and a rolling one are knocked into it from
+    # above; the player walks through In and pushes one out of Out's way.
+    out.append(level("soma_portal_brushes", [
+        crate("Crate", (10, 320, -15), (64, 48, 56)),
+        crate("Wide", (-40, 560, 30), (260, 40, 90)),
+        crate("Topple", (-30, 800, 20), (40, 90, 40), physics_topples=True, physics_density=2.0),
+        crate("Roller", (420, 32, 860), (48, 48, 48), physics_rolls=True,
+              physics_bounciness=0.4),
+        crate("Blocker", (-862, 24, -300), (48, 48, 48)),
+        crate("Dense", (300, 40, 860), (80, 80, 80), physics_density=30.0, physics_topples=True),
+    ], [
+        portal("Floor", (0, 120, 0), "Wall", [0, -90, 0], 200, 200),
+        portal("Wall", (700, 150, 300), "Floor", [90, 0, 0], 200, 256),
+        portal("In", (0, 128, -700), "Out", [180, 0, 0], 200, 256),
+        portal("Out", (-900, 128, -300), "In", [90, 0, 0], 200, 256),
+        portal("Side", (560, 128, 860), "SideOut", [-90, 0, 0], 200, 256),
+        portal("SideOut", (1100, 300, 860), "Side", [40, 20, 0], 200, 256,
+               transit_sound="whoosh.wav"),
+    ], start=(0.0, 40.0, -850.0), angle=-90))
     return out
 
 
@@ -152,27 +180,46 @@ def push_script(tick):
     return []
 
 
-SCRIPTS = {"soma_portal_roll": roll_script, "soma_portal_push": push_script}
+def brush_script(tick):
+    if tick == 20:
+        return [{"op": "impulse", "brush": 4, "j": [90000.0, 0.0, 0.0], "point": None}]
+    if tick == 60:
+        return [{"op": "impulse", "brush": 6, "j": [900000.0, 100000.0, 0.0],
+                 "point": [300.0, 60.0, 850.0]}]
+    return []
+
+
+SCRIPTS = {"soma_portal_roll": roll_script, "soma_portal_push": push_script,
+           "soma_portal_brushes": brush_script}
 #: Keys held per tick (W from tick 10 to the transit, 58), as
 #: `emit_portal_transit.py`. (Walking on into the drum would test the
 #: player against bodies, not this.)
-INPUTS = {"soma_portal_push": lambda tick: "W" if 10 <= tick <= 58 else ""}
+INPUTS = {name: lambda tick: "W" if 10 <= tick <= 58 else ""
+          for name in ("soma_portal_push", "soma_portal_brushes")}
 
 
-def apply_ops(soma, things, ops):
+def brush_bodies(session):
+    """Each physics brush's index in the map -> its `BrushBody`."""
+    brushes = session.state.brushes
+    return {k: b['_physics_entity'] for k, b in enumerate(brushes) if '_physics_entity' in b}
+
+
+def apply_ops(soma, things, brushes, ops):
     for op in ops:
-        e = things[op["thing"]]
+        e = things[op["thing"]] if "thing" in op else brushes[op["brush"]]
         if op["op"] == "impulse":
             soma.impulse(e, op["j"], op["point"])
 
 
-def body_rows(soma, things):
+def body_rows(soma, things, brushes):
+    brush_of = {id(b): k for k, b in brushes.items()}
     soma._pack()
     rows = soma._rows
     out = []
     for i, e in enumerate(soma._entities):
         out.append({
             'thing': things.index(e) if e in things else -1,
+            **({'brush': brush_of[id(e)]} if id(e) in brush_of else {}),
             'x': rows.position[i].tolist(), 'q': rows.orientation[i].tolist(),
             'v': rows.velocity[i].tolist(), 'w': rows.spin[i].tolist(),
             'awake': bool(rows.awake[i]),
@@ -180,10 +227,10 @@ def body_rows(soma, things):
     return out
 
 
-def plain(value, things):
+def plain(value, things, brushes):
     """An event's data as JSON: an entity as its thing index."""
     if isinstance(value, (list, tuple)):
-        return [plain(v, things) for v in value]
+        return [plain(v, things, brushes) for v in value]
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
     if hasattr(value, 'tolist'):
@@ -191,6 +238,9 @@ def plain(value, things):
     for k, t in enumerate(things):
         if t is value:
             return {"thing": k}
+    for k, b in brushes.items():
+        if b is value:
+            return {"brush": k}
     return repr(type(value).__name__)
 
 
@@ -231,17 +281,18 @@ def main():
         session.start_play()
         logic = session.logic
         soma = logic.session_runtime.physics_world
+        brushes = brush_bodies(session)
         seen = []
 
         def listener(kind):
             def on(ev):
-                data = {k: plain(v, things) for k, v in sorted(ev.data.items())
+                data = {k: plain(v, things, brushes) for k, v in sorted(ev.data.items())
                         if k not in ('logic', 'event', 'name')}
                 seen.append([kind, data])
             return on
         for kind in EVENTS:
             logic.plugins.events.on(kind, listener(kind))
-        ticks = [body_rows(soma, things)]
+        ticks = [body_rows(soma, things, brushes)]
         events = []
         script = SCRIPTS.get(name)
         ops = []
@@ -251,13 +302,13 @@ def main():
         for tick in range(TICKS):
             now = script(tick) if script else []
             ops.append(now)
-            apply_ops(soma, things, now)
+            apply_ops(soma, things, brushes, now)
             seen.clear()
             names = inputs(tick) if inputs else ""
             held.append(names)
             session.step(1, keys={Qt.Key_W} if "W" in names else ())
             events.append(list(seen))
-            ticks.append(body_rows(soma, things))
+            ticks.append(body_rows(soma, things, brushes))
         out = {'level': path, 'ticks': ticks, 'steps': int(soma.physics_steps),
                'ops': ops, 'events': events, 'keys': held}
         with open(os.path.join(FIX_OUT, name + '.json'), 'w') as f:

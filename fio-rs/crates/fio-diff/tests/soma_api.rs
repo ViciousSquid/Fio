@@ -61,7 +61,10 @@ fn differ(path: &str, a: &Value, b: &Value) -> Option<String> {
             if x.len() != y.len() {
                 return Some(format!("{path}: {} entries, Python {}", x.len(), y.len()));
             }
-            x.iter().zip(y).enumerate().find_map(|(k, (p, q))| differ(&format!("{path}[{k}]"), p, q))
+            x.iter()
+                .zip(y)
+                .enumerate()
+                .find_map(|(k, (p, q))| differ(&format!("{path}[{k}]"), p, q))
         }
         (Value::Object(x), Value::Object(y)) => {
             for (k, q) in y.iter() {
@@ -75,8 +78,15 @@ fn differ(path: &str, a: &Value, b: &Value) -> Option<String> {
             None
         }
         _ => match (a.as_f64(), b.as_f64()) {
-            (Some(x), Some(y)) if x.to_bits() == y.to_bits() || x == y || (x.is_nan() && y.is_nan()) => None,
-            (Some(x), Some(y)) => Some(format!("{path}: {x:e} vs Python {y:e} (off by {:e})", (x - y).abs())),
+            (Some(x), Some(y))
+                if x.to_bits() == y.to_bits() || x == y || (x.is_nan() && y.is_nan()) =>
+            {
+                None
+            }
+            (Some(x), Some(y)) => Some(format!(
+                "{path}: {x:e} vs Python {y:e} (off by {:e})",
+                (x - y).abs()
+            )),
             _ => Some(format!("{path}: {a:?} vs Python {b:?}")),
         },
     }
@@ -114,8 +124,12 @@ impl Run {
 
     fn set_placement(&mut self, thing: usize, pos: [f64; 3], rotation: [f64; 3]) {
         let h = self.handle(thing);
-        self.log.set_thing_pos(&mut self.world, h, DVec3::from_array(pos), false);
-        self.world.thing_props_mut(h).unwrap().insert("rotation", vec(&rotation));
+        self.log
+            .set_thing_pos(&mut self.world, h, DVec3::from_array(pos), false);
+        self.world
+            .thing_props_mut(h)
+            .unwrap()
+            .insert("rotation", vec(&rotation));
     }
 
     /// Every body's state, as the emitter's `snapshot`.
@@ -173,7 +187,10 @@ impl Run {
             put("rotation", vec(&rotation));
             bodies.push(Value::Object(m));
         }
-        let mut audited: Vec<i64> = (0..s.len()).filter(|&i| s.audited[i]).map(|i| self.thing(i)).collect();
+        let mut audited: Vec<i64> = (0..s.len())
+            .filter(|&i| s.audited[i])
+            .map(|i| self.thing(i))
+            .collect();
         audited.sort_unstable();
         let stowed = ints(props.stowed.iter().map(|h| self.thing_of_handle(*h)));
         let s = &mut self.session.props.soma;
@@ -251,7 +268,12 @@ impl Run {
             "overlap" => {
                 let (a, b) = (self.row_of(usz("a")), self.row_of(usz("b")));
                 match (a, b) {
-                    (Some(a), Some(b)) => self.session.props.soma.overlap(a, b).map_or(Value::Null, num),
+                    (Some(a), Some(b)) => self
+                        .session
+                        .props
+                        .soma
+                        .overlap(a, b)
+                        .map_or(Value::Null, num),
                     _ => Value::Null,
                 }
             }
@@ -269,7 +291,12 @@ impl Run {
             }
             "box_in_world" => {
                 let passes = op.get("passes").map(|v| f(v) as u32);
-                Value::Bool(Soma::box_in_world(&self.session.grid, a3("lo"), a3("hi"), passes))
+                Value::Bool(Soma::box_in_world(
+                    &self.session.grid,
+                    a3("lo"),
+                    a3("hi"),
+                    passes,
+                ))
             }
             "heavy_in_box" => {
                 let exclude = f(get("exclude"));
@@ -289,11 +316,17 @@ impl Run {
                 ])
             }
             "accessors" => {
-                let Some(row) = self.row_of(usz("thing")) else { return Value::Null };
+                let Some(row) = self.row_of(usz("thing")) else {
+                    return Value::Null;
+                };
                 let s = &self.session.props.soma;
                 let mut m = Map::new();
                 m.insert("grounded", Value::Bool(s.grounded(row)));
-                m.insert("resting_on", s.resting_on(row).map_or(Value::Null, |r| int(self.thing(r))));
+                m.insert(
+                    "resting_on",
+                    s.resting_on(row)
+                        .map_or(Value::Null, |r| int(self.thing(r))),
+                );
                 m.insert("toppled", Value::Bool(s.toppled(row)));
                 m.insert("half", vec(&s.half_extents(row)));
                 m.insert("size", vec(&s.size(row)));
@@ -321,7 +354,9 @@ impl Run {
                 self.things_of(&found)
             }
             "topple" => {
-                let done = self.row_of(usz("thing")).is_some_and(|row| self.session.props.soma.topple(row, a3("dir")));
+                let done = self
+                    .row_of(usz("thing"))
+                    .is_some_and(|row| self.session.props.soma.topple(row, a3("dir")));
                 Value::Bool(done)
             }
             "stand" => {
@@ -348,18 +383,29 @@ impl Run {
                 let thing = usz("thing");
                 self.set_placement(thing, a3("pos"), a3("rotation"));
                 let h = self.handle(thing);
-                self.session.props.sync_entity_position(&self.world, h, get("wake").as_bool().unwrap());
+                self.session.props.sync_entity_position(
+                    &self.world,
+                    h,
+                    get("wake").as_bool().unwrap(),
+                );
                 Value::Null
             }
             "restore_placements" => {
-                let things: Vec<usize> = get("things").as_array().unwrap().iter().map(|v| f(v) as usize).collect();
+                let things: Vec<usize> = get("things")
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| f(v) as usize)
+                    .collect();
                 let pos = get("pos").as_array().unwrap();
                 let rot = get("rotation").as_array().unwrap();
                 for (k, &t) in things.iter().enumerate() {
                     self.set_placement(t, arr::<3>(&pos[k]), arr::<3>(&rot[k]));
                 }
                 let hs: Vec<Handle> = things.iter().map(|&t| self.handle(t)).collect();
-                self.session.props.restore_placements(&self.world, &self.session.grid, &hs);
+                self.session
+                    .props
+                    .restore_placements(&self.world, &self.session.grid, &hs);
                 Value::Null
             }
             "teleport_body" => {
@@ -367,7 +413,7 @@ impl Run {
                 Value::Bool(self.session.props.teleport(
                     &mut self.world,
                     &mut self.log,
-                    h,
+                    fio_world::ObjectRef::Thing(h),
                     a3("c"),
                     arr::<4>(get("q")),
                     opt_arr::<3>(op.get("v")),
@@ -420,9 +466,21 @@ impl Run {
                     .collect();
                 let s = &mut self.session;
                 if hs.len() > 1 {
-                    s.props.add_things(&mut self.world, &s.grid, &mut self.log, &mut self.assets, &hs);
+                    s.props.add_things(
+                        &mut self.world,
+                        &s.grid,
+                        &mut self.log,
+                        &mut self.assets,
+                        &hs,
+                    );
                 } else {
-                    s.props.add_thing(&mut self.world, &s.grid, &mut self.log, &mut self.assets, hs[0]);
+                    s.props.add_thing(
+                        &mut self.world,
+                        &s.grid,
+                        &mut self.log,
+                        &mut self.assets,
+                        hs[0],
+                    );
                 }
                 ints(hs.iter().map(|h| self.thing_of_handle(*h)))
             }
@@ -479,7 +537,13 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
     if let Some(d) = differ("start", &now, doc.get("start").unwrap()) {
         return Some(format!("{level}: {d}"));
     }
-    for (k, op) in doc.get("ops").and_then(Value::as_array).unwrap().iter().enumerate() {
+    for (k, op) in doc
+        .get("ops")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
         let name = op.get("op").and_then(Value::as_str).unwrap();
         let out = run.run(op);
         if let Some(d) = differ("out", &out, op.get("out").unwrap()) {
@@ -514,5 +578,11 @@ fn soma_api_matches_python() {
             }
         }
     }
-    assert!(report.is_empty(), "{} of {} maps diverge:\n{}", report.len(), files.len(), report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "{} of {} maps diverge:\n{}",
+        report.len(),
+        files.len(),
+        report.join("\n")
+    );
 }

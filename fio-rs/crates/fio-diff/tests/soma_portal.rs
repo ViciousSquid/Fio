@@ -20,7 +20,7 @@ use fio_sim::plugin_events::{
     PluginEvent, CROSSED_CELL_EVENT, PHYSICS_EVENTS, PORTAL_BODY_TRANSIT,
 };
 use fio_sim::PlaySession;
-use fio_world::{Handle, World};
+use fio_world::{Handle, ObjectRef, World};
 
 fn arr<const N: usize>(v: &Value) -> [f64; N] {
     let a = v.as_array().unwrap();
@@ -48,16 +48,20 @@ fn thing(world: &World, h: Handle) -> i64 {
 /// sorted and an entity as `{"thing": index}`.
 fn event_json(world: &World, e: &PluginEvent) -> String {
     let t = |h: Handle| format!("{{\"thing\":{}}}", thing(world, h));
+    let o = |o: ObjectRef| match o {
+        ObjectRef::Thing(h) => t(h),
+        ObjectRef::Brush(h) => format!("{{\"brush\":{}}}", world.brushes.row(h).unwrap()),
+    };
     let f = |v: f64| format!("{v:?}");
     let data = match e {
-        PluginEvent::Rest { entity } => format!("\"entity\":{}", t(*entity)),
+        PluginEvent::Rest { entity } => format!("\"entity\":{}", o(*entity)),
         PluginEvent::Landed { entity, speed } => {
-            format!("\"entity\":{},\"speed\":{}", t(*entity), f(*speed))
+            format!("\"entity\":{},\"speed\":{}", o(*entity), f(*speed))
         }
         PluginEvent::Toppled { entity, axis, sign } => {
             format!(
                 "\"axis\":{axis},\"entity\":{},\"sign\":{}",
-                t(*entity),
+                o(*entity),
                 f(*sign)
             )
         }
@@ -69,17 +73,17 @@ fn event_json(world: &World, e: &PluginEvent) -> String {
             normal,
         } => format!(
             "\"axis\":{axis},\"entity\":{},\"normal\":[{},{},{}],\"other\":{},\"speed\":{}",
-            t(*entity),
+            o(*entity),
             f(normal[0]),
             f(normal[1]),
             f(normal[2]),
-            other.map_or("null".to_string(), t),
+            other.map_or("null".to_string(), o),
             f(*speed)
         ),
         PluginEvent::CrossedCell { entities } => {
             format!(
                 "\"entities\":[{}]",
-                entities.iter().map(|h| t(*h)).collect::<Vec<_>>().join(",")
+                entities.iter().map(|h| o(*h)).collect::<Vec<_>>().join(",")
             )
         }
         PluginEvent::PortalBodyTransit {
@@ -88,7 +92,7 @@ fn event_json(world: &World, e: &PluginEvent) -> String {
             portal_to,
         } => format!(
             "\"entity\":{},\"portal_from\":{},\"portal_to\":{}",
-            t(*entity),
+            o(*entity),
             t(*portal_from),
             t(*portal_to)
         ),
@@ -180,13 +184,12 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
         }
         if t > 0 {
             for op in ops[t - 1].as_array().unwrap() {
-                let k = op.get("thing").and_then(Value::as_f64).unwrap() as usize;
-                let row = session
-                    .props
-                    .things
-                    .iter()
-                    .position(|h| world.things.row(*h) == Some(k))
-                    .unwrap();
+                let index = |key| op.get(key).and_then(Value::as_f64).map(|k| k as usize);
+                let body = match index("brush") {
+                    Some(k) => ObjectRef::Brush(world.brushes.handle(k)),
+                    None => ObjectRef::Thing(world.things.handle(index("thing").unwrap())),
+                };
+                let row = session.props.row_of_body(body).unwrap();
                 let point = op
                     .get("point")
                     .filter(|p| p.as_array().is_some())
@@ -240,6 +243,13 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
             let row = thing(&world, session.props.things[i]);
             if row != want {
                 return Some(format!("{level}: body {i} is thing {row}, Python {want}"));
+            }
+            let brush = session.props.brushes[i].and_then(|h| world.brushes.row(h));
+            let want = b.get("brush").and_then(Value::as_f64).map(|k| k as usize);
+            if brush != want {
+                return Some(format!(
+                    "{level}: body {i} is brush {brush:?}, Python {want:?}"
+                ));
             }
             let x = arr::<3>(b.get("x").unwrap());
             let q = arr::<4>(b.get("q").unwrap());

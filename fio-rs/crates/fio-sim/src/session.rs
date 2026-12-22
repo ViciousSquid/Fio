@@ -246,7 +246,9 @@ pub struct PlaySession {
     pub meet: crate::monster_physics::MonsterPhysics,
     /// Scratch: the monsters the meeting pass is given.
     meet_monsters: Vec<fio_world::Handle>,
-    /// Scratch: the bodies that crossed a cell on the last step.
+    /// Scratch: the bodies that crossed a cell on the last step, and the
+    /// physics Props among them.
+    crossed_bodies: Vec<ObjectRef>,
     crossed: Vec<fio_world::Handle>,
     /// Scratch: the bodies the player's collision meets this tick.
     body_colliders: Vec<fio_physics::Collider>,
@@ -469,6 +471,7 @@ impl PlaySession {
             props: Default::default(),
             meet: Default::default(),
             meet_monsters: Vec::new(),
+            crossed_bodies: Vec::new(),
             crossed: Vec::new(),
             body_colliders: Vec::new(),
             plugin_events: Default::default(),
@@ -1119,9 +1122,7 @@ impl PlaySession {
             return;
         };
         let mut transits = Vec::new();
-        // A held physics brush stays behind: brush bodies do not go
-        // through portals yet, so the player lets go of it.
-        let keep = if let ObjectRef::Thing(held) = held {
+        let keep = {
             let mut bodies = crate::body_transit::SessionBodies {
                 world,
                 log: &mut self.write_log,
@@ -1146,8 +1147,6 @@ impl PlaySession {
             );
             self.portal_rows = bodies.rows;
             keep
-        } else {
-            false
         };
         self.emit_body_transits(&transits);
         // The held body's transit sound, before the player's.
@@ -1507,9 +1506,16 @@ impl PlaySession {
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
         // bodies that crossed a cell back into line, and the crossed-cell
         // event goes out (Big World re-files the same bodies).
-        let mut crossed = std::mem::take(&mut self.crossed);
-        self.props.changed_cell(&mut crossed);
-        if !crossed.is_empty() {
+        let mut bodies = std::mem::take(&mut self.crossed_bodies);
+        self.props.changed_cell(&mut bodies);
+        if !bodies.is_empty() {
+            // A physics brush is filed nowhere by cell.
+            let mut crossed = std::mem::take(&mut self.crossed);
+            crossed.clear();
+            crossed.extend(bodies.iter().filter_map(|o| match *o {
+                ObjectRef::Thing(h) => Some(h),
+                ObjectRef::Brush(_) => None,
+            }));
             self.pickups.refile(world, &crossed);
             if self
                 .plugin_events
@@ -1517,10 +1523,10 @@ impl PlaySession {
             {
                 self.plugin_events
                     .emit(crate::plugin_events::PluginEvent::CrossedCell {
-                        entities: crossed.clone(),
+                        entities: bodies.clone(),
                     });
             }
-            if let Some(streaming) = self.streaming.as_mut() {
+            if let Some(streaming) = self.streaming.as_mut().filter(|_| !crossed.is_empty()) {
                 let at = self.player.pos;
                 let at = [at.x as f64, at.y as f64, at.z as f64];
                 let filed = streaming.refile_things(world, &mut self.write_log, &crossed, at);
@@ -1532,8 +1538,9 @@ impl PlaySession {
                         .sync(world, &self.gameplay.state.movers, &self.solver);
                 }
             }
+            self.crossed = crossed;
         }
-        self.crossed = crossed;
+        self.crossed_bodies = bodies;
         let _span = fio_prof::Scope::new("triggers");
         self.gameplay.triggers(parts!(self, world), use_key);
         // A thing a trigger teleported: its body takes where it is now.
@@ -1704,18 +1711,18 @@ impl PlaySession {
         use fio_physics::soma::after::Event as E;
         let mut events = std::mem::take(&mut self.soma_events);
         self.props.soma.drain_events(&mut events);
-        let things = &self.props.things;
+        let props = &self.props;
         for e in &events {
             self.plugin_events.emit(match *e {
                 E::Rest { row } => P::Rest {
-                    entity: things[row],
+                    entity: props.entity(row),
                 },
                 E::Landed { row, speed } => P::Landed {
-                    entity: things[row],
+                    entity: props.entity(row),
                     speed,
                 },
                 E::Toppled { row, axis, sign } => P::Toppled {
-                    entity: things[row],
+                    entity: props.entity(row),
                     axis,
                     sign,
                 },
@@ -1726,8 +1733,8 @@ impl PlaySession {
                     speed,
                     normal,
                 } => P::Contact {
-                    entity: things[row],
-                    other: other.map(|o| things[o]),
+                    entity: props.entity(row),
+                    other: other.map(|o| props.entity(o)),
                     axis,
                     speed,
                     normal,

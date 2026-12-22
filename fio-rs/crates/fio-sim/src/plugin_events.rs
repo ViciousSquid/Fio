@@ -18,7 +18,7 @@
 //! World streaming (`BigWorld`) is core in Rust Fio: the session hands the
 //! crossed bodies to it directly, whether or not a plugin listens.
 
-use fio_world::Handle;
+use fio_world::{Handle, ObjectRef};
 
 /// `PHYSICS_EVENTS`: the events Soma records while one is listened to.
 pub const PHYSICS_EVENTS: [&str; 4] = [
@@ -39,34 +39,36 @@ pub const PORTAL_EXIT_PUSH: &str = "portal_exit_push";
 /// `MonsterAI._carry_monster`'s event.
 pub const PORTAL_MONSTER_TRANSIT: &str = "portal_monster_transit";
 
-/// One emitted event and its data (an entity as its thing's handle).
+/// One emitted event and its data (a body's entity is a physics Prop's
+/// thing, or a brush made `prop_physics`; any other entity its thing).
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginEvent {
     /// `physics.rest`: `entity` came to rest.
-    Rest { entity: Handle },
+    Rest { entity: ObjectRef },
     /// `physics.landed`: `entity` came down onto the ground at `speed`.
-    Landed { entity: Handle, speed: f64 },
+    Landed { entity: ObjectRef, speed: f64 },
     /// `physics.contact`: `entity` ran into `other` (`None`: the world).
     Contact {
-        entity: Handle,
-        other: Option<Handle>,
+        entity: ObjectRef,
+        other: Option<ObjectRef>,
         axis: usize,
         speed: f64,
         normal: [f64; 3],
     },
     /// `physics.toppled`: `entity` went over, leaning `sign` along `axis`.
     Toppled {
-        entity: Handle,
+        entity: ObjectRef,
         axis: usize,
         sign: f64,
     },
     /// `physics.crossed_cell`: the bodies whose origin crossed a cell on
     /// the step just taken.
-    CrossedCell { entities: Vec<Handle> },
-    /// `portal_body_transit`: `entity`'s body went through `portal_from`
-    /// and came out of `portal_to`.
+    CrossedCell { entities: Vec<ObjectRef> },
+    /// `portal_body_transit`: `entity`'s body (a physics Prop's, or a
+    /// physics brush's) went through `portal_from` and came out of
+    /// `portal_to`.
     PortalBodyTransit {
-        entity: Handle,
+        entity: ObjectRef,
         portal_from: Handle,
         portal_to: Handle,
     },
@@ -171,7 +173,9 @@ mod tests {
     fn only_what_is_listened_to_is_queued_in_order() {
         let mut ev = PluginEvents::default();
         assert!(!ev.physics_wanted());
-        ev.emit(PluginEvent::Rest { entity: h(1) });
+        ev.emit(PluginEvent::Rest {
+            entity: ObjectRef::Thing(h(1)),
+        });
         assert_eq!(ev.drain().count(), 0);
         ev.listen(CROSSED_CELL_EVENT);
         assert!(
@@ -182,12 +186,14 @@ mod tests {
         ev.listen("physics.landed");
         assert!(ev.physics_wanted());
         ev.emit(PluginEvent::Landed {
-            entity: h(2),
+            entity: ObjectRef::Thing(h(2)),
             speed: 3.0,
         });
-        ev.emit(PluginEvent::Rest { entity: h(2) });
+        ev.emit(PluginEvent::Rest {
+            entity: ObjectRef::Thing(h(2)),
+        });
         ev.emit(PluginEvent::CrossedCell {
-            entities: vec![h(2)],
+            entities: vec![ObjectRef::Brush(h(2))],
         });
         let names: Vec<_> = ev.drain().map(|e| e.name()).collect();
         assert_eq!(names, ["physics.landed", "physics.crossed_cell"]);

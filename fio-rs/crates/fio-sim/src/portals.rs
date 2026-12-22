@@ -549,7 +549,7 @@ pub struct Portals {
     body_pairs: Vec<(usize, usize)>,
     body_cands: Vec<BodyCandidate>,
     body_crossed: Vec<(usize, f64)>,
-    body_moved: Vec<Handle>,
+    body_moved: Vec<ObjectRef>,
     /// `monster_exit_pushes`: `(monster, push, exit portal)` for each
     /// monster that stood in the player's way at an exit, for the monster
     /// AI ([`Portals::drain_monster_exit_pushes`]). Bounded: unread, the

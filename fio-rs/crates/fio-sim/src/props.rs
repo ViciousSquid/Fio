@@ -554,6 +554,14 @@ impl PropPhysics {
         }
     }
 
+    /// What the body in `row` is: a physics Prop, or a physics brush.
+    pub fn entity(&self, row: usize) -> ObjectRef {
+        match self.brushes[row] {
+            Some(b) => ObjectRef::Brush(b),
+            None => ObjectRef::Thing(self.things[row]),
+        }
+    }
+
     /// The thing's entity placement as Soma reads it (`_origin_of`,
     /// `properties['rotation']`).
     pub fn placement(world: &World, h: Handle) -> (Option<[f64; 3]>, Option<[f64; 3]>) {
@@ -587,7 +595,7 @@ impl PropPhysics {
     /// `entities_that_changed_cell()`: the things whose body's origin
     /// crossed a cell boundary since the last call (none on the first call,
     /// or when the rows changed: registration filed them where they are).
-    pub fn changed_cell(&mut self, out: &mut Vec<Handle>) {
+    pub fn changed_cell(&mut self, out: &mut Vec<ObjectRef>) {
         out.clear();
         let origins = &self.soma.origin;
         if origins.is_empty() {
@@ -617,10 +625,10 @@ impl PropPhysics {
             let cell = cell_of_point(o[0], o[2], CELL_SIZE);
             if cell != self.reported_cell[row] {
                 self.reported_cell[row] = cell;
-                // A brush body is filed nowhere by cell.
-                if self.things[row] != NO_THING {
-                    out.push(self.things[row]);
-                }
+                out.push(match self.brushes[row] {
+                    Some(b) => ObjectRef::Brush(b),
+                    None => ObjectRef::Thing(self.things[row]),
+                });
             }
         }
     }
@@ -987,13 +995,13 @@ impl PropPhysics {
         &mut self,
         world: &mut World,
         log: &mut WriteLog,
-        h: Handle,
+        o: ObjectRef,
         centre: [f64; 3],
         orientation: [f64; 4],
         velocity: Option<[f64; 3]>,
         spin: Option<[f64; 3]>,
     ) -> bool {
-        let Some(row) = self.row_of(h) else {
+        let Some(row) = self.row_of_body(o) else {
             return false;
         };
         let mut writes = std::mem::take(&mut self.writes);

@@ -6,7 +6,7 @@
 
 use fio_physics::{Extras, MeshWorld, MoverRuntime, Player, Scene, SpatialGrid};
 use fio_geometry::GeoCache;
-use fio_world::{Handle, World};
+use fio_world::{Handle, ObjectRef, World};
 
 use crate::portals::{BodyCandidate, BodyState, BodyWorld, EXIT_PUSH_BODY_SPEED};
 use crate::props::PropPhysics;
@@ -41,22 +41,16 @@ impl BodyWorld for SessionBodies<'_> {
     fn candidates(&mut self, lo: P3, hi: P3, out: &mut Vec<BodyCandidate>) {
         out.clear();
         self.props.soma.portal_candidates(lo, hi, &mut self.rows);
-        let things = &self.props.things;
-        // Brush bodies (no thing) do not go through portals yet.
-        out.extend(
-            self.rows
-                .iter()
-                .filter(|c| things[c.row] != crate::props::NO_THING)
-                .map(|c| BodyCandidate {
-                    entity: things[c.row],
-                    centre: c.centre,
-                    reach: c.reach,
-                }),
-        );
+        let props = &*self.props;
+        out.extend(self.rows.iter().map(|c| BodyCandidate {
+            entity: props.entity(c.row),
+            centre: c.centre,
+            reach: c.reach,
+        }));
     }
 
-    fn body(&self, entity: Handle) -> Option<BodyState> {
-        let row = self.props.row_of(entity)?;
+    fn body(&self, entity: ObjectRef) -> Option<BodyState> {
+        let row = self.props.row_of_body(entity)?;
         let s = &self.props.soma;
         Some(BodyState {
             centre: s.rows.position[row],
@@ -89,12 +83,12 @@ impl BodyWorld for SessionBodies<'_> {
         Player::box_fits(&scene, &ex, lo, hi)
     }
 
-    fn teleport(&mut self, entity: Handle, at: P3, q: [f64; 4], velocity: P3, spin: P3) -> bool {
+    fn teleport(&mut self, entity: ObjectRef, at: P3, q: [f64; 4], velocity: P3, spin: P3) -> bool {
         if !self.props.teleport(self.world, self.log, entity, at, q, Some(velocity), Some(spin)) {
             return false;
         }
         // The exit's gravity at once, with no grace from the entrance's.
-        if let Some(row) = self.props.row_of(entity) {
+        if let Some(row) = self.props.row_of_body(entity) {
             self.props.soma.gravity_moved(row);
         }
         true

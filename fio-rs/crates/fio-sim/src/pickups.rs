@@ -55,9 +55,8 @@
 //!
 //! Prop-only: the I/O outputs (`OnCarried`, `OnDropped`: a physics brush
 //! has no I/O), a billboard's locked facing and a model's carried turn (a
-//! held body turns by the hold), and carrying through a portal (brush
-//! bodies do not go through portals yet: the hands do not reach through
-//! one with a brush, and a player who goes through lets go of it).
+//! held body turns by the hold). A held physics brush goes through a
+//! portal as a held Prop does.
 //!
 //! ## Not ported
 //!
@@ -535,6 +534,8 @@ pub struct Pickups {
     pub reports: Vec<String>,
     /// `_held_stuck`: seconds the held body has been kept from the hands.
     held_stuck: f64,
+    /// A held physics brush's `_drop_requested` (a portal too small for it).
+    brush_drop_requested: bool,
     /// `_held_extent` of `_held_measured`.
     held_extent: f64,
     held_measured: Option<ObjectRef>,
@@ -644,6 +645,7 @@ impl Pickups {
     pub(crate) fn forget_held(&mut self) -> Option<ObjectRef> {
         let held = self.held.take();
         self.held_stuck = 0.0;
+        self.brush_drop_requested = false;
         self.held_measured = None;
         self.carry_turn = None;
         self.hold_yaw = None;
@@ -1150,6 +1152,7 @@ impl Pickups {
         self.held = Some(best);
         let yaw = cx.parts.player.angle;
         self.held_stuck = 0.0;
+        self.brush_drop_requested = false;
         self.hold_yaw = None;
         let ObjectRef::Thing(h) = best else {
             // A physics brush is a body held as one, taken in the first
@@ -1220,11 +1223,7 @@ impl Pickups {
             eye[1] + forward[1] * distance + offset[1],
             eye[2] + forward[2] * distance + offset[2],
         ];
-        let (hands, yaw_through) = match o {
-            ObjectRef::Thing(h) => self.hands_through_portal(cx, eye, hands, h, holds),
-            // Brush bodies do not go through portals yet.
-            ObjectRef::Brush(_) => (hands, 0.0),
-        };
+        let (hands, yaw_through) = self.hands_through_portal(cx, eye, hands, o, holds);
         if holds {
             // A body in the hands: steered to them, never put there, so a
             // wall stops it. Kept from them too long, it slips.
@@ -1283,7 +1282,7 @@ impl Pickups {
         cx: &mut Cx<'_>,
         eye: [f64; 3],
         hands: [f64; 3],
-        h: Handle,
+        o: ObjectRef,
         holds: bool,
     ) -> ([f64; 3], f64) {
         use crate::portals::BodyWorld;
@@ -1308,7 +1307,7 @@ impl Pickups {
             meshes: reach.meshes,
             rows: Vec::new(),
         };
-        let body = bodies.body(h);
+        let body = bodies.body(o);
         if body.map_or(true, |b| reach.portals.fits_aperture(a, &b)) {
             let through = reach.portals.map_through(a, b, hands);
             if holds && body.is_some() {
@@ -1316,8 +1315,8 @@ impl Pickups {
                 // test: once this one is into the aperture, it is taken
                 // through. Until it is through, the hands straight ahead
                 // take it into the aperture; then the hands through.
-                reach.portals.take_held_through(&mut bodies, h, a, b);
-                if let Some(now) = bodies.body(h) {
+                reach.portals.take_held_through(&mut bodies, o, a, b);
+                if let Some(now) = bodies.body(o) {
                     let c = now.centre;
                     let d2 = |p: [f64; 3]| {
                         let d = [c[0] - p[0], c[1] - p[1], c[2] - p[2]];
@@ -1339,8 +1338,13 @@ impl Pickups {
         if room < MIN_CARRY_GAP {
             // Pressed up against an aperture it cannot go through: the
             // player lets go of it there, and goes on without it.
-            if let Some(p) = cx.parts.world.thing_props_mut(h) {
-                p.insert("_drop_requested", Value::Bool(true));
+            match o {
+                ObjectRef::Thing(h) => {
+                    if let Some(p) = cx.parts.world.thing_props_mut(h) {
+                        p.insert("_drop_requested", Value::Bool(true));
+                    }
+                }
+                ObjectRef::Brush(_) => self.brush_drop_requested = true,
             }
         }
         let short = (if room > 1.0 { room } else { 1.0 }) / length;
@@ -1357,8 +1361,9 @@ impl Pickups {
     /// `p.pop("_drop_requested", False)`: a portal too small for what is
     /// held asked the player to let go of it.
     fn take_drop_request(&mut self, cx: &mut Cx<'_>, o: ObjectRef) -> bool {
-        // Only a Prop is held up to a portal (`hands_through_portal`).
-        let ObjectRef::Thing(h) = o else { return false };
+        let ObjectRef::Thing(h) = o else {
+            return std::mem::take(&mut self.brush_drop_requested);
+        };
         let Some(v) = cx.props(h).and_then(|p| p.get("_drop_requested")).cloned() else {
             return false;
         };
@@ -1423,6 +1428,7 @@ impl Pickups {
     fn let_go(&mut self, cx: &mut Cx<'_>, o: ObjectRef, velocity: Option<[f64; 3]>) {
         self.held = None;
         self.held_stuck = 0.0;
+        self.brush_drop_requested = false;
         let row = cx.body(o);
         if let Some(row) = row {
             cx.physics.soma.let_go(row, velocity);
@@ -2481,6 +2487,99 @@ mod tests {
             assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
             s.stop(&mut w);
         }
+    }
+
+    /// The brush world with the portal pair A (ahead of the player, `width`
+    /// wide) -> B (off to the side, facing +x).
+    fn portal_world(width: f64) -> World {
+        let portal = |name: &str, to: &str, pos: &str, yaw: f64| {
+            format!(
+                r#"{{"type":"portal","pos":{pos},"properties":{{"type":"portal","name":"{name}","portal_target":"{to}","width":{width},"height":240,"rotation":[{yaw},0,0],"angle":{yaw},"active":true,"portal_direction":"both"}}}}"#
+            )
+        };
+        brush_world(
+            &physics_brush(
+                "[0,32,-64]",
+                "[64,64,64]",
+                r#","carry_enabled":true,"physics_density":0.8"#,
+            ),
+            &format!(
+                "{},{}",
+                portal("A", "B", "[0,120,-400]", 0.0),
+                portal("B", "A", "[600,120,300]", 90.0)
+            ),
+        )
+    }
+
+    /// The brush taken in the hands, then the player walked ahead for
+    /// `ticks`; the bodies that went through a portal.
+    fn walk_holding(s: &mut PlaySession, w: &mut World, ticks: usize) -> Vec<ObjectRef> {
+        use crate::plugin_events::{PluginEvent, PORTAL_BODY_TRANSIT};
+        s.plugin_events.listen(PORTAL_BODY_TRANSIT);
+        let h = w.brushes.handle(1);
+        let row = s.props.row_of_brush(h).unwrap();
+        for _ in 0..30 {
+            step(s, w, false);
+        }
+        aim_at(s, row);
+        step(s, w, true);
+        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
+        s.player.pitch = 0.0;
+        for _ in 0..40 {
+            step(s, w, false);
+        }
+        let mut went = Vec::new();
+        for _ in 0..ticks {
+            s.step(
+                w,
+                &TickInput {
+                    keys: crate::input::Keys::W,
+                    ..Default::default()
+                },
+            );
+            went.extend(s.plugin_events.drain().filter_map(|e| match e {
+                PluginEvent::PortalBodyTransit { entity, .. } => Some(entity),
+                _ => None,
+            }));
+        }
+        went
+    }
+
+    /// A held brush goes through a portal with the player, as a held
+    /// prop_physics does, and is still in the hands on the far side.
+    #[test]
+    fn a_held_brush_goes_through_a_portal() {
+        let mut w = portal_world(200.0);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let h = w.brushes.handle(1);
+        let went = walk_holding(&mut s, &mut w, 150);
+        assert_eq!(went, [ObjectRef::Brush(h)]);
+        assert!(s.player.pos.x > 600.0, "through: {:?}", s.player.pos);
+        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
+        let row = s.props.row_of_brush(h).unwrap();
+        assert!(s.props.soma.is_held(row));
+        let at = s.props.soma.rows.position[row];
+        let gap = at[0] - s.player.pos.x as f64;
+        assert!((40.0..200.0).contains(&gap), "ahead of the player: {at:?}");
+        // Drawn where its body is.
+        let drawn = s.props.brush_poses.get(h).unwrap().centre;
+        assert!((drawn[0] - at[0]).abs() < 16.0, "{drawn:?} for {at:?}");
+        s.stop(&mut w);
+    }
+
+    /// Wider than the aperture: held short of it, then let go of when
+    /// pressed up to it.
+    #[test]
+    fn a_held_brush_too_big_for_a_portal_is_let_go_of() {
+        let mut w = portal_world(50.0);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let went = walk_holding(&mut s, &mut w, 150);
+        assert!(went.is_empty());
+        assert_eq!(s.pickups.held, None);
+        let row = s.props.row_of_brush(w.brushes.handle(1)).unwrap();
+        assert!(!s.props.soma.is_held(row));
+        assert!(s.props.soma.rows.position[row][0].abs() < 200.0);
+        s.stop(&mut w);
     }
 
     #[test]

@@ -15,7 +15,7 @@
 //! through by the pair, and the gravity there taken at once.
 //!
 //! What a portal saw of the bodies on the last step is kept per portal,
-//! keyed by thing handle and sorted, so a step with nothing near an open
+//! keyed by what the body is and sorted, so a step with nothing near an open
 //! aperture costs one broad-phase query per open portal and allocates
 //! nothing once the buffers have grown. Python switches to NumPy from 16
 //! bodies near one aperture (`_crossings_many`); the arithmetic here is the
@@ -23,7 +23,7 @@
 //! for the rounding of NumPy's matrix product.
 
 use fio_physics::portal_holes::Basis;
-use fio_world::Handle;
+use fio_world::{Handle, ObjectRef};
 
 use super::{from_local, reach, to_local, PortalEvent, Portals, P3};
 
@@ -39,7 +39,8 @@ pub const EXIT_PUSH_BODY_SPEED: f64 = 150.0;
 /// One body near an aperture (`portal_candidates`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BodyCandidate {
-    pub entity: Handle,
+    /// A physics Prop, or a brush made `prop_physics`.
+    pub entity: ObjectRef,
     pub centre: P3,
     /// The half size of its box in the world.
     pub reach: P3,
@@ -61,7 +62,7 @@ pub struct BodyState {
 /// A body that went through: `portal_body_transit`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BodyTransit {
-    pub entity: Handle,
+    pub entity: ObjectRef,
     pub from: Handle,
     pub to: Handle,
 }
@@ -75,12 +76,12 @@ pub trait BodyWorld {
     /// `world.portal_candidates(lo, hi)`, into `out` (cleared).
     fn candidates(&mut self, lo: P3, hi: P3, out: &mut Vec<BodyCandidate>);
     /// `world.get_body(entity)`.
-    fn body(&self, entity: Handle) -> Option<BodyState>;
+    fn body(&self, entity: ObjectRef) -> Option<BodyState>;
     /// `_box_fits(lo, hi)` with no holes: clear of every wall the player
     /// collides with.
     fn fits(&self, lo: P3, hi: P3) -> bool;
     /// `world.teleport_body(...)` and, when it went, `world.gravity_moved`.
-    fn teleport(&mut self, entity: Handle, at: P3, q: [f64; 4], velocity: P3, spin: P3) -> bool;
+    fn teleport(&mut self, entity: ObjectRef, at: P3, q: [f64; 4], velocity: P3, spin: P3) -> bool;
 }
 
 /// `_portal_turn(a_basis, b_basis)`: the 3x3 rotation (rows) a direction
@@ -154,9 +155,9 @@ fn turn(m: &[[f64; 3]; 3], v: P3) -> P3 {
     std::array::from_fn(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2])
 }
 
-/// What one portal saw of the bodies near it: `(thing, (s, right, up))`,
-/// sorted by thing.
-pub(super) type Sides = Vec<(Handle, P3)>;
+/// What one portal saw of the bodies near it: `(body, (s, right, up))`,
+/// sorted by body.
+pub(super) type Sides = Vec<(ObjectRef, P3)>;
 
 /// `_crossings_small(frame, w2, h2, entities, centres, reach, before)`:
 /// each body's `(s, right, up)` into `now` (cleared, then sorted), and
@@ -274,7 +275,7 @@ impl Portals {
         }
         let mut cands = std::mem::take(&mut self.body_cands);
         let mut crossed = std::mem::take(&mut self.body_crossed);
-        let mut moved: Vec<Handle> = std::mem::take(&mut self.body_moved);
+        let mut moved: Vec<ObjectRef> = std::mem::take(&mut self.body_moved);
         moved.clear();
         for &(i, b) in &pairs {
             // A transit may have closed the pair since the list was made.
@@ -336,7 +337,7 @@ impl Portals {
         w: &mut impl BodyWorld,
         pairs: &[(usize, usize)],
         sides: &mut Vec<(u32, Sides)>,
-        moved: &[Handle],
+        moved: &[ObjectRef],
         cands: &mut Vec<BodyCandidate>,
         crossed: &mut Vec<(usize, f64)>,
     ) {
@@ -447,7 +448,7 @@ impl Portals {
     pub fn take_held_through(
         &mut self,
         w: &mut impl BodyWorld,
-        entity: Handle,
+        entity: ObjectRef,
         a: usize,
         b: usize,
     ) -> bool {
@@ -463,7 +464,11 @@ impl Portals {
         let local = to_local(pa.pos, &pa.basis, body.centre);
         let reach_n = reach(normal, &half);
         let face = local[2] - reach_n + BODY_FACE_TOLERANCE;
-        if local[2] < 0.0 || face >= 0.0 {
+        // Deviation: Python refuses one whose centre is behind the plane.
+        // A held body leads the hands by up to a physics step, so at a walk
+        // its centre is often past the plane on the tick the hands first
+        // reach through, and Python then leaves it behind the portal.
+        if local[2] < -reach_n || face >= 0.0 {
             return false; // wholly behind it, or not into it yet
         }
         let (w2, h2) = (pa.width * 0.5, pa.height * 0.5);
@@ -493,7 +498,7 @@ impl Portals {
     pub fn carry_held_through(
         &mut self,
         w: &mut impl BodyWorld,
-        held: Handle,
+        held: ObjectRef,
         from: Handle,
         to: Handle,
         delta: f64,
@@ -543,7 +548,7 @@ impl Portals {
     fn transit_body(
         &mut self,
         w: &mut impl BodyWorld,
-        entity: Handle,
+        entity: ObjectRef,
         a: usize,
         b: usize,
         delta: f64,
@@ -626,7 +631,7 @@ mod tests {
     #[test]
     fn a_face_crossing_inside_the_aperture_is_found_once() {
         let basis = basis_from_rotation([0.0, 0.0, 0.0]);
-        let h = Handle { slot: 3, gen: 0 };
+        let h = ObjectRef::Brush(Handle { slot: 3, gen: 0 });
         let cand = |z: f64| BodyCandidate {
             entity: h,
             centre: [0.0, 0.0, z],

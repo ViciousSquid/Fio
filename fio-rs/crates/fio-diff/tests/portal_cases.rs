@@ -24,7 +24,7 @@ use fio_json::Value;
 use fio_math::Vec3;
 use fio_sim::plugin_events::{PluginEvent, PORTAL_BODY_TRANSIT, PORTAL_EXIT_PUSH, PORTAL_TRANSIT};
 use fio_sim::PlaySession;
-use fio_world::{Handle, World};
+use fio_world::{Handle, ObjectRef, World};
 
 fn vec(v: Vec3) -> Value {
     Value::Array(vec![
@@ -76,7 +76,10 @@ fn event(world: &World, e: &PluginEvent) -> Value {
             portal_from,
             portal_to,
         } => {
-            m.insert("entity", thing(world, *entity));
+            let ObjectRef::Thing(entity) = *entity else {
+                panic!("no brush bodies in these cases")
+            };
+            m.insert("entity", thing(world, entity));
             m.insert("portal_from", thing(world, *portal_from));
             m.insert("portal_to", thing(world, *portal_to));
         }
