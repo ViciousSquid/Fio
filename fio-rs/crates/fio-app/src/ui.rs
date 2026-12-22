@@ -20,6 +20,7 @@ mod asset_browser_ui;
 mod decal_tool_ui;
 #[path = "dock_ui.rs"]
 mod dock_ui;
+pub(crate) use dock_ui::menu_check;
 #[path = "hierarchy_ui.rs"]
 mod hierarchy_ui;
 #[path = "menus.rs"]
@@ -120,6 +121,8 @@ pub(crate) struct UiState {
     surface: surface_inspector_ui::SurfaceWin,
     /// The Decal tool.
     decal: decal_tool_ui::DecalTool,
+    /// The GUI Editor windows (`crate::gui_editor_ui`).
+    pub(crate) gui_editor: crate::gui_editor_ui::GuiEditors,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -192,6 +195,7 @@ impl UiState {
             visgroups: Default::default(),
             surface: Default::default(),
             decal: Default::default(),
+            gui_editor: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -488,9 +492,13 @@ impl App {
         self.visgroups_window(ui.ctx());
         self.surface_inspector_window(ui.ctx());
         self.decal_window(ui.ctx());
+        self.gui_editor_windows(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
+        if self.gui_editor_keys(ui) {
+            return;
+        }
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -706,6 +714,7 @@ impl App {
     }
 
     fn after_load(&mut self) {
+        self.close_gui_editors();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();
@@ -991,8 +1000,10 @@ impl App {
         }
         self.ui.profiler.collect();
         let mut open = true;
+        let at = self.beside_3d(ctx, vec2(760.0, 420.0));
         egui::Window::new("Profiler")
             .open(&mut open)
+            .default_pos(at)
             .default_width(760.0)
             .show_dialog(ctx, |ui| self.ui.profiler.ui(ui));
         if !open {
@@ -1000,6 +1011,17 @@ impl App {
         }
         // Keep drawing while it records, so the timeline moves.
         ctx.request_repaint();
+    }
+
+    /// Where a tool's window with contents of `size` opens: beside the 3D
+    /// view (`fio_app::window_place`).
+    pub(crate) fn beside_3d(&self, ctx: &egui::Context, size: egui::Vec2) -> egui::Pos2 {
+        let screen = ctx.content_rect();
+        let size = size + fio_app::window_place::FRAME;
+        match self.ui.view3d {
+            Some(view) => fio_app::window_place::beside(view, screen, size),
+            None => screen.center() - size * 0.5,
+        }
     }
 
     /// File > Settings...: the View section (2D layout), saved to the

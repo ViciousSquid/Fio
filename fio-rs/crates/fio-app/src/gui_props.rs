@@ -13,12 +13,35 @@ use fio_json::{Map, Value};
 use fio_sim::gui;
 use fio_world::{ObjectRef, World};
 
-/// The Edit GUI... button's tooltip while the GUI Editor is not ported.
-pub const EDIT_GUI_TIP: &str = "GUI editor not ported yet";
+/// The Edit GUI... button's tooltip on a Prop.
+pub const EDIT_GUI_TIP: &str = "Lay out the GUI shown on the model's screen (its tools/gui material). A \
+    screen with no GUI is dark in Play.";
+/// On a brush's face (this port's own: Python's is in the Surface Inspector).
+pub const EDIT_FACE_TIP: &str = "Lay out the GUI on this face in the GUI Editor";
 /// The Zoom box's tooltip.
 pub const ZOOM_TIP: &str = "Zoom: in Play the screen asks to be used (E) before it can be \
     pressed; used, the camera moves square onto it so it fills the view and the mouse moves \
     its cursor. Tab leaves it. Off: aiming at it and pressing E works the screen directly.";
+
+/// The Requires key box's tooltip.
+pub const KEY_TIP: &str = "In Play the screen shows the key it needs, and nothing on it works, \
+    until the player uses it with that key.";
+
+/// The faces of a brush painted with tools/gui, whether they hold a GUI yet
+/// or not, in its textures' order.
+pub fn painted_faces(rec: &Map) -> Vec<String> {
+    let painted = |k: &str| gui::is_gui_texture(&gui::brush_face_texture(rec, k));
+    let textures = rec.get("textures").and_then(Value::as_object);
+    let keys = textures.into_iter().flat_map(Map::iter).map(|(k, _)| k.to_string());
+    let held = gui::layouts(rec).into_iter().flat_map(Map::iter).map(|(k, _)| k.to_string());
+    let mut out: Vec<String> = Vec::new();
+    for k in keys.chain(held) {
+        if painted(&k) && !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
 
 /// A brush's GUI faces and whether each zooms (`gui_faces(brush)` order).
 pub fn brush_faces(rec: &Map) -> Vec<(String, bool)> {
@@ -43,16 +66,25 @@ pub fn prop_screens(props: &Map, names: &[String]) -> Vec<(String, Option<bool>)
 /// `gui_faces` with `face`'s layout's Zoom set to `on` (the key removed
 /// when off); `None` when the face has no layout or nothing would change.
 pub fn with_zoom(record: &Map, face: &str, on: bool) -> Option<Value> {
+    with_setting(record, face, gui::ZOOM_KEY, on.then_some(Value::Bool(true)))
+}
+
+/// `gui_faces` with `key` of `face`'s layout set to `value` (removed when
+/// `None`); `None` when the face has no layout or nothing would change.
+fn with_setting(record: &Map, face: &str, key: &str, value: Option<Value>) -> Option<Value> {
     let held = gui::layouts(record)?;
     let layout = held.get(face)?.as_object()?;
-    if gui::zoom_of(layout) == on && (on || !layout.contains_key(gui::ZOOM_KEY)) {
+    if layout.get(key) == value.as_ref() {
         return None;
     }
     let mut layout = layout.clone();
-    if on {
-        layout.insert(gui::ZOOM_KEY, Value::Bool(true));
-    } else {
-        layout.remove(gui::ZOOM_KEY);
+    match value {
+        Some(v) => {
+            layout.insert(key, v);
+        }
+        None => {
+            layout.remove(key);
+        }
     }
     let mut held = held.clone();
     held.insert(face, Value::Object(layout));
@@ -62,19 +94,43 @@ pub fn with_zoom(record: &Map, face: &str, on: bool) -> Option<Value> {
 /// The command that sets `face`'s Zoom on `o` to `on`, as one undo step;
 /// `None` when there is nothing to change.
 pub fn zoom_command(world: &World, o: ObjectRef, face: &str, on: bool) -> Option<Command> {
+    let label = if on { "GUI Zoom On" } else { "GUI Zoom Off" };
+    command(world, o, label, |record| with_zoom(record, face, on))
+}
+
+/// The command that locks `face` of `o` until the player uses it with the
+/// key `needs` (`None`: no lock), as one undo step.
+pub fn key_command(world: &World, o: ObjectRef, face: &str, needs: Option<&str>) -> Option<Command> {
+    let label = if needs.is_some() { "GUI Requires Key" } else { "GUI Requires No Key" };
+    command(world, o, label, |record| {
+        let named = with_setting(record, face, gui::KEY_NAME, needs.map(|k| Value::Str(k.into())));
+        let mut with = record.clone();
+        if let Some(v) = named.clone() {
+            with.insert(gui::LAYOUTS_KEY, v);
+        }
+        with_setting(&with, face, gui::NEEDS_KEY, needs.map(|_| Value::Bool(true))).or(named)
+    })
+}
+
+/// The key each GUI face of `record` named `face` needs.
+pub fn key_of(record: &Map, face: &str) -> Option<String> {
+    gui::layout_for(record, face).and_then(gui::key_needed)
+}
+
+/// `edit` of `o`'s `gui_faces` as one named step.
+fn command(world: &World, o: ObjectRef, label: &str, edit: impl Fn(&Map) -> Option<Value>) -> Option<Command> {
     let key = gui::LAYOUTS_KEY.to_string();
     let set = match o {
         ObjectRef::Brush(brush) => {
-            let value = with_zoom(world.brushes.record(brush)?, face, on)?;
+            let value = edit(world.brushes.record(brush)?)?;
             Command::SetBrushField { brush, key, value }
         }
         ObjectRef::Thing(thing) => {
             let r = world.things.row(thing)?;
-            let value = with_zoom(&world.things.props[r], face, on)?;
+            let value = edit(&world.things.props[r])?;
             Command::SetThingProperty { thing, key, value }
         }
     };
-    let label = if on { "GUI Zoom On" } else { "GUI Zoom Off" };
     Some(Command::Together { label: label.into(), commands: vec![set] })
 }
 
@@ -114,6 +170,15 @@ mod tests {
     }
 
     #[test]
+    fn a_painted_face_is_listed_before_it_has_a_gui() {
+        let rec = r#"{"textures": {"top": "a.png", "east": "tools/gui.png", "north": "tools/gui.png"},
+            "gui_faces": {"north": {"size": [512, 384], "elements": []}, "top": {"size": [1, 1]}}}"#;
+        let rec = fio_json::parse(rec).unwrap().as_object().unwrap().clone();
+        assert_eq!(painted_faces(&rec), ["east", "north"]);
+        assert_eq!(brush_faces(&rec), [("north".to_string(), false)]);
+    }
+
+    #[test]
     fn ticking_zoom_is_one_step_that_undoes_to_the_map_as_it_was() {
         let mut ed = editor();
         let before = fio_json::dumps_compact(&ed.level_data());
@@ -134,6 +199,22 @@ mod tests {
         assert!(!south.contains_key(gui::ZOOM_KEY));
         ed.apply(&Command::Undo);
         assert_eq!(fio_json::dumps_compact(&ed.level_data()), before);
+    }
+
+    #[test]
+    fn a_face_can_need_a_key() {
+        let mut ed = editor();
+        let o = brush(&ed);
+        let ObjectRef::Brush(h) = o else { unreachable!() };
+        let before = ed.world.brushes.record(h).unwrap().clone();
+        let c = key_command(&ed.world, o, "north", Some("red_key")).expect("a change");
+        assert!(matches!(ed.apply(&c), Outcome::Changed(Some(ref l)) if l == "GUI Requires Key"));
+        let rec = ed.world.brushes.record(h).unwrap();
+        assert_eq!((key_of(rec, "north").as_deref(), key_of(rec, "south")), (Some("red_key"), None));
+        assert!(key_command(&ed.world, o, "north", Some("red_key")).is_none());
+        let c = key_command(&ed.world, o, "north", None).expect("a change");
+        ed.apply(&c);
+        assert_eq!(ed.world.brushes.record(h).unwrap(), &before);
     }
 
     #[test]

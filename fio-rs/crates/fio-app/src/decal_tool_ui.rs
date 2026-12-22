@@ -595,8 +595,7 @@ impl App {
             .resizable(false)
             .order(egui::Order::Foreground);
         if std::mem::take(&mut self.ui.decal.raise) {
-            let r = self.ui.view3d.unwrap_or(ctx.content_rect());
-            window = window.current_pos(pos2((r.max.x - W - 40.0).max(r.min.x), r.min.y + 8.0));
+            window = window.current_pos(self.beside_3d(ctx, vec2(W, 300.0)));
         }
         window.show_dialog(ctx, |ui| {
             let q = qt::p();

@@ -457,7 +457,7 @@ fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
 
 /// A checkable menu item: egui's drawn check box (the UI font has no
 /// ballot-box glyphs), with the shortcut to its right.
-pub(super) fn menu_check(ui: &mut egui::Ui, on: &mut bool, label: &str, key: &str) -> egui::Response {
+pub(crate) fn menu_check(ui: &mut egui::Ui, on: &mut bool, label: &str, key: &str) -> egui::Response {
     ui.horizontal(|ui| {
         let r = ui.checkbox(on, label);
         if !key.is_empty() {

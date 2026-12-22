@@ -26,7 +26,7 @@
 //! offscreen 3D frames), `--console LINE` (a console command before the
 //! first frame; repeatable, e.g. `--console "r_viewdistance 1500"`),
 //! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
-//! the player's place and look), `--blood-demo` (script three shotgun hits
+//! the player's place and look), `--blood-demo` (or `--blood-demo=GORE`, 0..3; script three shotgun hits
 //! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
 //! (the editor's 3D camera only), `--film FILE` (every second frame of the
 //! 3D view, for `ffmpeg -f image2pipe -c:v ppm -r 30 -i FILE`), `--turn N`
@@ -51,6 +51,9 @@ mod cookies;
 mod debug_tables_ui;
 mod forms_ui;
 mod gfx;
+mod gui_editor_canvas;
+mod gui_editor_form;
+mod gui_editor_ui;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
@@ -1624,7 +1627,7 @@ fn main() {
     let mut ticks = None;
     let mut walk = false;
     let mut play = false;
-    let mut blood_demo = false;
+    let mut blood_demo: Option<usize> = None;
     let mut screenshot = None;
     let mut view_shot = None;
     let mut film = None;
@@ -1643,6 +1646,7 @@ fn main() {
     let mut audit_seconds: Option<f64> = None;
     let mut audit_out: Option<PathBuf> = None;
     let mut console_lines: Vec<String> = Vec::new();
+    let mut gui_editor: Option<String> = None;
     let mut play_console: Vec<String> = Vec::new();
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
@@ -1749,6 +1753,8 @@ fn main() {
                     args.next().expect("--audit-json needs a path"),
                 ))
             }
+            // The GUI Editor on a face of the selected object: FACE[:ELEMENT].
+            "--gui-editor" => gui_editor = args.next(),
             "--console" => console_lines.push(args.next().expect("--console needs a command line")),
             // Console lines run once Play has started (`--play`), e.g. `ent_fire Door Open`.
             "--play-console" => {
@@ -1775,11 +1781,14 @@ fn main() {
             "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
             "--play" => play = true,
-            "--blood-demo" => blood_demo = true,
+            "--blood-demo" => blood_demo = Some(3),
+            a if a.starts_with("--blood-demo=") => {
+                blood_demo = Some(a["--blood-demo=".len()..].parse().expect("--blood-demo=0..3"))
+            }
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
         }
     }
-    if audit_seconds.is_some() || blood_demo {
+    if audit_seconds.is_some() || blood_demo.is_some() {
         play = true;
     }
     let load_t = Instant::now();
@@ -2015,6 +2024,9 @@ fn main() {
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
     app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
+    if let Some(spec) = &gui_editor {
+        app.open_gui_editor_at(spec);
+    }
     for line in &console_lines {
         app.console_command(line, false);
     }
@@ -2029,7 +2041,7 @@ fn main() {
         if let Some(s) = &app.session {
             report(s, "spawn");
         }
-        if blood_demo {
+        if let Some(gore) = blood_demo {
             let s = app
                 .session
                 .as_mut()
@@ -2037,7 +2049,7 @@ fn main() {
             if s.arms.active_id() != Some("gun2") {
                 panic!("--blood-demo map must award the shotgun as starting_weapon");
             }
-            s.arms.set_gore_level(3);
+            s.arms.set_gore_level(gore);
             // Give the scene the same settling ticks used by the gameplay
             // integration tests, then fire three real shotgun hits. This
             // exercises hitscan, wound state, world projection and rendering.
@@ -2058,7 +2070,7 @@ fn main() {
                     },
                 );
             }
-            if s.arms.blood.is_empty() {
+            if gore > 0 && s.arms.blood.is_empty() {
                 panic!("--blood-demo fired but produced no world blood decals");
             }
             println!(

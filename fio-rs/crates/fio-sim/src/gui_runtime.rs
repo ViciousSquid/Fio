@@ -27,12 +27,19 @@
 //! or a layout turned a quarter, is seen with the world's up (pitch held
 //! within [`ZOOM_PITCH_LIMIT`]).
 //!
+//! **Lock screen** (this port only). A layout with `"needs_key": true` is
+//! locked: it shows the key it needs ([`gui::lock_screen`]) and nothing on it
+//! can be aimed at or pressed. Used by a player who has the key it opens, for
+//! the rest of the session (the layout's `needs_key` is written off; saves
+//! keep that, Stop puts it back); the next use works the screen.
+//!
 //! The beep as the cursor comes onto a button (`_beep_on_new_button`)
-//! queues on the session's sounds. Not ported: the split-flap clatter
-//! (`_tick_boards`, wall-clock paced: the app's board motion,
-//! `fio-app/src/gui_flap.rs`, is where it would go); Prop physics bodies other than brushes and
-//! curve meshes do not block the aim (`_blocked` walks Python's collision
-//! rows, which include them).
+//! queues on the session's sounds. Split-flap boards (`_tick_boards`) turn
+//! and clatter by the session clock (`splitflap`), and
+//! [`GuiRuntime::show_boards`] has the screens show the cells as they turn.
+//! Not ported: Prop physics bodies other than brushes and curve meshes do
+//! not block the aim (`_blocked` walks Python's collision rows, which
+//! include them).
 //!
 //! Deviation (Rust better): Python's collision rows do not exist in a map
 //! of fewer than 16 collision brushes (`DENSE_WALK_MIN_BRUSHES`), and its
@@ -65,6 +72,7 @@ use crate::monsters::Combat;
 use crate::movers::MoverTable;
 use crate::portals::Portals;
 use crate::session::Eye;
+use crate::splitflap::{self, Board};
 use crate::writes::WriteLog;
 
 type V3 = [f64; 3];
@@ -83,6 +91,7 @@ pub const ZOOM_MARGIN: f64 = 1.08;
 pub const ZOOM_PITCH_LIMIT: f64 = 1.553343034274955;
 /// What the use prompt says beside the key.
 pub const ZOOM_PROMPT: &str = "Use";
+pub const UNLOCK_PROMPT: &str = "Unlock";
 /// `GUI_COMMON_OUTPUTS`' focus and blur.
 pub const ON_FOCUS: &str = "OnGuiFocus";
 pub const ON_BLUR: &str = "OnGuiBlur";
@@ -379,6 +388,10 @@ impl LiveValues for Live<'_> {
     }
 }
 
+fn is_board(e: &Value) -> bool {
+    e.get("type").and_then(Value::as_str) == Some("flapboard")
+}
+
 /// The GUI faces of one session.
 pub struct GuiRuntime {
     /// `brushes()`: brushes and Props holding layouts, with the key they
@@ -390,12 +403,19 @@ pub struct GuiRuntime {
     pressed_hit: Option<(ObjectRef, String, Option<Hit>)>,
     screens: ModelScreens,
     assets: crate::assets::Assets,
-    /// A Zoom screen aimed at and not engaged: the HUD's use prompt.
-    prompt: Option<(ObjectRef, String)>,
+    /// A Zoom screen aimed at and not engaged, or a lock screen whose key
+    /// the player has: the HUD's use prompt.
+    prompt: Option<&'static str>,
     pub zoom: Option<Zoom>,
     pub view: ViewShape,
     leave_asked: bool,
     cursor_motion: (f64, f64),
+    /// `board_carriers()`, with the key they were found for.
+    board_carriers: Vec<ObjectRef>,
+    board_key: Option<(u64, usize, usize)>,
+    /// `_boards`: each split-flap board's motion, by carrier, face and
+    /// element.
+    boards: HashMap<(ObjectRef, String, usize), Board>,
 }
 
 impl GuiRuntime {
@@ -413,6 +433,127 @@ impl GuiRuntime {
             view: ViewShape::default(),
             leave_asked: false,
             cursor_motion: (0.0, 0.0),
+            board_carriers: Vec::new(),
+            board_key: None,
+            boards: HashMap::new(),
+        }
+    }
+
+    /// `_tick_boards()`: follow every split-flap board, and clatter while
+    /// its flaps fall.
+    fn tick_boards(&mut self, cx: &mut Cx<'_>) {
+        let key = {
+            self.carriers(cx.world);
+            self.carriers_key
+        };
+        if self.board_key != key {
+            self.board_key = key;
+            let has = |c: &ObjectRef| {
+                let held = Self::record(cx.world, *c).and_then(gui::layouts);
+                held.into_iter()
+                    .flat_map(Map::values)
+                    .filter_map(Value::as_object)
+                    .any(|l| gui::elements(l).iter().any(is_board))
+            };
+            self.board_carriers = self.carriers.iter().copied().filter(has).collect();
+        }
+        if self.board_carriers.is_empty() {
+            self.boards.clear();
+            return;
+        }
+        let mut bursts = Vec::new();
+        for &carrier in &self.board_carriers {
+            let Some(rec) = Self::record(cx.world, carrier) else {
+                continue;
+            };
+            let id = match carrier {
+                ObjectRef::Brush(h) => cx.world.brushes.row(h).map(|r| &*cx.world.brushes.ids[r]),
+                ObjectRef::Thing(h) => cx.world.things.row(h).map(|r| &*cx.world.things.ids[r]),
+            };
+            for (face, layout) in gui::layouts(rec).into_iter().flat_map(Map::iter) {
+                let Some(layout) = layout.as_object().filter(|l| layout_on(l)) else {
+                    continue;
+                };
+                for (index, e) in gui::elements(layout).iter().enumerate() {
+                    let Some(e) = Some(e).filter(|e| is_board(e)).and_then(Value::as_object) else {
+                        continue;
+                    };
+                    let (rows, cols, align, rate) = splitflap::board_shape(e);
+                    let text = e
+                        .get("text")
+                        .map(fio_geometry::py::py_str)
+                        .unwrap_or_default();
+                    // Only a text with a {binding} reads the stores.
+                    let text = if text.contains('{') {
+                        cx.with_lookup(|inner| {
+                            let lk = gui::LayoutLookup { layout, inner };
+                            gui::format_text(&text, Some(&lk))
+                        })
+                    } else {
+                        text
+                    };
+                    let cells = splitflap::board_cells(&text, rows, cols, &align);
+                    let key = (carrier, face.to_string(), index);
+                    let Some(board) = self.boards.get_mut(&key) else {
+                        self.boards.insert(key, Board::new(cells, cx.now));
+                        continue;
+                    };
+                    let name = splitflap::board_key(id.unwrap_or(""), face, index);
+                    if let Some(burst) = board.tick(e, cells, rate, &name, cx.now) {
+                        let (u, v) = splitflap::centre(layout, e);
+                        bursts.push((carrier, face.to_string(), u, v, burst));
+                    }
+                }
+            }
+        }
+        for (carrier, face, u, v, (file, volume)) in bursts {
+            use crate::sounds::{Play, SoundRequest};
+            let frame = {
+                let scene = cx.scene();
+                self.frame(&scene, carrier, &face)
+            };
+            let mut play = Play::new(file, volume);
+            if let Some(f) = frame {
+                play = play.at(f.point(u, v), Some(splitflap::SOUND_RADIUS));
+            }
+            cx.gameplay.state.sounds.push(SoundRequest::Play(play));
+        }
+    }
+
+    /// The boards as they are at `now`: `views`' text of each is the cells
+    /// it shows while it turns (what it is going to, once there).
+    pub fn show_boards(&self, world: &World, views: &mut GuiViews, now: f64) {
+        for ((carrier, face, index), board) in &self.boards {
+            let Some(e) = Self::layout(world, *carrier, face)
+                .and_then(|l| gui::elements(l).get(*index))
+                .filter(|e| is_board(e))
+                .and_then(Value::as_object)
+            else {
+                continue;
+            };
+            let Some(held) = views.faces.get_mut(&(*carrier, face.clone())) else {
+                continue;
+            };
+            let Some(done) = held.resolved.get(*index).map(|v| &v.text) else {
+                continue;
+            };
+            let (rows, cols, align, _) = splitflap::board_shape(e);
+            let shown = board.motion.shown(now);
+            if shown.len() != rows * cols {
+                continue;
+            }
+            let text = if splitflap::board_cells(done, rows, cols, &align) == shown {
+                done.clone()
+            } else {
+                splitflap::cells_text(&shown, cols)
+            };
+            if held.views[*index].text == text {
+                continue;
+            }
+            let mut turned = (*held.views).clone();
+            turned[*index].text = text;
+            held.views = Arc::new(turned);
+            views.version += 1;
         }
     }
 
@@ -755,14 +896,16 @@ impl GuiRuntime {
         self.zoom.as_ref().is_some_and(|z| !z.leaving)
     }
 
-    /// The use prompt's text while a Zoom screen is aimed at.
+    /// The use prompt's text while a Zoom screen, or a lock screen the
+    /// player can open, is aimed at.
     pub fn prompt(&self) -> Option<&'static str> {
-        (self.prompt.is_some() && self.zoom.is_none()).then_some(ZOOM_PROMPT)
+        self.prompt.filter(|_| self.zoom.is_none())
     }
 
     /// `tick(use_pressed)`: aim, hover, press, and the Zoom screen; returns
     /// whether the use key was the screen's (and so not the doors').
     pub fn tick(&mut self, cx: &mut Cx<'_>, use_pressed: bool) -> bool {
+        self.tick_boards(cx);
         if self.zoom.is_some() {
             return self.tick_zoom(cx, use_pressed);
         }
@@ -778,11 +921,18 @@ impl GuiRuntime {
         let previous = self.focus.take();
         self.prompt = None;
         let mut aimed_zoom: Option<Found> = None;
+        let mut aimed_lock: Option<(Found, bool)> = None;
         if let Some(f) = found {
             let layout = Self::layout(cx.world, f.carrier, &f.face).cloned();
             match layout {
+                Some(l) if gui::key_needed(&l).is_some() => {
+                    let has = gui::key_needed(&l)
+                        .is_some_and(|k| cx.gameplay.state.collected_keys.contains(&k));
+                    self.prompt = has.then_some(UNLOCK_PROMPT);
+                    aimed_lock = Some((f, has));
+                }
                 Some(l) if gui::zoom_of(&l) => {
-                    self.prompt = Some((f.carrier, f.face.clone()));
+                    self.prompt = Some(ZOOM_PROMPT);
                     aimed_zoom = Some(f);
                 }
                 Some(l) => {
@@ -806,12 +956,36 @@ impl GuiRuntime {
                 self.press(cx);
                 return true;
             }
+            if let Some((f, has)) = aimed_lock {
+                if has {
+                    self.unlock(cx, &f);
+                } else {
+                    cx.fire(f.carrier, "OnLockedUse", None);
+                }
+                return true;
+            }
             if let Some(f) = aimed_zoom {
                 self.engage(cx, f);
                 return true;
             }
         }
         false
+    }
+
+    /// The player's key opens the lock screen `found`.
+    fn unlock(&mut self, cx: &mut Cx<'_>, found: &Found) {
+        let Some(mut layout) = Self::layout(cx.world, found.carrier, &found.face).cloned() else {
+            return;
+        };
+        layout.insert(gui::NEEDS_KEY, Value::Bool(false));
+        cx.write_layout(found.carrier, &found.face, layout);
+        self.prompt = None;
+        use crate::sounds::{Play, SoundRequest, GUI_BEEP_SOUND, GUI_BEEP_VOLUME};
+        cx.gameplay.state.sounds.push(SoundRequest::Play(Play::new(
+            GUI_BEEP_SOUND,
+            GUI_BEEP_VOLUME,
+        )));
+        cx.fire(found.carrier, "OnUnlocked", None);
     }
 
     /// Engage the Zoom screen `found`: the pose, the cursor where the
@@ -1211,6 +1385,9 @@ pub struct FaceView {
     /// Whether its text or conditions read stores or entities (then it is
     /// resolved again every refresh).
     dynamic: bool,
+    /// The layout's values as resolved; `views` are these, with each
+    /// split-flap board's text as it turns ([`GuiRuntime::show_boards`]).
+    resolved: Arc<Vec<ElementView>>,
     pub views: Arc<Vec<ElementView>>,
 }
 
@@ -1269,20 +1446,23 @@ impl GuiViews {
             }
             let views = gui::resolve(layout, lookup);
             match self.faces.get_mut(key) {
-                Some(f) if !stale && *f.views == views => {}
+                Some(f) if !stale && *f.resolved == views => {}
                 Some(f) => {
                     f.revision = revision;
                     f.dynamic = reads_values(layout);
-                    f.views = Arc::new(views);
+                    f.resolved = Arc::new(views);
+                    f.views = f.resolved.clone();
                     changed = true;
                 }
                 None => {
+                    let views = Arc::new(views);
                     self.faces.insert(
                         key.clone(),
                         FaceView {
                             revision,
                             dynamic: reads_values(layout),
-                            views: Arc::new(views),
+                            resolved: views.clone(),
+                            views,
                         },
                     );
                     changed = true;
@@ -1487,6 +1667,55 @@ mod play_tests {
         TickInput {
             use_key: true,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_lock_screen_opens_when_used_with_its_key() {
+        for zoom in [false, true] {
+            let mut w = world(zoom);
+            let r = (0..w.brushes.len())
+                .find(|&r| w.brushes.records[r].contains_key(gui::LAYOUTS_KEY))
+                .unwrap();
+            let h = w.brushes.handle(r);
+            let layout = |w: &World| {
+                gui::layout_for(w.brushes.record(h).unwrap(), "north").unwrap().clone()
+            };
+            let mut locked = layout(&w);
+            locked.insert(gui::NEEDS_KEY, Value::Bool(true));
+            locked.insert(gui::KEY_NAME, Value::Str("red_key".into()));
+            w.brush_record_mut(h)
+                .and_then(|r| r.get_mut(gui::LAYOUTS_KEY))
+                .and_then(Value::as_object_mut)
+                .unwrap()
+                .insert("north", Value::Object(locked));
+            let mut s = PlaySession::start(&mut w).unwrap();
+            step(&mut s, &mut w, TickInput::default());
+            aim_at(&mut s, DOOR_BUTTON);
+            // Without its key, or with another, it stays locked.
+            s.gameplay.state.collected_keys.insert("blue_key".into());
+            for _ in 0..3 {
+                step(&mut s, &mut w, use_key());
+                step(&mut s, &mut w, TickInput::default());
+                assert_eq!((s.gui.focus.clone(), s.gui_prompt()), (None, None));
+                assert!(gui::key_needed(&layout(&w)).is_some() && !s.gui_holds_player());
+            }
+            assert_eq!(door(&s, &w, "Door_A"), CLOSED);
+            // With it, a use opens it and presses nothing.
+            s.gameplay.state.collected_keys.insert("red_key".into());
+            step(&mut s, &mut w, TickInput::default());
+            assert_eq!(s.gui_prompt(), Some(UNLOCK_PROMPT));
+            step(&mut s, &mut w, use_key());
+            assert_eq!(gui::key_needed(&layout(&w)), None);
+            assert_eq!(door(&s, &w, "Door_A"), CLOSED);
+            step(&mut s, &mut w, TickInput::default());
+            // The next use works the screen.
+            assert_eq!(s.gui_prompt(), zoom.then_some(ZOOM_PROMPT));
+            step(&mut s, &mut w, use_key());
+            assert_eq!(s.gui_holds_player(), zoom);
+            assert_eq!(door(&s, &w, "Door_A") == OPENING, !zoom);
+            s.stop(&mut w);
+            assert_eq!(gui::key_needed(&layout(&w)).as_deref(), Some("red_key"));
         }
     }
 
@@ -1975,5 +2204,55 @@ mod play_tests {
         assert_eq!(f.hit, Some((0, -1)));
         assert_eq!(door(&s, &w, "Door_A"), OPENING);
         s.stop(&mut w);
+    }
+
+    #[test]
+    fn a_split_flap_board_turns_and_clatters_until_it_shows_its_text() {
+        use crate::sounds::SoundRequest;
+        let board = r#"{"id":"board","name":"Board","pos":[0,300,-400],"size":[400,100,4],
+            "textures":{"north":"tools/gui.png"},"gui_faces":{"north":{"size":[400,100],"enabled":true,
+            "elements":[{"type":"flapboard","name":"Flaps","rect":[0,0,400,100],"rows":1,"cols":8,"text":"AB"}]}}},"#;
+        let mut w = world_with(false, board);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, TickInput::default());
+        let c = ObjectRef::Brush(
+            w.brushes
+                .handle(w.brushes.ids.iter().position(|i| &**i == "board").unwrap()),
+        );
+        let shows = |s: &mut PlaySession, w: &World| {
+            s.refresh_gui_views(w).faces[&(c, "north".to_string())].views[0]
+                .text
+                .clone()
+        };
+        assert_eq!(shows(&mut s, &w), "AB");
+        let mut layout = GuiRuntime::layout(&w, c, "north").unwrap().clone();
+        let Some(Value::Array(e)) = layout.get_mut("elements") else {
+            panic!()
+        };
+        e[0].as_object_mut()
+            .unwrap()
+            .insert("text", Value::Str("DEF".into()));
+        let ObjectRef::Brush(h) = c else { panic!() };
+        let mut faces = Map::new();
+        faces.insert("north", Value::Object(layout));
+        w.set_brush_field(h, "gui_faces", Value::Object(faces));
+        let (mut bursts, mut between) = (0, 0);
+        for _ in 0..120 {
+            step(&mut s, &mut w, TickInput::default());
+            for r in std::mem::take(&mut s.gameplay.state.sounds) {
+                if let SoundRequest::Play(p) = r {
+                    if p.file.starts_with("splitflap_few_") {
+                        assert_eq!(p.radius, Some(splitflap::SOUND_RADIUS));
+                        assert!((p.position.unwrap()[1] - 300.0).abs() < 1e-6);
+                        bursts += 1;
+                    }
+                }
+            }
+            let t = shows(&mut s, &w);
+            between += usize::from(t != "AB" && t != "DEF");
+        }
+        assert!((2..=6).contains(&bursts), "{bursts}");
+        assert!(between > 10, "{between}");
+        assert_eq!(shows(&mut s, &w), "DEF");
     }
 }

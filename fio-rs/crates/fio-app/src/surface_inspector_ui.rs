@@ -809,9 +809,9 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
-            .default_pos(ctx.content_rect().right_top() + vec2(-W - 90.0, 90.0));
+            .default_pos(self.beside_3d(ctx, vec2(W, PANEL_H)));
         if std::mem::take(&mut self.ui.surface.raise) {
-            window = window.current_pos(self.surface_pos(ctx));
+            window = window.current_pos(self.beside_3d(ctx, vec2(W, PANEL_H)));
         }
         let win = &mut self.ui.surface;
         window.show_dialog(ctx, |ui| {
@@ -823,18 +823,6 @@ impl App {
         } else if let Some(what) = asked {
             self.surface_do(what);
         }
-    }
-
-    /// Where the panel opens: over the 3D view's right edge.
-    fn surface_pos(&self, ctx: &egui::Context) -> egui::Pos2 {
-        let screen = ctx.content_rect();
-        let r = self.ui.view3d.unwrap_or(screen);
-        pos2(
-            (r.max.x - W - 34.0).clamp(screen.min.x, screen.max.x - W - 24.0),
-            (r.min.y + 8.0)
-                .min(screen.max.y - PANEL_H - 60.0)
-                .max(screen.min.y),
-        )
     }
 
     /// The orange faces of the 3D view: the panel's, and in Face Mode the

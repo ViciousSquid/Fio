@@ -135,6 +135,8 @@ pub struct Editor {
     saved_serial: u64,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
+    /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
+    pub(crate) gui_burst: Option<(u64, u64)>,
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
@@ -186,6 +188,7 @@ impl Editor {
             rotate_mode: false,
             saved_serial: 0,
             burst_step: None,
+            gui_burst: None,
             level_dirty: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),

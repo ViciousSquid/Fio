@@ -133,12 +133,11 @@ impl App {
         } else {
             egui::Order::Middle
         };
+        let at = self.beside_3d(ctx, vec2(W, 600.0));
         egui::Window::new("Visgroups & Cordon")
             .open(&mut open)
             .order(order)
-            // Opened over the middle of the editor, as a Qt dialog is over
-            // its parent (egui's default corner sits on the menu bar).
-            .default_pos(ctx.content_rect().center() - vec2(W, 600.0) * 0.5)
+            .default_pos(at)
             .default_width(W)
             .min_width(W)
             .resizable(true)

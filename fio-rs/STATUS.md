@@ -3095,3 +3095,22 @@ Placed decals looked at in both renderers in `_SHOWCASE`, `Wet_Decal_Test` and
 Tests: fio-editor and fio-app 381 passed, 0 failed, 4 ignored; fio-diff `editor_commands`
 2 passed, `groups` 2 passed and 2 ignored (they need `platform-libm`); fio-math
 `portable_calls` passed. The other crates were not run.
+
+## The GUI Editor, and split-flap boards that turn (2026-12-22)
+
+What works and how it differs: PARITY.md, "GUI editor" and "GUI screens".
+
+* `fio-sim::gui_edit` holds the design and every edit, without a window; the
+  oracle test drives it through the steps Python's window was put through.
+* Edits reach the level as `Command::EditGui`. One drag, or one run of typing
+  or nudging, carries a `burst` number and folds into a single undo step.
+* `gui_canvas::CanvasBaker` draws the canvas on its own thread, the newest
+  design first, with Play's `gui_bake::Baker`.
+* `--gui-editor FACE[:ELEMENT]` opens it on `--select-brush` / `--select-thing`.
+* A turning board is baked again each frame, so the baker keeps its flaps and
+  copies opaque rows: 2.3 to 3.9 ms a bake for splitflap_test's 1600x600 board
+  once its flaps are held (optimised build, one machine, few runs); about
+  7 ms before the row copies. While flaps are first met, up to 21 ms.
+
+Found by hand: a plain click on an element off the grid used to snap it; only a
+mouse that moves does now, as in Python.
