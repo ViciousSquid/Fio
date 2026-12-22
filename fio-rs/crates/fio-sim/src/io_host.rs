@@ -771,13 +771,13 @@ impl<'a> IoHost for Host<'a> {
             // `effect_explode`, `prop_explode`, `prop_damage`
             // (`editor/io_handlers.py`).
             ("effect", "explode") | ("prop", "explode") | ("prop", "damage") => {
-                use crate::explosions::Request;
+                use crate::explosions::{Asked, Request};
                 let Some(h) = self.index.thing_handle(target) else {
                     return Ok(());
                 };
-                let request = match call.input {
-                    "explode" if call.entity_type == "effect" => Request::ExplodeEffect(h),
-                    "explode" => Request::ExplodeProp(h),
+                let what = match call.input {
+                    "explode" if call.entity_type == "effect" => Asked::ExplodeEffect(h),
+                    "explode" => Asked::ExplodeProp(h),
                     _ => {
                         // `float(param) if str(param or '').strip() else 10.0`.
                         let amount = if call.parameter.trim().is_empty() {
@@ -788,10 +788,11 @@ impl<'a> IoHost for Host<'a> {
                                 None => return Ok(()),
                             }
                         };
-                        Request::DamageProp(h, amount)
+                        Asked::DamageProp(h, amount)
                     }
                 };
-                self.state.explosion_requests.push(request);
+                let context = io.interrupt();
+                self.state.explosion_requests.push(Request { what, context });
                 Ok(())
             }
             _ => {

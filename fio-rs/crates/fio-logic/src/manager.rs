@@ -201,6 +201,68 @@ pub struct ForeignOutput {
     pub activator: Option<EntityRef>,
 }
 
+/// Where a chain of connections is: what [`IoManager`] knows about the
+/// delivery in progress. An interrupted chain is taken up again with it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChainContext {
+    source_entity: Option<EntityRef>,
+    source_id: String,
+    activator_entity: Option<EntityRef>,
+    activator_id: String,
+    depth: usize,
+    trail: Vec<String>,
+}
+
+/// The rest of an interrupted chain: see [`IoManager::interrupt`].
+#[derive(Clone, Debug)]
+pub struct Deferred {
+    context: ChainContext,
+    work: Work,
+}
+
+#[derive(Clone, Debug)]
+enum Work {
+    /// A `fire_output` call not begun.
+    Output { source: EntityRef, output: String, value: Option<String>, activator: Option<EntityRef> },
+    /// The connections of a `fire_output` from its `i`th on.
+    Connections(Firing),
+    /// An `_execute_input` call.
+    Input {
+        target_name: String,
+        input: String,
+        parameter: String,
+        source_name: String,
+        target_id: String,
+        source_entity: Option<EntityRef>,
+        source_id: String,
+        activator_id: String,
+    },
+    /// A `_deliver_input` call (one member of a group).
+    Deliver {
+        target: EntityRef,
+        target_name: String,
+        input: String,
+        parameter: String,
+        source_entity: Option<EntityRef>,
+        source_id: String,
+        activator_id: String,
+    },
+}
+
+/// A `fire_output` part way through its source's connections.
+#[derive(Clone, Debug)]
+struct Firing {
+    source: EntityRef,
+    output: String,
+    lower: String,
+    value: Option<String>,
+    source_name: String,
+    source_id: String,
+    activator_id: String,
+    i: usize,
+    matching: usize,
+}
+
 /// `IOManager.MAX_CHAIN_DEPTH`.
 pub const MAX_CHAIN_DEPTH: usize = 64;
 
@@ -346,6 +408,10 @@ pub struct IoManager {
     chain_depth: usize,
     chain_aborted: bool,
     chain_trail: Vec<String>,
+    /// An input that cannot run inside the manager waits for its host, and
+    /// what follows it waits in `deferred`: see [`IoManager::interrupt`].
+    interrupted: bool,
+    deferred: Vec<Deferred>,
     /// The I/O declarations (`IO_REGISTRY`).
     pub registry: IoRegistry,
     /// `logic.timing_runtime`.
@@ -382,6 +448,8 @@ impl IoManager {
             chain_depth: 0,
             chain_aborted: false,
             chain_trail: Vec::new(),
+            interrupted: false,
+            deferred: Vec::new(),
             registry: IoRegistry::with_defaults(),
             timing: LogicTiming::default(),
             triggers: TriggerRuntime::default(),
@@ -434,6 +502,107 @@ impl IoManager {
         self.chain_aborted
     }
 
+    // -- interrupted chains ----------------------------------------------------
+
+    /// Called by a host's input handler that cannot do its work here (it
+    /// needs what the host has not borrowed: an explosion needs the physics
+    /// world and the monsters). Python does such work inside the handler, so
+    /// everything after it -- the rest of the output's connections, of the
+    /// connections above it, the outputs fired after it -- comes later.
+    /// Until the host has [`resume`](IoManager::resume)d, every delivery and
+    /// output is therefore kept instead of made. Returns the chain's context,
+    /// to do the work in ([`swap_context`](IoManager::swap_context)): the
+    /// activator of the outputs it fires, and the depth of a loop through it.
+    pub fn interrupt(&mut self) -> ChainContext {
+        self.interrupted = true;
+        self.context()
+    }
+
+    fn context(&self) -> ChainContext {
+        ChainContext {
+            source_entity: self.source_entity,
+            source_id: self.source_id.clone(),
+            activator_entity: self.activator_entity,
+            activator_id: self.activator_id.clone(),
+            depth: self.chain_depth,
+            trail: self.chain_trail.clone(),
+        }
+    }
+
+    /// Make `context` the chain in progress; returns the one before.
+    pub fn swap_context(&mut self, context: ChainContext) -> ChainContext {
+        let before = ChainContext {
+            source_entity: std::mem::replace(&mut self.source_entity, context.source_entity),
+            source_id: std::mem::replace(&mut self.source_id, context.source_id),
+            activator_entity: std::mem::replace(&mut self.activator_entity, context.activator_entity),
+            activator_id: std::mem::replace(&mut self.activator_id, context.activator_id),
+            depth: std::mem::replace(&mut self.chain_depth, context.depth),
+            trail: std::mem::replace(&mut self.chain_trail, context.trail),
+        };
+        if self.chain_depth == 0 {
+            self.chain_aborted = false;
+        }
+        before
+    }
+
+    /// The interruption is dealt with: deliveries are made again. Returns
+    /// what was kept, to be [`replay`](IoManager::replay)ed in order once
+    /// the interrupting work is done.
+    #[must_use]
+    pub fn resume(&mut self) -> Vec<Deferred> {
+        self.interrupted = false;
+        std::mem::take(&mut self.deferred)
+    }
+
+    /// Carry on with one kept piece of an interrupted chain. It may
+    /// interrupt again.
+    pub fn replay(&mut self, host: &mut dyn IoHost, rest: Deferred) {
+        let before = self.swap_context(rest.context);
+        match rest.work {
+            Work::Output { source, output, value, activator } => {
+                self.fire_output(host, source, &output, value.as_deref(), activator)
+            }
+            Work::Connections(firing) => self.fire_connections(host, firing),
+            Work::Input {
+                target_name,
+                input,
+                parameter,
+                source_name,
+                target_id,
+                source_entity,
+                source_id,
+                activator_id,
+            } => self.execute_input(
+                host,
+                &target_name,
+                &input,
+                &parameter,
+                &source_name,
+                &target_id,
+                source_entity,
+                &source_id,
+                &activator_id,
+            ),
+            Work::Deliver { target, target_name, input, parameter, source_entity, source_id, activator_id } => self
+                .deliver_input(
+                    host,
+                    target,
+                    &target_name,
+                    &input,
+                    &parameter,
+                    source_entity,
+                    &source_id,
+                    &activator_id,
+                ),
+        }
+        self.swap_context(before);
+    }
+
+    fn defer(&mut self, work: Work) {
+        let context = self.context();
+        self.deferred.push(Deferred { context, work });
+    }
+
     // -- handlers --------------------------------------------------------------
 
     /// `register_input_handler(entity_type, input_name, handler)`.
@@ -468,6 +637,8 @@ impl IoManager {
         self.pending.clear();
         self.foreign_outputs.clear();
         self.gate_inputs.clear();
+        self.interrupted = false;
+        self.deferred.clear();
         self.current_time = 0.0;
         self.source_entity = None;
         self.source_id.clear();
@@ -538,6 +709,15 @@ impl IoManager {
         value: Option<&str>,
         activator: Option<EntityRef>,
     ) {
+        if self.interrupted {
+            self.defer(Work::Output {
+                source,
+                output: output_name.to_string(),
+                value: value.map(str::to_string),
+                activator,
+            });
+            return;
+        }
         host.on_output(source, output_name, value);
         if !io_enabled(host.props(source)) {
             return;
@@ -572,8 +752,27 @@ impl IoManager {
             }
         }
 
-        let mut matching = 0;
-        let mut i = 0;
+        self.fire_connections(
+            host,
+            Firing {
+                source,
+                output: output_name.to_string(),
+                lower,
+                value: value.map(str::to_string),
+                source_name,
+                source_id,
+                activator_id,
+                i: 0,
+                matching: 0,
+            },
+        );
+    }
+
+    /// The loop of `fire_output` over the source's connections, from
+    /// `firing.i` on.
+    fn fire_connections(&mut self, host: &mut dyn IoHost, firing: Firing) {
+        let Firing { source, output, lower, value, source_name, source_id, activator_id, mut i, mut matching } = firing;
+        let (output_name, value) = (output.as_str(), value.as_deref());
         // By index against the live list, as Python's list iterator does.
         while let Some(conn) = host.connections(source).get(i).cloned() {
             i += 1;
@@ -581,6 +780,20 @@ impl IoManager {
                 continue;
             }
             if self.chain_aborted {
+                return;
+            }
+            if self.interrupted {
+                self.defer(Work::Connections(Firing {
+                    source,
+                    output: output_name.to_string(),
+                    lower,
+                    value: value.map(str::to_string),
+                    source_name,
+                    source_id,
+                    activator_id,
+                    i: i - 1,
+                    matching,
+                }));
                 return;
             }
             matching += 1;
@@ -703,12 +916,25 @@ impl IoManager {
         target_name: &str,
         input_name: &str,
         parameter: &str,
-        _source_name: &str,
+        source_name: &str,
         target_id: &str,
         source_entity: Option<EntityRef>,
         source_id: &str,
         activator_id: &str,
     ) {
+        if self.interrupted {
+            self.defer(Work::Input {
+                target_name: target_name.to_string(),
+                input: input_name.to_string(),
+                parameter: parameter.to_string(),
+                source_name: source_name.to_string(),
+                target_id: target_id.to_string(),
+                source_entity,
+                source_id: source_id.to_string(),
+                activator_id: activator_id.to_string(),
+            });
+            return;
+        }
         if !host.has_entity_finder() {
             host.log("Error", "I/O: No entity finder set!");
             return;
@@ -768,6 +994,18 @@ impl IoManager {
         source_id: &str,
         activator_id: &str,
     ) {
+        if self.interrupted {
+            self.defer(Work::Deliver {
+                target,
+                target_name: target_name.to_string(),
+                input: input_name.to_string(),
+                parameter: parameter.to_string(),
+                source_entity,
+                source_id: source_id.to_string(),
+                activator_id: activator_id.to_string(),
+            });
+            return;
+        }
         if !io_enabled(host.props(target)) {
             return;
         }
