@@ -129,6 +129,16 @@ pub enum Command {
         label: String,
         commands: Vec<Command>,
     },
+    /// As [`Command::Together`], but a run of them with the same `run`
+    /// (nothing else done to the map between them) is one undo step: a spin
+    /// box turned, a decal dragged, a key held ([`Editor::burst`]).
+    Burst {
+        run: u64,
+        label: String,
+        commands: Vec<Command>,
+    },
+    /// Tools > Autocaulk ([`Editor::autocaulk`]).
+    Autocaulk,
     /// Ctrl+T / Ctrl+I / ...: select by the one selected brush's region.
     AreaSelect {
         op: AreaSelect,
@@ -385,6 +395,22 @@ impl Editor {
                 self.commit();
                 Outcome::Changed(changed.then(|| label.clone()))
             }
+            C::Burst {
+                run,
+                label,
+                commands,
+            } => {
+                let changed = self.burst(*run, label, |ed| {
+                    commands.iter().fold(false, |changed, c| {
+                        changed | matches!(ed.apply(c), Outcome::Changed(Some(_)))
+                    })
+                });
+                Outcome::Changed(changed.then(|| label.clone()))
+            }
+            C::Autocaulk => Outcome::Toast(Ok(match self.autocaulk() {
+                0 => "Autocaulk: no occluded faces found".into(),
+                n => format!("Autocaulk applied: caulked {n} face(s)"),
+            })),
             C::SetThingProperty { thing, key, value } => Outcome::Changed(
                 self.set_thing_property(*thing, key, value.clone())
                     .then(String::new),
