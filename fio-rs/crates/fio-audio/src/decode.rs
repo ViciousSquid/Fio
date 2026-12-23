@@ -3,9 +3,7 @@
 //! converts every chunk to the mixer's 44.1 kHz 16-bit stereo).
 //!
 //! WAV is read here (PCM 8/16/24/32-bit, IEEE float 32/64, extensible);
-//! MP3 through `nanomp3` (minimp3, as SDL_mixer). Ogg Vorbis, which Python
-//! also accepts by name, is refused with a message: no shipped sound is
-//! one.
+//! MP3 through `nanomp3` (minimp3, as SDL_mixer); Ogg Vorbis in [`crate::ogg`].
 
 use crate::resample::resample_stereo;
 
@@ -19,7 +17,7 @@ pub const FASTEST: u32 = 768_000;
 
 /// Refuse what is longer than [`LONGEST`] in `parts` of (frames, rate), or
 /// has an impossible rate, before anything is made of it.
-fn sensible(parts: impl Iterator<Item = (u64, u32)>) -> Result<f64, String> {
+pub(crate) fn sensible(parts: impl Iterator<Item = (u64, u32)>) -> Result<f64, String> {
     let mut seconds = 0.0;
     for (frames, rate) in parts {
         if rate == 0 || rate > FASTEST {
@@ -39,6 +37,8 @@ pub fn size(bytes: &[u8]) -> u64 {
     let wav = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE";
     let seconds = if wav {
         crate::wav::read(bytes).and_then(|w| sensible(std::iter::once(((w.samples.len() / w.channels) as u64, w.rate))))
+    } else if bytes.starts_with(b"OggS") {
+        crate::ogg::lengths(bytes).and_then(|all| sensible(all.into_iter()))
     } else {
         sensible(nanomp3::frames(bytes).map(|f| (f.samples as u64, f.sample_rate)))
     };
@@ -83,7 +83,7 @@ pub fn decode_native(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
         return Ok((w.rate, to_stereo(&w.samples, w.channels)));
     }
     if bytes.starts_with(b"OggS") {
-        return Err("Ogg Vorbis is not supported".into());
+        return crate::ogg::read(bytes);
     }
     if bytes.starts_with(b"fLaC") {
         return Err("FLAC is not supported".into());
@@ -92,7 +92,7 @@ pub fn decode_native(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
     let d = nanomp3::decode_all::<f32>(bytes);
     let channels = match d.channels {
         Some(c) => c.num() as usize,
-        None => return Err("not a WAV or MP3 file, or no audio in it".into()),
+        None => return Err("not a WAV, MP3 or Ogg Vorbis file, or no audio in it".into()),
     };
     if d.sample_rate == 0 || d.samples.is_empty() {
         return Err("no audio in the MP3".into());
@@ -100,14 +100,30 @@ pub fn decode_native(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
     Ok((d.sample_rate, to_stereo(&d.samples, channels)))
 }
 
-/// Interleaved `channels`-channel samples as stereo: mono doubled, more
-/// than two channels cut to the first two (SDL's conversion for 5.1 mixes
-/// down; no shipped sound has more than two).
+/// What SDL gives the left and right ears of each channel, for 3 channels
+/// and up, in its order: front left and right, centre, bass, back (centre,
+/// or left and right), sides. (Three have no centre; four, only the back.)
+const EARS: [&[[f32; 2]]; 6] = [
+    &[[0.8, 0.0], [0.0, 0.8], [0.2, 0.2]],
+    &[[0.421, 0.0], [0.0, 0.421], [0.359, 0.22], [0.22, 0.359]],
+    &[[0.374, 0.0], [0.0, 0.374], [0.111, 0.111], [0.319, 0.196], [0.196, 0.319]],
+    &[[0.295, 0.0], [0.0, 0.295], [0.208, 0.208], [0.091, 0.091], [0.252, 0.154], [0.154, 0.252]],
+    &[[0.247, 0.0], [0.0, 0.247], [0.174, 0.174], [0.077, 0.077], [0.173, 0.173], [0.226, 0.101], [0.101, 0.226]],
+    &[[0.212, 0.0], [0.0, 0.212], [0.15, 0.15], [0.067, 0.067], [0.181, 0.111], [0.111, 0.181], [0.194, 0.086], [0.086, 0.194]],
+];
+
+/// Interleaved `channels`-channel samples as stereo, as SDL converts them:
+/// mono doubled, three to eight channels mixed down. (More, which SDL has
+/// not, are cut to the first two.)
 pub fn to_stereo(samples: &[f32], channels: usize) -> Vec<f32> {
     match channels {
         0 => Vec::new(),
         1 => samples.iter().flat_map(|&s| [s, s]).collect(),
         2 => samples.to_vec(),
+        n @ 3..=8 => {
+            let mix = |f: &[f32], ear: usize| f.iter().zip(EARS[n - 3]).map(|(s, to)| s * to[ear]).sum();
+            samples.chunks_exact(n).flat_map(|f| [mix(f, 0), mix(f, 1)]).collect()
+        }
         n => samples.chunks_exact(n).flat_map(|f| [f[0], f[1]]).collect(),
     }
 }
@@ -117,9 +133,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mono_is_doubled_and_wide_is_cut() {
+    fn mono_is_doubled_and_wide_is_mixed_down() {
         assert_eq!(to_stereo(&[0.5, -0.5], 1), vec![0.5, 0.5, -0.5, -0.5]);
-        assert_eq!(to_stereo(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3), vec![1.0, 2.0, 4.0, 5.0]);
+        assert_eq!(to_stereo(&[0.5, -0.5, 0.0, 0.0, 0.0, 1.0], 3), vec![0.4, -0.4, 0.2, 0.2]);
+        for n in 3..=8 {
+            let all = to_stereo(&vec![1.0; n], n);
+            assert!((all[0] - 1.0).abs() < 3e-3 && (all[1] - 1.0).abs() < 3e-3, "{n}: {all:?}");
+        }
+        assert_eq!(to_stereo(&[1.0; 9], 9), [1.0; 2]);
     }
 
     #[test]

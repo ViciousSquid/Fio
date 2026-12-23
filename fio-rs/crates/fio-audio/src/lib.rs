@@ -7,7 +7,8 @@
 //! [`view::AudioView`] is the one object an app holds: each render frame
 //! it is given the frame's requests and the listener (the Play camera).
 //!
-//! * [`decode`]: WAV (own reader) and MP3 (`nanomp3`) to stereo `f32` at
+//! * [`decode`]: WAV (own reader), MP3 (`nanomp3`) and Ogg Vorbis ([`ogg`],
+//!   `lewton`) to stereo `f32` at
 //!   [`decode::MIX_RATE`] (pygame's 44.1 kHz), resampled ([`resample`])
 //!   once at load.
 //! * [`library`]: the sounds by name, found as Python finds them, preloaded
@@ -23,6 +24,7 @@
 pub mod decode;
 pub mod library;
 pub mod mixer;
+pub mod ogg;
 pub mod output;
 pub mod resample;
 pub mod spatial;
