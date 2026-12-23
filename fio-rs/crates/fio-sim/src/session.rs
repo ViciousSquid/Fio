@@ -340,6 +340,7 @@ pub struct PlaySession {
     pub game: Option<Box<dyn fio_game::Game>>,
     /// What it is to be told at the end of this tick, in order.
     pub game_events: Vec<fio_game::Event>,
+    pub(crate) game_run: crate::game_host::GameRun,
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
@@ -625,6 +626,7 @@ impl PlaySession {
             world_speed: 1.0,
             game: None,
             game_events: Vec::new(),
+            game_run: Default::default(),
             ticks: 0,
             clock: CLOCK_START,
             write_log,
@@ -892,7 +894,7 @@ impl PlaySession {
 
     /// Something outside the map has named an object (the console, a script,
     /// a test): it is in memory now, and stays there.
-    fn stays(&mut self, world: &mut World, name: &str) {
+    pub(crate) fn stays(&mut self, world: &mut World, name: &str) {
         let found = self
             .index
             .find_by_id(world, name)
@@ -1620,7 +1622,11 @@ impl PlaySession {
     /// `advance`) runs exactly this.
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
+        self.game_begins(world);
         self.play_tick(world);
+        // The game's own code, last: all that the tick did is there to be
+        // told, in a cinematic too, and what it asks for is in the frame.
+        self.game_turn(world);
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
         // What the streaming has parked far away goes to the disk.
@@ -1735,6 +1741,7 @@ impl PlaySession {
         self.grid
             .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
         let _span = fio_prof::Scope::new("player");
+        self.hear_outputs();
         for place in 0..self.players.len() {
             self.players.act_as(place);
             if self.players.dead() {
@@ -2109,7 +2116,7 @@ impl PlaySession {
     /// What the inputs delivered in the phase just run asked of the systems
     /// that phase does not hold: explosions, the Effects' clocks, the Shake,
     /// Props collected and brought back, bodies woken.
-    fn run_requests(&mut self, world: &mut World, now: f64) {
+    pub(crate) fn run_requests(&mut self, world: &mut World, now: f64) {
         self.explosions
             .run_requests(&mut blast_cx!(self, world, now));
         for h in self.gameplay.state.bodies_woken.drain(..) {
@@ -2462,6 +2469,7 @@ impl PlaySession {
         self.explosions
             .light_fires(&mut blast_cx!(self, world, now));
         self.run_requests(world, now);
+        self.hear_outputs();
     }
 
     /// Project the world into `frame` as the logic thread does after its

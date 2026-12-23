@@ -17,6 +17,7 @@ pub mod dolly_zoom;
 pub mod effect_render;
 pub mod entity_rows;
 pub mod entity_table;
+pub mod game_host;
 pub mod gameplay;
 pub mod groups;
 pub mod gui;

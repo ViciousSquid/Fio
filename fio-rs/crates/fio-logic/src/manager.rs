@@ -120,6 +120,13 @@ pub trait IoHost {
     /// `io_enabled` check), as the Python tests' recording wrapper sees it;
     /// a tracing hook for the host.
     fn on_output(&mut self, _source: EntityRef, _output_name: &str, _value: Option<&str>) {}
+    /// Whether anyone but the wires hears this output (lower case) of the
+    /// object with that UUID: a game's own code (Rust only).
+    fn hears(&self, _source_id: &str, _output: &str) -> bool {
+        false
+    }
+    /// It fired, set off by `activator` (as [`IoManager::activator_word`]).
+    fn heard(&mut self, _source_id: &str, _output_name: &str, _value: Option<&str>, _activator: String) {}
     /// `engine.change_journal.touch(entity)`.
     fn touch(&mut self, _e: EntityRef) {}
     /// `engine.brush_placement.settle(brush)` before an input on a brush.
@@ -550,7 +557,11 @@ impl IoManager {
     /// trigger's or the Player Start's own, where a Prop or a Monster that
     /// begins one is always named.
     pub fn activator_word(&self, host: &dyn IoHost) -> String {
-        let of_the_player = self.activator_entity.is_some_and(|e| {
+        self.word_of(host, self.activator_entity, &self.activator_id)
+    }
+
+    fn word_of(&self, host: &dyn IoHost, entity: Option<EntityRef>, id: &str) -> String {
+        let of_the_player = entity.is_some_and(|e| {
             let is = |k: &str| host.props(e).and_then(|p| p.get(k)).is_some_and(Value::truthy);
             match host.kind(e) {
                 Some(EntityKind::Brush) => is("is_trigger"),
@@ -558,7 +569,7 @@ impl IoManager {
             }
         });
         match (of_the_player, self.player) {
-            (false, _) => self.activator_id.clone(),
+            (false, _) => id.to_string(),
             (true, 0) => crate::PLAYER_TOKEN.to_string(),
             (true, n) => format!("{}{n}", crate::PLAYER_TOKEN),
         }
@@ -841,6 +852,15 @@ impl IoManager {
             source_id.clone()
         };
         let lower = output_name.to_lowercase();
+        if host.hears(&source_id, &lower) {
+            let by = match activator {
+                Some(a) if !Self::entity_id(host, a).is_empty() => Some(a),
+                _ if !self.activator_id.is_empty() => self.activator_entity,
+                _ => Some(source),
+            };
+            let by = self.word_of(host, by, &activator_id);
+            host.heard(&source_id, output_name, value, by);
+        }
 
         if self.debug_enabled {
             let source_type = Self::entity_type(host, source);

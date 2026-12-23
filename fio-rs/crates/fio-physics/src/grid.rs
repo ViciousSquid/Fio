@@ -51,6 +51,8 @@
 //! never blocks the player. Solid angled brushes baked to Mesh collision at Play start are world brushes and are
 //! ported ([`SpatialGrid::bake_angled`]).
 
+mod ray;
+
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
 

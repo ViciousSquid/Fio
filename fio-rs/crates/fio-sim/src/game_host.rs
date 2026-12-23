@@ -1,0 +1,640 @@
+//! The simulation's side of a game's own code ([`fio_game`]): what its
+//! [`Host`](fio_game::Host) answers with, and when the code is called.
+//!
+//! A tick calls it in two places, both in `PlaySession::run_tick`:
+//!
+//! * before the first tick, `start` (the map's start outputs have fired);
+//! * at the end of every tick, a cinematic's too, each event in the order it
+//!   happened, then `tick`. The I/O, the players, the physics and the
+//!   triggers of the tick have run, and what the code asks for now is in the
+//!   frame the tick shows. (The monsters think after it: what comes of that
+//!   is told next tick.)
+//!
+//! The code is out of the session while it runs, so nothing it asks for can
+//! call it again: an output its own input fires is told next tick. What it
+//! asks for is done as it asks, in that order; a command is only queued, for
+//! the application to run as it runs a LogicCommand's, by the same gate.
+//!
+//! A world without a game never gets past one look at `game`.
+//!
+//! **Streaming.** An object paged out ([`crate::streaming::paging`]) is there
+//! all the same: `find` lists it and `position` has it without the disk, and
+//! asking for more (a property, an input, a walk) brings its record back,
+//! waiting for it, and keeps it in memory from then on. So the answers are
+//! those of a world that is all in memory.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fio_ai::host::MONSTER_KIND;
+use fio_format::validation::WORLD_COORDINATE_LIMIT;
+use fio_game::{Event, Game, RayHit};
+use fio_json::{Map, Value};
+use fio_logic::commands::user_only;
+use fio_logic::manager::{authored_flag, set_authored_flag, IoHost, IoManager};
+use fio_logic::values::{format_value, load_json_value};
+use fio_logic::{player_word, PLAYER_TOKEN};
+use fio_physics::grid::scenery_index;
+use fio_world::{Handle, ObjectRef, World};
+
+use crate::io_host::{Host as LogicHost, Parts};
+use crate::session::{PlaySession, TICK_DT};
+
+/// Where a save keeps the game's part, in `runtime.rust`.
+pub(crate) const GAME_KEY: &str = "game";
+
+/// Events kept for one telling: past them the newest are lost, and said so.
+const MOST_EVENTS: usize = 4096;
+/// Pairs of a source and an output that can be listened to.
+const MOST_LISTENS: usize = 16_384;
+/// Commands waiting for the console, and lines for it.
+const MOST_COMMANDS: usize = 1024;
+const MOST_LINES: usize = 1024;
+/// The longest line, in bytes.
+const LONGEST_LINE: usize = 4096;
+/// How far a ray goes.
+pub const LONGEST_RAY: f64 = 65_536.0;
+/// How far apart a ray looks at the terrain.
+const TERRAIN_STEP: f64 = 16.0;
+
+/// The outputs the game listens to, and what of them it has yet to hear.
+#[derive(Debug, Default)]
+pub(crate) struct Heard {
+    /// By source (`""`: any), the outputs in lower case (`""`: every one).
+    listens: BTreeMap<String, BTreeSet<String>>,
+    events: Vec<Event>,
+    lost: usize,
+}
+
+impl Heard {
+    pub(crate) fn wants(&self, source: &str, output: &str) -> bool {
+        [source, ""].iter().any(|s| {
+            self.listens.get(*s).is_some_and(|outputs| outputs.contains(output) || outputs.contains(""))
+        })
+    }
+
+    pub(crate) fn push(&mut self, source: &str, output: &str, value: Option<&str>, activator: String) {
+        if self.events.len() >= MOST_EVENTS {
+            self.lost += 1;
+            return;
+        }
+        self.events.push(Event::Output {
+            source: source.to_string(),
+            output: output.to_string(),
+            value: value.unwrap_or_default().to_string(),
+            activator,
+        });
+    }
+
+    fn listen(&mut self, source: &str, output: &str) {
+        if self.listens.values().map(BTreeSet::len).sum::<usize>() < MOST_LISTENS {
+            self.listens.entry(source.to_string()).or_default().insert(output.to_lowercase());
+        }
+    }
+}
+
+/// What the session keeps for the game besides the code itself.
+#[derive(Debug, Default)]
+pub(crate) struct GameRun {
+    started: bool,
+    /// Ticks the game has been called for: its clock.
+    ticks: u64,
+    /// The state of its random numbers, a stream of its own: what it draws
+    /// changes nothing else in Play.
+    random: u64,
+    /// A loaded save's part for a game this session does not have (yet).
+    kept: Option<Value>,
+    lines: Vec<(&'static str, String)>,
+}
+
+impl GameRun {
+    fn say(&mut self, category: &'static str, mut line: String) {
+        if self.lines.len() >= MOST_LINES {
+            return;
+        }
+        if line.len() > LONGEST_LINE {
+            let end = (0..=LONGEST_LINE).rev().find(|&i| line.is_char_boundary(i));
+            line.truncate(end.unwrap_or(0));
+        }
+        self.lines.push((category, line));
+    }
+
+    /// SplitMix64.
+    fn draw(&mut self) -> f64 {
+        self.random = self.random.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.random;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// The text `value` as `setprop` stores it over `current`: a flag (absent or
+/// a bool) takes true/false as a bool, else `bool("false")` would hide it. A
+/// number stays one (Rust only: Python leaves its text).
+pub fn as_stored(current: Option<&Value>, value: &str) -> Value {
+    let lower = value.to_lowercase();
+    if matches!(current, None | Some(Value::Bool(_))) && (lower == "true" || lower == "false") {
+        return Value::Bool(lower == "true");
+    }
+    let number = value.parse::<f64>().ok().filter(|v| v.is_finite());
+    match (current, value.parse::<i64>(), number) {
+        (Some(Value::Int(_)), Ok(n), _) => Value::Int(n),
+        (Some(Value::Int(_) | Value::Float(_)), _, Some(v)) => Value::Float(v),
+        _ => Value::Str(value.to_string()),
+    }
+}
+
+/// Keys that are not the game's to write: what an object is and is wired
+/// to, and what the engine keeps for itself.
+fn protected(key: &str) -> bool {
+    key.is_empty() || key.starts_with('_') || matches!(key, "id" | "type" | "io_connections" | "bw_active")
+}
+
+/// The list `text` gives for the list `now`: as long, and numbers.
+fn list_for(now: &[Value], text: &str) -> Option<Value> {
+    let v = fio_json::parse(text).ok()?;
+    let sane = |v: &Value| {
+        matches!(v, Value::Int(_) | Value::Float(_))
+            && v.as_f64().is_some_and(|v| v.abs() <= WORLD_COORDINATE_LIMIT)
+    };
+    let good = v.as_array().is_some_and(|a| a.len() == now.len() && a.iter().all(sane));
+    good.then_some(v)
+}
+
+fn finite(v: [f64; 3]) -> bool {
+    v.iter().all(|c| c.is_finite())
+}
+
+/// The word for the player at `place`.
+fn word_at(s: &PlaySession, place: usize) -> String {
+    match place {
+        0 => PLAYER_TOKEN.to_string(),
+        _ => format!("{PLAYER_TOKEN}{}", s.players[place].id),
+    }
+}
+
+impl PlaySession {
+    /// What the game's code said since the last call, and why it stopped if
+    /// it did, as console lines: `(category, text)`.
+    pub fn take_game_log(&mut self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut self.game_run.lines)
+    }
+
+    /// The outputs heard so far put with the other events, in their place.
+    pub(crate) fn hear_outputs(&mut self) {
+        let Some(h) = self.gameplay.state.heard.as_mut() else { return };
+        self.game_events.append(&mut h.events);
+        if self.game_events.len() > MOST_EVENTS {
+            h.lost += self.game_events.len() - MOST_EVENTS;
+            self.game_events.truncate(MOST_EVENTS);
+        }
+        if h.lost > 0 {
+            let lost = std::mem::take(&mut h.lost);
+            let line = format!("More happened in a tick than a game can be told: {lost} events were lost");
+            self.game_run.say("Error", line);
+        }
+    }
+
+    /// Before the first tick the game is there for: what a loaded save kept
+    /// of it, else its `start`.
+    pub(crate) fn game_begins(&mut self, world: &mut World) {
+        if self.game.is_none() || self.game_run.started && self.game_run.kept.is_none() {
+            return;
+        }
+        if self.game_run.kept.is_some() {
+            self.give_back_game(world);
+        }
+        if self.game_run.started {
+            return;
+        }
+        self.game_run.started = true;
+        if self.game_run.random == 0 {
+            self.game_run.random = self.monsters.combat.rng.clone().getrandbits(64);
+        }
+        self.with_game(world, |game, host| game.start(host));
+    }
+
+    /// The end of a tick: its events, then `tick`.
+    pub(crate) fn game_turn(&mut self, world: &mut World) {
+        if self.game.is_none() {
+            self.game_events.clear();
+            return;
+        }
+        self.hear_outputs();
+        self.game_run.ticks += 1;
+        let events = std::mem::take(&mut self.game_events);
+        self.with_game(world, |game, host| {
+            for event in &events {
+                game.event(host, event);
+                if !game.running() {
+                    return;
+                }
+            }
+            game.tick(host, TICK_DT);
+        });
+    }
+
+    /// Call the game, out of the session meanwhile. One that has stopped is
+    /// not called, and why it did is said once.
+    fn with_game(&mut self, world: &mut World, call: impl FnOnce(&mut dyn Game, &mut Host<'_>)) {
+        let Some(mut game) = self.game.take() else { return };
+        if game.running() {
+            call(&mut *game, &mut Host { s: self, world });
+            self.players.act_as(0);
+        }
+        if let Some(why) = game.take_fault() {
+            let code = fio_game::CODE_PATH;
+            self.game_run.say("Error", format!("The game's code ({code}) stopped: {why}. The world goes on without it."));
+        }
+        if !game.running() {
+            self.gameplay.state.heard = None;
+        }
+        self.game = Some(game);
+    }
+
+    /// The game's part of a save; none without a game that runs.
+    pub(crate) fn capture_game(&mut self) -> Option<Value> {
+        let run = &mut self.game_run;
+        if run.kept.is_some() || !run.started {
+            return run.kept.clone();
+        }
+        let game = self.game.as_mut().filter(|g| g.running())?;
+        let state = game.save();
+        self.hear_outputs();
+        let text = |s: &str| Value::Str(s.to_string());
+        let mut out = Map::new();
+        if !state.is_empty() {
+            out.insert("state", Value::Str(crate::terrain::stamps::base64(&state)));
+        }
+        out.insert("ticks", Value::Int(self.game_run.ticks as i64));
+        out.insert("random", Value::Int(self.game_run.random as i64));
+        let listens = self.gameplay.state.heard.iter().flat_map(|h| &h.listens);
+        let listens = listens.flat_map(|(s, outputs)| outputs.iter().map(move |o| Value::Array(vec![text(s), text(o)])));
+        out.insert("listens", Value::Array(listens.collect()));
+        let events = self.game_events.iter().map(|e| {
+            Value::Array(match e {
+                Event::Output { source, output, value, activator } => {
+                    vec![text(source), text(output), text(value), text(activator)]
+                }
+                Event::Key { player, key, down } => vec![text(player), text(key), Value::Bool(*down)],
+            })
+        });
+        out.insert("events", Value::Array(events.collect()));
+        Some(Value::Object(out))
+    }
+
+    /// A save has been put back: its part goes to the game, or waits for
+    /// one. A save without it leaves the game as it is.
+    pub(crate) fn restore_game(&mut self, world: &mut World, saved: Option<&Value>) {
+        self.game_events.clear();
+        if let Some(h) = self.gameplay.state.heard.as_mut() {
+            (h.events.clear(), h.lost = 0);
+        }
+        self.game_run.kept = saved.filter(|v| v.as_object().is_some()).cloned();
+        if self.game.is_some() && self.game_run.kept.is_some() {
+            self.give_back_game(world);
+        }
+    }
+
+    /// A game given back what it saved has begun: it is not started. One
+    /// that saved nothing is, unless it has been.
+    fn give_back_game(&mut self, world: &mut World) {
+        let kept = self.game_run.kept.take();
+        let Some(saved) = kept.as_ref().and_then(Value::as_object) else { return };
+        let int = |k: &str| saved.get(k).and_then(Value::as_i64).unwrap_or(0);
+        self.game_run.ticks = int("ticks") as u64;
+        self.game_run.random = int("random") as u64;
+        let list = |k: &str| saved.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array);
+        let mut heard = Heard::default();
+        for l in list("listens") {
+            if let [Value::Str(source), Value::Str(output)] = &l[..] {
+                heard.listen(source, output);
+            }
+        }
+        self.gameplay.state.heard = (!heard.listens.is_empty()).then(|| Box::new(heard));
+        let events = list("events").filter_map(|e| {
+            Some(match &e[..] {
+                [Value::Str(source), Value::Str(output), Value::Str(value), Value::Str(activator)] => Event::Output {
+                    source: source.clone(),
+                    output: output.clone(),
+                    value: value.clone(),
+                    activator: activator.clone(),
+                },
+                [Value::Str(player), Value::Str(key), Value::Bool(down)] => {
+                    Event::Key { player: player.clone(), key: key.clone(), down: *down }
+                }
+                _ => return None,
+            })
+        });
+        self.game_events = events.take(MOST_EVENTS).collect();
+        let state = saved.get("state").and_then(Value::as_str);
+        if let Some(state) = state.and_then(|s| fio_format::gltf::base64_decode(s).ok()) {
+            self.game_run.started = true;
+            self.with_game(world, |game, host| game.load(host, &state));
+        }
+    }
+
+    /// The I/O system's view of the session, and its manager.
+    fn logic<'a>(&'a mut self, world: &'a mut World) -> (LogicHost<'a>, &'a mut IoManager) {
+        let parts = Parts {
+            world,
+            index: &mut self.index,
+            writes: &mut self.write_log,
+            players: &mut self.players,
+            solver: &self.solver,
+            cutscene: &mut self.cutscene,
+            root: &self.root,
+            grid: &self.grid,
+        };
+        (LogicHost::new(parts, &mut self.gameplay.state), &mut self.gameplay.io)
+    }
+
+    /// The object whose UUID is `id`, its record in memory.
+    fn here(&mut self, world: &mut World, id: &str) -> Option<ObjectRef> {
+        let o = world.lookup_id(id)?;
+        let away = match o {
+            ObjectRef::Brush(h) => world.brushes.row(h).map(|r| world.brushes.is_away(r)),
+            ObjectRef::Thing(h) => world.things.row(h).map(|r| world.things.is_away(r)),
+        };
+        if away? {
+            self.stays(world, id);
+        }
+        Some(o)
+    }
+
+    /// Whether `who` is a player, or an object: then its record is in memory.
+    fn anyone(&mut self, world: &mut World, who: &str) -> bool {
+        match player_word(who) {
+            Some(id) => self.players.named(id).is_some(),
+            None => self.here(world, who).is_some(),
+        }
+    }
+
+    /// What a unit ray meets first within `reach`.
+    fn first_met(&self, world: &World, o: [f64; 3], d: [f64; 3], reach: f64, ignore: &str) -> Option<(f64, String)> {
+        let past = world.lookup_id(ignore);
+        let id_of = |o: ObjectRef| match o {
+            ObjectRef::Brush(h) => world.brushes.row(h).map(|r| world.brushes.ids[r].to_string()),
+            ObjectRef::Thing(h) => world.things.row(h).map(|r| world.things.ids[r].to_string()),
+        };
+        // A row of the grid or a mesh: a brush, or a model's stand-in.
+        let object = |h: Handle| match scenery_index(h) {
+            Some(i) => self.scenery.get(i).map(|&t| ObjectRef::Thing(t)),
+            None => Some(ObjectRef::Brush(h)),
+        };
+        let passed = |h: Handle| past.is_some() && object(h) == past;
+        let mut far = reach;
+        let mut met: Option<String> = None;
+        if let Some((at, h)) = self.grid.raycast(o, d, far, passed) {
+            (far, met) = (at, Some(object(h).and_then(id_of).unwrap_or_default()));
+        }
+        for m in &self.meshes.proxies {
+            let (lo, hi) = m.bounds;
+            let (lo, hi) = (lo.map(f64::from), hi.map(f64::from));
+            if passed(m.source) || crate::combat::ray_box(o, d, lo, hi).is_none_or(|t| t >= far) {
+                continue;
+            }
+            let at = crate::combat::ray_mesh(&m.triangles, o, d, far);
+            if at < far {
+                (far, met) = (at, Some(object(m.source).and_then(id_of).unwrap_or_default()));
+            }
+        }
+        if let Some(at) = self.terrain_met(o, d, far) {
+            (far, met) = (at, Some(String::new()));
+        }
+        let body = self.props.soma.first_body_row(o, d, far, |i| {
+            let e = self.props.entity(i);
+            let taken = |h| {
+                let row = world.things.row(h);
+                row.is_none_or(|r| world.things.props[r].get("collect_collected").is_some_and(Value::truthy))
+            };
+            !self.props.soma.held[i] && Some(e) != past && !matches!(e, ObjectRef::Thing(h) if taken(h))
+        });
+        if let Some((i, at)) = body.filter(|b| b.1 < far) {
+            (far, met) = (at, id_of(self.props.entity(i)));
+        }
+        let t = &world.things;
+        for &h in self.monsters.handles() {
+            let Some(r) = t.row(h).filter(|_| past != Some(ObjectRef::Thing(h))) else { continue };
+            let p = &t.props[r];
+            if ["dead", "hidden"].iter().any(|k| p.get(k).is_some_and(Value::truthy)) {
+                continue;
+            }
+            let (centre, radius) = crate::combat::hit_sphere(t.pos[r].to_array(), p);
+            if let Some(at) = crate::combat::ray_sphere(o, d, centre, radius).filter(|at| *at < far) {
+                (far, met) = (at, Some(t.ids[r].to_string()));
+            }
+        }
+        let ignored = player_word(ignore).and_then(|id| self.players.named(id)).map(|p| p.id);
+        for (place, p) in self.players.iter().enumerate() {
+            if p.vitals.dead || Some(p.id) == ignored {
+                continue;
+            }
+            let (at, half) = (p.pos(), crate::portals::Portals::player_half(&p.body));
+            let lo = std::array::from_fn(|k| at[k] - half[k]);
+            let hi = std::array::from_fn(|k| at[k] + half[k]);
+            if let Some(at) = crate::combat::ray_box(o, d, lo, hi).filter(|at| *at < far) {
+                (far, met) = (at, Some(word_at(self, place)));
+            }
+        }
+        met.map(|what| (far, what))
+    }
+
+    /// Where the unit ray goes down into the terrain.
+    fn terrain_met(&self, o: [f64; 3], d: [f64; 3], reach: f64) -> Option<f64> {
+        const AT_ONCE: usize = 64;
+        self.grid.terrain_heights(&[], &[])?;
+        // How far above the ground at each distance; not a number off it.
+        let above = |at: &[f64]| -> Vec<f64> {
+            let x: Vec<f64> = at.iter().map(|t| o[0] + d[0] * t).collect();
+            let z: Vec<f64> = at.iter().map(|t| o[2] + d[2] * t).collect();
+            let ground = self.grid.terrain_heights(&x, &z).unwrap_or_default();
+            ground.iter().zip(at).map(|(g, t)| o[1] + d[1] * t - g).collect()
+        };
+        let steps = (reach / TERRAIN_STEP).ceil() as usize;
+        let mut last = (0.0, above(&[0.0]).first().copied()?);
+        let mut from = 1;
+        while from <= steps {
+            let to = (from + AT_ONCE).min(steps + 1);
+            let at: Vec<f64> = (from..to).map(|i| (i as f64 * TERRAIN_STEP).min(reach)).collect();
+            for (&t, h) in at.iter().zip(above(&at)) {
+                if last.1 >= 0.0 && h < 0.0 {
+                    let (mut lo, mut hi) = (last.0, t);
+                    for _ in 0..24 {
+                        let mid = (lo + hi) / 2.0;
+                        if above(&[mid])[0] < 0.0 { hi = mid } else { lo = mid }
+                    }
+                    return Some(hi);
+                }
+                last = (t, h);
+            }
+            from = to;
+        }
+        None
+    }
+
+    // MERGE: terrain
+    pub fn walk_thing(&mut self, _world: &mut World, _h: Handle, _x: f64, _z: f64, _speed: f64) -> bool {
+        false
+    }
+}
+
+/// The session and its world, as the game's code may ask of them.
+struct Host<'a> {
+    s: &'a mut PlaySession,
+    world: &'a mut World,
+}
+
+impl fio_game::Host for Host<'_> {
+    fn find(&mut self, kind: &str) -> Vec<String> {
+        let wanted = crate::live_values::kind_word(kind);
+        if wanted == "player" {
+            return (0..self.s.players.len()).map(|place| word_at(self.s, place)).collect();
+        }
+        let (b, t) = (&self.world.brushes, &self.world.things);
+        let brushes = b.ids.iter().filter(|_| wanted.is_empty() || wanted == "brush");
+        let things = t.ids.iter().zip(&t.kind);
+        let things = things.filter(|(_, k)| wanted.is_empty() || crate::live_values::kind_word(k) == wanted);
+        brushes.chain(things.map(|(id, _)| id)).map(|id| id.to_string()).collect()
+    }
+
+    fn position(&mut self, who: &str) -> Option<[f64; 3]> {
+        if let Some(id) = player_word(who) {
+            return self.s.players.named(id).map(|p| p.pos());
+        }
+        let mut o = self.world.lookup_id(who)?;
+        if matches!(o, ObjectRef::Brush(_)) {
+            o = self.s.here(self.world, who)?;
+        }
+        self.s.position_now(self.world, o)
+    }
+
+    fn property(&mut self, who: &str, key: &str) -> Option<String> {
+        if player_word(who).is_some() {
+            return self.value(who, &format!("prop:{key}"));
+        }
+        let o = self.s.here(self.world, who)?;
+        // A LogicState's keys are those it keeps (`GetValue`).
+        let e = self.s.index.lookup(o)?;
+        if let Some(v) = self.s.index.logic_data(e).and_then(|d| d.get(key)) {
+            return Some(format_value(v));
+        }
+        let p = self.s.index.props(self.world, e)?;
+        if matches!(key, "hidden" | "disabled") && p.contains_key(key) {
+            // As the map has it, not as streaming parks it.
+            return Some(authored_flag(Some(p), key, false).to_string());
+        }
+        match p.get(key)? {
+            v @ (Value::Array(_) | Value::Object(_)) => Some(fio_json::dumps_compact(v)),
+            v => Some(format_value(&load_json_value(v))),
+        }
+    }
+
+    fn set_property(&mut self, who: &str, key: &str, value: &str) -> bool {
+        if protected(key) {
+            return false;
+        }
+        let Some(o) = self.s.here(self.world, who) else { return false };
+        let Some(e) = self.s.index.lookup(o) else { return false };
+        let current = self.s.index.props(self.world, e).and_then(|p| p.get(key));
+        let v = match current {
+            // A list keeps its shape, and a record is no text's to replace.
+            Some(Value::Array(now)) => match list_for(now, value) {
+                Some(v) => v,
+                None => return false,
+            },
+            Some(Value::Object(_)) => return false,
+            _ => as_stored(current, value.trim()),
+        };
+        if matches!(key, "hidden" | "disabled") {
+            // (What streaming has parked stays parked, and is so when back.)
+            let on = v.truthy() && v.as_str() != Some("0");
+            return set_authored_flag(&mut self.s.logic(self.world).0, e, key, on);
+        }
+        self.s.write_log.write_keys(self.world, o, &[key], false, |r| {
+            r.insert(key, v);
+        });
+        true
+    }
+
+    fn value(&mut self, who: &str, key: &str) -> Option<String> {
+        if !self.s.anyone(self.world, who) {
+            return None;
+        }
+        if let Some((_, of)) = key.split_once(':') {
+            self.s.here(self.world, of);
+        }
+        let v = self.s.logic(self.world).0.live_value(who, key)?;
+        Some(format_value(&v))
+    }
+
+    fn input(&mut self, who: &str, input: &str, parameter: &str) -> bool {
+        let Some(o) = self.s.here(self.world, who) else { return false };
+        // (It may name another.)
+        self.s.here(self.world, parameter);
+        let Some(e) = self.s.index.lookup(o) else { return false };
+        let (mut host, io) = self.s.logic(self.world);
+        let name = IoManager::entity_name(&host, e);
+        io.execute_input(&mut host, &name, input, parameter, "game", who, None, "", "");
+        host.flush();
+        let now = self.s.clock;
+        self.s.run_requests(self.world, now);
+        self.s.players.act_as(0);
+        true
+    }
+
+    fn command(&mut self, line: &str) -> bool {
+        let line = line.trim();
+        let word = line.split_whitespace().next().unwrap_or_default().to_lowercase();
+        let queue = &mut self.s.gameplay.state.console_commands;
+        if word.is_empty() || user_only(&word) || line.len() > LONGEST_LINE || queue.len() >= MOST_COMMANDS {
+            return false;
+        }
+        queue.push(line.to_string());
+        true
+    }
+
+    fn walk(&mut self, who: &str, x: f64, z: f64, speed: f64) -> bool {
+        if !(x.is_finite() && z.is_finite() && speed.is_finite() && speed >= 0.0) {
+            return false;
+        }
+        let Some(ObjectRef::Thing(h)) = self.s.here(self.world, who) else { return false };
+        let monster = self.world.things.row(h).is_some_and(|r| &*self.world.things.kind[r] == MONSTER_KIND);
+        monster && self.s.walk_thing(self.world, h, x, z, speed)
+    }
+
+    fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit> {
+        let near = |v: [f64; 3]| finite(v) && v.iter().all(|c| c.abs() <= WORLD_COORDINATE_LIMIT);
+        if !near(from) || !near(to) {
+            return None;
+        }
+        let way: [f64; 3] = std::array::from_fn(|k| to[k] - from[k]);
+        let length = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt();
+        if length < 1e-6 {
+            return None;
+        }
+        let d = way.map(|v| v / length);
+        let (distance, what) = self.s.first_met(self.world, from, d, length.min(LONGEST_RAY), ignore)?;
+        Some(RayHit { at: std::array::from_fn(|k| from[k] + d[k] * distance), distance, what })
+    }
+
+    fn listen(&mut self, who: &str, output: &str) {
+        self.s.gameplay.state.heard.get_or_insert_default().listen(who, output);
+    }
+
+    fn log(&mut self, line: &str) {
+        self.s.game_run.say("Game", line.to_string());
+    }
+
+    fn random(&mut self) -> f64 {
+        self.s.game_run.draw()
+    }
+
+    fn time(&mut self) -> f64 {
+        self.s.game_run.ticks as f64 * TICK_DT
+    }
+}
+
+#[cfg(test)]
+#[path = "game_host_tests.rs"]
+mod tests;

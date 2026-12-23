@@ -107,6 +107,9 @@ pub struct GameState {
     /// output, value)`, when a caller wants them (`Some`): a trace, as
     /// Python's tests wrap `fire_output` to see them.
     pub outputs: Option<Vec<(String, String, Option<String>)>>,
+    /// The outputs the game's own code listens to, and those it has yet to
+    /// be told of; `None` while it listens to none (`crate::game_host`).
+    pub(crate) heard: Option<Box<crate::game_host::Heard>>,
     /// An input wrote a thing since the physics world last looked
     /// (`_refresh_flags`: a hidden or disabled body sleeps).
     pub things_touched: bool,
@@ -554,6 +557,14 @@ impl<'a> IoHost for Host<'a> {
             if let Some(log) = self.state.outputs.as_mut() {
                 log.push((name, output_name.to_string(), value.map(str::to_string)));
             }
+        }
+    }
+    fn hears(&self, source_id: &str, output: &str) -> bool {
+        self.state.heard.as_ref().is_some_and(|h| h.wants(source_id, output))
+    }
+    fn heard(&mut self, source_id: &str, output_name: &str, value: Option<&str>, activator: String) {
+        if let Some(h) = self.state.heard.as_mut() {
+            h.push(source_id, output_name, value, activator);
         }
     }
     fn log(&mut self, category: &str, message: &str) {

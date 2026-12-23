@@ -34,7 +34,7 @@ struct Body {
     half_height: f64,
 }
 
-fn kind_word(kind: &str) -> String {
+pub(crate) fn kind_word(kind: &str) -> String {
     kind.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect()
 }
 
