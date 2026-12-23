@@ -63,7 +63,7 @@ Start.OnKeyUp    → Board.GuiOff
 | Output | Fired |
 | --- | --- |
 | `OnPlayerSpawn` | When the player spawns at this start. |
-| `OnPlayerDeath` | When the player dies. *New in 4.0:* `{value}` in the wire's parameter is who did it: a UUID, `!player`, or empty when nobody did, as for a fall. A blank parameter stays blank. |
+| `OnPlayerDeath` | When the player dies. *New in 4.0:* `{value}` in the wire's parameter is who did it: a UUID, `!player`, or empty when nobody did, as for a hurt trigger. A blank parameter stays blank. |
 | `OnKeyDown` / `OnKeyUp` | *New in 4.0.* A player presses, or lets go of, one of the [game keys](#game-keys). The value is the key's name. |
 | `OnKey_Tab`, `OnKey_R`... | *New in 4.0.* One for each game key: that key is pressed. |
 

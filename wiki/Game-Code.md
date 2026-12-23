@@ -131,7 +131,7 @@ A game built with `game!(MyGame, before_hit)` is asked before every hit on a pla
 - **0** and the hit never happened: no blood, no cry, no anger
 - **below 0** heals, up to full health
 
-That is enough for friendly fire, armour classes, critical hits or a shield. Each pellet of a shotgun is a hit of its own.
+That is enough for friendly fire, armour classes, critical hits or a shield. Each pellet of a shotgun is a hit of its own. A `Kill` input and `monster_kill` are orders, not hits. Fio itself has no harm from falls or water: `fall` and `fluid` are for a game that adds it, with [`hurt`](https://github.com/ViciousSquid/Fio/wiki/Console-commands#give-and-hurt).
 
 ## Limits
 
