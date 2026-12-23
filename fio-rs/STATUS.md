@@ -3,6 +3,10 @@
 A subsystem is **done** only when it compiles and has meaningful tests,
 including parity evidence against the Python reference.
 
+**Frozen for the owner's audit (2026-12-23):** `AUDIT.md` says what is new since the build frozen before, how older maps
+were shown to play the same, what was attacked and mended, and what is not tested. Navigation (`fio-nav`), a game's own
+code (`fio-game`, `sdk/`) and the example Deathmatch are built; PARITY.md has a section on each.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
