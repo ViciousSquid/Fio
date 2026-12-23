@@ -1410,6 +1410,11 @@ fn is_pack_entry(node: &FolderNode) -> bool {
     node.pack.is_some() && node.held > 0
 }
 
+/// Whether a row has a checkbox: a pack's, unless it is always shown.
+fn has_box(node: &FolderNode) -> bool {
+    is_pack_entry(node) && !node.pack.as_deref().is_some_and(ab::always_shown)
+}
+
 /// A row's name. A pack's `models_` or `model_` is left out (owner's decision: the panel
 /// can be narrower for it); its tooltip has the whole file name.
 fn shown_name(node: &FolderNode) -> &str {
@@ -1422,7 +1427,7 @@ fn shown_name(node: &FolderNode) -> &str {
 
 /// How wide a row and its open children are.
 fn row_width(ui: &egui::Ui, node: &FolderNode, depth: usize, open: &std::collections::HashSet<String>) -> f32 {
-    let before = 6.0 + depth as f32 * 14.0 + if is_pack_entry(node) { PACK_TEXT_X } else { 14.0 };
+    let before = 6.0 + depth as f32 * 14.0 + if has_box(node) { PACK_TEXT_X } else { 14.0 };
     let own = before + crate::qt::text_width(ui, shown_name(node), &if is_pack_entry(node) { crate::qt::bold(ui) } else { crate::qt::font(ui) });
     if node.children.is_empty() || !open.contains(&row_key(node)) {
         return own;
@@ -1506,7 +1511,8 @@ fn tree_rows(
     }
     let parcel = is_pack_entry(node);
     let off = node.pack.as_ref().is_some_and(|p| hidden.contains(p));
-    if parcel {
+    let boxed = has_box(node);
+    if boxed {
         tick_box(p, pos2(x + 20.0, row.center().y), !off);
     }
     let colour = match (off, current) {
@@ -1516,12 +1522,12 @@ fn tree_rows(
     };
     let font = crate::qt::font(ui);
     if parcel {
-        pack_words(p, pos2(x + PACK_TEXT_X, row.center().y), Align2::LEFT_CENTER, shown_name(node), font.size, colour);
+        pack_words(p, pos2(x + if boxed { PACK_TEXT_X } else { 14.0 }, row.center().y), Align2::LEFT_CENTER, shown_name(node), font.size, colour);
     } else {
         p.text(pos2(x + 14.0, row.center().y), Align2::LEFT_CENTER, shown_name(node), font, colour);
     }
     let resp = match &node.pack {
-        Some(pack) if parcel => resp.on_hover_text(format!("{pack}: {} files\n{}", node.held, if off { "Not shown: tick to show them" } else { "Untick to leave them out of the Asset Browser" })),
+        Some(pack) if parcel => resp.on_hover_text(format!("{pack}: {} files\n{}", node.held, if !boxed { "Always shown" } else if off { "Not shown: tick to show them" } else { "Untick to leave them out of the Asset Browser" })),
         _ => resp,
     };
     if let Some(pack) = node.pack.as_ref().filter(|_| parcel) {
@@ -1540,7 +1546,7 @@ fn tree_rows(
     if resp.clicked() {
         let at = resp.interact_pointer_pos().map_or(f32::MAX, |q| q.x);
         let on_arrow = at < x + 12.0;
-        if parcel && !on_arrow && at < x + 29.0 {
+        if boxed && !on_arrow && at < x + 29.0 {
             *act = node.pack.clone().map(PackAct::Toggle);
             return;
         }

@@ -424,16 +424,22 @@ impl Filters {
 /// The packs unticked in the folder panel, by file name (Rust only, owner).
 pub type HiddenPacks = std::collections::BTreeSet<String>;
 
+/// The pack that is never hidden (owner): Clip, NoDraw and the like, which
+/// every map needs.
+pub fn always_shown(pack: &str) -> bool {
+    pack.eq_ignore_ascii_case("editor_tools.fiopak")
+}
+
 /// `[AssetBrowser] hidden_packs`: file names with `|` between, which no
 /// Windows file's name has.
 pub fn hidden_packs(text: &str) -> HiddenPacks {
     let list = crate::settings::get_ini(text, SECTION, HIDDEN_PACKS_KEY).unwrap_or_default();
-    list.split('|').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
+    list.split('|').map(str::trim).filter(|n| !n.is_empty() && !always_shown(n)).map(str::to_string).collect()
 }
 
-/// "Show only this": every other pack unticked. Loose files are in none.
+/// "Show only this": every other pack that can be is unticked. Loose files are in none.
 pub fn only_pack(index: &AssetIndex, pack: &str) -> HiddenPacks {
-    index.user_packs().into_iter().filter(|p| p != pack).collect()
+    index.user_packs().into_iter().filter(|p| p != pack && !always_shown(p)).collect()
 }
 
 /// Leave out what is in an unticked pack. `pack`: the one whose files are

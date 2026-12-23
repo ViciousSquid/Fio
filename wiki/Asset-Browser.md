@@ -8,7 +8,7 @@ The **Asset Browser** is the dock under the 3D view where textures, models, maps
 
 ***Bold italics*** mark what is in a pack: the pack's own name in the folder panel and in the lists of maps and sounds, and a tile's name. A texture in a pack has a thin orange border as well. Point at a tile or a row for the pack's file. Anything in plain letters is a file of its own.
 
-**Each pack has a checkbox** in the folder panel, ticked to begin with. Untick it, and nothing in that pack is shown in the Asset Browser: not its textures, models or sounds, nor its maps in the Maps tab. Tick it to have them back. Right-click a pack for **Show only this**, which unticks every other pack (files of their own stay), and **Show all packs**. Fio remembers the choice. Only the browser is affected: what is in the world already stays as it is.
+**Each pack has a checkbox** in the folder panel, ticked to begin with. Untick it, and nothing in that pack is shown in the Asset Browser: not its textures, models or sounds, nor its maps in the Maps tab. Tick it to have them back. Right-click a pack for **Show only this**, which unticks every other pack (files of their own stay), and **Show all packs**. **editor_tools**, with Clip, NoDraw and the like, has no checkbox: it is always shown. Fio remembers the choice. Only the browser is affected: what is in the world already stays as it is.
 
 **Thumbnail size** is Medium, Small or Smallest (the default). Choose it from **View > Thumbnail Size**. The choice is saved as `[AssetBrowser] thumbnail_size`.
 

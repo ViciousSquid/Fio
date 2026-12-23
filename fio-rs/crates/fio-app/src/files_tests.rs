@@ -198,7 +198,11 @@ fn a_theme_packs_maps_come_and_go_with_it() {
     std::fs::copy(&pack, &other).unwrap();
     let two = fio_app::asset_index::AssetIndex::scan(&dir);
     assert_eq!(ab::only_pack(&two, "theme_test.fiopak").into_iter().collect::<Vec<_>>(), ["other.fiopak"]);
-    std::fs::remove_file(&other).unwrap();
+    std::fs::rename(&other, dir.join("assets/editor_tools.fiopak")).unwrap();
+    let tools = fio_app::asset_index::AssetIndex::scan(&dir);
+    assert!(ab::only_pack(&tools, "theme_test.fiopak").is_empty(), "never hidden");
+    assert!(ab::hidden_packs("[AssetBrowser]\nhidden_packs = editor_tools.fiopak\n").is_empty());
+    std::fs::remove_file(dir.join("assets/editor_tools.fiopak")).unwrap();
 
     // Opened by its name, and led to in Play.
     a.console_submit("map next");
