@@ -1,15 +1,28 @@
 # For the audit: Fio 4.0, frozen 23 December 2026
 
-**The frozen build is `a58bff66`.** Later commits add three things the owner approved after the freeze (`STATUS.md`): a map's
-own death screen, the player seen in cutscenes, and a bar element for GUIs. This report is about the frozen build.
+**The frozen build is `94649213`.** Later commits only change documents, unless said here. It takes the place of `a58bff66`; what
+came between, `git log a58bff66..94649213`, all asked for by the owner:
 
-**One fault in the frozen build, found and mended since:** when a map runs so many console commands at once that they take
+| | Where |
+|---|---|
+| **Terrains on top of others**, with solid strata walls; Blocks terrain has them too | `fio-sim/src/terrain/stack.rs`, `fio-diff/tests/terrain_stack.rs` |
+| **Terrain Editor** in four tabs; the Vertex, Edge and Face tools on terrain; heightmap export | `fio-app/src/terrain_parts.rs`, `fio-sim/src/terrain/parts.rs`, `export.rs` |
+| **Packs with maps in them**, and the 1970s as one pack. A map of a pack is a stranger's file, read as a loose one is; names in it cannot lead out of `maps/` | `fio-format/src/pack_maps.rs` |
+| Panels in windows of their own; the console pinned in Play | `fio-app/src/panel_windows.rs`, `STATUS.md` |
+| Characters: Marine, Hazmat and Brute, chosen for each player | `fio-app/src/settings_ui.rs`, wiki `Player-Start` |
+| A map's own death screen, the player in cutscenes, a bar element for GUIs | `STATUS.md` |
+
+Known and not mended: the navigation mesh does not know that smooth strata walls lean out past their edge; the sides of a hole
+cut within a terrain are ground, so a player is lifted up them (as in Python); cutting with Subtract makes level steps, not
+slopes; terrain points move up and down only. Panel windows were tried on Linux (X11) alone.
+
+**One fault in `a58bff66`, mended in `ac073e08`:** when a map runs so many console commands at once that they take
 more than a tenth of a second, the rest wait for the next frame, and up to a frame's ticks went by before them; none should
 (`finish_ticks`, `fio-app/src/main.rs`). It came out of a Windows test that failed once on a slow disk; that failure itself was
 the test's, which did not wait.
 
-**After it, the whole of the Python source was compared again, and gaps were closed** (`PARITY.md`, "The whole of the Python
-source, compared again"). `git log a58bff66..` has them. Those that reach furthest: aiming in turned gravity
+**The whole of the Python source was compared again, and gaps were closed** (`PARITY.md`, "The whole of the Python
+source, compared again"). Those that reach furthest: aiming in turned gravity
 (`fio-sim/src/combat.rs`), LogicState stores that cross to another world (`fio-sim/src/index.rs`, `fio-app/src/level_change.rs`),
 Big World's radii per player (`fio-sim/src/streaming.rs`, `streaming/fit.rs`) and a reader of Ogg files, which strangers may
 make (`fio-audio/src/ogg.rs`; new library: `lewton`). Not tested of these: the crash log on a real Windows crash of a driver;
@@ -17,7 +30,7 @@ Big World with one player overhead and the other not, on a screen. Known: a wire
 the world's up, in turned gravity too; a save holds its own world's LogicStates only, so those of the others are lost when it is
 loaded after a restart (Python the same).
 
-What changed since the last frozen build (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
+What follows was written for `a58bff66`: what changed since the build frozen before it (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
 has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: `wiki/`.
 
 ## What is new
