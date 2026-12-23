@@ -269,7 +269,7 @@ impl PlaySession {
             _ => None,
         };
         let step = Step {
-            feet: [body.pos.x as f64, body.pos.y as f64 - body.height / 2.0, body.pos.z as f64],
+            feet: [body.pos.x as f64, body.pos.y as f64 - body.half.y as f64, body.pos.z as f64],
             // (Flying about with physics off, or swimming, leaves nothing.)
             on_ground: body.on_ground && body.physics_enabled && !body.swimming,
             portal,
