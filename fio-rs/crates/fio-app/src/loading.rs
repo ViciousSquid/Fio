@@ -226,17 +226,17 @@ impl App {
                 self.go_to_level(ed, Some(source), name, &spawn, from_game)
             }
             Then::Open => {
-                self.take_up(ed, &source);
+                self.take_up(ed, &source, true);
                 true
             }
             Then::Package => {
-                self.take_up(ed, &source);
+                self.take_up(ed, &source, true);
                 self.start_package();
                 true
             }
             Then::Save(save) if save.in_play() => self.go_to_save(ed, &source, save),
             Then::Save(save) => {
-                self.take_up(ed, &source);
+                self.take_up(ed, &source, true);
                 self.play_save(save, true);
                 true
             }
@@ -253,22 +253,25 @@ impl App {
         }
         let held = self.saves.take_held();
         let two = self.session.as_ref().is_some_and(|s| s.players.len() > 1);
+        let view = self.view_hold.take();
         if self.playing() {
             self.toggle_play();
         }
         if !self.untouched_generated() {
             self.keep_unsaved_work();
         }
-        self.take_up(ed, source);
+        self.take_up(ed, source, !save.by_map());
         self.play_save(save, true);
         if two && self.playing() {
             self.toggle_split_screen();
         }
+        self.view_goes_on(view);
         self.saves.hold_again(held);
         true
     }
 
-    fn take_up(&mut self, ed: Editor, source: &Source) {
+    /// `chosen`: by the user, not by a map.
+    fn take_up(&mut self, ed: Editor, source: &Source, chosen: bool) {
         if self.playing() {
             self.toggle_play();
         }
@@ -278,7 +281,9 @@ impl App {
         self.let_go_of_code();
         match source {
             Source::File(path) => {
-                self.note_recent(path);
+                if chosen {
+                    self.note_recent(path);
+                }
                 self.ui.status = format!("Opened {}", path.display());
             }
             Source::Package(session, _) => self.ui.status = format!("Opened {}", session.title),

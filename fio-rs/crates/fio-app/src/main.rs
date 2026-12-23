@@ -146,6 +146,7 @@ mod sheet2d;
 mod ui;
 mod view2d_tools;
 mod view3d_tools;
+mod view_hold;
 mod view_messages;
 mod view_overlay_ui;
 mod view_tip;
@@ -218,6 +219,8 @@ pub(crate) struct App {
     pub(crate) next_spawn: Option<String>,
     /// Whether the console command being run is the map's own.
     pub(crate) map_command: bool,
+    /// The view as it was before the map's commands changed it.
+    pub(crate) view_hold: Option<Box<view_hold::Hold>>,
     /// The console's `each`, while it runs.
     pub(crate) each: Option<console_each::Each>,
     pub(crate) scene: Scene,
@@ -747,6 +750,7 @@ impl App {
             }
             self.audio.stop_all(None);
             self.end_debug_draw();
+            self.give_back_view();
             // (A map may have changed them for its Play.)
             let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
             if let Some(g) = self.gfx_home() {
@@ -782,11 +786,11 @@ impl App {
             self.ed.end_bend(true);
             self.freelook = false;
             self.rmb_look = false;
+            self.keep_work_from_code();
             // Every file the world and the engine name, looked for now: some
             // are asked for only later (a weapon-switch sound).
             self.scan_missing_files();
             // The level's speaker sounds and music, decoded as Play starts.
-            self.keep_work_from_code();
             self.audio.begin_level(&self.ed.world);
             self.ed.world.physics_off = !self.ui.settings.prefs.physics;
             // The logic's `debug_log` lines go to the console.
@@ -1957,6 +1961,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         root,
         next_spawn: None,
         map_command: false,
+        view_hold: None,
         each: None,
         scene,
         ui: ui::UiState::new(settings),
@@ -2451,6 +2456,7 @@ fn main() {
         root,
         next_spawn: None,
         map_command: false,
+        view_hold: None,
         each: None,
         scene,
         ui: ui::UiState::new(settings),

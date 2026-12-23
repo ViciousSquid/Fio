@@ -64,7 +64,11 @@ impl App {
     /// `handle_command(line, from_map)`.
     pub(crate) fn console_command(&mut self, line: &str, from_map: bool) {
         let mark = self.ui.console.mark();
-        self.run_console_command(line, from_map);
+        if from_map {
+            self.hold_view(line, |a| a.run_console_command(line, true));
+        } else {
+            self.run_console_command(line, false);
+        }
         // Its answer is there: what it did is not told again.
         if self.ui.console.mark() > mark {
             self.ui.last_status.clone_from(&self.ui.status);
@@ -128,7 +132,7 @@ impl App {
             "list" | "ents" | "ls" | "entities" => self.cmd_list(),
             "ent" | "info" => self.cmd_info(a),
             "get" | "getprop" => self.cmd_get(a),
-            "set" | "setprop" => self.cmd_set(a),
+            "set" | "setprop" => self.cmd_set(a, from_map),
             "fire" | "ent_fire" => self.cmd_fire(a),
             "send" => self.cmd_send(a),
             "toggle" => {
@@ -561,7 +565,7 @@ impl App {
         }
     }
 
-    fn cmd_set(&mut self, a: &str) {
+    fn cmd_set(&mut self, a: &str, from_map: bool) {
         let mut it = a.splitn(3, char::is_whitespace).filter(|s| !s.is_empty());
         let (Some(name), Some(key), Some(value)) = (it.next(), it.next(), it.next()) else {
             return self.log("Error", "Usage: setprop <entity> <key> <value>");
@@ -572,6 +576,9 @@ impl App {
         };
         if key == "id" {
             return self.log("Error", "An object's UUID never changes: connections go by it");
+        }
+        if from_map && fio_sim::game_host::protected(key) {
+            return self.log("Error", format!("setprop: '{key}' is not for a map to set"));
         }
         let current = self.record_of(o).and_then(|r| r.get(key)).cloned();
         let v = fio_sim::game_host::as_stored(current.as_ref(), value);

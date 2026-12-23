@@ -133,6 +133,7 @@ impl App {
         let (game, carry, data) = (self.game_home(), self.game_leaves(), self.game_code.data.take());
         // Everyone goes along, armed as they are.
         let loadouts: Vec<_> = self.session.iter().flat_map(|s| s.players.iter().map(|p| p.arms.loadout())).collect();
+        let view = self.view_hold.take();
         if was_playing {
             self.toggle_play();
         }
@@ -147,8 +148,9 @@ impl App {
         self.ed = next;
         self.after_load();
         match &source {
-            Some(Source::File(p)) => self.note_recent(p),
-            Some(Source::Package(..)) => {}
+            // (Where a map leads is not what the user opened.)
+            Some(Source::File(p)) if !from_game => self.note_recent(p),
+            Some(_) => {}
             None => {
                 self.ui.generated = Some(self.ed.undo_serial());
                 self.game_code.made_by = game.filter(|_| from_game);
@@ -169,6 +171,7 @@ impl App {
                 }
             }
         }
+        self.view_goes_on(view);
         match (&source, was_playing && !can_start) {
             (_, true) => self.say(ToastLevel::Warning, format!("Loaded {name}; Play stopped: it has no Player Start")),
             (Some(_), _) => self.say(ToastLevel::Success, format!("Loaded {name}")),

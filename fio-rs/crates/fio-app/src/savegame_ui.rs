@@ -55,6 +55,8 @@ pub(crate) struct ReadSave {
     data: Arc<Map>,
     /// Play goes to its world, with no question: a load in a game.
     in_play: bool,
+    /// And a map's logic, or the game's code, asked for it.
+    by_map: bool,
 }
 
 impl ReadSave {
@@ -63,6 +65,10 @@ impl ReadSave {
     }
     pub(crate) fn in_play(&self) -> bool {
         self.in_play
+    }
+
+    pub(crate) fn by_map(&self) -> bool {
+        self.by_map
     }
     fn into_data(self) -> Map {
         Arc::try_unwrap(self.data).unwrap_or_else(|shared| (*shared).clone())
@@ -457,9 +463,7 @@ impl App {
         let map = self.ed.path.as_deref().map(file_name).unwrap_or_default();
         let stem = map.rsplit_once('.').map_or(map.as_str(), |(s, _)| s);
         let stem = if stem.is_empty() { "untitled" } else { stem };
-        let stem: String =
-            stem.chars().map(|c| if c.is_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect();
-        format!("map-{stem}-")
+        stem.chars().map(|c| if c.is_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect()
     }
 
     /// The slot of `game` that `name` is; to load, the open map's own from
@@ -591,7 +595,7 @@ impl App {
         let world = self.game().and_then(|g| g.world(&name));
         match world.filter(|_| whose != Whose::Map) {
             Some(world) if !self.is_open_world(&world) => {
-                let save = ReadSave { path, data: Arc::new(data), in_play: true };
+                let save = ReadSave { path, data: Arc::new(data), in_play: true, by_map: whose != Whose::Mine };
                 if !self.load(world, crate::loading::Then::Save(save)) && self.pause.is_some() {
                     self.refresh_slots("Load failed (see the console)".into());
                 }
@@ -672,7 +676,7 @@ impl App {
                 match (result, self.saves.in_game.take()) {
                     (Ok(data), Some((whose, origin))) => self.load_in_game(path, data, whose, origin),
                     (Err(e), Some((_, origin))) => self.load_failed(format!("Load failed: {e}"), origin),
-                    (Ok(data), None) => self.load_from_editor(ReadSave { path, data: Arc::new(data), in_play: false }),
+                    (Ok(data), None) => self.load_from_editor(ReadSave { path, data: Arc::new(data), in_play: false, by_map: false }),
                     (Err(e), None) => self.log("Error", format!("load failed: {e}")),
                 }
             }
@@ -694,7 +698,7 @@ impl App {
                         // The question needs the mouse.
                         self.grab(false);
                         self.want_grab = false;
-                        self.ui.dialog = Dialog::ForceDelta(ReadSave { path, data: Arc::new(data), in_play: false }, refusal);
+                        self.ui.dialog = Dialog::ForceDelta(ReadSave { path, data: Arc::new(data), in_play: false, by_map: false }, refusal);
                     }
                     Err(Refused::Because(e)) => self.load_failed(e, origin),
                 }

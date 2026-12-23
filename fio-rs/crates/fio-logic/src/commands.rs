@@ -10,7 +10,7 @@
 /// What a map may run.
 pub const MAP_MAY: &[&str] = &[
     // The console, and what there is.
-    "help", "clear", "list", "ents", "ls", "entities", "ent", "info", "get", "getprop", "connections", "list_connections",
+    "help", "list", "ents", "ls", "entities", "ent", "info", "get", "getprop", "connections", "list_connections",
     "outputs", "inputs", "missing", "pos", "saves", "listsaves", "portal_list", "phys_info", "r_list", "r_info",
     "r_presentation",
     // Things and wires.
@@ -35,10 +35,11 @@ pub const MAP_MAY: &[&str] = &[
 ];
 
 /// `USER_ONLY_COMMANDS`: what only the user may: it writes a file or a
-/// setting, ends the program or the Play, or waits for the user's hand.
-pub const USER_ONLY: [&str; 13] = [
+/// setting, ends the program or the Play, waits for the user's hand, or takes
+/// away what the console has told them.
+pub const USER_ONLY: [&str; 14] = [
     "bind", "r_renderer", "phys_mode", "vsync", "r_vsync", "quit", "botdebug", "monsterdebug", "condump",
-    "r_nativekiosk", "play", "stop", "pick",
+    "r_nativekiosk", "play", "stop", "pick", "clear",
 ];
 
 /// Whether `cmd`, a command's word in lower case, is refused to a map: one

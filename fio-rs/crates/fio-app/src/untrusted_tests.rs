@@ -502,3 +502,146 @@ fn a_games_flood_leaves_the_user_able_to_stop() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// What an object is, how it is wired and what the engine keeps are not a
+/// map's to write by `setprop`; the user may.
+#[test]
+fn a_maps_setprop_keeps_to_what_a_game_may_write() {
+    let (mut a, dir) = app("setprop");
+    a.toggle_play();
+    let lamp = |a: &App| {
+        let row = (0..a.ed.world.things.len()).find(|r| *a.ed.world.things.ids[*r] == *"t-lamp").unwrap();
+        fio_json::dumps_compact(&fio_json::Value::Object(a.ed.world.things.props[row].clone()))
+    };
+    let was = lamp(&a);
+    for line in ["type monster", "io_connections []", "_kept 1", "id x", "bw_active false"] {
+        from_map(&mut a, [format!("setprop lamp {line}"), format!("set t-lamp {line}"), format!("each light setprop {line}")]);
+        a.console_command(&format!("setprop lamp {line}"), true);
+        assert_eq!(lamp(&a), was, "{line}");
+    }
+    assert!(said(&a).contains("'_kept' is not for a map to set"), "{}", said(&a));
+    from_map(&mut a, ["setprop lamp intensity 3".to_string()]);
+    assert_ne!(lamp(&a), was);
+    a.console_submit("setprop lamp _kept 1");
+    assert!(lamp(&a).contains("_kept"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_map_does_not_clear_the_console() {
+    let (mut a, dir) = app("clear");
+    a.toggle_play();
+    a.log("Info", "before");
+    from_map(&mut a, ["clear".to_string()]);
+    assert!(said(&a).contains("before") && said(&a).contains("'clear' cannot be run by map logic"));
+    a.console_submit("clear");
+    assert!(!said(&a).contains("before"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The recent files are those the user opened.
+#[test]
+fn where_a_map_leads_is_no_recent_file() {
+    let (mut a, dir) = app("recent");
+    a.ui.settings.path = dir.join("settings.ini");
+    std::fs::write(&a.ui.settings.path, "[Settings]\nx = 1\n").unwrap();
+    std::fs::write(a.root.join("maps/two.json"), MAP).unwrap();
+    std::fs::write(a.root.join("maps/three.json"), MAP).unwrap();
+    let before = a.ui.settings.read_text();
+    a.toggle_play();
+    from_map(&mut a, ["map two".to_string()]);
+    assert!(a.ed.path.as_ref().unwrap().ends_with("two.json"));
+    let change = LevelChange { target_map: Some("maps/three.json".into()), destination_spawn: String::new(), generate: false, generator_params: None };
+    a.follow_level_change(change);
+    assert!(a.ed.path.as_ref().unwrap().ends_with("three.json"));
+    assert_eq!(a.ui.settings.read_text(), before);
+    a.console_submit("map two");
+    assert!(a.ui.settings.read_text().contains("two.json"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// How the user has the view set, as `r_list` and its like would say.
+fn view(a: &App) -> String {
+    let (v, h) = (&a.ui.view_distance, &a.play_hud.look);
+    let look = (h.style, h.font, h.opacity, h.fade, h.show_fps, h.runtime_visible);
+    let scene = (a.scene.water_cheap, a.scene.no_reflections, a.scene.placed.fade);
+    let ui = (a.ui.display, a.ui.display_before, a.ui.camera_mode);
+    format!("{v:?} {look:?} {scene:?} {ui:?} {} {:?}", a.tools.sounds, a.collision.vis)
+}
+
+const VIEW: [&str; 17] = [
+    "r_viewdistance 900", "r_distancefog off", "r_fogstart 10", "r_fogend 200", "r_fogdensity 3", "r_fogcolor 1 0 0", "ambient 0.9",
+    "wireframe on", "waterquality", "reflections off", "decalfade 300", "debugsounds on", "showcollision all", "hudstyle 2",
+    "hudopacity 20", "hudfade", "fps",
+];
+
+/// What a map sets of the view is for its Play; what the user sets stays.
+#[test]
+fn a_maps_view_settings_end_with_its_play() {
+    let (mut a, dir) = app("view");
+    // (Play begins with the HUD as the settings have it.)
+    a.toggle_play();
+    let (before, had) = (view(&a), a.ui.view_distance.clone());
+    from_map(&mut a, VIEW.iter().map(|l| l.to_string()).chain(["cam 2 0".into()]));
+    from_map(&mut a, ["r_fogcolor 0 1 0".to_string(), "r_viewdistance 700".into()]);
+    let set = view(&a);
+    assert_ne!(set, before);
+    // On another level of it they are as it set them.
+    std::fs::write(a.root.join("maps/two.json"), MAP).unwrap();
+    let fog = a.ui.view_distance.clone();
+    from_map(&mut a, ["map two".to_string()]);
+    assert!(a.playing() && a.ed.path.as_ref().unwrap().ends_with("two.json"));
+    assert_eq!(a.ui.view_distance, fog);
+    a.toggle_play();
+    assert_eq!(view(&a), before);
+    // The user's own word, before the map's and after it.
+    a.toggle_play();
+    a.console_submit("r_fogstart 50");
+    from_map(&mut a, ["r_fogstart 10".to_string(), "r_fogend 200".into(), "r_viewdistance 900".into()]);
+    a.console_submit("r_fogend 600");
+    a.toggle_play();
+    let v = &a.ui.view_distance;
+    assert_eq!((v.fog_start(), v.fog_end(), v.distance()), (Some(50.0), Some(600.0), had.distance()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Links a stranger packed in their assets lead no reader out, and no list
+/// has what is behind them.
+#[cfg(unix)]
+#[test]
+fn assets_that_are_links_out_of_the_project_are_not_there() {
+    use std::os::unix::fs::symlink;
+    let (mut a, dir) = app("links");
+    let textures = a.root.join("assets/textures");
+    std::fs::create_dir_all(&textures).unwrap();
+    std::fs::create_dir_all(a.root.join("assets/sounds")).unwrap();
+    std::fs::create_dir_all(dir.join("own")).unwrap();
+    std::fs::copy(dir.join("mine.png"), dir.join("own/deep.png")).unwrap();
+    std::fs::copy(dir.join("mine.png"), textures.join("real.png")).unwrap();
+    std::fs::write(dir.join("own/a.wav"), "RIFF").unwrap();
+    symlink("../../../mine.png", textures.join("out.png")).unwrap();
+    symlink("../../../own", textures.join("own")).unwrap();
+    symlink("../../../own/a.wav", a.root.join("assets/sounds/a.wav")).unwrap();
+    symlink("../../scene.json", a.root.join("cutscenes/scene.json")).unwrap();
+    // Round and round, twice over.
+    for name in ["round", "again"] {
+        symlink(".", textures.join(name)).unwrap();
+    }
+    let index = a.ui.assets.fresh_index(&a.root);
+    let mut assets = fio_sim::assets::Assets::new(&a.root);
+    assert!(index.bytes("assets/textures/real.png").is_some() && assets.exists("assets/textures/real.png"));
+    for out in ["assets/textures/out.png", "assets/textures/own/deep.png"] {
+        assert!(index.bytes(out).is_none() && !index.exists(out) && assets.bytes(out).is_none(), "{out}");
+    }
+    let names = |all: Vec<String>| all.iter().filter(|n| n.contains("deep") || n.contains("own")).count();
+    for loose in [true, false] {
+        assert_eq!(names(fio_app::asset_browser::files_under(&index, "assets/textures", &["png", ".png"], loose)), 0);
+    }
+    assert_eq!(fio_app::forms::asset_files(&a.root, "assets/textures", &["png"]), ["assets/textures/real.png"]);
+    assert!(fio_sim::cutscene::cutscene_file_path(&a.root, "cutscenes/scene.json").is_none());
+    a.audio.view.library.get("a.wav");
+    assert!(a.audio.view.library.get("assets/sounds/a.wav").is_none());
+    a.drain_missing();
+    assert!(said(&a).contains("'assets/textures/out.png' was not opened"), "{}", said(&a));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
