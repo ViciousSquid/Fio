@@ -61,7 +61,7 @@ fn apply(
 fn work(o: &mut Owned, w: Work) -> Report {
     let outcomes = apply(&mut o.ed, o.session.as_mut(), w.commands);
     let ticks = match (w.advance, o.session.as_mut()) {
-        (Some((dt, held)), Some(s)) => s.advance(&mut o.ed.world, dt, held),
+        (Some((dt, held)), Some(s)) => s.advance_to_commands(&mut o.ed.world, dt, held),
         _ => 0,
     };
     // Editing: the collision grid's per-brush data follows the edits here,

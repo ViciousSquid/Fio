@@ -105,6 +105,12 @@ pub struct GameState {
     pub level_change: Option<LevelChange>,
     /// `game_state.queue_console_command`.
     pub console_commands: Vec<String>,
+    /// How many of them, the first, have yet to be run before the next tick:
+    /// there were too many for one frame.
+    pub commands_due: usize,
+    /// How many of them, those next, were asked for by commands run after
+    /// the tick of that number: they wait until the next is over.
+    pub commands_held: (u64, usize),
     /// How many inputs no system took: always 0.
     pub unported_inputs: u64,
     /// Props told to `Drop` since the hands last looked.
