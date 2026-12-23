@@ -208,7 +208,7 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
             "$f ".repeat(20_001)
         ),
     );
-    too("functions", "(func)".repeat(10_001));
+    too("functions", "(func)".repeat(limits::FUNCTIONS as usize + 1));
     too("globals", "(global i32 (i32.const 0))".repeat(1_001));
     too(
         "types",
@@ -254,8 +254,8 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
         r#"(import "fio" "time" (func (result f64)))"#.repeat(65),
     );
     too(
-        "bytes of functions",
-        format!("(func {})", "nop ".repeat(limits::CODE_BYTES)),
+        "too large",
+        format!("(func {})", "nop ".repeat(limits::MODULE_BYTES)),
     );
     assert!(refused(&vec![0; limits::MODULE_BYTES + 1]).contains("too large"));
     assert!(begun.elapsed().as_secs() < 60);
@@ -1455,14 +1455,14 @@ fn measure() {
             "plain",
             functions(
                 1,
-                &"(local.set 1 (i32.add (local.get 0) (local.get 1)))".repeat(290_000),
+                &"(local.set 1 (i32.add (local.get 0) (local.get 1)))".repeat(1_050_000),
             ),
         ),
         (
             "blocks over values",
             functions(
                 1,
-                &format!("{gets} {} {drops}", "block end ".repeat(500_000)),
+                &format!("{gets} {} {drops}", "block end ".repeat(2_000_000)),
             ),
         ),
         (
@@ -1471,7 +1471,7 @@ fn measure() {
                 1,
                 &format!(
                     "{} {drops}",
-                    format!("{gets} (local.set 0 (i32.const 1)) {drops}").repeat(1_300)
+                    format!("{gets} (local.set 0 (i32.const 1)) {drops}").repeat(5_200)
                 ),
             )
             .replace(&format!("{drops} {drops})"), &format!("{drops})")),
@@ -1479,7 +1479,7 @@ fn measure() {
         (
             "deep blocks",
             functions(
-                100,
+                1_000,
                 &format!("{} {}", "block ".repeat(1_990), "end ".repeat(1_990)),
             ),
         ),
@@ -1494,7 +1494,7 @@ fn measure() {
                         "block (br_table {} (local.get 0)) end ",
                         "100 ".repeat(1_000)
                     )
-                    .repeat(1_900),
+                    .repeat(7_600),
                     "end ".repeat(120)
                 ),
             ),
@@ -1506,7 +1506,7 @@ fn measure() {
                 "i32 ".repeat(10_000),
                 "nop ".repeat(50)
             )
-            .repeat(9_000),
+            .repeat(39_000),
         ),
     ] {
         let Ok(wasm) = wat::parse_str(format!(
