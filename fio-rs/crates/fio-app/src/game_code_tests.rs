@@ -618,3 +618,42 @@ fn the_code_reads_its_data_in_project_and_package() {
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(away).unwrap();
 }
+
+/// What is not saved is in the autosave file before the code runs, whatever
+/// the periodic autosave is set to.
+#[test]
+fn unsaved_work_is_kept_before_the_code_runs() {
+    let kept = |a: &mut App| -> Option<String> {
+        let file = a.autosave.path(&a.root, a.ed.path.as_deref());
+        let held = std::fs::read_to_string(&file).ok();
+        let said = a.ui.console.entries().iter().any(|e| e.plain().contains(&file.file_name().unwrap().to_string_lossy().into_owned()));
+        assert_eq!(said, held.is_some());
+        held
+    };
+    let (mut a, dir, _) = app("kept", Some("x"));
+    let map = std::fs::read(dir.join("maps/start.json")).unwrap();
+    // Nothing is unsaved.
+    a.toggle_play();
+    assert!(has_game(&a) && kept(&mut a).is_none());
+    a.toggle_play();
+    a.console_submit("spawn light");
+    assert!(a.ed.is_modified());
+    // Its code is not to run.
+    a.ui.settings.prefs.run_game_code = false;
+    a.toggle_play();
+    assert!(kept(&mut a).is_none());
+    a.toggle_play();
+    a.ui.settings.prefs.run_game_code = true;
+    a.toggle_play();
+    assert!(has_game(&a) && kept(&mut a).unwrap().contains("light"));
+    a.toggle_play();
+    assert!(a.ed.is_modified(), "it is still not saved");
+    assert_eq!(std::fs::read(dir.join("maps/start.json")).unwrap(), map);
+    std::fs::remove_dir_all(&dir).unwrap();
+    // A map without code does not wait.
+    let (mut a, dir, _) = app("kept-none", None);
+    a.console_submit("spawn light");
+    a.toggle_play();
+    assert!(a.playing() && kept(&mut a).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -9,7 +9,7 @@
 //! | `ground` | the height of what is under it, terrain or solid |
 //! | `fits:<who>` | its body has room where that is |
 //! | `nearest:<kind>` | the UUID of the nearest one of that kind |
-//! | `prop:<key>` | a property of its own |
+//! | `prop:<key>` | a property of its own, but for the engine's (`_...`) |
 //!
 //! `<who>` is `player` (or `!player`, `!player2`), a name or a UUID.
 
@@ -122,6 +122,8 @@ impl Host<'_> {
                 }
                 near.map(|(_, r)| StateValue::Str(t.ids[r].to_string()))
             }
+            // (What the engine keeps for itself is nobody's to ask.)
+            "prop" if of.starts_with('_') => None,
             "prop" => match player_word(who) {
                 Some(id) => {
                     let v = &self.players.named(id)?.vitals;
