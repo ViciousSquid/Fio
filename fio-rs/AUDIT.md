@@ -1,0 +1,75 @@
+# For the audit: Fio 4.0, frozen 23 December 2026
+
+What changed since the last frozen build (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
+has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: `wiki/`.
+
+## What is new
+
+| | Where |
+|---|---|
+| **Navigation**: meshes, patrols and mover paths in one tab; recorded by walking; suggestions; shown in Play (N, [ and ]); monsters go round walls, through doors and portals, and in lifts | `fio-nav`, `fio-ai/src/nav.rs`, `fio-sim/src/nav.rs`, `fio-app/src/nav_*.rs`, wiki `Navigation` |
+| **A game's own code** from its `.fiopak`, in a sandbox: data files, `near` and `sees` for crowds, helpers on other cores, up to 16 MB saved | `fio-game`, `sdk/`, wiki `Game-Code` |
+| **An example Deathmatch**, whole: map, bots, scoreboard, matches | `sdk/examples/deathmatch` |
+| A GUI on the player's screen; keys passed to the game; the game asked before a hit lands; OnDeath, OnDamaged and OnPlayerDeath say who | wiki `GUI-Editor`, `Player-Start`, `Monster` |
+| Monsters stand on terrain; water's caustics fall on bodies; the cutscene camera has the view | |
+| Editor: the Hammer-inspired layout; a monster's AI tab; the Curves tab with Pipe Bender; the shape buttons in the 3D view; Snap to Grid; Settings without a restart; SysMon 180 wide | |
+| LogicState holds 100 keys by default (25 before) | |
+
+## Older maps play as they did
+
+The same program (`fio-diff/tests/play_digest.rs`) played every shipped map, 58 test maps and 46 made for it in both
+versions: 60 s each, 5 minutes for 16 of them, scripted players, 1 and 8 workers, the whole state compared every second.
+The only differences, each traced to its commit by switching it off:
+
+1. Monsters over terrain stand on it (BigWorld_streaming_test and Topdown_example, of the shipped maps).
+2. A barrel's hard landing is always noticed. Some falls from very high did nothing before. The speeds (450 and 950 units a
+   second) are as they were. No shipped map has explosive barrels.
+3. A LogicState with no Capacity set takes 100 keys before it is full.
+4. `{value}` on OnDeath, OnDamaged and OnPlayerDeath is who did it, where it was empty.
+
+By reading, not run: a map may no longer run the console's `clear`. A map saves to the same bytes as before. A tick takes the
+same time, within the noise of the measurement.
+
+## What was attacked, and what broke
+
+Two reviewers, separately, tried to break out of the sandbox and to bring Fio down with hostile maps, packages, saves,
+pictures, sounds, models, navigation files and game code. **The sandbox held.** What they found was in Fio around it, and
+is mended, each with a test:
+
+- Paths and links that led out of the project were followed.
+- Settings a map changed stayed changed; maps could clear the console and fill the recent files.
+- Floods of deliveries, commands, values and things made had no end; commands ran on after Stop.
+- Tiny files that claimed to be vast (a 50-byte GIF, a 400 KB sound, deep or many-keyed JSON) ended or froze Fio.
+- Objects put absurdly far away overflowed the grid; one cheap `near` could loop for ever.
+- Two maps of one name in different folders shared their save slots.
+
+The example game found four more: an exported game had no navigation; nor had a project outside Fio's folder; saves forgot
+monsters' routes; and a game's commands gave other results at other frame rates.
+
+Fuzzing at the end was clean: 25 maps, 2,000 rounds each, with and without game code, 11 seeds in release and 5 with every
+check on; 96,000 damaged saves; 135,000 damaged maps; 8,690 damaged packages.
+
+What may be said: "A game's own code runs in a sandbox. It is given no way to read your files, use the internet or run other
+programs." It may not be said of a whole package, whose pictures, sounds, models and maps Fio's ordinary loaders read.
+
+**The interpreter** is never made unless a game brings code (`give_game_code`, `fio-app/src/game_code_ui.rs`): checked
+with breakpoints on its constructors.
+
+## Limits to know
+
+- 200 monsters on a 10,000-node mesh: no tick over 4 ms. A 40,000-node mesh whose links a wire switches every tick: some 14 ms,
+  once or twice. Long ways take some ticks to find; on 2,000 nodes and more a switched link may take half a second to be noticed.
+- A map's `each` stops at a time limit, so what it reaches can differ on a slow machine.
+- The other limits: wiki `Map-format-(.json)` and `sdk/README.md`.
+- What a game still cannot do: have bots follow an order and fight at once; ask the mesh for a way; find an object by its
+  name; change the DIED screen. A project outside Fio's folder has no assets or cutscenes of its own (by reading).
+
+## Not tested
+
+- By hand on a real graphics card: all of this. The app was run and looked at in software only, at 2 to 25 frames a second.
+- A real gamepad; caustics in split screen; the Save As window's navigation (the saving behind it is tested); the Curves panel's
+  Float window; the magnet button by hand; the Navigation tab dragged to size in the Hammer layout, or floating.
+- Navigation in worlds streamed in pages, flying by mesh, investigating by mesh, ways over terrain, and portals that move.
+- Game code, helpers and navigation in a second player's half of the screen, beyond what is drawn.
+- An autosave that cannot be written before a game's code runs; junctions and network links on Windows.
+- Code signing: the Mac app is not notarised.
