@@ -298,9 +298,14 @@ impl PlaySession {
         }
     }
 
-    /// What a save keeps of it; empty: nothing changed.
+    /// What a save keeps of it; empty: nothing changed, and nobody goes by it.
     pub(crate) fn capture_navigation(&self, world: &World) -> fio_json::Map {
-        self.monsters.ai.save_navigation(world, self.nav.doc.as_deref())
+        let mut out = self.monsters.ai.save_navigation(world, self.nav.doc.as_deref());
+        let ways = self.monsters.ai.save_ways(world);
+        if !ways.is_empty() {
+            out.insert("following", fio_json::Value::Object(ways));
+        }
+        out
     }
 
     /// Put a save's back. (One made before there was any has none.)
@@ -310,6 +315,10 @@ impl PlaySession {
         if let Some(w) = self.gameplay.state.nav.as_mut() {
             w.asked.clear();
         }
-        self.monsters.ai.restore_navigation(world, saved.unwrap_or(&none));
+        let saved = saved.unwrap_or(&none);
+        self.monsters.ai.restore_navigation(world, saved);
+        if let Some(ways) = saved.get("following").and_then(fio_json::Value::as_object) {
+            self.monsters.ai.restore_ways(world, ways);
+        }
     }
 }

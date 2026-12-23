@@ -1,0 +1,10 @@
+# The rules of the match: a name and a value on each line.
+# mode is `free` (everyone for themselves) or `teams`; a frag_limit of 0 is none.
+# The times are in seconds; bot_speed is times a monster's usual speed.
+mode          free
+frag_limit    15
+time_limit    300
+respawn       3
+protection    2
+intermission  12
+bot_speed     2

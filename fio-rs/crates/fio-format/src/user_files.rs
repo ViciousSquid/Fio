@@ -250,6 +250,15 @@ pub fn find(root: &Path, rel: impl AsRef<Path>) -> PathBuf {
     }
 }
 
+/// The project of a map that is not in the one at `root` (nor among the
+/// user's own files for it): the folder its `maps` folder is in, as for a
+/// game's own code. `None`: it is in it, or a map by itself.
+pub fn other_project(root: &Path, map: &Path) -> Option<PathBuf> {
+    let maps = map.ancestors().skip(1).find(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("maps")))?;
+    let known = [Some(root.to_path_buf()), dir(root)].into_iter().flatten().any(|d| crate::package::inside(map, &d));
+    maps.parent().filter(|p| !known && !p.as_os_str().is_empty()).map(Path::to_path_buf)
+}
+
 /// Where a project path is written.
 pub fn to_write(root: &Path, rel: impl AsRef<Path>) -> PathBuf {
     let (rel, user) = (rel.as_ref(), dir(root));
