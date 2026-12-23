@@ -1,12 +1,13 @@
 //! What [`crate::game!`]'s exported functions do. Not for use by hand.
 
 use crate::{calls, Fio, Game, Hit, HitKind, Object};
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 thread_local! {
     /// Where Fio writes what it gives: an event's text, a saved state.
     static INBOX: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    /// What `fio_save` gave, held until the next.
+    /// What `fio_save` gave, held until the next call.
     static OUTBOX: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -28,12 +29,17 @@ pub fn alloc(len: i32) -> i32 {
     })
 }
 
+/// Room larger than this (a loaded state) is given back after use.
+const HELD: usize = 1 << 16;
+
 /// The first `len` bytes of what Fio wrote. They are taken out for as long
 /// as the game looks at them, then put back to be used again.
 fn with_inbox<R>(len: usize, f: impl FnOnce(&[u8]) -> R) -> R {
     let bytes = INBOX.with(|inbox| std::mem::take(&mut *inbox.borrow_mut()));
     let answer = f(bytes.get(..len).unwrap_or(&[]));
-    INBOX.with(|inbox| *inbox.borrow_mut() = bytes);
+    if bytes.capacity() <= HELD {
+        INBOX.with(|inbox| *inbox.borrow_mut() = bytes);
+    }
     answer
 }
 
@@ -59,6 +65,8 @@ impl<G: Game> Entry<G> {
     }
 
     pub fn tick(&self, dt: f64) {
+        // Fio has taken what was saved.
+        OUTBOX.with(|outbox| drop(outbox.take()));
         self.with(|game| game.tick(&Fio(()), dt));
     }
 
@@ -111,11 +119,18 @@ impl<G: Game> Entry<G> {
     }
 
     pub fn save(&self) -> i64 {
-        let state = self.with(Game::save);
-        OUTBOX.with(|outbox| {
-            let mut outbox = outbox.borrow_mut();
-            *outbox = state;
-            (outbox.as_ptr() as usize as i64) << 32 | outbox.len() as i64
+        let packed = |state: &[u8]| (state.as_ptr() as usize as i64) << 32 | state.len() as i64;
+        // The last one's room first.
+        OUTBOX.with(|outbox| drop(outbox.take()));
+        self.with(|game| match game.save() {
+            // Still the game's when this returns, which is when Fio copies
+            // it, before anything else is called.
+            Cow::Borrowed(state) => packed(state),
+            Cow::Owned(state) => OUTBOX.with(|outbox| {
+                let mut outbox = outbox.borrow_mut();
+                *outbox = state;
+                packed(&outbox)
+            }),
         })
     }
 

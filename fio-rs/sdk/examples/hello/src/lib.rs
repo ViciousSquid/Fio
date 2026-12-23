@@ -2,7 +2,8 @@
 //! player are halved while the key `G` is held (the map's Player Start has to
 //! list it in `game_keys`); the kills are counted, and kept in a saved game.
 
-use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Object};
+use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Near, Object};
+use std::borrow::Cow;
 
 const NEAR: f64 = 500.0;
 const SPEED: f64 = 120.0;
@@ -14,7 +15,7 @@ struct Hello {
     kills: u32,
     // Kept from tick to tick, so that a tick makes no new lists.
     monsters: Vec<Object>,
-    places: Vec<Option<[f64; 3]>>,
+    near: Vec<Near>,
 }
 
 impl Hello {
@@ -28,7 +29,13 @@ impl Hello {
 impl Game for Hello {
     fn start(&mut self, fio: &Fio) {
         self.begin(fio);
-        fio.log("Hello from the game.");
+        // `game/data/greeting.txt`, when the game has one.
+        let greeting = fio.data_text("greeting.txt");
+        fio.log(
+            greeting
+                .as_deref()
+                .map_or("Hello from the game.", str::trim),
+        );
     }
 
     fn tick(&mut self, fio: &Fio, _dt: f64) {
@@ -36,12 +43,11 @@ impl Game for Hello {
             return;
         };
         fio.find_into("monster", &mut self.monsters);
-        fio.positions(&self.monsters, &mut self.places);
-        for (monster, place) in self.monsters.iter().zip(&self.places) {
-            let Some(place) = place else { continue };
-            let (x, z) = (player[0] - place[0], player[2] - place[2]);
-            if x * x + z * z < NEAR * NEAR {
-                fio.walk(*monster, x, z, SPEED);
+        fio.near(&self.monsters, &[self.player], NEAR, 1, &mut self.near);
+        for near in &self.near {
+            let monster = self.monsters[near.from as usize];
+            if let Some(place) = fio.position(monster) {
+                fio.walk(monster, player[0] - place[0], player[2] - place[2], SPEED);
             }
         }
     }
@@ -74,8 +80,8 @@ impl Game for Hello {
         }
     }
 
-    fn save(&mut self) -> Vec<u8> {
-        self.kills.to_le_bytes().to_vec()
+    fn save(&mut self) -> Cow<'_, [u8]> {
+        self.kills.to_le_bytes().to_vec().into()
     }
 
     fn load(&mut self, fio: &Fio, state: &[u8]) {

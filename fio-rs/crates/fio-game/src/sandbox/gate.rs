@@ -59,6 +59,7 @@ pub fn check(wasm: &[u8]) -> Result<(), String> {
     let mut validator = Validator::new_with_features(features());
     let mut spare = FuncValidatorAllocations::default();
     let mut items = 0u64;
+    let mut variables = 0u64;
     for payload in Parser::new(0).parse_all(wasm) {
         let payload = payload.map_err(invalid)?;
         // The lists' lengths before what is in them.
@@ -164,6 +165,12 @@ pub fn check(wasm: &[u8]) -> Result<(), String> {
                     "variables in one function",
                     function.len_locals(),
                     limits::LOCALS,
+                )?;
+                variables += u64::from(function.len_locals());
+                at_most(
+                    "variables in all its functions",
+                    variables,
+                    limits::ALL_LOCALS,
                 )?;
                 while !reader.eof() {
                     let at = reader.original_position();

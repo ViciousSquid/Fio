@@ -107,6 +107,25 @@ pub struct RayHit {
     pub what: String,
 }
 
+/// One that is near another, by their places in the lists given to
+/// [`Host::near`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Near {
+    pub from: u32,
+    pub to: u32,
+    pub distance: f32,
+}
+
+/// What [`Host::near`] found, and what it cost: pairs measured and lines of
+/// sight drawn, the same on every machine. A line counts 1, and 1 more for
+/// each whole 1,024 units of its length, since a long one costs more.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NearAnswer {
+    pub found: Vec<Near>,
+    pub measured: u64,
+    pub lines: u64,
+}
+
 /// All that a game's code may ask of Fio. Nothing here reaches a file, the
 /// network or the clock. `who` is a UUID, or a player's word; an object that
 /// is not there answers `None` or `false`, never a fault.
@@ -131,6 +150,19 @@ pub trait Host {
     /// collisions. `x`, `z` is the way, at `speed` units a second.
     fn walk(&mut self, who: &str, x: f64, z: f64, speed: f64) -> bool;
     fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit>;
+    /// For each of `from`, in order, those of `to` within `radius`, nearest
+    /// first, `most` of them at most (equal distances: by their place in
+    /// `to`). Nobody is near themselves; who is not there is left out. With
+    /// `sight`, only those with no wall, closed door or hill between: as the
+    /// live value `sees:` draws its line, but whichever way they face.
+    fn near(
+        &mut self,
+        from: &[String],
+        to: &[String],
+        radius: f64,
+        most: u32,
+        sight: bool,
+    ) -> NearAnswer;
     /// Hear `output` of `who` from now on; `""` for either is every one.
     fn listen(&mut self, who: &str, output: &str);
     /// A line in the console, marked as the game's.
