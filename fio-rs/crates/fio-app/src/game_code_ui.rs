@@ -21,11 +21,11 @@ pub(crate) struct GameCode {
     pub made_by: Option<Home>,
     /// What a game saved as it left a world, for the Play that starts next.
     pub carry: Option<(Home, Vec<u8>)>,
-    /// The next Play is this one gone on to another world.
-    pub goes_on: bool,
     /// What the code of this Play may read: listed as it began, and the same
     /// in all its worlds.
-    data: Option<(Home, Arc<GameData>)>,
+    pub data: Option<(Home, Arc<GameData>)>,
+    /// That, for the next Play: this one gone on to another world.
+    pub goes_on: Option<(Home, Arc<GameData>)>,
     /// How many files that would be, counted then, for the Export window.
     counted: Option<(Home, Instant, Result<usize, String>)>,
     /// The project whose code was told of last.
@@ -48,6 +48,17 @@ impl App {
             (Some(p), _) => Some(Home::Package(p.clone())),
             (None, Some(map)) => self.project_home(map),
             (None, None) => self.game_code.made_by.clone(),
+        }
+    }
+
+    /// Another world is open, or none, or its code is not to run: what was
+    /// compiled for a game that is no longer here goes.
+    pub(crate) fn let_go_of_code(&mut self) {
+        let home = self.game_home().filter(|h| self.ui.settings.prefs.run_game_code && h.size().is_some());
+        self.game_code.cache.keep_only(home.as_ref());
+        self.game_code.counted = None;
+        if self.session.is_none() {
+            self.game_code.data = None;
         }
     }
 
@@ -75,6 +86,7 @@ impl App {
         if self.playing() || self.window.is_none() || self.opts.max_frames.is_some() || !self.ui.settings.prefs.run_game_code {
             return false;
         }
+        self.sim_home();
         let Some(home) = self.game_home().filter(|h| self.game_code.cache.slow(h)) else { return false };
         let (tx, rx) = channel();
         let (cache, of, ctx) = (self.game_code.cache.clone(), home.clone(), self.egui_ctx.clone());
@@ -102,6 +114,8 @@ impl App {
         // (Another map may have been opened meanwhile.)
         if !self.playing() && self.loading.is_none() && self.game_home() == Some(home) {
             self.toggle_play();
+        } else {
+            self.let_go_of_code();
         }
     }
 
@@ -116,17 +130,18 @@ impl App {
     pub(crate) fn give_game_code(&mut self) {
         let carry = self.game_code.carry.take();
         self.game_code.stop_told = false;
-        let goes_on = std::mem::take(&mut self.game_code.goes_on);
-        let data = self.game_code.data.take();
+        self.game_code.data = None;
+        let data = self.game_code.goes_on.take();
         if self.session.is_none() {
             return;
         }
-        let Some(home) = self.game_home().filter(|h| h.size().is_some()) else { return };
+        let Some(home) = self.game_home().filter(|h| h.size().is_some()) else { return self.let_go_of_code() };
         if !self.ui.settings.prefs.run_game_code {
+            self.let_go_of_code();
             let text = "This game's own code was not run: it is turned off in Settings > Play Modes";
             return self.ui.console.log("Warning", text);
         }
-        let data = match data.filter(|(of, _)| goes_on && *of == home) {
+        let data = match data.filter(|(of, _)| *of == home) {
             Some((_, data)) => Ok(data),
             None => home.data().map(|data| {
                 if !data.warnings.is_empty() {
@@ -163,7 +178,15 @@ impl App {
         if *dir != self.root && self.game_code.told_of.as_ref() != Some(dir) {
             self.game_code.told_of = Some(dir.clone());
             self.say(ToastLevel::Info, game_code::SAYS.into());
+            self.over_the_game(game_code::SAYS_SHORT);
         }
+    }
+
+    /// The console and its toasts are out of sight in Play: a line of 50
+    /// characters at most, over the game.
+    fn over_the_game(&mut self, line: &str) {
+        let now = self.play_hud.now();
+        self.play_hud.messages.show(1, line, now);
     }
 
     /// Once a frame of Play, the session here: that the code stopped is told,
@@ -179,6 +202,7 @@ impl App {
             None if !game.running() && !self.game_code.stop_told => {
                 self.game_code.stop_told = true;
                 self.say(ToastLevel::Error, "The game's own code stopped: the console says why".into());
+                self.over_the_game("This game's own code is not running");
             }
             None => {}
         }
@@ -187,6 +211,7 @@ impl App {
     fn game_trouble(&mut self, text: String) {
         self.ui.console.log("Error", text.clone());
         self.say(ToastLevel::Error, text);
+        self.over_the_game("This game's own code is not running");
     }
 
     /// A package was opened: what it is, if it has code of its own.
@@ -201,8 +226,7 @@ impl App {
             if self.kiosk.on {
                 // The console is out of sight.
                 self.ui.console.log("Info", game_code::SAYS);
-                let now = self.play_hud.now();
-                self.play_hud.messages.show(1, game_code::SAYS_SHORT, now);
+                self.over_the_game(game_code::SAYS_SHORT);
             } else {
                 self.say(ToastLevel::Info, game_code::SAYS.into());
             }

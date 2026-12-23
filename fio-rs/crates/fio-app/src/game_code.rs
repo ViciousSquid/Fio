@@ -3,7 +3,8 @@
 //! It is only ever the open package's, or that of the project the open map
 //! is in ([`project_of`]): never one lying about in Fio's own folders, or in
 //! an asset pack. It is read when Play needs it, compiled once, and used
-//! again by the next Play and the next world ([`Cache`]).
+//! again by the next Play and the next world ([`Cache`]). A world without
+//! code has nothing made for it: no sandbox, no interpreter, no thread.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -125,6 +126,15 @@ impl Cache {
     pub fn slow(&self, home: &Home) -> bool {
         let there = |h: &Option<Held>| h.as_ref().is_some_and(|h| h.home == *home && h.stamp == home.stamp());
         home.size().is_some() && !self.held.try_lock().is_ok_and(|h| there(&h))
+    }
+
+    /// Let go of what is compiled, but `home`'s. (Not while a worker is at
+    /// it: who asked for that asks again when it is done.)
+    pub fn keep_only(&self, home: Option<&Home>) {
+        let Ok(mut held) = self.held.try_lock() else { return };
+        if held.as_ref().is_some_and(|h| Some(&h.home) != home) {
+            *held = None;
+        }
     }
 
     /// Compile `home`'s code, unless it is.

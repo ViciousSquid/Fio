@@ -208,6 +208,7 @@ impl App {
         let name = file_name(&job.output);
         let size = std::fs::metadata(&job.output).map_or(0, |m| m.len());
         self.ui.export.job = None;
+        self.let_go_of_code();
         let (level, toast, said) = match result {
             Ok(done) if done.warnings.is_empty() => {
                 let size = if size < 1 << 20 { format!("{} KB", size.div_ceil(1 << 10)) } else { format!("{:.1} MB", size as f64 / f64::from(1 << 20)) };

@@ -714,6 +714,7 @@ impl App {
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
             let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            self.game_code.data = None;
             if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
             }
@@ -758,7 +759,6 @@ impl App {
             self.ed.world.log_io = true;
             self.session =
                 PlaySession::start_prepared_at(&mut self.ed.world, &self.root, &mut self.ed.grid_prep, self.next_spawn.take().as_deref());
-            self.give_game_code();
             self.stream_play();
             self.plugins_to_play();
             if let Some(s) = self.session.as_mut() {
@@ -788,6 +788,8 @@ impl App {
                 self.tab_before_play = Some(self.ui.console_tab);
                 self.ui.console_tab = true;
             }
+            // (Last: what it has to say is said over the game.)
+            self.give_game_code();
         }
     }
 

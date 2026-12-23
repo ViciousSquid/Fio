@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::files_tests::one_package;
 use crate::files_ui::FileFor;
 use crate::ui::Pending;
 use crate::{headless_app, App};
 use fio_app::game_code::{Cache, Make};
 use fio_editor::Editor;
 use fio_game::testing::MockHost;
-use fio_game::{Event, Game, Hit, Host, CODE_PATH};
+use fio_game::{Event, Files, Game, Hit, Host, CODE_PATH};
 use fio_sim::io_host::LevelChange;
 
 const START: &str = r#"{"brushes": [], "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"name": "start", "id": "s"}},
@@ -96,7 +97,7 @@ fn cache(log: &Log) -> Cache {
             return Err("it is no good".into());
         }
         let log = log.clone();
-        Ok(Box::new(move |files| {
+        Ok(Box::new(move |files: Arc<dyn Files>| {
             if !files.names().is_empty() {
                 log.lock().unwrap().push(format!("reads {}", files.names().join(" ")));
             }
@@ -211,6 +212,7 @@ fn what_the_game_keeps_goes_to_the_next_world() {
 
 #[test]
 fn what_it_reads_is_listed_for_each_play() {
+    let _one = one_package();
     let (mut a, dir, log) = app("reads", Some("one"));
     std::fs::create_dir_all(dir.join("game/data")).unwrap();
     std::fs::write(dir.join("game/data/a"), "1").unwrap();
@@ -240,6 +242,109 @@ fn what_it_reads_is_listed_for_each_play() {
     assert!(a.playing() && !has_game(&a) && a.ui.status.contains("too large"), "{}", a.ui.status);
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(away).unwrap();
+}
+
+/// Of the test's games, how many are here, compiled or playing: each has a
+/// hold of the log, as have the test and the app.
+fn live(log: &Log) -> usize {
+    Arc::strong_count(log) - 2
+}
+
+#[test]
+fn a_world_without_code_makes_nothing() {
+    let _one = one_package();
+    let (mut a, dir, log) = app("idle", None);
+    let bare = dir.join("bare.fiopak");
+    export(&mut a, &bare);
+    a.export_code_line();
+    a.console_submit("spawn light");
+    a.toggle_play();
+    to(&mut a, "next");
+    assert!(a.playing() && !has_game(&a) && !a.wait_for_code());
+    a.toggle_play();
+    a.play_package(&bare);
+    a.toggle_play();
+    a.toggle_play();
+    assert!(a.package.is_some() && lines(&log).is_empty() && live(&log) == 0);
+    assert!(a.game_code.data.is_none() && a.game_code.carry.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn code_is_compiled_to_play_and_let_go_after() {
+    let _one = one_package();
+    let (mut a, dir, log) = app("let-go", Some("one"));
+    let (none, elsewhere, _) = app("let-go-none", None);
+    drop(none);
+    let file = dir.join("game.fiopak");
+    // Opened, edited, looked at: nothing yet.
+    a.console_submit("spawn light");
+    a.export_code_line();
+    a.file_chosen(dir.join("maps/next.json"), 0, FileFor::OpenMap);
+    assert!(lines(&log).is_empty() && live(&log) == 0);
+    a.toggle_play();
+    assert_eq!(live(&log), 2, "the code, and the game");
+    a.toggle_play();
+    assert_eq!(live(&log), 1, "the game is gone; the code is there to play again");
+    assert!(a.game_code.data.is_none());
+    // Another world of the same game keeps it, one of no game does not.
+    a.file_chosen(dir.join("maps/start.json"), 0, FileFor::OpenMap);
+    assert_eq!(live(&log), 1);
+    a.file_chosen(elsewhere.join("maps/start.json"), 0, FileFor::OpenMap);
+    assert_eq!(live(&log), 0);
+    // To be exported it is compiled, and let go in the same way.
+    a.file_chosen(dir.join("maps/start.json"), 0, FileFor::OpenMap);
+    export(&mut a, &file);
+    assert!(file.is_file() && live(&log) == 1, "{}", a.ui.status);
+    a.proceed(Pending::New);
+    assert_eq!(live(&log), 0);
+    // A package opened in the editor is only read. (Else it is played at
+    // once, and compiled for that.)
+    lines(&log);
+    a.ui.settings.path = dir.join("test-settings.ini");
+    std::fs::write(&a.ui.settings.path, "[Kiosk]\nlaunch_in_editor = True\n").unwrap();
+    a.play_package(&file);
+    assert!(a.package.is_some() && lines(&log).is_empty() && live(&log) == 0);
+    a.toggle_play();
+    to(&mut a, "next");
+    assert_eq!(live(&log), 2);
+    a.proceed(Pending::New);
+    assert!(a.package.is_none() && live(&log) == 0);
+    // Turned off, never; what was there goes.
+    a.file_chosen(dir.join("maps/start.json"), 0, FileFor::OpenMap);
+    a.toggle_play();
+    a.toggle_play();
+    lines(&log);
+    a.ui.settings.prefs = fio_app::prefs::Prefs::load("[Settings]\nrun_game_code = False\n");
+    a.toggle_play();
+    a.toggle_play();
+    export(&mut a, &file);
+    std::fs::remove_file(&a.ui.settings.path).unwrap();
+    a.play_package(&file);
+    a.toggle_play();
+    assert!(a.playing() && !has_game(&a) && lines(&log).is_empty() && live(&log) == 0);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(elsewhere).unwrap();
+}
+
+/// So what those two tests count is every sandbox there is.
+#[test]
+fn a_sandbox_is_made_in_one_place() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut made = Vec::new();
+    for krate in std::fs::read_dir(crates).unwrap().flatten().filter(|c| c.file_name() != "fio-game") {
+        let mut folders = vec![krate.path().join("src")];
+        while let Some(folder) = folders.pop() {
+            for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if e.path().is_dir() {
+                    folders.push(e.path());
+                } else if std::fs::read_to_string(e.path()).is_ok_and(|text| text.contains(concat!("Sandbox", "::new("))) {
+                    made.push(e.file_name());
+                }
+            }
+        }
+    }
+    assert_eq!(made, ["game_code.rs"]);
 }
 
 #[test]
@@ -327,6 +432,7 @@ fn counts(api: i32, more: &str) -> Vec<u8> {
 
 #[test]
 fn the_sandbox_runs_it() {
+    let _one = one_package();
     let (mut a, dir, _) = app("sandbox", None);
     a.game_code.cache = Cache::default();
     let (code, file) = (dir.join(CODE_PATH), dir.join("game.fiopak"));
@@ -387,6 +493,7 @@ fn code_that_would_not_run_is_not_packed() {
 
 #[test]
 fn a_package_plays_its_own_code_and_no_other() {
+    let _one = one_package();
     let (mut a, dir, _) = app("package", Some("theirs"));
     // Changed since it was saved: what is packed is a copy, and the code is
     // still the project's.

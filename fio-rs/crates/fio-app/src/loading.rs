@@ -249,6 +249,7 @@ impl App {
         self.settle_package(source);
         self.ed = ed;
         self.after_load();
+        self.let_go_of_code();
         match source {
             Source::File(path) => {
                 self.note_recent(path);
