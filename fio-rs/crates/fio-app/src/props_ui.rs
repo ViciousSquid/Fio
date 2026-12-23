@@ -97,6 +97,10 @@ enum Edit {
         component: Option<(String, usize)>,
         collection: bool,
     },
+    /// A brush's edit whose keys do not all go alike: it becomes `record`;
+    /// `keys` go on to the selected brushes that have them, `colour` to all
+    /// that take one.
+    Keys { label: String, record: Map, keys: Vec<(String, Value)>, colour: Option<Value> },
     Refused(String),
 }
 
@@ -251,9 +255,10 @@ impl App {
                 self.page.target = None;
             }
         }
-        // "Refresh Live Values": the page again.
+        // "Refresh Live Values": what Play has now.
         if std::mem::take(&mut self.page.form.refresh) {
-            self.page.target = None;
+            self.page.form.live = self.live_state(o);
+            self.page.form.bufs.retain(|k, _| !k.starts_with("kv:"));
         }
         // The Primary box: its own step (`_make_primary_start`).
         if std::mem::take(&mut self.page.form.make_primary) {
@@ -300,6 +305,8 @@ impl App {
                             component,
                             collection: self.page.form.collection,
                         }
+                    } else if let Some(e) = brush_keys(base, w, &self.page.form.own).filter(|_| matches!(o, ObjectRef::Brush(_))) {
+                        e
                     } else {
                         let mut e = changes(base, w);
                         if let (Edit::Prop(key, value), Some((k, i))) = (&e, self.page.form.component) {
@@ -351,6 +358,7 @@ impl App {
         if target == self.page.target || (!new_object && !focus_free) {
             return;
         }
+        let live = target.and_then(|(o, _)| self.live_state(o));
         let target = target.and_then(|(o, _)| Some((o, rev_of(self, o)?)));
         let keep_tab = !new_object;
         let mut page = Page {
@@ -360,6 +368,7 @@ impl App {
             ..Default::default()
         };
         let edits = self.edits_applied;
+        page.form.live = live;
         match target {
             None => {}
             Some((o @ ObjectRef::Brush(h), _)) => {
@@ -369,6 +378,7 @@ impl App {
                 page.name = b.get("name").map(py_str).unwrap_or_default();
                 page.uuid = w.brushes.ids[r].to_string();
                 page.curve = fio_geometry::patch::is_curve(&b);
+                page.form.hurt_before = self.page.form.hurt_before.filter(|_| keep_tab);
                 let tabs = props::brush_tabs(&b);
                 page.tabs = tabs.iter().map(|t| t.title()).collect();
                 if tabs.iter().any(|t| matches!(t, BrushTab::Trigger | BrushTab::Mover)) {
@@ -424,6 +434,7 @@ impl App {
                     }
                     if class == props::Class::LogicSpawner {
                         page.form.lists.places = fio_app::forms::Lists::places(w);
+                        page.form.lists.tidy = self.ui.settings.plugins.on(fio_app::plugins::TIDY);
                     }
                 }
                 page.form.flames = self.ed.fire_spawner(h).and_then(|s| w.things.row(s)).map(|r| {
@@ -646,20 +657,7 @@ impl App {
                     if hit && *key == "is_light_volume" {
                         self.page.to_light_volume = true;
                     } else if hit {
-                        match props::set_behaviour(&b, key, !on) {
-                            Ok(rec) => {
-                                let to = match (*key, !on) {
-                                    ("is_trigger", true) => Some("Trigger"),
-                                    ("is_mover", true) => Some("Mover"),
-                                    ("is_door", true) => Some("Door"),
-                                    ("is_physics", true) => Some("Physics"),
-                                    ("is_gravity_volume", true) => Some("Gravity"),
-                                    _ => None,
-                                };
-                                edits.push(Edit::Record(format!("Set {key}"), rec, to));
-                            }
-                            Err(e) => edits.push(Edit::Refused(e)),
-                        }
+                        edits.push(self.behaviour(&b, key, !on));
                     }
                     if i % 2 == 1 {
                         ui.end_row();
@@ -667,6 +665,38 @@ impl App {
                 }
             });
         });
+    }
+
+    /// A behaviour box ticked or unticked: the edit, or why not.
+    fn behaviour(&self, b: &Map, key: &str, on: bool) -> Edit {
+        use fio_app::brush_groups::{second_mover, MAX_MOVERS_MESSAGE};
+        let moves = on && matches!(key, "is_mover" | "is_door");
+        match props::set_behaviour(b, key, on) {
+            Ok(_) if moves && self.page.target.is_some_and(|(o, _)| second_mover(&self.ed.world, o)) => Edit::Refused(MAX_MOVERS_MESSAGE.into()),
+            Ok(rec) => {
+                let to = match (key, on) {
+                    ("is_trigger", true) => Some("Trigger"),
+                    ("is_mover", true) => Some("Mover"),
+                    ("is_door", true) => Some("Door"),
+                    ("is_physics", true) => Some("Physics"),
+                    ("is_gravity_volume", true) => Some("Gravity"),
+                    _ => None,
+                };
+                Edit::Record(format!("Set {key}"), rec, to)
+            }
+            Err(e) => Edit::Refused(e),
+        }
+    }
+
+    /// A LogicState's values in Play (`_runtime_data`).
+    fn live_state(&mut self, o: ObjectRef) -> Option<fio_logic::values::StateMap> {
+        let ObjectRef::Thing(h) = o else { return None };
+        let state = |app: &App| app.ed.world.things.row(h).is_some_and(|r| props::class_of(&app.ed.world.things.kind[r]) == props::Class::LogicState);
+        if !self.playing() || !state(self) {
+            return None;
+        }
+        self.sim_home();
+        self.session.as_ref()?.logic_state(o).cloned()
     }
 
     /// Send the page's edits as editor commands: one per object reached
@@ -678,6 +708,7 @@ impl App {
                     let mut targets = vec![o];
                     targets.extend(props::shared_targets(&self.ed.world, &self.ed.selection, o, &key));
                     let mut cmds = Vec::new();
+                    let fill = self.big_world_terrain(o, &key, &value);
                     for t in targets {
                         let unchanged = match t {
                             ObjectRef::Brush(h) => self.ed.world.brushes.row(h).map(|r| self.ed.world.brushes.records[r].get(&key) == Some(&value)),
@@ -686,6 +717,7 @@ impl App {
                         if unchanged != Some(false) {
                             continue;
                         }
+                        cmds.extend(self.portal_turn(t, &key, &value));
                         let (key, value) = (key.clone(), value.clone());
                         cmds.push(match t {
                             ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value },
@@ -700,11 +732,44 @@ impl App {
                         cmds.extend(waters.into_iter().filter_map(|w| self.goes_with(w, &key, &value)));
                     }
                     cmds.extend(self.portal_sync(o, &key, &value));
+                    let edited = !cmds.is_empty();
+                    let (made, open) = fill;
+                    cmds.extend(made.filter(|_| edited));
                     // One step, as Python's one save_state for the panel edit.
                     match cmds.len() {
                         0 => {}
                         1 => self.cmds.push(cmds.pop().unwrap()),
                         _ => self.cmds.push(Command::Together { label: format!("Set {key}"), commands: cmds }),
+                    }
+                    if edited && open {
+                        self.open_terrain_editor();
+                    }
+                }
+                Edit::Keys { label, record, keys, colour } => {
+                    let ObjectRef::Brush(brush) = o else { continue };
+                    let w = &self.ed.world;
+                    // The other selected brushes, each as the edit leaves it.
+                    let mut others: Vec<(fio_world::Handle, Map)> = Vec::new();
+                    for (k, v) in &keys {
+                        for t in props::shared_targets(w, &self.ed.selection, o, k) {
+                            let ObjectRef::Brush(h) = t else { continue };
+                            let i = others.iter().position(|(b, _)| *b == h).unwrap_or_else(|| {
+                                others.push((h, w.brushes.record(h).cloned().unwrap_or_default()));
+                                others.len() - 1
+                            });
+                            others[i].1.insert(k.as_str(), v.clone());
+                        }
+                    }
+                    if let Some(c) = &colour {
+                        let brushes = self.ed.selection.iter().filter_map(|t| if let ObjectRef::Brush(h) = t { Some(*h) } else { None });
+                        others.extend(brushes.filter(|h| *h != brush).filter_map(|h| Some((h, fio_app::forms::recoloured(w.brushes.record(h)?, c)?))));
+                    }
+                    others.retain(|(h, r)| w.brushes.record(*h) != Some(r));
+                    let mut cmds = vec![Command::SetBrushRecord { brush, label: label.clone(), record }];
+                    cmds.extend(others.into_iter().map(|(brush, record)| Command::SetBrushRecord { brush, label: label.clone(), record }));
+                    match cmds.len() {
+                        1 => self.cmds.push(cmds.pop().unwrap()),
+                        _ => self.cmds.push(Command::Together { label, commands: cmds }),
                     }
                 }
                 Edit::Component(key, i, value) => {
@@ -791,6 +856,44 @@ impl App {
 }
 
 impl App {
+    /// A portal's Angle turns it: its drawing, its mark and Play read
+    /// `rotation` first (`update_object_prop`, `_set_prop`).
+    fn portal_turn(&self, o: ObjectRef, key: &str, value: &Value) -> Option<Command> {
+        let ObjectRef::Thing(thing) = o else { return None };
+        let w = &self.ed.world;
+        let row = w.things.row(thing).filter(|_| key == "angle")?;
+        if props::class_of(&w.things.kind[row]) != props::Class::Portal {
+            return None;
+        }
+        let mut turn = w.things.props[row].get("rotation")?.as_array()?.clone();
+        *turn.first_mut()? = Value::Float(value.as_f64()?);
+        Some(Command::SetThingProperty { thing, key: "rotation".into(), value: Value::Array(turn) })
+    }
+
+    /// Big World's "Fill world with terrain" on a map with none makes one,
+    /// and switching it (or Infinite) on opens the Terrain Editor
+    /// (`sync_bigworld_terrain`): the terrain to add, and whether to open.
+    fn big_world_terrain(&self, o: ObjectRef, key: &str, value: &Value) -> (Option<Command>, bool) {
+        use fio_sim::terrain::edit;
+        const NO: (Option<Command>, bool) = (None, false);
+        let ObjectRef::Thing(h) = o else { return NO };
+        let w = &self.ed.world;
+        let Some(row) = w.things.row(h) else { return NO };
+        let ours = matches!(props::token(&w.things.kind[row]).as_str(), "bigworld" | "bigworldsettings");
+        if !ours || self.playing() || !matches!(key, "terrain_fill" | "terrain_infinite" | "enabled" | "terrain_stream_radius") {
+            return NO;
+        }
+        let p = &w.things.props[row];
+        let on = |k: &str, default| if k == key { value.truthy() } else { fio_app::forms::flag(p, k, default) };
+        let there = !fio_sim::terrain::records(w).is_empty();
+        let made = (!there && on("enabled", true) && on("terrain_fill", false))
+            .then(|| edit::added(w, edit::new_terrain(&crate::terrain_edit_ui::new_id())).ok())
+            .flatten()
+            .map(|list| Command::SetLevel { label: "Add Terrain".into(), values: edit::level_values(list), run: 0 });
+        let open = matches!(key, "terrain_fill" | "terrain_infinite") && value.truthy() && (there || made.is_some());
+        (made, open)
+    }
+
     /// Linked portals share one active state (`editor.portal_links`): a
     /// portal's new link (`sync_group_to`) or its Active
     /// (`set_group_active`) brings the rest of its group along.
@@ -810,6 +913,20 @@ impl App {
             .map(|r| Command::SetThingProperty { thing: w.things.handle(r), key: "active".into(), value: Value::Bool(active) })
             .collect()
     }
+}
+
+/// A brush's edit that is not one key, set the same on all: several keys at
+/// once, one of its colour, or one written on this brush alone (`own`).
+fn brush_keys(base: &Map, w: &Map, own: &[&str]) -> Option<Edit> {
+    let keys = fio_app::forms::brush_shared_keys(base, w, own);
+    let label = match changes(base, w) {
+        Edit::Prop(..) if !keys.is_empty() => return None,
+        Edit::Prop(key, _) => format!("Set {key}"),
+        Edit::Record(label, ..) => label,
+        _ => return None,
+    };
+    let colour = w.get("colour").filter(|c| !own.contains(&"colour") && (base.get("colour") != Some(*c) || base.contains_key("tint") && !w.contains_key("tint"))).cloned();
+    Some(Edit::Keys { label, record: w.clone(), keys, colour })
 }
 
 /// What a brush's working copy changed: one key set is a property edit
@@ -968,4 +1085,168 @@ fn form(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, rows: &
             ui.end_row();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::console_tests::{app, app_with, level, props, thing, undo};
+    use fio_app::forms;
+
+    /// Draw the page of the selection, its first object's.
+    fn draw(a: &mut App) {
+        let ctx = egui::Context::default();
+        ctx.run_ui(Default::default(), |ui| a.property_page(ui)).textures_delta.clear();
+        a.sim_home();
+    }
+
+    /// Select `names` (the first is the page's), and edit the page.
+    fn edit_page(a: &mut App, names: &[&str], f: impl FnOnce(&mut Map, &mut crate::forms_ui::FormState)) {
+        let all = names.iter().map(|n| thing(a, n)).collect();
+        a.edit_now(Command::Select(all));
+        draw(a);
+        assert_eq!(a.page.target.map(|t| t.0), Some(thing(a, names[0])), "the page's object");
+        f(a.page.brush.as_mut().unwrap(), &mut a.page.form);
+        draw(a);
+    }
+
+    fn put(b: &mut Map, key: &str, v: Value) {
+        forms::set(b, key, v).unwrap();
+    }
+
+    #[test]
+    fn a_portals_angle_turns_it_in_one_step() {
+        let mut a = app("portal-angle");
+        a.edit_now(Command::Select(vec![thing(&a, "A"), thing(&a, "B")]));
+        draw(&mut a);
+        let before = level(&a);
+        a.apply_edits(thing(&a, "A"), vec![Edit::Prop("angle".into(), Value::Float(90.0))]);
+        a.sim_home();
+        for name in ["A", "B"] {
+            let turn = props(&a, name).get("rotation").and_then(Value::as_array).unwrap();
+            assert_eq!(turn[0], Value::Float(90.0), "{name}");
+        }
+        undo(&mut a);
+        assert_eq!(level(&a), before);
+    }
+
+    #[test]
+    fn a_colour_goes_to_every_selected_brush_that_takes_one() {
+        let mut a = app("colours");
+        for (name, key, v) in [("wall", "tint", forms::floats([1.0, 0.0, 0.0])), ("wall", "colour", forms::floats([0.5; 3]))] {
+            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
+            a.edit_now(Command::SetBrushField { brush, key: key.into(), value: v });
+        }
+        let red = forms::floats([1.0, 0.0, 0.0]);
+        assert!(props(&a, "door1").get("colour").is_none());
+        a.edit_now(Command::Select(vec![thing(&a, "wall"), thing(&a, "door1"), thing(&a, "pad")]));
+        draw(&mut a);
+        let before = level(&a);
+        edit_page(&mut a, &["wall", "door1", "pad"], |b, _| put(b, "colour", red.clone()));
+        for name in ["wall", "door1"] {
+            assert_eq!((props(&a, name).get("colour"), props(&a, name).get("tint")), (Some(&red), None), "{name}");
+        }
+        assert!(props(&a, "pad").get("colour") != Some(&red), "a trigger takes none");
+        undo(&mut a);
+        assert_eq!(level(&a), before);
+        // Reset: this brush alone.
+        edit_page(&mut a, &["wall", "door1"], |b, st| {
+            put(b, "colour", forms::floats([0.8; 3]));
+            st.own.push("colour");
+        });
+        assert!(props(&a, "door1").get("colour").is_none());
+        assert_eq!(props(&a, "wall").get("colour"), Some(&forms::floats([0.8; 3])));
+    }
+
+    #[test]
+    fn a_brush_edit_of_several_keys_is_shared_key_by_key() {
+        let mut a = app("rotate");
+        for (name, dir) in [("wall", true), ("door1", true), ("pad", false)] {
+            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
+            a.edit_now(Command::SetBrushField { brush, key: "rotate".into(), value: Value::Bool(false) });
+            if dir {
+                a.edit_now(Command::SetBrushField { brush, key: "direction".into(), value: forms::floats([0.0, 1.0, 0.0]) });
+            }
+        }
+        let before = level(&a);
+        edit_page(&mut a, &["wall", "door1", "pad"], |b, _| put(b, "rotate", Value::Bool(true)));
+        for name in ["wall", "door1", "pad"] {
+            let p = props(&a, name);
+            assert_eq!(p.get("rotate"), Some(&Value::Bool(true)));
+            assert_eq!(p.get("direction"), (name != "pad").then(|| forms::floats([0.0; 3])).as_ref(), "{name}");
+        }
+        undo(&mut a);
+        assert_eq!(level(&a), before);
+        // Needs a key: this door alone.
+        for name in ["wall", "door1"] {
+            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
+            a.edit_now(Command::SetBrushField { brush, key: "door_needs_key".into(), value: Value::Bool(false) });
+        }
+        edit_page(&mut a, &["door1", "wall"], |b, _| put(b, "door_needs_key", Value::Bool(true)));
+        assert_eq!(props(&a, "door1").get("door_needs_key"), Some(&Value::Bool(true)));
+        assert_eq!(props(&a, "wall").get("door_needs_key"), Some(&Value::Bool(false)));
+    }
+
+    #[test]
+    fn a_group_takes_no_second_mover() {
+        let mut a = app("second-mover");
+        let wall = thing(&a, "wall");
+        let tick = |a: &mut App, key: &str| {
+            a.edit_now(Command::Select(vec![wall]));
+            draw(a);
+            let b = props(a, "wall").clone();
+            matches!(a.behaviour(&b, key, true), Edit::Refused(why) if why == fio_app::brush_groups::MAX_MOVERS_MESSAGE)
+        };
+        assert!(!tick(&mut a, "is_mover"));
+        for name in ["wall", "door1"] {
+            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
+            a.edit_now(Command::SetBrushField { brush, key: "brush_group".into(), value: Value::Str("g".into()) });
+        }
+        assert!(tick(&mut a, "is_mover") && tick(&mut a, "is_door") && !tick(&mut a, "is_trigger"));
+    }
+
+    #[test]
+    fn filling_the_world_makes_a_terrain_and_opens_its_editor() {
+        let mut a = app_with("world-fill", r#", {"type": "bigworld", "pos": [0, 0, 0], "properties": {"name": "big", "id": "t-big"}}"#);
+        edit_page(&mut a, &["big"], |_, _| ());
+        let before = level(&a);
+        assert!(fio_sim::terrain::records(&a.ed.world).is_empty());
+        edit_page(&mut a, &["big"], |p, _| {
+            p.insert("terrain_fill", Value::Bool(true));
+        });
+        assert_eq!(fio_sim::terrain::records(&a.ed.world).len(), 1);
+        assert!(a.ui.terrain.open);
+        undo(&mut a);
+        assert_eq!(level(&a), before, "one step");
+        // Switched off, or a radius: nothing opens.
+        a.ui.terrain.open = false;
+        edit_page(&mut a, &["big"], |p, _| {
+            p.insert("terrain_stream_radius", Value::Float(512.0));
+        });
+        assert!(!a.ui.terrain.open && fio_sim::terrain::records(&a.ed.world).is_empty());
+    }
+
+    #[test]
+    fn a_logic_state_shows_plays_values() {
+        let mut a = app_with("live-state", r#", {"type": "logicstate", "pos": [0, 0, 0], "properties": {"name": "st", "id": "t-st", "initial_data": {"n": 1}}}"#);
+        edit_page(&mut a, &["st"], |_, _| ());
+        assert!(a.page.form.live.is_none(), "not in Play");
+        a.toggle_play();
+        let st = thing(&a, "st");
+        let set = |a: &mut App| {
+            crate::console_tests::run(a, "send st SetValue n=7");
+            for _ in 0..5 {
+                a.sim_home();
+                let s = a.session.as_mut().unwrap();
+                s.step(&mut a.ed.world, &Default::default());
+            }
+        };
+        set(&mut a);
+        a.page.form.refresh = true;
+        draw(&mut a);
+        let live = a.live_state(st).expect("in Play");
+        assert_eq!(a.page.form.live.as_ref(), Some(&live));
+        let rows = forms::state_rows(props(&a, "st"), a.page.form.live.as_ref());
+        assert_eq!((rows[0].value.as_str(), rows[0].state), ("7", forms::StateOf::Changed));
+    }
 }

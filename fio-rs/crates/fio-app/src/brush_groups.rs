@@ -162,6 +162,16 @@ pub fn is_mover(w: &World, o: ObjectRef) -> bool {
     }
 }
 
+/// `_second_mover_refused`: whether the brush may not become a mover or a
+/// door, its group having one already.
+pub fn second_mover(w: &World, o: ObjectRef) -> bool {
+    let group = group_of(w, o);
+    !is_mover(w, o)
+        && members(w, &group)
+            .iter()
+            .any(|&m| m != o && is_mover(w, m))
+}
+
 /// `too_many_movers(objects)`: whether they, as one group, would hold more
 /// than one mover.
 pub fn too_many_movers(w: &World, objects: &[ObjectRef]) -> bool {

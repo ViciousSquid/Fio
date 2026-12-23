@@ -1637,6 +1637,11 @@ impl PlaySession {
         }
     }
 
+    /// A LogicState's values now (`_runtime_data`), for the editor's page.
+    pub fn logic_state(&self, o: ObjectRef) -> Option<&fio_logic::values::StateMap> {
+        self.index.logic_data(self.index.lookup(o)?)
+    }
+
     /// One fixed tick fed as `FioTestSession.step` feeds it: the input is
     /// written to the latch, then the tick consumes it.
     /// (The first player's; [`Self::set_input`] is another's.)

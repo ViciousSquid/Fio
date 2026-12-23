@@ -37,7 +37,7 @@ pub(crate) fn app(tag: &str) -> App {
 }
 
 /// The map with `more` things at its end.
-fn app_with(tag: &str, more: &str) -> App {
+pub(crate) fn app_with(tag: &str, more: &str) -> App {
     let doc = fio_json::parse(&MAP.replace("\n  ]\n}", &format!("{more}\n  ]\n}}"))).unwrap();
     let root = fio_sim::assets::default_project_root();
     let ed = Editor::load_doc(

@@ -444,6 +444,15 @@ pub fn spin(
 /// a click lists the options (the highlighted row in the selection
 /// colour). Returns true when the choice changed.
 pub fn combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str]) -> bool {
+    combo_in(ui, r, id, current, labels, false)
+}
+
+/// [`combo`] under a box to type in: its list and arrow, without the text.
+pub fn edit_combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str]) -> bool {
+    combo_in(ui, r, id, current, labels, true)
+}
+
+fn combo_in(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str], bare: bool) -> bool {
     let q = p();
     let resp = ui.interact(r, id, Sense::click());
     field_frame(
@@ -457,7 +466,7 @@ pub fn combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str])
         pos2(r.max.x - 1.0, r.max.y - 1.0),
     );
     chevron(ui, drop.center() - vec2(4.0, 0.0), 12.0, false, q.dim);
-    let shown = labels.get(*current).copied().unwrap_or("");
+    let shown = labels.get(*current).copied().filter(|_| !bare).unwrap_or("");
     let clip = Rect::from_min_max(r.min, pos2(drop.min.x - 2.0, r.max.y));
     ui.painter().with_clip_rect(clip).text(
         pos2(r.min.x + 10.0, r.center().y),
