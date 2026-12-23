@@ -35,14 +35,18 @@ impl App {
         let view = self.nav_view_of(&space);
         let (at, pressed, down, m) =
             ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers));
-        let covered = |p: Pos2| self.ui.nav.covered.iter().any(|r| r.contains(p));
+        let cover = self.ui.nav.covered.clone();
+        let covered = |p: Pos2| cover.iter().any(|r| r.contains(p));
         let over = resp.contains_pointer() && at.is_some_and(|p| space.rect().contains(p) && !covered(p)) && !self.looking();
         if let Some(p) = at {
             if resp.secondary_clicked() && over {
                 self.nav_right_click(&space, p);
             }
-            if over && pressed && self.ui.nav.hold.is_none() && self.ui.nav.menu.is_none() {
-                self.nav_press(&space, view, p, m.shift || m.command || m.ctrl);
+            // (Where it went down: a slow frame may have it elsewhere by now.)
+            let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+            let ours = space.rect().contains(from) && !covered(from) && ui.ctx().layer_id_at(from) == Some(resp.layer_id) && !self.looking();
+            if ours && pressed && self.ui.nav.hold.is_none() && self.ui.nav.menu.is_none() {
+                self.nav_press(&space, view, from, m.shift || m.command || m.ctrl);
             }
             if self.ui.nav.hold.as_ref().is_some_and(|h| h.view == view) {
                 if down {
@@ -555,20 +559,19 @@ impl App {
     /// The menu of the node or link right-clicked.
     pub(crate) fn nav_menu(&mut self, ctx: &egui::Context) {
         let Some(menu) = self.ui.nav.menu.clone() else { return };
-        let mut open = true;
-        let shown = egui::Area::new(egui::Id::NULL.with("nav-menu")).order(egui::Order::Foreground).fixed_pos(menu.at).constrain(true).show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
+        let (mut open, mut hit) = (true, false);
+        egui::Popup::new(egui::Id::NULL.with("nav-menu"), ctx.clone(), menu.at, egui::LayerId::background())
+            .kind(egui::PopupKind::Menu)
+            .layout(egui::Layout::top_down_justified(egui::Align::Min))
+            .open_bool(&mut open)
+            .show(|ui| {
                 crate::qt::menu(ui);
-                ui.set_width(180.0);
-                open = !self.nav_menu_rows(ui, &menu);
+                ui.set_width(190.0);
+                hit = self.nav_menu_rows(ui, &menu);
                 crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
             });
-        });
-        let out = ctx.input(|i| (i.pointer.any_pressed() && !menu.fresh, i.pointer.interact_pos(), i.key_pressed(egui::Key::Escape)));
-        // (Its submenus are layers of their own.)
-        let elsewhere = out.0 && out.1.is_some_and(|p| !shown.response.rect.contains(p)) && !egui::Popup::is_any_open(ctx);
         let nav = &mut self.ui.nav;
-        if !open || elsewhere || out.2 {
+        if hit || (!open && !menu.fresh) {
             nav.menu = None;
         } else if let Some(m) = &mut nav.menu {
             m.fresh = false;
@@ -579,7 +582,8 @@ impl App {
     fn nav_menu_rows(&mut self, ui: &mut egui::Ui, menu: &Menu) -> bool {
         let done = std::cell::Cell::new(false);
         let row = |ui: &mut egui::Ui, text: &str| {
-            let hit = ui.button(text).clicked();
+            let button = egui::Button::new(text);
+            let hit = ui.add(if text.starts_with("Delete") { button.shortcut_text("Del") } else { button }).clicked();
             done.set(done.get() || hit);
             hit
         };

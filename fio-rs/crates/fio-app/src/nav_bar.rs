@@ -16,7 +16,7 @@ const HOVER: Color32 = Color32::from_rgb(0x38, 0x42, 0x54);
 pub(crate) const ON: Color32 = Color32::from_rgb(0xE8, 0x7A, 0x00);
 pub(crate) const DIM: Color32 = Color32::from_rgb(0x8D, 0x95, 0xA3);
 pub(crate) const RED: Color32 = Color32::from_rgb(0xC6, 0x28, 0x28);
-const NOTE_GROUND: Color32 = Color32::from_rgba_premultiplied(0x13, 0x18, 0x21, 0xF2);
+pub(crate) const NOTE_GROUND: Color32 = Color32::from_rgba_premultiplied(0x13, 0x18, 0x21, 0xF2);
 
 /// The bar's two rows.
 const TOP: f32 = 38.0;
@@ -101,11 +101,13 @@ pub(crate) struct Button<'a> {
     pub fill: Color32,
     pub ink: Color32,
     pub high: f32,
+    /// Leads on: a small triangle after the words.
+    pub on: bool,
 }
 
 impl Default for Button<'_> {
     fn default() -> Self {
-        Button { icon: None, swatch: None, text: "", key: "", fill: BUTTON, ink: qt::p().text, high: 28.0 }
+        Button { icon: None, swatch: None, text: "", key: "", fill: BUTTON, ink: qt::p().text, high: 28.0, on: false }
     }
 }
 
@@ -125,7 +127,7 @@ impl Button<'_> {
         let sign = if self.icon.is_some() { 18.0 } else { 0.0 } + if self.swatch.is_some() { 16.0 } else { 0.0 };
         let gap = if sign > 0.0 && words > 0.0 { 6.0 } else { 0.0 };
         let pad = if words == 0.0 { 7.0 } else { 8.0 };
-        sign + gap + words + key + pad * 2.0
+        sign + gap + words + key + pad * 2.0 + if self.on { 10.0 } else { 0.0 }
     }
 
     pub fn show(&self, ui: &Ui, r: Rect, id: Id) -> egui::Response {
@@ -148,6 +150,10 @@ impl Button<'_> {
             x += 22.0;
         }
         x = p.text(pos2(x, r.center().y), Align2::LEFT_CENTER, self.text, f.clone(), self.ink).right();
+        if self.on {
+            let c = pos2(x + 5.0, r.center().y + 1.0);
+            p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -4.0), c + vec2(6.0, 0.0), c + vec2(0.0, 4.0)], self.ink, Stroke::NONE));
+        }
         if !self.key.is_empty() {
             p.text(pos2(x + 6.0, r.center().y), Align2::LEFT_CENTER, self.key, f, DIM);
         }
@@ -338,7 +344,7 @@ impl App {
         let clear = Rect::from_min_max(pos2(view.min.x, view.min.y + HEIGHT), view.max).shrink(10.0);
         if let Some(j) = self.ui.nav.join.clone() {
             let at = space.at(j.at).filter(|p| clear.contains(*p));
-            let said = self.note(ui, clear, at, OFFER, "", "Join its neighbours?", "The node is gone: link the two it stood between?", &["Join", "No"]);
+            let said = self.note(ui, clear, at, None, OFFER, "", "Join its neighbours?", "The node is gone: link the two it stood between?", &["Join", "No"]);
             match said {
                 Some(0) => self.nav_join(),
                 Some(_) => self.ui.nav.join = None,
@@ -355,6 +361,9 @@ impl App {
         let i = self.ui.nav.at;
         let c = tone(s.tone);
         let at = space.at(s.at).filter(|p| clear.expand(6.0).contains(*p));
+        // The top of the door or portal it is about: the note is over it.
+        let high = (self.ui.nav.scene_now()).and_then(|m| m.solid(&s.object).map(|d| d.hi[1])).or(s.gap.map(|g| g.1[1]));
+        let top = high.filter(|_| space.is_3d()).and_then(|y| space.at([s.at[0], y, s.at[2]]));
         let mut buttons = Vec::new();
         if !s.button.is_empty() {
             buttons.push(s.button);
@@ -363,7 +372,7 @@ impl App {
         buttons.extend(["Ignore", if portal { "See other side" } else { "Next" }]);
         let count = format!("{} of {n}", i + 1);
         let c = if s.tone == Tone::Note { OFFER } else { c };
-        match self.note(ui, clear, at, if portal { PORTAL } else { c }, &count, &s.short, &s.detail, &buttons).map(|b| buttons[b]) {
+        match self.note(ui, clear, at, top, if portal { PORTAL } else { c }, &count, &s.short, &s.detail, &buttons).map(|b| buttons[b]) {
             Some("Ignore") => self.nav_ignore(i),
             Some("Next") => self.nav_step(1),
             Some("See other side") => {
@@ -397,13 +406,14 @@ impl App {
     /// A note beside `at` with its buttons, the first in orange: the one
     /// clicked.
     #[allow(clippy::too_many_arguments)]
-    fn note(&mut self, ui: &Ui, clear: Rect, at: Option<Pos2>, c: Color32, count: &str, short: &str, detail: &str, buttons: &[&str]) -> Option<usize> {
+    fn note(&mut self, ui: &Ui, clear: Rect, at: Option<Pos2>, top: Option<Pos2>, c: Color32, count: &str, short: &str, detail: &str, buttons: &[&str]) -> Option<usize> {
         let p = ui.painter();
         let size = qt::font(ui).size;
         let f = |by: f32| FontId::new(size + by, qt::font(ui).family);
         fn button(i: usize, t: &str) -> Button<'_> {
             Button {
-                text: if t == "Next" { "Next \u{25B8}" } else { t },
+                text: t,
+                on: t == "Next",
                 high: 24.0,
                 fill: if i == 0 && t != "Ignore" { ON } else { BUTTON },
                 ink: if i == 0 { Color32::WHITE } else { qt::p().text },
@@ -426,7 +436,8 @@ impl App {
         // Above it and to the left, else below; never over it, nor off the view.
         let r = match at {
             Some(q) => {
-                let y = if q.y - size.y - 60.0 > clear.min.y { q.y - size.y - 60.0 } else { q.y + 46.0 };
+                let over = top.map_or(f32::MIN, |t| t.y - size.y - 24.0);
+                let y = if over > clear.min.y { over } else if q.y - size.y - 60.0 > clear.min.y { q.y - size.y - 60.0 } else { q.y + 46.0 };
                 Rect::from_min_size(pos2(q.x - size.x * 0.5 - 20.0, y), size)
             }
             None => Rect::from_min_size(clear.min, size),
@@ -439,7 +450,8 @@ impl App {
         self.ui.nav.covered.push(r);
         if let Some(q) = at.filter(|q| !r.contains(*q)) {
             let from = pos2(q.x.clamp(r.min.x + 12.0, r.max.x - 12.0), if q.y > r.max.y { r.max.y } else { r.min.y });
-            p.line_segment([from, from + (q - from) * 0.75], Stroke::new(2.0, c));
+            let to = top.filter(|t| t.y > r.max.y).unwrap_or(from + (q - from) * 0.75);
+            p.line_segment([from, to], Stroke::new(2.0, c));
         }
         p.rect(r, 4.0, NOTE_GROUND, Stroke::new(1.5, c), egui::StrokeKind::Inside);
         let mut y = r.min.y + 8.0;

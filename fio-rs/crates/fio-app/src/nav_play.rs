@@ -115,7 +115,7 @@ impl App {
         );
         let (nav, mesh, patrol, paused) = (r.nav.clone(), r.mesh.clone(), r.patrol, r.paused);
         let body = &self.session.as_ref().unwrap().players.body;
-        let feet = [body.pos.x, body.pos.y, body.pos.z].map(f64::from);
+        let feet = [body.pos.x, body.pos.y - body.half.y, body.pos.z].map(f64::from);
         let cam = self.play_cam.unwrap_or(self.cam);
         // A few of the nodes near by each frame: which are behind a wall.
         let eye = fio_math::DVec3::new(f64::from(cam.pos[0]), f64::from(cam.pos[1]), f64::from(cam.pos[2]));
@@ -218,7 +218,7 @@ impl App {
             }
         }
         if let Some(walk) = had.patrol {
-            let stops: Vec<P3> = walk.iter().map(|p| [p[0], p[1] + crate::nav_edit::STOP, p[2]]).collect();
+            let stops: Vec<P3> = walk.iter().map(|p| [p[0], p[1] + crate::nav_ui::STOP_UP, p[2]]).collect();
             // Back where it began, it goes round.
             let back = stops.len() > 3 && fio_nav::distance(stops[0], stops[stops.len() - 1]) < 160.0;
             let users = self.nav_takers(PathKind::Patrol);

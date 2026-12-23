@@ -104,6 +104,17 @@ fn dim(ui: &mut Ui, text: impl Into<String>) {
     ui.add(egui::Label::new(RichText::new(text.into()).color(DIM)).truncate());
 }
 
+/// A button that opens a list, with a small triangle.
+fn drop_button(ui: &mut Ui, text: &str, rows: impl FnOnce(&mut Ui) -> bool) {
+    let r = ui.menu_button(format!("{text}     "), |ui| {
+        qt::menu(ui);
+        rows(ui)
+    });
+    let r = r.response.rect;
+    let c = pos2(r.max.x - 13.0, r.center().y);
+    ui.painter().add(egui::Shape::convex_polygon(vec![c + vec2(-4.5, -2.5), c + vec2(4.5, -2.5), c + vec2(0.0, 3.0)], qt::p().text, Stroke::NONE));
+}
+
 fn uuid(ui: &mut Ui, id: &str) {
     let f = small(ui);
     value(ui, "UUID", |ui| {
@@ -504,7 +515,7 @@ impl App {
             plain(ui, self.nav_node_name(m, &l.b));
         });
         value(ui, "Kind", |ui| {
-            ui.menu_button(format!("{} \u{25BE}", l.kind.label()), |ui| kind_rows(ui, &mut to));
+            drop_button(ui, l.kind.label(), |ui| kind_rows(ui, &mut to));
             if let Some(o) = self.nav_object_name(&l.object) {
                 dim(ui, "through");
                 plain(ui, o);
@@ -512,12 +523,12 @@ impl App {
         });
         value(ui, "Direction", |ui| {
             let way = if l.one_way { "One way" } else { "Both ways" };
-            ui.menu_button(format!("{way} \u{25BE}"), |ui| one_way_rows(ui, &mut to));
+            drop_button(ui, way, |ui| one_way_rows(ui, &mut to));
         });
         let keys = self.nav_keys();
         value(ui, "Needs", |ui| {
             let word = if l.needs.is_empty() { "Nothing" } else { &l.needs };
-            ui.menu_button(format!("{word} \u{25BE}"), |ui| key_rows(ui, &mut to, &keys));
+            drop_button(ui, word, |ui| key_rows(ui, &mut to, &keys));
         });
         uuid(ui, id);
         self.nav_put_link(to);

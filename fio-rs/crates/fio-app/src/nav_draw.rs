@@ -438,7 +438,7 @@ impl App {
         }
         if let (Some(Drag::Link { from, to, over }), Some(net)) = (nav.hold.as_ref().map(|h| &h.drag), edited) {
             if let Some(d) = net.dot(from) {
-                s.way(d.pos, *to, Color32::WHITE, 1.2, Some([8.0, 6.0]), [1.0; 2]);
+                s.way(d.pos, *to, Color32::WHITE, if space.is_3d() { 0.5 } else { 1.2 }, Some([8.0, 6.0]), [1.0; 2]);
                 let r = if over.is_some() { 1.5 } else { 1.0 };
                 s.dot(*to, net.shape, r, faded(net.colour, 0.35), Stroke::NONE);
                 s.dashed_dot(*to, r * 1.15, Color32::WHITE);
@@ -519,7 +519,7 @@ impl App {
             if t.tone == Tone::Portal {
                 s.jump(a, b, true, c);
             } else {
-                s.way(a, b, c, 1.2, Some([7.0, 6.0]), [1.0; 2]);
+                s.way(a, b, c, if s.space.is_3d() { 0.6 } else { 1.2 }, Some([7.0, 6.0]), [1.0; 2]);
             }
         }
         if !s.space.is_3d() {
