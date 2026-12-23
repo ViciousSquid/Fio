@@ -552,3 +552,69 @@ fn a_package_plays_its_own_code_and_no_other() {
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(away).unwrap();
 }
+
+
+/// A save made in another world of the game: the game there is given what it
+/// had when it was saved, not what it had as it left, and is not started.
+#[test]
+fn a_save_of_another_world_gives_the_code_what_it_had() {
+    let (mut a, dir, log) = app("across", Some("x"));
+    a.toggle_play();
+    let command = |a: &mut App, line: &str| {
+        a.session.as_mut().unwrap().gameplay.state.console_commands.push(line.into());
+        a.run_map_commands();
+        a.poll_saves(true);
+    };
+    let ticks = |a: &mut App, n| {
+        for _ in 0..n {
+            a.session.as_mut().unwrap().tick_on(&mut a.ed.world);
+        }
+    };
+    ticks(&mut a, 3);
+    command(&mut a, "save trip");
+    ticks(&mut a, 2);
+    a.follow_level_change(LevelChange { target_map: Some("maps/next.json".into()), destination_spawn: String::new(), generate: false, generator_params: None });
+    ticks(&mut a, 1);
+    assert_eq!(lines(&log), ["compiled x", "start", "start", "load 5"]);
+    command(&mut a, "load trip");
+    assert!(a.playing() && a.ed.path.as_ref().unwrap().ends_with("start.json"), "{}", a.ui.status);
+    ticks(&mut a, 1);
+    assert_eq!(lines(&log), ["load 3"]);
+    assert_eq!(a.session.as_mut().unwrap().game.as_mut().unwrap().save(), [4]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The sandbox, the simulation and the files together: the code reads the
+/// same data in its project and in its package, and says it in the console.
+#[test]
+fn the_code_reads_its_data_in_project_and_package() {
+    let _one = one_package();
+    let (mut a, dir, _) = app("read-data", None);
+    a.game_code.cache = Cache::default();
+    let text = r#"(module
+        (import "fio" "data_read" (func $read (param i32 i32 i32 i32 i32) (result i32)))
+        (import "fio" "log" (func $log (param i32 i32) (result i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 0) "said/hello.txt")
+        (func (export "fio_api") (result i32) (i32.const 1))
+        (func (export "fio_start") (drop (call $log (i32.const 100) (call $read (i32.const 0) (i32.const 14) (i32.const 0) (i32.const 100) (i32.const 50))))))"#;
+    std::fs::write(dir.join(CODE_PATH), wat::parse_str(text).unwrap()).unwrap();
+    std::fs::create_dir_all(dir.join("game/data/said")).unwrap();
+    std::fs::write(dir.join("game/data/said/hello.txt"), "good day").unwrap();
+    let play = |a: &mut App| {
+        a.toggle_play();
+        a.session.as_mut().unwrap().tick_on(&mut a.ed.world);
+        a.run_map_commands();
+        a.toggle_play();
+        console_says(a, "good day")
+    };
+    assert_eq!(play(&mut a), 1);
+    let file = dir.join("game.fiopak");
+    export(&mut a, &file);
+    let (mut b, away, _) = app("read-data-away", None);
+    b.game_code.cache = Cache::default();
+    b.play_package(&file);
+    assert_eq!(play(&mut b), 1, "{}", b.ui.status);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(away).unwrap();
+}
