@@ -392,11 +392,8 @@ impl App {
             Some("Ignore") => self.nav_ignore(i),
             Some("Next") => self.nav_step(1),
             Some("See other side") => {
-                if let Some((a, b)) = s.line {
-                    // Whichever of the two is not in the middle now.
-                    let near = |p: fio_nav::P3| fio_nav::distance(p, self.cam.pos.map(f64::from));
-                    let to = if near(a) < near(b) { b } else { a };
-                    self.nav_frame(&[to], 420.0);
+                if let Some(ends) = s.line {
+                    self.nav_other_side(&s.object, ends);
                 }
             }
             Some(_) => self.nav_take(i),

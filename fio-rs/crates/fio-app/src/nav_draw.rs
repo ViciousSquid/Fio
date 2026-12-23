@@ -219,13 +219,9 @@ impl Sheet<'_> {
 
     /// The jump of a portal link: a bent dashed line with its arrow.
     fn jump(&self, a: P3, b: P3, both: bool, c: Color32) {
-        if self.space.is_3d() {
-            return;
-        }
-        let (Some(a), Some(b)) = (self.space.at(a), self.space.at(b)) else { return };
+        let Some(arc) = jump_arc(&self.space, a, b) else { return };
+        let (a, b) = (arc[0], arc[24]);
         let d = b - a;
-        let off = d.rot90() * 0.18;
-        let arc: Vec<Pos2> = (0..=24).map(|i| i as f32 / 24.0).map(|t| a + d * t - off * (4.0 * t * (1.0 - t))).collect();
         self.p.extend(Shape::dashed_line(&arc, Stroke::new(3.5, c), 8.0, 6.0));
         let mut out = Vec::new();
         head(&mut out, arc[13] + d.normalized() * 5.0, d, 13.0, c);
@@ -413,6 +409,9 @@ impl App {
             for l in &net.lines {
                 let (a, b) = net.ends(l);
                 if l.kind == LinkKind::Portal {
+                    if let Some(arc) = jump_arc(&space, a, b).filter(|_| chosen(Pick::Line(l.id.clone()))) {
+                        painter.add(Shape::line(arc, Stroke::new(7.0, Color32::from_white_alpha(150))));
+                    }
                     s.jump(a, b, !l.one_way, if l.on { PORTAL } else { faded(PORTAL, 0.4) });
                     continue;
                 }
@@ -592,6 +591,14 @@ pub(crate) fn portal_corners(p: &fio_nav::scene::Portal) -> [P3; 4] {
     [c - w - h, c + w - h, c + w + h, c - w + h].map(|v| v.to_array())
 }
 
+/// The bow a portal link is drawn as in a 2D view, in 25 points. (The 3D view
+/// has the portals themselves.)
+fn jump_arc(space: &Space, a: P3, b: P3) -> Option<Vec<Pos2>> {
+    let (a, b) = (space.at(a)?, space.at(b).filter(|_| !space.is_3d())?);
+    let d = b - a;
+    Some((0..=24).map(|i| i as f32 / 24.0).map(|t| a + d * t - d.rot90() * (0.72 * t * (1.0 - t))).collect())
+}
+
 /// Where a pick is on screen, and what is there: the nearest dot under `at`,
 /// else a line.
 pub(crate) fn under(net: &Net, space: &Space, at: Pos2) -> Option<Pick> {
@@ -610,10 +617,18 @@ pub(crate) fn under(net: &Net, space: &Space, at: Pos2) -> Option<Pick> {
     }
     let lines = net.lines.iter().filter_map(|l| {
         let (a, b) = net.ends(l);
-        let [(pa, _), (pb, _)] = space.ends(a, b)?;
-        let d = pb - pa;
-        let t = ((at - pa).dot(d) / d.length_sq().max(1e-6)).clamp(0.0, 1.0);
-        Some((far(pa + d * t), l)).filter(|(f, _)| *f <= REACH)
+        let to = |pa: Pos2, pb: Pos2| {
+            let d = pb - pa;
+            let t = ((at - pa).dot(d) / d.length_sq().max(1e-6)).clamp(0.0, 1.0);
+            far(pa + d * t)
+        };
+        let off = if l.kind == LinkKind::Portal {
+            jump_arc(space, a, b)?.windows(2).map(|w| to(w[0], w[1])).min_by(f32::total_cmp)?
+        } else {
+            let [(pa, _), (pb, _)] = space.ends(a, b)?;
+            to(pa, pb)
+        };
+        Some((off, l)).filter(|(f, _)| *f <= REACH)
     });
     lines.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, l)| Pick::Line(l.id.clone()))
 }
@@ -668,5 +683,11 @@ mod tests {
         assert_eq!(under(&net, &space, half + vec2(0.0, 4.0)), Some(Pick::Line(l.clone())));
         assert!(middle_under(&net, &l, &space, half));
         assert_eq!(under(&net, &space, half + vec2(0.0, 40.0)), None);
+        // One through a portal is where its bow is, and not straight between.
+        m.links[0].kind = LinkKind::Portal;
+        let net = crate::nav_ui::mesh_net(&m);
+        let bow = jump_arc(&space, [0.0; 3], [100.0, 0.0, 0.0]).unwrap()[12];
+        assert_eq!(under(&net, &space, bow), Some(Pick::Line(l)));
+        assert_eq!(under(&net, &space, half), None);
     }
 }
