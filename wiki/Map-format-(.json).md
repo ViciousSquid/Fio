@@ -495,6 +495,8 @@ Any tool may write this format directly. The repository's own writers are `edito
 | Navigation | 50,000 nodes, 100,000 links, 1,000 links on movers and 1,000 stops on a path; a body no wider or taller than 2,048 units |
 | Doors and movers | They stop at the edge of the world, 10,000,000 units out |
 
+Nothing can be put further out than 10,000,000 units. The console refuses such a place, and a player who gets there is put back where they last were.
+
 What one world holds together has a limit too:
 
 | Together | Limit | Past it |
