@@ -179,7 +179,7 @@ jobs:
 
       # The system's menu bar, driven on the main thread (native_menu.rs).
       - name: Test the macOS menu bar
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         working-directory: fio-rs
         run: cargo test -p fio-app --test macos_menu
 

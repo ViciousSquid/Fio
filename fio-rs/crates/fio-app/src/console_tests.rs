@@ -487,6 +487,9 @@ fn a_command_of_pythons_runs_or_says_why_not() {
 /// replaces, and the key runs the command.
 #[test]
 fn bind_saves_a_key_and_the_key_runs_its_command() {
+    // (`Ctrl` in a shortcut is Command on a Mac, as in Qt.)
+    use winit::keyboard::ModifiersState as Held;
+    let (ctrl, held) = if cfg!(target_os = "macos") { (egui::Modifiers::MAC_CMD, Held::SUPER) } else { (egui::Modifiers::CTRL, Held::CONTROL) };
     let mut a = app("bind");
     assert_eq!(run(&mut a, "bind f6"), ["[Error] Usage: bind <key> <command>"]);
     assert_eq!(run(&mut a, "bind foo help"), ["[Error] bind: 'foo' is not a key (try F5, K or Ctrl+K)"]);
@@ -505,14 +508,14 @@ fn bind_saves_a_key_and_the_key_runs_its_command() {
     };
     press(&mut a, egui::Key::K, egui::Modifiers::NONE);
     assert!(!a.scene.water_cheap, "K alone is another key");
-    press(&mut a, egui::Key::K, egui::Modifiers::CTRL);
+    press(&mut a, egui::Key::K, ctrl);
     assert!(a.scene.water_cheap);
     a.set_binding(key, command);
     assert_eq!(a.tools.binds, [("Ctrl+K".to_string(), "saves".to_string())]);
-    press(&mut a, egui::Key::K, egui::Modifiers::CTRL);
+    press(&mut a, egui::Key::K, ctrl);
     assert_eq!(a.ui.console.entries().back().unwrap().plain(), "[Info] No saved games found.");
     // In Play the keys go by position.
-    a.mods = winit::keyboard::ModifiersState::CONTROL;
+    a.mods = held;
     assert!(a.play_binding(winit::keyboard::KeyCode::KeyK));
     assert!(!a.play_binding(winit::keyboard::KeyCode::KeyL));
     // With no arguments its dialog, which takes the next key pressed.

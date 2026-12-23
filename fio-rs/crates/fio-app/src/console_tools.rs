@@ -842,6 +842,9 @@ pub(crate) fn code_name(k: KeyCode) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// `Ctrl` as shortcuts name it: Command on a Mac, as in Qt.
+    const CTRL: egui::Modifiers = if cfg!(target_os = "macos") { egui::Modifiers::MAC_CMD } else { egui::Modifiers::CTRL };
+
     /// Every key a press can name is one `bind` takes, spelled the same.
     #[test]
     fn a_press_is_named_as_bind_names_it() {
@@ -852,7 +855,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(egui_press(Key::K, egui::Modifiers::CTRL), ["Ctrl+K"]);
+        assert_eq!(egui_press(Key::K, CTRL), ["Ctrl+K"]);
         assert_eq!(egui_press(Key::F6, egui::Modifiers::SHIFT), ["Shift+F6"]);
         for (k, name) in [(KeyCode::KeyK, "K"), (KeyCode::Digit7, "7"), (KeyCode::F6, "F6"), (KeyCode::Numpad3, "3"), (KeyCode::PageUp, "PgUp")] {
             assert_eq!(code_name(k).as_deref(), Some(name));
