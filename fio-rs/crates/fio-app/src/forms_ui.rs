@@ -406,13 +406,23 @@ fn pick_in(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, w: f32
     None
 }
 
+/// A green tick: it has this.
+fn tick(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(16.0, 24.0), Sense::hover());
+    let (c, green) = (r.center(), egui::Stroke::new(2.5, egui::Color32::from_rgb(0x4C, 0xC3, 0x5A)));
+    ui.painter().line(vec![c + vec2(-6.0, 0.0), c + vec2(-2.0, 5.0), c + vec2(6.0, -6.0)], green);
+}
+
 /// [`Field::Inventory`].
 fn inventory(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, refused: &mut Vec<String>) {
     let shown = |name: &str| forms::CARRIED.iter().find(|k| k.0 == name).map_or(name.to_string(), |k| k.1.to_string());
     let held = b.get("inventory").and_then(Value::as_object).cloned().unwrap_or_default();
     let mut now = held.clone();
     for (name, n) in held.iter() {
-        label_cell(ui, &shown(name.as_str()), enabled);
+        ui.horizontal(|ui| {
+            tick(ui);
+            label_cell(ui, &shown(name.as_str()), enabled);
+        });
         ui.horizontal(|ui| {
             let mut count = fio_ai::props::py_int(n).unwrap_or(1).max(1);
             let r = ui.add_enabled(enabled, egui::DragValue::new(&mut count).range(1..=99999).speed(0.25));
@@ -998,27 +1008,37 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Asset { key, label, dir, fallback, exts, strip, placeholder, tip: t } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, "");
-            ui.horizontal(|ui| {
+            // (On a narrow page the buttons go under the path.)
+            let all = room(ui).max(150.0);
+            let narrow = all < 270.0;
+            let lines = |ui: &mut egui::Ui| {
                 let mut shown = current.as_str();
-                let w = (ui.available_width() - 150.0).max(120.0);
+                let w = if narrow { all - 8.0 } else { all - 150.0 };
                 let line = egui::TextEdit::singleline(&mut shown).desired_width(w).hint_text(placeholder);
                 tip(ui.add_enabled(enabled, line), t);
-                let browse = ui.add_enabled(enabled, egui::Button::new("Browse...").min_size(vec2(80.0, 0.0)));
-                if browse.clicked() {
-                    let start = if st.root.join(dir).is_dir() { dir } else { fallback };
-                    st.assets.insert(key, forms::project_assets(&st.root, start, exts));
-                }
-                let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
-                let id = ui.make_persistent_id(("asset", key));
-                let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, strip, &format!("No pictures under {dir}"), crate::asset_pick::Other { kind: crate::file_dialog::FileKind { label: "Images", extensions: exts }, into: dir, inside: if strip.is_empty() { &["assets/"] } else { std::slice::from_ref(&strip) } }).map(|f| f.strip_prefix(strip).unwrap_or(&f).to_string());
-                let clear = ui.add_enabled(enabled && !current.is_empty(), egui::Button::new("Clear").min_size(vec2(50.0, 0.0)));
-                if clear.clicked() {
-                    chosen = Some(String::new());
-                }
-                if let Some(v) = chosen {
-                    put(st.thing, b, key, Value::Str(v), refused);
-                }
-            });
+                ui.horizontal(|ui| {
+                    let browse = ui.add_enabled(enabled, egui::Button::new("Browse...").min_size(vec2(80.0, 0.0)));
+                    if browse.clicked() {
+                        let start = if st.root.join(dir).is_dir() { dir } else { fallback };
+                        st.assets.insert(key, forms::project_assets(&st.root, start, exts));
+                    }
+                    let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
+                    let id = ui.make_persistent_id(("asset", key));
+                    let mut chosen = crate::asset_pick::popup(&browse, id, &st.root, files, &current, strip, &format!("No pictures under {dir}"), crate::asset_pick::Other { kind: crate::file_dialog::FileKind { label: "Images", extensions: exts }, into: dir, inside: if strip.is_empty() { &["assets/"] } else { std::slice::from_ref(&strip) } }).map(|f| f.strip_prefix(strip).unwrap_or(&f).to_string());
+                    let clear = ui.add_enabled(enabled && !current.is_empty(), egui::Button::new("Clear").min_size(vec2(50.0, 0.0)));
+                    if clear.clicked() {
+                        chosen = Some(String::new());
+                    }
+                    if let Some(v) = chosen {
+                        put(st.thing, b, key, Value::Str(v), refused);
+                    }
+                });
+            };
+            if narrow {
+                ui.vertical(lines);
+            } else {
+                ui.horizontal(lines);
+            }
         }
         Field::Region => {
             label_cell(ui, "Texture region", enabled);
