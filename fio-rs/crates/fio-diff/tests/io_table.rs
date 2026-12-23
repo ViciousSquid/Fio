@@ -297,12 +297,18 @@ fn beside_the_record(key: &str) -> bool {
     matches!(key, "_drop_requested" | "_physics_awake")
 }
 
+/// The outputs of a blow (Rust only: their value is who did it).
+const BLOWS: [&str; 3] = ["OnDeath", "OnDamaged", "OnPlayerDeath"];
+
 /// Every difference of one case up to the end of its first differing step.
 fn play(case: &Value) -> Vec<String> {
     // Rust only: a spawner's `OnSpawn` has the new object's UUID as its
     // value; Python's has none, so its wires here are written as Python
-    // passes them on.
-    let level = fio_json::dumps_compact(get(case, "level")).replace("OnSpawn:{value}", "OnSpawn:");
+    // passes them on. So are those of a blow, which tell who did it.
+    let mut level = fio_json::dumps_compact(get(case, "level")).replace("OnSpawn:{value}", "OnSpawn:");
+    for output in BLOWS {
+        level = level.replace(&format!("{output}:{{value}}"), &format!("{output}:"));
+    }
     let mut world = load_world_doc(&fio_json::parse(&level).unwrap()).unwrap();
     let root = workspace_root().join("..");
     let mut session = PlaySession::start_in(&mut world, &root).expect("a PlayerStart");
@@ -341,7 +347,10 @@ fn play(case: &Value) -> Vec<String> {
                     "*".into()
                 };
                 let who = |v: &String| output == "OnSpawn" && fio_logic::values::is_uuid(v);
-                let value = value.filter(|v| !who(v));
+                let by = |v: &String| {
+                    BLOWS.contains(&&*output) && (fio_logic::player_word(v).is_some() || world.lookup_id(v).is_some())
+                };
+                let value = value.filter(|v| !who(v) && !by(v));
                 fired.push(Value::Array(vec![
                     Value::Int(t as i64),
                     s(&name),

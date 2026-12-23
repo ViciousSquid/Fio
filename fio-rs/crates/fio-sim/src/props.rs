@@ -500,6 +500,7 @@ impl PropPhysics {
                 if i == 0 {
                     self.refresh_flags(world);
                 }
+                self.soma.acting = slot.id;
                 self.soma.player_push(p);
                 {
                     // The body the player stands on (`_proxy_row[id(ground)]`).
@@ -516,7 +517,7 @@ impl PropPhysics {
         let mut stepped: Vec<SteppedPlayer<'_>> = players
             .iter_mut()
             .filter(touching)
-            .map(|p| SteppedPlayer { body: &mut p.body, ground: None, crushed: false })
+            .map(|p| SteppedPlayer { body: &mut p.body, ground: None, crushed: None })
             .collect();
         for _ in 0..self.soma.fixed_steps_due(delta) {
             if !self.soma.fixed_step_open() {
@@ -546,11 +547,15 @@ impl PropPhysics {
                 self.audit_flags(world, &audit, &mut found);
             }
         }
-        let crushed = stepped.iter().map(|p| p.crushed).fold(0u32, |m, c| m << 1 | u32::from(c));
-        let n = stepped.len();
+        let mut crushed = [None; crate::players::MAX_PLAYERS];
+        for (to, p) in crushed.iter_mut().zip(&stepped) {
+            *to = p.crushed;
+        }
         drop(stepped);
-        for (i, p) in players.iter_mut().filter(touching).enumerate() {
-            p.crushed |= crushed >> (n - 1 - i) & 1 != 0;
+        for (row, p) in crushed.into_iter().zip(players.iter_mut().filter(touching)) {
+            if let Some(row) = row {
+                p.crushed = Some(self.by(row));
+            }
         }
         self.audit = audit;
         self.writes = writes;
@@ -629,6 +634,16 @@ impl PropPhysics {
     /// The row of a brush made `prop_physics` (`body._brush == brush`).
     pub fn row_of_brush(&self, h: Handle) -> Option<usize> {
         self.brushes.iter().position(|b| *b == Some(h))
+    }
+
+    /// Whose doing it is what the body in `row` strikes: the player's who set
+    /// it going, else its own.
+    pub(crate) fn by(&self, row: usize) -> fio_ai::blow::By {
+        use fio_ai::blow::By;
+        if self.soma.blame[row] {
+            return By::Player(self.soma.blamer[row]);
+        }
+        By::Object(self.brushes[row].map_or(ObjectRef::Thing(self.things[row]), ObjectRef::Brush))
     }
 
     /// The row of the body `o` is: a physics Prop's, or a physics brush's.

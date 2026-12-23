@@ -26,7 +26,7 @@ fn leaves_objects_alone(cmd: &str) -> bool {
         || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows" | "r_wireframe"))
         || matches!(
             cmd,
-            "help" | "clear" | "condump" | "play" | "stop" | "quit" | "map" | "fire" | "ent_fire" | "send"
+            "help" | "clear" | "condump" | "play" | "stop" | "quit" | "quitgame" | "map" | "fire" | "ent_fire" | "send"
                 | "toggle" | "trigger" | "save" | "savegame" | "quicksave" | "qs" | "load" | "loadgame"
                 | "quickload" | "ql" | "saves" | "listsaves" | "viewdistance" | "culldistance" | "cullfogdist"
                 | "cullfogdistance" | "farplane" | "distancefog" | "fogdistance" | "fogdist" | "fogstart" | "fogend"
@@ -119,6 +119,7 @@ impl App {
                 }
             }
             "quit" => self.ui.quit = true,
+            "quitgame" => self.cmd_quit_game(from_map),
             "map" => self.cmd_map(a),
             "list" | "ents" | "ls" | "entities" => self.cmd_list(),
             "ent" | "info" => self.cmd_info(a),

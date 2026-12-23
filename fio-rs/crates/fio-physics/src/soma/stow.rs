@@ -117,6 +117,8 @@ impl Soma {
             hold_at,
             hold_was,
             blame,
+            blamer,
+            acting: _,
             time_scale: _,
             synced_pos,
             synced_turn,
@@ -153,6 +155,7 @@ impl Soma {
             faces,
             player_axes: _,
             player_crushed: _,
+            player_crusher: _,
             crush_check: _,
             proxy_epoch: _,
             brush_poses: _,
@@ -254,6 +257,7 @@ impl Soma {
         retain(hold_at, keep);
         retain(hold_was, keep);
         retain(blame, keep);
+        retain(blamer, keep);
         retain(synced_pos, keep);
         retain(synced_turn, keep);
         retain(grounded, keep);
@@ -339,6 +343,8 @@ impl Soma {
             hold_at,
             hold_was,
             blame,
+            blamer,
+            acting: _,
             time_scale: _,
             synced_pos,
             synced_turn,
@@ -375,6 +381,7 @@ impl Soma {
             faces,
             player_axes: _,
             player_crushed: _,
+            player_crusher: _,
             crush_check: _,
             proxy_epoch: _,
             brush_poses: _,
@@ -476,6 +483,7 @@ impl Soma {
         hold_at.push(src.hold_at[i]);
         hold_was.push(src.hold_was[i]);
         blame.push(src.blame[i]);
+        blamer.push(src.blamer[i]);
         synced_pos.push(src.synced_pos[i]);
         synced_turn.push(src.synced_turn[i]);
         grounded.push(src.grounded[i]);

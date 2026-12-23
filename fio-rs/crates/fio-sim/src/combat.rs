@@ -66,6 +66,7 @@
 //!   (projectiles go through portals on the scalar path,
 //!   `transit_projectile_through_portals`).
 
+use fio_ai::blow::{Blow, By};
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::MONSTER_KIND;
 use fio_ai::projectile::{owner_handle, owner_player, player_key};
@@ -315,8 +316,8 @@ pub struct Gunfire {
     /// `projectile_blasts`: armed projectiles' blasts set off.
     pub projectile_blasts: u64,
     /// `_blasts`: queued this pass, `(centre, damage, radius, force,
-    /// owner_id)`.
-    queued: Vec<([f64; 3], f64, f64, f64, i64)>,
+    /// owner_id)`, and the weapon that fired it.
+    queued: Vec<([f64; 3], f64, f64, f64, i64, &'static str)>,
     // -- scratch --
     monsters: Vec<Handle>,
     centres: Vec<[f32; 3]>,
@@ -715,6 +716,7 @@ impl Gunfire {
             return false;
         }
         let weapon = weapon.clone();
+        let id = arms.active.map_or("", |slot| ITEM_IDS[slot]);
         arms.ammo -= weapon.ammo_per_shot;
         arms.last_shot = now;
         arms.muzzle_flash_active = true;
@@ -732,14 +734,15 @@ impl Gunfire {
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
         if weapon.mode == Mode::Projectile {
             let owner = player_key(cx.parts.players.id);
-            self.launch_projectile(cx, &weapon, origin, dir, owner);
+            let row = self.launch_projectile(cx, &weapon, origin, dir, owner);
+            cx.monsters.combat.projectiles.weapon[row] = id;
             cx.monsters
                 .combat
                 .noise
                 .emit(origin64, "gunfire", weapon.noise, now);
             return true;
         }
-        let any_miss = self.fire_rays(cx, &weapon, origin, dir);
+        let any_miss = self.fire_rays(cx, &weapon, id, origin, dir);
         // Monsters hear a shot that hit nothing; one that hits is the fight.
         if any_miss && weapon.noise > 0.0 {
             cx.monsters
@@ -797,7 +800,14 @@ impl Gunfire {
 
     /// `_fire_rays(weapon, ray_origin, directions)`; returns whether any
     /// ray missed every monster.
-    fn fire_rays(&mut self, cx: &mut Cx<'_>, weapon: &WeaponSpec, origin: Vec3, dir: Vec3) -> bool {
+    fn fire_rays(
+        &mut self,
+        cx: &mut Cx<'_>,
+        weapon: &WeaponSpec,
+        id: &'static str,
+        origin: Vec3,
+        dir: Vec3,
+    ) -> bool {
         let reach = weapon.range;
         let pellets = weapon.pellets.max(1) as usize;
         // Every ray traces against one instant of the world: the brushes
@@ -905,6 +915,8 @@ impl Gunfire {
             [p.x as f64, p.y as f64, p.z as f64]
         };
         let hitscan = weapon.mode == Mode::Hitscan;
+        let kind = if hitscan { "bullet" } else { "melee" };
+        let blow = Blow::new(kind, By::Player(shooter)).with(id).from(player_at);
         let gore = self.gore_level;
         let now = cx.now;
         let mut any_miss = false;
@@ -948,6 +960,11 @@ impl Gunfire {
                         .map(|&(_, row)| (monsters[row], row))
                         .find(|(m, _)| !killed.contains(m));
                     if let Some((target, hit_row)) = target {
+                        // Each pellet is a blow of its own: the game's code
+                        // is asked about each.
+                        let Some(damage) = fio_ai::blow::lands(ax, target, weapon.damage, &blow) else {
+                            continue;
+                        };
                         if gore != 0 {
                             wound(ax.world, weapon, target, gore);
                             bleeding.push((centres[hit_row].map(f64::from), d));
@@ -965,11 +982,11 @@ impl Gunfire {
                             .and_then(|r| ax.world.things.props[r].get("health"))
                             .map_or(Some(100), py_int)
                             .unwrap_or(100);
-                        let new_health = health - weapon.damage;
+                        let new_health = health - damage;
                         ax.world
                             .set_thing_property(target, "health", Value::Int(new_health));
                         ax.host.queue_sound(crate::sounds::HIT_SOUND, 1.0, target);
-                        ax.host.fire_output(ax.world, target, "OnDamaged");
+                        ax.host.fire_output_by(ax.world, target, "OnDamaged", blow.by);
                         if new_health > 0 {
                             // Shot from out of its sight: it goes to look.
                             ai.hurt(ax, target, Some(player_at));
@@ -978,7 +995,7 @@ impl Gunfire {
                                 .set_thing_property(target, "dead", Value::Bool(true));
                             ax.world.remove_thing_property(target, "is_shooting");
                             ai.died(ax, target);
-                            ax.host.fire_output(ax.world, target, "OnDeath");
+                            ax.host.fire_output_by(ax.world, target, "OnDeath", blow.by);
                             killed.push(target);
                             burst.push((centres[hit_row].map(f64::from), d));
                         }
@@ -991,14 +1008,11 @@ impl Gunfire {
                     any_miss = true;
                     if let Some(barrel) = barrels[k] {
                         let damage = weapon.damage as f64;
-                        barrels_hit.damage_prop(
-                            ax.world,
-                            barrel,
-                            damage,
-                            0.0,
-                            now,
-                            Some(Blame::Player(shooter)),
-                        );
+                        let blame = Some(Blame::Player(shooter));
+                        let (world, host) = (&*ax.world, &mut *ax.host);
+                        let damage = barrels_hit.hit_prop(world, barrel, damage, 0.0, now, blame, |left| {
+                            host.before_hit(world, barrel, Some(left), damage, &blow)
+                        });
                         if barrels_hit.physics_enabled {
                             jolt(ax.world, physics, barrel, d, damage);
                         }
@@ -1028,11 +1042,14 @@ impl Gunfire {
             let Some(place) = cx.parts.players.place(id) else {
                 continue;
             };
-            cx.parts.players[place].hurt(
+            crate::hits::hurt_player(
+                cx.parts.world,
+                cx.parts.players,
+                place,
                 weapon.damage as f64,
-                Some(player_at),
+                &blow,
+                &mut cx.gameplay.state,
                 &mut cx.monsters.combat.rng,
-                &mut cx.gameplay.state.sounds,
             );
         }
         // Project decals only after the monster/AI lock has been released.
@@ -1204,6 +1221,8 @@ impl Gunfire {
                 continue;
             }
             let friendly = self.friendly_fire;
+            let weapon = cx.monsters.combat.projectiles.weapon[i];
+            let blow = Blow::new("projectile", shooter_of(owner_id)).with(weapon).from(at);
             let struck = targets.iter().find(|(p, id)| {
                 let d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
                 d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
@@ -1211,11 +1230,14 @@ impl Gunfire {
             });
             if let Some(place) = struck.and_then(|&(_, id)| cx.parts.players.place(id)) {
                 // `damage_source = at`: the side the hit came from.
-                cx.parts.players[place].hurt(
+                crate::hits::hurt_player(
+                    cx.parts.world,
+                    cx.parts.players,
+                    place,
                     damage,
-                    Some(at),
+                    &blow,
+                    &mut cx.gameplay.state,
                     &mut cx.monsters.combat.rng,
-                    &mut cx.gameplay.state.sounds,
                 );
                 continue;
             }
@@ -1259,7 +1281,7 @@ impl Gunfire {
                 };
                 cx.monsters
                     .with_ai(parts, cx.gameplay, cx.grid, cx.now, |ai, ax| {
-                        ai.apply_monster_damage(ax, victim, damage as i64, None, None);
+                        ai.apply_monster_damage(ax, victim, damage as i64, None, None, blow);
                     });
                 cx.monsters.combat.projectile_owner = None;
                 continue;
@@ -1268,8 +1290,12 @@ impl Gunfire {
                 let world = &*cx.parts.world;
                 if let Some(barrel) = cx.explosions.point_hit(world, cx.parts.root, at) {
                     let source = blame(world, owner_id);
+                    let hits = &mut cx.gameplay.state.hits;
+                    let players = &*cx.parts.players;
                     cx.explosions
-                        .damage_prop(world, barrel, damage, 0.0, cx.now, source);
+                        .hit_prop(world, barrel, damage, 0.0, cx.now, source, |left| {
+                            hits.ask_thing(world, players, barrel, || left, damage, &blow)
+                        });
                     let (barrels, mut ecx) = cx.blast();
                     barrels.light_fires(&mut ecx);
                     continue;
@@ -1294,8 +1320,9 @@ impl Gunfire {
                 } else if let Some(armed) = self.blasts[i] {
                     let centre = self.blast_centre(cx, i, delta);
                     let [damage, radius, force] = armed.blast.map(|v| v as f64);
-                    let owner = cx.monsters.combat.projectiles.owner_id[i];
-                    self.queued.push((centre, damage, radius, force, owner));
+                    let store = &cx.monsters.combat.projectiles;
+                    let (owner, weapon) = (store.owner_id[i], store.weapon[i]);
+                    self.queued.push((centre, damage, radius, force, owner, weapon));
                 }
             }
             while kept.last() == Some(&None) {
@@ -1342,14 +1369,18 @@ impl Gunfire {
     /// `_set_off_blasts()`: the blasts queued this pass go off, each blamed
     /// on whoever fired it.
     fn set_off_blasts(&mut self, cx: &mut Cx<'_>) {
-        for (centre, damage, radius, force, owner_id) in std::mem::take(&mut self.queued) {
+        for (centre, damage, radius, force, owner_id, weapon) in std::mem::take(&mut self.queued) {
             if radius <= 0.0 {
                 continue;
             }
             self.projectile_blasts += 1;
             let previous = cx.monsters.combat.projectile_owner;
             cx.monsters.combat.projectile_owner = owner_handle(owner_id);
-            let source = blame(cx.parts.world, owner_id);
+            let source = explosions::Origin {
+                blame: blame(cx.parts.world, owner_id),
+                by: shooter_of(owner_id),
+                weapon,
+            };
             // A player's own blast hurts that player; the others only where
             // players hurt each other.
             let only = owner_player(owner_id).filter(|_| !self.friendly_fire);
@@ -1456,6 +1487,14 @@ impl Gunfire {
             (sz + u[2] * at) as f32,
         ];
         true
+    }
+}
+
+/// Whoever shot a projectile of `owner_id`'s.
+fn shooter_of(owner_id: i64) -> By {
+    match owner_player(owner_id) {
+        Some(id) => By::Player(id),
+        None => owner_handle(owner_id).map_or(By::Nobody, By::from),
     }
 }
 
