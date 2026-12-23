@@ -183,8 +183,8 @@ How much blood an actor throws when it is shot is one setting, **Settings > Play
 
 | Output | Fires |
 | --- | --- |
-| `OnDeath` | When killed. |
-| `OnDamaged` | When taking damage. |
+| `OnDeath` | When killed. *New in 4.0:* `{value}` in the wire's parameter is who did it: a UUID, `!player`, or empty when nobody did. A blank parameter stays blank. |
+| `OnDamaged` | When taking damage. `{value}` is who did it, as for `OnDeath`. |
 | `OnSeePlayer` | On first sight of the player. |
 | `OnLostPlayer` | When the player leaves sight range. |
 | `OnAttack` | Each time the monster attacks. |

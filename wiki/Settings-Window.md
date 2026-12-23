@@ -111,6 +111,8 @@ Music is what plays from `assets/music`; everything else is sound. The pause men
 
 **Launch packages in editor mode** (`[Kiosk] launch_in_editor`): a [package](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) that is opened stays in the editor instead of starting as a game.
 
+**Run games' own code** (`[Settings] run_game_code`, on; *new in 4.0*): a game's [own code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) runs in Play, in its sandbox. Off, no game's code is run, and the console says so.
+
 ## Mouse tab
 
 | Control | What it does | Key |

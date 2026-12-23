@@ -33,7 +33,7 @@ A JSON document marked `"fio_savegame": true` (so a stray JSON file is never tak
 | `player`, `player2` | Position, angle, pitch, velocity, camera height, physics/ground/water state, and the player's gravity frame (`gravity_down`) when they stand in a [Gravity Volume](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes). |
 | `players` | *4.0, with several players.* Each one's place, health, armour, weapons, ammunition, keys and view. `player` and `player2` are still written for 3.6. |
 | `runtime` | Cheat flags (`god_mode`, `buddha_mode`, `notarget`), camera mode, `active_weapon`, `weapons`, `player_ammo`, health/armour/dead, `collected_keys`, door, mover and monster states (including a monster's velocity while it falls or drifts in a gravity volume), timer states, pending I/O events, moving brushes, mover path progress, explosions, light-path progress (`light_paths`) and model rotations (`rotations`). |
-| `runtime.rust` | *New in 4.0*, and ignored by 3.6: what 3.6 does not save, such as the exact times of delayed I/O, logic gates' inputs, connections that fire once, light fades, monsters' aggro and the poses of physics brushes. |
+| `runtime.rust` | *New in 4.0*, and ignored by 3.6: what 3.6 does not save, such as the exact times of delayed I/O, logic gates' inputs, connections that fire once, light fades, monsters' aggro, the poses of physics brushes, and what a game's [own code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) asked to keep. |
 
 On restore, only the brush keys that gameplay changes are written back onto live brushes: `hidden`, `tint`, and a gravity volume's `gravity_enabled`, `gravity_direction`, `gravity_strength` and `gravity_blend_time`. Door and mover motion is restored from their saved states.
 

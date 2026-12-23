@@ -5,6 +5,11 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Game code.** A game can bring code of its own in its `.fiopak`. Fio runs it in a sandbox: it can't read your files, use the internet or run other programs. [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code)
+- **A GUI on the player's screen**, for a timer, a scoreboard, an inventory or a conversation. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
+- **Game keys.** Player Start can give its game keys of its own, with an output for each. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#game-keys)
+- **Who did it.** `OnDeath`, `OnDamaged` and `OnPlayerDeath` say who, as `{value}`. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+- **Monsters stand on terrain**, and walk up and down it. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Mirrors.** Any flat face with the `tools/mirror.jpg` texture reflects the world, and the player. [Mirrors](https://github.com/ViciousSquid/Fio/wiki/Mirrors)
 - **Fog.** A fog brush can be **Volumetric**: it drifts and lamps glow in it. **Opaque Distance** sets how far one sees into it. The standard look is plainer and quieter. [Fog](https://github.com/ViciousSquid/Fio/wiki/Fog)
 - **Texture Lock.** The padlock in the Asset Browser: off, textures stay where they are while a brush is moved or resized. [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing#texture-lock)

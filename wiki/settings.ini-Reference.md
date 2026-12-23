@@ -69,6 +69,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `physics` | bool | `True` | — | Written with `physics_mode` | The older on/off switch, kept for older Fio builds. `False` means Off whatever `physics_mode` says; with no `physics_mode`, `True` means Soma. |
 | `gore` | int 0–3 | | `1` | Settings > Play Modes > **Gore** | Blood thrown when an actor is shot: 0 Off, 1 Normal, 2 Heavy, 3 Verhoeven ([Gore levels](https://github.com/ViciousSquid/Fio/wiki/Monster#gore)) |
 | `restore_world_on_stop` | bool | `True` | `True` | Settings > Play Modes > **Restore the world when leaving Play** | Stop puts every brush and entity back as it was when Play started. Off, what Play changed stays in the map. *New in 4.0:* on when the key is missing (3.6: off) |
+| `run_game_code` | bool | `True` | `True` | Settings > Play Modes > **Run games' own code** | A game's [own code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) runs in Play, in its sandbox. *New in 4.0* |
 | `save_mode` | `full` / `delta` / `both` | `full` | `full` | Settings > Play Modes > **Default save mode** | How save and quicksave write a play session. See [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games) |
 | `simplified_collision` | bool | `True` | `True` | By hand | Newly placed models collide as their simplified mesh. See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures) |
 
