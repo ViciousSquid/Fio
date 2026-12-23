@@ -382,6 +382,17 @@ impl Recorder {
         true
     }
 
+    /// The walk ends: a node where the walker stands, if they went on from
+    /// the last one.
+    pub fn leave_last(&mut self, ids: &mut dyn UuidSource) {
+        let from = self.last.as_deref().and_then(|id| self.recorded().node(id)).map(|n| n.pos);
+        if let (Some(at), Some(from)) = (self.was, from) {
+            if !self.paused && self.going == Going::Walking && distance(from, at) > JOIN {
+                self.go_to(at, LinkKind::Walk, "", None, ids);
+            }
+        }
+    }
+
     /// Leave a node here and now.
     pub fn drop_node(&mut self, ids: &mut dyn UuidSource) -> bool {
         let Some(at) = self.was.filter(|_| !self.paused) else { return false };

@@ -874,6 +874,10 @@ impl PlaySession {
             });
             out.insert("noises", Value::Array(noises.collect()));
         }
+        let navigation = self.capture_navigation(world);
+        if !navigation.is_empty() {
+            out.insert("navigation", Value::Object(navigation));
+        }
         out
     }
 
@@ -1369,6 +1373,7 @@ impl PlaySession {
 
     /// The `runtime.rust` block (each entry on its own; none is needed).
     fn restore_rust(&mut self, world: &mut World, rust: &Map) {
+        self.restore_navigation(world, object(rust, "navigation"));
         let io = &mut self.gameplay.io;
         io.gate_inputs.clear();
         let none = Map::new();

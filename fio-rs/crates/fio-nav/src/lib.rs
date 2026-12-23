@@ -9,16 +9,20 @@
 //!
 //! * [`doc`]: the file, as the editor holds and changes it;
 //! * [`file`]: finding, reading and writing it;
-//! * [`scene`]: the map's walls, doors, movers and portals, and what fits;
+//! * [`scene`]: the map's walls, doors, movers and portals;
+//! * [`body`]: what a body meets among them, and so what fits;
 //! * [`paths`]: patrols and mover paths, read from the map, where they stay;
+//! * [`ride`]: a mover's stops and times;
 //! * [`route`]: the way from one place to another;
 //! * [`suggest`]: what the editor points at, and what its buttons do;
 //! * [`record`]: nodes left behind by walking.
 
+pub mod body;
 pub mod doc;
 pub mod file;
 pub mod paths;
 pub mod record;
+pub mod ride;
 pub mod route;
 pub mod scene;
 pub mod suggest;
@@ -28,7 +32,8 @@ pub use file::{load, load_file, path_for, save, FOLDER};
 pub use paths::{mover_paths, patrols, Chain, ChainKind, Stop, User};
 pub use record::{Recorder, Step, Told};
 pub use route::{route, Gate, Graph, Keys, Route, Ways};
-pub use scene::{body_of, PortalLink, Scene, Way};
+pub use body::Way;
+pub use scene::{body_of, PortalLink, Scene};
 pub use suggest::{apply, suggest, Fix, Kind, StuckSpot, Suggestion, Tone};
 
 /// A place in the world. A node's is on the floor, where feet stand; a
