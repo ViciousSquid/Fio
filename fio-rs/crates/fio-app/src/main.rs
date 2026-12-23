@@ -786,6 +786,7 @@ impl App {
             // are asked for only later (a weapon-switch sound).
             self.scan_missing_files();
             // The level's speaker sounds and music, decoded as Play starts.
+            self.keep_work_from_code();
             self.audio.begin_level(&self.ed.world);
             self.ed.world.physics_off = !self.ui.settings.prefs.physics;
             // The logic's `debug_log` lines go to the console.

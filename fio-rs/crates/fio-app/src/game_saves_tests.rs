@@ -121,6 +121,8 @@ fn going_to_a_save_keeps_the_edits_and_the_second_player() {
     a.console_submit("spawn light");
     assert!(a.ed.is_modified());
     a.toggle_play();
+    // (Kept as the code began too: here it is about the load.)
+    std::fs::remove_file(a.autosave.path(&a.root, a.ed.path.as_deref())).unwrap();
     a.toggle_split_screen();
     let count = |a: &App| std::fs::read_dir(a.root.join("maps")).unwrap().count();
     let before = count(&a);
@@ -232,13 +234,13 @@ fn a_maps_old_slots_are_still_found() {
     std::fs::create_dir_all(a.root.join("game")).unwrap();
     std::fs::write(a.root.join(fio_game::CODE_PATH), b"\0asm\x01\0\0\0").unwrap();
     from_map(&mut a, &["set lamp1 intensity 2"]);
-    has(&from_map(&mut a, &["load x"]), "Loaded play session from 'map-one-x.fiosave'");
-    assert_eq!(prop(&a, "lamp1", "intensity"), Some(7.0));
     has(&from_map(&mut a, &["load x"]), &format!("Loaded play session from '{slot}'"));
     assert_eq!(prop(&a, "lamp1", "intensity"), Some(7.0));
     // By the name they had before that.
     std::fs::rename(a.root.join("saves").join(&slot), a.root.join("saves/map-one-x.fiosave")).unwrap();
     from_map(&mut a, &["set lamp1 intensity 2"]);
+    has(&from_map(&mut a, &["load x"]), "Loaded play session from 'map-one-x.fiosave'");
+    assert_eq!(prop(&a, "lamp1", "intensity"), Some(7.0));
     // Another game's map of the same name.
     let old = a.root.join("saves/map-one-x.fiosave");
     let mine = std::fs::read_to_string(&old).unwrap();
