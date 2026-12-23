@@ -773,7 +773,6 @@ impl MoverTable {
 
     /// `_store_one` for a mover row.
     fn store_mover(&mut self, row: usize, new: [f64; 3]) {
-        let new = fio_world::reach::into_world(new);
         self.movers[row].pos = new;
         if let Some(t) = self.movers[row].twin {
             self.doors[t as usize].pos = new;
@@ -783,7 +782,6 @@ impl MoverTable {
 
     /// `_store_one` for a door row.
     fn store_door(&mut self, row: usize, new: [f64; 3]) {
-        let new = fio_world::reach::into_world(new);
         self.doors[row].pos = new;
         if let Some(t) = self.doors[row].twin {
             self.movers[t as usize].pos = new;

@@ -565,6 +565,7 @@ fn odd_values_on_shipped_maps_for_long() {
     let (rounds, seed) = (env_or("FIO_FUZZ", 2_000) as usize, env_or("FIO_SEED", 1));
     let only = std::env::var("FIO_FUZZ_MAP").ok();
     let mut maps = vec!["Simple_Map_Test.json", "Key_Test.json", "Glass_Test.json", "Spawner_Test.json", "Speaker_Test.json", "Portal_Test.json", "Elevator_Test.json", "Email_Terminals_Test.json", "Light_Test.json", "Fog_Test.json", "MonsterTest.json", "Terrain_Test_small.json"];
+    maps.extend(["BigWorld_streaming_test.json", "gravity_test.json", "physics_test.json", "portal_test_moving.json", "gui_screens_test.json", "gui_control_test.json", "splitflap_test.json", "DevTest.json", "Reel_To_Reel_Test.json", "Topdown_example.json", "button_test.json", "Angled_Brush_Test.json", "Projector_Test.json"]);
     maps.retain(|m| only.as_ref().is_none_or(|o| o == m));
     let mut faults = fuzz(&maps, rounds, seed, false);
     faults.extend(fuzz(&maps, rounds, seed, true));
