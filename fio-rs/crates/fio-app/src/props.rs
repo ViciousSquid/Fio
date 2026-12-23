@@ -278,6 +278,8 @@ pub fn skipped(class: Class, key: &str) -> bool {
     }
     match class {
         Class::Monster => any(&[
+            // Drawn above Monster Type.
+            "awake",
             "triggered",
             "wake_on_sight",
             "can_hear",

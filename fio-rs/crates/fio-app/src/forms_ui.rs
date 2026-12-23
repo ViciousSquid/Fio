@@ -102,6 +102,8 @@ enum Item<'a> {
     Wide(bool),
     /// The HD Sky section, as wide as the page.
     HdSky(bool),
+    /// Fields two to a line.
+    Pairs(Vec<(&'a Field, bool)>),
     /// A heading across the form (`_section`).
     Heading(&'static str),
 }
@@ -116,6 +118,12 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             }
             Field::Enabled { cond, fields } => flatten(fields, b, enabled && cond.holds(b), out),
             Field::Rows(fields) => flatten(fields, b, enabled, out),
+            Field::Pairs(fields) => {
+                let mut cells = Vec::new();
+                flatten(fields, b, enabled, &mut cells);
+                let cells = cells.into_iter().filter_map(|i| if let Item::Row(f, e) = i { Some((f, e)) } else { None });
+                out.push(Item::Pairs(cells.collect()));
+            }
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
             Field::Section { .. } => out.push(Item::Section(f, enabled)),
             Field::KeyValue => out.push(Item::Wide(enabled)),
@@ -187,6 +195,12 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 hd_sky(ui, enabled, b, st);
             }
+            Item::Pairs(cells) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                for line in cells.chunks(2) {
+                    pair(ui, line, b, st, &mut refused);
+                }
+            }
             Item::Heading(text) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 crate::props_ui::section(ui, text);
@@ -196,6 +210,33 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
     }
     flush(ui, &mut run, b, st, &mut refused, &mut n);
     refused
+}
+
+/// A line of [`Field::Pairs`]: each in its own half of the page.
+fn pair(ui: &mut egui::Ui, line: &[(&Field, bool)], b: &mut Map, st: &mut FormState, refused: &mut Vec<String>) {
+    let w = room(ui);
+    ui.horizontal(|ui| {
+        let from = ui.cursor().min.x;
+        for (i, (f, enabled)) in line.iter().enumerate() {
+            // (A first one that needs more than its half has it.)
+            ui.add_space((from + w * 0.52 * i as f32 - ui.cursor().min.x).max(0.0));
+            if let Field::Check { key, label, default, invert, tip: t } = **f {
+                let on = forms::flag(b, key, default) != invert;
+                if tip(check(ui, label, on, *enabled), t).clicked() && *enabled {
+                    put(st.thing, b, key, Value::Bool(on == invert), refused);
+                }
+            } else if let Field::Pick { key, label, items, tip: t } = **f {
+                label_cell(ui, label, *enabled);
+                let names: Vec<String> = items.iter().map(|s| s.to_string()).collect();
+                let w = (from + w * 0.5 - ui.cursor().min.x).clamp(84.0, 160.0);
+                if let Some(v) = pick_in(ui, ("pick", key), w, forms::text_of(b, key, "").trim(), &names, "", *enabled, t) {
+                    put(st.thing, b, key, Value::Str(v), refused);
+                }
+            } else {
+                ui.horizontal(|ui| row(ui, f, *enabled, b, st, refused));
+            }
+        }
+    });
 }
 
 /// The HD Sky section (`build_hd_sky_section`): open from the start only on
@@ -332,9 +373,22 @@ fn put(thing: bool, b: &mut Map, key: &str, v: Value, refused: &mut Vec<String>)
     }
 }
 
+/// The width left on this line of what can be seen: `available_width` has
+/// grown with whatever ran off the page before.
+fn room(ui: &egui::Ui) -> f32 {
+    ui.available_width().min(ui.clip_rect().max.x - ui.cursor().min.x) - 4.0
+}
+
 /// An editable pick list: `names[0]` is "(none)" (stored ""); the current
 /// value is added when it is none of them, `missing` after it.
 fn pick(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, current: &str, names: &[String], missing: &str, enabled: bool, t: &str) -> Option<String> {
+    let w = room(ui).clamp(140.0, 260.0);
+    pick_in(ui, id, w, current, names, missing, enabled, t)
+}
+
+/// [`pick`], `w` wide.
+#[allow(clippy::too_many_arguments)]
+fn pick_in(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, w: f32, current: &str, names: &[String], missing: &str, enabled: bool, t: &str) -> Option<String> {
     let mut shown: Vec<String> = names.to_vec();
     if !current.is_empty() && !names.iter().any(|n| n == current) {
         shown.push(format!("{current}{missing}"));
@@ -346,7 +400,6 @@ fn pick(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, current: 
         names.iter().position(|n| n == current).unwrap_or(shown.len() - 1)
     };
     let before = idx;
-    let w = (ui.available_width() - 4.0).clamp(140.0, 260.0);
     if combo_tip(ui, id, w, &mut idx, &labels, enabled, t) && idx != before {
         return Some(if idx == 0 { String::new() } else if idx < names.len() { names[idx].clone() } else { current.to_string() });
     }
@@ -381,7 +434,7 @@ fn inventory(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
     let mut add = false;
     let kind = "What to add: something Fio knows, or Other for a name of your own (gold, letter...)";
     ui.horizontal(|ui| {
-        if combo_tip(ui, "inventory kind", 150.0, &mut idx, &labels, enabled, kind) {
+        if combo_tip(ui, "inventory kind", (room(ui) - 56.0).clamp(100.0, 150.0), &mut idx, &labels, enabled, kind) {
             st.bufs.insert("inventory#kind".into(), idx.to_string());
         }
         if idx != other {
@@ -1627,7 +1680,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             }
         }
         Field::Heading(_) => {}
-        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) | Field::HdSky => {}
+        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) | Field::Pairs(_) | Field::HdSky => {}
     }
 }
 
