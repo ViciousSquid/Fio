@@ -131,6 +131,11 @@ fn octahedral(d0: vec3<f32>) -> vec2<f32> {
 // drawn (Advanced): set by `light_pixel`.
 var<private> light_face: vec3<f32>;
 var<private> light_fine: bool;
+// Where on the pattern a sprite's fragment is, z 1 (0: by its place in the
+// world): a picture that turns with the viewer would drag the world's
+// pattern about, and smear it when seen along an axis.
+var<private> light_across: vec3<f32>;
+fn caustic_at(p: vec2<f32>) -> vec2<f32> { return select(p, light_across.xy, light_across.z > 0.5); }
 // fioCookiePixel: a fragment's size at `wp`, taken before the light loop.
 fn light_pixel(wp: vec3<f32>, fine: bool) -> f32 { return light_pixel_of(wp, dpdx(wp), dpdy(wp), fine); }
 fn light_pixel_of(wp: vec3<f32>, px: vec3<f32>, py: vec3<f32>, fine: bool) -> f32 {
@@ -219,7 +224,7 @@ fn caustic_tint(k: i32, wp: vec3<f32>) -> vec3<f32> {
         // Up: over the footprint, above the surface and on the bed.
         let above = abs(wp.y - top);
         let mask = (1.0 - smoothstep(0.0, 24.0 + above * 0.35, off)) * (1.0 - smoothstep(reach * 0.5, reach, above));
-        if (mask > 0.0) { light = mask * caustic_net(wp.xz, 1.0 + above * 0.0015, t); }
+        if (mask > 0.0) { light = mask * caustic_net(caustic_at(wp.xz), 1.0 + above * 0.0015, t); }
     }
     if (h.w < -1.5 && off > 0.0) {
         // Sideways: beside the sides, about the water's own height, in the
@@ -229,7 +234,7 @@ fn caustic_tint(k: i32, wp: vec3<f32>) -> vec3<f32> {
         if (mask > 0.0) {
             var wall = select(wp.xy, wp.zy, outside.x > outside.y);
             if (abs(light_face.y) / len > 0.7) { wall = wp.xz; }
-            light = max(light, mask * caustic_net(wall, 1.0 + off * 0.0015, t));
+            light = max(light, mask * caustic_net(caustic_at(wall), 1.0 + off * 0.0015, t));
         }
     }
     if (light > 0.0) {

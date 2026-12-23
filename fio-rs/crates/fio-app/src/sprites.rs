@@ -42,7 +42,7 @@
 //! thing). All three are made again only when the simulation changed them.
 
 use crate::monster_looks::Look;
-use fio_sim::entity_rows::{render_kind, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
+use fio_sim::entity_rows::{render_kind, ENT_MONSTER, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
 use fio_sim::play_camera::{Body, InHand, Pose};
 
@@ -62,7 +62,8 @@ pub struct SpriteInstance {
     pub tex: u32,
     /// The pickup pass's `iSpin`: shape ([`SPIN_SQUARE`], [`SPIN_ROUND`],
     /// 0 still, -1 a suit in the colour of `edge`), angle, thickness, lit
-    /// (1 / 0). All 0: an ordinary sprite.
+    /// (1: by the world; [`BODY`]: by water's caustics only). All 0: an
+    /// ordinary sprite.
     pub spin: [f32; 4],
     /// `pickup_edge`: the plate's or coin's edge colour (0-1).
     pub edge: [f32; 3],
@@ -96,6 +97,8 @@ impl SpriteInstance {
 pub const SPIN_SQUARE: u8 = 1;
 /// Not a pickup: a suit in the colour of `edge` ([`crate::monster_looks`]).
 const TINTED: f32 = -1.0;
+/// A monster or a player: drawn bright, but water's caustics fall on it.
+const BODY: f32 = 2.0;
 /// `SPIN_ROUND`: a Flat badge, a coin.
 pub const SPIN_ROUND: u8 = 2;
 /// `SPIN_RATE`: one turn in 2.4 seconds.
@@ -692,7 +695,7 @@ impl Sprites {
             out.push(SpriteInstance {
                 fixed_yaw: body_yaw(b),
                 alpha: b.alpha as f32,
-                spin: [if tint.is_some() { TINTED } else { 0.0 }, 0.0, 0.0, 0.0],
+                spin: [if tint.is_some() { TINTED } else { 0.0 }, 0.0, 0.0, BODY],
                 edge: tint.unwrap_or_default(),
                 ..SpriteInstance::billboard(b.pos.map(|v| v as f32), b.size.map(|v| v as f32), tex)
             });
@@ -1055,6 +1058,9 @@ impl Sprites {
             if let (Some(tint), None) = (tint, pickup) {
                 spin[0] = TINTED;
                 edge = tint;
+            }
+            if pickup.is_none() && table.class_bits(slot) & ENT_MONSTER != 0 {
+                spin[3] = BODY;
             }
             let Some(tex) = tex else {
                 continue;
