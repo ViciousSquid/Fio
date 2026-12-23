@@ -7,15 +7,19 @@ pub const POINTS: usize = 60;
 /// `DISPLAY_SMOOTHING_SECONDS`, `DISPLAY_REFRESH_INTERVAL_SEC`.
 const SMOOTHING: f64 = 0.5;
 const REFRESH: f64 = 0.2;
-/// The panel's layout.
-pub const WIDTH: f32 = 360.0;
-pub const HEADER: f32 = 23.0;
-pub const EXPANDED: f32 = 248.0;
-pub const GRAPH: [f32; 2] = [351.0, 45.0];
-pub const GAP: f32 = 4.0;
-pub const COLLAPSED: f32 = HEADER + GAP + GRAPH[1] + GAP + 1.0;
-pub const LINE: f32 = 18.0;
-pub const MARGIN: f32 = 9.0;
+/// The panel's layout: a quarter of the room of Python's (owner,
+/// 2026-12-23: "too large, not compact enough").
+pub const WIDTH: f32 = 180.0;
+pub const HEADER: f32 = 18.0;
+pub const GAP: f32 = 3.0;
+pub const GRAPH: [f32; 2] = [WIDTH - 2.0 * GAP, 24.0];
+pub const LINE: f32 = 14.0;
+pub const MARGIN: f32 = 6.0;
+
+/// Its height with `lines` lines under the graph.
+pub fn height(lines: usize) -> f32 {
+    HEADER + GAP + GRAPH[1] + GAP + lines as f32 * LINE + if lines > 0 { GAP } else { 0.0 }
+}
 
 #[derive(Default)]
 pub struct Frames {
@@ -87,19 +91,28 @@ pub struct Counts {
 }
 
 impl Counts {
-    pub fn vram(&self) -> String {
-        let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
-        match self.memory {
-            Some([used, held]) => format!("VRAM:     {:.0} MB (reserved: {:.0} MB)", mb(used), mb(held)),
-            None => "VRAM:     N/A".into(),
+    /// The lines under the first, as name and value: what is in view, of
+    /// all there is. Nothing is said of what is not known.
+    pub fn lines(&self) -> Vec<(&'static str, String)> {
+        let of = |[all, seen]: [usize; 2]| format!("{seen} / {all}");
+        let mut lines = vec![
+            ("Brushes", of(self.brushes)),
+            ("Culled", format!("{:.0}%", self.culled())),
+            ("Tris", of(self.tris)),
+            ("Things", self.things.to_string()),
+            ("Passes", self.passes.to_string()),
+        ];
+        if let Some([used, held]) = self.memory {
+            let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+            lines.push(("VRAM", format!("{:.0} / {:.0} MB", mb(used), mb(held))));
         }
+        lines
     }
 
-    /// `Culled: X%`, of the brushes.
-    pub fn culled(&self) -> String {
+    /// How many of the brushes are out of view, in a hundred.
+    pub fn culled(&self) -> f64 {
         let [all, seen] = self.brushes;
-        let gone = 100.0 * all.saturating_sub(seen) as f64 / all.max(1) as f64;
-        format!("Culled: {gone:.1}%")
+        100.0 * all.saturating_sub(seen) as f64 / all.max(1) as f64
     }
 }
 
@@ -121,7 +134,7 @@ mod tests {
         assert!((fps - 54.50666356198821).abs() < 1e-4, "{fps}");
         let g = f.graph();
         assert_eq!((g.len(), g[59][1]), (60, 0.0));
-        assert!((g[0][1] - 27.0).abs() < 1e-4);
+        assert!((g[0][1] - GRAPH[1] * 0.6).abs() < 1e-4);
     }
 
     #[test]
@@ -136,10 +149,13 @@ mod tests {
     }
 
     #[test]
-    fn counts_read_as_python_writes_them() {
-        let c = Counts { brushes: [200, 50], ..Default::default() };
-        assert_eq!(c.culled(), "Culled: 75.0%");
-        assert_eq!(Counts::default().culled(), "Culled: 0.0%");
-        assert_eq!(c.vram(), "VRAM:     N/A");
+    fn counts_say_what_is_in_view() {
+        let mut c = Counts { brushes: [200, 50], tris: [9, 4], things: 3, passes: 2, ..Default::default() };
+        let said = |c: &Counts| c.lines().iter().map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>();
+        assert_eq!(said(&c), ["Brushes 50 / 200", "Culled 75%", "Tris 4 / 9", "Things 3", "Passes 2"]);
+        assert_eq!(Counts::default().culled(), 0.0);
+        c.memory = Some([10 << 20, 64 << 20]);
+        assert_eq!(said(&c)[5], "VRAM 10 / 64 MB");
+        assert!(height(c.lines().len() + 1) < 150.0 && height(0) < 50.0);
     }
 }
