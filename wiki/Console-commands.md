@@ -162,7 +162,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | --- | --- | --- | --- |
 | `give` | | `<who> <what> [amount]` | See [give and hurt](#give-and-hurt). |
 | `take` | | `<who> <what> [amount]` | See [take](#take). |
-| `hurt` | | `<who> <amount>` | See [give and hurt](#give-and-hurt). |
+| `hurt` | | `<who> <amount> [by <whom>] [with <kind>]` | See [give and hurt](#give-and-hurt). |
 | `push` | | `<who> <way> <speed>` | See [push](#push). |
 | `angle` | | `[who] <degrees>`, or `[who] <entity>` | Turns the player that far to the right (a negative number: left), or to face an entity, given by name, UUID or `!player`. With `<who>` (name or UUID) it turns that entity: a Monster, PlayerStart, Prop, model or Portal. To set a Monster's heading outright, use `setprop <name> angle <degrees>`. |
 | `respawn` | `monster_revive` | `<who> [place]` | Brings back the player, a Monster or a Prop, at the place or, with none, where it began. The player comes back with full health, no armour and everything carried, and faces the way a PlayerStart does. A Monster gets back the health, ammo and items it began with, is shown, and fires `OnRespawn`. In the editor it makes a dead Monster alive again where it is. |
@@ -187,7 +187,9 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 
 A Monster takes items only with its inventory on, and fires `OnItemGiven`.
 
-`hurt` goes by the game's own rules: the player's armour takes its share and `god` still protects; a Monster fires `OnDamaged` and, at 0, `OnDeath`, and blames nobody; an explosive Prop catches fire or goes off. A negative amount heals.
+`hurt` goes by the game's own rules: the player's armour takes its share and `god` still protects; a Monster fires `OnDamaged` and, at 0, `OnDeath`, and blames nobody unless told whom; an explosive Prop catches fire or goes off. A negative amount heals.
+
+`by` says who did it, as if they had struck: the victim turns on them, `OnDeath` names them, and nobody else is blamed. `with` says how: `bullet`, `melee`, `projectile`, `explosion`, `impact`, `fall`, `crush`, `trigger`, `fluid` or `command`. So a wire or a game's own code can make a sword or a spell: `hurt Goblin 20 by !player with melee`.
 
 ```text
 Shop.OnGuiPress      → Cmd.RunCommand   (parameter: "give !player key Vault")

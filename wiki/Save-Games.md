@@ -20,6 +20,16 @@ All are Play-mode commands and work from the Debug Console and from the in-game 
 | A packaged Fio | `saves/` in the per-user data folder: `~/Library/Application Support/Fio` (macOS), `%APPDATA%\Fio` (Windows), `$XDG_DATA_HOME/Fio` or `~/.local/share/Fio` (Linux). The first time, `.fiosave` files from the install's own `saves/` are copied there. |
 | From source | `saves/` under the project folder while it can be written; otherwise the per-user folder. |
 
+## A game's own saves
+
+*New in 4.0.* In a game (a `.fiopak`, or a project with [`game/game.wasm`](https://github.com/ViciousSquid/Fio/wiki/Game-Code)), the saves its wires or its code make with `save` and `quicksave` belong to the whole game:
+
+- They can be loaded in any of its worlds. A load goes to the world the save was made in, with `load` in the console and the pause menu too.
+- A game keeps up to 32, and still has them after an update with the same title and author. A project's go by its folder: move the folder and it no longer finds them.
+- A game never sees your own saves, or another game's.
+
+A map by itself keeps up to 16 of its own, and they load in that map only.
+
 ## Format
 
 A JSON document marked `"fio_savegame": true` (so a stray JSON file is never taken for a save), with `save_version` (currently **3**), `mass_unit` (`"kg"`), `save_mode`, `saved_at`, `map`, and:
@@ -33,7 +43,7 @@ A JSON document marked `"fio_savegame": true` (so a stray JSON file is never tak
 | `player`, `player2` | Position, angle, pitch, velocity, camera height, physics/ground/water state, and the player's gravity frame (`gravity_down`) when they stand in a [Gravity Volume](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes). |
 | `players` | *4.0, with several players.* Each one's place, health, armour, weapons, ammunition, keys and view. `player` and `player2` are still written for 3.6. |
 | `runtime` | Cheat flags (`god_mode`, `buddha_mode`, `notarget`), camera mode, `active_weapon`, `weapons`, `player_ammo`, health/armour/dead, `collected_keys`, door, mover and monster states (including a monster's velocity while it falls or drifts in a gravity volume), timer states, pending I/O events, moving brushes, mover path progress, explosions, light-path progress (`light_paths`) and model rotations (`rotations`). |
-| `runtime.rust` | *New in 4.0*, and ignored by 3.6: what 3.6 does not save, such as the exact times of delayed I/O, logic gates' inputs, connections that fire once, light fades, monsters' aggro and the poses of physics brushes. |
+| `runtime.rust` | *New in 4.0*, and ignored by 3.6: what 3.6 does not save, such as the exact times of delayed I/O, logic gates' inputs, connections that fire once, light fades, monsters' aggro, the poses of physics brushes, and what a game's [own code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) asked to keep. |
 
 On restore, only the brush keys that gameplay changes are written back onto live brushes: `hidden`, `tint`, and a gravity volume's `gravity_enabled`, `gravity_direction`, `gravity_strength` and `gravity_blend_time`. Door and mover motion is restored from their saved states.
 

@@ -64,7 +64,7 @@ Spawner.OnSpawn         → Cmd.RunCommand   (parameter: "walkto {value} gate")
 
 ### Commands a map may not run
 
-`bind`, `r_renderer`, `phys_mode`, `vsync`, `r_vsync`, `quit`, `botdebug`, `monsterdebug`, `condump`, `r_nativekiosk`, `play`, `stop` and `pick` are refused when they come from map logic (`'<cmd>' cannot be run by map logic.`). Commands that normally write `settings.ini` (`hudstyle`, `hudopacity`, `hudfade`, `fps`) apply for the session without saving the preference when a map runs them. The `map` command issued by a map is treated like a LevelChanger's level change.
+`bind`, `r_renderer`, `phys_mode`, `vsync`, `r_vsync`, `quit`, `botdebug`, `monsterdebug`, `condump`, `r_nativekiosk`, `play`, `stop` and `pick` are refused when they come from map logic (`'<cmd>' cannot be run by map logic.`). For a Quit in a game's own menu there is `quitgame`, which asks the player first. Commands that normally write `settings.ini` (`hudstyle`, `hudopacity`, `hudfade`, `fps`) apply for the session without saving the preference when a map runs them. The `map` command issued by a map is treated like a LevelChanger's level change.
 
 A `save`, `quicksave`, `load` or `quickload` run by a map uses that map's own save slots, named `map-<map>-<name>` (`<name>` is `quicksave` for the quick commands), so a map's checkpoint never overwrites the user's own saves and its `load` reads only its own. A map may keep at most 16 slots; past that only an existing slot can be written, and the `save` is refused with an error line.
 

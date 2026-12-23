@@ -137,6 +137,18 @@ pub trait Game: Default + 'static {
     /// That given back, to a game newly made. Listen again here: `start` is
     /// for a game begun from its beginning.
     fn load(&mut self, fio: &Fio, state: &[u8]) {}
+
+    /// In a helper ([`Fio::helpers`]), which is another of this game, made
+    /// with `Default` and never started: do a job and give its answer. There
+    /// is no [`Fio`] here: what it has to know is in the job.
+    fn help(&mut self, job: &[u8]) -> Vec<u8> {
+        Vec::new()
+    }
+
+    /// The answer to a job given with [`Fio::give`] in the tick before: they
+    /// come just before [`Game::tick`], helper by helper, in the order the
+    /// jobs were given.
+    fn helped(&mut self, fio: &Fio, helper: u32, answer: &[u8]) {}
 }
 
 /// The world, for as long as a call lasts. An object that is not there, or
@@ -290,6 +302,20 @@ impl Fio {
         text(|room| calls::name(who, room))
     }
 
+    /// Have up to 8 helpers, which think on other cores. Once, in
+    /// [`Game::start`] and in [`Game::load`]; false anywhere else.
+    pub fn helpers(&self, count: u32) -> bool {
+        calls::helpers(count)
+    }
+
+    /// Give a helper (the first is 0) a job for [`Game::help`]; its answer
+    /// comes to [`Game::helped`] in the next tick. False when there is no
+    /// such helper, in [`Game::load`], or when the tick's jobs are over 1 MB
+    /// or 1,000.
+    pub fn give(&self, helper: u32, job: &[u8]) -> bool {
+        calls::give(helper, job)
+    }
+
     /// The names of the game's own data files, those in `game/data`, in
     /// order: `levels/one.txt`.
     pub fn data_names(&self) -> Vec<String> {
@@ -416,6 +442,16 @@ macro_rules! game {
             #[no_mangle]
             extern "C" fn fio_load(_state: i32, len: i32) {
                 GAME.with(|game| game.load(len))
+            }
+
+            #[no_mangle]
+            extern "C" fn fio_help(_job: i32, len: i32) -> i64 {
+                GAME.with(|game| game.help(len))
+            }
+
+            #[no_mangle]
+            extern "C" fn fio_helped(helper: i32, _answer: i32, len: i32) {
+                GAME.with(|game| game.helped(helper, len))
             }
 
             $($crate::game!(@$hits GAME);)?

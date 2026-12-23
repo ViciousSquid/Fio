@@ -15,6 +15,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
 | `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
 | `starting_weapon` | string | `none` | **Starting Weapon**: the weapon the player has on spawning: `none`, `gun1`, `gun2` or `gun3`. |
+| `game_keys` | string | absent | *New in 4.0.* On the primary start only: **Game keys**, the keys this world gives its game (see [below](#game-keys)). |
 | `hd_*` | | absent | On the primary start only: the world's **HD Sky** settings (see below). |
 
 ## Which start is used
@@ -31,12 +32,40 @@ The primary start holds the world's sky. Making another start primary moves the 
 
 **HD Sky** is drawn by the [Advanced renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) (HD_High in 3.6), with procedural clouds that drift and throw their shadow on the ground; Classic keeps the values with the map and changes nothing (it draws the **Sky image** only). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_exposure`, `hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_contrast`, `hd_vignette`, `hd_grain`). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
 
+## Game keys
+
+*New in 4.0.* **Game keys**, on the primary start, are keys the world gives its game, between commas: `Tab, R, I, Q`. Use them to open an inventory, show a scoreboard or call a lift.
+
+| Kind | Names |
+| --- | --- |
+| Letters and digits | `A` to `Z`, `0` to `9` |
+| Others | `Tab`, `Enter`, `Space`, `Shift`, `Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Up`, `Down`, `Left`, `Right`, and punctuation such as `-` or `[` |
+| Mouse | `Mouse1` (left), `Mouse2` (right), `Mouse3` (middle), `Mouse4`, `Mouse5` |
+
+- Pressing a key fires `OnKeyDown` and the key's own output, such as `OnKey_Tab`. Letting go fires `OnKeyUp`. The activator is the player who pressed it. [Game code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) is told too.
+- **Only the keys in the list are told**, and only while the game is being played: never what is typed in the console, a menu or the editor.
+- W, A, S, D, Space, C, Shift and the mouse buttons go on doing what they do in Fio as well. Any other key in the list is the game's alone: with `1` in it, 1 no longer chooses a weapon.
+- Escape, F1 to F12, the console's key, your own shortcuts, and anything with Ctrl, Alt or Cmd stay Fio's.
+- A name Fio does not know is reported in the console, and by **Validate All Connections**.
+- In split screen the second player's keys are told as `!player2`. Gamepad buttons are not told.
+
+A scoreboard that is up while Tab is held:
+
+```text
+Start.OnKeyDown  → Board.GuiOn     (Game keys: Tab)
+Start.OnKeyUp    → Board.GuiOff
+```
+
+`Board` is a [GUI on the player's screen](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen).
+
 ## Outputs
 
 | Output | Fired |
 | --- | --- |
 | `OnPlayerSpawn` | When the player spawns at this start. |
-| `OnPlayerDeath` | When the player dies. |
+| `OnPlayerDeath` | When the player dies. *New in 4.0:* `{value}` in the wire's parameter is who did it: a UUID, `!player`, or empty when nobody did, as for a hurt trigger. A blank parameter stays blank. |
+| `OnKeyDown` / `OnKeyUp` | *New in 4.0.* A player presses, or lets go of, one of the [game keys](#game-keys). The value is the key's name. |
+| `OnKey_Tab`, `OnKey_R`... | *New in 4.0.* One for each game key: that key is pressed. |
 
 It has no inputs.
 

@@ -46,6 +46,8 @@ imports! {
     fn name(who: Object, out: *mut u8, room: usize) -> i32 = -2;
     fn answer(out: *mut u8, room: usize) -> i32 = 0;
     fn near(from: *const Object, from_count: usize, to: *const Object, to_count: usize, radius: f64, most: u32, sight: i32, out: *mut Near, room: usize) -> i32 = -2;
+    fn helpers(count: u32) -> i32 = -2;
+    fn give(helper: u32, job: *const u8, len: usize) -> i32 = -2;
     fn data_names(offset: usize, out: *mut u8, room: usize) -> i32 = -2;
     fn data_size(name: *const u8, len: usize) -> i32 = -2;
     fn data_read(name: *const u8, len: usize, offset: usize, out: *mut u8, room: usize) -> i32 = -2;
@@ -173,6 +175,14 @@ pub fn near(
             out.len(),
         )
     })
+}
+
+pub fn helpers(count: u32) -> bool {
+    unsafe { raw::helpers(count) == 1 }
+}
+
+pub fn give(helper: u32, job: &[u8]) -> bool {
+    unsafe { raw::give(helper, job.as_ptr(), job.len()) == 1 }
 }
 
 pub fn data_names(offset: usize, out: &mut [u8]) -> usize {

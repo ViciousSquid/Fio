@@ -331,6 +331,8 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
         let fresh = || {
             let ed = Editor::load_doc(&doc, fio_editor::default_registry(Some(&project)), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
             let mut a = headless_app(ed, project.clone());
+            // (A Level Changer notes the map among the recent files.)
+            a.ui.settings.path = std::env::temp_dir().join(format!("fio-untrusted-{}.ini", std::process::id()));
             a.toggle_play();
             if let (Some(s), true) = (a.session.as_mut(), code) {
                 s.game = Some(Box::new(Anything { rng: seed ^ 0x5555, ids: Vec::new() }));

@@ -5,11 +5,20 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Game code.** A game can bring code of its own in its `.fiopak`. Fio runs it in a sandbox: it can't read your files, use the internet or run other programs. [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code)
+- **A GUI on the player's screen**, for a timer, a scoreboard, an inventory or a conversation. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
+- **Game keys.** Player Start can give its game keys of its own, with an output for each. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#game-keys)
+- **Who did it.** `OnDeath`, `OnDamaged` and `OnPlayerDeath` say who, as `{value}`. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+- **Monsters stand on terrain**, and walk up and down it. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Mirrors.** Any flat face with the `tools/mirror.jpg` texture reflects the world, and the player. [Mirrors](https://github.com/ViciousSquid/Fio/wiki/Mirrors)
 - **Fog.** A fog brush can be **Volumetric**: it drifts and lamps glow in it. **Opaque Distance** sets how far one sees into it. The standard look is plainer and quieter. [Fog](https://github.com/ViciousSquid/Fio/wiki/Fog)
 - **Texture Lock.** The padlock in the Asset Browser: off, textures stay where they are while a brush is moved or resized. [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing#texture-lock)
 - **Surface Inspector** has a button on the toolbar.
 - **The toolbar** is in coloured groups, with new buttons: **Rotate 90°**, **Drop to Floor**, **Merge**, **Snap to grid** and **Isolate**. Terrain and the level generator have a button each. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
+- **LogicState holds 100 keys** by default (it was 25). Its Capacity can still be set from 1 to 4096.
+- **Monsters' AI tab.** What a monster hears, its team, patrol, supplies and inventory have a tab of their own in the Property Editor.
+- **Snap to Grid.** The magnet, **Ctrl+G** and **Edit > Snap to Grid** move what is selected onto the grid.
+- **Settings.** **OK** puts every change in force at once. The Apply & Restart button is gone.
 - **Packages carry a whole world.** Exported `.fiopak` files now include GUI pictures, files named in connections, texture maps, worlds reached by a `map` command, and assets imported in an installed Fio; and they look right in a Fio that has other files of the same names.
 - **"Level" is now "world"** throughout the editor: Load World, Save World As, World generator, **WorldChanger** (was LevelChanger). Maps keep the old names inside (`levelchanger`, `ChangeLevel`), so old maps and Fio 3.6 are unaffected. `spawn levelchanger` still works.
 - **Fio opens with no map.** **Play** then asks which map to open.

@@ -13,13 +13,15 @@
 //! | export | type | |
 //! |---|---|---|
 //! | `fio_api` | `() -> i32` | must be there: [`API_VERSION`] |
-//! | `fio_alloc` | `(len) -> ptr` | room for Fio to write `len` bytes, to be left alone until the call it was asked for returns; needed by `fio_event`, `fio_before_hit` and `fio_load` |
+//! | `fio_alloc` | `(len) -> ptr` | room for Fio to write `len` bytes, to be left alone until the call it was asked for returns; needed by all that are given a pointer |
 //! | `fio_start` | `()` | |
 //! | `fio_tick` | `(dt: f64)` | |
 //! | `fio_event` | `(kind, who, by, text, name_len, value_len)` | see below |
 //! | `fio_before_hit` | `(victim, attacker, kind, weapon, weapon_len, damage: f64, health: f64, x: f64, y: f64, z: f64) -> f64` | the damage to do; `kind` counts from 1 in [`HIT_KINDS`], 0 for one not there |
 //! | `fio_save` | `() -> i64` | `ptr << 32 \| len` of what to keep, up to 16 MB, 0 for nothing; it is copied from there as the call returns |
 //! | `fio_load` | `(ptr, len)` | |
+//! | `fio_help` | `(ptr, len) -> i64` | in a helper: a job, answered as `fio_save` answers |
+//! | `fio_helped` | `(helper, ptr, len)` | an answer of a helper's, before the next `fio_tick` |
 //!
 //! An event's `kind` is 1 for an output (`who` its source, `by` the
 //! activator, then the output's name and the value, one after the other at
@@ -79,6 +81,19 @@
 //! last one read is held, and going back to another is charged as the first
 //! time.
 //!
+//! # Helpers
+//!
+//! `helpers(n)`, once, in `fio_start` or `fio_load`, has up to
+//! [`limits::HELPERS`] more instances of the module started, each with a
+//! memory of its own; 1, or 0 when it cannot be. `give(helper, ptr, len)` is
+//! a job for the one of that number, from 0: 1, or 0 for no such helper, in
+//! `fio_load`, or past [`limits::HELPER_BYTES`] or [`limits::MESSAGES`]. The
+//! jobs given up to the end of a tick are done after it, on other cores, and
+//! the answers given at the start of the next, by helper and then by job,
+//! however long they took. Every call to Fio made in a helper answers as in
+//! `fio_save`, and so do `object`, `name` and `answer` there. If a helper
+//! fails, all the game's code stops.
+//!
 //! # What stops it
 //!
 //! Going over a limit of [`limits`], a bad pointer, or a trap of its own. The
@@ -87,12 +102,14 @@
 
 mod calls;
 mod gate;
+mod helpers;
 pub mod limits;
 #[cfg(test)]
 mod tests;
 
 use crate::{Event, Files, Game, Hit, Host, API_VERSION};
 use calls::{Data, State};
+use helpers::{Helpers, Pending};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -129,6 +146,8 @@ struct Exports {
     before_hit: Option<TypedFunc<HitArgs, f64>>,
     save: Option<TypedFunc<(), i64>>,
     load: Option<TypedFunc<(i32, i32), ()>>,
+    help: Option<TypedFunc<(i32, i32), i64>>,
+    helped: Option<TypedFunc<(i32, i32, i32), ()>>,
 }
 
 /// One running module.
@@ -145,6 +164,10 @@ pub struct Sandbox {
     data: Option<Arc<Data>>,
     /// `None` once stopped.
     machine: Option<Machine>,
+    /// `None` but for a game that has asked for some.
+    helpers: Option<Box<Helpers>>,
+    /// How many cores to think there are; 0 for what the machine says.
+    cores: usize,
     minds_hits: bool,
     /// Fuel left until the tick is over.
     left: u64,
@@ -229,63 +252,14 @@ impl Sandbox {
     }
 
     fn from_module(module: Module) -> Result<Self, String> {
-        let engine = module.engine();
-        let mut linker = Linker::new(engine);
-        calls::define(&mut linker).map_err(|e| e.to_string())?;
-        let mut store = Store::new(engine, State::new());
-        store.limiter(|state| &mut state.limits);
-        store
-            .set_fuel(limits::FUEL_SETUP)
-            .map_err(|e| e.to_string())?;
-        let instance = linker
-            .instantiate_and_start(&mut store, &module)
-            .map_err(|e| format!("the code cannot be set up: {e}"))?;
-
-        macro_rules! export {
-            ($name:literal) => {
-                match instance.get_export(&store, $name) {
-                    None => None,
-                    Some(_) => Some(instance.get_typed_func(&store, $name).map_err(|_| {
-                        format!("the code's `{}` is not a function of the right type", $name)
-                    })?),
-                }
-            };
-        }
-        let memory = instance
-            .get_memory(&store, "memory")
-            .ok_or("the code does not export its `memory`")?;
-        let api: Option<TypedFunc<(), i32>> = export!("fio_api");
-        let exports = Exports {
-            memory,
-            alloc: export!("fio_alloc"),
-            start: export!("fio_start"),
-            tick: export!("fio_tick"),
-            event: export!("fio_event"),
-            before_hit: export!("fio_before_hit"),
-            save: export!("fio_save"),
-            load: export!("fio_load"),
-        };
-        if exports.alloc.is_none()
-            && (exports.event.is_some() || exports.before_hit.is_some() || exports.load.is_some())
-        {
-            return Err("the code has to export `fio_alloc` as well".to_owned());
-        }
-        store.data_mut().memory = Some(memory);
-        let version = api
-            .ok_or("the code does not export `fio_api`, so it is not a game for Fio")?
-            .call(&mut store, ())
-            .map_err(|e| format!("the code's `fio_api` failed: {}", reason(&e)))?;
-        if version != API_VERSION as i32 {
-            return Err(format!(
-                "the code is for version {version} of Fio's game calls; this Fio has {API_VERSION}"
-            ));
-        }
-        let minds_hits = exports.before_hit.is_some();
-        let machine = Some(Machine { store, exports });
+        let machine = Machine::new(&module, limits::MEMORY_BYTES)?;
+        let minds_hits = machine.exports.before_hit.is_some();
         Ok(Self {
             module,
             data: None,
-            machine,
+            machine: Some(machine),
+            helpers: None,
+            cores: 0,
             minds_hits,
             left: limits::FUEL_TICK,
             ran: Duration::ZERO,
@@ -299,11 +273,82 @@ impl Sandbox {
         self.left = limits::FUEL_TICK;
         let ran = std::mem::take(&mut self.ran);
         self.slow = (self.slow + ran).saturating_sub(limits::SLOW_TICK);
-        if self.slow > limits::LONGEST {
+        // (One that has stopped already has said why.)
+        if self.slow > limits::LONGEST && self.running() {
             self.stop("tick", TOO_SLOW);
         }
         if let Some(machine) = &mut self.machine {
-            machine.store.data_mut().new_tick();
+            let state = machine.store.data_mut();
+            state.new_tick();
+            if let Some(helpers) = &mut self.helpers {
+                helpers.send(std::mem::take(&mut state.jobs));
+            }
+        }
+    }
+
+    /// Before start and load, which may start helpers: none of before.
+    fn may_start(&mut self, loading: bool) {
+        self.helpers = None;
+        if let Some(machine) = &mut self.machine {
+            let state = machine.store.data_mut();
+            state.may_start = state.can_help;
+            state.loading = loading;
+            state.helpers = None;
+            state.jobs = Vec::new();
+        }
+    }
+
+    /// After them: the helpers asked for.
+    fn start_helpers(&mut self) {
+        let Some(machine) = &mut self.machine else {
+            return;
+        };
+        let state = machine.store.data_mut();
+        state.may_start = false;
+        state.loading = false;
+        let Some(count) = state.helpers.filter(|n| *n > 0) else {
+            return;
+        };
+        let cores = match self.cores {
+            0 => helpers::cores(),
+            cores => cores,
+        };
+        match Helpers::start(&self.module, count, cores) {
+            Ok(helpers) => self.helpers = Some(Box::new(helpers)),
+            Err((what, why)) => self.stop(&what, &why),
+        }
+    }
+
+    /// What a saved game had waiting, for the same helpers.
+    fn go_on(&mut self, pending: Pending, host: &mut dyn Host) {
+        if pending.answers.is_empty() && pending.jobs.is_empty() {
+            return;
+        }
+        let (Some(machine), helpers) = (&mut self.machine, &mut self.helpers) else {
+            return;
+        };
+        match helpers.as_mut().filter(|h| h.count() == usize::from(pending.count)) {
+            Some(helpers) => {
+                helpers.give_back(pending.answers);
+                machine.store.data_mut().jobs = pending.jobs;
+            }
+            None => host.log(
+                "(The saved game had other helpers than the game has now: what they were at is lost.)",
+            ),
+        }
+    }
+
+    /// Wait for the helpers that are at work.
+    fn wait(&mut self) {
+        let Some(helpers) = &mut self.helpers else {
+            return;
+        };
+        let began = Instant::now();
+        let waited = helpers.wait();
+        // Fio is held up by them no less than by the game itself.
+        self.ran += began.elapsed();
+        if let Err((what, why)) = waited {
+            self.stop(&what, &why);
         }
     }
 
@@ -357,8 +402,8 @@ impl Sandbox {
         self.fault = Some(format!("The game's code was stopped in its {what}: {why}."));
         // Its memory is freed. (Guarded, since a panic may have left it in
         // any state.)
-        let machine = self.machine.take();
-        let _ = catch_unwind(AssertUnwindSafe(|| drop(machine)));
+        let of_it = (self.machine.take(), self.helpers.take());
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(of_it)));
     }
 
     /// [`Sandbox::run`] on what is left of the tick's fuel.
@@ -404,6 +449,82 @@ fn reason(error: &Error) -> String {
 }
 
 impl Machine {
+    /// An instance of `module` that may have `memory` bytes, with only its
+    /// `fio_api` run.
+    fn new(module: &Module, memory: usize) -> Result<Self, String> {
+        let engine = module.engine();
+        let mut linker = Linker::new(engine);
+        calls::define(&mut linker).map_err(|e| e.to_string())?;
+        let mut store = Store::new(engine, State::new(memory));
+        store.limiter(|state| &mut state.limits);
+        store
+            .set_fuel(limits::FUEL_SETUP)
+            .map_err(|e| e.to_string())?;
+        let instance = linker
+            .instantiate_and_start(&mut store, module)
+            .map_err(|e| format!("the code cannot be set up: {e}"))?;
+
+        macro_rules! export {
+            ($name:literal) => {
+                match instance.get_export(&store, $name) {
+                    None => None,
+                    Some(_) => Some(instance.get_typed_func(&store, $name).map_err(|_| {
+                        format!("the code's `{}` is not a function of the right type", $name)
+                    })?),
+                }
+            };
+        }
+        let memory = instance
+            .get_memory(&store, "memory")
+            .ok_or("the code does not export its `memory`")?;
+        let api: Option<TypedFunc<(), i32>> = export!("fio_api");
+        let exports = Exports {
+            memory,
+            alloc: export!("fio_alloc"),
+            start: export!("fio_start"),
+            tick: export!("fio_tick"),
+            event: export!("fio_event"),
+            before_hit: export!("fio_before_hit"),
+            save: export!("fio_save"),
+            load: export!("fio_load"),
+            help: export!("fio_help"),
+            helped: export!("fio_helped"),
+        };
+        if exports.alloc.is_none()
+            && (exports.event.is_some()
+                || exports.before_hit.is_some()
+                || exports.load.is_some()
+                || exports.help.is_some()
+                || exports.helped.is_some())
+        {
+            return Err("the code has to export `fio_alloc` as well".to_owned());
+        }
+        store.data_mut().memory = Some(memory);
+        let version = api
+            .ok_or("the code does not export `fio_api`, so it is not a game for Fio")?
+            .call(&mut store, ())
+            .map_err(|e| format!("the code's `fio_api` failed: {}", reason(&e)))?;
+        if version != API_VERSION as i32 {
+            return Err(format!(
+                "the code is for version {version} of Fio's game calls; this Fio has {API_VERSION}"
+            ));
+        }
+        let left = store.get_fuel().unwrap_or(0);
+        let can_help = exports.help.is_some();
+        store.data_mut().can_help = can_help;
+        store.data_mut().setup = limits::FUEL_SETUP.saturating_sub(left);
+        Ok(Self { store, exports })
+    }
+
+    /// What `ptr << 32 | len` stands for.
+    fn packed(&self, packed: i64) -> Result<&[u8], Error> {
+        let (at, len) = ((packed >> 32) as i32, packed as i32);
+        if len == 0 {
+            return Ok(&[]);
+        }
+        calls::slice(self.exports.memory.data(&self.store), at, len)
+    }
+
     /// Have the module make room for `parts` and write them there, one after
     /// the other. No bytes need no room.
     fn put(&mut self, parts: &[&[u8]]) -> Result<i32, Error> {
@@ -450,17 +571,32 @@ fn finite(number: f64) -> f64 {
 
 impl Game for Sandbox {
     fn start(&mut self, host: &mut dyn Host) {
+        self.may_start(false);
         self.run("start", limits::FUEL_START, Some(host), |m| {
             match m.exports.start {
                 Some(start) => start.call(&mut m.store, ()),
                 None => Ok(()),
             }
         });
+        self.start_helpers();
         self.refill();
     }
 
     fn tick(&mut self, host: &mut dyn Host, dt: f64) {
+        self.wait();
+        let answers = match &mut self.helpers {
+            Some(helpers) => helpers.take_answers(),
+            None => Vec::new(),
+        };
         self.run_in_tick("tick", limits::FUEL_TICK, Some(host), |m| {
+            for answer in &answers {
+                let Some(helped) = m.exports.helped else {
+                    break;
+                };
+                let at = m.put(&[&answer.bytes])?;
+                let len = answer.bytes.len() as i32;
+                helped.call(&mut m.store, (answer.helper as i32, at, len))?;
+            }
             match m.exports.tick {
                 Some(tick) => tick.call(&mut m.store, finite(dt)),
                 None => Ok(()),
@@ -531,16 +667,14 @@ impl Game for Sandbox {
     }
 
     fn save(&mut self) -> Vec<u8> {
-        self.run("save", limits::FUEL_SAVE, None, |m| {
+        // What they are at work on is kept as answered.
+        self.wait();
+        let mut kept = self.run("save", limits::FUEL_SAVE, None, |m| {
             let Some(save) = m.exports.save else {
                 return Ok(Vec::new());
             };
             let packed = save.call(&mut m.store, ())?;
-            let (at, len) = ((packed >> 32) as i32, packed as i32);
-            if len == 0 {
-                return Ok(Vec::new());
-            }
-            let state = calls::slice(m.exports.memory.data(&m.store), at, len)?;
+            let state = m.packed(packed)?;
             if state.len() > limits::STATE_BYTES {
                 return Err(Error::new(format!(
                     "what it would keep is over {} bytes",
@@ -548,12 +682,27 @@ impl Game for Sandbox {
                 )));
             }
             Ok(state.to_vec())
-        })
-        .unwrap_or_default()
+        });
+        if let (Some(kept), Some(machine)) = (&mut kept, &self.machine) {
+            let (count, answers) = match &self.helpers {
+                Some(helpers) => (helpers.count(), helpers.answers()),
+                None => (0, Vec::new()),
+            };
+            Pending::write(count, &answers, &machine.store.data().jobs, kept);
+        }
+        kept.unwrap_or_default()
     }
 
     fn load(&mut self, host: &mut dyn Host, state: &[u8]) {
-        self.run("load", limits::FUEL_START, Some(host), |m| {
+        if !self.running() {
+            return;
+        }
+        let (state, pending) = match Pending::read(state) {
+            Ok(read) => read,
+            Err(why) => return self.stop("load", &why),
+        };
+        self.may_start(true);
+        self.run("load", limits::FUEL_START, Some(&mut *host), |m| {
             let Some(load) = m.exports.load else {
                 return Ok(());
             };
@@ -568,7 +717,9 @@ impl Game for Sandbox {
             let at = m.put(&[state])?;
             load.call(&mut m.store, (at, state.len() as i32))
         });
+        self.start_helpers();
         self.refill();
+        self.go_on(pending, host);
     }
 
     fn take_fault(&mut self) -> Option<String> {

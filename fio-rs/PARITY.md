@@ -1084,6 +1084,8 @@ plays as before.
   a blank parameter stays blank, so old wires do as they did.
 * **Spawner**: `target_node` may be any named entity, a UUID, `!activator` or
   `!player`; a PathNode of the name comes first, as before.
+* **LogicState** holds 100 keys unless its Capacity says (owner, 23 Dec; Python
+  25). A map that gives a Capacity keeps it.
 * **LogicState**: live keys (`fio-sim::live_values`): `sees:`, `distance:`,
   `ground`, `fits:`, `nearest:`, `prop:`, for `Compare`, `TestValue` and
   `GetValue`, only when no such key is stored.

@@ -249,10 +249,14 @@ fn copying() {
 
 #[test]
 fn capacity() {
-    // test_the_default_capacity_is_unchanged
+    // (Python: 25)
     let (_io, mut host, st) = bench(&[]);
     assert_eq!(host.store(st).capacity(), Some(MAX_PAIRS));
-    assert_eq!(MAX_PAIRS, 25);
+    assert_eq!(MAX_PAIRS, 100);
+    for i in 0..101i64 {
+        host.store(st).set_value(&format!("k{i}"), i, None);
+    }
+    assert_eq!(host.store(st).get_pair_count(), 100);
     // test_a_full_store_refuses_new_keys_and_says_so
     let (mut io, mut host, st) = bench(&[]);
     host.set_prop(st, "capacity", Value::Int(2));
@@ -269,11 +273,11 @@ fn capacity() {
     assert!(is(val(&mut host, st, "a"), V::Int(2)));
     // test_capacity_can_be_raised
     let (_io, mut host, st) = bench(&[]);
-    host.set_prop(st, "capacity", Value::Int(100));
-    for i in 0..40i64 {
+    host.set_prop(st, "capacity", Value::Int(200));
+    for i in 0..140i64 {
         host.store(st).set_value(&format!("k{i}"), i, None);
     }
-    assert_eq!(host.store(st).get_pair_count(), 40);
+    assert_eq!(host.store(st).get_pair_count(), 140);
     // Python's int() on the property: text, floats and nonsense.
     host.set_prop(st, "capacity", s(" 3 "));
     assert_eq!(host.store(st).capacity(), Some(3));
@@ -282,7 +286,7 @@ fn capacity() {
     host.set_prop(st, "capacity", Value::Int(-4));
     assert_eq!(host.store(st).capacity(), Some(1));
     host.set_prop(st, "capacity", s("lots"));
-    assert_eq!(host.store(st).capacity(), Some(25));
+    assert_eq!(host.store(st).capacity(), Some(MAX_PAIRS));
     // int(inf) raises OverflowError, which `capacity` does not catch: the
     // handler fails and fires nothing; an existing key is still writable.
     let (mut io, mut host, st) = bench(&[]);

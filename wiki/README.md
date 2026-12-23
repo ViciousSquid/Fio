@@ -62,6 +62,7 @@ git push
 | `Fio-Player-(Android).md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
 | `Fio-Runtime-Architecture.md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
 | `Fog.md` | new: fog brushes and distance fog |
+| `Game-Code.md` | new: a game's own code, the sandbox, the SDK |
 | `Getting-started--&-Basic-Navigation.md` | replaced: keys, bottom bar, layout, what is missing |
 | `Gravity-Volumes.md` | replaced: checked against 4.0 |
 | `GUI-Editor.md` | replaced: keys and lock screens, pictures and GIFs, dark screens |

@@ -6,6 +6,7 @@
 
 - [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) and [Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin) are built in and work. Big World's entity is its only switch, and a map that uses Tidy switches it on. 4.0 has no Plugins menu; `[Plugins] disabled` in [settings.ini](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference) is what remains of it.
 - [Deathmatch](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin)'s entities can be placed, edited and wired, but its matches do not run.
+- A game can have code of its own, in WebAssembly, run in a sandbox and packed in its `.fiopak`: see [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code). It is not this API, and Python plugins do not run in it.
 - `fio-rs/crates/fio-plugin` holds the beginnings of an API for plugins written in Rust and compiled into Fio.
 
 ---

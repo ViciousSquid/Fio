@@ -26,19 +26,24 @@ const IMPORTS: &str = r#"
     (import "fio" "data_names" (func $data_names (param i32 i32 i32) (result i32)))
     (import "fio" "data_size" (func $data_size (param i32 i32) (result i32)))
     (import "fio" "data_read" (func $data_read (param i32 i32 i32 i32 i32) (result i32)))
-    (import "fio" "near" (func $near (param i32 i32 i32 i32 f64 i32 i32 i32 i32) (result i32)))"#;
+    (import "fio" "near" (func $near (param i32 i32 i32 i32 f64 i32 i32 i32 i32) (result i32)))
+    (import "fio" "helpers" (func $helpers (param i32) (result i32)))
+    (import "fio" "give" (func $give (param i32 i32 i32) (result i32)))"#;
 
 /// A module of all the imports, one page of memory, `fio_api`, a
 /// `fio_alloc` that always gives 1024, and `body`.
 fn module(body: &str) -> Vec<u8> {
-    wat::parse_str(format!(
+    wat::parse_str(module_text(body)).unwrap()
+}
+
+fn module_text(body: &str) -> String {
+    format!(
         r#"(module {IMPORTS}
         (memory (export "memory") 1)
         (func (export "fio_api") (result i32) (i32.const 1))
         (func (export "fio_alloc") (param i32) (result i32) (i32.const 1024))
         {body})"#
-    ))
-    .unwrap()
+    )
 }
 
 fn sandbox(body: &str) -> Sandbox {
@@ -372,6 +377,15 @@ fn endless_work_stops() {
     stopped(&mut game, "save: it did more work");
 }
 
+/// It says why once, though what stopped it took long as well.
+#[test]
+fn a_slow_end_is_not_a_second_one() {
+    let mut game = sandbox(r#"(func (export "fio_tick") (param f64) unreachable)"#);
+    game.slow = 2 * limits::LONGEST;
+    game.tick(&mut MockHost::default(), 0.016);
+    stopped(&mut game, "tick: it gave up");
+}
+
 /// A tick's events share its budget: they stop it together, not each alone.
 #[test]
 fn many_events_do_not_have_many_budgets() {
@@ -512,6 +526,7 @@ fn a_pointer_outside_its_memory_stops_it() {
         "$near WILD8 (i32.const 0) (i32.const 1) (f64.const 1) (i32.const 1) (i32.const 0) (i32.const 0) (i32.const 1)",
         "$near (i32.const 0) (i32.const 1) WILD8 (f64.const 1) (i32.const 1) (i32.const 1) (i32.const 0) (i32.const 1)",
         "$near (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 1) (f64.const 1) (i32.const 1) (i32.const 0) WILD",
+        "$give (i32.const 0) WILD",
         "$data_size WILD",
         "$data_read WILD (i32.const 0) (i32.const 0) (i32.const 1)",
         "$data_read (i32.const 0) (i32.const 1) (i32.const 0) WILD",
@@ -973,10 +988,7 @@ fn a_hits_answer_is_a_sensible_number() {
     assert_eq!(none.before_hit(&hit(9.0)), 9.0);
 }
 
-/// With no world to ask, a call says so and does nothing.
-#[test]
-fn no_world_is_not_a_fault() {
-    let calls = [
+const NO_WORLD: [&str; 18] = [
         "$find (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)",
         "$position (i32.const 1) (i32.const 0)",
         "$positions (i32.const 0) (i32.const 0) (i32.const 0)",
@@ -993,7 +1005,14 @@ fn no_world_is_not_a_fault() {
         "$near (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 1) (f64.const 1) (i32.const 1) (i32.const 1) (i32.const 0) (i32.const 1)",
         "$data_size (i32.const 0) (i32.const 1)",
         "$data_read (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 0) (i32.const 8)",
-    ];
+        "$helpers (i32.const 1)",
+        "$give (i32.const 0) (i32.const 0) (i32.const 1)",
+];
+
+/// With no world to ask, a call says so and does nothing.
+#[test]
+fn no_world_is_not_a_fault() {
+    let calls = NO_WORLD;
     for call in calls {
         let mut game = sandbox(&format!(
             r#"{HIT} (f64.convert_i32_s (call {call}))) (func (export "fio_save") (result i64)
@@ -1274,7 +1293,7 @@ fn fios_own_panic_is_not_the_games() {
 /// reason. The seed is fixed, so a failure is one that can be met again.
 #[test]
 fn changed_modules_do_no_harm() {
-    fuzz(1_500, 0x9e37_79b9_7f4a_7c15);
+    fuzz(&module(BUSY), 1_500, 0x9e37_79b9_7f4a_7c15);
 }
 
 /// The same for as long as is wanted: `FIO_FUZZ=1000000`.
@@ -1285,22 +1304,21 @@ fn changed_modules_do_no_harm_for_long() {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(100_000);
-    fuzz(rounds, 0xd1b5_4a32_d192_ed03);
+    fuzz(&module(BUSY), rounds, 0xd1b5_4a32_d192_ed03);
 }
 
-fn fuzz(rounds: u32, mut seed: u64) {
+fn fuzz(whole: &[u8], rounds: u32, mut seed: u64) {
     let mut next = move |below: usize| {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         (seed.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33) as usize % below
     };
-    let whole = module(BUSY);
     // Where the functions' own bytes are: most changes elsewhere are refused.
     let code = whole.len() * 2 / 3;
     let (mut taken, mut ended) = (0, 0);
     for round in 0..rounds {
-        let mut wasm = whole.clone();
+        let mut wasm = whole.to_vec();
         for _ in 0..1 + next(3) {
             let at = if next(4) == 0 {
                 next(wasm.len())
@@ -1328,7 +1346,7 @@ fn fuzz(rounds: u32, mut seed: u64) {
         let damage = game.before_hit(&hit(1.0));
         let kept = game.save();
         game.load(&mut host, &kept);
-        assert!(damage.is_finite() && kept.len() <= limits::STATE_BYTES);
+        assert!(damage.is_finite() && kept.len() <= limits::SAVED_BYTES);
         let fault = game.take_fault();
         assert_eq!(game.running(), fault.is_none(), "round {round}");
         let fault = fault.unwrap_or_default();
@@ -1417,6 +1435,623 @@ fn calls_with_any_arguments_do_no_harm() {
         }
     }
     assert!(stopped > 20 && went_on > 5, "{stopped} {went_on}");
+}
+
+// --- Helpers ---
+
+/// Four helpers have two jobs each from every tick, and one from every
+/// event; all of a job's text comes back in its answer. The first helper is
+/// slow. Lines: `-T` for tick T, `HTjH` for an answer.
+const HELPED: &str = r#"
+    (global $t (mut i32) (i32.const 65))
+    (func $ask (param $h i32) (param $job i32)
+        (i32.store8 (i32.const 600) (i32.add (local.get $h) (i32.const 48)))
+        (i32.store8 (i32.const 601) (global.get $t))
+        (i32.store8 (i32.const 602) (local.get $job))
+        (drop (call $give (local.get $h) (i32.const 600) (i32.const 3))))
+    (func (export "fio_start") (drop (call $helpers (i32.const 4))))
+    (func (export "fio_tick") (param f64) (local $h i32)
+        (i32.store8 (i32.const 512) (i32.const 45))
+        (i32.store8 (i32.const 513) (global.get $t))
+        (drop (call $log (i32.const 512) (i32.const 2)))
+        (local.set $h (i32.const 3))
+        (loop $l
+            (call $ask (local.get $h) (i32.const 97))
+            (call $ask (local.get $h) (i32.const 98))
+            (br_if $l (i32.ge_s (local.tee $h (i32.sub (local.get $h) (i32.const 1))) (i32.const 0))))
+        (global.set $t (i32.add (global.get $t) (i32.const 1))))
+    (func (export "fio_event") (param i32 i32 i32 i32 i32 i32) (call $ask (i32.const 1) (i32.const 101)))
+    (func (export "fio_save") (result i64) (i32.store8 (i32.const 0) (global.get $t)) (i64.const 1))
+    (func (export "fio_load") (param i32 i32) (global.set $t (i32.load8_u (local.get 0)))
+        (drop (call $helpers (i32.const 4))))
+    (func (export "fio_help") (param $at i32) (param $len i32) (result i64) (local $i i32)
+        (if (i32.eq (i32.load8_u (local.get $at)) (i32.const 48))
+            (then (loop $l (br_if $l (i32.lt_u
+                (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 30000))))))
+        (i64.or (i64.shl (i64.extend_i32_u (local.get $at)) (i64.const 32)) (i64.extend_i32_u (local.get $len))))
+    (func (export "fio_helped") (param $h i32) (param $at i32) (param $len i32)
+        (i32.store8 (i32.add (local.get $at) (local.get $len)) (i32.add (local.get $h) (i32.const 48)))
+        (drop (call $log (local.get $at) (i32.add (local.get $len) (i32.const 1)))))"#;
+
+/// As on a machine of so many cores.
+fn on(cores: usize, mut game: Sandbox) -> Sandbox {
+    game.cores = cores;
+    game
+}
+
+/// A game that starts `count` helpers and in each tick gives a job of 4
+/// bytes, its number, to each; `help` is the body of `fio_help`.
+fn helped_by(count: u32, help: &str) -> Sandbox {
+    sandbox(&format!(
+        r#"(func (export "fio_start") (drop (call $helpers (i32.const {count}))))
+        (func (export "fio_tick") (param f64) (local $h i32)
+            (loop $l (i32.store (i32.const 0) (local.get $h))
+                (drop (call $give (local.get $h) (i32.const 0) (i32.const 4)))
+                (br_if $l (i32.lt_u (local.tee $h (i32.add (local.get $h) (i32.const 1))) (i32.const {count})))))
+        (func (export "fio_help") (param i32 i32) (result i64) {help})"#
+    ))
+}
+
+const CORES: [usize; 4] = [1, 2, 3, 16];
+
+#[test]
+fn answers_come_one_tick_later_in_order_whatever_the_cores() {
+    for cores in CORES {
+        let mut game = on(cores, sandbox(HELPED));
+        let mut host = MockHost::default();
+        game.start(&mut host);
+        let mut lines = Vec::new();
+        for tick in 'A'..='J' {
+            game.tick(&mut host, 0.016);
+            if let Some(last) = (tick > 'A').then(|| (tick as u8 - 1) as char) {
+                for h in 0..4 {
+                    lines.extend(["a", "b"].map(|job| format!("{h}{last}{job}{h}")));
+                }
+            }
+            lines.push(format!("-{tick}"));
+            assert_eq!(host.log, lines, "{cores} cores");
+        }
+        assert_eq!(game.take_fault(), None);
+        assert_eq!(game.save()[..1], *b"K");
+    }
+}
+
+/// Play on from `state`, or from the start, and what was logged.
+fn played_on(game: &mut Sandbox, host: &mut MockHost) {
+    for _ in 0..3 {
+        game.event(host, &key("w"));
+        game.tick(host, 0.016);
+    }
+    game.event(host, &key("w"));
+}
+
+#[test]
+fn a_game_saved_with_its_helpers_at_work_goes_on_as_if_not() {
+    for cores in CORES {
+        let mut game = on(cores, sandbox(HELPED));
+        let mut host = MockHost::default();
+        game.start(&mut host);
+        played_on(&mut game, &mut host);
+        let state = game.save();
+        assert_eq!(game.save(), state);
+        host.log.clear();
+        let mut later = MockHost::default();
+        let mut other = on(5 - cores.min(4), game.fresh().unwrap());
+        other.load(&mut later, &state);
+        assert_eq!(other.save(), state, "nothing is lost in between");
+        played_on(&mut game, &mut host);
+        played_on(&mut other, &mut later);
+        assert_eq!(host.log[2], "1Ce1", "a job of an event before the save");
+        assert_eq!(later, host);
+        assert_eq!(other.save(), game.save());
+        assert_eq!(game.take_fault().or(other.take_fault()), None);
+    }
+}
+
+#[test]
+fn a_game_with_other_helpers_drops_what_waited() {
+    let mut game = sandbox(HELPED);
+    let mut host = MockHost::default();
+    game.start(&mut host);
+    game.tick(&mut host, 0.016);
+    let state = game.save();
+    for count in [0, 3, 5] {
+        let text = HELPED.replace(
+            "$helpers (i32.const 4)",
+            &format!("$helpers (i32.const {count})"),
+        );
+        let mut other = sandbox(&text);
+        let mut host = MockHost::default();
+        other.load(&mut host, &state);
+        assert_eq!(host.log.len(), 1);
+        assert!(host.log[0].contains("other helpers"));
+        other.tick(&mut host, 0.016);
+        assert_eq!(host.log[1..], ["-B"]);
+        assert!(other.running());
+    }
+}
+
+#[test]
+fn a_damaged_saved_game_is_refused_and_no_more() {
+    let mut game = sandbox(HELPED);
+    let mut host = MockHost::default();
+    game.start(&mut host);
+    game.tick(&mut host, 0.016);
+    game.event(&mut host, &key("w"));
+    let state = game.save();
+    let mut tried = Vec::new();
+    for at in 0..state.len() {
+        tried.push(state[..at].to_vec());
+        tried.push(state[at..].to_vec());
+        for with in [0, 1, 0x7f, 0x80, 0xff, state[at] ^ 1] {
+            let mut other = state.clone();
+            other[at] = with;
+            tried.push(other);
+        }
+    }
+    let mut refused = 0;
+    for state in tried {
+        // Never more than was there.
+        let read = helpers::Pending::read(&state);
+        if let Ok((own, waiting)) = &read {
+            let all = waiting.answers.iter().chain(&waiting.jobs);
+            assert!(own.len() + all.map(|m| m.bytes.len()).sum::<usize>() <= state.len());
+        }
+        let mut other = game.fresh().unwrap();
+        let mut host = MockHost::default();
+        other.load(&mut host, &state);
+        assert_eq!(other.running(), read.is_ok());
+        if read.is_err() {
+            refused += 1;
+            stopped(
+                &mut other,
+                "stopped in its load: what was kept of its helpers is damaged",
+            );
+        } else {
+            other.tick(&mut host, 0.016);
+            other.tick(&mut host, 0.016);
+            assert_eq!(other.take_fault(), None);
+        }
+    }
+    assert!(refused > 100, "{refused}");
+}
+
+/// Whatever a game keeps comes back as it was, also what looks like Fio's.
+#[test]
+fn a_games_own_bytes_are_never_taken_for_what_waited() {
+    use helpers::{Message, Pending};
+    let mut waited = b"mine".to_vec();
+    let one = Message {
+        helper: 1,
+        bytes: b"job".to_vec(),
+    };
+    Pending::write(2, &[], std::slice::from_ref(&one), &mut waited);
+    for own in [&waited[..], &waited[waited.len() - 16..], b"", b"plain"] {
+        let mut kept = own.to_vec();
+        Pending::write(0, &[], &[], &mut kept);
+        assert_eq!(Pending::read(&kept), Ok((own, Pending::default())));
+        let mut kept = own.to_vec();
+        Pending::write(2, &[], std::slice::from_ref(&one), &mut kept);
+        let (back, waiting) = Pending::read(&kept).unwrap();
+        assert_eq!((back, &waiting.jobs[0]), (own, &one));
+    }
+    // The most there can be is let through, and one more is not.
+    let full = |n: usize| -> Vec<Message> {
+        let size = limits::HELPER_BYTES / limits::MESSAGES;
+        let first = limits::HELPER_BYTES - size * (limits::MESSAGES - 1);
+        let of = |i| Message {
+            helper: 7,
+            bytes: vec![1; if i == 0 { first } else { size }],
+        };
+        (0..n).map(of).collect()
+    };
+    let mut kept = vec![2; limits::STATE_BYTES];
+    let most = full(limits::MESSAGES);
+    Pending::write(8, &most, &most, &mut kept);
+    assert_eq!(kept.len(), limits::SAVED_BYTES);
+    let (own, waiting) = Pending::read(&kept).unwrap();
+    assert_eq!(own.len(), limits::STATE_BYTES);
+    assert!(waiting.answers == most && waiting.jobs == most);
+    let mut kept = Vec::new();
+    Pending::write(8, &full(limits::MESSAGES + 1), &[], &mut kept);
+    assert!(Pending::read(&kept).is_err());
+}
+
+#[test]
+fn a_game_without_helpers_has_nothing_of_them() {
+    let mut game = sandbox(BUSY);
+    let (_, state, _) = played(&mut game);
+    assert!(game.helpers.is_none());
+    assert_eq!(state.len(), 8, "only its own bytes");
+    // Nor one that could, and asks for none.
+    let mut game = helped_by(0, "(i64.const 0)");
+    let mut host = MockHost::default();
+    game.start(&mut host);
+    game.tick(&mut host, 0.016);
+    assert!(game.helpers.is_none() && game.running());
+    assert_eq!(game.save(), b"");
+}
+
+/// Stops with `why`, the same on one core and on many.
+fn helper_stops(count: u32, help: &str, why: &str) {
+    for cores in CORES {
+        let mut game = on(cores, helped_by(count, help));
+        let mut host = MockHost::default();
+        game.start(&mut host);
+        game.tick(&mut host, 0.016);
+        assert!(game.running(), "not known before the next tick");
+        game.tick(&mut host, 0.016);
+        stopped(&mut game, why);
+    }
+}
+
+#[test]
+fn a_helper_that_fails_stops_the_game() {
+    let only = |n: i32, what: &str| {
+        format!(
+            "(if (i32.eq (i32.load (local.get 0)) (i32.const {n})) (then {what})) (i64.const 0)"
+        )
+    };
+    helper_stops(
+        4,
+        &only(2, "(loop $l (br $l))"),
+        "stopped in its helper 2: it did more work than it may",
+    );
+    helper_stops(
+        8,
+        &only(7, "unreachable"),
+        "stopped in its helper 7: it gave up",
+    );
+    helper_stops(
+        1,
+        "(i64.const -1)",
+        "helper 0: it gave Fio an address outside its memory",
+    );
+    // Two at once: always the first, however slow it is to fail.
+    let two = "(if (i32.eqz (i32.load (local.get 0))) (then (loop $l (br $l)))) unreachable";
+    helper_stops(3, two, "helper 0: it did more work");
+    // A game that saves is told as well.
+    let mut game = helped_by(2, "unreachable");
+    game.start(&mut MockHost::default());
+    game.tick(&mut MockHost::default(), 0.016);
+    assert_eq!(game.save(), b"");
+    stopped(&mut game, "helper 0: it gave up");
+}
+
+#[test]
+fn a_helper_has_less_memory_than_the_game() {
+    // One page is there; 511 more are the 32 MB.
+    let grow = |pages: u32| {
+        format!("(if (i32.eq (memory.grow (i32.const {pages})) (i32.const -1)) (then unreachable)) (i64.const 0)")
+    };
+    helper_stops(2, &grow(512), "helper 0: it gave up");
+    let mut game = helped_by(2, &grow(511));
+    let mut host = MockHost::default();
+    game.start(&mut host);
+    game.tick(&mut host, 0.016);
+    game.save();
+    assert_eq!(game.take_fault(), None);
+    // A module that begins with more cannot be a helper.
+    let big = module_text(HELPED).replace("\"memory\") 1", "\"memory\") 513");
+    let mut game = Sandbox::new(&wat::parse_str(big).unwrap()).unwrap();
+    game.start(&mut host);
+    stopped(&mut game, "helper 0");
+}
+
+#[test]
+fn what_helpers_send_has_limits() {
+    let answer = |bytes: usize| format!("(drop (memory.grow (i32.const 32))) (i64.const {bytes})");
+    let one = limits::HELPER_BYTES;
+    helper_stops(
+        1,
+        &answer(one + 1),
+        "helper 0: it answered more than 1048576 bytes in a tick",
+    );
+    helper_stops(
+        2,
+        &answer(one / 2 + 1),
+        "stopped in its helpers: together they answered more than",
+    );
+    let mut game = helped_by(2, &answer(one / 2));
+    let mut host = MockHost::default();
+    game.start(&mut host);
+    game.tick(&mut host, 0.016);
+    let kept = game.save().len();
+    assert!(kept > one && kept <= limits::SAVED_BYTES, "{kept}");
+    // Jobs: how many are taken, by size.
+    for (size, taken) in [(0, 1_000), (100, 1_000), (60_000, 17), (50_000, 20)] {
+        let mut game = sandbox(&format!(
+            r#"(func (export "fio_start") (drop (call $helpers (i32.const 2))))
+            (func (export "fio_help") (param i32 i32) (result i64) (i64.const 0))
+            (func (export "fio_tick") (param f64) (local $i i32) (local $n i32)
+                (loop $l (local.set $n (i32.add (local.get $n) (call $give (i32.const 1) (i32.const 0) (i32.const {size}))))
+                    (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 3000))))
+                (i32.store (i32.const 0) (local.get $n)))
+            (func (export "fio_save") (result i64) (i64.const 4))"#
+        ));
+        game.start(&mut host);
+        // The same in each tick, and no more though all is given twice.
+        for _ in 0..3 {
+            game.tick(&mut host, 0.016);
+            assert_eq!(game.save()[..4], i32::to_le_bytes(taken), "{size}");
+        }
+    }
+}
+
+#[test]
+fn a_helper_can_ask_fio_nothing() {
+    let more = [
+        "$object (i32.const 0) (i32.const 1)",
+        "$name (i32.const 1) (i32.const 0) (i32.const 8)",
+        "$answer (i32.const 0) (i32.const 8)",
+    ];
+    for call in NO_WORLD.iter().chain(&more) {
+        let mut game = helped_by(
+            1,
+            &format!("(i32.store (i32.const 0) (call {call})) (i64.const 4)"),
+        )
+        .with_files(files());
+        let mut host = MockHost::with_monsters(2);
+        game.start(&mut host);
+        game.tick(&mut host, 0.016);
+        game.wait();
+        let answers = game.helpers.as_mut().unwrap().take_answers();
+        assert_eq!(answers[0].bytes, (-2i32).to_le_bytes(), "{call}");
+        assert_eq!(host, MockHost::with_monsters(2), "{call}");
+    }
+    for call in ["$random", "$time"] {
+        let help = format!("(f64.store (i32.const 0) (call {call})) (i64.const 8)");
+        let mut game = helped_by(1, &help);
+        game.start(&mut MockHost::default());
+        game.tick(&mut MockHost::default(), 0.016);
+        game.wait();
+        let answers = game.helpers.as_mut().unwrap().take_answers();
+        assert_eq!(answers[0].bytes, (-1f64).to_le_bytes());
+    }
+}
+
+/// Each has a memory of its own, which lasts: a counter in it goes up by one
+/// a tick, and the game's stays as it was.
+#[test]
+fn a_helpers_memory_is_its_own() {
+    let mut game = helped_by(
+        3,
+        "(i32.store (i32.const 9000) (i32.add (i32.load (i32.const 9000)) (i32.const 1)))
+        (i64.const 38654705664004)",
+    );
+    let mut host = MockHost::default();
+    game.start(&mut host);
+    for tick in 1..5u32 {
+        game.tick(&mut host, 0.016);
+        game.wait();
+        let answers = game.helpers.as_ref().unwrap().answers();
+        assert_eq!(answers.len(), 3);
+        assert!(answers.iter().all(|a| a.bytes == tick.to_le_bytes()));
+        let machine = game.machine.as_ref().unwrap();
+        assert_eq!(machine.packed((9000 << 32) | 4).unwrap(), [0; 4]);
+    }
+}
+
+/// The work of a tick is shared out by how many there are, though the rest
+/// have nothing to do.
+#[test]
+fn helpers_share_one_budget_evenly() {
+    let work = |count: u32, steps: u64| {
+        let mut game = sandbox(&format!(
+            r#"(func (export "fio_start") (drop (call $helpers (i32.const {count}))))
+            (func (export "fio_tick") (param f64) (drop (call $give (i32.const 0) (i32.const 0) (i32.const 0))))
+            (func (export "fio_help") (param i32 i32) (result i64) (local $i i32)
+                (loop $l (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const {steps}))))
+                (i64.const 0))"#
+        ));
+        game.start(&mut MockHost::default());
+        for _ in 0..3 {
+            game.tick(&mut MockHost::default(), 0.016);
+        }
+        game.running()
+    };
+    // (A round of the loop is some 10 of fuel.)
+    for count in [1, 2, 8] {
+        let share = limits::FUEL_HELPERS / u64::from(count);
+        assert!(work(count, share / 12), "{count}");
+        assert!(!work(count, share), "{count}");
+    }
+}
+
+#[test]
+fn helpers_are_started_once_and_only_in_the_beginning() {
+    // The answers of three calls, and in a tick of one more.
+    let asked = |counts: [i32; 3], export: &str| {
+        let call = |i: usize| {
+            format!(
+                "(i32.store8 (i32.const {i}) (call $helpers (i32.const {})))",
+                counts[i]
+            )
+        };
+        let mut game = sandbox(
+            &format!(
+                r#"(func (export "{export}") {} {} {})
+            (func (export "fio_tick") (param f64)
+                (i32.store8 (i32.const 3) (call $helpers (i32.const 1)))
+                (i32.store8 (i32.const 4) (call $give (i32.const 2) (i32.const 0) (i32.const 1)))
+                (i32.store8 (i32.const 5) (call $give (i32.const -1) (i32.const 0) (i32.const 1))))
+            (func (export "fio_help") (param i32 i32) (result i64) (i64.const 0))
+            (func (export "fio_save") (result i64) (i64.const 6))"#,
+                call(0),
+                call(1),
+                call(2)
+            )
+            .replace(
+                "(func (export \"fio_load\")",
+                "(func (export \"fio_load\") (param i32 i32)",
+            ),
+        );
+        let mut host = MockHost::default();
+        if export == "fio_load" {
+            game.load(&mut host, b"x")
+        } else {
+            game.start(&mut host)
+        }
+        game.tick(&mut host, 0.016);
+        assert_eq!(game.take_fault(), None);
+        game.save()[..6].to_vec()
+    };
+    for export in ["fio_start", "fio_load"] {
+        assert_eq!(asked([2, 2, 1], export), [1, 0, 0, 0, 0, 0]);
+        assert_eq!(asked([9, -1, 8], export), [0, 0, 1, 0, 1, 0]);
+        assert_eq!(asked([0, 1, 1], export), [1, 0, 0, 0, 0, 0]);
+    }
+    // Without a function for them to run there are none; and none are given
+    // jobs in a load.
+    let mut game = sandbox(
+        r#"(func (export "fio_start") (i32.store (i32.const 0) (call $helpers (i32.const 1))))
+        (func (export "fio_save") (result i64) (i64.const 4))"#,
+    );
+    game.start(&mut MockHost::default());
+    assert_eq!(game.save(), [0; 4]);
+    let mut game = sandbox(
+        r#"(func (export "fio_load") (param i32 i32) (drop (call $helpers (i32.const 1)))
+            (i32.store (i32.const 0) (call $give (i32.const 0) (i32.const 0) (i32.const 0))))
+        (func (export "fio_help") (param i32 i32) (result i64) (i64.const 0))
+        (func (export "fio_save") (result i64) (i64.const 4))"#,
+    );
+    game.load(&mut MockHost::default(), b"x");
+    assert_eq!(game.save(), [0; 4]);
+}
+
+/// However it ends, no thread is left, and it does not take long.
+#[test]
+fn no_thread_is_left_behind() {
+    let work = "(local $i i32) (loop $l (br_if $l (i32.lt_u
+        (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 100000)))) (i64.const 0)";
+    let ends: [fn(&mut Option<Sandbox>); 4] = [
+        |game| *game = None,
+        |game| game.as_mut().unwrap().stop("tick", "of a test"),
+        |game| game.as_mut().unwrap().load(&mut MockHost::default(), b""),
+        |game| game.as_mut().unwrap().start(&mut MockHost::default()),
+    ];
+    for end in ends {
+        for cores in [2, 16] {
+            let mut game = on(cores, helped_by(8, work));
+            let mut host = MockHost::default();
+            game.start(&mut host);
+            game.tick(&mut host, 0.016);
+            // Each thread holds one of these until it has ended.
+            let threads = game.helpers.as_ref().unwrap().threads();
+            assert_eq!(threads.strong_count(), 1 + (cores - 1).min(8));
+            let begun = Instant::now();
+            let mut game = Some(game);
+            end(&mut game);
+            assert_eq!(threads.strong_count(), 0);
+            assert!(begun.elapsed() < Duration::from_secs(5));
+        }
+    }
+}
+
+#[test]
+fn changed_modules_with_helpers_do_no_harm() {
+    fuzz(&module(HELPED), 1_500, 0x2545_f491_4f6c_dd1d);
+}
+
+#[test]
+#[ignore = "long"]
+fn changed_modules_with_helpers_do_no_harm_for_long() {
+    fuzz(&module(HELPED), 60_000, 0x9e37_79b9_7f4a_7c15);
+}
+
+/// `sdk/examples/crowd`, built and named in `FIO_CROWD`: what its helpers
+/// take off a tick.
+#[test]
+#[ignore = "needs the example built"]
+fn the_crowd_thinks_on_other_cores() {
+    let wasm = std::fs::read(std::env::var("FIO_CROWD").unwrap()).unwrap();
+    let ways = |cores: usize, alone: bool, frame: u64| {
+        let mut game = on(cores, Sandbox::new(&wasm).unwrap());
+        let mut host = Still((0..800).map(|i| format!("m{i}")).collect());
+        game.start(&mut host);
+        if alone {
+            game.event(&mut host, &key("H"));
+        }
+        let mut ticks: Vec<Duration> = (0..90)
+            .map(|_| {
+                let begun = Instant::now();
+                game.tick(&mut host, 0.016);
+                let took = begun.elapsed();
+                // The rest of the frame, in which the helpers think.
+                std::thread::sleep(Duration::from_millis(frame));
+                took
+            })
+            .collect();
+        assert_eq!(game.take_fault(), None);
+        let steps = limits::FUEL_TICK - game.machine.unwrap().store.get_fuel().unwrap();
+        ticks.sort_unstable();
+        (ticks[45], ticks[85], steps)
+    };
+    for (what, cores, alone, frame) in [
+        ("by itself", 0, true, 12),
+        ("with helpers", 0, false, 12),
+        ("with helpers, and no time between ticks", 0, false, 0),
+        ("with helpers on one core", 1, false, 12),
+    ] {
+        let (half, most, steps) = ways(cores, alone, frame);
+        println!("800 {what}: a tick takes {half:.2?}, 95 in 100 under {most:.2?}, {steps} steps");
+    }
+    // The way is the same whoever thinks.
+    let play = |cores: usize| {
+        let mut game = on(cores, Sandbox::new(&wasm).unwrap());
+        let mut host = MockHost::with_monsters(300);
+        game.start(&mut host);
+        for _ in 0..20 {
+            game.tick(&mut host, 0.016);
+        }
+        assert_eq!(game.take_fault(), None);
+        host.calls
+    };
+    let one = play(1);
+    assert!(one.len() > 3_000);
+    assert_eq!(play(16), one);
+}
+
+/// The longest a tick can wait for helpers: all at the slowest work there is
+/// (reads all over their memory), on one core.
+#[test]
+#[ignore = "measures"]
+fn measure_the_wait_for_helpers() {
+    // First each fills its memory, 1 MB in a tick; then reads all over
+    // half of it for good.
+    let help = "(local $x i32) (local $n i32)
+        (local.set $n (i32.load (i32.const 8)))
+        (i32.store (i32.const 8) (i32.add (local.get $n) (i32.const 1)))
+        (if (i32.lt_u (local.get $n) (i32.const 31)) (then
+            (drop (memory.grow (i32.const 16)))
+            (memory.fill (i32.add (i32.const 16) (i32.mul (local.get $n) (i32.const 0x100000)))
+                (i32.const 1) (i32.const 0xffff0)) (return (i64.const 0))))
+        (loop $l (local.set $x (i32.add (i32.mul (local.get $x) (i32.const 1103515245)) (i32.const 12345)))
+            (drop (i32.load (i32.and (i32.shr_u (local.get $x) (i32.const 3)) (i32.const 0xfffffc))))
+            (br $l))
+        (i64.const 0)";
+    for count in [1, 8] {
+        for cores in [1, 0] {
+            let mut game = on(cores, helped_by(count, help));
+            let mut host = MockHost::default();
+            let begun = Instant::now();
+            game.start(&mut host);
+            let start = begun.elapsed();
+            for _ in 0..31 {
+                game.tick(&mut host, 0.016);
+            }
+            game.wait();
+            assert!(game.running());
+            let begun = Instant::now();
+            game.tick(&mut host, 0.016);
+            game.tick(&mut host, 0.016);
+            println!(
+                "{count} helpers, cores {cores}: started in {start:.2?}, a wait of {:.2?}; {:?}",
+                begun.elapsed(),
+                game.take_fault()
+            );
+        }
+    }
 }
 
 // --- Data files ---
@@ -2304,7 +2939,8 @@ fn with_variables(count: usize, code: &[u8]) -> Vec<u8> {
 }
 
 /// The most memory one game can make Fio hold: a module at every limit of
-/// [`limits`] at once. (Its own 64 MB are among it, and each byte is used.)
+/// [`limits`] at once. (Its own 64 MB are among it and
+/// 32 MB for each of 8 helpers, and each byte is used.)
 #[test]
 #[ignore = "measures"]
 fn measure_one_at_every_limit() {
@@ -2316,10 +2952,21 @@ fn measure_one_at_every_limit() {
         (func $next (global.set $n (i32.add (global.get $n) (i32.const 1)))
             (i32.store (i32.const 200) (i32.and (global.get $n) (i32.const 0x7f7f)))
             (i32.store (i32.const 204) (i32.and (i32.shr_u (global.get $n) (i32.const 7)) (i32.const 0x7f7f))))
-        (func (export "fio_start") (drop (memory.grow (i32.const 1023)))
+        (func (export "fio_help") (param i32 i32) (result i64)
+            (i32.store (i32.const 8) (i32.add (i32.load (i32.const 8)) (i32.const 1)))
+            (if (i32.lt_u (i32.load (i32.const 8)) (i32.const 32)) (then
+                (drop (memory.grow (i32.const 16)))
+                (memory.fill (i32.mul (i32.load (i32.const 8)) (i32.const 0x100000)) (i32.const 1) (i32.const 0x10000))
+                (memory.fill (i32.add (i32.const 0x10000) (i32.mul (i32.sub (i32.load (i32.const 8)) (i32.const 1)) (i32.const 0x100000)))
+                    (i32.const 1) (i32.const 0x100000))))
+            (i64.const 0))
+        (func (export "fio_start") (drop (call $helpers (i32.const 8))) (drop (memory.grow (i32.const 1023)))
             (memory.fill (i32.const 200) (i32.const 97) (i32.const 0x3ffff00))
             (memory.fill (i32.const 5000) (i32.const 48) (i32.const 1024)))
         (func (export "fio_tick") (param f64) (local $i i32)
+            (loop $h (drop (call $give (local.get $i) (i32.const 0) (i32.const 0)))
+                (br_if $h (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 8))))
+            (local.set $i (i32.const 0))
             (if (i32.eqz (global.get $n)) (then (drop (call $data_size (i32.const 5000) (i32.const 1024)))))
             (loop $l (call $next)
                 (if (i32.le_u (global.get $n) (i32.const 100000))

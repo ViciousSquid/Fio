@@ -287,6 +287,9 @@ pub enum Field {
     Group { title: &'static str, colour: [u8; 3], fields: &'static [Field] },
     /// Rows of another list, in place.
     Rows(&'static [Field]),
+    /// Fields side by side, two to a line across the page: a tick box alone,
+    /// or a label and its value.
+    Pairs(&'static [Field]),
     /// Rows shown only when `cond` holds.
     When { cond: Cond, fields: &'static [Field] },
     /// Rows greyed out unless `cond` holds.
@@ -1577,196 +1580,69 @@ pub const APPEARANCE: &[Field] = &[Field::BrushColour { label: "Brush Colour", r
 
 const PATROL_MODES: &[(&str, &str)] = &[("loop", "loop"), ("ping_pong", "ping_pong"), ("once", "once")];
 
-/// `_build_monster_groups`: AI and Behaviour Flags; and what it carries and
-/// collects (Rust only).
+/// Under a monster's Properties rows: how it looks.
 pub const MONSTER: &[Field] = &[
-    Field::Group {
-        title: "AI",
-        colour: ORANGE,
-        fields: &[
-            Field::Eye {
-                spin: &Field::Spin {
-                    key: "sight",
-                    label: "Hearing range",
-                    min: 0.0,
-                    max: 9999.0,
-                    step: 1.0,
-                    decimals: 0,
-                    suffix: " u",
-                    default: 512.0,
-                    store: Store::Int,
-                    tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units.",
-                },
-                colour: [0xF0, 0x80, 0x00],
-                tip: "",
-            },
-            Field::Check { key: "can_hear", label: "Can hear gunfire", default: false, invert: false, tip: "" },
-            Field::Pick {
-                key: "team",
-                label: "Team",
-                items: &["(none)", "1", "2", "3", "player"],
-                tip: "(none): attacks the player and takes no side among monsters.\n1, 2, 3: attacks monsters of every other team, else the player.\nplayer: on the player's side; attacks the monsters that hunt the player.",
-            },
-            Field::When {
-                cond: Cond::Is("monster_type", "flying", "human"),
-                fields: &[Field::Asset {
-                    key: "projectile_sprite",
-                    label: "Projectile Sprite",
-                    dir: "assets/sprites/monsters",
-                    fallback: "assets/sprites",
-                    exts: &["png", "jpg", "jpeg", "bmp", "tga"],
-                    strip: "",
-                    placeholder: "Default: assets/sprites/projectile.png",
-                    tip: "The picture this monster's projectiles are drawn with",
-                }],
-            },
-            Field::Check {
-                key: "patrol",
-                label: "Patrol",
-                default: false,
-                invert: false,
-                tip: "Monster walks toward selected PathNode when player is not in sight",
-            },
-            Field::When {
-                cond: Cond::On("patrol", false),
-                fields: &[
-                    Field::PatrolNode,
-                    Field::Choice { key: "patrol_mode", label: "Patrol Mode", items: PATROL_MODES, default: "loop", tip: "" },
-                ],
-            },
-        ],
-    },
-    Field::Group {
-        title: "Behaviour Flags",
-        colour: ORANGE,
-        fields: &[
-            Field::Check {
-                key: "triggered",
-                label: "Trigger",
-                default: false,
-                invert: false,
-                tip: "Monster starts dormant — must be woken via I/O",
-            },
-            Field::Check {
-                key: "wake_on_sight",
-                label: "Wake when sees enemy",
-                default: true,
-                invert: false,
-                tip: "Wakes when an enemy comes within sight range: the player,\nor a monster of an enemy team",
-            },
-            Field::Check { key: "dead", label: "Dead", default: false, invert: false, tip: "Placed in dead/inactive state at world start" },
-            Field::Check {
-                key: "non_hostile",
-                label: "Non-hostile",
-                default: false,
-                invert: false,
-                tip: "A neutral NPC: never attacks anyone, even when hurt.\nIt patrols and looks into noises. Leave Team at (none)\nand no monster attacks it either.",
-            },
-            Field::Check {
-                key: "portal_aware",
-                label: "Portal awareness",
-                default: false,
-                invert: false,
-                tip: "Follows path nodes it sees through portals",
-            },
-        ],
-    },
-    Field::Group {
-        title: "Supplies",
-        colour: ORANGE,
-        fields: &[
-            Field::Check {
-                key: "limited_ammo",
-                label: "Limited ammo",
-                default: false,
-                invert: false,
-                tip: "Off: it never runs out.\nOn: each shot uses one. With none left it backs away\n(a flying monster closes in to bite).",
-            },
-            Field::When {
-                cond: Cond::On("limited_ammo", false),
-                fields: &[Field::Spin {
-                    key: "ammo",
-                    label: "Ammo",
-                    min: 0.0,
-                    max: 99999.0,
-                    step: 1.0,
-                    decimals: 0,
-                    suffix: "",
-                    default: fio_ai::supplies::DEFAULT_AMMO as f64,
-                    store: Store::Int,
-                    tip: "The shots it begins with, and the most it can carry",
-                }],
-            },
-            Field::Check {
-                key: "takes_health",
-                label: "Collects health",
-                default: false,
-                invert: false,
-                tip: "Takes health pickups it walks over when it is hurt,\nup to the health it began with",
-            },
-            Field::When {
-                cond: Cond::On("limited_ammo", false),
-                fields: &[Field::Check {
-                    key: "takes_ammo",
-                    label: "Collects ammo",
-                    default: false,
-                    invert: false,
-                    tip: "Takes ammo pickups it walks over when it has fired some",
-                }],
-            },
-            Field::Check {
-                key: "seeks_pickups",
-                label: "Looks for pickups when low",
-                default: false,
-                invert: false,
-                tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect.\nWith Weapons on and none carried, it goes for a weapon.",
-            },
-        ],
-    },
-    Field::Group {
-        title: "Inventory",
-        colour: ORANGE,
-        fields: &[
-            Field::Check {
-                key: "inventory_enabled",
-                label: "Inventory",
-                default: false,
-                invert: false,
-                tip: "It can carry things: weapons, keys, or anything you name.\nThe inputs GiveItem, TakeItem and CheckItem work on them.",
-            },
-            Field::When {
-                cond: Cond::On("inventory_enabled", false),
-                fields: &[
-                    Field::Inventory,
-                    Field::When {
-                        cond: Cond::Isnt("monster_type", "flying", "human"),
-                        fields: &[Field::Check {
-                            key: "uses_weapons",
-                            label: "Weapons",
-                            default: false,
-                            invert: false,
-                            tip: "Picks up weapons it walks over, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more.",
-                        }],
-                    },
-                    Field::Check {
-                        key: "takes_keys",
-                        label: "Collects keys",
-                        default: false,
-                        invert: false,
-                        tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key.",
-                    },
-                    Field::Check {
-                        key: "drops_items",
-                        label: "Drops what it carries when it dies",
-                        default: false,
-                        invert: false,
-                        tip: "Its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body.",
-                    },
-                ],
-            },
-        ],
+    Field::When {
+        cond: Cond::Is("monster_type", "flying", "human"),
+        fields: &[Field::Asset {
+            key: "projectile_sprite",
+            label: "Projectile Sprite",
+            dir: "assets/sprites/monsters",
+            fallback: "assets/sprites",
+            exts: &["png", "jpg", "jpeg", "bmp", "tga"],
+            strip: "",
+            placeholder: "Default: assets/sprites/projectile.png",
+            tip: "The picture this monster's projectiles are drawn with",
+        }],
     },
     Field::CustomiseSprites,
+];
+
+/// A monster's AI tab: `_build_monster_groups`' AI and Behaviour Flags
+/// (Python has them under its Properties rows), and what it carries and
+/// collects (Rust only).
+pub const MONSTER_AI: &[Field] = &[
+    Field::Heading("Senses"),
+    Field::Pairs(&[
+        Field::Eye { spin: &Field::Spin { key: "sight", label: "Hearing", min: 0.0, max: 9999.0, step: 1.0, decimals: 0, suffix: " u", default: 512.0, store: Store::Int, tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units." }, colour: [0xF0, 0x80, 0x00], tip: "" },
+        Field::Check { key: "can_hear", label: "Hears gunfire", default: false, invert: false, tip: "" },
+    ]),
+    Field::Heading("Side"),
+    Field::Pairs(&[
+        Field::Pick { key: "team", label: "Team", items: &["(none)", "1", "2", "3", "player"], tip: "(none): attacks the player and takes no side among monsters.\n1, 2, 3: attacks monsters of every other team, else the player.\nplayer: on the player's side; attacks the monsters that hunt the player." },
+        Field::Check { key: "non_hostile", label: "Non-hostile", default: false, invert: false, tip: "A neutral NPC: never attacks anyone, even when hurt.\nIt patrols and looks into noises. Leave Team at (none)\nand no monster attacks it either." },
+    ]),
+    Field::Heading("Patrol"),
+    Field::Pairs(&[
+        Field::Check { key: "patrol", label: "Patrol", default: false, invert: false, tip: "Monster walks toward selected PathNode when player is not in sight" },
+        Field::When { cond: Cond::On("patrol", false), fields: &[Field::Choice { key: "patrol_mode", label: "", items: PATROL_MODES, default: "loop", tip: "Patrol Mode: what it does at the last node" }] },
+    ]),
+    Field::When { cond: Cond::On("patrol", false), fields: &[Field::PatrolNode] },
+    Field::Pairs(&[
+        Field::Check { key: "portal_aware", label: "Portal awareness", default: false, invert: false, tip: "Follows path nodes it sees through portals" },
+    ]),
+    Field::Heading("At Start"),
+    Field::Pairs(&[
+        Field::Check { key: "triggered", label: "Trigger", default: false, invert: false, tip: "Monster starts dormant — must be woken via I/O" },
+        Field::Check { key: "wake_on_sight", label: "Wakes on sight", default: true, invert: false, tip: "Wakes when an enemy comes within sight range: the player,\nor a monster of an enemy team" },
+        Field::Check { key: "dead", label: "Dead", default: false, invert: false, tip: "Placed in dead/inactive state at world start" },
+    ]),
+    Field::Heading("Supplies"),
+    Field::Pairs(&[
+        Field::Check { key: "limited_ammo", label: "Limited ammo", default: false, invert: false, tip: "Off: it never runs out.\nOn: each shot uses one. With none left it backs away\n(a flying monster closes in to bite)." },
+        Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Spin { key: "ammo", label: "", min: 0.0, max: 99999.0, step: 1.0, decimals: 0, suffix: "", default: fio_ai::supplies::DEFAULT_AMMO as f64, store: Store::Int, tip: "The shots it begins with, and the most it can carry" }] },
+    ]),
+    Field::Pairs(&[
+        Field::Check { key: "takes_health", label: "Collects health", default: false, invert: false, tip: "Takes health pickups it walks over when it is hurt,\nup to the health it began with" },
+        Field::Check { key: "seeks_pickups", label: "Seeks pickups", default: false, invert: false, tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect.\nWith Weapons on and none carried, it goes for a weapon." },
+        Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Check { key: "takes_ammo", label: "Collects ammo", default: false, invert: false, tip: "Takes ammo pickups it walks over when it has fired some" }] },
+    ]),
+    Field::Heading("Inventory"),
+    Field::Pairs(&[
+        Field::Check { key: "inventory_enabled", label: "Inventory", default: false, invert: false, tip: "It can carry things: weapons, keys, or anything you name.\nThe inputs GiveItem, TakeItem and CheckItem work on them." },
+        Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::When { cond: Cond::Isnt("monster_type", "flying", "human"), fields: &[Field::Check { key: "uses_weapons", label: "Weapons", default: false, invert: false, tip: "Picks up weapons it walks over, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more." }] }, Field::Check { key: "takes_keys", label: "Collects keys", default: false, invert: false, tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key." }, Field::Check { key: "drops_items", label: "Drops items", default: false, invert: false, tip: "When it dies, its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body." }] },
+    ]),
+    Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::Inventory] },
 ];
 
 /// What Fio knows a monster can carry, by the names of its items and keys.
@@ -2070,7 +1946,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::PhysicsShape => out.push("collision_shape"),
             Field::CollisionSize => out.push("collision_size"),
             Field::Section { fields, .. } => keys_of(fields, out),
-            Field::Group { fields, .. } | Field::When { fields, .. } | Field::Enabled { fields, .. } | Field::Rows(fields) => {
+            Field::Group { fields, .. } | Field::When { fields, .. } | Field::Enabled { fields, .. } | Field::Rows(fields) | Field::Pairs(fields) => {
                 keys_of(fields, out)
             }
         }
@@ -2235,8 +2111,8 @@ pub use fio_sim::decal_text::{font_name, font_names, font_names_cached, FONTS};
 /// The LogicState editor, in a teal box with no title.
 pub const LOGIC_STATE: &[Field] = &[Field::Group { title: "", colour: [0x26, 0xA6, 0x9A], fields: &[Field::KeyValue] }];
 
-/// `LogicState.MAX_PAIRS`: a store's capacity unless it says.
-pub const MAX_PAIRS: i64 = 25;
+/// A store's capacity unless it says.
+pub const MAX_PAIRS: i64 = fio_logic::store::MAX_PAIRS as i64;
 
 /// `LogicState.capacity`.
 pub fn capacity(p: &Map) -> i64 {
@@ -3505,7 +3381,7 @@ pub const ANIMATION: &[Field] = &[Field::Section {
     ],
 }];
 
-/// An entity's tabs after General, with their fields (a Prop's Collision,
+/// An entity's tabs after General, with their fields (a monster's AI, a Prop's Collision,
 /// a prop_physics's Physics and, showing a model, Animation).
 pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> {
     use crate::props::{class_of, Class};
@@ -3514,6 +3390,7 @@ pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> 
         Class::Prop => tabs.push(("Collision", PROP_COLLISION)),
         // Only a prop_physics has physics, so only it has a Physics tab.
         Class::PropPhysics => tabs.push(("Physics", PROP_PHYSICS_TAB)),
+        Class::Monster => return vec![("AI", MONSTER_AI)],
         _ => return tabs,
     }
     if shows_animation_tab(p) {
@@ -3529,7 +3406,11 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
     }
     use crate::props::{class_of, token, Class};
     match class_of(kind) {
-        Class::Monster => &[Field::MonsterType],
+        // Awake first of all (Python has it under Damage).
+        Class::Monster => &[
+            Field::Check { key: "awake", label: "Awake", default: false, invert: false, tip: "It is awake when Play starts" },
+            Field::MonsterType,
+        ],
         Class::Prop => PROP,
         Class::PropPhysics => PROP_PHYSICS,
         Class::Light => LIGHT,
@@ -3788,7 +3669,7 @@ mod tests {
         assert!(row_fields("light", "cookie_texture").is_some());
         assert!(row_fields("light", "intensity").is_none());
         assert!(matches!(thing_before("decal"), [Field::AttachMover]));
-        assert!(matches!(thing_before("monster"), [Field::MonsterType]));
+        assert!(matches!(thing_before("monster"), [Field::Check { key: "awake", .. }, Field::MonsterType]));
     }
 
     #[test]
@@ -4055,6 +3936,23 @@ mod tests {
     }
 
     #[test]
+    fn a_monsters_ai_has_its_own_tab() {
+        let tabs = thing_tabs("monster", &Map::new());
+        assert_eq!(tabs.iter().map(|t| t.0).collect::<Vec<_>>(), ["AI"]);
+        let (mut general, mut ai) = (Vec::new(), Vec::new());
+        keys_of(thing_groups("monster"), &mut general);
+        keys_of(tabs[0].1, &mut ai);
+        for k in ["sight", "can_hear", "team", "non_hostile", "patrol", "patrol_mode", "portal_aware", "triggered", "wake_on_sight", "dead"] {
+            assert!(ai.contains(&k), "{k}");
+        }
+        assert!(matches!(thing_before("monster")[0], Field::Check { key: "awake", .. }), "Awake is at the top");
+        for k in ["limited_ammo", "ammo", "takes_health", "takes_ammo", "seeks_pickups", "inventory_enabled", "uses_weapons", "takes_keys", "drops_items"] {
+            assert!(ai.contains(&k), "{k}");
+        }
+        assert!(general.contains(&"projectile_sprite") && general.iter().all(|k| !ai.contains(k)), "{general:?}");
+    }
+
+    #[test]
     fn a_physics_props_page_has_pythons_tabs_and_no_flat_rows() {
         let p = barrel();
         let tabs: Vec<&str> = thing_tabs("prop_physics", &p).iter().map(|t| t.0).collect();
@@ -4151,7 +4049,7 @@ mod tests {
                     {
                         out.push(label)
                     }
-                    Field::Rows(fields) => label_of(fields, out),
+                    Field::Rows(fields) | Field::Pairs(fields) => label_of(fields, out),
                     _ => {}
                 }
             }
@@ -4198,7 +4096,7 @@ mod tests {
                         out.extend(shown(fields, b));
                     }
                 }
-                Field::Enabled { fields, .. } | Field::Rows(fields) | Field::Group { fields, .. } | Field::Section { fields, .. } => {
+                Field::Enabled { fields, .. } | Field::Rows(fields) | Field::Pairs(fields) | Field::Group { fields, .. } | Field::Section { fields, .. } => {
                     out.extend(shown(fields, b))
                 }
                 f => keys_of(std::slice::from_ref(f), &mut out),

@@ -5,7 +5,8 @@
 //!
 //! A module at all of these at once has Fio hold under 500 MB, its own 64 MB
 //! and the 280 MB of the worst code there is among them
-//! (`measure_one_at_every_limit`).
+//! (`measure_one_at_every_limit`). Each helper it starts may add its 32 MB:
+//! under 800 MB with all 8.
 
 use std::time::Duration;
 
@@ -96,6 +97,8 @@ pub mod cost {
     pub const NEAR_PAIR: u64 = 2;
     pub const NEAR_LINE: u64 = 300;
     pub const NEAR_FOUND: u64 = 10;
+    /// Starting a helper, beside what setting up the module takes.
+    pub const HELPER: u64 = 100_000;
     /// For each object found.
     pub const FOUND: u64 = 50;
     /// A ray, for each unit of its length.
@@ -156,6 +159,20 @@ pub const DATA_FILE_BYTES: usize = 16 << 20;
 /// Bytes of a data file's name.
 pub const DATA_NAME: usize = 1_024;
 
+/// Helpers a game may have, and what one of them may have of memory.
+pub const HELPERS: u32 = 8;
+pub const HELPER_MEMORY: usize = 32 << 20;
+/// Fuel for all of a game's helpers together in a tick, shared out evenly
+/// before they start: 15 to 20 ms, and 0.1 s at the very worst, which is what
+/// a machine of one core waits.
+pub const FUEL_HELPERS: u64 = 5_000_000;
+/// The bytes of all jobs of a tick, and of all answers; and how many each.
+pub const HELPER_BYTES: usize = 1 << 20;
+pub const MESSAGES: usize = 1_000;
+
+/// The most that [`crate::Game::save`] gives back: what the game keeps, and
+/// what its helpers had not been given or had not given yet.
+pub const SAVED_BYTES: usize = STATE_BYTES + super::helpers::PENDING_BYTES;
 /// What it would have a saved game keep.
 pub const STATE_BYTES: usize = 16 << 20;
 

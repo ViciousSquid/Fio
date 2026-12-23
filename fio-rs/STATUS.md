@@ -1482,7 +1482,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   Refresh Live Values, Store and Capacity rows, Key / Type / Value /
   State columns from `initial_data` (and live values while playing),
   Add Key (`new_key` = "value", numbered when taken), Remove Selected
-  (clicking a row's State selects it) and the "n / 25 designer keys"
+  (clicking a row's State selects it) and the "n / 100 designer keys"
   count. Edits write the whole table back to `initial_data` as Python's
   `_kv_write_back` does: values parsed with `state_values` rules, blank
   keys skipped, one undo step. Test:
