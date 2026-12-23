@@ -291,7 +291,9 @@ Agreed 2026-12-22; nothing of it is built except where said.
   (2) is what Fio had with a little more. **Approved and built** the same day
   (PARITY.md, "Wires that reach any object"): live keys; `setprop` by UUID;
   `!activator`; `OnSpawn` with the UUID; a Spawner at any object; `setpos` for
-  any entity; `walkto`. The minimum left, NOT approved to build, is four: game
+  any entity; `walkto`; and the console's `give`, `hurt`, `angle`, `each`.
+  Suggested, NOT approved: `take`, `push`, `respawn`, `clone`, `speed`,
+  `sound`, `pause`. The minimum left, NOT approved to build, is four: game
   code; a GUI on the screen; keys to the game; asked before a hit lands. Live keys, worked out
   when asked and never stored: `Compare` and `GetValue` on, say,
   `sees:player`, `distance:player`, `ground`, `fits:<name>`, about whoever set
