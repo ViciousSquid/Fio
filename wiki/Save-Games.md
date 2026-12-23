@@ -20,6 +20,16 @@ All are Play-mode commands and work from the Debug Console and from the in-game 
 | A packaged Fio | `saves/` in the per-user data folder: `~/Library/Application Support/Fio` (macOS), `%APPDATA%\Fio` (Windows), `$XDG_DATA_HOME/Fio` or `~/.local/share/Fio` (Linux). The first time, `.fiosave` files from the install's own `saves/` are copied there. |
 | From source | `saves/` under the project folder while it can be written; otherwise the per-user folder. |
 
+## A game's own saves
+
+*New in 4.0.* In a game (a `.fiopak`, or a project with [`game/game.wasm`](https://github.com/ViciousSquid/Fio/wiki/Game-Code)), the saves its wires or its code make with `save` and `quicksave` belong to the whole game:
+
+- They can be loaded in any of its worlds. A load goes to the world the save was made in, with `load` in the console and the pause menu too.
+- A game keeps up to 32, and still has them after an update with the same title and author. A project's go by its folder: move the folder and it no longer finds them.
+- A game never sees your own saves, or another game's.
+
+A map by itself keeps up to 16 of its own, and they load in that map only.
+
 ## Format
 
 A JSON document marked `"fio_savegame": true` (so a stray JSON file is never taken for a save), with `save_version` (currently **3**), `mass_unit` (`"kg"`), `save_mode`, `saved_at`, `map`, and:
