@@ -87,7 +87,7 @@ impl Host<'_> {
             "ground" if of.is_empty() => {
                 let Body { at, .. } = me(self)?;
                 let solid = self.grid.raycast_down(at.x, at.z, at.y, 0);
-                let terrain = self.grid.terrain_heights(&[at.x], &[at.z]).map(|h| h[0]).filter(|h| *h <= at.y);
+                let terrain = self.grid.terrain().and_then(|t| t.height_at(at.x, at.z)).filter(|h| *h <= at.y);
                 solid.into_iter().chain(terrain).reduce(f64::max).map(StateValue::Float)
             }
             "fits" => {

@@ -612,7 +612,7 @@ fn shove(
         dy = 0.0;
     }
     let (mut nx, mut ny, mut nz) = (x + dx, y + dy, z + dz);
-    if ai.overlaps_wall(cx, nx, ny, nz) {
+    if ai.overlaps_wall(cx, nx, ny, nz) || ai.slope_stops(cx, monster, [x, y, z], [nx, ny, nz]) {
         return false;
     }
     if flying {

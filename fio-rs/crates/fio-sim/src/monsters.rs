@@ -54,6 +54,8 @@ use crate::io_host::Parts;
 use crate::players::{PlayerSlot, Players};
 use crate::writes::{diff_records, WriteLog};
 
+mod walk;
+
 /// `random.seed(1234)`: how the trace harness (`tools/trace_play.py`) seeds
 /// Python's `random` before Play. A game seeds [`Monsters::rng`] itself.
 pub const TRACE_SEED: i128 = 1234;
@@ -342,6 +344,8 @@ pub struct Monsters {
     takers: Option<Vec<Handle>>,
     /// Those that drop what they carry, and have not died yet.
     droppers: Option<Vec<Handle>>,
+    /// Those a game's code has walked this tick.
+    walked: walk::Walked,
 }
 
 impl Monsters {
@@ -374,6 +378,7 @@ impl Monsters {
             shadow_pos: Vec::new(),
             takers: None,
             droppers: None,
+            walked: Default::default(),
         };
         m.reshadow(world);
         m

@@ -44,6 +44,7 @@ use crate::props::{
     Side, Whom,
 };
 use crate::state::{MonsterState, StuckRec};
+use crate::terrain;
 use crate::table::{
     MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH, MODE_WAITING,
     TARGET_NONE, TARGET_PLAYER,
@@ -272,6 +273,11 @@ pub struct MonsterAi {
     /// Monsters reaching for a pickup beside a wall this tick, and the
     /// pickups: the session's pickup tick hands them over.
     pub reaching: Vec<(Handle, Handle)>,
+    /// Walked by a game's code since the last pass, which they sit out
+    /// (`crate::walk`).
+    pub(crate) walked: HashSet<Handle>,
+    /// The monsters looked at so far for the terrain (`crate::terrain`).
+    pub(crate) settled: Vec<Handle>,
 }
 
 /// The outcome of [`MonsterAi::stuck_step`].
@@ -339,16 +345,21 @@ impl MonsterAi {
                 vz * delta * scale / steps as f64,
             );
             let mut moved = false;
+            let from = v3(x, y, z);
             for _ in 0..steps {
                 let (nx, nz) = (x + sx, z + sz);
-                if !self.overlaps_wall(cx, nx, y, nz) {
+                let at = [x, y, z];
+                let free = |ai: &Self, x: f64, z: f64| {
+                    !ai.overlaps_wall(cx, x, y, z) && !ai.slope_stops(cx, monster, at, [x, y, z])
+                };
+                if free(self, nx, nz) {
                     x = nx;
                     z = nz;
-                } else if !self.overlaps_wall(cx, nx, y, z) {
+                } else if free(self, nx, z) {
                     x = nx;
                     sz = 0.0;
                     vz = 0.0;
-                } else if !self.overlaps_wall(cx, x, y, nz) {
+                } else if free(self, x, nz) {
                     z = nz;
                     sx = 0.0;
                     vx = 0.0;
@@ -365,6 +376,8 @@ impl MonsterAi {
                     x = at.x as f64;
                     y = at.y as f64;
                     z = at.z as f64;
+                } else if cx.grid.terrain().is_some() {
+                    y = self.landed(cx, monster, flying, from, v3(x, y, z)).y as f64;
                 }
                 set_pos(cx.world, monster, [x, y, z]);
             }
@@ -392,10 +405,12 @@ impl MonsterAi {
             true => cx.players.iter().all(|p| p.dead),
             false => cx.player.dead,
         } {
+            self.walked.clear();
             return;
         }
         self.tick_monsters.clear();
         self.tick_monsters.extend_from_slice(monsters);
+        self.settle_new(cx, monsters);
         if several {
             self.choose_quarries(cx);
         } else if !self.quarry.is_empty() {
@@ -428,7 +443,9 @@ impl MonsterAi {
             gravity_rows = self.gravity_select(cx, delta);
         }
         if let Some(rows) = gravity_rows {
-            self.update_with_gravity(cx, delta, dense, &rows);
+            self.update_with_gravity(cx, delta, dense, &rows, gathered);
+        } else if !self.walked.is_empty() {
+            self.update_with_gravity(cx, delta, dense, &[], gathered);
         } else if dense {
             self.update_dense(cx, delta, gathered, None);
         } else {
@@ -437,6 +454,7 @@ impl MonsterAi {
                 self.update_monster(cx, h, delta);
             }
         }
+        self.walked.clear();
 
         if !self.portal_sight.is_empty() || !self.portal_sides.is_empty() {
             self.portal_transit(cx);
@@ -544,13 +562,16 @@ impl MonsterAi {
         delta: f64,
         dense: bool,
         gravity_rows: &[usize],
+        gathered: bool,
     ) {
-        let mut held = vec![false; self.tick_monsters.len()];
+        // (Those a game's code walked sit it out too.)
+        let walked = |ai: &Self, h: Handle| !ai.walked.is_empty() && ai.walked.contains(&h);
+        let mut held: Vec<bool> = self.tick_monsters.iter().map(|&h| walked(self, h)).collect();
         for &row in gravity_rows {
             held[row] = true;
         }
         if dense {
-            self.update_dense(cx, delta, true, Some(&held));
+            self.update_dense(cx, delta, gathered, Some(&held));
         } else {
             self.table.rows_read = 0;
             let monsters = std::mem::take(&mut self.tick_monsters);
@@ -562,7 +583,9 @@ impl MonsterAi {
             self.tick_monsters = monsters;
         }
         for &row in gravity_rows {
-            self.gravity_update_row(cx, row, delta);
+            if !walked(self, self.table.monsters[row]) {
+                self.gravity_update_row(cx, row, delta);
+            }
         }
     }
 
@@ -860,7 +883,7 @@ impl MonsterAi {
             s.y.push(p[1]);
             s.z.push(p[2]);
         }
-        let ground = cx.grid.raycast_down_batch(&s.x, &s.z, &s.y, PASS_MONSTERS);
+        let (ground, _) = terrain::ground_under_batch(cx.grid, &s.x, &s.z, &s.y);
         for (i, &row) in rows.iter().enumerate() {
             let h = self.table.monsters[row];
             let pos = self.table.pos[row];
@@ -941,13 +964,14 @@ impl MonsterAi {
                 }
             }
             if !s.x.is_empty() {
-                let ground = cx.grid.raycast_down_batch(&s.x, &s.z, &s.y, PASS_MONSTERS);
+                let (ground, on_terrain) = terrain::ground_under_batch(cx.grid, &s.x, &s.z, &s.y);
                 let mut j = 0;
                 for (i, &row) in rows.iter().enumerate() {
                     if self.table.flying[row] {
                         continue;
                     }
                     let g = ground[j];
+                    let hill = on_terrain.get(j).copied().unwrap_or(false);
                     j += 1;
                     self.table.ground_y[row] = g;
                     let y = p32[i][1] as f64;
@@ -956,7 +980,8 @@ impl MonsterAi {
                         continue;
                     }
                     let foot = y - half;
-                    if foot > g + 1.0 {
+                    let (stands, rest) = terrain::stands(foot, vel[i], g, hill);
+                    if !stands {
                         let mut fv = (vel[i] + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
                         let mut new_foot = foot + fv * delta;
                         if new_foot <= g {
@@ -967,7 +992,7 @@ impl MonsterAi {
                         vel[i] = fv;
                     } else {
                         let desired = g + half;
-                        if (y - desired).abs() > 1.0 {
+                        if (y - desired).abs() > rest {
                             gravity_y[i] = desired;
                         }
                         vel[i] = 0.0;
@@ -1220,6 +1245,23 @@ impl MonsterAi {
                     }
                 }
             }
+            // A hillside too steep for them stops them as a wall does: each
+            // step, then the slides of those it (or a wall) stopped.
+            if cx.grid.terrain().is_some() {
+                for c in 0..3 {
+                    let ask: Vec<usize> =
+                        (0..km).filter(|&j| (0..c).all(|b| blocked[b * km + j]) && !blocked[c * km + j]).collect();
+                    let (cand, p32, m, half) = (&cand, &p32, &m, &self.table.sprite_height);
+                    let stopped = fio_par::map_range(ask.len(), terrain::PARALLEL_MIN, |a| {
+                        let j = ask[a];
+                        let (from, to) = (Vec3::from_array(p32[m[j]]), Vec3::from_array(cand[j][c]));
+                        terrain::too_steep(cx.grid, half[rows[m[j]]] / 2.0, from, to)
+                    });
+                    for (&j, stop) in ask.iter().zip(stopped) {
+                        blocked[c * km + j] = stop;
+                    }
+                }
+            }
             let mut progressed = vec![false; km];
             let mut all_progressed = true;
             for (j, &i) in m.iter().enumerate() {
@@ -1290,14 +1332,31 @@ impl MonsterAi {
             }
             let half = self.table.sprite_height[row] / 2.0;
             let fy = fin[i][1] as f64;
-            let ground =
-                cx.grid
-                    .raycast_down(fin[i][0] as f64, fin[i][2] as f64, fy + half, PASS_MONSTERS);
+            let (ground, _) =
+                terrain::ground_under(cx.grid, fin[i][0] as f64, fin[i][2] as f64, fy + half);
             self.flyer_floor_checks += 1;
             if let Some(g) = ground {
                 if fy - half < g {
                     fin[i][1] = (g + half) as f32;
                 }
+            }
+        }
+
+        // ---- On the terrain where they are now ----
+        if cx.grid.terrain().is_some() {
+            let walked: Vec<usize> = (0..k).filter(|&i| stepped[i]).collect();
+            let table = &self.table;
+            let now = fio_par::map_range(walked.len(), terrain::PARALLEL_MIN, |a| {
+                let i = walked[a];
+                let (half, flying) = (table.sprite_height[rows[i]] / 2.0, table.flying[rows[i]]);
+                let (from, to) = (Vec3::from_array(p32[i]), Vec3::from_array(fin[i]));
+                match flying && to.y < from.y {
+                    true => to, // clamped above
+                    false => terrain::follow(cx.grid, half, flying, from, to),
+                }
+            });
+            for (&i, at) in walked.iter().zip(now) {
+                fin[i] = at.to_array();
             }
         }
 
@@ -1486,7 +1545,7 @@ impl MonsterAi {
             let p = props(cx.world, thing);
             let mut vel_y = get_f64_or(p, "_vel_y", 0.0);
             let pos = pos64(cx.world, thing);
-            match cx.grid.raycast_down(pos[0], pos[2], pos[1], PASS_MONSTERS) {
+            match terrain::ground_under(cx.grid, pos[0], pos[2], pos[1]).0 {
                 Some(ground_y) => {
                     let sprite_h = get_f64_or(p, "sprite_height", 128.0);
                     let target_y = ground_y + sprite_h / 2.0;
@@ -1563,50 +1622,7 @@ impl MonsterAi {
         // `gravity_update_row`.)
         let g = self.gravity.current;
         if !flying && g.is_none() {
-            let mut vel_y = self.states[&thing].vel_y;
-            let ground = cx.grid.raycast_down(
-                thing_pos.x as f64,
-                thing_pos.z as f64,
-                thing_pos.y as f64 + 10.0,
-                PASS_MONSTERS,
-            );
-            let half_height = get_f64_or(props(cx.world, thing), "sprite_height", 128.0) / 2.0;
-            if let Some(ground_y) = ground {
-                let foot_y = thing_pos.y as f64 - half_height;
-                if foot_y > ground_y + 1.0 {
-                    vel_y += cx.gravity * delta;
-                    if vel_y < MONSTER_TERMINAL_VEL {
-                        vel_y = MONSTER_TERMINAL_VEL;
-                    }
-                    let mut new_foot_y = foot_y + vel_y * delta;
-                    if new_foot_y <= ground_y {
-                        new_foot_y = ground_y;
-                        vel_y = 0.0;
-                    }
-                    set_pos(
-                        cx.world,
-                        thing,
-                        [
-                            thing_pos.x as f64,
-                            new_foot_y + half_height,
-                            thing_pos.z as f64,
-                        ],
-                    );
-                } else {
-                    let desired = ground_y + half_height;
-                    if (thing_pos.y as f64 - desired).abs() > 1.0 {
-                        set_pos(
-                            cx.world,
-                            thing,
-                            [thing_pos.x as f64, desired, thing_pos.z as f64],
-                        );
-                    }
-                    vel_y = 0.0;
-                }
-            }
-            if let Some(st) = self.states.get_mut(&thing) {
-                st.vel_y = vel_y;
-            }
+            self.fall(cx, thing, delta);
             thing_pos = pos32(cx.world, thing);
         }
 
@@ -1843,10 +1859,8 @@ impl MonsterAi {
                     Some(direction) if dir_len > 0.001 && via >= 0 => {
                         self.chase_stuck_pop(thing);
                         let step = direction * (MONSTER_MOVE_SPEED * pace) as f32 * delta as f32;
-                        if let Some(mut moved) = self.try_step(cx, thing_pos, step) {
-                            if flying && moved.y < thing_pos.y {
-                                moved = self.floor_clamp(cx, thing, moved);
-                            }
+                        if let Some(moved) = self.try_step(cx, thing, thing_pos, step) {
+                            let moved = self.landed(cx, thing, flying, thing_pos, moved);
                             set_pos_v(cx.world, thing, moved);
                         }
                     }
@@ -1854,6 +1868,7 @@ impl MonsterAi {
                         let rec = self.chase_stuck.iter().find(|e| e.0 == thing).map(|e| e.1);
                         let out = self.stuck_step(
                             cx,
+                            thing,
                             rec,
                             thing_pos,
                             direction,
@@ -1865,10 +1880,8 @@ impl MonsterAi {
                         if let Some(rec) = out.rec {
                             self.chase_stuck.push((thing, rec));
                         }
-                        if let Some(mut moved) = out.moved {
-                            if flying && moved.y < thing_pos.y {
-                                moved = self.floor_clamp(cx, thing, moved);
-                            }
+                        if let Some(moved) = out.moved {
+                            let moved = self.landed(cx, thing, flying, thing_pos, moved);
                             set_pos_v(cx.world, thing, moved);
                         }
                     }
@@ -1924,6 +1937,53 @@ impl MonsterAi {
             set_render_flag(cx.world, thing, "is_shooting", Value::Bool(shooting));
         } else {
             self.out_of_sight(cx, thing, flying, delta, aggro_monster);
+        }
+    }
+
+    /// A walker's gravity for one tick (the world's: under a gravity volume,
+    /// `gravity_fall`): it falls to the ground under it, or stands on it.
+    pub(crate) fn fall(&mut self, cx: &mut Cx, thing: Handle, delta: f64) {
+        let thing_pos = pos32(cx.world, thing);
+        let mut vel_y = self.states[&thing].vel_y;
+        let (ground, hill) =
+            terrain::ground_under(cx.grid, thing_pos.x as f64, thing_pos.z as f64, thing_pos.y as f64 + 10.0);
+        let half_height = get_f64_or(props(cx.world, thing), "sprite_height", 128.0) / 2.0;
+        if let Some(ground_y) = ground {
+            let foot_y = thing_pos.y as f64 - half_height;
+            let (stands, rest) = terrain::stands(foot_y, vel_y, ground_y, hill);
+            if !stands {
+                vel_y += cx.gravity * delta;
+                if vel_y < MONSTER_TERMINAL_VEL {
+                    vel_y = MONSTER_TERMINAL_VEL;
+                }
+                let mut new_foot_y = foot_y + vel_y * delta;
+                if new_foot_y <= ground_y {
+                    new_foot_y = ground_y;
+                    vel_y = 0.0;
+                }
+                set_pos(
+                    cx.world,
+                    thing,
+                    [
+                        thing_pos.x as f64,
+                        new_foot_y + half_height,
+                        thing_pos.z as f64,
+                    ],
+                );
+            } else {
+                let desired = ground_y + half_height;
+                if (thing_pos.y as f64 - desired).abs() > rest {
+                    set_pos(
+                        cx.world,
+                        thing,
+                        [thing_pos.x as f64, desired, thing_pos.z as f64],
+                    );
+                }
+                vel_y = 0.0;
+            }
+        }
+        if let Some(st) = self.states.get_mut(&thing) {
+            st.vel_y = vel_y;
         }
     }
 
@@ -2170,12 +2230,8 @@ impl MonsterAi {
             return self.gravity_floor_clamp(cx.grid, row, pos);
         }
         let half = monster_sprite_height(props(cx.world, thing)) * 0.5;
-        if let Some(ground) = cx.grid.raycast_down(
-            pos.x as f64,
-            pos.z as f64,
-            pos.y as f64 + half,
-            PASS_MONSTERS,
-        ) {
+        let at = terrain::ground_under(cx.grid, pos.x as f64, pos.z as f64, pos.y as f64 + half);
+        if let Some(ground) = at.0 {
             if (pos.y as f64) - half < ground {
                 return v3(pos.x as f64, ground + half, pos.z as f64);
             }
@@ -2527,8 +2583,13 @@ impl MonsterAi {
     /// `_step_blocked(pos)`: the monster's body at `pos` meets a wall
     /// (stood along a gravity row's up, under a volume).
     #[inline]
-    pub(crate) fn step_blocked(&self, cx: &Cx, pos: Vec3) -> bool {
+    fn step_blocked(&self, cx: &Cx, pos: Vec3) -> bool {
         self.step_wall(cx, pos).blocked
+    }
+
+    /// [`Self::step_blocked`] on its way from `from`: by a hillside too.
+    pub(crate) fn way_blocked(&self, cx: &Cx, thing: Handle, from: Vec3, to: Vec3) -> bool {
+        self.step_blocked(cx, to) || self.hill_stops(cx, thing, from, to)
     }
 
     #[inline]
@@ -2591,27 +2652,27 @@ impl MonsterAi {
     }
 
     /// `_try_step(pos, step)`: where a step lands, sliding along walls.
-    pub(crate) fn try_step(&self, cx: &Cx, pos: Vec3, step: Vec3) -> Option<Vec3> {
-        self.try_step_at(cx, pos, step).0
+    pub(crate) fn try_step(&self, cx: &Cx, thing: Handle, pos: Vec3, step: Vec3) -> Option<Vec3> {
+        self.try_step_at(cx, thing, pos, step).0
     }
 
     /// [`Self::try_step`], and whether an open portal's mouth refused the
     /// step itself (`_way_refused`).
-    fn try_step_at(&self, cx: &Cx, pos: Vec3, step: Vec3) -> (Option<Vec3>, bool) {
+    fn try_step_at(&self, cx: &Cx, thing: Handle, pos: Vec3, step: Vec3) -> (Option<Vec3>, bool) {
         if let Some(g) = self.gravity.current {
             return self.gravity_try_step_at(cx.grid, g, pos, step);
         }
         let new_pos = pos + step;
         let wall = self.step_wall(cx, new_pos);
-        if !wall.blocked {
+        if !wall.blocked && !self.hill_stops(cx, thing, pos, new_pos) {
             return (Some(new_pos), false);
         }
         let slide_x = Vec3::new(pos.x + step.x, pos.y, pos.z);
-        if !self.step_blocked(cx, slide_x) {
+        if !self.way_blocked(cx, thing, pos, slide_x) {
             return (Some(slide_x), wall.refused);
         }
         let slide_z = Vec3::new(pos.x, pos.y, pos.z + step.z);
-        if !self.step_blocked(cx, slide_z) {
+        if !self.way_blocked(cx, thing, pos, slide_z) {
             return (Some(slide_z), wall.refused);
         }
         (None, wall.refused)
@@ -2623,6 +2684,7 @@ impl MonsterAi {
     pub(crate) fn stuck_step(
         &self,
         cx: &Cx,
+        thing: Handle,
         rec: Option<StuckRec>,
         pos: Vec3,
         direction: Vec3,
@@ -2639,7 +2701,7 @@ impl MonsterAi {
         for f in factors {
             step = step * (*f as f32);
         }
-        let (moved, way_refused) = self.try_step_at(cx, pos, step);
+        let (moved, way_refused) = self.try_step_at(cx, thing, pos, step);
         let mut progressed = false;
         if let Some(mv) = moved {
             let mut need = MONSTER_STUCK_PROGRESS;
