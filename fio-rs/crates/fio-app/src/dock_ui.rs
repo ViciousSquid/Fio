@@ -65,6 +65,7 @@ impl App {
             return;
         }
         self.ui.scene_visible = self.ui.docks.is_showing(DockId::View3D);
+        self.nav_size();
         let arr = self.ui.docks.arrange(full);
         for area in AREAS {
             if let Some(r) = arr.areas[area as usize] {

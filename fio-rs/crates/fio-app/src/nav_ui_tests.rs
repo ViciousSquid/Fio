@@ -1,0 +1,205 @@
+//! The Navigation tab as drawn: frames of the docks run on a window-less
+//! app with a pointer, for its guide, its size, editing, undo and its file.
+
+use crate::nav_ui::{On, Tool};
+use crate::{headless_app, App};
+use egui::{pos2, vec2, Event, Modifiers, PointerButton, Pos2, Rect};
+use fio_app::docks::{Area, DockId};
+use fio_editor::{Command, Editor};
+use std::path::{Path, PathBuf};
+
+const MAP: &str = r#"{"version": 5, "brushes": [{"id": "floor", "name": "floor", "pos": [0, -16, 0], "size": [2048, 32, 2048]}],
+  "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"type": "playerstart", "name": "start", "id": "t-start", "primary": true}}]}"#;
+
+struct Window {
+    app: App,
+    dir: PathBuf,
+    ctx: egui::Context,
+    at: Pos2,
+    time: f64,
+}
+
+fn open(dir: &Path) -> App {
+    let project = fio_sim::assets::default_project_root();
+    let cx = fio_entities::EntityContext::deterministic();
+    let ed = Editor::open(&dir.join("maps/way.json"), fio_editor::default_registry(Some(&project)), cx).unwrap();
+    let mut app = headless_app(ed, dir.into());
+    app.ui.docks.load_ini(&app.ui.settings.read_text());
+    app.nav_map_changed();
+    app
+}
+
+impl Window {
+    fn new(tag: &str) -> Window {
+        let dir = std::env::temp_dir().join(format!("fio-nav-ui-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("maps")).unwrap();
+        std::fs::write(dir.join("maps/way.json"), MAP).unwrap();
+        std::fs::write(dir.join("settings.ini"), "[Editor]\ntoolbar_tooltips = True\n").unwrap();
+        Window::on(dir)
+    }
+
+    /// Fio started anew on what is on disk.
+    fn on(dir: PathBuf) -> Window {
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+        Window { app: open(&dir), dir, ctx, at: pos2(-10.0, -10.0), time: 0.0 }
+    }
+
+    fn restart(self) -> Window {
+        Window::on(self.dir)
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 0.02;
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0));
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(self.time), events, ..Default::default() };
+        self.app.ui.nav.places.clear();
+        let app = &mut self.app;
+        let page = Rect::from_min_size(pos2(20.0, 700.0), vec2(700.0, 270.0));
+        let mut out = self.ctx.run_ui(input, |ui| {
+            app.nav_size();
+            app.nav_page(ui, page);
+            app.nav_help_button(ui, pos2(720.0, 680.0));
+            if let Some(word) = app.nav_expand_word() {
+                if app.nav_expand_button(ui, pos2(600.0, 680.0), word).0 {
+                    app.nav_expand();
+                }
+            }
+        });
+        out.textures_delta.clear();
+    }
+
+    fn click(&mut self, what: &str) {
+        self.settle();
+        self.at = self.place(what).unwrap_or_else(|| panic!("{what} is not there")).center();
+        self.settle();
+        for pressed in [true, false] {
+            let button = Event::PointerButton { pos: self.at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            self.frame(vec![button]);
+        }
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.frame(vec![Event::PointerMoved(self.at)]);
+        }
+    }
+
+    fn place(&self, what: &str) -> Option<Rect> {
+        self.app.ui.nav.places.get(what).copied()
+    }
+
+    fn ini(&self) -> String {
+        std::fs::read_to_string(self.dir.join("settings.ini")).unwrap()
+    }
+}
+
+#[test]
+fn the_guide_is_not_shown_again_once_that_is_ticked() {
+    let mut w = Window::new("guide");
+    w.app.open_navigation(true);
+    w.settle();
+    assert!(w.app.nav_guiding() && w.place("step Record").is_some());
+    w.click("never");
+    assert!(!w.app.nav_guiding(), "gone at once");
+    assert!(w.ini().contains("navigation_guide = False"));
+
+    let mut w = w.restart();
+    w.app.open_navigation(true);
+    w.settle();
+    assert!(!w.app.nav_guiding(), "an empty map opens on Suggestions");
+    // "?" opens it all the same; unticked, it opens by itself again.
+    help(&mut w);
+    assert!(w.app.nav_guiding() && w.place("never").is_some());
+    w.click("never");
+    assert!(w.app.nav_guiding());
+    let mut w = w.restart();
+    w.app.open_navigation(true);
+    assert!(w.app.nav_guiding());
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// (The title bar's click is the docks' to carry out.)
+fn help(w: &mut Window) {
+    w.settle();
+    assert!(w.place("help").is_some());
+    w.app.ui.nav.guide = !w.app.ui.nav.guide;
+    w.settle();
+}
+
+#[test]
+fn it_opens_expanded_and_remembers_being_shrunk() {
+    let mut w = Window::new("size");
+    let full = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 900.0));
+    let assets = |w: &mut Window| {
+        w.app.nav_size();
+        w.app.ui.docks.arrange(full).areas[Area::Bottom as usize].is_some()
+    };
+    assert!(assets(&mut w));
+    w.app.open_navigation(true);
+    assert!(!assets(&mut w), "over the Asset Browser");
+    w.app.ui.nav.tab = false;
+    assert!(assets(&mut w), "another tab gives it back");
+    w.app.ui.nav.tab = true;
+    // Behind another dock of its area, too.
+    w.app.ui.docks.set_visible(DockId::Properties, false);
+    assert!(assets(&mut w));
+    w.app.ui.docks.set_visible(DockId::Properties, true);
+    assert!(!assets(&mut w));
+    assert_eq!(w.app.nav_expand_word(), Some("Shrink"));
+    w.click("expand");
+    assert!(assets(&mut w));
+    let mut w = w.restart();
+    w.app.open_navigation(true);
+    assert!(assets(&mut w), "shrunk still, after a restart");
+    assert_eq!(w.app.nav_expand_word(), Some("Expand"));
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+#[test]
+fn the_steps_go_on_as_the_mesh_does_and_it_is_saved_with_the_map() {
+    let mut w = Window::new("edit");
+    w.app.open_navigation(true);
+    w.settle();
+    let id = w.app.nav_doc().meshes[0].id.clone();
+    w.app.nav_edit_on(On::Mesh(id));
+    w.app.ui.nav.tool = Tool::AddNode;
+    let ids = &mut fio_format::ids::OsUuids;
+    assert!(w.app.nav_edit("Add nodes", 0, |n| {
+        let m = &mut n.meshes[0];
+        let (a, b) = (m.add_node([0.0; 3], ids), m.add_node([300.0, 0.0, 0.0], ids));
+        m.add_link(&a, &b, ids).is_some()
+    }));
+    w.settle();
+    assert_eq!(w.app.nav_has().links, 1);
+    assert!(!w.app.nav_guiding(), "with a link it is Suggestions");
+    // Undone and redone with everything else.
+    w.app.edit_now(Command::Undo);
+    w.settle();
+    assert!(w.app.nav_has().links == 0 && w.app.nav_guiding());
+    w.app.edit_now(Command::Redo);
+    w.settle();
+    let doc = w.app.nav_doc();
+    // Saved, and saved as another map; both read back.
+    let maps = w.dir.join("maps");
+    assert_eq!(w.app.nav_save(&maps.join("way.json"), false), None);
+    assert_eq!(w.app.nav_save(&maps.join("other.json"), true), None);
+    for map in ["way.json", "other.json"] {
+        assert_eq!(fio_nav::load(&w.dir, &maps.join(map)).unwrap().as_ref(), Some(&*doc), "{map}");
+    }
+    let mut w = w.restart();
+    w.settle();
+    assert_eq!(w.app.nav_doc(), doc);
+    // One that cannot be read is said once, and not written over.
+    let file = w.dir.join("navigation/way.json");
+    std::fs::write(&file, "{ not json").unwrap();
+    let mut w = w.restart();
+    w.settle();
+    assert!(w.app.ui.nav.broken.is_some());
+    assert!(!w.app.nav_edit("Add a node", 0, |_| true));
+    assert_eq!(w.app.nav_save(&w.dir.join("maps/way.json"), false), None);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
+    let _ = std::fs::remove_dir_all(&w.dir);
+}

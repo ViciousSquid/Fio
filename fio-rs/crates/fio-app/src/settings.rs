@@ -415,6 +415,13 @@ impl Settings {
         self.write_text(&set_ini(&text, "Editor", "texture_lock", py_bool(on)))
     }
 
+    /// `[Editor] navigation_guide`, saved at once.
+    pub fn save_navigation_guide(&mut self, on: bool) -> std::io::Result<()> {
+        self.prefs.navigation_guide = on;
+        let text = read_file(&self.path)?;
+        self.write_text(&set_ini(&text, "Editor", "navigation_guide", py_bool(on)))
+    }
+
     /// Write the native editor's keys back, keeping the rest of the file.
     pub fn save(&self) -> std::io::Result<()> {
         let text = read_file(&self.path)?;

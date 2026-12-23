@@ -342,7 +342,6 @@ impl App {
         nav.quiet = false;
         (nav.hold, nav.menu, nav.join, nav.route) = (None, None, None, None);
         nav.ends.clear();
-        self.ui.docks.expanded &= open;
         if open {
             self.ui.docks.set_visible(fio_app::docks::DockId::Properties, true);
             self.ui.docks.select(fio_app::docks::DockId::Properties);
@@ -353,7 +352,6 @@ impl App {
     pub(crate) fn nav_put_by(&mut self, by: bool) {
         if by && self.ui.nav.tab {
             self.ui.nav.tab = false;
-            self.ui.docks.expanded = false;
         }
     }
 

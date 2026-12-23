@@ -313,11 +313,11 @@ impl App {
             self.ui.nav.tab = tab == 2;
             if tab != 2 {
                 self.ui.console_tab = tab == 1;
-                self.ui.docks.expanded = false;
             } else if !self.ui.nav.open {
                 self.open_navigation(true);
             }
             self.ui.console.scroll_to_end = true;
+            self.request_redraw();
         }
         let page = Rect::from_min_max(pos2(inner.min.x + w + 6.0, inner.min.y), inner.max);
         if self.ui.nav.tab && !playing {

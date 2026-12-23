@@ -87,13 +87,13 @@ fn value(ui: &mut Ui, name: &str, show: impl FnOnce(&mut Ui)) {
     let lead = 92.0f32.min(r.width() * 0.36);
     cut_text(ui, pos2(r.min.x + 8.0, r.center().y), lead, &format!("{name}:"), qt::font(ui), DIM);
     let inner = Rect::from_min_max(pos2(r.min.x + 8.0 + lead + 8.0, r.min.y), pos2(r.max.x - 6.0, r.max.y));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-        ui.set_clip_rect(ui.clip_rect().intersect(inner.expand2(vec2(2.0, 0.0))));
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.spacing_mut().interact_size.y = 24.0;
-        ui.spacing_mut().button_padding = vec2(8.0, 2.0);
-        show(ui);
-    });
+    // (On its own: a value too wide for its row does not widen the column.)
+    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    ui.set_clip_rect(ui.clip_rect().intersect(inner.expand2(vec2(2.0, 0.0))));
+    ui.spacing_mut().item_spacing.x = 6.0;
+    ui.spacing_mut().interact_size.y = 24.0;
+    ui.spacing_mut().button_padding = vec2(8.0, 2.0);
+    show(ui);
 }
 
 fn plain(ui: &mut Ui, text: impl Into<String>) {
@@ -151,7 +151,7 @@ impl App {
     /// there is an Asset Browser to expand over.
     pub(crate) fn nav_expand_word(&self) -> Option<&'static str> {
         let docks = &self.ui.docks;
-        (self.ui.nav.tab && docks.expands_over().is_some()).then_some(if docks.expanded { "Shrink" } else { "Expand" })
+        (self.ui.nav.tab && docks.expands_over().is_some()).then_some(if docks.navigation.on { "Shrink" } else { "Expand" })
     }
 
     /// The button in the title bar, its right edge at `at`: whether it is
@@ -183,9 +183,17 @@ impl App {
     }
 
     pub(crate) fn nav_expand(&mut self) {
-        self.ui.docks.expanded = !self.ui.docks.expanded;
+        self.ui.docks.navigation.on = !self.ui.docks.navigation.on;
+        self.save_layout();
         // The views change size: they stay where they are.
         self.request_redraw();
+    }
+
+    /// Before the docks are laid out: it is expanded only while it is the
+    /// tab in front.
+    pub(crate) fn nav_size(&mut self) {
+        let docks = &mut self.ui.docks;
+        docks.expanded = docks.navigation.on && self.ui.nav.tab && docks.is_showing(fio_app::docks::DockId::Properties);
     }
 
     /// The tab's page.
@@ -206,22 +214,25 @@ impl App {
         };
         if w >= 900.0 {
             // As wide as they need, the rest between the other two.
-            let third = (w * 0.34).min(456.0);
+            let third = (w * 0.32).min(400.0);
             column(self, ui, 0.0, 270.0, "nets", &mut |a, ui| a.nav_nets(ui));
             column(self, ui, 285.0, w - 285.0 - third - 15.0, "advice", &mut |a, ui| a.nav_advice(ui, true));
             column(self, ui, w - third, third, "chosen", &mut |a, ui| a.nav_chosen(ui));
-        } else if w >= 460.0 {
+        } else if w >= 460.0 && page.height() < w * 1.2 {
             let first = (w * 0.35).clamp(200.0, 240.0);
             column(self, ui, 0.0, first, "nets", &mut |a, ui| a.nav_nets(ui));
             column(self, ui, first + 12.0, w - first - 12.0, "advice", &mut |a, ui| a.nav_beside(ui));
         } else {
+            // Narrow, or tall: one under the other.
             column(self, ui, 0.0, w, "all", &mut |a, ui| {
                 let first = a.nav_guiding() && a.ui.nav.picked.is_empty();
                 if first {
-                    a.nav_beside(ui);
+                    a.nav_advice(ui, false);
                 }
                 a.nav_nets(ui);
-                if !first {
+                if first {
+                    a.nav_chosen(ui);
+                } else {
                     a.nav_beside(ui);
                 }
             });
@@ -438,12 +449,16 @@ impl App {
             });
         });
         value(ui, "Body size", |ui| {
+            let narrow = ui.available_width() < 290.0;
+            if narrow {
+                (ui.spacing_mut().interact_size.x, ui.spacing_mut().button_padding.x) = (30.0, 4.0);
+            }
             let size = |ui: &mut Ui, v: &mut f64, lo: f64, word: &str| {
                 ui.add(egui::DragValue::new(v).range(lo..=1024.0).speed(1.0).max_decimals(0));
                 plain(ui, word);
             };
-            size(ui, &mut to.wide, 8.0, "wide,");
-            size(ui, &mut to.tall, 8.0, "tall, steps up");
+            size(ui, &mut to.wide, 8.0, if narrow { "wide" } else { "wide," });
+            size(ui, &mut to.tall, 8.0, if narrow { "tall, step" } else { "tall, steps up" });
             size(ui, &mut to.step_up, 0.0, "");
         });
         uuid(ui, &m.id);
@@ -691,7 +706,7 @@ impl App {
 
     fn nav_show_object(&mut self, o: ObjectRef) {
         self.edit(fio_editor::Command::Select(vec![o]));
-        (self.ui.nav.tab, self.ui.console_tab, self.ui.docks.expanded) = (false, false, false);
+        (self.ui.nav.tab, self.ui.console_tab) = (false, false);
     }
 
     fn nav_stop_rows(&mut self, ui: &mut Ui, id: &str) {

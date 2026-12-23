@@ -66,8 +66,8 @@ impl Has {
     pub fn facts(&self) -> Vec<String> {
         let mut out = Vec::new();
         if self.monsters > 0 && self.links == 0 {
-            let they = if self.monsters == 1 { "it cannot find its" } else { "they cannot find their" };
-            out.push(format!("This map has {} and no mesh: {they} way round walls.", count(self.monsters, "monster")));
+            let they = if self.monsters == 1 { "it" } else { "they" };
+            out.push(format!("{} and no mesh: {they} cannot get round walls.", count(self.monsters, "monster")));
         }
         let paths: Vec<String> = [(self.patrols, "patrol"), (self.movers, "mover path")].into_iter().filter(|p| p.0 > 0).map(|(n, w)| count(n, w)).collect();
         if !paths.is_empty() {
@@ -79,7 +79,9 @@ impl Has {
 
     /// The most useful next thing, once there are links.
     pub fn advice(&self) -> String {
-        if self.gaps > 0 {
+        if self.links == 0 && self.gaps == 0 {
+            "Press Record and walk about, or add nodes. ? shows the guide.".into()
+        } else if self.gaps > 0 {
             format!("{} could be linked, so that monsters can go that way.", count(self.gaps, "place"))
         } else if self.broken > 0 {
             format!("{} {} through something: Repair leads the way round.", count(self.broken, "link"), if self.broken == 1 { "goes" } else { "go" })
@@ -122,9 +124,11 @@ impl App {
         has
     }
 
-    /// Whether the suggestions' place is "Start here"'s.
+    /// Whether the suggestions' place is "Start here"'s: by itself (unless
+    /// it is not to be shown again) while there are no links, or asked for.
     pub(crate) fn nav_guiding(&self) -> bool {
-        self.ui.nav.guide || self.nav_doc().meshes.iter().all(|m| m.links.is_empty())
+        let itself = self.ui.settings.prefs.navigation_guide;
+        self.ui.nav.guide || itself && self.nav_doc().meshes.iter().all(|m| m.links.is_empty())
     }
 
     /// The "?" in the title bar, its right edge at `at`: whether it is
@@ -150,7 +154,6 @@ impl App {
         crate::nav_panel::heading(ui, "Start here");
         say(ui, 8.0, 8.0, "Monsters walk straight when they can. A mesh shows them the way round walls, through doors and up in lifts.", f.clone(), text);
         for fact in has.facts() {
-            ui.add_space(2.0);
             say(ui, 8.0, 8.0, &fact, f.clone(), crate::nav_ui::OFFER);
         }
         ui.add_space(4.0);
@@ -163,7 +166,7 @@ impl App {
             let mine = step == next;
             let top = ui.cursor().min;
             let back = ui.painter().add(egui::Shape::Noop);
-            ui.add_space(3.0);
+            ui.add_space(2.0);
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
             let c = pos2(r.min.x + 18.0, r.center().y);
             let p = ui.painter();
@@ -219,9 +222,35 @@ impl App {
                 ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, ON);
             }
         }
+        ui.add_space(3.0);
+        // (Short where there is something to say of this map; not at all on
+        // one that has them.)
+        if has.patrols + has.movers == 0 {
+            let line = if has.facts().is_empty() {
+                "For a monster on its rounds, or a lift or platform that moves, use + New patrol or + New mover path."
+            } else {
+                "For rounds and lifts: + New patrol, + New mover path."
+            };
+            say(ui, 8.0, 8.0, line, f, DIM);
+        }
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+        let r = Rect::from_min_size(r.min + vec2(8.0, 0.0), vec2(200.0_f32.min(r.width() - 16.0), 20.0));
+        #[cfg(test)]
+        self.ui.nav.places.insert("never".into(), r);
+        let mut never = !self.ui.settings.prefs.navigation_guide;
+        if qt::check(ui, r, ui.scope_id().with("nav-never"), &mut never, "Don't show this again").clicked() {
+            self.nav_guide_never(never);
+        }
         ui.add_space(4.0);
-        say(ui, 8.0, 8.0, "For a monster on its rounds, or a lift or platform that moves, use + New patrol or + New mover path.", f, DIM);
-        ui.add_space(6.0);
+    }
+
+    /// Start here is not to open by itself again; or is.
+    pub(crate) fn nav_guide_never(&mut self, never: bool) {
+        // (It goes at once when it is ticked; unticked it stays.)
+        self.ui.nav.guide = !never;
+        if let Err(e) = self.ui.settings.save_navigation_guide(!never) {
+            self.ui.status = format!("Settings not saved: {e}");
+        }
     }
 
     /// The tools are for a mesh: the one edited, else the first.
@@ -276,7 +305,8 @@ mod tests {
         // Nothing, or nodes with no links between them.
         let none = Has { monsters: 4, ..Default::default() };
         assert_eq!(none.next(), Step::Walk);
-        assert_eq!(none.facts(), ["This map has 4 monsters and no mesh: they cannot find their way round walls."]);
+        assert_eq!(none.facts(), ["4 monsters and no mesh: they cannot get round walls."]);
+        assert_eq!(none.advice(), "Press Record and walk about, or add nodes. ? shows the guide.");
         // Part done: doors are left to link.
         let part = Has { links: 3, gaps: 2, ..none };
         assert_eq!(part.next(), Step::Gaps);

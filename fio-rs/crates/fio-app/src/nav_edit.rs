@@ -690,7 +690,7 @@ impl App {
         if let Some(r) = (0..t.len()).find(|&r| &*t.ids[r] == id) {
             let o = fio_world::ObjectRef::Thing(t.handle(r));
             self.edit(Command::Select(vec![o]));
-            (self.ui.nav.tab, self.ui.console_tab, self.ui.docks.expanded) = (false, false, false);
+            (self.ui.nav.tab, self.ui.console_tab) = (false, false);
         }
     }
 
