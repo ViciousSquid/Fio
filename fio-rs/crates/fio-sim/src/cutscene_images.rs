@@ -97,7 +97,7 @@ pub fn validate(
 ) -> Result<String, String> {
     let norm = structural(path)?;
     let folder = root.join("assets");
-    let real = root.join(&norm).canonicalize();
+    let real = fio_format::user_files::in_project(root, &norm).canonicalize();
     if let (Ok(real), Ok(folder)) = (&real, folder.canonicalize()) {
         if !real.starts_with(folder) {
             return Err("the image resolves outside the assets/ folder".into());

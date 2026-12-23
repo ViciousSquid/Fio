@@ -53,7 +53,7 @@ impl App {
                 return Source::Package(p.clone(), member);
             }
         }
-        let project = fio_format::user_files::join(&self.root, name);
+        let project = fio_format::user_files::in_project(&self.root, name);
         if !fio_format::user_files::inside(name) {
             return Source::File(project);
         }

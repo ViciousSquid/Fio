@@ -11,7 +11,8 @@
 //!
 //! A project path comes from a map, a model or a game's own code, which a
 //! stranger may have written: one that leads out of the project
-//! ([`inside`]) is never opened, not even to look whether it is there.
+//! ([`inside`]) is never opened, not even to look whether it is there, and
+//! neither is one that a link in the project leads out ([`leads_out`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -89,6 +90,110 @@ fn allowed(root: &Path, user: Option<&Path>, rel: &Path) -> bool {
         })
 }
 
+/// The folders of a project that may themselves be links to anywhere: a
+/// person keeps a big one on another disk. (One in a stranger's project is
+/// no different to look at.)
+const MAY_BE_A_LINK: [&str; 4] = ["assets", "maps", "cutscenes", "navigation"];
+/// Links followed one after another: more are a ring.
+const MOST_LINKS: usize = 40;
+
+/// Whether a link (or a Windows junction) on the way leads the project path
+/// `rel` out of the project at `root`. The project's own folder may be a
+/// link, and so may [`MAY_BE_A_LINK`]: then what is in the folder it leads
+/// to is the project's. Any other link has to stay in the project. What a
+/// link says is read, and where it leads not asked: that may be another
+/// computer, which is then told who the user is.
+fn leads_out(root: &Path, rel: &Path) -> bool {
+    use std::collections::VecDeque;
+    use std::ffi::OsString;
+    let parts = |p: &Path| -> VecDeque<OsString> {
+        let text = p.to_string_lossy();
+        // (A map's `\` parts folders on every system; see `inside`.)
+        text.split(if cfg!(windows) { &['/', '\\'][..] } else { &['/'][..] }).filter(|s| !s.is_empty() && *s != ".").map(OsString::from).collect()
+    };
+    // `\\?\C:\x` is `C:\x`.
+    let plain = |p: PathBuf| match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(s) if cfg!(windows) && !s.starts_with("UNC") => PathBuf::from(s),
+        _ => p,
+    };
+    let real = |p: &Path| p.canonicalize().map(plain).ok();
+    let at = |way: &[OsString]| way.iter().fold(root.to_path_buf(), |p, s| p.join(s));
+    let link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
+    let (mut todo, mut way, mut links) = (parts(rel), Vec::<OsString>::new(), 0);
+    // Whether `way` begins with a folder that is a link itself.
+    let mut linked = false;
+    while let Some(part) = todo.pop_front() {
+        if part == ".." {
+            way.pop();
+            if way.is_empty() && linked {
+                return true;
+            }
+            continue;
+        }
+        way.push(part);
+        let here = at(&way);
+        if !link(&here) {
+            if way.len() == 1 {
+                linked = false;
+            }
+            continue;
+        }
+        if way.len() == 1 && !todo.is_empty() && MAY_BE_A_LINK.iter().any(|n| way[0] == *n) {
+            linked = true;
+            continue;
+        }
+        links += 1;
+        let Ok(target) = std::fs::read_link(&here).map(plain) else { return true };
+        if links > MOST_LINKS {
+            return true;
+        }
+        let mut next = if target.is_absolute() {
+            let folder = linked.then(|| at(&way[..1])).and_then(|p| real(&p));
+            let bases = [Some(root.to_path_buf()), real(root)].into_iter().flatten();
+            if let Some(rest) = folder.and_then(|f| target.strip_prefix(f).ok().map(parts)) {
+                way.truncate(1);
+                rest
+            } else if let Some(rest) = bases.into_iter().find_map(|b| target.strip_prefix(b).ok().map(parts)) {
+                way.clear();
+                linked = false;
+                rest
+            } else {
+                return true;
+            }
+        } else if target.has_root() || matches!(target.components().next(), Some(std::path::Component::Prefix(_))) {
+            return true;
+        } else {
+            way.pop();
+            parts(&target)
+        };
+        // (Out of the project by its text.)
+        let mut depth = way.len();
+        for p in &next {
+            match (p == "..", depth) {
+                (true, 0) => return true,
+                (true, _) => depth -= 1,
+                _ => depth += 1,
+            }
+        }
+        next.append(&mut todo);
+        todo = next;
+    }
+    false
+}
+
+/// `rel` ([`allowed`]) in the project itself; refused when a link leads it
+/// out.
+fn own(root: &Path, rel: &Path) -> PathBuf {
+    let below = if rel.is_absolute() { rel.strip_prefix(root).ok() } else { Some(rel) };
+    if below.is_some_and(|b| leads_out(root, b)) { refuse(root, rel) } else { root.join(rel) }
+}
+
+/// The project's own file at `rel`, not looked for in the user's folder.
+pub fn in_project(root: &Path, rel: impl AsRef<Path>) -> PathBuf {
+    let rel = rel.as_ref();
+    if allowed(root, None, rel) { own(root, rel) } else { refuse(root, rel) }
+}
+
 /// The refused paths, each with its project, and whether it was told of.
 static REFUSED: Mutex<Vec<(PathBuf, String, bool)>> = Mutex::new(Vec::new());
 /// No more are told of than this: a map may name any number.
@@ -141,7 +246,7 @@ pub fn find(root: &Path, rel: impl AsRef<Path>) -> PathBuf {
     }
     match dir(root).map(|d| d.join(rel)).filter(|p| p.is_file()) {
         Some(p) => p,
-        None => root.join(rel),
+        None => own(root, rel),
     }
 }
 
@@ -151,7 +256,10 @@ pub fn to_write(root: &Path, rel: impl AsRef<Path>) -> PathBuf {
     if !allowed(root, user.as_deref(), rel) {
         return refuse(root, rel);
     }
-    user.unwrap_or_else(|| root.to_path_buf()).join(rel)
+    match user {
+        Some(user) => user.join(rel),
+        None => own(root, rel),
+    }
 }
 
 /// The file at a path the user typed or chose: any on the computer.
@@ -164,6 +272,13 @@ pub fn to_write_chosen(root: &Path, path: &str) -> PathBuf {
     if inside(path) { to_write(root, path) } else { root.join(path) }
 }
 
+/// Whether an entry of the project folder `rel` is one to list: a linked
+/// folder is only right under a top folder (`assets/textures`), so that one
+/// that leads back up is not walked round and round.
+pub fn listed(rel: &str, entry: &std::fs::DirEntry) -> bool {
+    !rel.trim_end_matches('/').contains('/') || !entry.file_type().is_ok_and(|t| t.is_symlink()) || !entry.path().is_dir()
+}
+
 /// The names in a project folder, the user's with the project's, sorted.
 pub fn list(root: &Path, rel: &str) -> Vec<String> {
     let mut names = std::collections::BTreeSet::new();
@@ -171,9 +286,9 @@ pub fn list(root: &Path, rel: &str) -> Vec<String> {
         refuse(root, Path::new(rel));
         return Vec::new();
     }
-    for folder in dir(root).into_iter().chain([root.to_path_buf()]) {
-        let read = std::fs::read_dir(folder.join(rel)).into_iter().flatten().flatten();
-        names.extend(read.filter_map(|e| e.file_name().into_string().ok()));
+    for folder in dir(root).map(|d| d.join(rel)).into_iter().chain([own(root, Path::new(rel))]) {
+        let read = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        names.extend(read.filter(|e| listed(rel, e)).filter_map(|e| e.file_name().into_string().ok()));
     }
     names.into_iter().collect()
 }
@@ -223,6 +338,72 @@ mod tests {
             assert_eq!(inside_on(path, true), windows, "{path:?} on Windows");
             assert_eq!(inside_on(path, false), unix, "{path:?} elsewhere");
         }
+    }
+
+    /// A project a stranger packed with links, and one whose owner keeps the
+    /// whole of it, or its assets, elsewhere.
+    #[cfg(unix)]
+    #[test]
+    fn links_lead_nowhere_but_the_persons_own_folders_may_be_links() {
+        use std::os::unix::fs::symlink;
+        let t = std::env::temp_dir().join(format!("fio-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let root = t.join("project");
+        for d in ["project/assets/a", "project/cutscenes", "mine", "disk/b"] {
+            std::fs::create_dir_all(t.join(d)).unwrap();
+        }
+        let is = |root: &Path, rel: &str| (find(root, rel).is_file(), to_write(root, rel).is_file(), in_project(root, rel).is_file());
+        let (yes, no) = ((true, true, true), (false, false, false));
+        std::fs::write(t.join("mine/x.png"), "x").unwrap();
+        std::fs::write(root.join("assets/a/x.png"), "x").unwrap();
+        let link = |to: &str, at: &str| symlink(to, root.join(at)).unwrap();
+        // Out: a file, a folder, by a whole path, by way of another link.
+        link("../../mine/x.png", "assets/file.png");
+        link("../../mine", "assets/folder");
+        link(t.join("mine").to_str().unwrap(), "assets/whole");
+        link("folder/x.png", "assets/twice.png");
+        link("../assets/file.png", "cutscenes/c.json");
+        link("ring", "assets/ring");
+        link("../mine/x.png", "x.png");
+        link("../mine", "other");
+        for out in ["assets/file.png", "assets/folder/x.png", "assets/whole/x.png", "assets/twice.png", "cutscenes/c.json", "assets/ring", "x.png", "other/x.png", "assets/a/../folder/x.png"] {
+            assert_eq!(is(&root, out), no, "{out}");
+        }
+        link("../../mine/p.zip", "assets/p.fiopak");
+        std::fs::write(t.join("mine/p.zip"), "x").unwrap();
+        std::fs::write(root.join("assets/q.fiopak"), "x").unwrap();
+        assert_eq!(crate::asset_archive::mounted(&root).len(), 1);
+        assert!(list(&root, "assets/folder").is_empty());
+        assert!(take_refused(&root).iter().any(|p| p == "assets/folder/x.png"));
+        // In it: they are followed.
+        link("a/x.png", "assets/same.png");
+        link("../assets/a", "cutscenes/a");
+        link(root.join("assets/a").to_str().unwrap(), "assets/b");
+        for within in ["assets/a/x.png", "assets/same.png", "cutscenes/a/x.png", "assets/b/x.png"] {
+            assert_eq!(is(&root, within), yes, "{within}");
+        }
+        // One that leads back up is walked once.
+        link(".", "assets/round");
+        assert!(list(&root, "assets").contains(&"round".to_string()));
+        assert!(!list(&root, "assets/round").contains(&"round".to_string()));
+        // The whole project is a link.
+        symlink(&root, t.join("link")).unwrap();
+        assert_eq!(is(&t.join("link"), "assets/b/x.png"), yes);
+        assert_eq!(is(&t.join("link"), "assets/file.png"), no);
+        // The assets folder is.
+        let second = t.join("second");
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(t.join("disk/b/x.png"), "x").unwrap();
+        symlink("../disk", second.join("assets")).unwrap();
+        symlink("b/x.png", t.join("disk/y.png")).unwrap();
+        symlink(t.join("disk/b"), t.join("disk/c")).unwrap();
+        symlink("../mine/x.png", t.join("disk/out.png")).unwrap();
+        for within in ["assets/b/x.png", "assets/y.png", "assets/c/x.png"] {
+            assert_eq!(is(&second, within), yes, "{within}");
+        }
+        assert_eq!(is(&second, "assets/out.png"), no);
+        assert_eq!(list(&second, "assets/b"), ["x.png"]);
+        std::fs::remove_dir_all(&t).unwrap();
     }
 
     #[test]

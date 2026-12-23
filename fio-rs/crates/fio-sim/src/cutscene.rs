@@ -574,7 +574,7 @@ pub fn cutscene_file_path(root: &Path, filename: &str) -> Option<PathBuf> {
     user.into_iter().chain([root]).find_map(|root| {
         let dir = std::fs::canonicalize(root.join("cutscenes"))
             .unwrap_or_else(|_| root.join("cutscenes"));
-        let candidate = std::fs::canonicalize(root.join(&raw)).ok()?;
+        let candidate = std::fs::canonicalize(fio_format::user_files::in_project(&root, &raw)).ok()?;
         (candidate.starts_with(&dir) && candidate.is_file()).then_some(candidate)
     })
 }

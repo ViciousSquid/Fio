@@ -225,10 +225,10 @@ pub fn admit(entries: &[ZipEntry], kind: Kind) -> Result<Admitted, String> {
     Ok(out)
 }
 
-/// `user_pack_paths(assets_dir)`: the `.fiopak` files that are not built-in
+/// `user_pack_paths(<root>/assets)`: the `.fiopak` files that are not built-in
 /// category archives, by case-folded name.
-pub fn user_pack_paths(assets: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(assets) else { return Vec::new() };
+pub fn user_pack_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(root.join("assets")) else { return Vec::new() };
     let mut out: Vec<(String, PathBuf)> = rd
         .flatten()
         .map(|e| e.path())
@@ -236,11 +236,16 @@ pub fn user_pack_paths(assets: &Path) -> Vec<PathBuf> {
             let name = p.file_name()?.to_str()?.to_string();
             let lower = name.to_lowercase();
             let builtin = CATEGORIES.iter().any(|c| lower == format!("{c}.fiopak"));
-            (lower.ends_with(".fiopak") && lower != ".fiopak" && !builtin && p.is_file()).then(|| (casefold(&name), p))
+            (lower.ends_with(".fiopak") && lower != ".fiopak" && !builtin && archive_there(root, &name)).then(|| (casefold(&name), p))
         })
         .collect();
     out.sort();
     out.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Whether the project has the archive `name`, and no link leads it out.
+fn archive_there(root: &Path, name: &str) -> bool {
+    crate::user_files::in_project(root, format!("assets/{name}")).is_file()
 }
 
 /// Every archive serving `root`'s assets, in search order.
@@ -248,10 +253,10 @@ pub fn mounted(root: &Path) -> Vec<(Kind, PathBuf)> {
     let assets = root.join("assets");
     let mut out: Vec<(Kind, PathBuf)> = CATEGORIES
         .iter()
+        .filter(|c| archive_there(root, &format!("{c}.fiopak")))
         .map(|c| (Kind::Category(c), assets.join(format!("{c}.fiopak"))))
-        .filter(|(_, p)| p.is_file())
         .collect();
-    out.extend(user_pack_paths(&assets).into_iter().map(|p| (Kind::Pack, p)));
+    out.extend(user_pack_paths(root).into_iter().map(|p| (Kind::Pack, p)));
     out.extend(package_for(root).map(|p| (Kind::Package, p)));
     out
 }

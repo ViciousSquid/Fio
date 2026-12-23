@@ -824,9 +824,12 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
         let Ok(entries) = std::fs::read_dir(at) else { return };
         for e in entries.flatten() {
             let path = e.path();
-            if path.is_dir() {
+            // (A linked folder could lead anywhere, or round.)
+            let linked = e.file_type().is_ok_and(|t| t.is_symlink());
+            let there = !linked || path.strip_prefix(root).is_ok_and(|rel| fio_format::user_files::in_project(root, rel).is_file());
+            if !linked && path.is_dir() {
                 walk(root, &path, exts, out);
-            } else {
+            } else if there {
                 let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
                 if exts.contains(&ext.as_str()) {
                     if let Ok(rel) = path.strip_prefix(root) {
