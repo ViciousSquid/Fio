@@ -85,6 +85,9 @@ impl PackageSession {
         }
         let version = crate::asset_archive::readable(&mut zip)?;
         let code = crate::game_code::of_package(&mut zip, package.metadata())?;
+        if code.is_some() {
+            crate::game_data::check(&zip)?;
+        }
         let own = crate::asset_archive::own_assets(&path).unwrap_or_default();
         Ok(PackageSession { code, shipped, version, own, path, title, start_map, names, required_plugins })
     }
@@ -157,7 +160,7 @@ impl PackageSession {
     }
 }
 
-fn archive(path: &Path) -> Result<ZipArchive<std::io::BufReader<std::fs::File>>, String> {
+pub(crate) fn archive(path: &Path) -> Result<ZipArchive<std::io::BufReader<std::fs::File>>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())
 }

@@ -166,7 +166,7 @@ pub struct Admitted {
     pub skipped: usize,
 }
 
-fn symlink(e: &ZipEntry) -> bool {
+pub(crate) fn symlink(e: &ZipEntry) -> bool {
     (e.external_attr >> 16) & 0o170000 == 0o120000
 }
 

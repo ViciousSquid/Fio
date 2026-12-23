@@ -1,10 +1,15 @@
 //! A game's own code in the app: which one Play gets, what is told of it,
 //! and what goes along to the next world (`fio_app::game_code`).
 
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use fio_app::console::ToastLevel;
 use fio_app::game_code::{self, Cache, Carried, Home};
+use fio_format::game_data::GameData;
+use fio_game::Files;
 
 use crate::loading::{Source, Then};
 use crate::App;
@@ -16,6 +21,15 @@ pub(crate) struct GameCode {
     pub made_by: Option<Home>,
     /// What a game saved as it left a world, for the Play that starts next.
     pub carry: Option<(Home, Vec<u8>)>,
+    /// The next Play is this one gone on to another world.
+    pub goes_on: bool,
+    /// What the code of this Play may read: listed as it began, and the same
+    /// in all its worlds.
+    data: Option<(Home, Arc<GameData>)>,
+    /// How many files that would be, counted then, for the Export window.
+    counted: Option<(Home, Instant, Result<usize, String>)>,
+    /// The project whose code was told of last.
+    told_of: Option<PathBuf>,
     /// That it stopped was told in this Play.
     stop_told: bool,
     /// Play waits for its code to be compiled.
@@ -102,6 +116,8 @@ impl App {
     pub(crate) fn give_game_code(&mut self) {
         let carry = self.game_code.carry.take();
         self.game_code.stop_told = false;
+        let goes_on = std::mem::take(&mut self.game_code.goes_on);
+        let data = self.game_code.data.take();
         if self.session.is_none() {
             return;
         }
@@ -110,8 +126,23 @@ impl App {
             let text = "This game's own code was not run: it is turned off in Settings > Play Modes";
             return self.ui.console.log("Warning", text);
         }
-        match self.game_code.cache.game(&home) {
+        let data = match data.filter(|(of, _)| goes_on && *of == home) {
+            Some((_, data)) => Ok(data),
+            None => home.data().map(|data| {
+                if !data.warnings.is_empty() {
+                    let text = format!("The game's data: {} left out", data.warnings.len());
+                    self.ui.console.group("Warning", text, data.warnings.clone());
+                }
+                Arc::new(data)
+            }),
+        };
+        let made = data.and_then(|data| {
+            self.game_code.data = Some((home.clone(), data.clone()));
+            self.game_code.cache.game(&home, data)
+        });
+        match made {
             Ok(Some(game)) => {
+                self.tell_project_code(&home);
                 let game = match carry {
                     Some((from, state)) if from == home => Box::new(Carried::new(game, state)),
                     _ => game,
@@ -122,6 +153,16 @@ impl App {
             }
             Ok(None) => {}
             Err(e) => self.game_trouble(format!("This game's own code was not run: {e}")),
+        }
+    }
+
+    /// A project from elsewhere has code of its own, which runs now: what
+    /// that is, once.
+    fn tell_project_code(&mut self, home: &Home) {
+        let Home::Project(dir) = home else { return };
+        if *dir != self.root && self.game_code.told_of.as_ref() != Some(dir) {
+            self.game_code.told_of = Some(dir.clone());
+            self.say(ToastLevel::Info, game_code::SAYS.into());
         }
     }
 
@@ -169,8 +210,19 @@ impl App {
     }
 
     /// The line on the Export window, when there is code to go along.
-    pub(crate) fn export_code_line(&self) -> Option<String> {
-        let size = self.game_home()?.size()?;
-        Some(format!("This game has its own code ({}, {} KB), which goes into the package.", fio_game::CODE_PATH, size.div_ceil(1024)))
+    pub(crate) fn export_code_line(&mut self) -> Option<String> {
+        let home = self.game_home()?;
+        let size = home.size()?;
+        let fresh = |(of, at, _): &(Home, Instant, _)| *of == home && at.elapsed() < Duration::from_secs(3);
+        if !self.game_code.counted.as_ref().is_some_and(fresh) {
+            let count = home.data().map(|d| d.names().len());
+            self.game_code.counted = Some((home, Instant::now(), count));
+        }
+        let code = format!("This game has its own code ({}, {} KB)", fio_game::CODE_PATH, size.div_ceil(1024));
+        Some(match self.game_code.counted.as_ref().map(|c| &c.2) {
+            Some(Ok(0)) | None => format!("{code}, which goes into the package."),
+            Some(Ok(n)) => format!("{code} and {n} file(s) for it to read (all of {}), which go into the package.", fio_game::DATA_PATH),
+            Some(Err(e)) => format!("{code}. {e}."),
+        })
     }
 }

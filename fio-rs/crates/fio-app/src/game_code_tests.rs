@@ -96,7 +96,10 @@ fn cache(log: &Log) -> Cache {
             return Err("it is no good".into());
         }
         let log = log.clone();
-        Ok(Box::new(move || {
+        Ok(Box::new(move |files| {
+            if !files.names().is_empty() {
+                log.lock().unwrap().push(format!("reads {}", files.names().join(" ")));
+            }
             let game = Counter { log: log.clone(), ticks: 0, fault: None, stopped: false };
             Ok(Box::new(game) as Box<dyn Game>)
         }) as Make)
@@ -204,6 +207,55 @@ fn what_the_game_keeps_goes_to_the_next_world() {
     a.proceed(Pending::New);
     assert!(a.game_home().is_none());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_it_reads_is_listed_for_each_play() {
+    let (mut a, dir, log) = app("reads", Some("one"));
+    std::fs::create_dir_all(dir.join("game/data")).unwrap();
+    std::fs::write(dir.join("game/data/a"), "1").unwrap();
+    a.toggle_play();
+    // In its next world the same game, so the same files; not the next time.
+    std::fs::write(dir.join("game/data/b"), "2").unwrap();
+    to(&mut a, "next");
+    assert!(has_game(&a));
+    a.toggle_play();
+    a.toggle_play();
+    assert_eq!(lines(&log), ["compiled one", "reads a", "reads a", "reads a b"]);
+    a.toggle_play();
+    let line = a.export_code_line().unwrap();
+    assert!(line.contains("2 file(s)"), "{line}");
+    let file = dir.join("game.fiopak");
+    export(&mut a, &file);
+    let (mut b, away, log) = app("reads-away", Some("mine"));
+    std::fs::create_dir_all(away.join("game/data")).unwrap();
+    std::fs::write(away.join("game/data/mine"), "").unwrap();
+    b.play_package(&file);
+    b.toggle_play();
+    to(&mut b, "next");
+    assert_eq!(lines(&log), ["compiled one", "reads a b", "reads a b"]);
+    // Too much: told, and not run.
+    std::fs::File::create(dir.join("game/data/big")).unwrap().set_len(17 << 20).unwrap();
+    a.toggle_play();
+    assert!(a.playing() && !has_game(&a) && a.ui.status.contains("too large"), "{}", a.ui.status);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(away).unwrap();
+}
+
+#[test]
+fn a_project_from_elsewhere_is_told_of_once() {
+    let (mut a, dir, _) = app("stranger-root", None);
+    let (_, theirs, _) = app("stranger", Some("theirs"));
+    a.file_chosen(theirs.join("maps/start.json"), 0, FileFor::OpenMap);
+    a.toggle_play();
+    assert!(has_game(&a));
+    assert_eq!(a.ui.status, fio_app::game_code::SAYS);
+    a.toggle_play();
+    a.ui.status.clear();
+    a.toggle_play();
+    assert!(has_game(&a) && a.ui.status != fio_app::game_code::SAYS);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(theirs).unwrap();
 }
 
 #[test]

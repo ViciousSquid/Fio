@@ -152,6 +152,7 @@ impl App {
         if was_playing && can_start {
             self.next_spawn = spawn.map(str::to_string);
             self.game_code.carry = carry;
+            self.game_code.goes_on = true;
             self.toggle_play();
             if loadouts.len() > 1 {
                 self.toggle_split_screen();

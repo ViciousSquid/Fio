@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use fio_format::package_session::PackageSession;
-use fio_game::{Event, Game, Hit, Host, API_VERSION, CODE_PATH};
+use fio_format::game_data::GameData;
+use fio_game::{Event, Files, Game, Hit, Host, API_VERSION, CODE_PATH};
 
 /// What is said of a game that has some.
 pub const SAYS: &str =
@@ -18,13 +19,14 @@ pub const SAYS: &str =
 /// The same over the game itself, where a line is 50 characters.
 pub const SAYS_SHORT: &str = "This game has its own code, kept in a sandbox";
 
-/// Compiled code: each call is the game anew, not started.
-pub type Make = Box<dyn FnMut() -> Result<Box<dyn Game>, String> + Send>;
+/// Compiled code: each call is the game anew, not started, with the files it
+/// may read.
+pub type Make = Box<dyn FnMut(Arc<dyn Files>) -> Result<Box<dyn Game>, String> + Send>;
 
 /// Compile `bytes` for as many Plays as there will be.
 pub fn compile(bytes: &[u8]) -> Result<Make, String> {
     let made = fio_game::Sandbox::new(bytes)?;
-    Ok(Box::new(move || Ok(Box::new(made.fresh()?) as Box<dyn Game>)))
+    Ok(Box::new(move |files| Ok(Box::new(made.fresh()?.with_files(files)) as Box<dyn Game>)))
 }
 
 /// Whose code it is.
@@ -72,6 +74,15 @@ impl Home {
         match self {
             Home::Package(p) => Ok(p.code.as_ref().map(|c| c.bytes.clone())),
             Home::Project(dir) => Ok(fio_format::game_code::of_project(dir)?.map(Arc::from)),
+        }
+    }
+
+    /// What the code may read (`fio_format::game_data`), as it is now: for
+    /// one Play, never kept with the compiled code.
+    pub fn data(&self) -> Result<GameData, String> {
+        match self {
+            Home::Package(p) => GameData::of_package(&p.path),
+            Home::Project(dir) => GameData::of_project(dir),
         }
     }
 
@@ -124,12 +135,12 @@ impl Cache {
     /// Whether `home`'s code, if it has any, would run here; the error says
     /// why not.
     pub fn check(&self, home: &Home) -> Result<(), String> {
-        self.game(home).map(drop)
+        self.game(home, Arc::new(GameData::none())).map(drop)
     }
 
     /// The game of `home`, not started; None: it has no code.
-    pub fn game(&self, home: &Home) -> Result<Option<Box<dyn Game>>, String> {
-        self.within(home, |make| make())
+    pub fn game(&self, home: &Home, files: Arc<dyn Files>) -> Result<Option<Box<dyn Game>>, String> {
+        self.within(home, |make| make(files))
     }
 
     fn within<T>(&self, home: &Home, then: impl FnOnce(&mut Make) -> Result<T, String>) -> Result<Option<T>, String> {

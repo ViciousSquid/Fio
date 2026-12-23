@@ -14,7 +14,7 @@ use std::sync::Arc;
 use egui::{vec2, Color32, RichText};
 use fio_app::console::ToastLevel;
 use fio_format::asset_archive;
-use fio_format::package_export::{self, Exported, Hooks, Progress};
+use fio_format::package_export::{self, Exported, Hooks, OwnGame, Progress};
 use fio_format::package_session::PackageSession;
 use fio_json::{Map, Value};
 
@@ -156,18 +156,18 @@ impl App {
         let (root, at, p) = (self.root.clone(), output.clone(), progress.clone());
         let beside = self.ed.path.as_deref().filter(|p| !fio_app::user_paths::inside(p, &root)).and_then(Path::parent);
         let own: Vec<PathBuf> = beside.map(Path::to_path_buf).into_iter().chain([fio_app::user_paths::user_maps_dir()]).collect();
-        let (ctx, code) = (self.egui_ctx.clone(), home);
+        let ctx = self.egui_ctx.clone();
         // What would not run is not packed. (Turned off, nothing of it runs.)
         let cache = self.ui.settings.prefs.run_game_code.then(|| self.game_code.cache.clone());
         let spawned = std::thread::Builder::new().name("fio-export".into()).spawn(move || {
-            let code = code.map_or(Ok(None), |home| {
-                let code = home.read()?;
+            let game = home.map_or(Ok(None), |home| {
+                let Some(code) = home.read()? else { return Ok(None) };
                 if let Some(cache) = cache {
                     cache.check(&home).map_err(|e| format!("The game's own code would not run: {e}"))?;
                 }
-                Ok(code)
+                Ok(Some(OwnGame { code, data: home.data()? }))
             });
-            let _ = tx.send(code.and_then(|code| export(&root, &at, &metadata, &copy.map, &own, &p, code.as_deref())));
+            let _ = tx.send(game.and_then(|game| export(&root, &at, &metadata, &copy.map, &own, &p, game.as_ref())));
             drop(copy);
             ctx.request_repaint();
         });
@@ -211,7 +211,11 @@ impl App {
         let (level, toast, said) = match result {
             Ok(done) if done.warnings.is_empty() => {
                 let size = if size < 1 << 20 { format!("{} KB", size.div_ceil(1 << 10)) } else { format!("{:.1} MB", size as f64 / f64::from(1 << 20)) };
-                let code = if done.code { ", its own code" } else { "" };
+                let code = match done.data {
+                    0 if done.code => ", its own code".to_string(),
+                    0 => String::new(),
+                    n => format!(", its own code and {n} file(s) for it"),
+                };
                 let what = format!("{} world(s), {} asset(s) of yours{code}, {size}", done.maps, done.assets);
                 (ToastLevel::Success, format!("Package exported: {name}"), format!("Export successful!\nSaved to: {name}\n{what}"))
             }
@@ -341,11 +345,11 @@ impl Drop for Snapshot {
 }
 
 /// The exporter with the rules of the crates it does not know.
-pub(crate) fn export(root: &Path, output: &Path, metadata: &Map, map: &Path, own_maps: &[PathBuf], progress: &Progress, code: Option<&[u8]>) -> Result<Exported, String> {
+pub(crate) fn export(root: &Path, output: &Path, metadata: &Map, map: &Path, own_maps: &[PathBuf], progress: &Progress, game: Option<&OwnGame>) -> Result<Exported, String> {
     let fonts = fio_sim::decal_text::other_fonts(root);
     let hooks = Hooks {
         own_maps,
         font_file: &|name| fio_sim::decal_text::font_file(name, &fonts),
     };
-    package_export::export_with(root, output, metadata, map, &hooks, progress, code)
+    package_export::export_with(root, output, metadata, map, &hooks, progress, game)
 }
