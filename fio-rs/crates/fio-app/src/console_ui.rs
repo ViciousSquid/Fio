@@ -77,14 +77,14 @@ struct Block {
 /// Messages as laid out for one width and font.
 #[derive(Default)]
 struct Blocks {
-    key: Option<(u32, u32, u64)>,
+    key: Option<(u32, u32, u64, u32)>,
     by_id: HashMap<u64, Block>,
 }
 
 impl Blocks {
     /// Lay out what is not yet, for `entries` in a column `wrap` wide.
     fn lay_out<'a>(&mut self, ui: &egui::Ui, entries: impl Iterator<Item = (u64, &'a Entry)>, wrap: f32, px: f32, linked: (&HashSet<String>, u64)) {
-        let key = (wrap as u32, (px * 16.0) as u32, linked.1);
+        let key = (wrap as u32, (px * 16.0) as u32, linked.1, ui.ctx().pixels_per_point().to_bits());
         if self.key != Some(key) {
             self.key = Some(key);
             self.by_id.clear();
@@ -115,7 +115,9 @@ pub(crate) struct LogCache {
     names: HashSet<String>,
     names_key: Option<(u64, usize, usize, u64)>,
     /// Bumped when `names` changes: the words are laid out again.
-    names_rev: u64,
+    pub(crate) names_rev: u64,
+    /// How full the letters' picture was when last looked at.
+    pub(crate) letters: f32,
     /// The dock's cards as last drawn (toast, card, close button, copy
     /// button), for the tests.
     pub(crate) cards: Vec<(u64, Rect, Rect, Option<Rect>)>,
@@ -124,6 +126,19 @@ pub(crate) struct LogCache {
     pub(crate) links: Vec<(Rect, Link)>,
     #[cfg(test)]
     pub(crate) places: HashMap<&'static str, Rect>,
+}
+
+impl LogCache {
+    /// Asked as each window's pass begins and ends: egui draws the letters'
+    /// picture anew when it is nearly full, and words laid out before that
+    /// would show the wrong letters. It is then emptier than it was.
+    pub(crate) fn watch_letters(&mut self, ctx: &egui::Context) {
+        let full = ctx.fonts(|f| f.font_atlas_fill_ratio());
+        if full < self.letters {
+            self.names_rev += 1;
+        }
+        self.letters = full;
+    }
 }
 
 /// Play's command line (one for the run, so focus can be asked for it).

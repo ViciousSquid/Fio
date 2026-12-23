@@ -57,6 +57,16 @@ pub(crate) fn apply(attrs: WindowAttributes, el: &winit::event_loop::ActiveEvent
     }
 }
 
+/// A panel's window at `out`, if that is on a screen (else wherever the
+/// desktop puts it).
+pub(crate) fn placed(attrs: WindowAttributes, el: &winit::event_loop::ActiveEventLoop, out: fio_app::docks::Out) -> WindowAttributes {
+    let p = Place { at: out.at, size: out.size, maximised: false };
+    match p.on(&screens(el.available_monitors())) {
+        Some(at) => attrs.with_position(at),
+        None => attrs,
+    }
+}
+
 impl App {
     /// `ini` with the window's place in it. Full screen, and while a game
     /// has the window, it keeps the one it had.
@@ -90,6 +100,10 @@ impl App {
 
     /// The title: the map's name, and `*` while it has unsaved changes.
     pub(crate) fn update_title(&mut self, window: &Window) {
+        // (In Play the map is away with the simulation.)
+        if self.owner.away() && !self.kiosk.on {
+            return;
+        }
         let title = self.window_title();
         if title != self.ui.title {
             window.set_title(&title);

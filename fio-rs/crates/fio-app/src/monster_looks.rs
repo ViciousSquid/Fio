@@ -287,8 +287,9 @@ mod tests {
                 }
             }
         }
-        assert_eq!(looks, 8);
-        // The hazmat man never wears the soldier's helmet.
+        assert_eq!(looks, 7);
+        // The hazmat man never wears the soldier's helmet, nor none.
+        assert_eq!(Look::new("hazmat", "<None>", "").helmet, "variant2");
         assert_eq!(Look::new("hazmat", "variant1", "").helmet, "variant2");
         let ini = "[Appearance]\ncharacter = custom\nsuit_colour = #0080ff\np2_character = nobody\n";
         assert_eq!(Look::from_ini(ini, 0).tint, [0, 128, 255]);

@@ -1031,13 +1031,14 @@ mod tests {
         let recipe = |p: &[(&str, Value)]| monster_sprite_candidates(&obj(p), MonsterState::Live, Some(3));
         let plain = recipe(&[("variant", s("hazmat"))]);
         assert_eq!(plain[0].0, "msprite_human_hazmat_idle__rotation_3");
-        // His own hood, the soldier's helmet (never on him) and the rest.
-        for h in ["variant2", "variant1", "hat"] {
+        // His own hood, never off, and never the soldier's helmet.
+        for h in ["variant2", "<None>", "variant1", "hat"] {
             assert_eq!(recipe(&[("variant", s("hazmat")), ("helmet", s(h))]), plain);
         }
-        let bare = recipe(&[("variant", s("hazmat")), ("helmet", s("<None>"))]);
-        assert_eq!(bare[0].2, "sprites/monsters/human/hazmat/helmet_none");
-        assert_eq!(bare[0].1, "idle_3.png");
+        // The Brute comes bareheaded; a helmet is his to choose.
+        let brute = |h: &[(&str, Value)]| recipe(&[&[("variant", s("variant1"))], h].concat())[0].2.clone();
+        assert_eq!(brute(&[]), "sprites/monsters/human/variant1");
+        assert_eq!(brute(&[("helmet", s("variant2"))]), "sprites/monsters/human/variant1/helmet_variant2");
         assert_eq!(recipe(&[("helmet", s("variant2"))])[0].2, "sprites/monsters/human/helmet_variant2");
         let rgb = Value::Array([200, 20, 255].map(|v| Value::Int(v)).to_vec());
         let red = recipe(&[("variant", s("<None>")), ("tint", rgb.clone())]);

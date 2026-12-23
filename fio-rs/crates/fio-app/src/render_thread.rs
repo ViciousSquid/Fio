@@ -27,6 +27,8 @@ pub struct FrameJob {
     pub capture: bool,
     /// The start's grey, while there is any.
     pub grey: Option<fio_app::grey_start::Grey>,
+    /// The panels in windows of their own.
+    pub panels: Vec<crate::gfx::PanelFrame>,
 }
 
 struct Job {
@@ -116,7 +118,7 @@ fn draw(gfx: &mut Gfx, f: FrameJob) -> Option<Capture> {
             gfx.view_texture(slot, w, h);
         }
     }
-    gfx.frame(&f.views, f.generation, &f.prims, f.textures, f.ppp, f.capture, f.grey)
+    gfx.frame(&f.views, f.generation, &f.prims, f.textures, f.ppp, f.capture, f.grey, f.panels)
 }
 
 fn panic_text(e: &Box<dyn std::any::Any + Send>) -> String {

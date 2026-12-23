@@ -102,6 +102,16 @@ impl App {
         self.title_drag(ui.ctx(), full);
     }
 
+    /// A panel's own window: its title bar and what it holds.
+    pub(crate) fn panel_page(&mut self, ui: &mut egui::Ui, id: DockId) {
+        let all = ui.ctx().content_rect();
+        ui.painter().rect_filled(all, 0.0, crate::qt::p().window);
+        let title = Rect::from_min_size(all.min, vec2(all.width(), TITLE_H));
+        let act = self.title_bar(ui, title, &[id], id, true);
+        self.apply_title(act, all, ui.ctx());
+        self.dock_body(ui, id, Rect::from_min_max(pos2(all.min.x, title.max.y), all.max));
+    }
+
     fn docked_area(&mut self, ui: &mut egui::Ui, area: Area, rect: Rect, tabs: &[DockId]) {
         let q = crate::qt::p();
         let shown = match tabs {
@@ -197,7 +207,7 @@ impl App {
         if tabs.len() > 1 {
             let mut x = grip.min.x + 4.0;
             for &t in tabs {
-                let w = crate::qt::text_width(ui, t.title(), &f) + 24.0;
+                let w = crate::qt::text_width(ui, t.menu_name(), &f) + 24.0;
                 let tr = Rect::from_min_size(pos2(x, r.min.y + 4.0), vec2(w, r.height() - 8.0));
                 x += w + 4.0;
                 let resp = ui.interact(tr, sid(("dock-tab", t)), Sense::click_and_drag());
@@ -205,7 +215,7 @@ impl App {
                 let fill = if sel { q.accent } else if resp.hovered() { q.field_hover } else { q.field };
                 painter.rect_filled(tr, 0.0, fill);
                 let tf = if sel { crate::qt::bold(ui) } else { f.clone() };
-                painter.text(tr.center(), Align2::CENTER_CENTER, t.title(), tf, if sel { Color32::WHITE } else { q.dim });
+                painter.text(tr.center(), Align2::CENTER_CENTER, t.menu_name(), tf, if sel { Color32::WHITE } else { q.dim });
                 if resp.double_clicked() {
                     act = TitleAct::ToggleFloat(t);
                 } else if resp.clicked() {
@@ -268,6 +278,7 @@ impl App {
                 docks.toggle_float(id, r);
                 self.after_dock_change(id);
             }
+            TitleAct::StartDrag(id, at) if docks.is_outside(id) => self.ui.panel_grab = Some(at),
             TitleAct::StartDrag(id, at) => {
                 let r = match docks.get(id).and_then(|d| d.floating) {
                     Some(r) => r,
@@ -287,7 +298,7 @@ impl App {
     }
 
     /// A dock moved between windows: its 2D view frames its new size.
-    fn after_dock_change(&mut self, id: DockId) {
+    pub(crate) fn after_dock_change(&mut self, id: DockId) {
         if let DockId::View2D(v) = id {
             self.ui.framed[v] = false;
         }
@@ -296,23 +307,31 @@ impl App {
     /// A title drag in progress: move the window, and with Shift dock it
     /// where it is let go.
     fn title_drag(&mut self, ctx: &egui::Context, full: Rect) {
+        if let Some(id) = self.ui.fit_floating.take() {
+            if let Some((_, r)) = self.ui.docks.floating().into_iter().find(|f| f.0 == id) {
+                self.ui.docks.float(id, fit_float(r, ctx.content_rect()));
+            }
+        }
+        if let Some(a) = self.ui.panel_over.and_then(|p| self.ui.docks.area_at(full, p)) {
+            self.outline_area(ctx, full, a);
+        }
         let Some(d) = self.ui.title_drag else { return };
         let (ptr, down, shift) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.modifiers.shift));
         let target = if shift { ptr.and_then(|p| self.ui.docks.area_at(full, p)) } else { None };
         if down {
             if let Some(p) = ptr {
                 let size = self.ui.docks.get(d.id).and_then(|x| x.floating).map(|r| r.size()).unwrap_or(MIN_FLOAT);
-                let r = fit_float(Rect::from_min_size(p - d.grab, size), ctx.content_rect());
-                self.ui.docks.float(d.id, r);
+                // Past the edge it has a window of its own.
+                let out = self.ui.docks.is_outside(d.id);
+                if crate::panel_windows::beyond(ctx.content_rect(), p, out) {
+                    self.drag_out(d.id, p, d.grab, size);
+                } else {
+                    let r = fit_float(Rect::from_min_size(p - d.grab, size), ctx.content_rect());
+                    self.ui.docks.float(d.id, r);
+                }
             }
-            // Where it would dock: the area outlined in the accent.
             if let Some(a) = target {
-                let arr = self.ui.docks.arrange(full);
-                let r = arr.areas[a as usize].unwrap_or_else(|| edge_rect(full, a));
-                let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, sid("dock-target")));
-                let q = crate::qt::p();
-                p.rect_filled(r, 0.0, q.accent.gamma_multiply(0.18));
-                p.rect_stroke(r, 0.0, Stroke::new(2.0, q.accent), StrokeKind::Inside);
+                self.outline_area(ctx, full, a);
             } else {
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
@@ -326,6 +345,15 @@ impl App {
                 self.ui.status = FLOAT_HINT.into();
             }
         }
+    }
+
+    /// Where a panel would dock: the area outlined in the accent.
+    fn outline_area(&self, ctx: &egui::Context, full: Rect, a: Area) {
+        let r = self.ui.docks.arrange(full).areas[a as usize].unwrap_or_else(|| edge_rect(full, a));
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, sid("dock-target")));
+        let q = crate::qt::p();
+        p.rect_filled(r, 0.0, q.accent.gamma_multiply(0.18));
+        p.rect_stroke(r, 0.0, Stroke::new(2.0, q.accent), StrokeKind::Inside);
     }
 
     /// A floating dock's window.

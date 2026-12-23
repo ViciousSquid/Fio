@@ -19,7 +19,7 @@ mod asset_browser_ui;
 #[path = "decal_tool_ui.rs"]
 mod decal_tool_ui;
 #[path = "dock_ui.rs"]
-mod dock_ui;
+pub(crate) mod dock_ui;
 pub(crate) use dock_ui::menu_check;
 #[path = "hierarchy_ui.rs"]
 mod hierarchy_ui;
@@ -81,7 +81,7 @@ pub(crate) struct UiState {
     /// The 2D view with the left button down in it.
     pub(crate) pressing: Option<usize>,
     /// The 2D view under the pointer (arrow-key nudges go there).
-    hovered_view: Option<usize>,
+    pub(crate) hovered_view: Option<usize>,
     /// The 2D view last under the pointer.
     last_view: usize,
     /// Snapped right-click point per view (the add-entity menu).
@@ -185,8 +185,14 @@ pub(crate) struct UiState {
     /// The dock windows (`fio_app::docks`), drawn by `dock_ui`.
     pub docks: fio_app::docks::Docks,
     title_drag: Option<dock_ui::TitleDrag>,
+    /// The title of a panel's own window was taken hold of here (points).
+    pub(crate) panel_grab: Option<egui::Pos2>,
+    /// Such a panel is held, with Shift, over this point of Fio's window.
+    pub(crate) panel_over: Option<egui::Pos2>,
+    /// A panel just dropped in: fitted to the window as it is drawn.
+    pub(crate) fit_floating: Option<fio_app::docks::DockId>,
     /// The rect the docks were laid out in last frame.
-    dock_full: Rect,
+    pub(crate) dock_full: Rect,
     /// Each 2D view's label, remade only when the grid size changes.
     labels: [(i64, String); 3],
     /// The Filter menu's groups (edit only; Play shows everything).
@@ -322,6 +328,9 @@ impl UiState {
                 d
             },
             title_drag: None,
+            panel_grab: None,
+            panel_over: None,
+            fit_floating: None,
             dock_full: Rect::NOTHING,
             labels: Default::default(),
             view_filters: Default::default(),
@@ -582,7 +591,7 @@ impl App {
         }
     }
 
-    fn shortcuts(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn shortcuts(&mut self, ui: &mut egui::Ui) {
         if self.gui_editor_keys(ui) {
             return;
         }
@@ -1051,7 +1060,7 @@ impl App {
     pub(crate) fn beside_3d(&self, ctx: &egui::Context, size: egui::Vec2) -> egui::Pos2 {
         let screen = ctx.content_rect();
         let size = size + fio_app::window_place::FRAME;
-        match self.ui.view3d {
+        match self.ui.view3d.filter(|_| !self.ui.docks.is_outside(fio_app::docks::DockId::View3D)) {
             Some(view) => fio_app::window_place::beside(view, screen, size),
             None => screen.center() - size * 0.5,
         }

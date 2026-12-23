@@ -25,7 +25,7 @@ This page walks you through the editor window, the toolbar and the right-click m
 | **Toolbar** (right edge) | The editing tools — see below. |
 | **Bottom bar** | **Grid Size** (how far the 3D view's ground grid reaches, 512 to 16384) and **Cull Dist** (how far you can see, 500 to 20000). The renderer, Classic or Advanced, is chosen in **View > Renderer** (**F11** changes it), and how brushes are drawn (Wireframe, Solid Lit, Textured or Overlay) in **View > Display**. **View > Camera** is Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead. The snap step is not on the bar: **[** and **]** change it. **Play** is on its right. Messages are in the [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console). |
 
-Every panel can be resized, closed, or floated in its own window. A floating panel stays where you put it; hold **Shift** while dragging it to dock it again. **View > Reset Layout** puts everything back. See [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) for the menus and saved layouts.
+Every panel can be resized, closed, or floated in its own window. Drag a floating panel past the edge of Fio's window and it becomes a window of the desktop, which can go on a second monitor; Fio opens it there again next time. Drag it back over Fio to bring it in. A floating panel stays where you put it; hold **Shift** while dragging it to dock it again. **View > Reset Layout** puts everything back. See [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) for the menus and saved layouts.
 
 ### Moving around
 

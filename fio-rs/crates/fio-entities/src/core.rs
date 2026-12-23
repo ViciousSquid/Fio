@@ -29,7 +29,8 @@ pub const HELMETS: [(&str, &str); 3] =
 pub fn helmets_of(variant: &str) -> &'static [&'static str] {
     match variant {
         "" | "<None>" => &["variant1", "<None>", "variant2"],
-        "hazmat" => &["variant2", "<None>"],
+        // (His hood is part of his suit: owner.)
+        "hazmat" => &["variant2"],
         "variant1" => &["<None>", "variant1", "variant2"],
         _ => &[],
     }

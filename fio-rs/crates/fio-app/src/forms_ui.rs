@@ -588,7 +588,8 @@ fn variant_names(kind: &str, variants: &[&'static str]) -> Vec<&'static str> {
 /// what was chosen.
 fn helmet_row(ui: &mut egui::Ui, variant: &str, stored: &str, enabled: bool) -> Option<&'static str> {
     let can = fio_entities::core_types::helmets_of(variant);
-    let own = *can.first()?;
+    // (Nothing to choose for one whose head is always covered.)
+    let own = *can.first().filter(|_| can.len() > 1)?;
     let all: Vec<&'static str> = fio_entities::core_types::HELMETS.iter().map(|h| h.0).filter(|h| can.contains(h)).collect();
     let worn = if can.contains(&stored) { stored } else { own };
     let mut i = all.iter().position(|h| *h == worn).unwrap_or(0);

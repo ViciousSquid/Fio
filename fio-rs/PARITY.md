@@ -274,7 +274,10 @@ looked at in both. Closed then:
 * **Play has the whole window**, or with the console pinned (owner, 2026-12-23) all but a strip under the game with the
   Properties and Console tabs (`Docks::play_split`, `App::pinned_console`). Properties only shows there, live values and
   all. Python keeps all its panels beside the view, in all but kiosk mode.
-* **Panels and tool windows stay inside the main window**; Python's can be dragged out, to a second monitor.
+* **Tool windows stay inside the main window** (Settings, Curves, the logic graph and the like). Panels do not (owner,
+  2026-12-23): one dragged past the window's edge has a window of its own, on another monitor too, dropped back over
+  Fio's it floats or (Shift) docks (`panel_windows`, `Docks::take_out`, `[Layout] panel_windows`). In Play only
+  Properties/Console stays out; Python's all do.
 * **Python's command-line tools** have no Rust version: `fio_to_map.py`, `export_legacy_map.py`, `make_material_maps.py`,
   `procedural_map_gen.py`, `pack_assets.py`, `inside_outside*.py`, `nodraw_outside.py`.
 * **Very old terrain paint** (`texture_stamps`, and `paint_stamps` from before tiling) is kept in the file, not baked on a
@@ -1010,7 +1013,8 @@ follows its entity by UUID through Stop.
   map or setting with it opens as Default, bare-headed in white.) `variant1` is
   called Brute in the windows and stored as before. Any human can go without a
   helmet, or wear the soldier's (`helmet` = `variant1`) or the hazmat hood in
-  the colour of his suit (`variant2`); the hazmat man never the soldier's.
+  the colour of his suit (`variant2`); the hazmat man always wears his hood
+  (owner), whatever a map or setting says. The Brute comes bareheaded.
   Looks only. A picture with the other head is put together as it loads
   (`fio-app::monster_looks`) from the body's and a strip with the head. Fio
   3.6 shows `hazmat` and every colour as the green soldier, and every head as it

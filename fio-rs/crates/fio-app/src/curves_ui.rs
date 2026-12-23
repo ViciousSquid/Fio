@@ -779,7 +779,7 @@ impl App {
         let mut open = true;
         let tall = 720.0f32.min(ctx.content_rect().height() - 90.0);
         // Over the 3D view: the 2D views are where a curve is worked on.
-        let at = self.ui.view3d.map_or(pos2(60.0, 60.0), |v| v.min + vec2(12.0, 12.0));
+        let at = self.ui.view3d.filter(|_| !self.ui.docks.is_outside(fio_app::docks::DockId::View3D)).map_or(pos2(60.0, 60.0), |v| v.min + vec2(12.0, 12.0));
         egui::Window::new("Curves")
             .open(&mut open)
             .default_pos(at)

@@ -38,6 +38,7 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod ai_debug_ui;
+mod panel_windows;
 mod splash;
 mod split_screen;
 mod sysmon_ui;
@@ -350,6 +351,10 @@ pub(crate) struct App {
     mods: ModifiersState,
     pub(crate) last: Instant,
     window: Option<Arc<Window>>,
+    /// The panels in windows of their own, and whether those are kept over
+    /// Fio's (`panel_windows`).
+    pub(crate) panels: Vec<panel_windows::Panel>,
+    pub(crate) panels_front: bool,
     /// The renderer, here between frames; on the render thread (`render`)
     /// while a frame is drawn. `gfx_home` takes it back.
     pub(crate) gfx: Option<Gfx>,
@@ -425,7 +430,7 @@ pub(crate) fn new_context() -> EntityContext {
 
 impl App {
     fn grab(&mut self, on: bool) {
-        if let Some(w) = &self.window {
+        if let Some(w) = self.look_window().cloned() {
             if on {
                 let _ = w
                     .set_cursor_grab(CursorGrabMode::Locked)
@@ -504,7 +509,7 @@ impl App {
 
     /// A mouse move while the mouse is taken: Play's look, or the editor's.
     fn look_delta(&mut self, dx: f64, mut dy: f64) {
-        if !self.grabbed || self.window.as_ref().is_some_and(|w| !w.has_focus()) {
+        if !self.grabbed || self.look_window().is_some_and(|w| !w.has_focus()) {
             return;
         }
         // [Controls] invert_mouse: forward looks down (Play and editor look);
@@ -1279,6 +1284,8 @@ impl App {
             .take_egui_input(&window);
         let ui_span = fio_prof::Scope::new("ui");
         let mut full = ctx.run_ui(input, |ui| {
+            self.claim_panels(ui.ctx());
+            self.console_log.watch_letters(ui.ctx());
             // (Its clock starts when the splash has gone.)
             self.ui.grey = if self.playing() {
                 self.grey = Default::default();
@@ -1293,6 +1300,7 @@ impl App {
             }
             self.draw_ui(ui);
             self.loading_panel(ui.ctx());
+            self.console_log.watch_letters(ui.ctx());
         });
         drop(ui_span);
         self.update_title(&window);
@@ -1314,13 +1322,18 @@ impl App {
             el.exit();
             return;
         }
+        let mut jobs = None;
+        if !self.panels.is_empty() || !self.ui.docks.outside().is_empty() {
+            jobs = Some(ctx.tessellate(std::mem::take(&mut full.shapes), full.pixels_per_point));
+        }
+        let (panels, panels_wait) = self.draw_panels(el);
         // This frame's edits go to the World's owner, applied there while
         // this thread tessellates and takes the renderer back.
         self.send_edits();
-        let jobs = {
+        let jobs = jobs.unwrap_or_else(|| {
             fio_prof::scope!("tessellate");
             ctx.tessellate(full.shapes, full.pixels_per_point)
-        };
+        });
         // Everything up to here ran while the render thread drew the last
         // frame; the renderer comes back now, for this frame's uploads.
         self.render_home();
@@ -1386,6 +1399,7 @@ impl App {
                     }
                     fio_app::grey_start::Grey { amount: self.ui.grey, keep }
                 }),
+                panels,
             };
             self.last_views.clone_from(&frame.views);
             self.frame_sent(now);
@@ -1483,6 +1497,7 @@ impl App {
             || self.scene.aux_lights.measuring()
             || self.opts.max_frames.is_some()
             || self.ui.flying
+            || panels_wait.is_zero()
             || full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
@@ -1495,7 +1510,7 @@ impl App {
             let ui = full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
-                .map(|v| v.repaint_delay)
+                .map(|v| v.repaint_delay.min(panels_wait))
                 .filter(|d| *d < std::time::Duration::from_secs(3600));
             if let Some(next) = ui {
                 el.set_control_flow(ControlFlow::WaitUntil(now + next));
@@ -1596,10 +1611,14 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
         // (The splash's window has events too.)
-        let Some(window) = self.window.clone().filter(|w| w.id() == id) else {
+        let panel = self.panels.iter().position(|p| p.window.id() == id);
+        let Some(window) = panel.map(|i| self.panels[i].window.clone()).or(self.window.clone()).filter(|w| w.id() == id) else {
             return;
         };
         if self.loading_takes(&ev) {
+            return;
+        }
+        if panel.is_some_and(|i| self.panel_event(i, &ev)) {
             return;
         }
         // Keys the app takes before egui: Play's Esc and pause-menu keys,
@@ -1671,7 +1690,11 @@ impl ApplicationHandler for App {
             _ => true,
         };
         if to_egui {
-            if let Some(st) = self.egui_state.as_mut() {
+            let state = match panel {
+                Some(i) => self.panels.get_mut(i).map(|p| &mut p.state),
+                None => self.egui_state.as_mut(),
+            };
+            if let Some(st) = state {
                 let r = st.on_window_event(&window, &ev);
                 if r.repaint {
                     window.request_redraw();
@@ -2125,6 +2148,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         mods: ModifiersState::empty(),
         last: Instant::now(),
         window: None,
+        panels: Vec::new(),
+        panels_front: false,
         gfx: None,
         render: render_thread::RenderThread::new(),
         view_ids: [egui::TextureId::default(); gfx::UI_VIEWS],
@@ -2627,6 +2652,8 @@ fn main() {
         mods: ModifiersState::empty(),
         last: Instant::now(),
         window: None,
+        panels: Vec::new(),
+        panels_front: false,
         gfx: None,
         render: render_thread::RenderThread::new(),
         view_ids: [egui::TextureId::default(); gfx::UI_VIEWS],

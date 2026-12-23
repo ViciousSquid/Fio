@@ -826,7 +826,7 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     let cells2 = columns(r.row(92.0), &[Some(92.0), Some(92.0), Some(92.0), None], 6.0);
     let mut heads = Vec::new();
     for (i, (helmet, _)) in HELMETS.iter().enumerate() {
-        if can.contains(helmet) {
+        if can.len() > 1 && can.contains(helmet) {
             heads.push((*helmet, picture(4 + i, Look { helmet, ..look }, [140, 140])));
         }
     }

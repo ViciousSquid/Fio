@@ -87,6 +87,17 @@ pub struct Dock {
     pub visible: bool,
     /// Its window's rect while floating.
     pub floating: Option<Rect>,
+    /// Floating outside Fio's window, in one of its own: where on the
+    /// screens (`floating` keeps the place it goes back to inside).
+    pub out: Option<Out>,
+}
+
+/// A window of a panel's own on the desktop, in pixels: its outer corner
+/// (`None`: wherever the desktop puts it) and its inside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Out {
+    pub at: Option<(i32, i32)>,
+    pub size: (u32, u32),
 }
 
 /// A separator between areas, dragged to resize them (4 px, as Qt's).
@@ -265,7 +276,7 @@ impl Docks {
     /// `ui.py`'s arrangement for this layout.
     pub fn new(layout: ViewLayout) -> Docks {
         let hammer = layout == ViewLayout::Hammer;
-        let dock = |id, area| Dock { id, area, visible: true, floating: None };
+        let dock = |id, area| Dock { id, area, visible: true, floating: None, out: None };
         let mut docks = vec![dock(DockId::Scene, Area::Left), dock(DockId::View3D, Area::Centre)];
         if hammer {
             // 3D and Top, then Front and Side.
@@ -382,9 +393,26 @@ impl Docks {
         out
     }
 
-    /// The floating docks, in drawing order.
+    /// The docks floating inside Fio's window, in drawing order.
     pub fn floating(&self) -> Vec<(DockId, Rect)> {
-        self.docks.iter().filter(|d| d.visible).filter_map(|d| d.floating.map(|r| (d.id, r))).collect()
+        self.docks.iter().filter(|d| d.visible && d.out.is_none()).filter_map(|d| d.floating.map(|r| (d.id, r))).collect()
+    }
+
+    /// The docks in windows of their own.
+    pub fn outside(&self) -> Vec<(DockId, Out)> {
+        self.docks.iter().filter(|d| d.visible).filter_map(|d| d.out.map(|o| (d.id, o))).collect()
+    }
+
+    pub fn is_outside(&self, id: DockId) -> bool {
+        self.get(id).is_some_and(|d| d.visible && d.out.is_some())
+    }
+
+    /// Give the dock a window of its own at `out`.
+    pub fn take_out(&mut self, id: DockId, out: Out) {
+        if let Some(d) = self.get_mut(id) {
+            d.floating.get_or_insert(Rect::from_min_size(pos2(80.0, 80.0), egui::vec2(420.0, 480.0)));
+            (d.out, d.visible) = (Some(out), true);
+        }
     }
 
     /// Whether the dock is on screen (docked and its area's shown tab, or
@@ -404,10 +432,11 @@ impl Docks {
         }
     }
 
-    /// Float in its own window at `rect`.
+    /// Float at `rect` in Fio's window.
     pub fn float(&mut self, id: DockId, rect: Rect) {
         if let Some(d) = self.get_mut(id) {
             d.floating = Some(rect);
+            d.out = None;
             d.visible = true;
         }
     }
@@ -426,6 +455,7 @@ impl Docks {
         }
         let d = self.get_mut(id).unwrap();
         d.floating = None;
+        d.out = None;
         d.visible = true;
         self.current[area as usize] = Some(id);
     }
@@ -758,7 +788,7 @@ impl Docks {
                 return;
             }
             let floating = (nums.len() == 4).then(|| Rect::from_min_size(pos2(nums[0], nums[1]), egui::vec2(nums[2].max(1.0), nums[3].max(1.0))));
-            restored.push(Dock { id, area, visible: f[2] == "1", floating });
+            restored.push(Dock { id, area, visible: f[2] == "1", floating, out: None });
         }
         // The layout's docks, in the saved order, then any it did not save.
         let mut docks: Vec<Dock> = restored.into_iter().filter(|d| self.get(d.id).is_some()).collect();
@@ -791,6 +821,43 @@ impl Docks {
         }
     }
 
+    fn outside_key(&self) -> &'static str {
+        match self.layout {
+            ViewLayout::Radiant => "panel_windows",
+            ViewLayout::Hammer => "panel_windows_hammer",
+        }
+    }
+
+    /// The panels' own windows, as `[Layout] panel_windows` keeps them:
+    /// `key,width,height,x,y;...` (`-`: no place).
+    fn outside_value(&self) -> String {
+        let one = |d: &Dock| {
+            let o = d.out?;
+            let (x, y) = o.at.map_or(("-".into(), "-".into()), |(x, y)| (x.to_string(), y.to_string()));
+            Some(format!("{},{},{},{x},{y}", d.id.key(), o.size.0, o.size.1))
+        };
+        self.docks.iter().filter_map(one).collect::<Vec<_>>().join(";")
+    }
+
+    /// What [`Docks::outside_value`] wrote; an entry that makes no sense is
+    /// left out (its dock floats inside).
+    fn apply_outside(&mut self, v: &str) {
+        for e in v.split(';') {
+            let f: Vec<&str> = e.split(',').map(str::trim).collect();
+            let [key, w, h, x, y] = f[..] else { continue };
+            let (Some(id), Ok(w), Ok(h)) = (DockId::from_key(key), w.parse::<u32>(), h.parse::<u32>()) else { continue };
+            if (100..=16384).contains(&w) && (80..=16384).contains(&h) {
+                let was = self.get(id).map(|d| (d.visible, d.floating.is_some()));
+                if let Some((visible, true)) = was {
+                    self.take_out(id, Out { at: x.parse().ok().zip(y.parse().ok()), size: (w, h) });
+                    if !visible {
+                        self.close(id);
+                    }
+                }
+            }
+        }
+    }
+
     fn navigation_key(&self) -> &'static str {
         match self.layout {
             ViewLayout::Radiant => "navigation",
@@ -803,6 +870,9 @@ impl Docks {
         use crate::settings::{get_ini, parse_bool};
         if let Some(v) = get_ini(text, LAYOUT_SECTION, self.docks_key()) {
             self.apply_value(&v);
+        }
+        if let Some(v) = get_ini(text, LAYOUT_SECTION, self.outside_key()) {
+            self.apply_outside(&v);
         }
         if let Some(w) = get_ini(text, LAYOUT_SECTION, self.navigation_key()).and_then(|v| Wide::parse(&v)) {
             self.navigation = w;
@@ -838,6 +908,8 @@ impl Docks {
         let t = set_ini(&t, LAYOUT_SECTION, CONSOLE_PINNED_KEY, if self.console_pinned { "True" } else { "False" });
         let t = set_ini(&t, LAYOUT_SECTION, CONSOLE_HEIGHT_KEY, &format!("{:.3}", self.console_frac));
         let t = set_ini(&t, LAYOUT_SECTION, self.navigation_key(), &self.navigation.to_value());
+        let out = self.outside_value();
+        let t = if out.is_empty() && crate::settings::get_ini(&t, LAYOUT_SECTION, self.outside_key()).is_none() { t } else { set_ini(&t, LAYOUT_SECTION, self.outside_key(), &out) };
         set_ini(&t, LAYOUT_SECTION, self.docks_key(), &self.to_value())
     }
 }
@@ -845,6 +917,42 @@ impl Docks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_outside_is_remembered_and_comes_back_in() {
+        for layout in [ViewLayout::Radiant, ViewLayout::Hammer] {
+            let mut d = Docks::new(layout);
+            assert!(!d.store_ini("").contains("panel_windows"));
+            let out = Out { at: Some((-1500, 60)), size: (700, 900) };
+            d.take_out(DockId::Properties, out);
+            d.take_out(DockId::Assets, Out { at: None, size: (500, 400) });
+            assert!(d.floating().is_empty() && d.is_showing(DockId::Properties) && d.is_outside(DockId::Properties));
+            assert!(!d.tabs(Area::Below).contains(&DockId::Properties));
+            let ini = d.store_ini("");
+            let mut e = Docks::new(layout);
+            e.load_ini(&ini);
+            assert_eq!(e.outside(), d.outside());
+            // Closed, it opens again where it was.
+            e.close(DockId::Properties);
+            assert!(!e.is_outside(DockId::Properties));
+            let mut f = Docks::new(layout);
+            f.load_ini(&e.store_ini(&ini));
+            assert!(!f.is_outside(DockId::Properties));
+            f.set_visible(DockId::Properties, true);
+            assert!(f.outside().contains(&(DockId::Properties, out)));
+            // Its Dock button, and a drop inside.
+            f.toggle_float(DockId::Properties, Rect::NOTHING);
+            f.float(DockId::Assets, Rect::from_min_size(pos2(5.0, 5.0), egui::vec2(300.0, 200.0)));
+            assert!(f.outside().is_empty() && f.floating().len() == 1);
+            let mut g = Docks::new(layout);
+            g.load_ini(&f.store_ini(&ini));
+            assert!(g.outside().is_empty());
+            for bad in ["x", "properties,1,1,0,0", "properties,700,x,0,0", "nobody,700,700,0,0", ";;"] {
+                g.apply_outside(bad);
+                assert!(g.outside().is_empty(), "{bad}");
+            }
+        }
+    }
 
     #[test]
     fn a_pinned_console_shares_plays_window_and_is_remembered() {

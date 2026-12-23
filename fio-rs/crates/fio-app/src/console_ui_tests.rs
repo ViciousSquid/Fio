@@ -155,3 +155,33 @@ fn the_filter_button_opens_the_column_and_a_box_hides_its_lines() {
     p.click(button.center());
     assert!(!p.app.ui.console.hide_open);
 }
+
+/// The letters' picture was made anew: the log is laid out again.
+#[test]
+fn the_log_follows_the_letters_picture() {
+    let (ctx, mut log) = (egui::Context::default(), crate::console_ui::LogCache::default());
+    let mut pass = |size: f32| {
+        ctx.run_ui(Default::default(), |ui| {
+            log.watch_letters(ui.ctx());
+            for k in 0..40 {
+                let font = egui::FontId::proportional(size + k as f32 * 0.5);
+                ui.fonts_mut(|f| f.layout_no_wrap("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".into(), font, egui::Color32::WHITE));
+            }
+            log.watch_letters(ui.ctx());
+        })
+        .textures_delta
+        .clear();
+        (log.letters, log.names_rev)
+    };
+    let mut last = pass(12.0);
+    assert_eq!(last.1, 0);
+    for n in 1..400 {
+        let now = pass(12.0 + n as f32 * 20.0 % 300.0 + n as f32 * 0.01);
+        assert_eq!(now.1 > last.1, last.0 > 0.8, "{last:?} {now:?}");
+        if now.1 > 0 {
+            return;
+        }
+        last = now;
+    }
+    panic!("the picture never filled: {last:?}");
+}

@@ -3301,3 +3301,10 @@ screen with it pinned was looked at.
 **The Default human's pictures (owner, 2026-12-23):** in `human/custom`: the hood (`helmet_variant2`) redrawn as part of the suit,
 in the body's pixels; gloves to the forearm and clean arms, made again from the Brute's; no white rim on the muzzle flash; the
 player's back (`no_pack`) without the blotches. The overhead pictures are as they were. Brute and Hazmat still have the old hood.
+
+**Panels in windows of their own (owner, 2026-12-23):** `fio-app::panel_windows`. Each is a viewport of the one egui context and a
+surface of the one renderer, drawn after Fio's window with every frame, without waiting for its own screen. Each window takes its
+own changes to the letters' picture in turn, since egui may draw it anew between two of them; the console's kept words are laid
+out again then (`LogCache::watch_letters`; they could show wrong letters before, in one window too). Tried on X11 only, with
+openbox: out, back in, Shift to dock, restart, Play, the 3D view's look. On Wayland the desktop moves the window, so dropping it
+back in is by its Dock button. The title keeps the map's name in Play. Hazmat's hood cannot be taken off.

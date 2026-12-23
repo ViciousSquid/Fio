@@ -1324,8 +1324,29 @@ impl GpuPool {
     }
 }
 
+/// What a panel's own window shows this frame.
+pub struct PanelFrame {
+    pub id: fio_app::docks::DockId,
+    pub prims: Vec<egui::ClippedPrimitive>,
+    pub ppp: f32,
+    /// Its inside, in pixels.
+    pub size: (u32, u32),
+    /// What changed since the window drawn before it.
+    pub textures: egui::TexturesDelta,
+}
+
+struct PanelSurface {
+    id: fio_app::docks::DockId,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+}
+
 pub struct Gfx {
     surface: wgpu::Surface<'static>,
+    /// The windows of panels outside Fio's ([`Gfx::add_panel`]).
+    panels: Vec<PanelSurface>,
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
     /// The start's grey ([`Gfx::frame`]).
     grey: Option<fio_app::grey_start::GreyPass>,
     pub device: wgpu::Device,
@@ -2440,6 +2461,10 @@ impl Gfx {
             marks,
             passes,
             surface,
+            panels: Vec::new(),
+            instance,
+            adapter_info: adapter.get_info(),
+            adapter,
             device,
             queue,
             config,
@@ -2527,7 +2552,6 @@ impl Gfx {
             uploaded_last: 0,
             views_drawn_last: 0,
             view_work: ViewWork::default(),
-            adapter_info: adapter.get_info(),
         };
         // Every view target has its egui texture id from the start, so the
         // UI can place a view without the renderer (on the render thread);
@@ -2542,6 +2566,79 @@ impl Gfx {
     /// [`SECOND_SLOT`]).
     pub fn view_ids(&self) -> [egui::TextureId; UI_VIEWS] {
         std::array::from_fn(|i| self.targets[i].as_ref().expect("made in new").id)
+    }
+
+    /// Make ready to draw into a panel's own window; false if this card
+    /// cannot.
+    pub fn add_panel(&mut self, id: fio_app::docks::DockId, window: Arc<Window>) -> bool {
+        let size = window.inner_size();
+        let Ok(surface) = self.instance.create_surface(window) else { return false };
+        let caps = surface.get_capabilities(&self.adapter);
+        // The interface's pipeline is made for one format.
+        if !caps.formats.contains(&self.config.format) {
+            return false;
+        }
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            // Fio's window waits for its screen; a second wait would hold it up.
+            present_mode: wgpu::PresentMode::AutoNoVsync,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: Vec::new(),
+            ..self.config.clone()
+        };
+        surface.configure(&self.device, &config);
+        self.remove_panel(id);
+        self.panels.push(PanelSurface { id, surface, config });
+        true
+    }
+
+    pub fn remove_panel(&mut self, id: fio_app::docks::DockId) {
+        self.panels.retain(|p| p.id != id);
+    }
+
+    /// The panels' windows, after the views they show have been drawn.
+    fn draw_panels(&mut self, frames: &[PanelFrame]) {
+        for f in frames {
+            self.take_textures(&f.textures);
+            let Some(p) = self.panels.iter_mut().find(|p| p.id == f.id) else { continue };
+            if (p.config.width, p.config.height) != f.size {
+                (p.config.width, p.config.height) = f.size;
+                p.surface.configure(&self.device, &p.config);
+            }
+            let mut got = None;
+            for _ in 0..2 {
+                match p.surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                        got = Some(t);
+                        break;
+                    }
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => p.surface.configure(&self.device, &p.config),
+                    _ => break,
+                }
+            }
+            let Some(frame) = got else { continue };
+            let sd = egui_wgpu::ScreenDescriptor { size_in_pixels: [p.config.width, p.config.height], pixels_per_point: f.ppp };
+            let mut enc = self.device.create_command_encoder(&Default::default());
+            let user = self.egui.update_buffers(&self.device, &self.queue, &mut enc, &f.prims, &sd);
+            let view = frame.texture.create_view(&Default::default());
+            {
+                let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("panel"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLASSIC_BG), store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+                self.egui.render(&mut pass.forget_lifetime(), &f.prims, &sd);
+            }
+            self.queue.submit(user.into_iter().chain([enc.finish()]));
+            self.queue.present(frame);
+        }
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -3839,6 +3936,21 @@ impl Gfx {
         resolved
     }
 
+    fn take_textures(&mut self, textures: &egui::TexturesDelta) {
+        for (id, deltas) in &textures.set {
+            for delta in deltas.iter() {
+                self.egui.update_texture(&self.device, &self.queue, *id, delta);
+            }
+        }
+    }
+
+    fn free_textures(&mut self, mut textures: egui::TexturesDelta) {
+        for id in &textures.free {
+            self.egui.free_texture(id);
+        }
+        textures.clear();
+    }
+
     /// Draw one frame: the views whose content changed into their targets,
     /// then the egui output onto the surface. With `capture`, read it back.
     pub fn frame(
@@ -3850,6 +3962,7 @@ impl Gfx {
         ppp: f32,
         capture: bool,
         grey: Option<fio_app::grey_start::Grey>,
+        mut panels: Vec<PanelFrame>,
     ) -> Option<Capture> {
         self.pending.append(textures);
         self.presented = None;
@@ -3859,17 +3972,23 @@ impl Gfx {
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 self.surface.configure(&self.device, &self.config);
+                // (Minimised or covered: the panels' windows may not be.)
+                if !panels.is_empty() {
+                    let textures = std::mem::take(&mut self.pending);
+                    self.take_textures(&textures);
+                    let mut enc = self.device.create_command_encoder(&Default::default());
+                    self.draw_views(&mut enc, views, generation);
+                    self.queue.submit([enc.finish()]);
+                    self.draw_panels(&panels);
+                    self.free_textures(textures);
+                    panels.drain(..).for_each(|p| self.free_textures(p.textures));
+                }
                 return None;
             }
         };
         let acquired = acquire.elapsed();
         let textures = std::mem::take(&mut self.pending);
-        for (id, deltas) in &textures.set {
-            for delta in deltas.iter() {
-                self.egui
-                    .update_texture(&self.device, &self.queue, *id, delta);
-            }
-        }
+        self.take_textures(&textures);
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.draw_views(&mut enc, views, generation);
         let sd = egui_wgpu::ScreenDescriptor {
@@ -3938,11 +4057,9 @@ impl Gfx {
         self.queue.submit(user.into_iter().chain([enc.finish()]));
         // Only now: freeing destroys the texture, and this frame may have
         // drawn one it lets go of (the pause menu's backdrop, on Exit).
-        let mut textures = textures;
-        for id in &textures.free {
-            self.egui.free_texture(id);
-        }
-        textures.clear();
+        self.draw_panels(&panels);
+        self.free_textures(textures);
+        panels.drain(..).for_each(|p| self.free_textures(p.textures));
         if let Some(buf) = readback {
             let slice = buf.slice(..);
             slice.map_async(wgpu::MapMode::Read, |_| {});
