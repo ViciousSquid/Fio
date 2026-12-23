@@ -23,6 +23,7 @@ use fio_app::user_paths::saves_dir;
 use fio_format::savegame as doc;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
+use fio_sim::game_host::KeptApart;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -79,7 +80,7 @@ enum Base {
 type Ids = Option<std::sync::Arc<fio_editor::ids::Mended>>;
 
 enum Job {
-    Write { path: PathBuf, full: Map, mode: String, base: Base, root: PathBuf, origin: Origin, mended: Ids },
+    Write { path: PathBuf, full: Map, kept: KeptApart, mode: String, base: Base, root: PathBuf, origin: Origin, mended: Ids },
     /// Read a save, whose map is not open yet.
     Read { path: PathBuf, serial: u64 },
     /// Decide what a save restores, reading it first if need be.
@@ -277,10 +278,11 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             .unwrap_or_else(|_| Err("an internal error".to_string()))
     };
     match job {
-        Job::Write { path, full, mode, base, root, origin, mended } => {
-            let (mut full, mut warning, mut used) = (Some(full), None, String::new());
+        Job::Write { path, full, kept, mode, base, root, origin, mended } => {
+            let (mut full, mut warning, mut used) = (Some((full, kept)), None, String::new());
             let result = caught(&mut || {
-                let full = full.take().expect("the snapshot");
+                let (mut full, kept) = full.take().expect("the snapshot");
+                kept.put_in(&mut full);
                 if let Base::World(base, identity) = &base {
                     let save = doc::bigworld_save(full, base, identity.clone());
                     used = format!("{}/{}", doc::SAVE_MODE_DELTA, doc::WORLD_MODE_BIGWORLD);
@@ -484,18 +486,17 @@ impl App {
             self.log("Error", "save: no active play session.");
             return false;
         };
-        let (full, base) = if s.saves_by_cell() {
+        // (What the game's code keeps is made text by the thread that writes.)
+        let (full, kept, base) = if s.saves_by_cell() {
             s.changes_here(&mut self.ed.world);
-            let (full, base, identity) = s.capture_cells(&self.ed.world, &map, &saved_at);
-            (full, Base::World(base, identity))
+            let ((full, base, identity), kept) = s.capture_apart(|s| s.capture_cells(&self.ed.world, &map, &saved_at));
+            (full, kept, Base::World(base, identity))
         } else {
-            (
-                s.capture_save(&self.ed.world, &map, &saved_at),
-                Base::File(self.ed.path.clone()),
-            )
+            let (full, kept) = s.capture_apart(|s| s.capture_save(&self.ed.world, &map, &saved_at));
+            (full, kept, Base::File(self.ed.path.clone()))
         };
         self.saves.writing.push(path.clone());
-        self.saves.send(Job::Write { path, full, mode, base, root: self.root.clone(), origin, mended: self.ed.mended.clone() });
+        self.saves.send(Job::Write { path, full, kept, mode, base, root: self.root.clone(), origin, mended: self.ed.mended.clone() });
         true
     }
 
