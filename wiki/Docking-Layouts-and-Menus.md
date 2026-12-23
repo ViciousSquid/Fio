@@ -28,7 +28,7 @@ The same right-click menu lists every button with a tick. Untick one to take it 
 
 ### The 2D views
 
-**File > Settings… > Editor > Layout** (*new in 4.0*) chooses between **Radiant-inspired**, one 2D Views panel with Top, Side and Front tabs, and **Hammer-inspired**, where Top, Side and Front are panels of their own.
+**File > Settings… > Editor > Layout** (*new in 4.0*) chooses between **Radiant-inspired**, one 2D Views panel with Top, Side and Front tabs, and **Hammer-inspired**, where Top, Side and Front are panels of their own, all on show at once: Top across, Side and Front beneath it. It changes as soon as you press OK.
 
 ### Tool windows
 

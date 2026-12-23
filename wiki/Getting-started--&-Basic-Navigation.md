@@ -35,7 +35,7 @@ Every panel can be resized, closed, or floated in its own window. A floating pan
 | **Move** | **W A S D** while holding the right mouse button; **Space** and **C** go up and down, **Shift** is faster | — |
 | **Zoom** | Mouse wheel (moves forwards and back) | Mouse wheel (zooms at the cursor) |
 | **Freelook** | **Z** toggles it on and off (Esc releases the mouse) | — |
-| **Switch view** | — | **Ctrl+Tab** cycles the Top, Side and Front tabs |
+| **Switch view** | — | **Ctrl+Tab** cycles the Top, Side and Front tabs (in the Hammer-inspired layout all three are on show) |
 
 ## The toolbar
 

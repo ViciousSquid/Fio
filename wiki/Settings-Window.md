@@ -56,7 +56,7 @@ One list: **Property Editor**, **Toolbar**, **Both** or **None**. Which parts of
 
 | Choice | What it does |
 |---|---|
-| **Hammer-inspired** | Top, Side and Front are each a window of their own, which can float separately. |
+| **Hammer-inspired** | Top, Side and Front all at once, each a panel of its own, which can float separately. |
 | **Radiant-inspired** | One 2D view, with Top, Side and Front tabs. The default. |
 
 Key: `[View] layout_2d` (`hammer` or `radiant`).
