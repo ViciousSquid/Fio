@@ -3,6 +3,11 @@
 **The frozen build is `a58bff66`.** Later commits add three things the owner approved after the freeze (`STATUS.md`): a map's
 own death screen, the player seen in cutscenes, and a bar element for GUIs. This report is about the frozen build.
 
+**One fault in the frozen build, found and mended since:** when a map runs so many console commands at once that they take
+more than a tenth of a second, the rest wait for the next frame, and up to a frame's ticks went by before them; none should
+(`finish_ticks`, `fio-app/src/main.rs`). It came out of a Windows test that failed once on a slow disk; that failure itself was
+the test's, which did not wait.
+
 What changed since the last frozen build (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
 has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: `wiki/`.
 
