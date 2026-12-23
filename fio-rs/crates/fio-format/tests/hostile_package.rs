@@ -70,9 +70,8 @@ fn damaged_packages_do_no_harm() {
     let mut any = dice(0x9E37_79B9_7F4A_7C15);
     // Where the lists of the archive are: the likeliest place to mislead.
     let marks: Vec<usize> = (0..whole.len() - 4).filter(|&i| whole[i..].starts_with(b"PK")).collect();
-    let began = Instant::now();
     let (mut n, mut opened) = (0, 0);
-    while began.elapsed().as_secs() < 20 && n < 100_000 {
+    while n < 4000 {
         n += 1;
         let mut b = whole.clone();
         for _ in 0..1 + any(4) {

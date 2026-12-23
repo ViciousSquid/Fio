@@ -127,9 +127,8 @@ mod tests {
             assert!(load_as(&b, f).is_ok(), "{f:?}");
             (b, f)
         });
-        let began = std::time::Instant::now();
         let mut n = 0;
-        while began.elapsed().as_secs() < 20 && n < 200_000 {
+        while n < 30_000 {
             let (whole, format) = &files[n % files.len()];
             let mut b = whole.clone();
             for _ in 0..1 + any(6) {

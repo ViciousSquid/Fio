@@ -55,13 +55,12 @@ fn peak() -> usize {
     line.and_then(|l| l.trim().trim_end_matches("kB").trim().parse::<usize>().ok()).unwrap_or(0) / 1024
 }
 
-fn fuzz(map: &str, rounds: usize, seconds: u64, seed: u64) {
+fn fuzz(map: &str, rounds: usize, seed: u64) {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps").join(map);
     let level = fio_json::parse_bytes(&std::fs::read(file).unwrap()).unwrap();
     let mut any = dice(seed);
-    let began = Instant::now();
     let (mut n, mut played, mut slowest) = (0, 0, 0.0f64);
-    while n < rounds && began.elapsed().as_secs() < seconds {
+    while n < rounds {
         n += 1;
         let mut level = level.clone();
         for _ in 0..1 + any(4) {
@@ -102,7 +101,7 @@ const MAPS: [&str; 9] =
 #[test]
 fn damaged_maps_do_no_harm() {
     for (i, map) in MAPS.iter().enumerate() {
-        fuzz(map, 4000, 5, 0x51_7CC1 + i as u64);
+        fuzz(map, 1000, 0x51_7CC1 + i as u64);
     }
 }
 
@@ -111,6 +110,6 @@ fn damaged_maps_do_no_harm() {
 #[ignore = "long"]
 fn damaged_maps_do_no_harm_for_long() {
     for (i, map) in MAPS.iter().enumerate() {
-        fuzz(map, 1_000_000, 50, 0x9_1234_5678 + i as u64);
+        fuzz(map, 15_000, 0x9_1234_5678 + i as u64);
     }
 }

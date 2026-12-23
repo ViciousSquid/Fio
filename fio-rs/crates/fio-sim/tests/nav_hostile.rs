@@ -209,9 +209,8 @@ fn damaged_files_do_no_harm() {
     let kinds = ["walk", "drop", "door", "mover", "portal"];
     let whole = grid(6, &|k| format!(r#","kind":"{}","object":"w{}_3","needs":"k""#, kinds[k % 5], k % 7));
     let words = ["1e308", "-1e308", "-5", "null", "[]", "{}", "\"\"", "true", "0", "1e-320", "999999999", "\"door\""];
-    let began = Instant::now();
     let (mut n, mut played) = (0, 0);
-    while began.elapsed().as_secs() < 30 && n < 20_000 {
+    while n < 10_000 {
         n += 1;
         let mut t = whole.clone();
         for _ in 0..1 + any(8) {

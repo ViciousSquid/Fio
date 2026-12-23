@@ -1758,7 +1758,7 @@ impl App {
 /// The app's icon (`assets/icon.ico`), for the window's bar and the taskbar.
 fn window_icon(root: &std::path::Path) -> Option<winit::window::Icon> {
     let bytes = fio_sim::assets::Assets::new(root).bytes("assets/icon.ico")?;
-    let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let image = fio_sim::pictures::load(&bytes).ok()?.to_rgba8();
     let (w, h) = image.dimensions();
     winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
 }

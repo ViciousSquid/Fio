@@ -73,6 +73,18 @@ fn threads() -> usize {
     tasks.flatten().filter(|t| std::fs::read_to_string(t.path().join("comm")).is_ok_and(|n| n.starts_with("fio-game-helper"))).count()
 }
 
+/// None is left, or in a moment: one that has been waited for may still be
+/// in the system's list.
+fn none_left() -> bool {
+    (0..500).any(|_| {
+        let none = threads() == 0;
+        if !none {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        none
+    })
+}
+
 fn resident() -> usize {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
@@ -100,7 +112,7 @@ fn stop_in_the_middle_of_a_job_leaves_nothing() {
             let began = Instant::now();
             drop(s);
             assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
-            assert_eq!(threads(), 0);
+            assert!(none_left());
             after.push(resident());
         }
         assert!(after[11] < after[3] + 64, "{after:?} MB for {help}");
@@ -116,7 +128,7 @@ fn a_helper_that_never_ends_ends_the_game_and_not_the_play() {
     assert!(!s.game.as_ref().unwrap().running());
     assert!(!s.take_game_log().is_empty(), "it is said");
     assert!(began.elapsed().as_secs() < 10, "{:?}", began.elapsed());
-    assert_eq!(threads(), 0);
+    assert!(none_left());
 }
 
 #[test]
@@ -147,7 +159,7 @@ fn two_plays_at_once_and_a_save_loaded_over_a_job() {
         assert!(s.game.as_ref().unwrap().running());
     }
     drop((a, b));
-    assert_eq!(threads(), 0);
+    assert!(none_left());
 }
 
 /// A game that asks again and again who of 4000 sees whom, all of them near,
