@@ -36,9 +36,11 @@ pub const MAP_MAY: &[&str] = &[
 
 /// `USER_ONLY_COMMANDS`: what only the user may: it writes a file or a
 /// setting, ends the program or the Play, or waits for the user's hand.
-pub const USER_ONLY: [&str; 14] = [
+pub const USER_ONLY: [&str; 15] = [
     // (It records the navigation of the user's own map.)
     "nav_record",
+    // (The picture is for whoever makes the map.)
+    "nav_show",
     "bind", "r_renderer", "phys_mode", "vsync", "r_vsync", "quit", "botdebug", "monsterdebug", "condump",
     "r_nativekiosk", "play", "stop", "pick",
 ];

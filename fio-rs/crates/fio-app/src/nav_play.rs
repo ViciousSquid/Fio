@@ -41,6 +41,11 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
+    /// The mesh that is recorded, if one is.
+    pub fn recorded_mesh(&self) -> Option<&str> {
+        (!self.patrol).then_some(&*self.mesh)
+    }
+
     fn net(&self) -> Option<Net> {
         let mut net = mesh_net(self.nav.mesh(&self.mesh)?);
         if self.patrol {
@@ -69,6 +74,7 @@ impl App {
     /// Play has begun: the map's navigation goes with it.
     pub(crate) fn nav_to_play(&mut self) {
         self.ui.nav.play = None;
+        self.ui.nav.show.begin();
         let nav = self.ed.navigation.clone();
         if let Some(s) = self.session.as_mut() {
             s.set_navigation(&self.ed.world, nav);
@@ -90,6 +96,8 @@ impl App {
         if let Err(e) = went {
             self.ui.console.toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
         }
+        // (Its keys are its own from this moment.)
+        self.nav_see();
     }
 
     /// Before the session goes to its own thread: what recording shows.
@@ -118,14 +126,11 @@ impl App {
         let feet = [body.pos.x, body.pos.y - body.half.y, body.pos.z].map(f64::from);
         let cam = self.play_cam.unwrap_or(self.cam);
         // A few of the nodes near by each frame: which are behind a wall.
-        let eye = fio_math::DVec3::new(f64::from(cam.pos[0]), f64::from(cam.pos[1]), f64::from(cam.pos[2]));
         let near: Vec<(String, P3)> = nav.mesh(&mesh).into_iter().flat_map(|m| &m.nodes).filter(|n| fio_nav::distance(n.pos, feet) < NEAR).map(|n| (n.id.clone(), n.pos)).collect();
         let turn = self.session.as_ref().unwrap().ticks as usize;
         for i in 0..near.len().min(12) {
             let (id, p) = &near[(turn * 12 + i) % near.len()];
-            let to = fio_math::DVec3::new(p[0], p[1] + 4.0, p[2]) - eye;
-            let far = to.length().max(1e-6);
-            if self.surface_at(eye, to / far).is_some_and(|(p, _)| (p - eye).length() < far - 10.0) {
+            if self.nav_behind_wall(cam.pos, *p) {
                 hidden.insert(id.clone());
             } else {
                 hidden.remove(id);
@@ -134,6 +139,14 @@ impl App {
         let f = cam.forward();
         let heading = f64::from(f[2]).atan2(f64::from(f[0]));
         self.ui.nav.play = Some(Shown { nav, mesh, patrol, paused, told, solids, hidden, feet, heading });
+    }
+
+    /// Whether a node at `p` is behind something from `eye`.
+    pub(crate) fn nav_behind_wall(&mut self, eye: [f32; 3], p: P3) -> bool {
+        let eye = fio_math::DVec3::from_array(eye.map(f64::from));
+        let to = fio_math::DVec3::new(p[0], p[1] + 4.0, p[2]) - eye;
+        let far = to.length().max(1e-6);
+        self.surface_at(eye, to / far).is_some_and(|(p, _)| (p - eye).length() < far - 10.0)
     }
 
     /// F9, F10 and F11 while recording: whether it was one of them.

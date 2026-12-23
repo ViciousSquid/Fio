@@ -128,6 +128,7 @@ mod nav_edit;
 mod nav_guide;
 mod nav_panel;
 mod nav_play;
+mod nav_show;
 mod nav_ui;
 #[cfg(test)]
 mod nav_ui_tests;
@@ -695,6 +696,7 @@ impl App {
         let second = self.split.shown.as_ref().map(|two| two.ears);
         self.audio_frame(if first || !player { cam } else { ears }, second, true);
         self.nav_see();
+        self.nav_show_see();
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -1748,7 +1750,7 @@ impl App {
             if k == KeyCode::Escape && !repeat && free && self.gui_play.close() {
                 return true;
             }
-            return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
+            return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat) || self.nav_show_key(k, repeat);
         }
         if self.looking() && k == KeyCode::Escape {
             self.stop_look();

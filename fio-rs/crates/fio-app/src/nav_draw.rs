@@ -316,6 +316,44 @@ pub(crate) fn draw_recorded(p: &Painter, space: Space, net: &Net, hidden: &std::
     }
 }
 
+/// Whole nets over the game, as the 3D view has them in the editor: what is
+/// behind a wall is faint.
+pub(crate) fn draw_shown<'a>(p: &Painter, space: Space, nets: &[&Net], hidden: &std::collections::HashSet<String>, portals: impl Iterator<Item = &'a [P3; 4]>) {
+    let s = Sheet { space, p };
+    for net in nets {
+        let see = |i: usize| if hidden.contains(&net.dots[i].id) { BEHIND } else { 1.0 };
+        for l in net.lines.iter().filter(|l| l.kind != LinkKind::Portal) {
+            let (a, b) = net.ends(l);
+            let seen = [see(l.a), see(l.b)];
+            let c = if l.on { net.colour } else { faded(net.colour, 0.45) };
+            s.way(a, b, c, 1.0, net.dash(l), seen);
+            if l.one_way || l.kind == LinkKind::Drop {
+                s.arrow(a, b, faded(c, seen[0].min(seen[1])));
+            }
+        }
+        for (i, d) in net.dots.iter().enumerate() {
+            s.dot(d.pos, net.shape, 1.0, faded(net.colour, if d.on { 0.95 } else { 0.35 } * see(i)), Stroke::new(1.5, faded(DARK, see(i))));
+        }
+    }
+    for corners in portals {
+        if let Some(mut points) = corners.iter().map(|c| s.space.at(*c)).collect::<Option<Vec<_>>>() {
+            points.push(points[0]);
+            p.add(Shape::line(points, Stroke::new(3.0, PORTAL)));
+        }
+    }
+}
+
+impl Net {
+    /// How a link's line is broken: one that is off, or of those that fly.
+    fn dash(&self, l: &Line) -> Option<[f32; 2]> {
+        match l.kind {
+            _ if !l.on => Some([2.0, 5.0]),
+            _ if self.flies && self.shape == Look::Round => Some([8.0, 5.0]),
+            _ => None,
+        }
+    }
+}
+
 impl App {
     /// Which of the 3D view's dots are behind something: a few looked at a
     /// frame, those longest left first.
@@ -372,11 +410,6 @@ impl App {
         for net in others.chain(edited) {
             let mine = edited.is_some_and(|e| e.on == net.on);
             let chosen = |p: Pick| mine && nav.picked.contains(&p);
-            let dash = |l: &Line| match l.kind {
-                _ if !l.on => Some([2.0, 5.0]),
-                _ if net.flies && net.shape == Look::Round => Some([8.0, 5.0]),
-                _ => None,
-            };
             for l in &net.lines {
                 let (a, b) = net.ends(l);
                 if l.kind == LinkKind::Portal {
@@ -389,7 +422,7 @@ impl App {
                     s.way(a, b, Color32::WHITE, if space.is_3d() { 1.9 } else { 3.2 }, None, [1.0; 2]);
                     s.way(a, b, c, if space.is_3d() { 1.0 } else { 1.6 }, None, [1.0; 2]);
                 } else {
-                    s.way(a, b, c, 1.0, dash(l), seen);
+                    s.way(a, b, c, 1.0, net.dash(l), seen);
                 }
                 if l.one_way || l.kind == LinkKind::Drop {
                     s.arrow(a, b, faded(c, seen[0].min(seen[1])));

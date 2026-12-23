@@ -203,3 +203,62 @@ fn the_steps_go_on_as_the_mesh_does_and_it_is_saved_with_the_map() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
     let _ = std::fs::remove_dir_all(&w.dir);
 }
+
+#[test]
+fn in_play_n_and_the_brackets_show_navigation_and_leave_the_grid_alone() {
+    use winit::keyboard::KeyCode::{BracketLeft, BracketRight, KeyN, F9};
+    let mut w = Window::new("show");
+    let ids = &mut fio_format::ids::OsUuids;
+    assert!(w.app.nav_edit("Add nodes", 0, |n| {
+        for m in &mut n.meshes[..2] {
+            m.add_node([0.0; 3], ids);
+        }
+        true
+    }));
+    let a = &mut w.app;
+    let shown = |a: &App| (a.ui.nav.show.on, a.ui.nav.show.choice.clone());
+    let grid = a.ed.grid.size;
+    assert!(!a.app_key(KeyN, false), "the editor's own, while editing");
+    a.toggle_play();
+    assert!(a.playing());
+    // (No key is left for the grid's shortcuts to see.)
+    assert!(!shown(a).0 && a.app_key(BracketRight, false));
+    let first = shown(a);
+    assert!(first.0);
+    assert!(a.app_key(BracketRight, false) && shown(a).1 != first.1);
+    assert!(a.app_key(BracketRight, true), "held, it does not run on");
+    assert!(a.app_key(BracketLeft, false) && shown(a) == first);
+    assert!(a.app_key(KeyN, false) && !shown(a).0);
+    a.app_key(KeyN, false);
+    assert_eq!(a.ed.grid.size, grid);
+    // The user's own `bind` of one keeps it.
+    a.tools.binds.push(("N".into(), "help".into()));
+    a.app_key(KeyN, false);
+    assert!(shown(a).0);
+    // Stop and Play keep what was chosen.
+    a.toggle_play();
+    a.toggle_play();
+    assert_eq!(shown(a), first);
+    // A word is as good as a key; one that is not there changes nothing.
+    a.cmd_nav_show("small creatures");
+    assert!(shown(a).0 && shown(a).1 != first.1);
+    let was = shown(a);
+    a.cmd_nav_show("patrols");
+    assert_eq!(shown(a), was, "this map has none");
+
+    // F9 pauses the recorder, and only then is not split screen.
+    a.nav_record(crate::nav_ui::Record::Patrol);
+    let state = |a: &App| {
+        let s = a.session.as_ref().unwrap();
+        (s.nav_recorder().is_some_and(|r| r.paused), s.players.len())
+    };
+    assert_eq!(state(a), (false, 1));
+    assert!(a.app_key(F9, false));
+    assert_eq!(state(a), (true, 1));
+    a.session.as_mut().unwrap().nav_finish();
+    a.nav_see();
+    assert!(a.ui.nav.play.is_none());
+    assert!(a.app_key(F9, false));
+    assert_eq!(state(a).1, 2);
+    let _ = std::fs::remove_dir_all(&w.dir);
+}

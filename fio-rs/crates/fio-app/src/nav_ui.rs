@@ -232,6 +232,8 @@ pub(crate) struct NavUi {
     pub record_next: Option<Record>,
     /// What Play is recording, as it is shown there.
     pub play: Option<crate::nav_play::Shown>,
+    /// What of navigation is seen in Play.
+    pub show: crate::nav_show::Show,
     /// Dots of the 3D view behind something, and the eye they were looked at
     /// from.
     pub unseen: HashMap<String, (bool, [f32; 3])>,
@@ -280,6 +282,22 @@ pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
         flies: m.flies(),
         dots,
         lines,
+    }
+}
+
+/// (Its name is not in it: that takes the World, [`App::path_name`].)
+pub(crate) fn path_net(p: &Path) -> Net {
+    let dots = p.stops.iter().map(|s| Dot { id: s.id.clone(), pos: s.pos, on: true, portal: false }).collect();
+    let line = |(a, b): (usize, usize)| Line { id: p.stops[a].id.clone(), a, b, one_way: true, kind: LinkKind::Walk, on: true };
+    Net {
+        on: On::Path(p.kind, p.id().into()),
+        name: String::new(),
+        colour: path_colour(p.kind),
+        shape: if p.kind == PathKind::Patrol { Shape::Diamond } else { Shape::Square },
+        visible: true,
+        flies: true,
+        dots,
+        lines: p.legs().map(line).collect(),
     }
 }
 
@@ -368,7 +386,7 @@ impl App {
     /// Another map is open: read its navigation.
     pub(crate) fn nav_map_changed(&mut self) {
         let old = std::mem::take(&mut self.ui.nav);
-        self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, ..Default::default() };
+        self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, show: old.show.kept(), ..Default::default() };
         let Some(path) = self.ed.path.clone() else { return };
         match fio_nav::load(&self.root, &path) {
             Ok(nav) => {
@@ -458,18 +476,7 @@ impl App {
         }
         paths.sort_by_key(|p| p.kind == PathKind::Mover);
         for p in &paths {
-            let dots = p.stops.iter().map(|s| Dot { id: s.id.clone(), pos: s.pos, on: true, portal: false }).collect();
-            let line = |(a, b): (usize, usize)| Line { id: p.stops[a].id.clone(), a, b, one_way: true, kind: LinkKind::Walk, on: true };
-            nets.push(Net {
-                on: On::Path(p.kind, p.id().into()),
-                name: String::new(),
-                colour: path_colour(p.kind),
-                shape: if p.kind == PathKind::Patrol { Shape::Diamond } else { Shape::Square },
-                visible: !nav.hidden.contains(p.id()),
-                flies: true,
-                dots,
-                lines: p.legs().map(line).collect(),
-            });
+            nets.push(Net { visible: !nav.hidden.contains(p.id()), ..path_net(p) });
         }
         nav.paths = paths;
         for net in &mut nets {
