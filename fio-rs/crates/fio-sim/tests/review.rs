@@ -79,3 +79,17 @@ fn the_start_reports_a_death_after_an_earlier_thing_is_removed() {
     }
 }
 
+/// "Add terrain on top" puts the new terrain's lowest ground 32 units above
+/// the highest ground of the one under it, at any Scale.
+#[test]
+fn a_terrain_added_on_top_of_a_scaled_one_is_just_above_it() {
+    use fio_sim::terrain::{edit, Terrain};
+    for scale in [1.0, 2.0, 4.0] {
+        let mut rec = edit::new_terrain("a");
+        edit::set_mesh_scale(&mut rec, scale);
+        let top = edit::on_top(&rec, "b").expect("one on top");
+        let under = Terrain::from_dict(&rec).unwrap().own_range()[1];
+        let over = Terrain::from_dict(&top).unwrap().own_range()[0];
+        assert!((over - (under + 32.0)).abs() <= 2.0, "Scale {scale}x: its lowest ground is at {over}, the highest under it at {under}");
+    }
+}
