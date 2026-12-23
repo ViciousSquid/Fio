@@ -1,7 +1,7 @@
 # For the audit: Fio 4.0, frozen 23 December 2026
 
-**The frozen build is `fcc57162`.** Later commits only change documents, unless said here. It takes the place of `a58bff66`; what
-came between, `git log a58bff66..fcc57162`, all asked for by the owner:
+**The frozen build is `2db7d6ca`.** Later commits only change documents, unless said here. It takes the place of `a58bff66`; what
+came between, `git log a58bff66..2db7d6ca`, all asked for by the owner:
 
 | | Where |
 |---|---|
