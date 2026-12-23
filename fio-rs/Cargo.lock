@@ -980,6 +980,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fio-nav"
+version = "0.1.0"
+dependencies = [
+ "fio-format",
+ "fio-geometry",
+ "fio-json",
+ "fio-math",
+ "fio-physics",
+ "fio-world",
+]
+
+[[package]]
 name = "fio-par"
 version = "0.1.0"
 dependencies = [
