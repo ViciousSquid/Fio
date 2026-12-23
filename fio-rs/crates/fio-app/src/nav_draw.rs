@@ -290,6 +290,32 @@ fn mid(a: P3, b: P3) -> P3 {
     std::array::from_fn(|k| (a[k] + b[k]) * 0.5)
 }
 
+/// What is being recorded, over the game: dots behind a wall are left out,
+/// and what is new (`told`) is in yellow.
+pub(crate) fn draw_recorded(p: &Painter, space: Space, net: &Net, hidden: &std::collections::HashSet<String>, told: Option<&fio_nav::record::Told>) {
+    let s = Sheet { space, p };
+    let seen = |i: usize| if hidden.contains(&net.dots[i].id) { 0.0 } else { 1.0 };
+    for l in &net.lines {
+        let (a, b) = net.ends(l);
+        let see = [seen(l.a), seen(l.b)];
+        if see == [0.0; 2] || l.kind == LinkKind::Portal {
+            continue;
+        }
+        if told.is_some_and(|t| t.link == l.id) {
+            s.way(a, b, OFFER, 1.0, Some([7.0, 6.0]), [1.0; 2]);
+        } else {
+            s.way(a, b, net.colour, 1.0, None, see);
+        }
+        if l.one_way {
+            s.arrow(a, b, net.colour);
+        }
+    }
+    for (i, d) in net.dots.iter().enumerate().filter(|(i, _)| seen(*i) > 0.0) {
+        let new = told.is_some_and(|t| t.nodes.contains(&net.dots[i].id));
+        s.dot(d.pos, net.shape, 1.0, faded(net.colour, 0.85), if new { Stroke::new(3.0, OFFER) } else { Stroke::new(1.5, DARK) });
+    }
+}
+
 impl App {
     /// Which of the 3D view's dots are behind something: a few looked at a
     /// frame, those longest left first.

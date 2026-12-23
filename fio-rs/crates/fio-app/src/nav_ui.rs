@@ -226,7 +226,7 @@ pub(crate) struct NavUi {
     pub filed: Option<Arc<Navigation>>,
     /// Record as soon as Play starts.
     pub record_next: Option<Record>,
-    /// Whether what is recorded was asked for from the bar, for the way back.
+    /// What Play is recording, as it is shown there.
     pub play: Option<crate::nav_play::Shown>,
     /// Dots of the 3D view behind something, and the eye they were looked at
     /// from.
@@ -755,6 +755,11 @@ impl NavUi {
     /// The map as it was last read, if it was.
     pub fn scene_now(&self) -> Option<&Scene> {
         self.scene.as_ref().map(|s| &*s.1)
+    }
+
+    /// Something else that suggestions come from has changed.
+    pub fn advise_anew(&mut self) {
+        self.advised = None;
     }
 
     pub fn stale(&mut self) {

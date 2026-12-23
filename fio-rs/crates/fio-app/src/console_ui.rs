@@ -302,11 +302,11 @@ impl App {
     /// works in Play too; the properties do not.
     pub(crate) fn properties_dock(&mut self, ui: &mut egui::Ui, body: Rect, playing: bool) {
         let inner = body.shrink(6.0);
-        let mut tab = if self.ui.nav.tab { 2 } else { self.ui.console_tab as usize };
+        let mut tab = if self.ui.nav.tab && !playing { 2 } else { self.ui.console_tab as usize };
         let was = tab;
         let w = ui
             .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-                qt::vertical_tab_bar(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Console", "Navigation"], &mut tab)
+                qt::vertical_tab_bar_in(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Console", "Navigation"], &mut tab, inner.height())
             })
             .inner;
         if tab != was {
