@@ -436,7 +436,7 @@ pub const ACCEPTED: &[&str] = &[
     // The players.
     "ss",
     // The AI (`ai_debug_ui.rs`).
-    "monsterdebug", "botdebug", "nav_record",
+    "monsterdebug", "botdebug", "nav_record", "nav_show",
 ];
 
 /// Python's commands this console does not run, and why: each works on a
@@ -458,7 +458,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
 /// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
 /// sending a monster somewhere.
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame", "nav_record"];
+pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame", "nav_record", "nav_show"];
 
 pub use fio_logic::commands::{user_only, USER_ONLY};
 
@@ -622,6 +622,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["buddha"], "- Toggle buddha mode (health cannot go below 2)"),
         (&["noclip"], "- Toggle noclip"),
         (&["nav_record"], "[mesh|patrol|pause|resume|undo|node|stop] - Record navigation as you walk"),
+        (&["nav_show"], "[on|off|toggle|next|prev|all|patrols|movers|mesh] - See the navigation in Play"),
         (&["notarget"], "- Toggle notarget (monsters ignore the player)"),
         (&["missing"], "[clear] - List every file asked for this session and not found; missing clear forgets them"),
     ]),

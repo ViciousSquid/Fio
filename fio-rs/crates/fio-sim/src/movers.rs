@@ -153,6 +153,12 @@ fn flag(rec: &Map, key: &str) -> bool {
     rec.get(key).is_some_and(Value::truthy)
 }
 
+/// Whether a place is in the world: a speed or a distance out of all sense
+/// takes nothing further, nor to a place that is no number.
+fn in_world(at: [f64; 3]) -> bool {
+    at.iter().all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
+}
+
 /// Python's float `%` (the result takes the divisor's sign).
 fn py_mod(a: f64, b: f64) -> f64 {
     let r = a % b;
@@ -773,6 +779,9 @@ impl MoverTable {
 
     /// `_store_one` for a mover row.
     fn store_mover(&mut self, row: usize, new: [f64; 3]) {
+        if !in_world(new) {
+            return;
+        }
         self.movers[row].pos = new;
         if let Some(t) = self.movers[row].twin {
             self.doors[t as usize].pos = new;
@@ -782,6 +791,9 @@ impl MoverTable {
 
     /// `_store_one` for a door row.
     fn store_door(&mut self, row: usize, new: [f64; 3]) {
+        if !in_world(new) {
+            return;
+        }
         self.doors[row].pos = new;
         if let Some(t) = self.doors[row].twin {
             self.movers[t as usize].pos = new;

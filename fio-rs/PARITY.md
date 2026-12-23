@@ -1116,3 +1116,36 @@ plays as before.
 * **Checked against Python**: every recorded session still agrees, but for the
   value `OnSpawn` has now, which the comparisons allow for (`io_table.rs`,
   `gui_screens.rs`), and two tooltips (`io_registry.rs`).
+
+## Navigation (Rust only)
+
+`fio-nav` (documents, routes, checks, recorder), `fio-ai/src/nav.rs` (monsters following), `fio-sim/src/nav.rs`
+(Play: wires, recording, saves), `fio-editor/src/{navigation,paths}.rs` (edits with undo), `fio-app/src/nav_*.rs`
+(tab, bar, drawing, guide, Play's display).
+
+* One file per map, `navigation/<map>.json`: meshes, nodes and links, each with a UUID. Never written by Play. A map
+  without one plays bit for bit as before.
+* Orders say where, a mesh how: a route is looked for only when the straight way is blocked; at most 8 monsters look
+  for one in a tick. A door or lift that is stuck is left alone for about 20 s, then tried again.
+* Under a gravity volume monsters go as before. The recorder does not link jumps: monsters cannot.
+* No tests: paged worlds, flying by mesh, investigating by mesh, routes over terrain, portals that move.
+
+## A game's own code (Rust only)
+
+* It is called at the end of every tick: first what happened, in order, then `tick`. Its commands are held to what a
+  LogicCommand may run. A save keeps its state (up to 16 MB).
+* The interpreter does not exist until an installed game asks for it.
+* Unsaved work is kept (`autosave_ui.rs`) before such a game is played.
+
+## What files and maps may do (Rust only)
+
+* A file that asks for absurd amounts is refused, not tried: the limits are in `wiki/Map-format-(.json).md`. Pictures go
+  through `fio-sim/src/pictures.rs`, sounds through `fio-audio/src/library.rs`.
+* A path or link out of the project is not followed, but for `assets`, `maps`, `cutscenes` and `navigation` themselves.
+* Every console command is in `MAP_MAY` or `USER_ONLY` (`fio-logic/src/commands.rs`). View settings a map changes are
+  put back at Stop (`view_hold.rs`).
+
+## Barrels
+
+* A physics object dropped, thrown or struck at more than 450 units a second is damaged, and at 950 goes off at once.
+  Impact damage, unticked, stops it.

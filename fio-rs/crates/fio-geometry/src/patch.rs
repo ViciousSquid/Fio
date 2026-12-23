@@ -112,7 +112,7 @@ pub fn grid(patch: &Map) -> Option<Grid> {
         return None;
     }
     let pts = patch.get("points")?.as_array()?;
-    if pts.len() != (w * h) as usize {
+    if w.checked_mul(h) != i64::try_from(pts.len()).ok() {
         return None;
     }
     let mut points = Vec::with_capacity(pts.len());
@@ -264,7 +264,7 @@ pub fn surface(g: &Grid, su: usize, sv: usize) -> (usize, usize, Vec<DVec3>) {
 
 /// `surface_points(patch)` at the patch's own subdivisions.
 pub fn surface_points(patch: &Map) -> Option<(usize, usize, Vec<DVec3>)> {
-    let g = grid(patch)?;
+    let g = grid(patch).filter(Grid::is_patch)?;
     let (su, sv) = subdivisions(patch);
     Some(surface(&g, su, sv))
 }
@@ -317,7 +317,7 @@ fn grid_triangles(rows: usize, cols: usize) -> Vec<[usize; 3]> {
 /// along a direction it runs straight), zero-area triangles left out.
 pub fn collision_triangles(brush: &Map) -> Vec<([DVec3; 3], DVec3)> {
     let Some(patch) = brush.get(KEY).and_then(Value::as_object) else { return Vec::new() };
-    let Some(g) = grid(patch) else { return Vec::new() };
+    let Some(g) = grid(patch).filter(Grid::is_patch) else { return Vec::new() };
     let (su, sv) = subdivisions(patch);
     let su = if straight(&g, false, 1e-6) { 1 } else { su.min(COLLISION_SUBDIVISIONS) };
     let sv = if straight(&g, true, 1e-6) { 1 } else { sv.min(COLLISION_SUBDIVISIONS) };

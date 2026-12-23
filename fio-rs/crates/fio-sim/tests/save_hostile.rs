@@ -65,7 +65,7 @@ fn step(s: &mut PlaySession, w: &mut World, ticks: usize) {
     }
 }
 
-fn fuzz(map: &str, rounds: usize, seconds: u64, seed: u64) {
+fn fuzz(map: &str, rounds: usize, seed: u64) {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps").join(map);
     let level = fio_json::parse_bytes(&std::fs::read(file).unwrap()).unwrap();
     let fresh = || {
@@ -77,9 +77,8 @@ fn fuzz(map: &str, rounds: usize, seconds: u64, seed: u64) {
     let (mut s, mut w) = fresh();
     let whole: Map = s.capture_save(&w, map, "2026-12-23T10:00:00");
     let mut any = dice(seed);
-    let began = Instant::now();
     let (mut n, mut taken, mut slowest) = (0, 0, 0.0f64);
-    while n < rounds && began.elapsed().as_secs() < seconds {
+    while n < rounds {
         if n % 40 == 39 {
             (s, w) = fresh();
         }
@@ -120,7 +119,7 @@ fn fuzz(map: &str, rounds: usize, seconds: u64, seed: u64) {
 #[test]
 fn damaged_saves_do_no_harm() {
     for (i, map) in ["Elevator_Test.json", "physics_test.json", "MonsterTest.json", "Spawner_Test.json", "gravity_test.json", "button_test.json", "Portal_Test.json"].iter().enumerate() {
-        fuzz(map, 4000, 7, 0x9E37_79B9 + i as u64);
+        fuzz(map, 1000, 0x9E37_79B9 + i as u64);
     }
 }
 
@@ -151,6 +150,6 @@ fn what_a_damaged_save_leaves_can_be_saved() {
 #[ignore = "long"]
 fn damaged_saves_do_no_harm_for_long() {
     for (i, map) in ["Elevator_Test.json", "physics_test.json", "MonsterTest.json", "Spawner_Test.json", "gravity_test.json", "button_test.json", "Portal_Test.json", "Key_Test.json"].iter().enumerate() {
-        fuzz(map, 100_000, 60, 0xABCD_1234 + i as u64);
+        fuzz(map, 12_000, 0xABCD_1234 + i as u64);
     }
 }

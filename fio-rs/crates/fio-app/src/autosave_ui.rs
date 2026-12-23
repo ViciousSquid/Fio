@@ -13,6 +13,15 @@ impl App {
         self.autosave.every = autosave::interval(&self.ui.settings.read_text());
     }
 
+    /// The map or its navigation is not as it was saved.
+    fn has_unsaved_work(&self) -> bool {
+        self.ed.is_modified() || self.nav_unsaved()
+    }
+
+    fn nav_beside_autosave(&self) -> Option<autosave::Beside> {
+        self.ui.nav.broken.is_none().then(|| autosave::Beside { root: self.root.clone(), nav: self.ed.navigation.clone() })
+    }
+
     /// Once a frame: hear of the writes finished, take one if it is due
     /// (`autosave`; never in Play, whose world is the game's), and ask to be
     /// woken for the next.
@@ -26,12 +35,12 @@ impl App {
         if self.playing() || self.owner.away() {
             return;
         }
-        let state = self.ed.is_modified().then_some((self.ed.revision, self.ui.view_filters.level_version));
+        let state = self.has_unsaved_work().then_some((self.ed.revision, self.ui.view_filters.level_version));
         let now = Instant::now();
         if self.autosave.due(state, now) {
             self.write_view_filters();
             let path = self.autosave.path(&self.root, self.ed.path.as_deref());
-            self.autosave.queue(path, self.ed.level_data());
+            self.autosave.queue(path, self.ed.level_data(), self.nav_beside_autosave());
         }
         if self.autosave.busy() {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -58,7 +67,7 @@ impl App {
         self.write_view_filters();
         let path = self.autosave.path(&self.root, self.ed.path.as_deref());
         let result = match self.ed.level_data() {
-            fio_json::Value::Object(level) => autosave::write(&path, &level),
+            fio_json::Value::Object(level) => autosave::write_all(&path, &level, self.nav_beside_autosave().as_ref()),
             _ => Err("no map".into()),
         };
         let written = result.is_ok();
@@ -71,7 +80,7 @@ impl App {
     /// user's unsaved work with it. So it is in the autosave file first,
     /// also when the periodic autosave is off.
     pub(crate) fn keep_work_from_code(&mut self) {
-        let runs = self.ui.settings.prefs.run_game_code && self.ed.is_modified();
+        let runs = self.ui.settings.prefs.run_game_code && self.has_unsaved_work();
         // (A scripted run leaves no files behind.)
         if !runs || self.untouched_generated() || self.opts.max_frames.is_some() {
             return;
@@ -96,7 +105,7 @@ impl App {
         if self.session.is_some() {
             self.toggle_play();
         }
-        if !self.ed.is_modified() {
+        if !self.has_unsaved_work() {
             return None;
         }
         let path = self.autosave_now();

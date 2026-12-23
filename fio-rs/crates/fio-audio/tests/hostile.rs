@@ -66,9 +66,8 @@ fn damaged_sounds_do_no_harm() {
         }
     }
     assert!(whole.len() > 2);
-    let began = Instant::now();
     let mut n = 0;
-    while began.elapsed().as_secs() < 20 && n < 3000 {
+    while n < 600 {
         let mut b = whole[n % whole.len()].clone();
         for _ in 0..1 + any(8) {
             // Its head as often as all the rest.

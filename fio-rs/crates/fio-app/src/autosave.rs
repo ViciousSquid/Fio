@@ -1,10 +1,12 @@
 //! Autosave (`MainWindow.setup_autosave`, `_write_autosave`,
 //! `_autosave_path`): while the map has unsaved changes a copy of it is
 //! written beside the maps every few minutes, by a thread of its own. The
-//! map's own file and its unsaved flag are left alone. The app's side is
+//! map's own file and its unsaved flag are left alone. Its navigation is
+//! written with it, under the copy's name, so that opening the copy finds it. The app's side is
 //! `autosave_ui.rs`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -75,6 +77,35 @@ pub fn write(path: &Path, level: &Map) -> Result<(), String> {
     Ok(())
 }
 
+/// The navigation of an autosaved map: `None` when it has none.
+pub struct Beside {
+    pub root: PathBuf,
+    pub nav: Option<Arc<fio_nav::Navigation>>,
+}
+
+impl Beside {
+    /// Write it for the autosave at `map`: `navigation/<its name>.json`,
+    /// never the map's own file.
+    fn write(&self, map: &Path) -> Result<(), String> {
+        let doc = match &self.nav {
+            Some(nav) => nav.clone(),
+            // What an earlier autosave had is not this one's.
+            None if matches!(fio_nav::load(&self.root, map), Ok(None)) => return Ok(()),
+            None => Arc::default(),
+        };
+        fio_nav::save(&self.root, map, &doc).map(|_| ())
+    }
+}
+
+/// Write a map and what goes beside it. (`None`: its navigation could not
+/// be read, so nothing is known of it.)
+pub fn write_all(path: &Path, level: &Map, beside: Option<&Beside>) -> Result<(), String> {
+    write(path, level)?;
+    beside.map_or(Ok(()), |b| b.write(path))
+}
+
+type Job = (PathBuf, Map, Option<Beside>);
+
 /// The folder autosaves go in: the project's `maps`, or the user's.
 pub fn folder(root: &Path) -> PathBuf {
     user_paths::maps_dir(root)
@@ -92,7 +123,7 @@ pub struct Autosave {
     waiting: Option<Instant>,
     /// What the last autosave held (the caller's word for the map's state).
     saved: Option<(u64, u64)>,
-    writer: Option<(Sender<(PathBuf, Map)>, Receiver<Done>)>,
+    writer: Option<(Sender<Job>, Receiver<Done>)>,
     /// Writes not yet heard of.
     busy: usize,
     untitled: Option<String>,
@@ -134,17 +165,17 @@ impl Autosave {
         path(&folder(root), map, key)
     }
 
-    /// Encode and write `level` on the autosave thread.
-    pub fn queue(&mut self, path: PathBuf, level: Value) {
+    /// Encode and write `level`, and its navigation, on the autosave thread.
+    pub fn queue(&mut self, path: PathBuf, level: Value, beside: Option<Beside>) {
         let Value::Object(level) = level else { return };
         let (send, _) = self.writer.get_or_insert_with(|| {
-            let (send, jobs) = channel::<(PathBuf, Map)>();
+            let (send, jobs) = channel::<Job>();
             let (said, done) = channel();
             std::thread::Builder::new()
                 .name("fio-autosave".into())
                 .spawn(move || {
-                    for (path, level) in jobs {
-                        let result = write(&path, &level);
+                    for (path, level, beside) in jobs {
+                        let result = write_all(&path, &level, beside.as_ref());
                         if said.send((path, result)).is_err() {
                             break;
                         }
@@ -153,7 +184,7 @@ impl Autosave {
                 .expect("autosave thread");
             (send, done)
         });
-        if send.send((path, level)).is_ok() {
+        if send.send((path, level, beside)).is_ok() {
             self.busy += 1;
         }
     }
@@ -226,7 +257,7 @@ mod tests {
         let file = dir.join("maps/x_autosave.json");
         let mut a = Autosave::default();
         let level = fio_json::parse(r#"{"version": 1, "brushes": [], "things": []}"#).unwrap();
-        a.queue(file.clone(), level.clone());
+        a.queue(file.clone(), level.clone(), None);
         let done = a.finished(Duration::from_secs(20));
         assert_eq!(done, vec![(file.clone(), Ok(()))]);
         assert!(!a.busy());
@@ -236,7 +267,7 @@ mod tests {
         // A folder where the file should be: said, not lost.
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir_all(&file).unwrap();
-        a.queue(file.clone(), level);
+        a.queue(file.clone(), level, None);
         assert!(a.finished(Duration::from_secs(20))[0].1.is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

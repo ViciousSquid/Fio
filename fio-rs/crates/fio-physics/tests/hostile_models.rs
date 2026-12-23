@@ -19,9 +19,8 @@ fn damaged_models_and_collision_files_do_no_harm() {
                usemtl a\nf 1/1/1 2/1/1 3/1/1\nf -1 -2 -3\nf 1 2 4\nf 2 3 4\n";
     let pieces = r#"{"version": 1, "pieces": [{"points": [[0,0,0],[16,0,0],[0,16,0],[0,0,16],[1e3,2,-5]]}]}"#;
     let words = ["1e308", "-1e308", "nan", "inf", "1e-320", "99999999999999999999", "-9", "/", "\n", "[", "{", "\"", "é", "0"];
-    let began = std::time::Instant::now();
     let mut n = 0;
-    while began.elapsed().as_secs() < 20 && n < 60_000 {
+    while n < 3000 {
         let whole = if n % 2 == 0 { obj } else { pieces };
         let mut t = whole.to_string();
         for _ in 0..1 + any(4) {

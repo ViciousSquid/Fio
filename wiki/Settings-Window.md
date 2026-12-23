@@ -31,7 +31,7 @@ Key: `[View] layout_2d` (`hammer` or `radiant`).
 | **Enable Autosave** | | `[Editor] autosave_enabled` |
 | **Interval (min):** | 5–60 | `[Editor] autosave_interval` |
 
-Autosave writes the open map to an autosave file in the `maps` folder, only when it has unsaved changes. The time runs from the first unsaved change.
+Autosave writes the open map to an autosave file in the `maps` folder, only when it has unsaved changes. The time runs from the first unsaved change. *New in 4.0:* the map's [navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation) is autosaved with it, as `navigation/<map name>-<key>_autosave.json`. Open the autosaved map and its navigation comes with it.
 
 ### 3D View
 

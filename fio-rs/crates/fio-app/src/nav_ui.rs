@@ -232,6 +232,8 @@ pub(crate) struct NavUi {
     pub record_next: Option<Record>,
     /// What Play is recording, as it is shown there.
     pub play: Option<crate::nav_play::Shown>,
+    /// What of navigation is seen in Play.
+    pub show: crate::nav_show::Show,
     /// Dots of the 3D view behind something, and the eye they were looked at
     /// from.
     pub unseen: HashMap<String, (bool, [f32; 3])>,
@@ -280,6 +282,22 @@ pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
         flies: m.flies(),
         dots,
         lines,
+    }
+}
+
+/// (Its name is not in it: that takes the World, [`App::path_name`].)
+pub(crate) fn path_net(p: &Path) -> Net {
+    let dots = p.stops.iter().map(|s| Dot { id: s.id.clone(), pos: s.pos, on: true, portal: false }).collect();
+    let line = |(a, b): (usize, usize)| Line { id: p.stops[a].id.clone(), a, b, one_way: true, kind: LinkKind::Walk, on: true };
+    Net {
+        on: On::Path(p.kind, p.id().into()),
+        name: String::new(),
+        colour: path_colour(p.kind),
+        shape: if p.kind == PathKind::Patrol { Shape::Diamond } else { Shape::Square },
+        visible: true,
+        flies: true,
+        dots,
+        lines: p.legs().map(line).collect(),
     }
 }
 
@@ -368,8 +386,10 @@ impl App {
     /// Another map is open: read its navigation.
     pub(crate) fn nav_map_changed(&mut self) {
         let old = std::mem::take(&mut self.ui.nav);
-        self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, ..Default::default() };
-        let Some(path) = self.ed.path.clone() else { return };
+        self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, show: old.show.kept(), ..Default::default() };
+        // (A package's map is no file: it goes by its name in there.)
+        let member = self.package.as_ref().and(self.saves.world.as_ref()).map(PathBuf::from);
+        let Some(path) = self.ed.path.clone().or(member) else { return };
         match fio_nav::load(&self.root, &path) {
             Ok(nav) => {
                 let nav = nav.map(Arc::new);
@@ -381,6 +401,16 @@ impl App {
                 self.ui.nav.broken = Some(e);
             }
         }
+    }
+
+    /// Its file does not hold it as it is: edited, or the file could not be
+    /// written when the map was saved.
+    pub(crate) fn nav_unsaved(&self) -> bool {
+        let same = match (&self.ed.navigation, &self.ui.nav.filed) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        !same && self.ui.nav.broken.is_none()
     }
 
     /// The map was saved as `path`: its navigation beside it. What went
@@ -458,18 +488,7 @@ impl App {
         }
         paths.sort_by_key(|p| p.kind == PathKind::Mover);
         for p in &paths {
-            let dots = p.stops.iter().map(|s| Dot { id: s.id.clone(), pos: s.pos, on: true, portal: false }).collect();
-            let line = |(a, b): (usize, usize)| Line { id: p.stops[a].id.clone(), a, b, one_way: true, kind: LinkKind::Walk, on: true };
-            nets.push(Net {
-                on: On::Path(p.kind, p.id().into()),
-                name: String::new(),
-                colour: path_colour(p.kind),
-                shape: if p.kind == PathKind::Patrol { Shape::Diamond } else { Shape::Square },
-                visible: !nav.hidden.contains(p.id()),
-                flies: true,
-                dots,
-                lines: p.legs().map(line).collect(),
-            });
+            nets.push(Net { visible: !nav.hidden.contains(p.id()), ..path_net(p) });
         }
         nav.paths = paths;
         for net in &mut nets {
@@ -676,7 +695,7 @@ impl App {
         let long = places.windows(2).max_by(|a, b| fio_nav::distance(a[0], a[1]).total_cmp(&fio_nav::distance(b[0], b[1])));
         let (eye, mid) = match long.map(|w| (w[0], w[1])).filter(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) > 16.0) {
             Some((a, b)) => (self.nav_behind(a, b), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * 0.5)),
-            None => (self.nav_eye(mid, back), mid),
+            None => (self.nav_before(mid).unwrap_or_else(|| self.nav_eye(mid, back)), mid),
         };
         let to = fio_math::DVec3::from_array(mid) - eye;
         self.cam.pos = [eye.x as f32, eye.y as f32, eye.z as f32];
@@ -694,6 +713,34 @@ impl App {
         from + d * clear
     }
 
+    /// Look at the portal of these two that is further off: `portal`, and the
+    /// one it leads to; at the link's end itself where they are gone.
+    pub(crate) fn nav_other_side(&mut self, portal: &str, ends: (P3, P3)) {
+        let known = fio_nav::scene::portals_of(&self.ed.world);
+        let at = |id: &str| known.iter().find(|p| p.id == id);
+        let pair = at(portal).and_then(|p| Some((p.pos, at(p.to.as_deref()?)?.pos)));
+        let (a, b) = pair.unwrap_or(ends);
+        let near = |p: P3| fio_nav::distance(p, self.cam.pos.map(f64::from));
+        let to = if near(a) < near(b) { b } else { a };
+        self.nav_frame(&[to], 420.0);
+    }
+
+    /// In front of the portal that is at `mid`, a little to one side, if one
+    /// is and there is room.
+    fn nav_before(&mut self, mid: P3) -> Option<fio_math::DVec3> {
+        let known = fio_nav::scene::portals_of(&self.ed.world);
+        let n = known.iter().find(|p| fio_nav::distance(p.pos, mid) < 1.0)?.normal;
+        let from = fio_math::DVec3::from_array(mid);
+        let n = fio_math::DVec3::from_array(n);
+        let side = fio_math::DVec3::new(-n.z, 0.3, n.x);
+        let room = [0.4, -0.4, 0.0].map(|by| {
+            let d = (n + side * by).normalize_or_zero();
+            let clear = self.surface_at(from + n * 4.0, d).map_or(300.0, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, 300.0));
+            (clear, from + d * clear)
+        });
+        room.into_iter().reduce(|a, b| if b.0 > a.0 + 20.0 { b } else { a }).filter(|r| r.0 > 90.0).map(|r| r.1)
+    }
+
     /// Where to look at `mid` from, `far` away: of eight ways round and a
     /// little up, the clearest, the one nearest to how the view is turned
     /// before the rest.
@@ -702,12 +749,16 @@ impl App {
         let now = f64::from(f[2]).atan2(f64::from(f[0])) + std::f64::consts::PI;
         let from = fio_math::DVec3::new(mid[0], mid[1] + 24.0, mid[2]);
         let mut best = (0.0, from);
-        for i in 0..8 {
+        // (Under a low ceiling the way up is short: level, then.)
+        for (up, i) in [0.42, 0.04].into_iter().flat_map(|up| (0..8).map(move |i| (up, i))) {
+            if up < 0.1 && i == 0 && best.0 > 150.0 {
+                break;
+            }
             let turn = f64::from([0, 1, -1, 2, -2, 3, -3, 4][i]) * std::f64::consts::FRAC_PI_4;
             let a = now + turn;
-            let d = fio_math::DVec3::new(a.cos(), 0.42, a.sin()).normalize_or_zero();
+            let d = fio_math::DVec3::new(a.cos(), up, a.sin()).normalize_or_zero();
             let clear = self.surface_at(from, d).map_or(far, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, far));
-            if clear > best.0 + 40.0 || i == 0 {
+            if clear > best.0 + 40.0 {
                 best = (clear, from + d * clear);
             }
         }

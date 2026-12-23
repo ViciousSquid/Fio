@@ -164,6 +164,7 @@ impl App {
             "cam" | "camera" => self.cmd_cam(a),
             "noclip" => self.cmd_noclip(),
             "nav_record" => self.cmd_nav_record(a),
+            "nav_show" => self.cmd_nav_show(a),
             "physics" => self.cmd_physics(a),
             "phys_mode" => self.cmd_phys_mode(a),
             "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"
