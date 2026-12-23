@@ -633,7 +633,8 @@ impl App {
             // 2D dock of the 2D area).
             match self.ui.settings.layout {
                 ViewLayout::Radiant => self.ui.tab = (self.ui.tab + 1) % 3,
-                ViewLayout::Hammer => self.ui.docks.cycle_2d(),
+                // All of them are on show.
+                ViewLayout::Hammer => {}
             }
         }
         if k(Modifiers::NONE, Key::P) {
@@ -1041,7 +1042,10 @@ impl App {
     }
 
     pub(crate) fn layout_changed(&mut self) {
-        self.ui.docks.set_layout(self.ui.settings.layout);
+        // Each layout keeps its own arrangement.
+        self.save_layout();
+        self.ui.docks = fio_app::docks::Docks::new(self.ui.settings.layout);
+        self.ui.docks.load_ini(&self.ui.settings.read_text());
         self.ui.framed = [false; 3];
     }
 

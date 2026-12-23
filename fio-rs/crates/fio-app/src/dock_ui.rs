@@ -351,7 +351,7 @@ impl App {
     fn separator(&mut self, ui: &mut egui::Ui, h: Handle, r: Rect, full: Rect) {
         let hit = r.expand(2.0);
         let resp = ui.interact(hit, sid(("dock-separator", h as u8)), Sense::drag());
-        let icon = if matches!(h, Handle::Rows | Handle::Assets) { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
+        let icon = if matches!(h, Handle::Rows | Handle::Assets | Handle::CrossY) { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(icon);
             ui.painter().rect_filled(r, 0.0, crate::qt::p().accent.gamma_multiply(0.6));

@@ -503,7 +503,7 @@ impl App {
                 hammer,
                 ViewLayout::Hammer,
                 "Hammer-inspired",
-                "Top, Side and Front all at once",
+                "Four views at once, in a square",
             ),
             (
                 radiant,
@@ -594,8 +594,8 @@ fn layout_choice(
     resp.clicked()
 }
 
-/// A miniature of the layout: Hammer, the 3D view beside Top over Side and
-/// Front; Radiant, the 3D view beside the tabbed 2D view.
+/// A miniature of the layout: Hammer, the 3D view, Top, Front and Side in a
+/// square, Properties and the Asset Browser beside them; Radiant, the 3D view beside the tabbed 2D view.
 fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let view3d = Color32::from_rgb(0x3a, 0x48, 0x50);
     let grid = Color32::from_rgb(0x2b, 0x2b, 0x2b);
@@ -619,14 +619,19 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let right = Rect::from_min_max(pos2(cx + gap, r.min.y), r.max);
     match layout {
         ViewLayout::Hammer => {
-            // 3D, then Top over Side and Front, each with its own title bar.
-            let c = right.center();
-            let panes = [
-                left,
-                Rect::from_min_max(right.min, pos2(right.max.x, c.y - 1.0)),
-                Rect::from_min_max(pos2(right.min.x, c.y + 1.0), pos2(c.x - 1.0, right.max.y)),
-                Rect::from_min_max(pos2(c.x + 1.0, c.y + 1.0), right.max),
-            ];
+            // The four views, each with its own title bar, and the panels.
+            let side = r.max.x - r.width() * 0.24;
+            let views = Rect::from_min_max(r.min, pos2(side - 2.0, r.max.y));
+            let c = views.center();
+            let row = |y0: f32, y1: f32| {
+                [(views.min.x, c.x - 1.0), (c.x + 1.0, views.max.x)].map(|(a, b)| Rect::from_min_max(pos2(a, y0), pos2(b, y1)))
+            };
+            let [a, b] = row(views.min.y, c.y - 1.0);
+            let [d, e] = row(c.y + 1.0, views.max.y);
+            let panes = [a, b, d, e];
+            for (y0, y1) in [(r.min.y, c.y - 1.0), (c.y + 1.0, r.max.y)] {
+                p.rect_filled(Rect::from_min_max(pos2(side, y0), pos2(r.max.x, y1)), 0.0, bar);
+            }
             for (i, w) in panes.into_iter().enumerate() {
                 p.rect_filled(
                     Rect::from_min_max(w.min, pos2(w.max.x, w.min.y + 5.0)),
