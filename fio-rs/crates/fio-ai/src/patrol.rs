@@ -415,12 +415,10 @@ impl MonsterAi {
             }
         }
         let rec = self.states[&monster].sidestep;
-        let stepped = self.stuck_step(cx, rec, m_pos, direction, factors, flying, dist);
+        let stepped = self.stuck_step(cx, monster, rec, m_pos, direction, factors, flying, dist);
         self.states.get_mut(&monster).expect("state").sidestep = stepped.rec;
-        if let Some(mut moved) = stepped.moved {
-            if flying && moved.y < m_pos.y {
-                moved = self.floor_clamp(cx, monster, moved);
-            }
+        if let Some(moved) = stepped.moved {
+            let moved = self.landed(cx, monster, flying, m_pos, moved);
             set_pos_v(cx.world, monster, moved);
             if door_work {
                 let st = self.states.get_mut(&monster).expect("state");
@@ -655,7 +653,7 @@ impl MonsterAi {
             }
             let direction = diff / dist;
             let test_pos = m_pos + direction * (MONSTER_MOVE_SPEED as f32) * 0.016f32;
-            if self.step_blocked(cx, test_pos) {
+            if self.way_blocked(cx, monster, m_pos, test_pos) {
                 continue;
             }
             best_dist = dist as f64;

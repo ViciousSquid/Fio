@@ -197,6 +197,15 @@ impl Play {
         }
     }
 
+    /// To compare with Python, whose monsters do not see the terrain: here
+    /// they stand on it, a deliberate deviation
+    /// (`fio-sim/tests/monster_terrain.rs`), and for this they do not.
+    fn start_as_python(name: &str) -> Play {
+        let mut play = Play::start(name);
+        play.session.grid.monsters_miss_terrain = true;
+        play
+    }
+
     fn play(&mut self, from: u64, to: u64) {
         for t in from..=to {
             tick(&mut self.session, &mut self.world, t);
@@ -224,7 +233,7 @@ impl Play {
 /// The save is loaded into a new session, which then plays as Python's does
 /// from the same save.
 fn plays_on_as_python(dir: &str, name: &str) {
-    let mut play = Play::start(name);
+    let mut play = Play::start_as_python(name);
     let mut saved = doc::read(fixture(&format!("{dir}{name}.fiosave"))).expect("a valid save");
     // What Python makes nothing of: with it the restored session is the one
     // that was saved, rather than what Python makes of the save.
@@ -290,7 +299,7 @@ fn plays_on_as_python(dir: &str, name: &str) {
 #[test]
 fn a_save_is_the_one_python_makes_at_the_same_moment() {
     for name in MAPS {
-        let mut play = Play::start(name);
+        let mut play = Play::start_as_python(name);
         play.play(1, SAVE_AT);
         let mut want = doc::read(fixture(&format!("{name}.fiosave"))).expect("a valid save");
         if name == "Office_Floor" {
@@ -337,7 +346,7 @@ fn a_rust_save_plays_on_as_it_does_in_python() {
 #[test]
 fn the_saves_python_was_given_are_todays() {
     for name in MAPS {
-        let mut play = Play::start(name);
+        let mut play = Play::start_as_python(name);
         play.play(1, SAVE_AT);
         let was = doc::read(fixture(&format!("rust/{name}.fiosave"))).expect("a valid save");
         let mut d = Vec::new();
@@ -1075,7 +1084,7 @@ fn python_loads_a_rust_big_world_save() {
         let theirs = doc::read(fixture(&format!("bigworld/rust.{kind}.fiosave"))).expect("valid");
         assert_same_cells(kind, &ours, &theirs);
     }
-    let mut play = Play::start(WORLD);
+    let mut play = Play::start_as_python(WORLD);
     play.tour();
     assert_same_cells("today's", &ours, &play.cells());
 }
