@@ -89,9 +89,9 @@ pub fn make(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<Vec
 }
 
 fn compose(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<RgbaImage> {
-    let mut img = image::load_from_memory(body).ok()?.into_rgba8();
+    let mut img = fio_sim::pictures::load(body).ok()?.into_rgba8();
     if let Some((head, up)) = head {
-        let head = image::load_from_memory(head).ok()?.into_rgba8();
+        let head = fio_sim::pictures::load(head).ok()?.into_rgba8();
         if head.height() == img.height() {
             img = head;
         } else if head.width() == img.width() {
@@ -283,7 +283,7 @@ mod tests {
         let body = png(2, 8, &|_| [200, 200, 200, 254]);
         let head = png(2, 4, &|y| [90, 60, 80, if y == 3 { 254 } else { 255 }]);
         let made = make(&body, Some((&head, 1)), true).unwrap();
-        let made = image::load_from_memory(&made).unwrap().into_rgba8();
+        let made = fio_sim::pictures::load(&made).unwrap().into_rgba8();
         let at = |y| made.get_pixel(0, y).0;
         assert_eq!(at(0), [90, 80, 80, 255]); // not cloth: no magenta left in it
         assert_eq!(at(2), [90, 0, 90, 255]);

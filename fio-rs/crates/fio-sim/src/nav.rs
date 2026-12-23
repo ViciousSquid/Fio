@@ -285,9 +285,7 @@ impl PlaySession {
         let Some(wires) = self.gameplay.state.nav.as_mut().filter(|w| !w.asked.is_empty()) else { return };
         let asked = std::mem::take(&mut wires.asked);
         if let Some(nav) = self.monsters.ai.nav.as_mut() {
-            for (id, how) in asked {
-                nav.switch(&id, how);
-            }
+            nav.switch(&asked);
         }
     }
 

@@ -12,6 +12,27 @@ use crate::resample::resample_stereo;
 /// The mixer's sample rate (`pygame.mixer.init(frequency=44100)`).
 pub const MIX_RATE: u32 = 44_100;
 
+/// The longest sound, in seconds, and the quickest its samples may come: a
+/// file of a few KB can say that it goes on for days. (An hour is 1.3 GB.)
+pub const LONGEST: u64 = 3600;
+pub const FASTEST: u32 = 768_000;
+
+/// Refuse what is longer than [`LONGEST`] in `parts` of (frames, rate), or
+/// has an impossible rate, before anything is made of it.
+fn sensible(parts: impl Iterator<Item = (u64, u32)>) -> Result<(), String> {
+    let mut seconds = 0.0;
+    for (frames, rate) in parts {
+        if rate == 0 || rate > FASTEST {
+            return Err(format!("no sound has {rate} samples a second"));
+        }
+        seconds += frames as f64 / f64::from(rate);
+        if seconds > LONGEST as f64 {
+            return Err(format!("it is too long: {} minutes is the most", LONGEST / 60));
+        }
+    }
+    Ok(())
+}
+
 /// A decoded sound: interleaved stereo `f32` frames at `rate`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pcm {
@@ -46,6 +67,7 @@ pub fn decode(bytes: &[u8]) -> Result<Pcm, String> {
 pub fn decode_native(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
         let w = crate::wav::read(bytes)?;
+        sensible(std::iter::once(((w.samples.len() / w.channels) as u64, w.rate)))?;
         return Ok((w.rate, to_stereo(&w.samples, w.channels)));
     }
     if bytes.starts_with(b"OggS") {
@@ -54,6 +76,7 @@ pub fn decode_native(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
     if bytes.starts_with(b"fLaC") {
         return Err("FLAC is not supported".into());
     }
+    sensible(nanomp3::frames(bytes).map(|f| (f.samples as u64, f.sample_rate)))?;
     let d = nanomp3::decode_all::<f32>(bytes);
     let channels = match d.channels {
         Some(c) => c.num() as usize,

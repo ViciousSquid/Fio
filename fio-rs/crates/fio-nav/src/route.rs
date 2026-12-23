@@ -5,7 +5,7 @@
 //! node that comes first, so the answer is the same on every machine.
 
 use crate::doc::{LinkKind, Mesh, Navigation};
-use crate::scene::{portal_link, Portal, Scene};
+use crate::scene::{portal_link_by, Portal, Scene};
 use crate::{distance, P3};
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::sync::Arc;
@@ -14,8 +14,11 @@ use std::sync::Arc;
 const DOOR_COST: f64 = 32.0;
 /// A portal counts as almost no distance.
 const PORTAL_COST: f64 = 1.0;
-/// How many places to go to are remembered.
+/// How many places to go to are remembered: at least so many, and more of a
+/// small mesh ([`KEPT_NODES`] over its nodes).
 const KEPT: usize = 64;
+const KEPT_MOST: usize = 512;
+const KEPT_NODES: usize = 4_000_000;
 
 /// The keys someone holds, as bits over [`Graph::keys`].
 pub type Keys = u64;
@@ -67,6 +70,8 @@ impl Graph {
     /// node that is off has no edge.
     pub fn new(mesh: &Mesh, portals: &[Portal], gate: &dyn Fn(usize) -> Gate) -> Graph {
         let row: HashMap<&str, u32> = mesh.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i as u32)).collect();
+        let mut keys: HashMap<&str, usize> = HashMap::new();
+        let by_id: HashMap<&str, &Portal> = portals.iter().rev().map(|p| (p.id.as_str(), p)).collect();
         let mut g = Graph { places: mesh.nodes.iter().map(|n| n.pos).collect(), node_on: mesh.nodes.iter().map(|n| n.on).collect(), ..Default::default() };
         for (i, l) in mesh.links.iter().enumerate() {
             let (Some(&a), Some(&b)) = (row.get(l.a.as_str()), row.get(l.b.as_str())) else { continue };
@@ -80,7 +85,7 @@ impl Graph {
             };
             let far = distance(g.places[a as usize], g.places[b as usize]);
             let (cost, both) = match l.kind {
-                LinkKind::Portal => match portal_link(portals, l) {
+                LinkKind::Portal => match portal_link_by(|id| by_id.get(id).copied(), l) {
                     Some(p) if p.open && p.fits(mesh) => (PORTAL_COST, p.both_ways),
                     _ => continue,
                 },
@@ -89,7 +94,7 @@ impl Graph {
             };
             let key = match l.needs.as_str() {
                 "" => 0,
-                name => bit(g.keys.iter().position(|k| k == name).unwrap_or_else(|| {
+                name => bit(*keys.entry(name).or_insert_with(|| {
                     g.keys.push(name.into());
                     g.keys.len() - 1
                 })),
@@ -194,7 +199,7 @@ impl Shared {
             *used = self.clock;
             return ways.clone();
         }
-        if self.kept.len() >= KEPT {
+        if self.kept.len() >= (KEPT_NODES / graph.places.len().max(1)).clamp(KEPT, KEPT_MOST) {
             let oldest = self.kept.iter().min_by_key(|(_, (used, _))| *used).map(|(k, _)| *k);
             oldest.and_then(|k| self.kept.remove(&k));
         }

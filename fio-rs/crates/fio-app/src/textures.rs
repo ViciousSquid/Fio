@@ -709,7 +709,7 @@ pub fn bucket_of(w: u32, h: u32) -> usize {
 
 /// Decode one image into its bucket's square, with mips.
 fn decode(bytes: &[u8]) -> Option<Decoded> {
-    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let img = fio_sim::pictures::load(bytes).ok()?.into_rgba8();
     let size = img.dimensions();
     let bucket = bucket_of(size.0, size.1);
     let side = BUCKETS[bucket];

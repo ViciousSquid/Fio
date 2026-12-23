@@ -61,7 +61,7 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
 /// then its mips (`glGenerateMipmap`: halved by a box filter). None when it
 /// cannot be read.
 fn layer_of(bytes: Option<Vec<u8>>) -> Option<Vec<Vec<u8>>> {
-    let img = image::load_from_memory(&bytes?).ok()?.to_rgba8();
+    let img = fio_sim::pictures::load(&bytes?).ok()?.to_rgba8();
     let img = if img.dimensions() != (SIZE, SIZE) {
         image::imageops::resize(&img, SIZE, SIZE, image::imageops::FilterType::Lanczos3)
     } else {

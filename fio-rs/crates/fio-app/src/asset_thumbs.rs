@@ -36,7 +36,7 @@ impl Picture {
 
 /// Decode an image file's bytes as RGBA8.
 pub fn decode_rgba(bytes: &[u8]) -> Option<Picture> {
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let img = fio_sim::pictures::load(bytes).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     Some(Picture {
         w,
@@ -109,22 +109,20 @@ pub fn frame_seconds(ms: f64) -> f64 {
 
 /// `is_animated_gif`: a GIF with more than one frame.
 pub fn is_animated_gif(bytes: &[u8]) -> bool {
-    use image::AnimationDecoder;
-    let Ok(d) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
+    let Some(frames) = fio_sim::pictures::gif_frames(bytes) else {
         return false;
     };
-    d.into_frames().take(2).filter(Result::is_ok).count() > 1
+    frames.take(2).filter(Result::is_ok).count() > 1
 }
 
 /// `decode_gif_frames` scaled to fit `box_` (the tile's preview frames):
 /// each frame and its seconds.
 pub fn gif_frames(bytes: &[u8], box_: (u32, u32)) -> Vec<(Picture, f64)> {
-    use image::AnimationDecoder;
-    let Ok(d) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
+    let Some(frames) = fio_sim::pictures::gif_frames(bytes) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for frame in d.into_frames() {
+    for frame in frames {
         let Ok(frame) = frame else { break };
         let (num, den) = frame.delay().numer_denom_ms();
         let ms = if den == 0 {
@@ -150,6 +148,10 @@ pub fn gif_frames(bytes: &[u8], box_: (u32, u32)) -> Vec<(Picture, f64)> {
             }
         };
         out.push((p, frame_seconds(ms)));
+        // (All of them are held: one that is too long ends sooner.)
+        if out.len() * out[0].0.rgba.len() > 128 << 20 {
+            break;
+        }
     }
     out
 }
