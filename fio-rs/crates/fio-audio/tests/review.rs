@@ -21,3 +21,20 @@ fn a_very_short_loop_plays_on_a_slow_device() {
         }
     }
 }
+
+/// A level's sound that is there but cannot be read as sound (cut short by a
+/// full disk, say) is told of once, as what it is: never as a file that was
+/// not found, and it is not read and decoded a second time to say so.
+#[test]
+fn a_damaged_sound_is_told_of_once_and_not_as_missing() {
+    use fio_audio::library::Library;
+    let root = std::env::temp_dir().join(format!("fio-audio-review-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("assets/sounds")).unwrap();
+    std::fs::write(root.join("assets/sounds/cut.wav"), b"RIFF\x10\x00\x00\x00WAVEfmt ").unwrap();
+    let mut lib = Library::new(&root);
+    assert_eq!(lib.begin_level(["cut.wav"]), 0);
+    assert_eq!(lib.errors.len(), 1, "told of once: {:?}", lib.errors);
+    assert!(!lib.toasts.iter().any(|t| t.contains("file not found")), "it is there: {:?}", lib.toasts);
+    std::fs::remove_dir_all(&root).unwrap();
+}
