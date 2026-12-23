@@ -471,7 +471,7 @@ impl Maker {
             if weld {
                 data.write_mask = wgpu::ColorWrites::empty();
             }
-            let wall = fs == "skirt_fs";
+            let blades = fs == "grass_fs";
             let fs = match (distance, fs) {
                 (true, "skirt_fs") => "skirt_wire_fs",
                 (true, _) => "ground_wire_fs",
@@ -505,9 +505,10 @@ impl Maker {
                     } else {
                         wgpu::PrimitiveTopology::TriangleList
                     },
-                    // A wall is culled seen from behind (blocks' are wound the
-                    // other way about); the ground is not.
-                    cull_mode: wall.then_some(if strip { wgpu::Face::Back } else { wgpu::Face::Front }),
+                    // The ground and its walls are not seen from beneath or
+                    // within (owner; Python shows the ground's underside).
+                    // The walls' strip is wound the other way about.
+                    cull_mode: (!blades).then_some(if strip { wgpu::Face::Back } else { wgpu::Face::Front }),
                     polygon_mode: if lines {
                         wgpu::PolygonMode::Line
                     } else {
