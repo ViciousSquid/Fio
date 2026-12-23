@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut, Index, IndexMut};
 
-use fio_ai::blow::By;
+use fio_ai::blow::{Blow, By};
 use fio_ai::rng::{pain_sound_index, PyRandom};
 use fio_physics::{Ground, Player};
 use fio_world::Handle;
@@ -151,8 +151,8 @@ pub struct PlayerSlot {
     /// The use key went down in it, and no GUI screen took it.
     pub(crate) use_key: bool,
     /// Damage triggers dealt this tick (`_apply_player_damage`),
-    /// each with its kind (`fio_game::Hit`).
-    pub(crate) pending_damage: Vec<(i64, &'static str)>,
+    /// and the console's, each with what struck.
+    pub(crate) pending_damage: Vec<(i64, Blow)>,
     /// Moved by a teleport this tick
     /// (`portal_runtime.note_player_teleported`).
     pub(crate) teleported: bool,

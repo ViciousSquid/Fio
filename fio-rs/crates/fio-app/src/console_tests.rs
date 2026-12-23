@@ -965,6 +965,44 @@ fn give_hands_things_to_the_player_and_to_monsters() {
     assert_eq!((carried("gold"), carried("Red Door")), (5, 1));
 }
 
+/// `by` names who did it: `{value}` in OnDeath and OnDamaged, and whom the
+/// hurt one turns on.
+#[test]
+fn hurt_may_say_who_did_it() {
+    let cmd = r#"{"type": "logic_command", "pos": [0, 0, 0], "properties": {"type": "logic_command", "name": "cmd", "id": "t-cmd"}}"#;
+    let mut a = app_with("hurt_by", &format!("{CROWD},\n    {cmd}"));
+    run(&mut a, "connect m1 OnDeath cmd RunCommand 0 setprop lamp said {value}");
+    a.toggle_play();
+    for (bad, why) in [
+        ("hurt m1 5 by nobody", "no 'nobody'"),
+        ("hurt m1 5 by !player7", "no '!player7'"),
+        ("hurt m1 5 by !activator", "no '!activator'"),
+        ("hurt m1 5 by", "Usage"),
+        ("hurt m1 5 from m2", "Usage"),
+        ("hurt m1 5 by m2 with a spoon", "melee"),
+        ("hurt m1 5 with spoon", "melee"),
+    ] {
+        let said = run(&mut a, bad);
+        assert!(said[0].starts_with("[Error]") && said[0].contains(why), "{bad}: {said:?}");
+        assert_eq!(number(&a, "m1", "health"), 60.0, "{bad}");
+    }
+    assert_eq!(run(&mut a, "hurt m1 20 by m2 with melee"), ["[Info] Hurt 'm1' by 20"]);
+    assert_eq!(number(&a, "m1", "health"), 40.0);
+    assert!(props(&a, "m1").get("_aggro_target").is_some(), "it turns on m2");
+    run(&mut a, "hurt m2 5 by !player");
+    assert!(props(&a, "m2").get("_aggro_target").is_none());
+    // The player's hurt comes from where they stand.
+    run(&mut a, "hurt !player 10 by t-m2 with bullet");
+    let s = a.session.as_mut().unwrap();
+    s.step(&mut a.ed.world, &Default::default());
+    assert_eq!((s.players.vitals.health, s.players.vitals.damage_marks.len()), (90.0, 1));
+    // The wire knows.
+    run(&mut a, "hurt m1 100 by t-m2");
+    assert!(props(&a, "m1").get("dead").is_some_and(Value::truthy));
+    a.run_map_commands();
+    assert!(props(&a, "lamp").get("said").is_some_and(|v| v.as_str() == Some("t-m2")));
+}
+
 #[test]
 fn hurt_goes_by_the_games_own_rules() {
     let mut a = app_with("hurt", CROWD);

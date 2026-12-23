@@ -1942,8 +1942,8 @@ impl PlaySession {
         self.run_requests(world, now);
         // `_apply_player_damage` of the hurt triggers, on the players' health.
         for place in 0..self.players.len() {
-            for (damage, kind) in std::mem::take(&mut self.players[place].pending_damage) {
-                self.strike_player(world, place, damage as f64, &Blow::new(kind, By::Nobody));
+            for (damage, blow) in std::mem::take(&mut self.players[place].pending_damage) {
+                self.strike_player(world, place, damage as f64, &blow);
             }
         }
         // `plugins.tick`, after the triggers and before the portals: Tidy's
@@ -2389,25 +2389,40 @@ impl PlaySession {
         }
     }
 
-    /// The console's `hurt`, to player `id` (0: the first): at the next
-    /// tick, as a trigger's. False when there is none, or not alive.
-    pub fn hurt_player(&mut self, id: u32, damage: i64) -> bool {
+    /// The console's `hurt`, to player `id` (0: the first), by `blow`: at
+    /// the next tick, as a trigger's. False when there is none, or not alive.
+    pub fn hurt_player(&mut self, id: u32, damage: i64, blow: Blow) -> bool {
         let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         let Some((_, p)) = slot.filter(|(_, p)| p.vitals.health > 0.0) else { return false };
-        p.pending_damage.push((damage, "command"));
+        p.pending_damage.push((damage, blow));
         true
     }
 
-    /// The console's `hurt`, to a monster: by nobody, from where it stands.
-    pub fn hurt_monster(&mut self, world: &mut World, h: Handle, damage: i64) {
+    /// The same to a monster, which turns on whoever `blow` is by as if
+    /// shot by them.
+    pub fn hurt_monster(&mut self, world: &mut World, h: Handle, damage: i64, blow: Blow) {
         let now = self.clock;
         let Some(row) = world.things.row(h) else { return };
-        let at = world.things.pos[row].to_array();
-        let blow = Blow::new("command", By::Nobody);
+        let at = blow.from.unwrap_or(world.things.pos[row].to_array());
+        let attacker = match crate::explosions::blame_of(world, blow.by) {
+            Some(crate::explosions::Blame::Monster(m)) if m != h => Some(m),
+            _ => None,
+        };
         judged!(self, {
             self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
-                ai.apply_monster_damage(cx, h, damage, None, Some(at), blow);
+                ai.apply_monster_damage(cx, h, damage, attacker, Some(at), blow);
             })
+        });
+        self.run_requests(world, now);
+    }
+
+    /// The same to an explosive Prop.
+    pub fn hurt_prop(&mut self, world: &mut World, h: Handle, damage: i64, blow: Blow) {
+        let now = self.clock;
+        judged!(self, {
+            let hits = &mut self.gameplay.state.hits;
+            self.explosions.strike(world, &self.players, hits, h, damage as f64, &blow, now);
+            self.explosions.light_fires(&mut blast_cx!(self, world, now));
         });
         self.run_requests(world, now);
     }

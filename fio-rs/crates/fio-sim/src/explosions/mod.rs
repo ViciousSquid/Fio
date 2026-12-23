@@ -51,7 +51,7 @@ use fio_ai::blow::{Blow, By};
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::SpatialGrid;
-use fio_world::{Handle, World};
+use fio_world::{Handle, ObjectRef, World};
 
 use crate::gameplay::Gameplay;
 use crate::hits::{hurt_player, Hits};
@@ -136,6 +136,21 @@ impl From<Blame> for By {
             Blame::Player(id) => By::Player(id),
             Blame::Monster(h) => h.into(),
         }
+    }
+}
+
+/// Who the monsters hurt by `by`'s doing turn on: a player, or a living
+/// monster.
+pub fn blame_of(world: &World, by: By) -> Option<Blame> {
+    match by {
+        By::Player(id) => Some(Blame::Player(id)),
+        By::Object(ObjectRef::Thing(h)) => {
+            let r = world.things.row(h)?;
+            let living = &*world.things.kind[r] == fio_ai::host::MONSTER_KIND
+                && !world.things.props[r].get("dead").is_some_and(Value::truthy);
+            living.then_some(Blame::Monster(h))
+        }
+        _ => None,
     }
 }
 

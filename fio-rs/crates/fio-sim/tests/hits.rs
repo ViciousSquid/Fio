@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use fio_ai::blow::{Blow, By};
 use fio_game::{Event, Game, Hit, Host};
 use fio_json::Value;
 use fio_sim::input::{Action, Actions, PlayerInput};
@@ -41,6 +42,11 @@ impl Game for Judge {
     fn running(&self) -> bool {
         true
     }
+}
+
+/// The console's `hurt`, by nobody.
+fn order() -> Blow {
+    Blow::new("command", By::Nobody)
 }
 
 const M: &str = "10000000-0000-4000-8000-000000000001";
@@ -207,32 +213,32 @@ fn below_nothing_heals_to_the_top_and_no_number_is_no_answer() {
     let (mut w, mut s) = play(&gun("gun1"), "", &asleep(M, 0, -400, ""));
     run(&mut s, &mut w, 2);
     let m = at(&w, M);
-    s.hurt_monster(&mut w, m, 40);
+    s.hurt_monster(&mut w, m, 40, order());
     assert_eq!(health(&w, M), 20);
     let asked = judge(&mut s, |_| -30.0);
     let m = at(&w, M);
-    s.hurt_monster(&mut w, m, 7);
+    s.hurt_monster(&mut w, m, 7, order());
     assert!(hit(M, "", "command", "", 7.0, 20.0)(&taken(&asked)[0]));
     assert_eq!(health(&w, M), 50);
     let m = at(&w, M);
-    s.hurt_monster(&mut w, m, 7);
+    s.hurt_monster(&mut w, m, 7, order());
     assert_eq!(health(&w, M), 60, "what it began with");
     s.players.vitals.health = 80.0;
-    s.hurt_player(0, 7);
+    s.hurt_player(0, 7, order());
     run(&mut s, &mut w, 1);
     assert!(taken(&asked).iter().any(hit("!player", "", "command", "", 7.0, 80.0)));
     assert_eq!(s.players.vitals.health, 100.0);
     for answer in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         judge(&mut s, move |_| answer);
         s.players.vitals.health = 100.0;
-        s.hurt_player(0, 7);
+        s.hurt_player(0, 7, order());
         run(&mut s, &mut w, 1);
         assert_eq!(s.players.vitals.health, 93.0, "{answer}");
     }
     // One dead already is nobody to ask about.
     let asked = judge(&mut s, |_| -50.0);
     s.players.vitals.health = 7.0;
-    s.hurt_player(0, 7);
+    s.hurt_player(0, 7, order());
     s.players.vitals.health = 0.0;
     run(&mut s, &mut w, 2);
     assert!(taken(&asked).is_empty() && s.players.vitals.dead);
@@ -281,7 +287,7 @@ fn a_game_may_keep_players_from_each_other() {
     assert_eq!(hits.len(), 1);
     assert!(hit(&other, "!player", "bullet", "gun1", 25.0, 100.0)(&hits[0]), "{hits:?}");
     assert_eq!(s.players[1].vitals.health, 100.0);
-    s.hurt_player(id, 10);
+    s.hurt_player(id, 10, order());
     run(&mut s, &mut w, 1);
     assert_eq!(s.players[1].vitals.health, 90.0, "nobody's blow lands");
     // Without the game's say it does; the last one's killer is told.
@@ -470,6 +476,32 @@ fn a_hurt_monster_tells_by_whom() {
     fire(&mut s, &mut w, 0);
     assert_eq!(said(&mut s), ["OnDamaged=!player", "own"]);
     let h = at(&w, M);
-    s.hurt_monster(&mut w, h, 5);
+    s.hurt_monster(&mut w, h, 5, order());
     assert_eq!(said(&mut s), ["OnDamaged=", "own"]);
+}
+
+/// The console's `hurt` with a name on it is a hit by them.
+#[test]
+fn an_ordered_blow_is_by_whom_it_says() {
+    let things = format!("{}{}{}", asleep(M, 0, -400, ""), asleep(N, 600, -400, ""), barrel(120, -400, ""));
+    let (mut w, mut s) = play("", "", &things);
+    run(&mut s, &mut w, 2);
+    let asked = judge(&mut s, |h| h.damage);
+    let [m, n, b, other] = [M, N, B, "cmd"].map(|id| at(&w, id));
+    let by_n = Blow::new("melee", n.into()).from([600.0, 96.0, -400.0]);
+    s.hurt_monster(&mut w, m, 10, by_n);
+    s.hurt_player(0, 10, by_n);
+    run(&mut s, &mut w, 1);
+    let hits = taken(&asked);
+    assert!(hit(M, N, "melee", "", 10.0, 60.0)(&hits[0]) && hit("!player", N, "melee", "", 10.0, 100.0)(&hits[1]), "{hits:?}");
+    assert_eq!(hits[1].from, [600.0, 96.0, -400.0]);
+    assert_eq!(s.players.vitals.damage_marks.len(), 1);
+    assert!(props(&w, M).contains_key("_aggro_target"));
+    // A barrel set off so is theirs too, whatever they are.
+    s.hurt_prop(&mut w, b, 30, Blow::new("projectile", other.into()));
+    run(&mut s, &mut w, 10);
+    let hits = taken(&asked);
+    assert!(hit(B, "cmd", "projectile", "", 30.0, 20.0)(&hits[0]), "{hits:?}");
+    assert!(hits.iter().any(|h| (&*h.victim, &*h.attacker, h.kind) == (M, "cmd", "explosion")), "{hits:?}");
+    assert_eq!(said(&mut s), ["OnDeath=cmd", "own"]);
 }

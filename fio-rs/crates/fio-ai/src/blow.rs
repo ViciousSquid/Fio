@@ -28,11 +28,14 @@ impl From<Handle> for By {
     }
 }
 
+/// The kinds of blow (`fio_game::Hit`).
+pub const KINDS: [&str; 10] =
+    ["bullet", "melee", "projectile", "explosion", "impact", "fall", "crush", "trigger", "fluid", "command"];
+
 /// A blow about to land.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blow {
-    /// `bullet`, `melee`, `projectile`, `explosion`, `impact`, `crush`,
-    /// `trigger` or `command` (`fio_game::Hit`).
+    /// One of [`KINDS`].
     pub kind: &'static str,
     pub by: By,
     /// The weapon's item name, or empty.

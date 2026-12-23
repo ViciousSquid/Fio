@@ -86,8 +86,8 @@ pub struct Explosions {
     pub debris: Vec<(Handle, f64)>,
     /// `blame`.
     pub blame: Vec<(Handle, Blame)>,
-    /// Props no one is to blame for, but which a player set going, by id.
-    thrown: Vec<(Handle, u32)>,
+    /// Props no one is to blame for, but which someone set going.
+    thrown: Vec<(Handle, By)>,
     scald_due: Option<f64>,
     clock: Option<f64>,
     /// `_serial`: the debris', husks' and scorches' fixed sequence.
@@ -647,19 +647,19 @@ impl Explosions {
         }
     }
 
-    /// What comes of Prop `h` is the doing of `by`, if a player, though no
+    /// What comes of Prop `h` is the doing of `by`, if anyone, though no
     /// monster blames them.
     fn credit(&mut self, h: Handle, by: By) {
-        if let By::Player(id) = by {
+        if by != By::Nobody {
             self.thrown.retain(|t| t.0 != h);
-            self.thrown.push((h, id));
+            self.thrown.push((h, by));
         }
     }
 
     /// Whose doing it is when Prop `h` goes off, blamed on `blame`: theirs,
     /// or whoever's threw it, or its own.
     fn origin(&self, h: Handle, blame: Option<Blame>) -> Origin {
-        let thrower = || self.thrown.iter().find(|t| t.0 == h).map(|t| By::Player(t.1));
+        let thrower = || self.thrown.iter().find(|t| t.0 == h).map(|t| t.1);
         let by = blame.map(By::from).or_else(thrower).unwrap_or_else(|| h.into());
         Origin { blame, by, weapon: "" }
     }
@@ -775,6 +775,29 @@ impl Explosions {
                 self.damage_prop(world, h, amount, delay, now, source);
                 amount
             }
+        }
+    }
+
+    /// `amount` to Prop `h` by `blow`, asked about first: monsters blame a
+    /// player or a monster for what comes of it, and anyone else has the
+    /// credit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn strike(
+        &mut self,
+        world: &World,
+        players: &Players,
+        hits: &mut Hits,
+        h: Handle,
+        amount: f64,
+        blow: &Blow,
+        now: f64,
+    ) {
+        let blame = super::blame_of(world, blow.by);
+        let landed = self.hit_prop(world, h, amount, 0.0, now, blame, |left| {
+            hits.ask_thing(world, players, h, || left, amount, blow)
+        });
+        if blame.is_none() && landed > 0.0 {
+            self.credit(h, blow.by);
         }
     }
 

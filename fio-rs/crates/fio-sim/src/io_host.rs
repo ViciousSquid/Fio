@@ -33,6 +33,8 @@ use fio_geometry::placement::{authored_box, world_bounds, world_box};
 use fio_geometry::py::{py_float, py_str};
 use fio_geometry::GeoCache;
 
+use fio_ai::blow::{Blow, By};
+
 use crate::cutscene::{self, CutsceneIo, CutsceneRuntime};
 use fio_json::{Map, Value};
 use fio_logic::index::{SceneEntity, TargetIndex};
@@ -1277,7 +1279,7 @@ impl<'a> TriggerHost for Host<'a> {
         }
     }
     fn apply_player_damage(&mut self, damage: i64) {
-        self.players.pending_damage.push((damage, "trigger"));
+        self.players.pending_damage.push((damage, Blow::new("trigger", By::Nobody)));
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
         if is_default {
