@@ -2,6 +2,7 @@
 //! UUIDs. Each call is charged first, its pointers are looked at next, and
 //! only then is anything asked of Fio.
 
+use super::helpers::{self, Message};
 use super::limits::{self, cost};
 use super::{cut, finite};
 use crate::{Files, Host};
@@ -16,7 +17,7 @@ use wasmi::{Caller, Error, Linker, Memory, StoreLimits, StoreLimitsBuilder, Trap
 pub const MODULE: &str = "fio";
 
 /// All that is in it, as [`define`] has it.
-pub const NAMES: [&str; 21] = [
+pub const NAMES: [&str; 23] = [
     "find",
     "position",
     "positions",
@@ -38,6 +39,8 @@ pub const NAMES: [&str; 21] = [
     "data_size",
     "data_read",
     "near",
+    "helpers",
+    "give",
 ];
 
 /// Answers of the calls.
@@ -101,14 +104,29 @@ pub struct State {
     /// Since the last tick.
     calls: u32,
     lines: u32,
+    /// Whether this is a helper's, which has nobody to ask, ever.
+    pub helper: bool,
+    /// Whether the module may start helpers now; what one takes to set up;
+    /// and how many it has asked for.
+    pub may_start: bool,
+    /// Whether this is a load, in which no jobs are taken: those of the saved
+    /// game come first.
+    pub loading: bool,
+    /// Whether it has a `fio_help`.
+    pub can_help: bool,
+    pub setup: u64,
+    pub helpers: Option<u32>,
+    /// The jobs for them since the last tick.
+    pub jobs: Vec<Message>,
     /// When the call into the module that is running has lasted too long.
     until: Instant,
 }
 
 impl State {
-    pub fn new() -> Self {
+    /// For a module that may have `memory` bytes.
+    pub fn new(memory: usize) -> Self {
         let limits = StoreLimitsBuilder::new()
-            .memory_size(limits::MEMORY_BYTES)
+            .memory_size(memory)
             .table_elements(limits::TABLE_ITEMS)
             .instances(1)
             .tables(1)
@@ -130,6 +148,13 @@ impl State {
             written_bytes: 0,
             calls: 0,
             lines: 0,
+            helper: false,
+            may_start: false,
+            loading: false,
+            can_help: false,
+            setup: 0,
+            helpers: None,
+            jobs: Vec::new(),
             until: Instant::now() + limits::LONGEST_START,
         }
     }
@@ -731,18 +756,28 @@ fn time(mut c: Asker) -> Result<f64, Error> {
 fn object(mut c: Asker, name: i32, len: i32) -> Result<i32, Error> {
     begin(&mut c, cost::SMALL)?;
     let name = text(&mut c, name, len, limits::NAME)?;
+    if c.data().helper {
+        return Ok(NOT_NOW);
+    }
     c.data_mut().handle(name.as_deref().unwrap_or(""))
 }
 
 fn name(mut c: Asker, who: i32, out: i32, room: i32) -> Result<i32, Error> {
     begin(&mut c, cost::SMALL)?;
     bytes(&c, out, room)?;
+    if c.data().helper {
+        return Ok(NOT_NOW);
+    }
     let name = c.data().name(who).map(|n| n.to_string());
     give_text(&mut c, name, out, room)
 }
 
 fn answer(mut c: Asker, out: i32, room: i32) -> Result<i32, Error> {
     begin(&mut c, cost::SMALL)?;
+    if c.data().helper {
+        bytes(&c, out, room)?;
+        return Ok(NOT_NOW);
+    }
     let held = std::mem::take(&mut c.data_mut().answer);
     let len = held.len() as i32;
     give(&mut c, held, out, room)?;
@@ -836,6 +871,44 @@ fn data_read(
     }
 }
 
+fn start_helpers(mut c: Asker, count: i32) -> Result<i32, Error> {
+    if !begin(&mut c, cost::SMALL)? {
+        return Ok(NOT_NOW);
+    }
+    let state = c.data();
+    let count = u32::try_from(count)
+        .ok()
+        .filter(|n| *n <= limits::HELPERS && state.may_start && state.helpers.is_none());
+    let Some(count) = count else { return Ok(NO) };
+    let fuel = helpers::fuel_to_start(count, state.setup);
+    spend(&mut c, fuel)?;
+    // They are started when this call into the module is over.
+    c.data_mut().helpers = Some(count);
+    Ok(YES)
+}
+
+fn give_job(mut c: Asker, helper: i32, job: i32, len: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    bytes(&c, job, len)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    // The jobs before it are added up.
+    let before = c.data().jobs.len() as u64;
+    spend(&mut c, before)?;
+    let job = bytes(&c, job, len)?;
+    let state = c.data();
+    let helper = u32::try_from(helper)
+        .ok()
+        .filter(|h| state.helpers.is_some_and(|count| *h < count))
+        .filter(|_| !state.loading && helpers::has_room(state, job.len()));
+    let Some(helper) = helper else { return Ok(NO) };
+    let bytes = job.to_vec();
+    spend(&mut c, bytes.len() as u64 / 8)?;
+    c.data_mut().jobs.push(Message { helper, bytes });
+    Ok(YES)
+}
+
 pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
     linker
         .func_wrap(MODULE, "find", find)?
@@ -858,6 +931,8 @@ pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
         .func_wrap(MODULE, "data_names", data_names)?
         .func_wrap(MODULE, "data_size", data_size)?
         .func_wrap(MODULE, "data_read", data_read)?
-        .func_wrap(MODULE, "near", near)?;
+        .func_wrap(MODULE, "near", near)?
+        .func_wrap(MODULE, "helpers", start_helpers)?
+        .func_wrap(MODULE, "give", give_job)?;
     Ok(())
 }

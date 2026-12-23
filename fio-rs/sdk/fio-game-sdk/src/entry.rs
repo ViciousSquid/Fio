@@ -134,6 +134,21 @@ impl<G: Game> Entry<G> {
         })
     }
 
+    pub fn help(&self, len: i32) -> i64 {
+        let answer = with_inbox(size(len), |job| self.with(|game| game.help(job)));
+        OUTBOX.with(|outbox| {
+            let mut outbox = outbox.borrow_mut();
+            *outbox = answer;
+            (outbox.as_ptr() as usize as i64) << 32 | outbox.len() as i64
+        })
+    }
+
+    pub fn helped(&self, helper: i32, len: i32) {
+        with_inbox(size(len), |answer| {
+            self.with(|game| game.helped(&Fio(()), helper as u32, answer));
+        });
+    }
+
     pub fn load(&self, len: i32) {
         with_inbox(size(len), |state| {
             self.with(|game| game.load(&Fio(()), state))
