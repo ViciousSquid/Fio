@@ -66,6 +66,8 @@ harder than that.
 | `command(line)` | Run a console command, of those a map may run. |
 | `walk(who, x, z, speed)` | Walk a monster this tick, the way `x`, `z`. |
 | `ray(from, to, ignore)` | What a line meets first. |
+| `near(from, to, radius, most, found)` | For each of many, those of many others within a radius, nearest first. |
+| `sees(from, to, radius, most, found)` | The same, but only those with no wall, closed door or hill between, whichever way they face. |
 | `listen(who, output)` | Be told of an output; `Object::NONE` for anybody's, `""` for any. |
 | `log(line)` | A line in the console. |
 | `random()` | From 0 up to 1, the same in the same play. |
@@ -101,6 +103,7 @@ five stops the game for good.
 | Saved state | 1 MB. |
 | Objects and properties | 200,000 different objects met, and 32 MB of properties set, in one Play. |
 | The file | 12 MB, and no piece of data over 1 MB. |
+| `near`, `sees` | 4,096 in each list, and 64 found for one. Steps: 30 for each in the lists, 2 for each pair measured, 500 for each line of sight. |
 | Data files | 10,000, of 16 MB each. Reading takes 20,000 steps for a file and 1 for each 2 bytes of all of it, so `start` can read some 500 MB and a tick 30 MB. |
 | Text | 4,096 bytes to Fio, 256 for a name; longer is refused. 65,536 from Fio; longer is cut. |
 | Lines, listens | 100 lines a tick, 1,000 listens; more are ignored. |

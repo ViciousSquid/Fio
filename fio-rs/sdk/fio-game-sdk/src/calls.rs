@@ -1,13 +1,13 @@
 //! Fio's calls as they are, each in a safe wrapper: every pointer given is
 //! to memory the wrapper holds, with its true length.
 
-use crate::Object;
+use crate::{Near, Object};
 
 macro_rules! imports {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty = $none:expr;)*) => {
         #[cfg(target_arch = "wasm32")]
         mod raw {
-            use super::{Met, Object};
+            use super::{Met, Near, Object};
 
             #[link(wasm_import_module = "fio")]
             extern "C" {
@@ -20,7 +20,7 @@ macro_rules! imports {
         #[cfg(not(target_arch = "wasm32"))]
         #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
         mod raw {
-            use super::{Met, Object};
+            use super::{Met, Near, Object};
 
             $(pub unsafe fn $name($(_: $ty),*) -> $ret { $none })*
         }
@@ -45,6 +45,7 @@ imports! {
     fn object(name: *const u8, len: usize) -> Object = Object::NONE;
     fn name(who: Object, out: *mut u8, room: usize) -> i32 = -2;
     fn answer(out: *mut u8, room: usize) -> i32 = 0;
+    fn near(from: *const Object, from_count: usize, to: *const Object, to_count: usize, radius: f64, most: u32, sight: i32, out: *mut Near, room: usize) -> i32 = -2;
     fn data_names(offset: usize, out: *mut u8, room: usize) -> i32 = -2;
     fn data_size(name: *const u8, len: usize) -> i32 = -2;
     fn data_read(name: *const u8, len: usize, offset: usize, out: *mut u8, room: usize) -> i32 = -2;
@@ -152,6 +153,28 @@ pub fn answer<T: Plain>(out: &mut [T]) {
     unsafe { raw::answer(out.as_mut_ptr().cast(), std::mem::size_of_val(out)) };
 }
 
+pub fn near(
+    [from, to]: [&[Object]; 2],
+    radius: f64,
+    most: u32,
+    sight: bool,
+    out: &mut [Near],
+) -> Option<usize> {
+    length(unsafe {
+        raw::near(
+            from.as_ptr(),
+            from.len(),
+            to.as_ptr(),
+            to.len(),
+            radius,
+            most,
+            sight.into(),
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    })
+}
+
 pub fn data_names(offset: usize, out: &mut [u8]) -> usize {
     length(unsafe { raw::data_names(offset, out.as_mut_ptr(), out.len()) }).unwrap_or(0)
 }
@@ -176,3 +199,4 @@ pub fn data_read(name: &str, offset: usize, out: &mut [u8]) -> Option<usize> {
 pub trait Plain {}
 impl Plain for u8 {}
 impl Plain for Object {}
+impl Plain for Near {}

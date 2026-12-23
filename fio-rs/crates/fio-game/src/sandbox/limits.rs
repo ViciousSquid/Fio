@@ -24,6 +24,9 @@ pub const PARAMETERS: usize = 32;
 /// its stack at once: the compiler does work for each of these at every
 /// block, so their product is what a module could make it slow with.
 pub const LOCALS: u32 = 10_000;
+/// The variables of all functions together: each costs the compiler some 5 ns,
+/// and can be asked for by the thousand in 4 bytes.
+pub const ALL_LOCALS: u64 = 20_000_000;
 pub const BLOCK_DEPTH: u32 = 2_000;
 pub const VALUES: u32 = 500;
 
@@ -76,6 +79,12 @@ pub mod cost {
     /// some 1 to 3 ns a byte.)
     pub const DATA_OPEN: u64 = 20_000;
     pub const DATA_BYTES: u64 = 2;
+    /// `near`: for each name looked up, each pair measured, each line of
+    /// sight drawn, and each one found.
+    pub const NEAR_NAME: u64 = 30;
+    pub const NEAR_PAIR: u64 = 2;
+    pub const NEAR_LINE: u64 = 500;
+    pub const NEAR_FOUND: u64 = 10;
     /// For each object found.
     pub const FOUND: u64 = 50;
     /// A ray, for each unit of its length.
@@ -98,6 +107,14 @@ pub const NAME: usize = 256;
 pub const TEXT_OUT: usize = 65_536;
 /// Objects `find` brings back, and that `positions` takes at once.
 pub const FOUND: usize = 100_000;
+/// Objects in each list of `near`, and the most it finds for one of them.
+pub const NEAR: usize = 4_096;
+pub const NEAR_MOST: u32 = 64;
+/// The most fuel's worth that Fio is asked for at once by `near`, if every
+/// pair were measured and every line drawn: more is asked in parts, each paid
+/// for before the next, so that none takes over some 20 ms on one core.
+pub const NEAR_RUN: u64 = 6_000_000;
+
 /// Objects it has handles of, over its whole life: some 20 MB of ours when
 /// they are UUIDs, 70 MB for the longest names there may be.
 pub const HANDLES: usize = 200_000;

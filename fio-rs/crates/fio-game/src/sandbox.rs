@@ -52,6 +52,7 @@
 //! | `command(line, len)` | 1 or 0 |
 //! | `walk(who, x: f64, z: f64, speed: f64)` | 1 or 0 |
 //! | `ray(line, ignore, out)` | `line` is six `f64`, from and to; 1 and `x y z distance` as `f64` and what was hit as a handle (36 bytes), or 0 |
+//! | `near(from, from_count, to, to_count, radius: f64, most, sight, out, room)` | how many pairs; for each the places in `from` and in `to`, and the distance as an `f32` (12 bytes): for each of `from` those of `to` within `radius`, nearest first; with `sight` not 0, only those it could see, whichever way it faces. -1 past [`limits::NEAR`] or [`limits::NEAR_MOST`], or for a radius that is none |
 //! | `listen(who, output, output_len)` | 1, or 0 past [`limits::LISTENS`] |
 //! | `log(line, len)` | 1, or 0 past [`limits::LOG_LINES`] |
 //! | `random() -> f64`, `time() -> f64` | |
