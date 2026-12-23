@@ -457,6 +457,104 @@ fn a_gravity_volume_turns_who_is_in_it() {
     assert!(s.players[1].body.pos.y > 200.0, "it fell up");
 }
 
+/// `_aim` and `flat_forward`: who stands on a ceiling shoots, and uses,
+/// what is in the middle of their view, not what their angles would point
+/// at the right way up.
+#[test]
+fn who_stands_on_a_ceiling_aims_and_uses_as_they_see() {
+    use fio_physics::gravity_frame::{angles_of, flat_forward};
+    use fio_sim::combat::aim;
+    let volume = r#"{"name":"G","id":"G","pos":[0,128,-600],"size":[256,512,256],"is_gravity_volume":true,"gravity_direction":"up"}"#;
+    let ceiling = r#"{"name":"C","id":"C","pos":[0,376,-600],"size":[512,16,512]}"#;
+    let gate = r#"{"name":"D","id":"D","pos":[900,88,0],"size":[128,176,8],"is_door":true}"#;
+    let button = r#"{"name":"B","id":"B","pos":[60,330,-540],"size":[32,32,32],"is_trigger":true,"trigger_activation":"use","use_radius":200.0,"use_label":"Press","io_connections":[{"output":"OnTrigger","target":"D","input":"Open"}]}"#;
+    let target = monster(300, -300, r#","wake_on_sight":false,"triggered":true"#);
+    let (mut w, mut s) = play(2, &[volume, ceiling, gate, button], &[&target]);
+    put(&mut s, 1, 0.0, -600.0);
+    run(&mut s, &mut w, 120);
+    let face = |s: &mut PlaySession, at: [f64; 3]| {
+        let b = &mut s.players[1].body;
+        let eye = aim(b).0;
+        let to = [at[0] - eye.x as f64, at[1] - eye.y as f64, at[2] - eye.z as f64];
+        let long = to.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let to = to.map(|v| v / long);
+        let (angle, pitch) = angles_of(to, b.gravity_frame.as_ref()).unwrap();
+        (b.angle, b.pitch) = (angle.unwrap(), pitch);
+        to
+    };
+    // The eye hangs below the feet, and the ray goes where the view does.
+    let to = face(&mut s, [300.0, 96.0, -300.0]);
+    let b = &s.players[1].body;
+    assert!(b.gravity_frame.is_some());
+    let (eye, ahead) = aim(b);
+    assert!(eye.y < b.pos.y, "{eye:?} {:?}", b.pos);
+    for (a, b) in [ahead.x, ahead.y, ahead.z].into_iter().zip(to) {
+        assert!((a as f64 - b).abs() < 1e-5, "{ahead:?} {to:?}");
+    }
+    // Overhead, it is level all the same.
+    s.players[1].body.aim_level = true;
+    let (eye, ahead) = aim(&s.players[1].body);
+    assert!(ahead.y == 0.0 && eye.y > s.players[1].body.pos.y);
+    s.players[1].body.aim_level = false;
+
+    s.set_input(1, does(&[Action::Fire]));
+    run(&mut s, &mut w, 1);
+    s.set_input(1, PlayerInput::default());
+    assert!(prop(&w, "M", "health") < 1000.0, "the shot hit it");
+
+    // The button, by the way they face along the ceiling.
+    let was = door(&s);
+    face(&mut s, [60.0, 330.0, -540.0]);
+    s.players[1].body.pitch = 0.0;
+    let b = &s.players[1].body;
+    let (flat, a) = (flat_forward(b), b.angle);
+    assert!(flat[0] * a.sin() + flat[2] * a.cos() < 0.5, "the frame matters here");
+    run(&mut s, &mut w, 1);
+    assert_eq!(s.players[1].hud.hud_message, "[E] Press");
+    s.set_input(1, does(&[Action::Use]));
+    run(&mut s, &mut w, 70);
+    assert_ne!(door(&s), was, "the button was used");
+
+    // Rolling back out of the volume, the view still leans: so does the shot.
+    let b = &mut s.players[1].body;
+    (b.gravity_frame, b.view_up) = (None, Some([1.0, 0.0, 0.0]));
+    let (eye, _) = aim(b);
+    assert!(eye.x > b.pos.x + 1.0 && eye.y == b.pos.y);
+}
+
+/// `_awake_near` leaves out Big World's distant tier: still in the live
+/// region, but past the activation radius.
+#[test]
+fn a_distant_monster_does_not_notice_a_death() {
+    for (activation, notices) in [(2048.0, true), (512.0, false)] {
+        let big = format!(
+            r#"{{"type":"BigWorld","pos":[0,0,0],"properties":{{"type":"BigWorld","name":"big","id":"big","activation_radius":{activation:.1},"deactivation_radius":4096.0}}}}"#
+        );
+        let victim = monster(0, -400, r#","wake_on_sight":false,"triggered":true"#);
+        let witness = monster(200, -1200, r#","can_hear":false,"speed":0"#).replace(r#""M""#, r#""W""#);
+        let (mut w, mut s) = play(1, &[], &[&big, &victim, &witness]);
+        s.players[0].vitals.notarget = true;
+        // Brought in as the player goes by, and kept as they leave it.
+        for z in [-800.0, 0.0] {
+            put(&mut s, 0, 0.0, z);
+            run(&mut s, &mut w, 5);
+        }
+        w.set_thing_property(at(&w, "M"), "health", Value::Int(1));
+        w.set_thing_property(at(&w, "W"), "awake", Value::Bool(true));
+        s.set_input(0, does(&[Action::Fire]));
+        let r = w.things.row(at(&w, "W")).unwrap();
+        let mut noticed = false;
+        for _ in 0..30 {
+            run(&mut s, &mut w, 1);
+            noticed |= w.things.props[r].get("alert_icon").is_some_and(Value::truthy);
+        }
+        assert!(prop(&w, "M", "health") <= 0.0);
+        let p = &w.things.props[r];
+        assert!(!p.get("hidden").is_some_and(Value::truthy), "not parked");
+        assert_eq!(noticed, notices, "activation {activation}: {p:?}");
+    }
+}
+
 /// The start says so once for each who dies; the game ends for none while
 /// one lives.
 #[test]

@@ -1118,6 +1118,11 @@ impl<'a> Host<'a> {
                     }
                 };
                 if self.index.find_path_node(self.world, &target).is_none() {
+                    let name = self
+                        .brush_rec(h)
+                        .and_then(|r| r.get("name"))
+                        .map_or_else(String::new, py_str);
+                    IoHost::log(self, "IO", &format!("Mover '{name}': no PathNode '{target}'"));
                     return;
                 }
                 self.set_brush(h, "start_on", Value::Bool(true));
@@ -1248,7 +1253,10 @@ impl<'a> TriggerHost for Host<'a> {
             entity: None,
             pos: [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64],
             angle: p.angle,
-            flat_forward: None,
+            flat_forward: p
+                .gravity_frame
+                .is_some()
+                .then(|| fio_physics::gravity_frame::flat_forward(p)),
         })
     }
     fn player_ids(&self) -> Vec<u32> {

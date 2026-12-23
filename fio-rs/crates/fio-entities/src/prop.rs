@@ -304,9 +304,10 @@ pub fn prop_init(c: &mut Ctor<'_>) {
         c.tuples.retain(|(k, _, _)| !is_physics_setting(k));
         strip_physics_settings(&mut c.props);
     }
-    if c.get("collect_collected").is_some_and(Value::truthy) {
-        c.set("carry_enabled", b(false));
-    }
+    // Python turns `carry_enabled` off on one already collected and has
+    // `reset_collection` put it back at Play start (`_carry_before_collect`).
+    // Here it is left as authored: what is collected is never carried
+    // (`fio-sim::pickups`), and saving the map does not lose the setting.
 }
 
 /// `physics_prop_properties(properties)`.

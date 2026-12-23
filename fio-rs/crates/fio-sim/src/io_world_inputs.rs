@@ -965,6 +965,47 @@ mod tests {
         assert_eq!(w.to_level(), authored);
     }
 
+    /// What Python's handlers say when what they are sent to is not there.
+    #[test]
+    fn an_input_sent_to_nothing_says_so() {
+        let lift = r#"{"name":"lift","pos":[400,40,0],"size":[64,16,64],"is_mover":true}"#;
+        let camera = |name: &str, more: &str| {
+            format!(
+                r#"{{"type":"logic_camera","pos":[0,200,0],"properties":{{"type":"logic_camera","name":"{name}"{more}}}}}"#
+            )
+        };
+        let node = r#"{"type":"pathnode","pos":[0,200,0],"properties":{"type":"pathnode","name":"A","next_node":"A"}}"#;
+        let (lost, film, cam) = (
+            camera("lost", r#","path_target":"gone""#),
+            camera("film", r#","cutscene_file":"cutscenes/no such.json""#),
+            camera("cam", r#","path_target":"A","lookat_return_time":2.5"#),
+        );
+        let mut w = world(&[lift], &[&lost, &film, &cam, node]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let mut says = |to: &str, input: &str, parameter: &str| {
+            s.gameplay.state.log = Some(Vec::new());
+            s.fire_input(&mut w, to, input, parameter);
+            let log = s.gameplay.state.log.take().unwrap();
+            log.last().map_or_else(String::new, |(c, m)| format!("{c}: {m}"))
+        };
+        for (to, input, parameter, line) in [
+            ("lift", "MoveToPathNode", "nowhere", "IO: Mover 'lift': no PathNode 'nowhere'"),
+            ("lost", "Start", "", "IO: LogicCamera 'lost': path_target 'gone' not found — aborting start."),
+            ("film", "Start", "", "Cutscene: FAILED: 'cutscenes/no such.json' not found or outside cutscenes/"),
+            ("cam", "LookAt", "gate", "IO: LogicCamera 'cam': LookAt ignored because the camera is not active."),
+        ] {
+            assert_eq!(says(to, input, parameter), line);
+        }
+        says("cam", "Start", "");
+        for (parameter, line) in [
+            (" ", "LookAt requires a target name or UUID."),
+            ("nobody", "LookAt target 'nobody' not found or has no position."),
+            ("gate", "focusing on 'gate' for 2.5s"),
+        ] {
+            assert_eq!(says("cam", "LookAt", parameter), format!("IO: LogicCamera 'cam': {line}"));
+        }
+    }
+
     /// A map may ask for any number, over and over.
     #[test]
     fn a_play_makes_so_many_things_and_no_more() {

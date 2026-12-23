@@ -1561,22 +1561,20 @@ fn mesh_bounds64(bounds: ([f64; 3], [f64; 3])) -> ([f64; 3], [f64; 3]) {
     out
 }
 
-/// `_aim()`: the ray a shot leaves along, from the eye, along the view.
+/// `_aim()`: the ray a shot leaves along, from the eye, along the view --
+/// in the player's gravity frame, or while rolling back out of one, as the
+/// view is drawn.
 pub fn aim(player: &fio_physics::Player) -> (Vec3, Vec3) {
-    // `is_overhead()`: top-down aiming is planar.
-    let pitch = if player.aim_level { 0.0 } else { player.pitch };
-    let yaw = player.angle;
-    let dir = v3(
-        det::sin(yaw) * det::cos(pitch),
-        det::sin(pitch),
-        det::cos(yaw) * det::cos(pitch),
-    );
-    let origin = v3(
-        player.pos.x as f64,
-        player.pos.y as f64 + player.view_height(),
-        player.pos.z as f64,
-    );
-    (origin, glm_normalize(dir))
+    // `is_overhead()`: top-down aiming is planar, whatever the gravity.
+    let (eye, ahead) = if player.aim_level {
+        crate::pickups::world_view_of(player, 0.0)
+    } else {
+        crate::pickups::view_of(player)
+    };
+    (
+        v3(eye[0], eye[1], eye[2]),
+        glm_normalize(v3(ahead[0], ahead[1], ahead[2])),
+    )
 }
 
 /// `glm.cross(a, b)` in `f32`.
