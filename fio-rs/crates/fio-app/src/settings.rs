@@ -275,13 +275,54 @@ fn to_windows_1252(text: &str) -> Option<Vec<u8>> {
 
 /// A settings file's text ("" when there is none). Python writes it in the
 /// machine's own encoding, which on Windows is not UTF-8 but Windows-1252
-/// (or near it): a file that is no UTF-8 is read as that.
+/// (or near it): a file that is no UTF-8 is read as that. The mark Notepad's
+/// "UTF-8 with BOM" begins with is no part of the text.
 pub fn read_file(path: &Path) -> std::io::Result<String> {
     match std::fs::read(path) {
-        Ok(b) => Ok(String::from_utf8(b).unwrap_or_else(|e| from_windows_1252(e.as_bytes()))),
+        Ok(mut b) => {
+            if b.starts_with(BOM) {
+                b.drain(..BOM.len());
+            }
+            Ok(String::from_utf8(b).unwrap_or_else(|e| from_windows_1252(e.as_bytes())))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(e),
     }
+}
+
+/// UTF-8's byte-order mark.
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+/// Whether nothing in `text` can be read as settings: it has zeros in it (a
+/// write the power cut short, a file saved as UTF-16), or something and yet
+/// no section. (Python refuses a whole file for one stray line; here the
+/// rest of it is read, and the line is kept.)
+fn is_damaged(text: &str) -> bool {
+    let says = |line: &str| !matches!(line.trim().as_bytes().first(), None | Some(b'#' | b';'));
+    text.contains('\0') || (text.lines().any(says) && !text.lines().any(|l| section_name(l).is_some()))
+}
+
+/// `read_settings`' care for a file it cannot use, before anything is read
+/// from it: a damaged one is set aside as `<path>.corrupt`, so that the next
+/// save starts clean and the user's values are still there to recover by
+/// hand. What to say of it, if anything.
+pub fn check_file(path: &Path) -> Option<String> {
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let text = match read_file(path) {
+        Ok(text) => text,
+        Err(e) => return Some(format!("{} could not be read ({e}); using the defaults", name(path))),
+    };
+    if !is_damaged(&text) {
+        return None;
+    }
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".corrupt");
+    let backup = PathBuf::from(backup);
+    let kept = match std::fs::rename(path, &backup) {
+        Ok(()) => format!("; the file was kept as {}", name(&backup)),
+        Err(_) => String::new(),
+    };
+    Some(format!("{} is damaged (no settings can be read from it); using the defaults{kept}", name(path)))
 }
 
 /// [`read_file`], "" when it cannot be read either: to read settings only.
@@ -352,7 +393,8 @@ impl Settings {
         };
         let western = std::str::from_utf8(&now).is_err().then(|| to_windows_1252(text)).flatten();
         let tmp = self.path.with_extension("ini.tmp");
-        std::fs::write(&tmp, western.as_deref().unwrap_or(text.as_bytes()))?;
+        let mark = if now.starts_with(BOM) && western.is_none() { BOM } else { b"" };
+        std::fs::write(&tmp, [mark, western.as_deref().unwrap_or(text.as_bytes())].concat())?;
         std::fs::rename(&tmp, &self.path)
     }
 
@@ -1510,6 +1552,50 @@ mod tests {
         s.save().unwrap();
         assert_eq!(Settings::load(&p).layout, ViewLayout::Hammer);
         assert!(std::fs::read_to_string(&p).unwrap().starts_with(PY));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_no_part_of_the_first_section() {
+        let dir = std::env::temp_dir().join(format!("fio-settings-bom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.ini");
+        let body = "[Display]\r\nfont_size = 14\r\n\r\n[History]\r\nrecent_files = [\"C:/karté.json\"]\r\n";
+        std::fs::write(&p, format!("\u{feff}{body}")).unwrap();
+        assert_eq!(check_file(&p), None);
+        assert_eq!(get_ini(&read_ini(&p), "Display", "font_size").as_deref(), Some("14"));
+        let s = Settings::load(&p);
+        s.save_key("Display", "font_size", "15").unwrap();
+        // As it was but for that, in the encoding it had.
+        let now = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(now.replace("font_size = 15\n", "font_size = 14\r\n"), format!("\u{feff}{body}"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_with_no_settings_in_it_is_set_aside_and_told_of() {
+        let dir = std::env::temp_dir().join(format!("fio-settings-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (p, kept) = (dir.join("settings.ini"), dir.join("settings.ini.corrupt"));
+        assert_eq!(check_file(&p), None, "none yet");
+        let utf16: Vec<u8> = "[Display]\nfont_size = 14\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for bad in [&b"\0\0\0\0"[..], b"font_size = 14\n", &utf16] {
+            std::fs::write(&p, bad).unwrap();
+            let said = check_file(&p).unwrap();
+            assert!(said.starts_with("settings.ini is damaged") && said.ends_with("kept as settings.ini.corrupt"), "{said}");
+            assert!(!p.exists());
+            assert_eq!(std::fs::read(&kept).unwrap(), bad);
+        }
+        for good in ["", "\n; mine\n# too\n", "stray\n[Display]\nfont_size = 14\n", "[Display]\nfont_si"] {
+            std::fs::write(&p, good).unwrap();
+            assert_eq!(check_file(&p), None, "{good:?}");
+            assert!(p.exists());
+        }
+        // One that is there and cannot be read stays where it is.
+        std::fs::remove_file(&p).unwrap();
+        std::fs::create_dir(&p).unwrap();
+        assert!(check_file(&p).unwrap().contains("could not be read"));
+        assert!(p.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

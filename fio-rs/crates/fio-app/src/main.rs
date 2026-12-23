@@ -2175,6 +2175,10 @@ fn main() {
     if let Some(dir) = fio_app::settings::Settings::default_path(&root).parent() {
         fio_app::crash_log::install(dir);
     }
+    let settings_said = fio_app::settings::check_file(&fio_app::settings::Settings::default_path(&root));
+    if let Some(said) = &settings_said {
+        eprintln!("[Settings] {said}");
+    }
     let mut map = root
         .join("maps/Simple_Map_Test.json")
         .to_string_lossy()
@@ -2631,6 +2635,10 @@ fn main() {
         collision: Default::default(),
         tools,
     };
+    // Said once, where a map maker will see it, instead of stopping the start.
+    if let Some(said) = settings_said {
+        app.ui.console.log("Warning", format!("Settings: {said}"));
+    }
     app.load_view_filters();
     app.nav_map_changed();
     app.read_autosave_settings();
