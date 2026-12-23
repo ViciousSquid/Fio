@@ -1,7 +1,7 @@
 //! The `.fiopak` package reader (`engine/fiopak.py`).
 //!
 //! A `.fiopak` is a ZIP archive: `metadata.json`, `maps/*.json` (each with an
-//! optional `<map>.paint` beside it), `cutscenes/*.json` and `assets/...`.
+//! optional `<map>.paint` beside it), `cutscenes/*.json`, `navigation/*.json` and `assets/...`.
 //! Every member is read straight out of the archive; nothing is extracted.
 //! Resource limits are checked against ZIP metadata before inflating.
 
@@ -246,7 +246,8 @@ impl FioPackage {
         required_plugins(&self.manifest)
     }
 
-    /// All map JSON entries, sorted, manifest / assets / cutscenes excluded.
+    /// All map JSON entries, sorted, manifest / assets / cutscenes /
+    /// navigation excluded.
     pub fn list_maps(&self) -> Vec<String> {
         self.names
             .iter()
@@ -255,6 +256,7 @@ impl FioPackage {
                     && !MANIFEST_NAMES.contains(&basename(n).as_str())
                     && !n.starts_with("assets/")
                     && !n.starts_with("cutscenes/")
+                    && !n.starts_with("navigation/")
             })
             .cloned()
             .collect()
