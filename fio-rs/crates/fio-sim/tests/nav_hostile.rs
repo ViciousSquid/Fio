@@ -67,36 +67,55 @@ fn grid(n: usize, more: &dyn Fn(usize) -> String) -> String {
     text("", &nodes, links.into_iter().enumerate().map(|(k, (a, b))| (a, b, more(k))))
 }
 
-/// The mean and the longest tick of the monsters, in ms, and the session.
-fn ticks(w: &mut World, nav: Option<Navigation>, n: usize) -> (f64, f64, PlaySession) {
+/// How long the monsters' ticks took, in ms, and the session. `switch`: a
+/// link is switched before every tick.
+fn timed(w: &mut World, nav: Option<Navigation>, n: usize, switch: bool) -> (Vec<f64>, PlaySession) {
     let mut s = PlaySession::start(w).unwrap();
     s.players.vitals.god_mode = true;
     s.set_navigation(w, nav.map(Arc::new));
-    let (mut all, mut most) = (0.0, 0.0f64);
+    let mut all = Vec::new();
     for _ in 0..n {
         s.step(w, &TickInput::default());
         let t = Instant::now();
+        if let Some(nav) = s.monsters.ai.nav.as_mut().filter(|_| switch) {
+            nav.switch(&[(id(1 << 40), fio_ai::nav::Switch::Toggle)]);
+        }
         s.step_monster_ai(w);
-        let ms = t.elapsed().as_secs_f64() * 1000.0;
-        all += ms;
-        most = most.max(ms);
+        all.push(t.elapsed().as_secs_f64() * 1000.0);
     }
-    (all / n as f64, most, s)
+    (all, s)
+}
+
+/// The mean and the longest tick of the monsters, in ms, and the session.
+fn ticks(w: &mut World, nav: Option<Navigation>, n: usize) -> (f64, f64, PlaySession) {
+    let (all, s) = timed(w, nav, n, false);
+    (all.iter().sum::<f64>() / n as f64, all.iter().fold(0.0, |a, b| b.max(a)), s)
 }
 
 #[test]
 #[ignore = "a measurement"]
 fn what_a_large_mesh_costs() {
-    let none = |_: usize| String::new();
-    for monsters in [20, 100, 200] {
-        let mut w = world(monsters, "");
-        let (mean, most, _) = ticks(&mut w, None, 120);
-        println!("{monsters} monsters, no mesh: {mean:.2} ms, longest {most:.2}");
-        for n in [20, 50, 100, 200] {
-            let nav = read(&grid(n, &none));
-            let mut w = world(monsters, "");
-            let (mean, most, _) = ticks(&mut w, Some(nav), 120);
-            println!("{monsters} monsters, {} nodes: {mean:.2} ms, longest {most:.2}", n * n);
+    for switch in [false, true] {
+        for n in [0, 50, 100, 200] {
+            for monsters in [20, 100, 200] {
+                let nav = (n > 0).then(|| read(&grid(n, &|_| String::new())));
+                let mut w = world(monsters, "");
+                let from: Vec<_> = w.things.pos.clone();
+                let (all, s) = timed(&mut w, nav, 900, switch);
+                let mut sorted = all.clone();
+                sorted.sort_by(f64::total_cmp);
+                let over = all.iter().filter(|t| **t > 8.0).count();
+                let at = all.iter().position(|t| *t == sorted[899]).unwrap();
+                let went: f64 = from.iter().zip(&w.things.pos).map(|(a, b)| (*a - *b).length() as f64).sum::<f64>() / monsters as f64;
+                let worked = s.monsters.ai.nav.as_ref().map_or(0, |n| n.worked_out);
+                println!(
+                    "switched {switch}, {} nodes, {monsters} monsters: mean {:.2} ms, 99 in 100 {:.2}, longest {:.2} (tick {at}), {over} of 900 over 8 ms; {worked} worked out, went {went:.0}",
+                    n * n,
+                    all.iter().sum::<f64>() / 900.0,
+                    sorted[891],
+                    sorted[899]
+                );
+            }
         }
     }
 }

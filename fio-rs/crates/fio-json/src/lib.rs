@@ -105,6 +105,9 @@ impl Map {
         self.entries.push((key, value));
         None
     }
+    pub(crate) fn capacity(&self) -> usize {
+        self.entries.capacity()
+    }
     /// [`Map::insert`] of a key that is known not to be there.
     pub(crate) fn push_new(&mut self, key: Key, value: Value) {
         self.entries.push((key, value));
