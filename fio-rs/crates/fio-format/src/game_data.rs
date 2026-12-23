@@ -86,8 +86,9 @@ fn unfit(name: &str) -> Option<&'static str> {
             return Some("its name begins or ends with a blank, or ends with a dot");
         }
         let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_lowercase();
-        let numbered = ["com", "lpt"].iter().any(|d| stem.strip_prefix(d).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit()));
-        if matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") || numbered {
+        // (Its raised digits are digits to Windows.)
+        let numbered = ["com", "lpt"].iter().any(|d| stem.strip_prefix(d).is_some_and(|n| "0123456789\u{b9}\u{b2}\u{b3}".chars().any(|c| n.strip_prefix(c) == Some(""))));
+        if matches!(stem.as_str(), "con" | "prn" | "aux" | "nul" | "conin$" | "conout$") || numbered {
             return Some("Windows has another use for its name");
         }
     }
@@ -296,7 +297,7 @@ mod tests {
             assert_eq!(unfit(good), None, "{good}");
         }
         let long = "x".repeat(MAX_NAME_BYTES + 1);
-        for bad in ["", "../a", "a/../b", "a//b", "/a", "a\\b", "c:a", "a?", "a\n", "a.", "a ", " a", "con", "a/NUL.txt", "Com1.dat", "Gro\u{308}sse", &long] {
+        for bad in ["", "../a", "a/../b", "a//b", "/a", "a\\b", "c:a", "a?", "a\n", "a.", "a ", " a", "con", "a/NUL.txt", "Com1.dat", "lpt\u{b2}", "COM\u{b9}.x", "conin$", "Gro\u{308}sse", &long] {
             assert!(unfit(bad).is_some(), "{bad:?}");
         }
         for (name, theirs) in [(".git/config", true), ("a/.DS_Store", true), ("Thumbs.db", true), ("a.b", false), ("../a", false)] {

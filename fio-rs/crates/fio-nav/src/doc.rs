@@ -9,8 +9,8 @@ pub const VERSION: i64 = 1;
 
 /// The largest body a mesh is for; one said to be larger is this large.
 pub const LARGEST: f64 = 2048.0;
-/// No node is further out than this.
-pub const FURTHEST: f64 = 1e6;
+/// No node is further out than the world is.
+pub const FURTHEST: f64 = fio_format::validation::WORLD_COORDINATE_LIMIT;
 /// The most nodes and links of a file: one of more is not used, for looking
 /// for a way over it would hold the game up.
 pub const MOST_NODES: usize = 50_000;
