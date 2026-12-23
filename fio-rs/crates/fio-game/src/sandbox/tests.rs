@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::testing::{MockFiles, MockHost};
-use crate::RayHit;
+use crate::{Near, NearAnswer, RayHit};
 use std::time::Instant;
 
 /// Every import, by the name it has in Fio.
@@ -1160,6 +1160,7 @@ fn fios_own_panic_is_not_the_games() {
         fn command(&mut self, line: &str) -> bool { self.0.command(line) }
         fn walk(&mut self, who: &str, x: f64, z: f64, speed: f64) -> bool { self.0.walk(who, x, z, speed) }
         fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit> { self.0.ray(from, to, ignore) }
+        fn near(&mut self, from: &[String], to: &[String], radius: f64, most: u32, sight: bool) -> NearAnswer { self.0.near(from, to, radius, most, sight) }
         fn listen(&mut self, who: &str, output: &str) { self.0.listen(who, output) }
         fn log(&mut self, _: &str) { panic!("Fio's own") }
         fn random(&mut self) -> f64 { self.0.random() }
@@ -1909,6 +1910,7 @@ impl Host for Still {
     fn command(&mut self, _: &str) -> bool { true }
     fn walk(&mut self, _: &str, _: f64, _: f64, _: f64) -> bool { true }
     fn ray(&mut self, _: [f64; 3], _: [f64; 3], _: &str) -> Option<RayHit> { None }
+    fn near(&mut self, _: &[String], _: &[String], _: f64, _: u32, _: bool) -> NearAnswer { NearAnswer::default() }
     fn listen(&mut self, _: &str, _: &str) {}
     fn log(&mut self, _: &str) {}
     fn random(&mut self) -> f64 { 0.5 }

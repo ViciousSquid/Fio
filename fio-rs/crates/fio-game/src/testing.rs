@@ -1,6 +1,6 @@
 //! A [`Host`] for tests: a list of objects, and a note of all that was asked.
 
-use crate::{Files, Host, RayHit};
+use crate::{Files, Host, Near, NearAnswer, RayHit};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +21,8 @@ pub struct MockHost {
     pub log: Vec<String>,
     /// What `ray` answers.
     pub ray: Option<RayHit>,
+    /// A wall across the world at this `x`, for `near` with sight.
+    pub wall: Option<f64>,
     pub time: f64,
     pub seed: u32,
 }
@@ -32,6 +34,7 @@ impl Default for MockHost {
             calls: Vec::new(),
             log: Vec::new(),
             ray: None,
+            wall: None,
             time: 0.0,
             seed: 1,
         }
@@ -112,6 +115,54 @@ impl Host for MockHost {
     fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit> {
         self.calls.push(format!("ray {from:?} {to:?} {ignore}"));
         self.ray.clone()
+    }
+
+    /// Everyone with everyone, which is slow and plain.
+    fn near(
+        &mut self,
+        from: &[String],
+        to: &[String],
+        radius: f64,
+        most: u32,
+        sight: bool,
+    ) -> NearAnswer {
+        let mut answer = NearAnswer::default();
+        let to_places: Vec<_> = to.iter().map(|who| self.position(who)).collect();
+        for (i, who) in from.iter().enumerate() {
+            let Some(at) = self.position(who) else {
+                continue;
+            };
+            let mut near = Vec::new();
+            for (j, (other, place)) in to.iter().zip(&to_places).enumerate() {
+                let Some(place) = place.filter(|_| other != who) else {
+                    continue;
+                };
+                answer.measured += 1;
+                let [x, y, z] = [0, 1, 2].map(|i| place[i] - at[i]);
+                let distance = (x * x + y * y + z * z).sqrt();
+                if distance <= radius {
+                    near.push((distance, j as u32, place[0]));
+                }
+            }
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let mut found = 0;
+            for (distance, to, x) in near {
+                if found == most {
+                    break;
+                }
+                answer.lines += u64::from(sight);
+                if sight && self.wall.is_some_and(|w| (at[0] < w) != (x < w)) {
+                    continue;
+                }
+                found += 1;
+                answer.found.push(Near {
+                    from: i as u32,
+                    to,
+                    distance: distance as f32,
+                });
+            }
+        }
+        answer
     }
 
     fn listen(&mut self, who: &str, output: &str) {
