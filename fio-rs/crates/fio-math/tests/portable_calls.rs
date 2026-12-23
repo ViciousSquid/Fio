@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// Crates whose results feed the simulation, saved maps or savegames. The
 /// renderer, UI and audio (`fio-app`, `fio-render`, `fio-audio`) may use the
 /// platform's functions: a last-bit difference there changes nothing kept.
-const CRATES: [&str; 8] = [
+const CRATES: [&str; 10] = [
     "fio-physics",
     "fio-sim",
     "fio-ai",
@@ -19,6 +19,8 @@ const CRATES: [&str; 8] = [
     "fio-editor",
     "fio-world",
     "fio-entities",
+    "fio-nav",
+    "fio-game",
 ];
 
 const CALLS: [&str; 19] = [

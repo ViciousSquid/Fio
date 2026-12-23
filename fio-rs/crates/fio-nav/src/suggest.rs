@@ -497,7 +497,8 @@ fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) 
 
 /// A place beside `at` to go round by, from `a` to `b`.
 fn bend(mesh: &Mesh, scene: &Scene, a: P3, b: P3, at: P3) -> Option<P3> {
-    let flat = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let flat = (dx * dx + dz * dz).sqrt();
     if flat < 1.0 {
         return None;
     }

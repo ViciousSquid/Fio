@@ -206,7 +206,8 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
     let flies = mesh.flies();
     let rise = mesh.step_up + TOUCH;
     let mut way = Way { narrow_at: a, width: if measure { WIDEST } else { 0.0 }, ..Default::default() };
-    let flat = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let flat = (dx * dx + dz * dz).sqrt();
     let far = if flies { distance(a, b) } else { flat };
     let steps = (far / STRIDE).ceil().clamp(1.0, 4096.0) as usize;
     let side = if flat > 1e-6 { [-(b[2] - a[2]) / flat, (b[0] - a[0]) / flat] } else { [1.0, 0.0] };
