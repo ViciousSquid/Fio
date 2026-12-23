@@ -885,7 +885,9 @@ follows its entity by UUID through Stop.
   Terrain. Vertex, Edge, Face, Room and Hollow moved to the 3D view's strip.
 * **Rust only** (owner): right-clicking the toolbar anywhere gives Position (Top,
   Right) and a tick for every button (`Hidden`, `[Display] toolbar_hidden`), and
-  Show All. A group with no button left goes, line and all.
+  Show All. A group with no button left goes, line and all. Buttons come
+  and go in 0.26 s (`COME`), the rest sliding; Show All is always in the menu,
+  greyed with nothing hidden, so that its rows keep still.
 * **Rust only**: a game package also holds a GUI's pictures, files named in a
   wire's parameter, a texture's companion maps, maps reached by a wire's
   `ChangeLevel` parameter or a `map` command, and the user's own folder

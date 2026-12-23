@@ -22,7 +22,7 @@ The Scene Hierarchy can also collapse to a narrow strip; see [Scene Hierarchy](h
 
 The tool toolbar can be docked at the top, the bottom or the right of the window, or float. On the right it turns vertical. It cannot be docked on the left. Drag it by its grip, or right-click the toolbar and choose **Position > Top** or **Right**.
 
-The same right-click menu lists every button with a tick. Untick one to take it off the toolbar; **Show All** brings them all back. The menu stays open while you choose, and the choice is remembered.
+The same right-click menu lists every button with a tick. Untick one to take it off the toolbar; **Show All** brings them all back. The others slide to make room for a button or to close its gap. The menu stays open while you choose, and the choice is remembered.
 
 **Large Toolbar Buttons** in **File > Settings… > Display** makes its buttons bigger. Every button is always on screen: the window cannot be made too small for them, large buttons shrink towards the default size when there is less room, and on a screen too short for a vertical toolbar it lies along the top instead. The Toolbar Zoom of 3.6 is not in 4.0.
 
