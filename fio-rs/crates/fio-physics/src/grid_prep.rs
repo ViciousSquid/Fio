@@ -151,7 +151,8 @@ impl BrushPrep {
         match self
             .rows
             .get_mut(&h.slot)
-            .filter(|p| parked && p.gen == h.gen)
+            // (Hiding a brush is no parking, though it writes the same keys.)
+            .filter(|p| parked && p.gen == h.gen && p.filing == filings(rec) && !matches!(p.data, Data::Water { .. }))
         {
             Some(p) => {
                 p.passes = kinds::passes_mask(rec);
@@ -205,9 +206,13 @@ fn away(world: &World, slot: u32) -> bool {
         .is_some_and(|r| world.brushes.is_away(r))
 }
 
+fn filings(rec: &Map) -> [Filing; 2] {
+    [classify::filing(rec, false), classify::filing(rec, true)]
+}
+
 /// Brush `h`'s entry, from its record alone.
 pub(crate) fn prepare(h: Handle, rec: &Map, solver: &dyn Solver) -> Prepared {
-    let filing = [classify::filing(rec, false), classify::filing(rec, true)];
+    let filing = filings(rec);
     let passes = kinds::passes_mask(rec);
     let data = match filing[0] {
         Filing::Skip | Filing::Moving => Data::None,
@@ -241,4 +246,33 @@ pub(crate) fn baked(rec: &Map, solver: &dyn Solver) -> Option<Option<Arc<MeshCol
         .map(|(v, _)| [v[0].to_array(), v[1].to_array(), v[2].to_array()])
         .collect();
     Some(MeshColumns::prepare(corners.iter()).map(Arc::new))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hidden or shown by the session, not by the streaming, with the same
+    /// keys: the entry kept for a record that goes away is of it as it is.
+    #[test]
+    fn a_brush_hidden_before_its_record_goes_is_settled_as_hidden() {
+        let doc = r#"{"things":[],"brushes":[
+            {"id":"a","pos":[0,0,0],"size":[64,64,64]},
+            {"id":"b","pos":[0,0,0],"size":[64,64,64],"hidden":true},
+            {"id":"c","pos":[0,0,0],"size":[64,64,64],"is_water":true},
+            {"id":"d","pos":[0,0,0],"size":[64,64,64],"is_gravity_volume":true}]}"#;
+        for edit in [("hidden", true), ("hidden", false), ("_bw_parked_hidden", true), ("_bw_parked_hidden", false)] {
+            let mut w = World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
+            let mut prep = BrushPrep::new();
+            prep.refresh(&mut w);
+            for r in 0..w.brushes.len() {
+                let h = w.brushes.handle(r);
+                w.set_brush_field(h, edit.0, Value::Bool(edit.1));
+                let rec = &w.brushes.records[r];
+                prep.settle(h, rec, true);
+                let fresh = prepare(h, rec, &GeoCache::default());
+                assert_eq!(format!("{:?}", prep.get(h).unwrap()), format!("{fresh:?}"), "{edit:?}");
+            }
+        }
+    }
 }
