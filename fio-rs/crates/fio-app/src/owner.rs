@@ -90,6 +90,12 @@ pub(crate) fn spare_editor() -> Editor {
 impl App {
     /// Queue an edit: applied after this frame's UI, in order.
     pub(crate) fn edit(&mut self, c: Command) {
+        // A terrain stroke in hand was begun on the map as it is: after an
+        // undo its terrain may be another, or gone. It is let go of.
+        if matches!(c, Command::Undo | Command::Redo) {
+            self.leave_stroke();
+            self.drop_parts();
+        }
         self.cmds.push(c);
     }
 

@@ -576,7 +576,10 @@ impl App {
         if let (Hold::Stamp { paint, last }, Some(at)) = (&mut hold, shown) {
             let radius = b.size * 0.5;
             let stamp = Stamp::new(new_id(), texture, [x, z], radius, b.feather, b.opacity);
-            let rec = records(&self.ed.world)[i];
+            // (Its terrain is gone: so is the stroke.)
+            let Some(&rec) = records(&self.ed.world).get(i) else {
+                return self.scene.terrain.untouch();
+            };
             let laid = stamp.is_some_and(|s| paint.add(rec, s, &b.images));
             if laid {
                 *last = [x, z];
@@ -647,7 +650,9 @@ impl App {
                         .iter()
                         .map(|(id, p)| (id.clone(), [p[0] + by[0], p[1] + by[1]]))
                         .collect();
-                    let rec = records(&self.ed.world)[i];
+                    let Some(&rec) = records(&self.ed.world).get(i) else {
+                        return self.scene.terrain.untouch();
+                    };
                     if paint.place(rec, &to, &self.ui.terrain.brush.images) {
                         let now = paint.paint.clone();
                         self.show_paint(shown, now);
@@ -1061,5 +1066,35 @@ mod tests {
         // Off the map, and up into the sky.
         assert_eq!(raycast(&t, [0.0, 600.0, 0.0], [0.0, 1.0, 0.0]), None);
         assert_eq!(raycast(&t, [5000.0, 600.0, 0.0], [0.0, -1.0, 0.0]), None);
+    }
+    /// Review, REVIEW.md: Ctrl+Z while the brush is held can take away the
+    /// very terrain it is held on (the one just added on top). The stroke is
+    /// let go of; the next stamp must not look for a terrain that is gone.
+    #[test]
+    fn undo_while_the_brush_is_held_lets_go_of_the_stroke() {
+        let mut app = crate::console_tests::app("terrain-undo-held");
+        let mut rec = edit::new_terrain("a");
+        edit::set_biome_value(&mut rec, "height_scale", Value::Float(0.0));
+        assert!(app.add_terrain_record("Add Terrain", rec));
+        let sync = |app: &mut App| {
+            app.sim_home();
+            let eye = fio_app::terrain::Eye { pos: [0.0; 3], forward: [1.0, 0.0, 0.0] };
+            app.scene.terrain.sync(&app.ed.world, None, &eye, 0, ([0.0; 3], [0.0; 3]), None);
+            assert!(app.scene.terrain.settle(&app.ed.world));
+        };
+        sync(&mut app);
+        app.add_terrain_on_top(0);
+        sync(&mut app);
+        assert_eq!((records(&app.ed.world).len(), app.active_terrain()), (2, Some(1)));
+        // The button is down on the upper terrain, a first stamp laid.
+        let paint = app.open_paint(&[]).expect("its paint");
+        app.ui.terrain.brush.hold = Some((1, Hold::Stamp { paint, last: [0.0, 0.0] }));
+        // Ctrl+Z, as the shortcut does it, and the frame's commands applied.
+        app.edit_now(fio_editor::Command::Undo);
+        assert_eq!(records(&app.ed.world).len(), 1, "the terrain on top is undone");
+        sync(&mut app);
+        // The pointer moves on with the button still down.
+        app.lay_stamp("textures/none.png", [32.0, 0.0]);
+        assert!(app.ui.terrain.brush.hold.is_none(), "the stroke was let go of");
     }
 }
