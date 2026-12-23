@@ -601,6 +601,9 @@ pub struct Pickups {
     props: Vec<Handle>,
     /// The thing count `props` was read at.
     thing_count: usize,
+    /// `World::thing_epoch` then: one thing gone and another come leave
+    /// the count as it was.
+    thing_epoch: u64,
     cells: PropCells,
     /// `_max_reach`.
     max_reach: f64,
@@ -655,6 +658,7 @@ impl Pickups {
     fn rebuild(&mut self, world: &World) {
         let t = &world.things;
         self.thing_count = t.len();
+        self.thing_epoch = world.thing_epoch;
         self.props.clear();
         self.cells.clear();
         self.max_reach = DEFAULT_CARRY_REACH;
@@ -672,10 +676,12 @@ impl Pickups {
     /// came or went (a spawner, a projectile's light).
     fn refresh(&mut self, world: &World, players: &mut Players) {
         let t = &world.things;
-        if t.len() == self.thing_count && self.props.iter().all(|&h| t.row(h).is_some()) {
+        let same = t.len() == self.thing_count && world.thing_epoch == self.thing_epoch;
+        if same && self.props.iter().all(|&h| t.row(h).is_some()) {
             return;
         }
         self.thing_count = t.len();
+        self.thing_epoch = world.thing_epoch;
         let before = std::mem::take(&mut self.props);
         let mut shrink = false;
         for &h in &before {
