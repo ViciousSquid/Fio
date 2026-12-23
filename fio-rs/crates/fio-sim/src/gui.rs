@@ -841,8 +841,10 @@ pub fn outputs_of(faces: &[&Map]) -> Vec<String> {
             out.push(CODE_CORRECT_OUTPUT.into());
             out.push(CODE_WRONG_OUTPUT.into());
         }
-        if key_needed(layout).is_some() {
-            for (name, _) in LOCK_OUTPUTS {
+        let flat = crate::gui_on_screen::is_on_screen(layout);
+        let own = [(flat, crate::gui_on_screen::OUTPUTS), (!flat && key_needed(layout).is_some(), LOCK_OUTPUTS)];
+        for (_, outputs) in own.into_iter().filter(|o| o.0) {
+            for (name, _) in outputs {
                 if !seen.contains(&name.to_lowercase()) {
                     seen.push(name.to_lowercase());
                     out.push(name.into());

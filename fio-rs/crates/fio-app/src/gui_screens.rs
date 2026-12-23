@@ -370,7 +370,7 @@ impl GuiScreens {
                 if self.play {
                     // A GUI face with no GUI made for it: a dark screen.
                     for face in ["north", "south", "east", "west", "top", "down"] {
-                        if gui::layout_for(rec, face).is_some()
+                        if gui::layout_for(rec, face).is_some_and(|l| !on_screen(l))
                             || !gui::is_gui_texture(&gui::brush_face_texture(rec, face))
                         {
                             continue;
@@ -396,6 +396,9 @@ impl GuiScreens {
                 let light = aux_lights::brush_screens_emit(rec).then(|| aux_lights::screen_settings(rec));
                 for face in gui::brush_gui_faces(rec) {
                     let layout = gui::layout_for(rec, &face);
+                    if self.play && layout.is_some_and(on_screen) {
+                        continue;
+                    }
                     let Some(frame) =
                         gui::brush_face_frame(rec, &face, layout, &self.solver, now.as_ref())
                     else {
@@ -444,7 +447,8 @@ impl GuiScreens {
                 for s in screens.iter() {
                     let layout = held
                         .and_then(|m| m.get(&s.material))
-                        .and_then(Value::as_object);
+                        .and_then(Value::as_object)
+                        .filter(|l| !(self.play && on_screen(l)));
                     let shows = match (layout, terminal, self.play) {
                         (Some(_), _, _) => Shows::Own,
                         (None, true, _) => Shows::Terminal,
@@ -1118,9 +1122,12 @@ fn shown_layout(layout: &Map, play: bool) -> Arc<Map> {
     }
     Arc::new(match gui::key_needed(layout) {
         Some(key) if play => gui::lock_screen(layout, &key),
+        _ if !play => gui_edit::to_work_on(layout.clone()),
         _ => layout.clone(),
     })
 }
+
+use fio_sim::gui_on_screen::is_on_screen as on_screen;
 
 /// `gui_models.SHARED_SCREEN_KEY`.
 fn gui_models_shared_key() -> &'static str {

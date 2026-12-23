@@ -73,6 +73,9 @@ mod file_dialog;
 mod files_ui;
 mod forms_ui;
 mod game_input;
+mod game_saves;
+#[cfg(test)]
+mod game_saves_tests;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;
@@ -271,6 +274,8 @@ pub(crate) struct App {
     pub(crate) audio: fio_app::sound::GameAudio,
     /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
     gui_screens: fio_app::gui_screens::GuiScreens,
+    /// The GUIs on the players' screens (`fio_app::gui_over`).
+    pub(crate) gui_over: fio_app::gui_over::GuiOver,
     pub(crate) cam: Camera,
     pub(crate) fly_speed: f32,
     opts: Opts,
@@ -645,6 +650,7 @@ impl App {
         );
         self.play_hud.read(&self.ed.world, s);
         self.play_hud.images.read(s, &self.root);
+        self.gui_over.read(self.session.as_mut(), &self.ed.world);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
         let now = self.play_hud.now();
@@ -699,6 +705,7 @@ impl App {
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
+        self.gui_over.read(None, &self.ed.world);
         self.key_hud.clear();
         self.play_hud.clear();
         self.slot = None;
@@ -1697,6 +1704,11 @@ impl App {
                 self.cancel_console_pick();
                 return true;
             }
+            // Escape hides the GUI on the screen that has the pointer.
+            let free = self.pause.is_none() && self.play_hud.state.level_complete.is_none();
+            if k == KeyCode::Escape && !repeat && free && self.gui_play.close() {
+                return true;
+            }
             return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
         }
         if self.looking() && k == KeyCode::Escape {
@@ -1947,6 +1959,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         play_hud: Default::default(),
         audio,
         gui_screens,
+        gui_over: Default::default(),
         cam,
         fly_speed: 300.0,
         opts: Opts {
@@ -2440,6 +2453,7 @@ fn main() {
         play_hud: Default::default(),
         audio,
         gui_screens,
+        gui_over: Default::default(),
         cam,
         fly_speed,
         opts: Opts {

@@ -32,6 +32,7 @@ use fio_math::{DVec3, Vec3};
 use fio_physics::SpatialGrid;
 use fio_world::{Handle, World};
 
+use crate::blow::{lands, Blow};
 use crate::constants::*;
 use crate::debug::name_of;
 use crate::facing::face_direction;
@@ -2042,6 +2043,7 @@ impl MonsterAi {
             set_render_flag(cx.world, thing, "weapon_in_hand", Value::Str(w.id.into()));
             self.states.get_mut(&thing).expect("state").shoot_timer = w.interval;
         }
+        let arm = weapon.as_ref().map_or("", |w| w.id);
         let mut bit = false;
         if flying || flight.is_some() {
             // ---- Flying monsters: bite if very close, else projectile ----
@@ -2051,8 +2053,8 @@ impl MonsterAi {
             {
                 bit = true;
                 let bite = (damage as f64 * MONSTER_BITE_DAMAGE_MULT).trunc();
-                let source = pos64(cx.world, thing);
-                cx.host.damage_player(cx.world, bite, source);
+                let blow = Blow::new("melee", thing.into()).from(pos64(cx.world, thing));
+                cx.host.damage_player(cx.world, bite, &blow);
             } else if let Some([(eye, at_a), _]) = legs {
                 // Through the pair it flies its own checked entry leg, aimed
                 // at the target's hit sphere; where that leg misses the
@@ -2064,9 +2066,9 @@ impl MonsterAi {
                 let at = usize::try_from(via)
                     .ok()
                     .and_then(|k| self.portal_projectile_aim(cx, k, eye, centre));
-                self.spawn_monster_projectile(cx, thing, at.unwrap_or(at_a), damage, Some(eye), flight);
+                self.spawn_monster_projectile(cx, thing, at.unwrap_or(at_a), damage, Some(eye), flight, arm);
             } else {
-                self.spawn_monster_projectile(cx, thing, target_pos, damage, None, flight);
+                self.spawn_monster_projectile(cx, thing, target_pos, damage, None, flight, arm);
             }
         } else {
             // ---- Human monsters: instant hitscan damage ----
@@ -2074,12 +2076,13 @@ impl MonsterAi {
             // takes it; else, shooting at the player, a monster in the way.
             let line = [(monster_eye, target_eye)];
             let mut taken = false;
+            let blow = Blow::new("bullet", thing.into()).with(arm).from(pos64(cx.world, thing));
             for &(from, to) in legs.as_ref().map_or(&line[..], |l| &l[..]) {
                 let start = [from.x as f64, from.y as f64, from.z as f64];
                 let end = [to.x as f64, to.y as f64, to.z as f64];
                 if cx
                     .host
-                    .shot_hits_barrel(cx.world, thing, start, end, damage)
+                    .shot_hits_barrel(cx.world, thing, start, end, damage, arm)
                 {
                     taken = true;
                     break;
@@ -2101,7 +2104,7 @@ impl MonsterAi {
                     None => self.find_monster_in_crossfire(cx, thing, from, to),
                 };
                 if let Some(v) = victim {
-                    self.apply_monster_damage(cx, v, damage, Some(thing), None);
+                    self.apply_monster_damage(cx, v, damage, Some(thing), None, blow);
                     self.note(|| {
                         let [a, v] = [thing, v].map(|m| name_of(cx.world, m));
                         format!("CROSSFIRE: {a} hit {v} — infighting!")
@@ -2113,11 +2116,10 @@ impl MonsterAi {
             if !taken {
                 match aggro_monster {
                     // ---- Infighting: damage the aggro target monster ----
-                    Some(aggro) => self.apply_monster_damage(cx, aggro, damage, Some(thing), None),
-                    None => {
-                        let source = pos64(cx.world, thing);
-                        cx.host.damage_player(cx.world, damage as f64, source);
+                    Some(aggro) => {
+                        self.apply_monster_damage(cx, aggro, damage, Some(thing), None, blow);
                     }
+                    None => cx.host.damage_player(cx.world, damage as f64, &blow),
                 }
             }
         }
@@ -2415,7 +2417,10 @@ impl MonsterAi {
         best
     }
 
-    /// `_apply_monster_damage(victim, damage, attacker, source)`.
+    /// `_apply_monster_damage(victim, damage, attacker, source)`, by `blow`,
+    /// which the game's code is asked about first. False when it hurt
+    /// nothing, as if it had never been struck.
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_monster_damage(
         &mut self,
         cx: &mut Cx,
@@ -2423,7 +2428,9 @@ impl MonsterAi {
         damage: i64,
         attacker: Option<Handle>,
         source: Option<[f64; 3]>,
-    ) {
+        blow: Blow,
+    ) -> bool {
+        let Some(damage) = lands(cx, victim, damage, &blow) else { return false };
         let health = props(cx.world, victim)
             .get("health")
             .map_or(Some(100), py_int)
@@ -2431,7 +2438,7 @@ impl MonsterAi {
         let new_health = health - damage;
         cx.world
             .set_thing_property(victim, "health", Value::Int(new_health));
-        cx.host.fire_output(cx.world, victim, "OnDamaged");
+        cx.host.fire_output_by(cx.world, victim, "OnDamaged", blow.by);
         self.note(|| {
             let from = attacker.map_or("?".into(), |a| name_of(cx.world, a));
             let v = name_of(cx.world, victim);
@@ -2444,7 +2451,7 @@ impl MonsterAi {
             pop_prop(cx.world, victim, "is_shooting");
             pop_prop(cx.world, victim, "_aggro_target");
             self.died(cx, victim);
-            cx.host.fire_output(cx.world, victim, "OnDeath");
+            cx.host.fire_output_by(cx.world, victim, "OnDeath", blow.by);
             self.note(|| format!("{} DIED", name_of(cx.world, victim)));
         } else if let Some(attacker) = attacker {
             // Retaliate: aggro toward the attacker (an investigation is over).
@@ -2461,6 +2468,7 @@ impl MonsterAi {
             let source = source.or_else(|| self.hurt_source(cx));
             self.hurt(cx, victim, source);
         }
+        true
     }
 
     /// `_hurt_source()`.
@@ -2474,6 +2482,7 @@ impl MonsterAi {
     }
 
     /// `_spawn_monster_projectile(thing, target_pos, damage, owner_id)`.
+    #[allow(clippy::too_many_arguments)]
     fn spawn_monster_projectile(
         &mut self,
         cx: &mut Cx,
@@ -2482,6 +2491,7 @@ impl MonsterAi {
         damage: i64,
         start: Option<Vec3>,
         flight: Option<crate::host::Flight>,
+        weapon: &'static str,
     ) {
         let p = props(cx.world, thing);
         let at = pos64(cx.world, thing);
@@ -2511,6 +2521,7 @@ impl MonsterAi {
             lifetime,
             sprite,
             flight,
+            weapon,
         });
     }
 

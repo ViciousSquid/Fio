@@ -165,6 +165,7 @@ impl Soma {
     pub fn blame_player(&mut self, row: usize) {
         if row < self.len() {
             self.blame[row] = true;
+            self.blamer[row] = self.acting;
         }
     }
 }

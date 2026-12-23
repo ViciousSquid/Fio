@@ -75,7 +75,7 @@ pub struct Picture {
     pub px: Vec<u8>,
 }
 
-type Rgba = [u8; 4];
+pub type Rgba = [u8; 4];
 
 fn rgba(c: [u8; 3]) -> Rgba {
     [c[0], c[1], c[2], 255]
@@ -357,6 +357,9 @@ pub struct Baker {
     images: Images,
     /// The clock GIFs are drawn at.
     pub now: f64,
+    /// Pixels to a unit of the canvas, for a GUI on the player's screen;
+    /// else one, or less for a canvas over [`gui::MAX_BAKE_SIDE`].
+    pub scale: Option<f32>,
     /// Split-flap cells by character, colours and size (a turning board is
     /// drawn again every frame).
     flaps: HashMap<(char, [u8; 3], [u8; 3], u32, u32), Picture>,
@@ -402,6 +405,16 @@ pub fn flap_colours(e: &Map) -> ([u8; 3], [u8; 3]) {
     (colour(e.get("flap_colour"), FLAP), colour(e.get("ink"), FLAP_INK))
 }
 
+/// The colour behind a GUI, as see-through as the layout has it.
+pub fn backdrop(layout: &Map) -> Rgba {
+    let c = colour(layout.get("background_colour"), DEFAULT_BACKGROUND);
+    [c[0], c[1], c[2], opacity(layout)]
+}
+
+fn opacity(layout: &Map) -> u8 {
+    (fio_sim::gui_on_screen::opacity_of(layout) * 255.0).round() as u8
+}
+
 /// Laid-out glyphs of one line.
 struct Line {
     glyphs: Vec<Glyph>,
@@ -410,7 +423,7 @@ struct Line {
 
 impl Baker {
     pub fn new(root: &std::path::Path) -> Baker {
-        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: Images::default(), now: 0.0, flaps: HashMap::new() }
+        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
     }
 
     /// Another baker of this project, with the same images.
@@ -586,12 +599,12 @@ impl Baker {
     /// [`Baker::bake`], the picture at most `side` pixels across.
     pub fn bake_within(&mut self, layout: &Map, views: &[ElementView], side: f32) -> Picture {
         let (cw, ch) = gui::canvas_size(layout);
-        let scale = (side / cw.max(ch) as f32).min(1.0);
+        let scale = self.scale.unwrap_or((side / cw.max(ch) as f32).min(1.0));
         let (w, h) = (((cw as f32 * scale).round() as u32).max(1), ((ch as f32 * scale).round() as u32).max(1));
         if gui::is_terminal(layout) {
             return self.bake_terminal(layout, views, scale, w, h);
         }
-        let mut pic = Picture::new(w, h, rgba(colour(layout.get("background_colour"), DEFAULT_BACKGROUND)));
+        let mut pic = Picture::new(w, h, backdrop(layout));
         if !layout.get("enabled").map_or(true, Value::truthy) {
             return self.dark(w, h);
         }
@@ -880,7 +893,7 @@ impl Baker {
     pub fn bake_element(&mut self, layout: &Map, index: usize, view: &ElementView) -> Option<Picture> {
         let e = gui::elements(layout).get(index)?.as_object()?;
         let (cw, ch) = gui::canvas_size(layout);
-        let scale = (gui::MAX_BAKE_SIDE as f32 / cw.max(ch) as f32).min(1.0);
+        let scale = self.scale.unwrap_or((gui::MAX_BAKE_SIDE as f32 / cw.max(ch) as f32).min(1.0));
         let (_, _, ew, eh) = gui::element_rect(e);
         let side = |v: f64| (v as f32 * scale).round();
         let (w, h) = (side(ew), side(eh));
@@ -903,6 +916,7 @@ impl Baker {
 
     fn bake_terminal(&mut self, layout: &Map, views: &[ElementView], scale: f32, w: u32, h: u32) -> Picture {
         let (ink_rgb, glass) = Self::phosphor(layout);
+        let alpha = opacity(layout);
         // `_terminal_glass`: the glass's tint, darker toward its edges, a
         // fine grain (a fixed hash here, not numpy's generator).
         let mut pic = Picture::new(w, h, [0, 0, 0, 255]);
@@ -915,7 +929,7 @@ impl Baker {
                 let n = ((x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 1000) as f32 / 1000.0;
                 let grain = (n - 0.5) * 6.0;
                 let c = glass.map(|g| (g as f32 * shade + grain).clamp(0.0, 255.0) as u8);
-                pic.put(x as i32, y as i32, [c[0], c[1], c[2], 255]);
+                pic.put(x as i32, y as i32, [c[0], c[1], c[2], alpha]);
             }
         }
         if layout.get("enabled").map_or(true, Value::truthy) {

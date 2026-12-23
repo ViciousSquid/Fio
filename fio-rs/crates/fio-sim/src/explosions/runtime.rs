@@ -86,6 +86,8 @@ pub struct Explosions {
     pub debris: Vec<(Handle, f64)>,
     /// `blame`.
     pub blame: Vec<(Handle, Blame)>,
+    /// Props no one is to blame for, but which someone set going.
+    thrown: Vec<(Handle, By)>,
     scald_due: Option<f64>,
     clock: Option<f64>,
     /// `_serial`: the debris', husks' and scorches' fixed sequence.
@@ -137,6 +139,7 @@ impl Default for Explosions {
             tinted: Vec::new(),
             debris: Vec::new(),
             blame: Vec::new(),
+            thrown: Vec::new(),
             scald_due: None,
             clock: None,
             serial: 0,
@@ -252,6 +255,7 @@ impl Explosions {
         self.tinted.clear();
         self.debris.clear();
         self.blame.clear();
+        self.thrown.clear();
         self.unlit.clear();
         self.scald_due = None;
         self.clock = None;
@@ -335,7 +339,7 @@ impl Explosions {
         match what {
             Asked::ExplodeEffect(h) => {
                 if cx.parts.world.things.row(h).is_some() {
-                    self.explode_effect(cx, h, None);
+                    self.explode_effect(cx, h, Origin::default());
                 }
             }
             Asked::ExplodeProp(h) => {
@@ -376,7 +380,12 @@ impl Explosions {
             }
             Asked::DamageProp(h, amount) => {
                 let now = cx.now;
-                self.damage_prop(cx.parts.world, h, amount, 0.0, now, None);
+                let hits = &mut cx.gameplay.state.hits;
+                let blow = Blow::new("command", By::Nobody);
+                let (world, players) = (&*cx.parts.world, &*cx.parts.players);
+                self.hit_prop(world, h, amount, 0.0, now, None, |left| {
+                    hits.ask_thing(world, players, h, || left, amount, &blow)
+                });
                 self.light_fires(cx);
             }
         }
@@ -638,6 +647,23 @@ impl Explosions {
         }
     }
 
+    /// What comes of Prop `h` is the doing of `by`, if anyone, though no
+    /// monster blames them.
+    fn credit(&mut self, h: Handle, by: By) {
+        if by != By::Nobody {
+            self.thrown.retain(|t| t.0 != h);
+            self.thrown.push((h, by));
+        }
+    }
+
+    /// Whose doing it is when Prop `h` goes off, blamed on `blame`: theirs,
+    /// or whoever's threw it, or its own.
+    fn origin(&self, h: Handle, blame: Option<Blame>) -> Origin {
+        let thrower = || self.thrown.iter().find(|t| t.0 == h).map(|t| t.1);
+        let by = blame.map(By::from).or_else(thrower).unwrap_or_else(|| h.into());
+        Origin { blame, by, weapon: "" }
+    }
+
     fn take_blame(&mut self, h: Handle) -> Option<Blame> {
         let i = self.blame.iter().position(|e| e.0 == h)?;
         Some(self.blame.remove(i).1)
@@ -715,6 +741,66 @@ impl Explosions {
         true
     }
 
+    /// [`Explosions::damage_prop`] of what `ask` makes of `amount`, given the
+    /// health the Prop has left ([`Hits::ask_thing`]); it is not asked where
+    /// the Prop is burning or going already, whatever strikes it. What did
+    /// land: at 0 nothing has touched it, and below that damage it had taken
+    /// is mended.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hit_prop(
+        &mut self,
+        world: &World,
+        h: Handle,
+        amount: f64,
+        delay: f64,
+        now: f64,
+        source: Option<Blame>,
+        ask: impl FnOnce(f64) -> Option<f64>,
+    ) -> f64 {
+        let props = props_of(world, h).filter(|_| !self.is_exploded(h) && thing_is_explosive(world, h));
+        let lit = self.burning_index(h).is_some();
+        let open = props.filter(|p| {
+            !self.pending.iter().any(|e| e.1 == h) && (!lit || fuse_of(p) == "damage")
+        });
+        let told = open.and_then(|p| ask((number(p, "explosive_health") - self.taken(h)).max(0.0)));
+        match told {
+            Some(told) if told <= 0.0 => {
+                if told < 0.0 {
+                    self.set_taken(h, (self.taken(h) + told).max(0.0));
+                }
+                told
+            }
+            _ => {
+                let amount = told.unwrap_or(amount);
+                self.damage_prop(world, h, amount, delay, now, source);
+                amount
+            }
+        }
+    }
+
+    /// `amount` to Prop `h` by `blow`, asked about first: monsters blame a
+    /// player or a monster for what comes of it, and anyone else has the
+    /// credit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn strike(
+        &mut self,
+        world: &World,
+        players: &Players,
+        hits: &mut Hits,
+        h: Handle,
+        amount: f64,
+        blow: &Blow,
+        now: f64,
+    ) {
+        let blame = super::blame_of(world, blow.by);
+        let landed = self.hit_prop(world, h, amount, 0.0, now, blame, |left| {
+            hits.ask_thing(world, players, h, || left, amount, blow)
+        });
+        if blame.is_none() && landed > 0.0 {
+            self.credit(h, blow.by);
+        }
+    }
+
     /// `_listen_for_impacts(physics)`: hear every standing explosive's hard
     /// knocks (impact damage); again whenever the bodies or the barrels
     /// change.
@@ -733,14 +819,33 @@ impl Explosions {
         }
     }
 
-    /// `_impact(prop, speed, other)`: a hard knock's damage.
-    pub fn impact(&mut self, world: &World, h: Handle, speed: f64, now: f64) {
+    /// `_impact(prop, speed, other)`: a hard knock's damage. `thrower`: the
+    /// player whose doing the Prop's flight is, to whom what comes of it is
+    /// credited (but whom, as in Python, no monster turns on for it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn impact(
+        &mut self,
+        world: &World,
+        players: &Players,
+        hits: &mut Hits,
+        h: Handle,
+        speed: f64,
+        now: f64,
+        thrower: Option<u32>,
+    ) {
         if speed <= IMPACT_MIN_SPEED || self.is_exploded(h) {
             return;
         }
         let share = ((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED)).min(1.0);
         let health = props_of(world, h).map_or(20.0, |p| number(p, "explosive_health"));
-        self.damage_prop(world, h, share * health, 0.0, now, None);
+        let blow = Blow::new("impact", thrower.map_or(By::Nobody, By::Player));
+        let damage = share * health;
+        let landed = self.hit_prop(world, h, damage, 0.0, now, None, |left| {
+            hits.ask_thing(world, players, h, || left, damage, &blow)
+        });
+        if landed > 0.0 {
+            self.credit(h, blow.by);
+        }
     }
 
     // -- burning ----------------------------------------------------------
@@ -1023,7 +1128,13 @@ impl Explosions {
                 * BURN_REACH;
             let (foot, crown) = (fy - height * 0.5, fy + height * 0.5);
             let source = self.blame.iter().find(|e| e.0 == h).map(|e| e.1);
-            for p in cx.parts.players.iter_mut().filter(|p| !p.vitals.dead) {
+            let origin = self.origin(h, source);
+            let blow = origin.blow([fx, fy, fz]);
+            for place in 0..cx.parts.players.len() {
+                let p = &cx.parts.players[place];
+                if p.vitals.dead {
+                    continue;
+                }
                 let [px, py, pz] = p.pos();
                 let half = p.body.height * 0.5;
                 let side = p.body.width * 0.5;
@@ -1032,11 +1143,14 @@ impl Explosions {
                     && py - half <= crown
                     && py + half >= foot
                 {
-                    p.hurt(
+                    hurt_player(
+                        world,
+                        cx.parts.players,
+                        place,
                         BURN_DAMAGE as f64,
-                        Some([fx, fy, fz]),
+                        &blow,
+                        &mut cx.gameplay.state,
                         &mut cx.monsters.combat.rng,
-                        &mut cx.gameplay.state.sounds,
                     );
                 }
             }
@@ -1057,7 +1171,7 @@ impl Explosions {
                             && my - rad <= crown
                             && my + rad >= foot
                         {
-                            hurt_monster(ai, ax, m, BURN_DAMAGE, source);
+                            hurt_monster(ai, ax, m, BURN_DAMAGE, source, blow);
                         }
                     }
                 });
@@ -1360,7 +1474,9 @@ impl Explosions {
         let effect = self.add_session_thing(cx, "Effect", base, effect_props);
         self.fire_output(cx, h, "OnExplode", None);
         let blame = self.take_blame(h);
-        self.explode_effect(cx, effect, blame);
+        let origin = self.origin(h, blame);
+        self.thrown.retain(|t| t.0 != h);
+        self.explode_effect(cx, effect, origin);
         if wreck == "pieces" {
             let count = setting(&props, "debris") as i64;
             self.throw_debris(cx, h, centre, count);
@@ -1379,7 +1495,7 @@ impl Explosions {
         &mut self,
         cx: &mut Cx<'_>,
         effect: Handle,
-        source: Option<Blame>,
+        source: Origin,
     ) -> String {
         let now = cx.now;
         let Some(props) = props_of(cx.parts.world, effect).cloned() else {
@@ -1537,7 +1653,7 @@ impl Explosions {
         damage: f64,
         radius: f64,
         force: f64,
-        source: Option<Blame>,
+        source: Origin,
     ) -> Handle {
         self.serial += 1;
         let name = format!("projectile_explosion_{}", self.serial);
@@ -1563,9 +1679,10 @@ impl Explosions {
         radius: f64,
         damage: f64,
         force: f64,
-        source: Option<Blame>,
+        origin: Origin,
         damage_falloff: bool,
     ) {
+        let (source, blow) = (origin.blame, origin.blow(centre));
         let now = cx.now;
         let [cx_, cy, cz] = centre;
         let grid = cx.grid;
@@ -1582,7 +1699,8 @@ impl Explosions {
 
         // The players, in order.
         let only = self.only_player;
-        for p in cx.parts.players.iter_mut() {
+        for place in 0..cx.parts.players.len() {
+            let p = &cx.parts.players[place];
             if p.vitals.dead || only.is_some_and(|id| id != p.id) {
                 continue;
             }
@@ -1595,18 +1713,21 @@ impl Explosions {
             );
             if d <= radius && seen(px, ny, pz) {
                 if hurt(d) > 0.0 {
-                    p.hurt(
+                    hurt_player(
+                        cx.parts.world,
+                        cx.parts.players,
+                        place,
                         hurt(d),
-                        Some([cx_, cy, cz]),
+                        &blow,
+                        &mut cx.gameplay.state,
                         &mut cx.monsters.combat.rng,
-                        &mut cx.gameplay.state.sounds,
                     );
                 }
                 let push = force * ACTOR_PUSH * falloff(d);
                 if push > 0.0 {
                     let (hx, hz) = (px - cx_, pz - cz);
                     let flat = det::powf(hx * hx + hz * hz, 0.5);
-                    let v = &mut p.body.velocity;
+                    let v = &mut cx.parts.players[place].body.velocity;
                     if flat > 1e-3 {
                         v.x = (v.x as f64 + hx / flat * push) as f32;
                         v.z = (v.z as f64 + hz / flat * push) as f32;
@@ -1643,7 +1764,7 @@ impl Explosions {
                     }
                     let amount = hurt(d);
                     if amount > 0.0 && (!damage_falloff || py_round(amount) > 0) {
-                        hurt_monster(ai, ax, m, py_round(amount), source);
+                        hurt_monster(ai, ax, m, py_round(amount), source, blow);
                         if props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
                             gibbed.push([mx, my, mz]);
                         }
@@ -1691,7 +1812,14 @@ impl Explosions {
                     continue;
                 }
             }
-            self.damage_prop(cx.parts.world, other, hurt(d), CHAIN_DELAY, now, source);
+            let hits = &mut cx.gameplay.state.hits;
+            let (world, players) = (&*cx.parts.world, &*cx.parts.players);
+            let landed = self.hit_prop(world, other, hurt(d), CHAIN_DELAY, now, source, |left| {
+                hits.ask_thing(world, players, other, || left, hurt(d), &blow)
+            });
+            if source.is_none() && landed > 0.0 {
+                self.credit(other, blow.by);
+            }
             self.light_fires(cx);
         }
 
@@ -1732,8 +1860,8 @@ impl Explosions {
                 near[i] = f64::min(f64::max(centre[i], lo[i]), hi[i]);
             }
             cx.physics.impulse(prop, vec, Some(near));
-            if matches!(source, Some(Blame::Player(_))) {
-                cx.physics.blame_player(prop);
+            if let Some(Blame::Player(id)) = source {
+                cx.physics.blame_player(prop, id);
             }
         }
         // Brushes made prop_physics the same.
@@ -1751,7 +1879,10 @@ impl Explosions {
             };
             let b = fio_geometry::placement::world_bounds(rec, cx.parts.solver, pose.as_ref());
             let near = [0, 1, 2].map(|i| f64::min(f64::max(centre[i], b[i]), b[i + 3]));
-            let blamed = matches!(source, Some(Blame::Player(_)));
+            let blamed = match source {
+                Some(Blame::Player(id)) => Some(id),
+                _ => None,
+            };
             cx.physics.impulse_brush(brush, vec, near, blamed);
         }
     }
@@ -1909,12 +2040,15 @@ fn hurt_monster(
     m: Handle,
     damage: i64,
     source: Option<Blame>,
+    blow: Blow,
 ) {
     let attacker = match source {
         Some(Blame::Monster(a)) if a != m => Some(a),
         _ => None,
     };
-    ai.apply_monster_damage(ax, m, damage, attacker, None);
+    if !ai.apply_monster_damage(ax, m, damage, attacker, None, blow) {
+        return;
+    }
     if matches!(source, Some(Blame::Player(_))) && !props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
         ax.world.remove_thing_property(m, "_aggro_target");
         ax.world.set_thing_property(m, "awake", Value::Bool(true));

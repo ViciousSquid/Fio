@@ -258,6 +258,7 @@ impl Soma {
             self.hold_was[row] = [f64::NAN; 3];
             self.held[row] = true;
             self.blame[row] = true;
+            self.blamer[row] = self.acting;
             self.support[row] = -1;
             self.wake_dependents(&[row]);
         }
@@ -289,6 +290,7 @@ impl Soma {
         }
         self.held[row] = false;
         self.blame[row] = true;
+        self.blamer[row] = self.acting;
         match velocity {
             Some(v) => {
                 if v.iter().all(|x| x.is_finite()) {

@@ -234,12 +234,38 @@ impl App {
                 self.start_package();
                 true
             }
+            Then::Save(save) if save.in_play() => self.go_to_save(ed, &source, save),
             Then::Save(save) => {
                 self.take_up(ed, &source);
                 self.play_save(save, true);
                 true
             }
         }
+    }
+
+    /// A load in Play of a game, whose save was made in another world of
+    /// it: Play goes on there. (Unsaved edits are kept, as by a level
+    /// change; what was to follow the load still does.)
+    fn go_to_save(&mut self, ed: Editor, source: &Source, save: ReadSave) -> bool {
+        if fio_sim::session::pick_start(&ed.world).is_none() {
+            self.log("Error", format!("Load failed: '{}' has no Player Start", source.name()));
+            return false;
+        }
+        let held = self.saves.take_held();
+        let two = self.session.as_ref().is_some_and(|s| s.players.len() > 1);
+        if self.playing() {
+            self.toggle_play();
+        }
+        if !self.untouched_generated() {
+            self.keep_unsaved_work();
+        }
+        self.take_up(ed, source);
+        self.play_save(save, true);
+        if two && self.playing() {
+            self.toggle_split_screen();
+        }
+        self.saves.hold_again(held);
+        true
     }
 
     fn take_up(&mut self, ed: Editor, source: &Source) {

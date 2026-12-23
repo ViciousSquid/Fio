@@ -137,8 +137,9 @@ impl App {
         if !self.untouched_generated() {
             self.keep_unsaved_work();
         }
-        if let Some(s) = &source {
-            self.settle_package(s);
+        match &source {
+            Some(s) => self.settle_package(s),
+            None => self.saves.world = None,
         }
         self.ed = next;
         self.after_load();

@@ -45,8 +45,8 @@ pub trait BlastPush {
     /// spin` when given.
     fn wake(&mut self, thing: Handle, velocity: [f64; 3], spin: Option<[f64; 3]>);
     /// `physics.blame_player(thing)`: what the body does next is the
-    /// player's doing.
-    fn blame_player(&mut self, thing: Handle);
+    /// doing of player `by`.
+    fn blame_player(&mut self, thing: Handle, by: u32);
     /// `collision_runtime.sync_things(present, gone)`: bodies made for
     /// things added (debris) or re-read (a barrel blown up, a husk gone),
     /// and taken away for things removed. `blown`: the things of `present`
@@ -62,7 +62,7 @@ pub trait BlastPush {
     fn brushes(&self) -> Vec<(Handle, [f64; 3], Option<fio_geometry::placement::Runtime>)>;
     /// [`impulse`](Self::impulse) and [`blame_player`](Self::blame_player)
     /// for a brush's body.
-    fn impulse_brush(&mut self, brush: Handle, impulse: [f64; 3], point: [f64; 3], blamed: bool);
+    fn impulse_brush(&mut self, brush: Handle, impulse: [f64; 3], point: [f64; 3], blamed: Option<u32>);
 }
 
 impl BlastPush for PropPhysics {
@@ -92,8 +92,9 @@ impl BlastPush for PropPhysics {
         }
     }
 
-    fn blame_player(&mut self, thing: Handle) {
+    fn blame_player(&mut self, thing: Handle, by: u32) {
         if let Some(row) = self.row_of(thing) {
+            self.soma.acting = by;
             self.soma.blame_player(row);
         }
     }
@@ -120,10 +121,11 @@ impl BlastPush for PropPhysics {
         self.brushes.iter().enumerate().filter_map(of).collect()
     }
 
-    fn impulse_brush(&mut self, brush: Handle, impulse: [f64; 3], point: [f64; 3], blamed: bool) {
+    fn impulse_brush(&mut self, brush: Handle, impulse: [f64; 3], point: [f64; 3], blamed: Option<u32>) {
         if let Some(row) = self.row_of_brush(brush) {
             self.soma.impulse(row, impulse, Some(point));
-            if blamed {
+            if let Some(by) = blamed {
+                self.soma.acting = by;
                 self.soma.blame_player(row);
             }
         }

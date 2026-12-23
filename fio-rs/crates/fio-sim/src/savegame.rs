@@ -960,6 +960,7 @@ impl PlaySession {
             p.keys_down.clear();
             p.input.take_game_keys();
             p.pending_damage.clear();
+            p.killed_by.clear();
             p.vitals.damage_marks.clear();
         }
     }
