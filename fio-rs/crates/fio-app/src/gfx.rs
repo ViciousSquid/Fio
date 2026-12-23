@@ -1469,6 +1469,9 @@ pub struct Gfx {
     /// console last set them: the far plane, the fog band and colour (also
     /// the clear colour) and the ambient light. Copied in only when changed.
     pub fog: fio_app::view_distance::FogUniform,
+    /// The second player's, where they see less far or farther (Big World,
+    /// one of the two seen from overhead).
+    pub fog_second: Option<fio_app::view_distance::FogUniform>,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
     /// View > Display's mode, as Play shows it while playing.
@@ -2516,6 +2519,7 @@ impl Gfx {
             cluster_buf,
             // Classic's far plane is the view distance (fog is full by then).
             fog: Default::default(),
+            fog_second: None,
             hide_nodraw: false,
             display: Display::default(),
             line_pipes,
@@ -3041,7 +3045,12 @@ impl Gfx {
                 }
             }
         }
+        let first = self.fog;
         for job in views {
+            self.fog = match job {
+                ViewJob::Second(_) => self.fog_second.unwrap_or(first),
+                _ => first,
+            };
             let slot = job.slot();
             let Some(size) = self.targets[slot].as_ref().map(|t| t.size) else {
                 continue;
@@ -3170,6 +3179,7 @@ impl Gfx {
             }
             self.marks.draw(&self.device, &self.queue, &mut pass, &self.textures.bind, *pool, u, size);
         }
+        self.fog = first;
     }
 
     /// Play's portal views for the 3D view at `cam` on a target of `size`
