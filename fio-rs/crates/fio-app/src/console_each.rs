@@ -22,7 +22,7 @@ const HURT_USAGE: &str = "Usage: hurt <monster, !player or explosive Prop> <amou
 /// The most `push` pushes at, in units a second.
 const PUSH_MOST: f64 = 5000.0;
 /// How long an `each` of a map's may take.
-const MAP_EACH_LASTS: std::time::Duration = std::time::Duration::from_secs(2);
+const MAP_EACH_LASTS: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// An `each` that is running: its commands' edits are one undo step, and of
 /// what they say only the first fault is told, unless they were asked.

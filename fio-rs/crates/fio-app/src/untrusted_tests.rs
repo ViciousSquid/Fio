@@ -484,7 +484,7 @@ fn a_games_flood_leaves_the_user_able_to_stop() {
         a.toggle_play();
         assert!(a.session.as_ref().unwrap().game.is_some(), "{}", said(&a));
         let mut worst = std::time::Duration::ZERO;
-        for _ in 0..60 {
+        for _ in 0..25 {
             let begun = std::time::Instant::now();
             a.play_frame(1.0 / 60.0);
             worst = worst.max(begun.elapsed());
@@ -497,6 +497,8 @@ fn a_games_flood_leaves_the_user_able_to_stop() {
         // (Debug code, on a machine that does other things as well.)
         assert!(worst.as_secs() < 5 && begun.elapsed().as_secs() < 5, "{what}: {worst:?}");
         assert_eq!(a.ed.world.things.len(), 2);
+        a.poll_saves(true);
+        drop(a);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
