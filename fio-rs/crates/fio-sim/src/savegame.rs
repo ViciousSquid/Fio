@@ -1545,6 +1545,7 @@ impl PlaySession {
         self.portals.rebuild_links(world);
         self.portals.sync(world);
         let (at, n) = self.players.positions();
+        self.fit_streaming();
         if let Some(streaming) = self.streaming.as_mut() {
             // Everything is filed where it was put, then the cells round
             // the player are switched on.

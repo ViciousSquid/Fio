@@ -29,19 +29,28 @@ impl App {
     }
 
     /// `bound_view_horizon`: while a Big World session runs, nothing past
-    /// its loaded cells is there to see, so the view ends with them; any
-    /// other time the view distance alone rules.
+    /// its loaded cells is there to see, so the view ends with them (from
+    /// overhead, as far as its fit says); any other time the view distance
+    /// alone rules.
     pub(crate) fn sync_view_limit(&mut self) {
-        let limit = self
+        let world = self
             .session
             .as_ref()
             .filter(|_| self.playing())
-            .and_then(|s| s.streaming.as_ref())
-            .map(|s| s.cells.activation_radius);
+            .and_then(|s| s.streaming.as_ref());
+        let [limit, second] = [0, 1].map(|place| world.map(|s| s.view_limit(place)));
         let was = self.ui.view_distance.limit();
         self.ui.view_distance.set_limit(limit);
         if self.ui.view_distance.limit() != was {
             self.refresh_view();
+        }
+        let fog = (second != limit).then(|| {
+            let mut theirs = self.ui.view_distance.clone();
+            theirs.set_limit(second);
+            theirs.uniform()
+        });
+        if let Some(g) = self.gfx.as_mut() {
+            g.fog_second = fog;
         }
     }
 

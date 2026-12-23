@@ -345,6 +345,37 @@ fn cull_dist_and_the_console_set_the_same_view_distance() {
     assert_eq!(a.ui.view_distance.limit(), None);
 }
 
+/// Big World's overlay has Python's rows, and the view ends where the world
+/// round each player does: from overhead, fitted to their screen.
+#[test]
+fn big_world_says_how_far_is_seen_and_what_ground_is_held() {
+    let switch = r#",
+    {"type": "bigworld", "pos": [0, 0, 0], "properties": {"id": "bw", "activation_radius": 2048.0, "show_cell_debug": true, "terrain_fill": true}}"#;
+    let rows = |a: &mut App| {
+        a.session.as_mut().unwrap().tick_on(&mut a.ed.world);
+        a.sync_view_limit();
+        a.sync_big_world();
+        let mut lines = a.big_world.as_ref().unwrap().lines.clone();
+        lines.retain(|(k, _)| ["Radius", "Horizon", "Chunks"].iter().any(|w| k.ends_with(w)));
+        lines.into_iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>()
+    };
+    let mut a = app_with("bigworld", switch);
+    a.toggle_play();
+    assert_eq!(rows(&mut a), ["Configured Radius: 2048", "Visual Horizon: 2048", "Effective Radius: 2048"]);
+    a.session.as_mut().unwrap().set_camera_mode(fio_sim::play_camera::CameraMode::Overhead);
+    assert_eq!(rows(&mut a), ["Configured Radius: 2048", "Visual Horizon: 2496", "Effective Radius: 1920"]);
+    assert_eq!(a.ui.view_distance.limit(), Some(2496.0));
+    a.toggle_play();
+    a.sync_view_limit();
+    assert_eq!(a.ui.view_distance.limit(), None);
+
+    // With a terrain, its chunks (none is built without a frame).
+    let ground = format!(r#"{switch}], "terrain_data": {{"enabled": true, "solid": true, "chunk_size": 1024}}, "more": ["#);
+    let mut a = app_with("bigworld-ground", &ground);
+    a.toggle_play();
+    assert_eq!(rows(&mut a).last().unwrap(), "Terrain Chunks: 0 (stream on)");
+}
+
 #[test]
 fn saves_lists_the_save_files_with_their_map() {
     let mut a = app("saves");

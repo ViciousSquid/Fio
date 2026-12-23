@@ -3,9 +3,9 @@
 //! of the cells round the player, when the map's Big World Settings ask for
 //! it ("Show debug overlay").
 //!
-//! Python's "Visual Horizon" and "Terrain Chunks" rows are not here: the
-//! radius does not follow the view distance, and the terrain is not made of
-//! streamed chunks. "On Disk" is this port's (`fio_sim::streaming::paging`).
+//! "On Disk" is this port's (`fio_sim::streaming::paging`). "Visual Horizon"
+//! is where the view ends now; Python's stays as it last was in another
+//! camera while the player is seen from overhead.
 
 use egui::{pos2, vec2, Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind};
 
@@ -33,7 +33,7 @@ fn thousands(n: usize) -> String {
 /// What the overlay shows, read where the World is home (Play's ticks run
 /// on their own thread while a frame is drawn).
 pub(crate) struct BigWorldView {
-    lines: Vec<(&'static str, String)>,
+    pub(crate) lines: Vec<(&'static str, String)>,
     /// Each cell about the player's, across and down: loaded, and active.
     cells: Vec<(bool, bool)>,
 }
@@ -56,13 +56,21 @@ impl App {
             ("Active Cells", cells.active_cells().len().to_string()),
             ("Loaded Cells", stats.loaded_cells.to_string()),
             ("Configured Radius", format!("{:.0}", streaming.config.activation_radius)),
-            ("Effective Radius", format!("{:.0}", cells.activation_radius)),
+            ("Visual Horizon", format!("{:.0}", self.ui.view_distance.visual_horizon())),
+            ("Effective Radius", format!("{:.0}", cells.radii(0).0)),
             ("Active Brushes", brushes),
             ("Total Brushes", all_brushes),
             ("Active Entities", entities),
             ("Total Entities", all_entities),
             ("Active Lights", format!("{lights} / {all_lights}")),
         ];
+        let config = &streaming.config;
+        let streamed = config.terrain_fill || config.terrain_stream;
+        if streamed && session.terrain.as_ref().is_some_and(|t| t.first().is_some()) {
+            // ("∞": filled, with no edge.)
+            let stream = if config.terrain_infinite { "∞" } else { "on" };
+            lines.push(("Terrain Chunks", format!("{} (stream {stream})", thousands(self.scene.terrain.chunks()))));
+        }
         if let Some(disk) = session.paging(&self.ed.world) {
             lines.push(("On Disk", thousands(disk.away)));
         }

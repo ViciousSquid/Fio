@@ -56,5 +56,6 @@ Play is seen through one of three cameras. Choose it in **View > Camera** or wit
 - The player and, *in 4.0*, the monsters are drawn from above, lying on the ground and turning the way they face.
 - *In 4.0* monsters are always the player's size from above, whatever their sprite size.
 - Shots go level, there is no gun or crosshair, and the item in hand is shown in the corner.
+- On a [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) map the camera never floats higher than the activation radius, and what is live follows what the screen shows.
 
 The mode is kept in a [saved game](https://github.com/ViciousSquid/Fio/wiki/Save-Games). Code: `fio-rs/crates/fio-sim/src/play_camera.rs`.

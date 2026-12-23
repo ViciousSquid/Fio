@@ -157,11 +157,22 @@ impl ViewDistance {
         self.ambient = [l; 3];
     }
 
+    /// `visual_horizon`: past it there is nothing to see, the fog being
+    /// opaque (without fog, the far plane).
+    pub fn visual_horizon(&self) -> f64 {
+        if self.fog_enabled {
+            self.resolve().1
+        } else {
+            self.far_plane()
+        }
+    }
+
     /// `resolve()`: the `(start, end)` the shaders use. The end never passes
-    /// 98% of the view distance and the start stays a unit short of it.
+    /// 98% of the view distance, nor the limit, and the start stays a unit
+    /// short of it.
     pub fn resolve(&self) -> (f64, f64) {
         let far = self.effective_distance();
-        let ceiling = far * MAX_FOG_END_FRAC;
+        let ceiling = (far * MAX_FOG_END_FRAC).min(self.limit.unwrap_or(f64::INFINITY));
         let end = self.fog_end.unwrap_or(far * AUTO_FOG_END_FRAC);
         let end = clamp(end, MIN_FOG_BAND, MIN_FOG_BAND.max(ceiling));
         let start = self.fog_start.unwrap_or(far * AUTO_FOG_START_FRAC);
@@ -197,15 +208,19 @@ impl ViewDistance {
         let auto_e = if self.fog_end.is_some() { "" } else { " (auto)" };
         let [r, g, b] = self.fog_color;
         let [ar, ag, ab] = self.ambient;
-        vec![
-            ("View Distance", format!("{:.0}", self.distance)),
+        let mut rows = vec![("View Distance", format!("{:.0}", self.distance))];
+        if let Some(limit) = self.limit {
+            rows.push(("View Limit", format!("{limit:.0} (effective {:.0})", self.effective_distance())));
+        }
+        rows.extend([
             ("Distance Fog", if self.fog_enabled { "ON" } else { "OFF" }.into()),
             ("Fog Start", format!("{start:.0}{auto_s}")),
             ("Fog End", format!("{end:.0}{auto_e}")),
             ("Fog Density", format!("{:.4}", self.fog_density)),
             ("Fog Colour", format!("[{r:.2}, {g:.2}, {b:.2}]")),
             ("Ambient Light", format!("[{ar:.2}, {ag:.2}, {ab:.2}]")),
-        ]
+        ]);
+        rows
     }
 
     /// What the 3D view's shader takes: the far plane, the fog band
@@ -292,8 +307,13 @@ mod tests {
         assert_eq!(vd.distance(), 4096.0);
         assert_eq!(vd.far_plane(), 2000.0);
         assert_eq!(vd.resolve().1, 1840.0);
+        // A fog end of the mapper's own is held to it too.
+        vd.set_fog_end(Some(1950.0));
+        assert_eq!((vd.resolve().1, vd.visual_horizon()), (1840.0, 1840.0));
+        vd.set_fog_end(None);
         vd.fog_enabled = false;
-        assert_eq!(vd.far_plane(), 1840.0);
+        assert_eq!((vd.far_plane(), vd.visual_horizon()), (1840.0, 1840.0));
+        assert_eq!(vd.describe()[1], ("View Limit", "1840 (effective 1840)".to_string()));
         // A nearer view distance still rules; no radius bounds nothing.
         vd.set_distance(1000.0);
         assert_eq!(vd.far_plane(), 1000.0);

@@ -22,6 +22,9 @@
 //!   Edit: the editor holds only the records resident around the
 //!   PlayerStart ([`edit_view`]).
 //!
+//! While a player is seen from overhead, the radii round them, the tiers and
+//! how far they see are fitted to their screen ([`fit`]).
+//!
 //! # Layout and cost
 //!
 //! Brushes and things are indexed by their store slot; a cell is a dense id
@@ -40,11 +43,11 @@
 //!
 //! # Not ported
 //!
-//! * The overhead-camera fit (`_fitted_view`, `_sync_fit`, the near
-//!   rectangle) and the renderer's visual horizon widening residency
-//!   (`_sync_visual_horizon`): a session bounds the view distance to the
-//!   activation radius (`bound_view_horizon`), so with a first-person camera
-//!   the authored radii stand, which is what is used here.
+//! * The renderer's visual horizon widening residency
+//!   (`effective_streaming_radii`): the view is bounded to the activation
+//!   radius ([`Streaming::view_limit`]), so there is never anything to widen.
+//! * Monsters off an overhead screen thinking five times a second
+//!   (`MonsterAI._offscreen_rows`): here all that are live think as ever.
 //! * Deferred model collision (`on_play_prepare`, `_queue_builds`,
 //!   `_drain_builds`) and the debug overlay. Python's disk session (`streaming.py`) is replaced by
 //!   [`paging`], and its cell delta registry (`persistence.py`,
@@ -56,6 +59,7 @@
 //! * Two things sharing one `id` are one object to Python's index and two
 //!   here (objects are identified by store slot).
 
+pub mod fit;
 pub mod page_store;
 pub mod paging;
 
@@ -310,8 +314,12 @@ pub struct Stats {
 #[derive(Clone, Debug)]
 pub struct Cells {
     pub cell_size: f64,
+    /// The map's own radii; a player seen from overhead has theirs in
+    /// `fitted` ([`Cells::radii`]).
     pub activation_radius: f64,
     pub deactivation_radius: f64,
+    /// By player, activation and deactivation; empty while nobody's differ.
+    fitted: Vec<(f64, f64)>,
     /// Cell coordinate -> dense cell id.
     ids: HashMap<Cell, u32>,
     coords: Vec<Cell>,
@@ -342,12 +350,6 @@ pub struct Cells {
 
 /// Where the players are, in order.
 pub type Players<'a> = &'a [[f64; 3]];
-
-/// How far a cell is from the nearest of `players`, squared.
-fn nearest_sq(cell: Cell, players: Players, cell_size: f64) -> f64 {
-    let far = |p: &[f64; 3]| cell_distance_sq(cell.0, cell.1, p[0], p[2], cell_size);
-    players.iter().map(far).fold(f64::INFINITY, f64::min)
-}
 
 /// `brush_cells(brush, cell_size)`: the cell range of a brush's authored
 /// footprint.
@@ -385,6 +387,7 @@ impl Cells {
             } else {
                 deactivation_radius
             },
+            fitted: Vec::new(),
             ids: HashMap::default(),
             coords: Vec::new(),
             cell_brushes: Vec::new(),
@@ -404,6 +407,20 @@ impl Cells {
             persistent: Vec::new(),
             player_cells: Vec::new(),
         }
+    }
+
+    /// The activation and deactivation radius round the player at `place`.
+    pub fn radii(&self, place: usize) -> (f64, f64) {
+        let own = (self.activation_radius, self.deactivation_radius);
+        self.fitted.get(place).copied().unwrap_or(own)
+    }
+
+    /// Whether a cell is within the activation radius of any of `players`.
+    fn in_reach(&self, cell: Cell, players: Players) -> bool {
+        players.iter().enumerate().any(|(i, p)| {
+            let r = self.radii(i).0;
+            cell_distance_sq(cell.0, cell.1, p[0], p[2], self.cell_size) <= r * r
+        })
     }
 
     fn cell(&mut self, coord: Cell) -> u32 {
@@ -547,7 +564,7 @@ impl Cells {
                 delta.changed = true;
             }
         }
-        let (cs, r2) = (self.cell_size, self.activation_radius * self.activation_radius);
+        let cs = self.cell_size;
         let mut registered = Vec::new();
         for r in 0..world.things.len() {
             let h = world.things.handle(r);
@@ -574,7 +591,7 @@ impl Cells {
                         _ => (&mut self.thing_ref, &mut self.active_things, &mut delta.things_entering),
                     };
                     Self::ref_up(&[slot], refs, Some(live), entering);
-                } else if nearest_sq(c, players, cs) <= r2 {
+                } else if self.in_reach(c, players) {
                     self.activate_cell(c, delta);
                     delta.entering_cells.push(c);
                 }
@@ -752,13 +769,14 @@ impl Cells {
         self.player_cells.extend(players.iter().map(|p| cell_of_point(p[0], p[2], cs)));
         // `_compute_active_with_hysteresis`.
         let mut new_active = HashSet::default();
-        for p in players {
-            let near = cells_within(&self.ids, p[0], p[2], self.activation_radius, cs);
+        for (i, p) in players.iter().enumerate() {
+            let (activation, deactivation) = self.radii(i);
+            let near = cells_within(&self.ids, p[0], p[2], activation, cs);
             match new_active.is_empty() {
                 true => new_active = near,
                 false => new_active.extend(near),
             }
-            for c in cells_within(&self.ids, p[0], p[2], self.deactivation_radius, cs) {
+            for c in cells_within(&self.ids, p[0], p[2], deactivation, cs) {
                 if self.active.contains(&c) {
                     new_active.insert(c);
                 }
@@ -795,7 +813,7 @@ impl Cells {
 
     /// `_refile(uuid, thing, delta, px, pz, r2)`: one resident point
     /// thing's filing moved to the cell it now stands in.
-    fn refile(&mut self, world: &World, slot: u32, players: Players, r2: f64, delta: &mut Delta) {
+    fn refile(&mut self, world: &World, slot: u32, players: Players, delta: &mut Delta) {
         let cs = self.cell_size;
         let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
             return;
@@ -823,7 +841,7 @@ impl Cells {
         if self.active.contains(&new_coord) {
             let mut newly = Vec::new();
             Self::ref_up(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut newly);
-        } else if nearest_sq((new_coord.0, new_coord.1), players, cs) <= r2 {
+        } else if self.in_reach(new_coord, players) {
             self.activate_cell(new_coord, delta);
             delta.entering_cells.push(new_coord);
         }
@@ -839,14 +857,13 @@ impl Cells {
     /// not filed) is skipped. Costs what moved.
     pub fn refile_things(&mut self, world: &World, things: &[Handle], players: Players, delta: &mut Delta) {
         delta.clear();
-        let r2 = self.activation_radius * self.activation_radius;
         for &h in things {
             let slot = h.slot;
             let filed = self.filing.get(slot as usize) == Some(&Filing::Point)
                 && self.thing_handle(slot) == Some(h)
                 && self.thing_ref[slot as usize] > 0;
             if filed {
-                self.refile(world, slot, players, r2, delta);
+                self.refile(world, slot, players, delta);
             }
         }
     }
@@ -857,12 +874,11 @@ impl Cells {
     /// reaches. Costs what is resident.
     pub fn refile_moved_things(&mut self, world: &World, players: Players, delta: &mut Delta) {
         delta.clear();
-        let r2 = self.activation_radius * self.activation_radius;
         let cs = self.cell_size;
         // `list(self._active_thing_ids)`: a snapshot, as the walk changes it.
         let resident: Vec<u32> = self.active_things.clone();
         for slot in resident {
-            self.refile(world, slot, players, r2, delta);
+            self.refile(world, slot, players, delta);
         }
         let resident: Vec<u32> = self.active_lights.clone();
         for slot in resident {
@@ -896,7 +912,7 @@ impl Cells {
                         Some(&mut self.active_lights),
                         &mut newly,
                     );
-                } else if nearest_sq((coord.0, coord.1), players, cs) <= r2 {
+                } else if self.in_reach(coord, players) {
                     self.activate_cell(coord, delta);
                     delta.entering_cells.push(coord);
                 }
@@ -921,60 +937,41 @@ impl Cells {
     }
 }
 
-/// The simulation tier of each resident cell (`TierClassifier`), stamped on
-/// the things filed in it as `_sim_tier`.
-#[derive(Clone, Debug)]
-pub struct Tiers {
+/// Where one player's tiers end.
+#[derive(Clone, Copy, Debug)]
+pub struct Bands {
     pub near_radius: f64,
     pub active_radius: f64,
+    /// `near_rect`: with one, near is the cells that meet this box round the
+    /// player (the screen of an overhead camera), not the near circle.
+    pub near_rect: Option<[f64; 2]>,
     near2: f64,
     act2: f64,
     near_out2: f64,
     act_out2: f64,
-    /// By cell id; `NO_TIER` when the cell is not resident.
-    cell_tier: Vec<u8>,
-    /// The cell ids that hold a tier (what `_cell_tier` has keys for).
-    tiered: Vec<u32>,
-    /// What an update restamped: `(thing slot, tier)`.
-    stamps: Vec<(u32, u8)>,
 }
 
-impl Tiers {
-    pub fn new(near_radius: f64, active_radius: f64) -> Tiers {
-        let mut t = Tiers {
-            near_radius: 0.0,
-            active_radius: 0.0,
-            near2: 0.0,
-            act2: 0.0,
-            near_out2: 0.0,
-            act_out2: 0.0,
-            cell_tier: Vec::new(),
-            tiered: Vec::new(),
-            stamps: Vec::new(),
-        };
-        t.set_radii(near_radius, active_radius);
-        t
-    }
-
+impl Bands {
     /// `set_radii(near_radius, active_radius)`.
-    pub fn set_radii(&mut self, near_radius: f64, active_radius: f64) {
+    pub fn new(near_radius: f64, active_radius: f64) -> Bands {
         let active = if active_radius > 0.0 {
             active_radius
         } else {
             0.0
         };
-        self.active_radius = active;
         let near = if near_radius > 0.0 { near_radius } else { 0.0 };
-        self.near_radius = if active < near { active } else { near };
+        let near = if active < near { active } else { near };
         let h = 1.0 + TIER_HYSTERESIS;
-        self.near2 = self.near_radius * self.near_radius;
-        self.act2 = self.active_radius * self.active_radius;
-        self.near_out2 = self.near2 * h * h;
-        self.act_out2 = self.act2 * h * h;
-        for &id in &self.tiered {
-            self.cell_tier[id as usize] = NO_TIER;
+        let (near2, act2) = (near * near, active * active);
+        Bands {
+            near_radius: near,
+            active_radius: active,
+            near_rect: None,
+            near2,
+            act2,
+            near_out2: near2 * h * h,
+            act_out2: act2 * h * h,
         }
-        self.tiered.clear();
     }
 
     /// `tier_for_distance_sq(d2, previous)`.
@@ -987,6 +984,10 @@ impl Tiers {
         if d2 <= near_limit {
             return TIER_NEAR;
         }
+        self.beyond_near(d2, previous)
+    }
+
+    fn beyond_near(&self, d2: f64, previous: Option<u8>) -> u8 {
         let act_limit = if previous.is_some_and(|p| p > TIER_ACTIVE) {
             self.act2
         } else {
@@ -997,6 +998,64 @@ impl Tiers {
         } else {
             TIER_DISTANT
         }
+    }
+
+    /// The tier of a cell for the player at `p`.
+    fn tier_of(&self, cell: Cell, p: &[f64; 3], previous: Option<u8>, cs: f64) -> u8 {
+        let d2 = cell_distance_sq(cell.0, cell.1, p[0], p[2], cs);
+        let Some([hx, hz]) = self.near_rect else {
+            return self.tier_for_distance_sq(d2, previous);
+        };
+        let (x0, z0) = (cell.0 as f64 * cs, cell.1 as f64 * cs);
+        let dx = (x0 - p[0]).max(0.0).max(p[0] - (x0 + cs));
+        let dz = (z0 - p[2]).max(0.0).max(p[2] - (z0 + cs));
+        if dx <= hx && dz <= hz {
+            TIER_NEAR
+        } else {
+            self.beyond_near(d2, previous)
+        }
+    }
+}
+
+/// The simulation tier of each resident cell (`TierClassifier`), stamped on
+/// the things filed in it as `_sim_tier`: with several players, the nearest
+/// of theirs.
+#[derive(Clone, Debug)]
+pub struct Tiers {
+    /// The map's own.
+    bands: Bands,
+    /// By player; empty while nobody's differ.
+    fitted: Vec<Bands>,
+    /// By cell id; `NO_TIER` when the cell is not resident.
+    cell_tier: Vec<u8>,
+    /// The cell ids that hold a tier (what `_cell_tier` has keys for).
+    tiered: Vec<u32>,
+    /// What an update restamped: `(thing slot, tier)`.
+    stamps: Vec<(u32, u8)>,
+}
+
+impl Tiers {
+    pub fn new(near_radius: f64, active_radius: f64) -> Tiers {
+        Tiers {
+            bands: Bands::new(near_radius, active_radius),
+            fitted: Vec::new(),
+            cell_tier: Vec::new(),
+            tiered: Vec::new(),
+            stamps: Vec::new(),
+        }
+    }
+
+    /// The tiers round the player at `place`.
+    pub fn bands(&self, place: usize) -> &Bands {
+        self.fitted.get(place).unwrap_or(&self.bands)
+    }
+
+    /// The bands have moved: every cell's tier is worked out afresh.
+    fn forget(&mut self) {
+        for &id in &self.tiered {
+            self.cell_tier[id as usize] = NO_TIER;
+        }
+        self.tiered.clear();
     }
 
     pub fn cell_tier(&self, id: u32) -> Option<u8> {
@@ -1026,8 +1085,8 @@ impl Tiers {
         for &coord in &cells.active {
             let id = cells.ids[&coord];
             let prev = self.cell_tier(id);
-            let d2 = nearest_sq((coord.0, coord.1), players, cells.cell_size);
-            let tier = self.tier_for_distance_sq(d2, prev);
+            let of = |(i, p)| self.bands(i).tier_of(coord, p, prev, cells.cell_size);
+            let tier = players.iter().enumerate().map(of).min().unwrap_or(TIER_DISTANT);
             if prev == Some(tier) {
                 continue;
             }
@@ -1091,6 +1150,10 @@ pub struct Streaming {
     moved: Delta,
     /// The world's epoch when what is in it was last filed.
     epoch: u64,
+    /// By player, what their overhead screen asks for.
+    fits: Vec<fit::Fit>,
+    /// A radius has changed since the last tick.
+    resized: bool,
     /// What is parked far away is on the disk ([`paging`]).
     pub(crate) paging: Option<paging::Paging>,
 }
@@ -1190,6 +1253,8 @@ impl Streaming {
             delta: Delta::default(),
             moved: Delta::default(),
             epoch: world.epoch,
+            fits: Vec::new(),
+            resized: false,
             paging: None,
         };
         // Python parks everything, switches on the cells round the player,
@@ -1456,10 +1521,63 @@ impl Streaming {
         changed
     }
 
+    /// `_sync_visual_horizon()`, `_sync_fit(fit)`: the radii and tiers from
+    /// now on, `seen` being the ground each player's overhead camera shows
+    /// (`None`: another camera, the map's own radii). The next tick acts on
+    /// them. A few compares when nothing changed.
+    pub fn look(&mut self, seen: &[Option<fit::Footprint>]) {
+        if self.fits.is_empty() && seen.iter().all(Option::is_none) {
+            return;
+        }
+        let own = (self.cells.activation_radius, self.cells.deactivation_radius);
+        let mut resized = self.fits.iter().skip(seen.len()).any(|f| f.residency.is_some());
+        let mut reshaped = resized;
+        self.fits.resize(seen.len(), fit::Fit::default());
+        for (f, seen) in self.fits.iter_mut().zip(seen) {
+            let (residency, near) = seen.and_then(|s| fit::fitted(own.0, own.1, &s)).unzip();
+            if residency != f.residency {
+                resized = true;
+                f.residency = residency;
+                if residency.is_none() {
+                    f.refreshed = None;
+                }
+            } else if near == f.near {
+                continue;
+            }
+            reshaped = true;
+            f.near = near;
+            f.tiered = None;
+        }
+        if resized {
+            let radii = |f: &fit::Fit| f.residency.map_or(own, |r| (r.activation, r.deactivation));
+            self.cells.fitted = self.fits.iter().map(radii).collect();
+            self.resized = true;
+        }
+        if reshaped {
+            let own = self.tiers.bands;
+            let bands = |f: &fit::Fit| f.residency.map_or(own, |r| Bands { near_rect: f.near, ..Bands::new(r.activation, r.activation) });
+            self.tiers.fitted = self.fits.iter().map(bands).collect();
+            self.tiers.forget();
+        }
+        if self.fits.iter().all(|f| f.residency.is_none()) {
+            self.fits.clear();
+            self.cells.fitted.clear();
+            self.tiers.fitted.clear();
+        }
+    }
+
+    /// `bound_view_horizon`: how far the player at `place` can see, which is
+    /// as far as the world round them is live.
+    pub fn view_limit(&self, place: usize) -> f64 {
+        let fit = self.fits.get(place).and_then(|f| f.residency);
+        fit.map_or(self.cells.activation_radius, |r| r.limit)
+    }
+
     /// `tick()`: one compare until the player crosses a cell edge; then the
     /// resident things that walked into another cell are re-filed, the
     /// active set is recomputed and only what entered or left is touched.
-    /// Returns whether anything was switched.
+    /// Seen from overhead, a player's own movement does so too, and the
+    /// tiers' at a shorter step. Returns whether anything was switched.
     pub fn tick(&mut self, world: &mut World, log: &mut WriteLog, players: Players) -> bool {
         if let Some(paging) = self.paging.as_mut() {
             if paging.failed() {
@@ -1468,16 +1586,30 @@ impl Streaming {
             paging.look(&self.cells, players);
         }
         let synced = self.sync_world(world, log, players);
-        if !self.cells.crossed(players) {
+        let crossed = self.cells.crossed(players);
+        let fitted = || self.fits.iter().zip(players).filter(|(f, _)| f.residency.is_some());
+        let refresh = fitted().any(|(f, p)| fit::moved(p, f.refreshed, fit::FIT_REFRESH));
+        let retier = fitted().any(|(f, p)| fit::moved(p, f.tiered, fit::FIT_RETIER));
+        if !(crossed || refresh || retier || self.resized) {
             return synced;
         }
+        for (f, p) in self.fits.iter_mut().zip(players) {
+            f.tiered = Some(*p);
+            if refresh {
+                f.refreshed = Some(*p);
+            }
+        }
+        let resized = std::mem::take(&mut self.resized) || refresh;
         let mut moved = std::mem::take(&mut self.moved);
-        self.cells.refile_moved_things(world, players, &mut moved);
+        moved.clear();
+        if crossed || refresh {
+            self.cells.refile_moved_things(world, players, &mut moved);
+        }
         if moved.changed {
             self.apply(world, log, &moved);
         }
         let mut delta = std::mem::take(&mut self.delta);
-        self.cells.update(players, false, &mut delta);
+        self.cells.update(players, resized, &mut delta);
         if delta.changed {
             self.apply(world, log, &delta);
         }
@@ -1795,7 +1927,7 @@ mod tests {
 
     #[test]
     fn tiers_have_hysteresis_on_the_way_out() {
-        let t = Tiers::new(1024.0, 2048.0);
+        let t = Bands::new(1024.0, 2048.0);
         let d = |x: f64| x * x;
         assert_eq!(t.tier_for_distance_sq(d(1000.0), None), TIER_NEAR);
         // Just past the near radius: NEAR is kept (1.125x on the way out),
@@ -1817,7 +1949,7 @@ mod tests {
             TIER_DISTANT
         );
         assert_eq!(t.tier_for_distance_sq(d(2400.0), None), TIER_DISTANT);
-        let t = Tiers::new(4096.0, 2048.0);
+        let t = Bands::new(4096.0, 2048.0);
         assert_eq!(t.near_radius, 2048.0, "clamped to the active radius");
     }
 
@@ -1847,7 +1979,7 @@ mod tests {
         let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
         cells.index_world(world, solver, &PERSISTENT_TYPES);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
-        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default(), paging: None, epoch: world.epoch };
+        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default(), paging: None, epoch: world.epoch, fits: Vec::new(), resized: false };
         for r in 0..world.brushes.len() {
             let h = world.brushes.handle(r);
             s.set_brush_active(world, log, h, false);

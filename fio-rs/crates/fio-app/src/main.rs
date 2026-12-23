@@ -1916,7 +1916,7 @@ fn play_camera_of(s: &PlaySession, place: usize) -> Camera {
     if camera.mode() == CameraMode::Overhead && !camera.changing() && !s.cutscene.active() {
         // Nothing is near a camera so high: a further near plane tells
         // surfaces at the ground apart (Python's `_near`).
-        cam.near = (fio_sim::play_camera::OVERHEAD_HEIGHT * 0.1) as f32;
+        cam.near = (s.overhead_height() * 0.1).max(1.0) as f32;
     }
     cam
 }

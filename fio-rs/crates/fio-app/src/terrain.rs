@@ -181,6 +181,11 @@ impl TerrainView {
         self.preparing.is_some() || self.ground.building() || self.ground.settling()
     }
 
+    /// The chunks held now, of all the terrains (`streamed_chunks`).
+    pub fn chunks(&self) -> usize {
+        self.ground.tables.iter().map(|t| t.chunks.len()).sum()
+    }
+
     /// Whether a terrain is on (`TerrainFrame.enabled`).
     pub fn enabled(&self) -> bool {
         self.ground
@@ -202,7 +207,12 @@ impl TerrainView {
     ) {
         let (set, stream) = match session {
             Some(s) => {
-                let config = s.streaming.as_ref().map(|st| st.config);
+                // As far as the world is live round a player: their overhead
+                // screen may ask for less than the map does.
+                let config = s.streaming.as_ref().map(|st| {
+                    let live = (0..s.players.len()).map(|p| st.cells.radii(p).0);
+                    Config { activation_radius: live.fold(0.0, f64::max), ..st.config }
+                });
                 let set = s.terrain.clone();
                 let stream = set.as_deref().and_then(|t| radius(config.as_ref()?, t));
                 (set, stream)

@@ -22,6 +22,7 @@ use fio_world::World;
 
 use crate::players::PlayerSlot;
 use crate::session::{Eye, PlaySession};
+use crate::streaming::fit::Footprint;
 
 /// `Camera` on the editor's bottom bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,7 +71,8 @@ impl CameraMode {
 /// The side of a figure's picture in Overhead, a player's or a monster's.
 pub const GROUND_SPRITE: f64 = 128.0;
 
-/// `overhead_height`: Overhead's height over the player.
+/// `overhead_height`: Overhead's height over the player, where Big World
+/// does not hold it lower ([`PlaySession::overhead_height`]).
 pub const OVERHEAD_HEIGHT: f64 = 800.0;
 
 /// Third Person: how far behind the eye the camera stands, how far above
@@ -282,6 +284,31 @@ impl PlaySession {
         p.body.aim_level = mode == CameraMode::Overhead;
     }
 
+    /// `effective_overhead_height()`: never higher than the world round the
+    /// player is live (`_set_camera_ceiling`).
+    pub fn overhead_height(&self) -> f64 {
+        let ceiling = self.streaming.as_ref().map(|s| s.config.activation_radius);
+        ceiling.filter(|c| *c > 0.0).map_or(OVERHEAD_HEIGHT, |c| c.min(OVERHEAD_HEIGHT))
+    }
+
+    /// Big World is told what ground the players seen from overhead see
+    /// (`overhead_ground_footprint`).
+    pub(crate) fn fit_streaming(&mut self) {
+        if self.streaming.is_none() {
+            return;
+        }
+        let height = self.overhead_height();
+        let mut seen = [None; crate::players::MAX_PLAYERS];
+        for (seen, p) in seen.iter_mut().zip(self.players.iter()) {
+            *seen = (p.camera.mode == CameraMode::Overhead)
+                .then(|| Footprint::below(height, p.gui.view.aspect, crate::dolly_zoom::PLAYER_FOV));
+        }
+        let n = self.players.len();
+        if let Some(s) = self.streaming.as_mut() {
+            s.look(&seen[..n]);
+        }
+    }
+
     /// The view as last placed; the player's own before that.
     pub fn view(&self) -> Placed {
         self.view_of(0)
@@ -394,7 +421,7 @@ impl PlaySession {
                 // `_overhead_camera`: over the player's middle, north up.
                 let at = body_middle(p, eye);
                 Eye {
-                    pos: [at[0], at[1] + OVERHEAD_HEIGHT, at[2]],
+                    pos: [at[0], at[1] + self.overhead_height(), at[2]],
                     basis: Some([[0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
                     ..*eye
                 }
