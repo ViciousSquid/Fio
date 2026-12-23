@@ -201,3 +201,10 @@ pub fn cutscene(root: &Path, filename: &str) -> Option<Value> {
     let member = member_name(filename).filter(|m| m.starts_with("cutscenes/"))?;
     load_json(&package, &member).ok()
 }
+
+/// Whether the package at `path` has `member` (as a Mac or Windows would
+/// find it).
+pub fn has_member(path: &Path, member: &str) -> bool {
+    let key = crate::asset_archive::casefold(member);
+    archive(path).is_ok_and(|zip| zip.entries().iter().any(|e| crate::asset_archive::casefold(&e.name) == key))
+}
