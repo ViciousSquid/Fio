@@ -7,6 +7,7 @@
 
 use fio_ai::nav::Switch;
 use fio_format::ids::{OsUuids, UuidSource};
+use fio_json::Value;
 use fio_nav::{Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
 use fio_physics::player::Ground;
 use fio_world::{Handle, World};
@@ -264,7 +265,7 @@ impl PlaySession {
         let mover = match (body.on_ground, body.ground_object) {
             (true, Some(Ground::Brush(h))) => {
                 let running = self.gameplay.state.movers.mover_view(h).is_some_and(|m| m.running);
-                world.brushes.row(h).filter(|&r| running && !world.brushes.records[r].get("is_door").is_some_and(fio_json::Value::truthy)).map(|r| world.brushes.ids[r].to_string())
+                world.brushes.row(h).filter(|&r| running && !world.brushes.records[r].get("is_door").is_some_and(Value::truthy)).map(|r| world.brushes.ids[r].to_string())
             }
             _ => None,
         };
@@ -303,7 +304,12 @@ impl PlaySession {
         let mut out = self.monsters.ai.save_navigation(world, self.nav.doc.as_deref());
         let ways = self.monsters.ai.save_ways(world);
         if !ways.is_empty() {
-            out.insert("following", fio_json::Value::Object(ways));
+            out.insert("following", Value::Object(ways));
+        }
+        // What wires asked since the monsters' tick.
+        if let Some(wires) = self.gameplay.state.nav.as_ref().filter(|w| !w.asked.is_empty()) {
+            let asked = wires.asked.iter().map(|(who, how)| Value::Array(vec![Value::from(who.as_str()), Value::from(how.input())]));
+            out.insert("asked", Value::Array(asked.collect()));
         }
         out
     }
@@ -317,8 +323,14 @@ impl PlaySession {
         }
         let saved = saved.unwrap_or(&none);
         self.monsters.ai.restore_navigation(world, saved);
-        if let Some(ways) = saved.get("following").and_then(fio_json::Value::as_object) {
+        if let Some(ways) = saved.get("following").and_then(Value::as_object) {
             self.monsters.ai.restore_ways(world, ways);
+        }
+        for asked in saved.get("asked").and_then(Value::as_array).into_iter().flatten() {
+            let Some([Value::Str(who), Value::Str(how)]) = asked.as_array().map(|a| &a[..]) else { continue };
+            if let Some(w) = self.gameplay.state.nav.as_mut() {
+                w.input(who, who, how);
+            }
         }
     }
 }

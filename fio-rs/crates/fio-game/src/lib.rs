@@ -144,7 +144,7 @@ pub trait Host {
     /// Fire an input, as a wire with no delay.
     fn input(&mut self, who: &str, input: &str, parameter: &str) -> bool;
     /// Run one console command line, held to what a map's LogicCommand may
-    /// run. False when it may not. It runs before the tick is over.
+    /// run. False when it may not. It runs after this tick, before the next one.
     fn command(&mut self, line: &str) -> bool;
     /// Walk a monster this tick, by its own body: steps, slopes, gravity and
     /// collisions. `x`, `z` is the way, at `speed` units a second.

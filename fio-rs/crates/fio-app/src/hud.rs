@@ -744,6 +744,8 @@ pub(crate) struct PlayHud {
     pub(crate) look: Look,
     /// The second half of a split screen: laid out from the right.
     from_right: bool,
+    /// A package has the window to itself: there is no editor to go back to.
+    pub(crate) packaged: bool,
     /// As of the last hand-off.
     pub(crate) state: fio_sim::hud::Hud,
     items: [Option<ItemLook>; 5],
@@ -777,6 +779,7 @@ impl Default for PlayHud {
         PlayHud {
             look: Look::default(),
             from_right: false,
+            packaged: false,
             state: Default::default(),
             items: Default::default(),
             clock: Instant::now(),
@@ -991,7 +994,7 @@ impl PlayHud {
             self.draw_damage(&painter.with_clip_rect(one), one, camera, view.player, now);
         }
         if self.state.dead {
-            draw_death_screen(painter, one);
+            draw_death_screen(painter, one, self.packaged);
         }
         if self.flash_frames > 0 {
             self.flash_frames -= 1;
@@ -1036,6 +1039,7 @@ impl PlayHud {
                 second.set_fade(self.look.fade);
             }
         }
+        second.packaged = self.packaged;
         // (One set of pictures for both.)
         let [first_keys, keys] = key_huds;
         std::mem::swap(&mut second.pictures, &mut self.pictures);
@@ -1548,8 +1552,17 @@ fn draw_key_fallback(painter: &Painter, name: &str, at: Pos2, size: f32) {
     );
 }
 
+/// What Escape does on the death screen (`App::pause_key`): it ends Play.
+pub(crate) fn death_line(packaged: bool) -> &'static str {
+    if packaged {
+        "Press Escape to leave the game"
+    } else {
+        "Press Escape to return to the editor"
+    }
+}
+
 /// `_draw_death_screen`.
-pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect) {
+pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect, packaged: bool) {
     let (w, h) = (rect.width().floor(), rect.height().floor());
     painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 160));
     // As large as the view takes, 64 points at most.
@@ -1575,7 +1588,7 @@ pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect) {
         Color32::from_rgb(255, 60, 60),
     );
     let sub = Font::pt(Face::Ui, 18.0);
-    let text = "Press Escape to return to the editor";
+    let text = death_line(packaged);
     let sx = ((w - hud_text::advance(painter, sub, text)) / 2.0).floor();
     let sy = ty + 60.0;
     hud_text::text_at(

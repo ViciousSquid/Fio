@@ -101,6 +101,8 @@ mod files_tests;
 #[cfg(test)]
 mod example_game_tests;
 #[cfg(test)]
+mod frame_rate_tests;
+#[cfg(test)]
 mod game_code_tests;
 #[cfg(test)]
 mod level_change_tests;
@@ -595,17 +597,10 @@ impl App {
     /// Otherwise (mouse free, so menus and dialogs may act) they run here.
     fn play_frame(&mut self, elapsed: f64) {
         self.sim_home();
-        // What map logic queued for the console (`RunCommand`) runs here,
-        // with the World home, as Python's main thread runs it.
-        self.run_map_commands();
+        self.finish_ticks();
         self.tell_game_fault();
         let Some(mut s) = self.session.take() else {
-            self.play_cam = None;
-            self.hud = None;
-            self.underwater = None;
-            self.split.leave();
-            self.lens.clear();
-            return;
+            return self.nothing_played();
         };
         let held = self.held();
         // --frames runs advance one tick per frame so the scripted
@@ -616,6 +611,8 @@ impl App {
             elapsed
         };
         let run = !self.world_paused();
+        // (With commands still to be run there is no tick before them.)
+        let ticks = run && s.gameplay.state.commands_due == 0;
         let (mut dx, dy) = std::mem::take(&mut self.mouse);
         dx += self.opts.turn;
         if run {
@@ -633,14 +630,22 @@ impl App {
         }
         self.feed_game_keys(&mut s, run);
         self.feed_second(&mut s, run);
-        let away = run && self.grabbed;
-        if run && !away {
+        let away = ticks && self.grabbed;
+        if ticks && !away {
             // A fault in a tick ends Play, as on the simulation thread
             // (`sim_home`): not Fio, with the user's unsaved map.
-            let ticks = std::panic::AssertUnwindSafe(|| s.advance(&mut self.ed.world, dt, held));
+            let ticks = std::panic::AssertUnwindSafe(|| s.advance_to_commands(&mut self.ed.world, dt, held));
             if let Err(e) = std::panic::catch_unwind(ticks) {
                 self.session = Some(s);
                 return self.play_failed("a simulation tick", e.as_ref());
+            }
+            if s.unfinished() {
+                self.session = Some(s);
+                self.finish_ticks();
+                match self.session.take() {
+                    Some(on) => s = on,
+                    None => return self.nothing_played(),
+                }
             }
         }
         // Where this frame is seen from.
@@ -671,6 +676,7 @@ impl App {
             interaction.hud_key_name.as_deref(),
             s.gui_prompt(),
         );
+        self.play_hud.packaged = self.package.is_some() && self.kiosk.on;
         self.play_hud.read(&self.ed.world, s);
         self.play_hud.images.read(s, &self.root);
         self.gui_over.read(self.session.as_mut(), &self.ed.world);
@@ -706,6 +712,37 @@ impl App {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
         }
+    }
+
+    /// What map logic and the game's code queued for the console
+    /// (`RunCommand`) runs here, with the World home, as Python's main thread
+    /// runs it; then the ticks this frame has left, and what those ask for
+    /// before the one after them.
+    fn finish_ticks(&mut self) {
+        loop {
+            self.run_map_commands();
+            let paused = self.world_paused();
+            let Some(s) = self.session.as_mut().filter(|s| s.unfinished()) else { return };
+            if paused {
+                return s.leave_rest();
+            }
+            if !s.gameplay.state.commands_due == 0 {
+                return;
+            }
+            let ticks = std::panic::AssertUnwindSafe(|| s.go_on(&mut self.ed.world));
+            if let Err(e) = std::panic::catch_unwind(ticks) {
+                return self.play_failed("a simulation tick", e.as_ref());
+            }
+        }
+    }
+
+    /// Play ended in the middle of a frame.
+    fn nothing_played(&mut self) {
+        self.play_cam = None;
+        self.hud = None;
+        self.underwater = None;
+        self.split.leave();
+        self.lens.clear();
     }
 
     /// Something of Play's (`what`) panicked: Play ends, restoring the

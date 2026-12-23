@@ -334,6 +334,8 @@ pub struct PlaySession {
     /// Session-local entity references, I/O connections and LogicState data.
     pub(crate) index: EntityIndex,
     pub(crate) accumulator: f64,
+    /// How many ticks this frame has had.
+    frame_ticks: u32,
     /// How fast the world goes by (Rust only: the console's `speed world`):
     /// the ticks are the same, and come sooner or later.
     pub world_speed: f64,
@@ -642,6 +644,7 @@ impl PlaySession {
             kill_height,
             index,
             accumulator: 0.0,
+            frame_ticks: 0,
             world_speed: 1.0,
             game: None,
             game_events: Vec::new(),
@@ -2593,19 +2596,59 @@ impl PlaySession {
     /// [`Self::advance`] on what the players' inputs hold
     /// ([`Self::set_input`]).
     pub fn run(&mut self, world: &mut World, elapsed: f64) -> u32 {
+        self.begin_frame(elapsed);
+        self.ticks_due(world, false)
+    }
+
+    /// [`Self::advance`] for who runs the console's commands: it breaks off
+    /// after a tick that asked for some (or for another level), if there are
+    /// more ticks to do. Then [`Self::unfinished`] is so: run them, and
+    /// [`Self::go_on`]. So they come before the next tick however many ticks
+    /// a frame holds.
+    pub fn advance_to_commands(&mut self, world: &mut World, elapsed: f64, held: Held) -> u32 {
+        self.players.input.hold(held.to_keys().into());
+        self.begin_frame(elapsed);
+        self.go_on(world)
+    }
+
+    /// The ticks a frame has left after [`Self::advance_to_commands`] broke
+    /// off; it may again. Returns how many ran.
+    pub fn go_on(&mut self, world: &mut World) -> u32 {
+        self.ticks_due(world, true)
+    }
+
+    /// Whether the frame has ticks left.
+    pub fn unfinished(&self) -> bool {
+        self.accumulator >= TICK_DT
+    }
+
+    /// Do without the ticks the frame has left: the world stands still now.
+    pub fn leave_rest(&mut self) {
+        self.accumulator %= TICK_DT;
+    }
+
+    fn begin_frame(&mut self, elapsed: f64) {
         self.accumulator += elapsed.max(0.0) * self.world_speed;
-        let mut n = 0;
+        self.frame_ticks = 0;
+    }
+
+    fn ticks_due(&mut self, world: &mut World, to_commands: bool) -> u32 {
+        let before = self.frame_ticks;
         while self.accumulator >= TICK_DT {
-            if n == MAX_TICKS_PER_FRAME {
+            if self.frame_ticks == MAX_TICKS_PER_FRAME {
                 self.accumulator = 0.0;
                 break;
             }
             self.accumulator -= TICK_DT;
             self.run_tick(world);
             self.step_monster_ai(world);
-            n += 1;
+            self.frame_ticks += 1;
+            let asked = &self.gameplay.state;
+            if to_commands && (!asked.console_commands.is_empty() || asked.level_change.is_some()) {
+                break;
+            }
         }
-        n
+        self.frame_ticks - before
     }
 
     /// `add_session_thing`: a new thing of `class` in the running world, for

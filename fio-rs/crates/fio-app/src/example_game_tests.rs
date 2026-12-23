@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::files_tests::one_package;
+use crate::frame_rate_tests::play_to;
 use crate::game_input::Press;
 use crate::{headless_app, App};
 use fio_editor::Editor;
@@ -291,6 +292,28 @@ fn hits_kills_and_keys_go_by_its_rules() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Whoever is dead is told what Escape does there: there is no editor about a
+/// package that has the window to itself.
+#[test]
+fn the_death_screen_of_a_package_names_no_editor() {
+    let _one = one_package();
+    let dir = folder("death");
+    let file = package(&dir, &[]);
+    for alone in [false, true] {
+        let mut a = play(&dir, &file);
+        a.kiosk.on = alone;
+        run(&mut a, 3 * SECOND);
+        command(&mut a, "hurt !player 1000");
+        a.play_frame(1.0 / 60.0 + 1e-10);
+        a.play_frame(1.0 / 60.0);
+        assert!(a.play_hud.state.dead);
+        assert_eq!(a.play_hud.packaged, alone);
+        assert_eq!(crate::hud::death_line(a.play_hud.packaged).contains("editor"), !alone);
+        assert!(a.pause_key(KeyCode::Escape, false) && !a.playing(), "it leaves the game");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A match gone back to goes as it went, whatever the number of threads.
 #[test]
 fn a_saved_match_goes_on_the_same_with_one_worker_and_eight() {
@@ -317,11 +340,42 @@ fn a_saved_match_goes_on_the_same_with_one_worker_and_eight() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The match is the same at any frame rate, on any number of threads: what
+/// the code asks of the console after a tick is done before the next one.
+#[test]
+fn a_match_is_the_same_however_many_ticks_a_frame_holds() {
+    let _one = one_package();
+    let dir = folder("frames");
+    let file = package(&dir, &[]);
+    let went = |workers: usize, frames: &[u32], taken: bool| {
+        fio_par::with_threads(workers, || {
+            let mut a = play(&dir, &file);
+            a.grabbed = taken;
+            let mut seen = Vec::new();
+            for second in [10, 30, 60] {
+                play_to(&mut a, frames, second * SECOND as u64);
+                seen.push(everything(&mut a));
+            }
+            assert!(rows(&mut a).iter().map(|r| r.frags).sum::<i32>() > 5, "{:?}", rows(&mut a));
+            seen
+        })
+    };
+    let one = went(1, &[1], true);
+    for (workers, frames, taken) in [(8, &[1][..], true), (1, &[2], true), (8, &[4], true), (1, &[8], true), (8, &[8], false), (8, &[0, 3, 0, 0, 1, 7], true), (1, &[4], false)] {
+        for (at, (is, was)) in went(workers, frames, taken).iter().zip(&one).enumerate() {
+            assert!(is == was, "{workers} workers, {frames:?} ticks a frame, the mouse taken: {taken}: another match at {at}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The game's code, and how long each tick of it takes, its events and hits
 /// with it.
 struct Timed {
     game: Box<dyn Game>,
     now: Duration,
+    /// A command it asks for after every tick besides; "": none.
+    asks: &'static str,
     ticks: Arc<Mutex<Vec<Duration>>>,
 }
 
@@ -340,6 +394,9 @@ impl Game for Timed {
     }
     fn tick(&mut self, host: &mut dyn Host, dt: f64) {
         self.time(|g| g.tick(host, dt));
+        if !self.asks.is_empty() {
+            assert!(host.command(self.asks));
+        }
         self.ticks.lock().unwrap().push(std::mem::take(&mut self.now));
     }
     fn event(&mut self, host: &mut dyn Host, event: &Event) {
@@ -379,7 +436,7 @@ fn a_long_play() {
     let mut a = play(&dir, &file);
     let took = Arc::new(Mutex::new(Vec::new()));
     let s = a.session.as_mut().unwrap();
-    s.game = s.game.take().map(|game| Box::new(Timed { game, now: Duration::ZERO, ticks: took.clone() }) as _);
+    s.game = s.game.take().map(|game| Box::new(Timed { game, now: Duration::ZERO, asks: "", ticks: took.clone() }) as _);
     let since = Instant::now();
     for second in 1..=seconds {
         run(&mut a, SECOND);
@@ -394,5 +451,33 @@ fn a_long_play() {
     took.sort_unstable();
     let at = |part: f64| took[((took.len() - 1) as f64 * part) as usize];
     println!("a tick {whole:?}; the code of it {mean:?}, half {:?}, 99 in 100 {:?}, at most {:?}", at(0.5), at(0.99), at(1.0));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a game that asks something of the console every tick costs at four
+/// ticks a frame.
+#[test]
+#[ignore = "a measurement"]
+fn what_a_command_every_tick_costs() {
+    let _one = one_package();
+    let dir = folder("asks");
+    let file = package(&dir, &[]);
+    for asks in ["", "setprop Clock said 1"] {
+        for (ticks, taken) in [(1, true), (4, true), (4, false)] {
+            let mut a = play(&dir, &file);
+            a.grabbed = taken;
+            let s = a.session.as_mut().unwrap();
+            s.game = s.game.take().map(|game| Box::new(Timed { game, now: Duration::ZERO, asks, ticks: Default::default() }) as _);
+            let mut took = Vec::new();
+            for _ in 0..60 * SECOND / ticks {
+                let since = Instant::now();
+                a.play_frame(ticks as f64 / 60.0 + 1e-10);
+                a.sim_home();
+                took.push(since.elapsed());
+            }
+            took.sort_unstable();
+            println!("'{asks}' every tick, {ticks} ticks a frame, the mouse taken {taken}: a frame {:?}, half {:?}, 99 in 100 {:?}", took.iter().sum::<Duration>() / took.len() as u32, took[took.len() / 2], took[took.len() * 99 / 100]);
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

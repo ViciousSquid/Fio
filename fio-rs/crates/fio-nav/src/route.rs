@@ -7,7 +7,7 @@
 use crate::doc::{LinkKind, Mesh, Navigation};
 use crate::scene::{portal_link_by, Portal, Scene};
 use crate::{distance, P3};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
 /// What going through a door costs besides the distance, in units of it.
 const DOOR_COST: f64 = 32.0;
@@ -38,6 +38,10 @@ pub struct Edge {
     /// The bit of the key it needs, or 0.
     pub key: Keys,
 }
+
+/// What a link lets by from its `a` to its `b`, and back: at what cost, with
+/// which key.
+pub type Sides = [Option<(f64, Keys)>; 2];
 
 /// A mesh made ready: what can be walked now.
 #[derive(Clone, Debug, Default)]
@@ -125,20 +129,48 @@ impl Graph {
                 g.edges.push(Edge { from: b, to: a, link: i as u32, cost: cost + ride.1, key });
             }
         }
-        g.into_at = vec![0; g.places.len() + 1];
-        for e in &g.edges {
-            g.into_at[e.to as usize + 1] += 1;
+        g.join();
+        g
+    }
+
+    /// Which edges end where.
+    fn join(&mut self) {
+        self.into_at = vec![0; self.places.len() + 1];
+        for e in &self.edges {
+            self.into_at[e.to as usize + 1] += 1;
         }
-        for i in 0..g.places.len() {
-            g.into_at[i + 1] += g.into_at[i];
+        for i in 0..self.places.len() {
+            self.into_at[i + 1] += self.into_at[i];
         }
-        let mut at = g.into_at.clone();
-        g.into = vec![0; g.edges.len()];
-        for (i, e) in g.edges.iter().enumerate() {
-            g.into[at[e.to as usize] as usize] = i as u32;
+        let mut at = self.into_at.clone();
+        self.into = vec![0; self.edges.len()];
+        for (i, e) in self.edges.iter().enumerate() {
+            self.into[at[e.to as usize] as usize] = i as u32;
             at[e.to as usize] += 1;
         }
-        g
+    }
+
+    /// What each link lets by, for those that let anybody by.
+    pub fn sides(&self, joined: &[Option<(u32, u32)>]) -> BTreeMap<u32, Sides> {
+        let mut out: BTreeMap<u32, Sides> = BTreeMap::new();
+        for e in &self.edges {
+            let back = joined[e.link as usize].is_some_and(|j| j.0 != e.from);
+            out.entry(e.link).or_default()[usize::from(back)] = Some((e.cost, e.key));
+        }
+        out
+    }
+
+    /// The same places with other edges: those of [`Self::sides`].
+    pub fn with_sides(mut self, joined: &[Option<(u32, u32)>], sides: &BTreeMap<u32, Sides>) -> Graph {
+        self.edges.clear();
+        for (&link, sides) in sides {
+            let Some((a, b)) = joined.get(link as usize).copied().flatten() else { continue };
+            for (side, (from, to)) in sides.iter().zip([(a, b), (b, a)]) {
+                self.edges.extend(side.map(|(cost, key)| Edge { from, to, link, cost, key }));
+            }
+        }
+        self.join();
+        self
     }
 
     /// The way to `goal` from every node, for someone with `keys`.
@@ -213,13 +245,18 @@ pub struct Search {
     /// Those whose way is certain.
     done: Vec<bool>,
     heap: BinaryHeap<At>,
+    ends: Vec<(f64, u32)>,
+    /// How many nodes it has looked at; and how many it has yet to look at
+    /// again to be as far as it was ([`Search::again`]).
+    looked: u32,
+    behind: u32,
 }
 
 impl Search {
     /// To the place that is got to from `ends`: how far it is from each.
     pub fn new(graph: &Graph, ends: &[(f64, u32)]) -> Search {
         let n = graph.places.len();
-        let mut s = Search { ways: Ways { cost: vec![f64::INFINITY; n], next: vec![u32::MAX; n] }, done: vec![false; n], heap: BinaryHeap::new() };
+        let mut s = Search { ways: Ways { cost: vec![f64::INFINITY; n], next: vec![u32::MAX; n] }, done: vec![false; n], heap: BinaryHeap::new(), ends: ends.to_vec(), looked: 0, behind: 0 };
         for &(far, end) in ends {
             if far < s.ways.cost[end as usize] {
                 s.ways.cost[end as usize] = far;
@@ -229,11 +266,40 @@ impl Search {
         s
     }
 
+    /// One that had looked at `looked` nodes: what it does next is what that
+    /// one would have done.
+    pub fn again(graph: &Graph, ends: &[(f64, u32)], looked: u32) -> Search {
+        Search { behind: looked, ..Search::new(graph, ends) }
+    }
+
+    /// The nodes it goes out from, and how many it has looked at.
+    pub fn so_far(&self) -> (&[(f64, u32)], u32) {
+        (&self.ends, self.looked + self.behind)
+    }
+
+    /// Look at the next node: which it was, if its way was not certain yet.
+    fn next(&mut self, graph: &Graph, keys: Keys) -> Option<u32> {
+        let At(cost, at) = self.heap.pop()?;
+        self.looked += 1;
+        if std::mem::replace(&mut self.done[at as usize], true) {
+            return None;
+        }
+        graph.outward(&mut self.ways, &mut self.heap, cost, at as usize, keys);
+        Some(at)
+    }
+
     /// The first node of the shortest way for someone with `keys` who is as
     /// far from the nodes `starts` as they say: `Some(None)`, there is none.
     /// Every node looked at takes one of `work`; `None`: it was not enough,
     /// ask again (the graph and `keys` must be the same).
     pub fn first(&mut self, graph: &Graph, keys: Keys, starts: &[(f64, u32)], work: &mut u32) -> Option<Option<u32>> {
+        // (That work was done and counted before.)
+        for _ in 0..std::mem::take(&mut self.behind) {
+            if self.heap.is_empty() {
+                break;
+            }
+            self.next(graph, keys);
+        }
         loop {
             let mut best: Option<(f64, u32)> = None;
             // The nearest whose own way is not certain yet.
@@ -250,7 +316,7 @@ impl Search {
             }
             // On until one of them is reached, or none of them can be better.
             loop {
-                let Some(&At(cost, at)) = self.heap.peek() else { return Some(best.map(|b| b.1)) };
+                let Some(&At(cost, _)) = self.heap.peek() else { return Some(best.map(|b| b.1)) };
                 if open.is_infinite() || best.is_some_and(|b| b.0 < cost + open) {
                     return Some(best.map(|b| b.1));
                 }
@@ -258,12 +324,8 @@ impl Search {
                     return None;
                 }
                 *work -= 1;
-                self.heap.pop();
-                if std::mem::replace(&mut self.done[at as usize], true) {
-                    continue;
-                }
-                graph.outward(&mut self.ways, &mut self.heap, cost, at as usize, keys);
-                if starts.iter().any(|s| s.1 == at) {
+                let at = self.next(graph, keys);
+                if at.is_some_and(|at| starts.iter().any(|s| s.1 == at)) {
                     break;
                 }
             }
