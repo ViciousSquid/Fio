@@ -261,6 +261,10 @@ impl App {
     /// The package a map just read belongs to is the one played; a map from
     /// the disk ends it.
     pub(crate) fn settle_package(&mut self, source: &Source) {
+        self.saves.world = match source {
+            Source::Package(_, member) => Some(member.clone()),
+            Source::File(_) => None,
+        };
         self.set_package(match source {
             Source::Package(p, _) => Some(p.clone()),
             Source::File(_) => None,

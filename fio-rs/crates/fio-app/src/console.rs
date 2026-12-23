@@ -406,7 +406,7 @@ pub const ACCEPTED: &[&str] = &[
     "help", "clear", "condump", "play", "stop", "quit", "map", "list", "ents", "ls", "entities", "ent", "info",
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
-    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "r_renderer", "r_list", "r_info",
+    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame", "r_renderer", "r_list", "r_info",
     "skycycle", "r_skycycle", "tip",
     // The HUD and Play's messages (`hud.rs`, `view_messages.rs`).
     "hudstyle", "hudtext", "hudopacity", "hudfade", "fps", "message", "message2", "message3",
@@ -458,7 +458,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
 /// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
 /// sending a monster somewhere.
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause"];
+pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -563,6 +563,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["speed"], "<world, sky, !player or monster> <times> - Play: how fast it goes, 1 as usual: all of the world, day and night alone, or one of them"),
         (&["sound"], "<file> [place] - Play: play a sound of assets/sounds or assets/music once, there or everywhere"),
         (&["pause"], "[on|off] - Play: open or close the pause menu; no argument switches it"),
+        (&["quitgame"], "- Play: ask the player whether to quit the game, as the pause menu's Quit does; Yes stops Play, and never closes Fio"),
         (&["each"], "<type or tag colour> <command> - Run a command on every one: each monster setprop team 2"),
     ]),
     (Some("Visibility & Tint"), None, &[
