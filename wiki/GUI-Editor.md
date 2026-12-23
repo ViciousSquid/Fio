@@ -172,6 +172,11 @@ Tick **Zoom** in the screen settings (or beside **Edit GUI...**) and the player 
 
 `GuiOn`, `GuiOff` and `ToggleGui` show and hide it. `OnGuiShown` and `OnGuiHidden` fire as it comes and goes. Saved games keep which are shown.
 
+- The brush that carries it may be hidden.
+- With **Takes the pointer**, use **Seen by: Who showed it** for conversations and inventories. If every player sees it, one player's Escape hides it for all. In split screen each player has a pointer, and the second player closes theirs with crouch.
+- It is not drawn during a cutscene, over a finished world or behind the pause menu.
+- There is no bar element for health or progress yet: show a number, or a row of images with `ShowElement` and `HideElement`.
+
 ## Styles
 
 <img src="images/gui-editor/gui-editor-terminal.png" width="900" alt="The GUI Editor with a green terminal GUI">
