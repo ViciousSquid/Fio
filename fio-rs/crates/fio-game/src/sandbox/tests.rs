@@ -257,15 +257,12 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
         "imports",
         r#"(import "fio" "time" (func (result f64)))"#.repeat(65),
     );
-    too(
-        "too large",
-        format!("(func {})", "nop ".repeat(limits::MODULE_BYTES)),
-    );
     let all = limits::ALL_LOCALS as usize / limits::LOCALS as usize;
     let why = refused(&with_variables(all + 1, &[]));
     assert!(why.contains("variables in all"), "{why}");
     assert!(Sandbox::new(&with_variables(all, &[])).is_ok());
-    assert!(refused(&vec![0; limits::MODULE_BYTES + 1]).contains("too large"));
+    let large = with_variables(2, &[1; limits::MODULE_BYTES / 2]);
+    assert!(refused(&large).contains("too large"));
     assert!(begun.elapsed().as_secs() < 60);
 }
 
@@ -2011,27 +2008,23 @@ fn measure_compiling() {
         (f64.store (local.get 0) (local.get 5))"
             .repeat(11)
     );
-    let cases = [
-        ("ordinary code", fill(&ordinary, 940, 0)),
-        ("one long function", function(&fill(sum, 7, 0))),
-        (
-            "smallest functions",
-            "(func)".repeat(limits::FUNCTIONS as usize / 2 - 1),
-        ),
-        (
-            "blocks over values",
-            function(&format!("{gets} {} {drops}", fill("block end ", 3, 1_500))),
-        ),
-        (
-            "sets over values",
+    let cases: [(&str, &dyn Fn() -> String); 20] = [
+        ("ordinary code", &|| fill(&ordinary, 940, 0)),
+        ("one long function", &|| function(&fill(sum, 7, 0))),
+        ("smallest functions", &|| {
+            "(func)".repeat(limits::FUNCTIONS as usize / 2 - 1)
+        }),
+        ("blocks over values", &|| {
+            function(&format!("{gets} {} {drops}", fill("block end ", 3, 1_500)))
+        }),
+        ("sets over values", &|| {
             function(&fill(
                 &format!("{gets} (local.set 0 (i32.const 1)) {drops}"),
                 1_474,
                 0,
-            )),
-        ),
-        (
-            "tees over values",
+            ))
+        }),
+        ("tees over values", &|| {
             function(&fill(
                 &format!(
                     "{gets} {} {drops}",
@@ -2039,18 +2032,18 @@ fn measure_compiling() {
                 ),
                 3_470,
                 0,
-            )),
-        ),
-        ("deep blocks", fill(&function(&blocks(1_990, "")), 5_990, 0)),
-        (
-            "deep blocks over values",
+            ))
+        }),
+        ("deep blocks", &|| {
+            fill(&function(&blocks(1_990, "")), 5_990, 0)
+        }),
+        ("deep blocks over values", &|| {
             function(&format!(
                 "{gets} {} {drops}",
                 fill(&blocks(1_990, ""), 5_970, 1_500)
-            )),
-        ),
-        (
-            "tables of branches",
+            ))
+        }),
+        ("tables of branches", &|| {
             function(&blocks(
                 120,
                 &fill(
@@ -2061,10 +2054,9 @@ fn measure_compiling() {
                     1_009,
                     400,
                 ),
-            )),
-        ),
-        (
-            "tables with values",
+            ))
+        }),
+        ("tables with values", &|| {
             function(&format!(
                 "(drop {})",
                 (0..120).fold(
@@ -2080,38 +2072,36 @@ fn measure_compiling() {
                     ) + "(i32.const 1)",
                     |body, _| format!("(block (result i32) {body})")
                 )
-            )),
-        ),
-        (
-            "ifs",
-            function(&fill("(if (local.get 0) (then) (else))", 6, 0)),
-        ),
-        (
-            "constants",
-            function(&fill("(drop (i64.const 1234567890123456789))", 11, 0)),
-        ),
-        (
-            "ifs without an else",
-            function(&fill("(if (local.get 0) (then))", 5, 0)),
-        ),
-        ("loops", function(&fill("loop end ", 3, 0))),
-        ("branches", function(&fill("(br_if 0 (local.get 0))", 4, 0))),
-        (
-            "grows",
-            function(&fill("(drop (memory.grow (i32.const 0)))", 5, 0)),
-        ),
-        ("sizes", function(&fill("(drop (memory.size))", 3, 0))),
-        (
-            "calls of nothing",
-            format!("{} (func)", function(&fill("(call 2) ", 2, 100))),
-        ),
-        (
-            "stores",
-            function(&fill("(i64.store (i32.const 0) (i64.const 0))", 7, 0)),
-        ),
-        ("calls", function(&fill("(drop (call 0))", 3, 0))),
+            ))
+        }),
+        ("ifs", &|| {
+            function(&fill("(if (local.get 0) (then) (else))", 6, 0))
+        }),
+        ("constants", &|| {
+            function(&fill("(drop (i64.const 1234567890123456789))", 11, 0))
+        }),
+        ("ifs without an else", &|| {
+            function(&fill("(if (local.get 0) (then))", 5, 0))
+        }),
+        ("loops", &|| function(&fill("loop end ", 3, 0))),
+        ("branches", &|| {
+            function(&fill("(br_if 0 (local.get 0))", 4, 0))
+        }),
+        ("grows", &|| {
+            function(&fill("(drop (memory.grow (i32.const 0)))", 5, 0))
+        }),
+        ("sizes", &|| function(&fill("(drop (memory.size))", 3, 0))),
+        ("calls of nothing", &|| {
+            format!("{} (func)", function(&fill("(call 2) ", 2, 100)))
+        }),
+        ("stores", &|| {
+            function(&fill("(i64.store (i32.const 0) (i64.const 0))", 7, 0))
+        }),
+        ("calls", &|| function(&fill("(drop (call 0))", 3, 0))),
     ];
-    let cases = cases.map(|(what, body)| {
+    // One at a time: a text is many times its module.
+    let cases = cases.into_iter().map(|(what, body)| {
+        let body = body();
         let wasm = wat::parse_str(format!(
             r#"(module (memory (export "memory") 1) (func (export "fio_api") (result i32) (i32.const 1)) {body} {body})"#
         ));
@@ -2144,7 +2134,7 @@ fn measure_compiling() {
             with_variables(1_999, &stack),
         ),
     ];
-    for (what, wasm) in cases.into_iter().chain(of_variables) {
+    for (what, wasm) in cases.chain(of_variables) {
         // Each in a program of its own, so that one's memory is not another's.
         let file = std::env::temp_dir().join(format!("fio-game-{}.wasm", std::process::id()));
         std::fs::write(&file, &wasm).unwrap();
@@ -2201,6 +2191,76 @@ fn with_variables(count: usize, code: &[u8]) -> Vec<u8> {
         ),
     ]
     .concat()
+}
+
+/// The most memory one game can make Fio hold: a module at every limit of
+/// [`limits`] at once. (Its own 64 MB are among it, and each byte is used.)
+#[test]
+#[ignore = "measures"]
+fn measure_one_at_every_limit() {
+    let names = (0..limits::DATA_FILES).map(|i| format!("{i:0>width$}", width = limits::DATA_NAME));
+    let files = Odd::new(names.collect(), |_| {
+        Some(vec![1; limits::DATA_FILE_BYTES].into())
+    });
+    let ifs = "(if (local.get 0) (then) (else))".repeat(1_000_000);
+    let wasm = module(&format!(
+        r#"(func (param i32) {ifs}) (func (param i32) {ifs})
+        (table 20000 funcref) (global $n (mut i32) (i32.const 0))
+        (func $next (global.set $n (i32.add (global.get $n) (i32.const 1)))
+            (i32.store (i32.const 200) (i32.and (global.get $n) (i32.const 0x7f7f)))
+            (i32.store (i32.const 204) (i32.and (i32.shr_u (global.get $n) (i32.const 7)) (i32.const 0x7f7f))))
+        (func (export "fio_start") (drop (memory.grow (i32.const 1023)))
+            (memory.fill (i32.const 200) (i32.const 97) (i32.const 0x3ffff00))
+            (memory.fill (i32.const 5000) (i32.const 48) (i32.const 1024)))
+        (func (export "fio_tick") (param f64) (local $i i32)
+            (if (i32.eqz (global.get $n)) (then (drop (call $data_size (i32.const 5000) (i32.const 1024)))))
+            (loop $l (call $next)
+                (if (i32.le_u (global.get $n) (i32.const 100000))
+                    (then (drop (call $object (i32.const 200) (i32.const 256)))
+                        (drop (call $set_property (i32.const 1) (i32.const 200) (i32.const 256) (i32.const 200) (i32.const 0)))))
+                (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 5000)))))
+        (func (export "fio_save") (result i64) (i64.const {}))"#,
+        limits::STATE_BYTES
+    ));
+    println!("{:.1} MB of module", wasm.len() as f64 / 1_048_576.0);
+    drop(ifs);
+    let mut host = Still(Vec::new());
+    let (before, _) = (
+        memory_now("VmRSS"),
+        std::fs::write("/proc/self/clear_refs", "5"),
+    );
+    let mut game = Sandbox::new(&wasm).unwrap().with_files(files);
+    println!(
+        "compiled: {} MB",
+        memory_now("VmRSS").saturating_sub(before)
+    );
+    game.start(&mut host);
+    println!(
+        "its memory full: {} MB",
+        memory_now("VmRSS").saturating_sub(before)
+    );
+    let mut fault = None;
+    for _ in 0..100 {
+        game.tick(&mut host, 0.016);
+        fault = game.take_fault();
+        if fault.is_some() {
+            break;
+        }
+        // The most there is just before it is stopped, or for good.
+        println!(
+            "a tick later: {} MB",
+            memory_now("VmRSS").saturating_sub(before)
+        );
+    }
+    println!(
+        "{fault:?}; {} MB at the most",
+        memory_now("VmHWM").saturating_sub(before)
+    );
+    drop(game);
+    println!(
+        "stopped and dropped: {} MB",
+        memory_now("VmRSS").saturating_sub(before)
+    );
 }
 
 /// The same for a module in a file, named in `FIO_MODULE`.
