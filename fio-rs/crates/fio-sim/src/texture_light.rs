@@ -111,7 +111,6 @@ pub struct Frames {
 /// `decode_gif_frames` / `open_still_rgba`: every frame of an animated GIF
 /// (its first alone when over the animation budget), a still as one.
 pub fn decode(bytes: &[u8]) -> Option<Frames> {
-    use image::AnimationDecoder;
     let fits = |w: u32, h: u32| {
         w > 0 && h > 0 && w.max(h) <= MAX_TEXTURE_DIMENSION && u64::from(w) * u64::from(h) <= MAX_TEXTURE_PIXELS
     };
@@ -124,17 +123,16 @@ pub fn decode(bytes: &[u8]) -> Option<Frames> {
         return None;
     }
     if !gif {
-        let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+        let img = crate::pictures::load(bytes).ok()?.to_rgba8();
         return Some(Frames {
             size: img.dimensions(),
             rgba: vec![img.into_raw()],
             ends: vec![DEFAULT_FRAME_SECONDS],
         });
     }
-    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let (mut rgba, mut seconds): (Vec<Vec<u8>>, Vec<f64>) = (Vec::new(), Vec::new());
     let animates = w.max(h) <= MAX_GIF_DIMENSION;
-    for frame in decoder.into_frames() {
+    for frame in crate::pictures::gif_frames(bytes)? {
         let Ok(frame) = frame else { break };
         let (num, den) = frame.delay().numer_denom_ms();
         let s = f64::from(num) / f64::from(den.max(1)) / 1000.0;

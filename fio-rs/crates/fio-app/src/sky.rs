@@ -258,7 +258,7 @@ impl Panoramas {
 
 /// Decode a panorama (`Image.open(source).convert("RGBA")`) and measure it.
 fn decode(bytes: &[u8]) -> Option<Panorama> {
-    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let img = fio_sim::pictures::load(bytes).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     let rgba = img.into_raw();
     let light = panorama_irradiance(&rgba, width, height);

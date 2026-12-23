@@ -487,7 +487,7 @@ impl Baker {
             .or_else(|| crate::textures::asset_path(name))
             .and_then(|p| self.assets.bytes(&p))
             .and_then(|b| {
-                let i = image::load_from_memory(&b).ok()?.into_rgba8();
+                let i = fio_sim::pictures::load(&b).ok()?.into_rgba8();
                 let first = Arc::new(Picture { w: i.width(), h: i.height(), px: i.into_raw() });
                 let gif = b.starts_with(b"GIF8");
                 let film = gif.then(|| Arc::new(Playing { bytes: b.to_vec(), film: Default::default() }));

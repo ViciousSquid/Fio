@@ -101,6 +101,8 @@ pub struct Scene {
     pub solids: Vec<Solid>,
     pub portals: Vec<Portal>,
     cells: HashMap<(i64, i64), Vec<u32>>,
+    /// Those over more than [`MOST_CELLS`] squares, looked at everywhere.
+    vast: Vec<u32>,
     by_id: HashMap<String, usize>,
     terrain: Option<Arc<dyn Terrain>>,
 }
@@ -116,6 +118,9 @@ fn on(m: &Map, key: &str) -> bool {
 fn number(m: &Map, key: &str, or: f64) -> f64 {
     m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(or)
 }
+
+/// The most squares one solid is filed in: a brush 65536 across.
+const MOST_CELLS: i64 = 1 << 16;
 
 fn cell(v: f64) -> i64 {
     (v / CELL).floor() as i64
@@ -148,9 +153,14 @@ fn portal_on(props: &Map) -> bool {
 /// The map's portals as they are now, in the order they are in.
 pub fn portals_of(world: &World) -> Vec<Portal> {
     let t = &world.things;
+    let portals = || (0..t.len()).filter(|&r| &*t.kind[r] == "portal");
+    // The last thing of a name answers for it (`rebuild_links`).
+    let rows: HashMap<&str, usize> = match portals().next() {
+        Some(_) => (0..t.len()).map(|r| (&*t.names[r], r)).collect(),
+        None => HashMap::new(),
+    };
     let of_name = |name: &str| {
-        // The last thing of a name answers for it (`rebuild_links`).
-        let found = (0..t.len()).rev().find(|&r| &*t.names[r] == name)?;
+        let found = *rows.get(name)?;
         (&*t.kind[found] == "portal").then(|| t.ids[found].to_string())
     };
     let portal = |r: usize| {
@@ -167,7 +177,7 @@ pub fn portals_of(world: &World) -> Vec<Portal> {
             to: if target.is_empty() { None } else { of_name(target) },
         }
     };
-    (0..t.len()).filter(|&r| &*t.kind[r] == "portal").map(portal).collect()
+    portals().map(portal).collect()
 }
 
 impl std::fmt::Debug for Scene {
@@ -221,9 +231,13 @@ impl Scene {
     fn add(&mut self, solid: Solid) {
         let at = self.solids.len();
         let (x0, x1, z0, z1) = (cell(solid.lo[0]), cell(solid.hi[0]), cell(solid.lo[2]), cell(solid.hi[2]));
-        for x in x0..=x1 {
-            for z in z0..=z1 {
-                self.cells.entry((x, z)).or_default().push(at as u32);
+        if (x1.saturating_sub(x0)).saturating_add(1).saturating_mul(z1.saturating_sub(z0).saturating_add(1)) > MOST_CELLS {
+            self.vast.push(at as u32);
+        } else {
+            for x in x0..=x1 {
+                for z in z0..=z1 {
+                    self.cells.entry((x, z)).or_default().push(at as u32);
+                }
             }
         }
         self.by_id.entry(solid.id.clone()).or_insert(at);
@@ -245,7 +259,7 @@ impl Scene {
             // One in several squares answers in the first of them only.
             let first = move |s: &&Solid| at.0 == cell(s.lo[0]).max(x0) && at.1 == cell(s.lo[2]).max(z0);
             self.cells.get(&at).into_iter().flatten().map(|&i| &self.solids[i as usize]).filter(first)
-        })
+        }).chain(self.vast.iter().map(|&i| &self.solids[i as usize]))
     }
 
     /// The height of the floor under `at`: the highest one no more than `up`
@@ -357,10 +371,14 @@ impl Walls for Scene {
 
 /// [`Scene::portal_link`] over portals read by themselves ([`portals_of`]).
 pub fn portal_link(portals: &[Portal], link: &Link) -> Option<PortalLink> {
+    portal_link_by(|id| portals.iter().find(|p| p.id == id), link)
+}
+
+/// The same, a portal found by its UUID with `find`.
+pub(crate) fn portal_link_by<'a>(find: impl Fn(&str) -> Option<&'a Portal>, link: &Link) -> Option<PortalLink> {
     if link.kind != LinkKind::Portal {
         return None;
     }
-    let find = |id: &str| portals.iter().find(|p| p.id == id);
     let from = find(&link.object)?;
     let to = find(from.to.as_deref()?)?;
     Some(PortalLink {

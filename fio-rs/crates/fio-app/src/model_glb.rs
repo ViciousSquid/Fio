@@ -28,6 +28,7 @@
 //!
 //! None of these changes the shipped models (triangle lists, untextured).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use fio_format::gltf::{self, Gltf, TextureRef};
@@ -93,21 +94,26 @@ pub fn data_uri_bytes(uri: &str) -> Option<Vec<u8>> {
 /// one (beside the model first).
 pub fn textures(src: &mut dyn AssetSource, path: &str, g: &Gltf) -> Vec<Option<TexRef>> {
     let dir = path.rfind('/').map_or("", |i| &path[..i]);
+    // (An image that many materials show is held once.)
+    let mut views: HashMap<usize, Arc<[u8]>> = HashMap::new();
     g.materials
         .iter()
         .enumerate()
         .map(|(i, m)| {
-            let embedded = |key: String, bytes: Vec<u8>, name: String| TexRef {
+            let embedded = |key: String, bytes: Arc<[u8]>, name: String| TexRef {
                 direct: None,
                 name,
                 embedded: Some(Embedded {
                     key,
-                    bytes: Arc::from(bytes),
+                    bytes,
                 }),
             };
             match m.texture.as_ref()? {
                 TextureRef::Embedded { view, mime } => {
-                    let bytes = g.view_bytes(*view)?.to_vec();
+                    let bytes = match views.get(view) {
+                        Some(held) => held.clone(),
+                        None => views.entry(*view).or_insert(Arc::from(g.view_bytes(*view)?)).clone(),
+                    };
                     Some(embedded(
                         format!("{path}#view{view}"),
                         bytes,
@@ -116,7 +122,7 @@ pub fn textures(src: &mut dyn AssetSource, path: &str, g: &Gltf) -> Vec<Option<T
                 }
                 TextureRef::Uri(uri) if uri.starts_with("data:") => Some(embedded(
                     format!("{path}#material{i}"),
-                    data_uri_bytes(uri)?,
+                    Arc::from(data_uri_bytes(uri)?),
                     format!("{path}#material{i}"),
                 )),
                 TextureRef::Uri(uri) => {

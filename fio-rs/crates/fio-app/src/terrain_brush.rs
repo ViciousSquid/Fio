@@ -468,7 +468,7 @@ impl App {
                 })
                 .flatten();
             let image = bytes
-                .and_then(|b| image::load_from_memory(&b).ok())
+                .and_then(|b| fio_sim::pictures::load(&b).ok())
                 .map(|i| i.into_rgba8());
             let image = image.map(|i| {
                 let (w, h) = (i.width() as usize, i.height() as usize);
@@ -869,7 +869,7 @@ impl App {
                 .textures
                 .as_mut()
                 .and_then(|t| t.asset_bytes(name));
-            let image = bytes.and_then(|b| image::load_from_memory(&b).ok());
+            let image = bytes.and_then(|b| fio_sim::pictures::load(&b).ok());
             let handle = image.map(|i| {
                 let i = i.thumbnail(44, 44).into_rgba8();
                 let size = [i.width() as usize, i.height() as usize];
