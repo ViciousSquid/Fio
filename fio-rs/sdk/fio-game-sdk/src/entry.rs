@@ -151,7 +151,11 @@ impl<G: Game> Entry<G> {
 
     pub fn load(&self, len: i32) {
         with_inbox(size(len), |state| {
-            self.with(|game| game.load(&Fio(()), state))
+            // (Fio loads into a game that is on as well.)
+            self.with(|game| {
+                *game = G::default();
+                game.load(&Fio(()), state);
+            })
         });
     }
 }
