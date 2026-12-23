@@ -1599,8 +1599,12 @@ fn look_tab(f: &mut Form, s: &Shown) {
         }
         if terrace == 3 {
             f.look_spin(look, "Block size", "block_size", [2.0, 128.0, 2.0], 1, "Footprint of one column");
-            if let Some(on) = f.toggle("Solid sides", "skirt", flag(look, "skirt"), "Walls at the terrain's edge", "") {
-                f.look("skirt", Value::Bool(on));
+            // Strata are its sides while they are on.
+            let sides = flag(look, "skirt");
+            if !flag(look, "strata_blocks") {
+                if let Some(on) = f.toggle("Solid sides", "skirt", sides, "Walls at the terrain's edge", "") {
+                    f.look("skirt", Value::Bool(on));
+                }
             }
         }
     }
@@ -1633,25 +1637,20 @@ fn look_tab(f: &mut Form, s: &Shown) {
     f.end();
 
     let beds = n("strata_layers");
-    // Blocks have solid sides of their own.
-    let on = (terrace != 3).then(|| flag(look, "strata"));
-    let says = match on {
-        None => "not with Blocks".to_string(),
-        Some(true) => format!("{beds:.0} layers"),
-        Some(false) => String::new(),
-    };
-    let (shown, to) = f.section("Strata", false, &says, on);
+    // Blocks have a switch of their own: `strata` is on in every map of them.
+    let key = if terrace == 3 { "strata_blocks" } else { "strata" };
+    let on = flag(look, key);
+    let says = if on { format!("{beds:.0} layers") } else { String::new() };
+    let (shown, to) = f.section("Strata", false, &says, Some(on));
     if let Some(on) = to {
-        f.look("strata", Value::Bool(on));
+        f.look(key, Value::Bool(on));
     }
     if shown {
         f.note("Walls of rock layers at the terrain's edge, the edge of the world.");
-        if terrace != 3 {
-            let tip = "Rock beds in the strata walls, from their foot to the top of the terrain";
-            let show = |v: f64| format!("{v:.0}");
-            if let Some(v) = f.slide("Layers", "strata_layers", beds, [4.0, 80.0, 1.0], show, tip) {
-                f.look("strata_layers", Value::Int(v as i64));
-            }
+        let tip = "Rock beds in the strata walls, from their foot to the top of the terrain";
+        let show = |v: f64| format!("{v:.0}");
+        if let Some(v) = f.slide("Layers", "strata_layers", beds, [4.0, 80.0, 1.0], show, tip) {
+            f.look("strata_layers", Value::Int(v as i64));
         }
     }
     f.end();

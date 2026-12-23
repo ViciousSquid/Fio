@@ -392,6 +392,10 @@ pub fn appearance(rec: &Map) -> Map {
     ] {
         look.insert(key, Value::Bool(v));
     }
+    // Rust-only: written where it is on, so other records are Python's.
+    if a.strata_blocks {
+        look.insert("strata_blocks", Value::Bool(true));
+    }
     for (key, v) in [
         ("strata_layers", a.strata_layers),
         ("light_steps", a.light_steps),
@@ -430,11 +434,12 @@ pub fn palette_colors(look: &Map) -> Vec<Rgb> {
 
 /// The key's own texture layers: a preset or a changed option keeps them,
 /// and a change of them leaves the preset chosen (`EDGE_OPTIONS` too).
-const NOT_THE_LOOK: [&str; 5] = [
+const NOT_THE_LOOK: [&str; 6] = [
     "layer_heights",
     "layer_blend",
     "slope_rock",
     "strata",
+    "strata_blocks",
     "strata_layers",
 ];
 

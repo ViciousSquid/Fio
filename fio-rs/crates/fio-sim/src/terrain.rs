@@ -983,7 +983,7 @@ impl Terrain {
     }
 
     /// `_terrace_step_world()`.
-    fn terrace_step(&self) -> f64 {
+    pub fn terrace_step(&self) -> f64 {
         self.shape.step * self.mesh_scale
     }
 

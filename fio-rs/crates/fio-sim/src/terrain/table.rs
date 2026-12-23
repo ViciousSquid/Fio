@@ -71,6 +71,8 @@ pub struct Chunk {
     pub high: f64,
     pub grid: Option<Built<Grid>>,
     pub blocks: Option<Built<Vec<BlockVertex>>>,
+    /// How many of its blocks' vertices, the last, are walls of strata.
+    pub cliffs: u32,
     pub grass: Option<Built<Vec<Blade>>>,
 }
 
@@ -118,8 +120,9 @@ pub enum What {
 /// What a [`Job`] made.
 pub enum Product {
     Grid(Grid),
-    /// A Blocks chunk: its columns, and its lowest and highest ground.
-    Blocks(Vec<BlockVertex>, [f64; 2]),
+    /// A Blocks chunk: its columns, how many of their vertices are walls of
+    /// strata, and its lowest and highest ground.
+    Blocks(Vec<BlockVertex>, u32, [f64; 2]),
     Grass(Vec<Blade>),
 }
 
@@ -173,13 +176,14 @@ pub fn build(src: &Source, job: &Job) -> Product {
     let frame = &src.frames[job.terrain];
     match job.what {
         What::Ground { .. } if t.shape.mode == TerraceMode::Blocks => {
-            let mesh = t.block_mesh(job.coord, frame.range);
+            let foot = frame.skirt.as_ref().map(|s| s.floor);
+            let (mesh, cliffs) = t.block_mesh(job.coord, frame.range, foot);
             let y = mesh
                 .iter()
                 .fold([f64::INFINITY, f64::NEG_INFINITY], |y, v| {
                     [y[0].min(v[1] as f64), y[1].max(v[1] as f64)]
                 });
-            Product::Blocks(mesh, if y[0] <= y[1] { y } else { [0.0; 2] })
+            Product::Blocks(mesh, cliffs, if y[0] <= y[1] { y } else { [0.0; 2] })
         }
         What::Ground { res } => Product::Grid(t.grid(job.coord, res)),
         What::Grass => Product::Grass(t.grass_blades(
@@ -298,6 +302,7 @@ impl Ground {
                     || b.look.gradient != t.look.gradient
                     || b.look.flat_mode != t.look.flat_mode
                     || b.look.appearance.skirt != t.look.appearance.skirt
+                    || fo.skirt.as_ref().map(|s| s.floor) != fnew.skirt.as_ref().map(|s| s.floor)
                     || b.rect() != t.rect())
             {
                 table.mark(&Dirty::All, t);
@@ -452,7 +457,8 @@ impl Ground {
                             data: Arc::new(g),
                         });
                     }
-                    Product::Blocks(mesh, [low, high]) => {
+                    Product::Blocks(mesh, cliffs, [low, high]) => {
+                        chunk.cliffs = cliffs;
                         (chunk.low, chunk.high) = (low, high);
                         chunk.grid = None;
                         chunk.blocks = Some(Built {

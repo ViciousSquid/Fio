@@ -119,7 +119,11 @@ impl Terrain {
 
     fn skirt(&self, range: [f64; 2]) -> Option<Skirt> {
         let a = &self.look.appearance;
-        if !a.strata || self.shape.mode == TerraceMode::Blocks {
+        let on = match self.shape.mode {
+            TerraceMode::Blocks => a.strata_blocks,
+            _ => a.strata,
+        };
+        if !on {
             return None;
         }
         let [low, high] = range;

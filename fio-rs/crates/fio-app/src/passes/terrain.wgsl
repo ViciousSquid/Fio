@@ -21,6 +21,7 @@ struct TLook {
     skirt: vec4<f32>,       // foot, basement, metamorphic top, bed thickness
     edge: vec4<f32>,        // the rectangle: x0, x1, z0, z1
     soil: vec4<f32>,        // soil scale, lean, blade height
+    blocks: vec4<f32>,      // Blocks: a block's side and height, its grid's x and z
     grass: vec4<f32>,
     grass_tip: vec4<f32>,
     palette: array<vec4<f32>, 8>,
@@ -658,6 +659,23 @@ struct SV {
     o.pos = clip_of(p);
     return o;
 }
+// The Blocks look's: upright, from the block's top to the foot.
+@vertex fn block_skirt_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
+                          @location(4) top: vec3<f32>, r: Rec) -> SV {
+    let l = r.c.w;
+    var o: SV;
+    o.n = n;
+    o.top = top.y;
+    o.wall = p;
+    o.c = c;
+    let g = p.xz - n.xz * (top.y - p.y);
+    o.uv = g / tlooks[l].range.z;
+    o.pc = (g - r.at.xy) / (r.at.z * f32(max(r.c.x, 1u)));
+    o.wp = vec3<f32>(g.x, top.y, g.y);
+    o.id = vec2<u32>(l, r.d.x);
+    o.pos = clip_of(p);
+    return o;
+}
 fn hash11(p0: f32) -> f32 {
     var p = fract(p0 * 0.1031);
     p *= p + 33.33;
@@ -774,31 +792,43 @@ fn fossil(q: vec2<f32>, size: f32, kind: f32, aa: f32) -> vec4<f32> {
 fn turned(a: f32, q: vec2<f32>) -> vec2<f32> { return vec2<f32>(cos(a) * q.x + sin(a) * q.y, cos(a) * q.y - sin(a) * q.x); }
 // The wall's colour, and how much of the light turns to the open ground
 // (the top layer is lit as the land is).
-fn strata(l: u32, p: vec3<f32>, top: f32, ground: vec3<f32>, dp1: vec3<f32>, dp2: vec3<f32>, u_fw: f32, sw_fw: f32,
+// In blocks, `b` is the middle of the block `p` is in and `f_` how far up it
+// and from its nearest upright joint, in blocks; else `b` is `p` and `f_.x`
+// how far up the bed.
+fn strata(l: u32, p: vec3<f32>, b: vec3<f32>, f_: vec2<f32>, top: f32, ground: vec3<f32>, dp1: vec3<f32>, dp2: vec3<f32>, u_fw: f32, sw_fw: f32,
           u_: f32, g: f32, sw: f32) -> vec4<f32> {
     let floor_y = tlooks[l].skirt.x;
     let bed = tlooks[l].skirt.w;
     let soil = tlooks[l].soil.x;
+    let blocky = tlooks[l].blocks.x > 0.0;
+    let lines = select(1.0, 0.0, blocky);
     let s = p.x + p.z;
+    let sb = b.x + b.z;
     let s_fw = abs(dp1.x + dp1.z) + abs(dp2.x + dp2.z);
     let aa = max(max(s_fw, abs(dp1.y) + abs(dp2.y)), 1e-3);
     // Fine detail fades out where a pixel covers more than it can show.
     let detail = 1.0 - smoothstep(1.2, 4.0, aa);
     let depth = top - p.y;
+    let layer = top - b.y;
     let sy = vec2<f32>(s, p.y);
     let grain = vnoise(sy * 0.55) - 0.5;
     let grain2 = vnoise(sy * 2.3 + 7.0) - 0.5;
     // Soil horizons, following the surface.
-    let topsoil = (15.0 + 8.0 * vnoise(vec2<f32>(s / 45.0, 1.3))) * soil;
+    // The top layer is the ground's own (grass, sand, snow), then it turns
+    // into the rock over the next (owner; Python has brown earth there).
+    var topsoil = (15.0 + 8.0 * vnoise(vec2<f32>(sb / 45.0, 1.3))) * soil;
+    topsoil = max(topsoil, select(0.6 * bed, tlooks[l].blocks.y, blocky));
     let lip = topsoil * (0.3 + 0.15 * vnoise(vec2<f32>(s * 0.35, 3.0)));
-    let subsoil = topsoil + (13.0 + 11.0 * vnoise(vec2<f32>(s / 140.0, 7.7))) * soil;
+    var under = (13.0 + 11.0 * vnoise(vec2<f32>(sb / 140.0, 7.7))) * soil;
+    under = max(under, select(bed, 2.0 * tlooks[l].blocks.y, blocky));
+    let subsoil = topsoil + under;
     let rv = voronoi(sy / (6.0 * soil));
-    let rockhead = subsoil + (vnoise(vec2<f32>(s / 60.0, 2.2)) - 0.5) * 10.0 * soil;
-    let rubble = step(hash12(rv.zw), 0.55) * step(rv.x, 0.42) * smoothstep(rockhead - 10.0 * soil, rockhead, depth);
+    let rockhead = subsoil + (vnoise(vec2<f32>(sb / 60.0, 2.2)) - 0.5) * 10.0 * soil;
+    let rubble = step(hash12(rv.zw), 0.55) * step(rv.x, 0.42) * smoothstep(rockhead - 10.0 * soil, rockhead, layer);
     // Bedrock: the beds, folded (`g` the height less the folds, `u_` it in
     // beds).
     let id = floor(u_);
-    let f = fract(u_);
+    let f = f_.x;
     let uaa = max(u_fw, 1e-4);
     let kind = clamp(i32(hash11(id * 1.37 + 11.0) * 8.0), 0, 7);
     var rock = BEDS[kind] * (0.88 + 0.22 * hash11(id * 7.13 + 2.0));
@@ -864,18 +894,18 @@ fn strata(l: u32, p: vec3<f32>, top: f32, ground: vec3<f32>, dp1: vec3<f32>, dp2
         rock = mix(rock, gold, nug);
     }
     // The folded metamorphic band and the crystalline basement.
-    let base_top = tlooks[l].skirt.y + (fbm(vec2<f32>(s / 500.0, 9.0)) - 0.5) * 90.0;
-    let meta_top = tlooks[l].skirt.z + (fbm(vec2<f32>(s / 650.0, 5.0)) - 0.5) * 110.0;
-    if (p.y < meta_top) {
+    let base_top = tlooks[l].skirt.y + (fbm(vec2<f32>(sb / 500.0, 9.0)) - 0.5) * 90.0;
+    let meta_top = tlooks[l].skirt.z + (fbm(vec2<f32>(sb / 650.0, 5.0)) - 0.5) * 110.0;
+    if (b.y < meta_top) {
         // Schist: tight, swirling folds in reds and browns.
         var schist = mix(vec3<f32>(0.44, 0.20, 0.16), vec3<f32>(0.62, 0.32, 0.24), 0.5 + 0.5 * sin(sw));
         schist = mix(schist, vec3<f32>(0.30, 0.14, 0.11),
                      line_aa(fract(sw / 6.2831853) - 0.5, 0.035, sw_fw / 6.2831853) * detail * 0.7);
         schist *= 1.0 + 0.10 * grain2 * detail;
         let unconf = 1.0 - smoothstep(0.0, aa * 1.5, abs(p.y - meta_top) - 0.6);
-        rock = mix(schist, vec3<f32>(0.12, 0.10, 0.09), unconf * 0.85);
+        rock = mix(schist, vec3<f32>(0.12, 0.10, 0.09), unconf * 0.85 * lines);
     }
-    if (p.y < base_top) {
+    if (b.y < base_top) {
         // Granite / basalt: dark angular blocks with lighter fractures.
         let warp = vec2<f32>(fbm(sy / 90.0), fbm(sy / 90.0 + 4.0)) - 0.5;
         let v = voronoi(sy / 26.0 + warp * 1.4);
@@ -886,23 +916,24 @@ fn strata(l: u32, p: vec3<f32>, top: f32, ground: vec3<f32>, dp1: vec3<f32>, dp2
         crystal *= 1.0 + 0.12 * grain2 * detail;
         crystal = mix(crystal, vec3<f32>(0.62, 0.60, 0.58), step(0.93, hash12(floor(sy * 0.8))) * 0.5 * detail);
         let unconf = 1.0 - smoothstep(0.0, aa * 1.5, abs(p.y - base_top) - 0.8);
-        rock = mix(crystal, vec3<f32>(0.06, 0.06, 0.07), unconf * 0.9);
+        rock = mix(crystal, vec3<f32>(0.06, 0.06, 0.07), unconf * 0.9 * lines);
     }
+    if (blocky) { rock *= 0.92 + 0.16 * hash12(vec2<f32>(sb, b.y) * 0.37); }
     // Soil over rock.
     var col = rock;
-    if (depth < rockhead && rubble < 0.5) {
-        let t = clamp((depth - topsoil) / max(subsoil - topsoil, 1e-3), 0.0, 1.0);
-        var sub = mix(vec3<f32>(0.60, 0.44, 0.27), vec3<f32>(0.74, 0.60, 0.40), t);
+    if (layer < rockhead && rubble < 0.5) {
+        let t = clamp((layer - topsoil) / max(subsoil - topsoil, 1e-3), 0.0, 1.0);
+        let turf = ground * mix(1.0, 0.9, clamp(depth / max(topsoil, 1e-3), 0.0, 1.0)) * (1.0 + 0.08 * grain2 * detail);
+        // Blocks turn a speck at a time.
+        let turn = smoothstep(0.0, 1.0, t);
+        col = mix(turf, rock, select(turn, step(hash12(sy * 0.731 + 3.1), turn), blocky && detail > 0.0));
+        // Stones in it, as they come nearer the rock.
         let pv = voronoi(sy / (3.2 * soil));
-        let pebble = step(hash12(pv.zw + 1.3), 0.22) * (1.0 - smoothstep(0.26, 0.26 + aa / (3.2 * soil), pv.x));
-        sub = mix(sub, vec3<f32>(0.55, 0.52, 0.48) * (0.8 + 0.4 * hash12(pv.zw)), pebble * detail);
-        sub *= 1.0 + 0.16 * grain * detail;
-        sub = mix(sub, ground * 0.8, 0.2);
-        let turf = ground * mix(1.0, 0.86, clamp(depth / max(topsoil, 1e-3), 0.0, 1.0)) * (1.0 + 0.08 * grain2 * detail);
-        let soil_edge = smoothstep(-1.2 * soil - aa, 1.2 * soil + aa,
-                                   depth - topsoil + (vnoise(vec2<f32>(s * 0.3, 5.0)) - 0.5) * 3.0 * soil);
-        col = mix(turf, sub, soil_edge);
+        let pebble = step(hash12(pv.zw + 1.3), 0.22 * turn) * (1.0 - smoothstep(0.26, 0.26 + aa / (3.2 * soil), pv.x));
+        col = mix(col, rock * (0.8 + 0.4 * hash12(pv.zw)), pebble * detail);
         // Roots hanging down from the surface.
+        // Of grass alone: none in sand or snow.
+        let grassy = smoothstep(1.0, 1.15, ground.g / max(max(ground.r, ground.b), 1e-3));
         let cw = 9.0 * soil;
         let ci = floor(s / cw);
         for (var k = -1; k <= 1; k++) {
@@ -913,10 +944,15 @@ fn strata(l: u32, p: vec3<f32>, top: f32, ground: vec3<f32>, dp1: vec3<f32>, dp2
             let rx = (c + 0.2 + 0.6 * hash11(c)) * cw + sin(depth * 0.45 / soil + c) * 1.4 * soil * along
                    + (hash11(c + 5.0) - 0.5) * depth * 0.6;
             let root = line_aa(s - rx, 0.55 * soil * (1.0 - along) + 0.1, aa) * step(depth, len);
-            col = mix(col, vec3<f32>(0.13, 0.09, 0.06), root * detail);
+            col = mix(col, vec3<f32>(0.13, 0.09, 0.06), root * detail * grassy);
         }
-        // The rock head: a dark line where the soil meets the rock.
-        col = mix(col, col * 0.55, (1.0 - smoothstep(0.0, aa * 1.5, abs(depth - rockhead) - 0.25)) * 0.7);
+    }
+    if (blocky) {
+        // Each block's joints.
+        let size = tlooks[l].blocks;
+        let e = min(f_.y * size.x, min(f, 1.0 - f) * size.y);
+        let w = 0.02 * size.x;
+        col *= 1.0 - 0.3 * detail * (1.0 - smoothstep(w, w + aa, e));
     }
     // The lip is the ground itself; a dark foot, so the block reads as a cut.
     col = mix(col, ground, 1.0 - smoothstep(lip - aa, lip + aa, depth));
@@ -935,24 +971,43 @@ fn skirt_colour(i: SV, shadows: i32) -> vec3<f32> {
     let dp2 = dpdy(i.wall);
     let cell = CELLS_OF(cell_bits(i.wall));
     let l = i.id.x;
-    let p = i.wall;
+    // In blocks the rock is laid by the block, and painted an eighth of one
+    // at a time.
+    var p = i.wall;
+    var b = p;
+    let size = tlooks[l].blocks;
+    let blocky = size.x > 0.0;
+    var in_block = vec2<f32>(0.0);
+    if (blocky) {
+        let at = p.xz - i.n.xz * size.x * 0.3 - size.zw;
+        let small = size.xy / 8.0;
+        let down = max(i.top - p.y, 0.0);
+        let row = floor(down / size.y);
+        let along = dot(abs(i.n.zx), i.wall.xz - size.zw) / size.x;
+        in_block = vec2<f32>(1.0 - fract(down / size.y), abs(fract(along + 0.5) - 0.5));
+        let bx = (floor(at / size.x) + 0.5) * size.x + size.zw;
+        b = vec3<f32>(bx.x, i.top - (row + 0.5) * size.y, bx.y);
+        let px_ = (floor(at / small.x) + 0.5) * small.x + size.zw;
+        p = vec3<f32>(px_.x, i.top - (floor(down / small.y) + 0.5) * small.y, px_.y);
+    }
     let sy = vec2<f32>(p.x + p.z, p.y);
     // What the strata take the pixel's footprint of, while every lane runs.
     let bed = tlooks[l].skirt.w;
-    let fold = (fbm(p.xz / 1600.0) - 0.5) * min(bed * 10.0, 520.0)
-             + (fbm(p.xz / 420.0 + 5.3) - 0.5) * min(bed * 2.4, 110.0);
+    let fold = (fbm(b.xz / 1600.0) - 0.5) * min(bed * 10.0, 520.0)
+             + (fbm(b.xz / 420.0 + 5.3) - 0.5) * min(bed * 2.4, 110.0);
     let g = p.y - fold;
-    var beds = g / bed;
+    var beds = (b.y - fold) / bed;
     beds += 1.25 * vnoise(vec2<f32>(beds * 0.2, 3.7)) + 0.3 * vnoise(vec2<f32>(beds * 0.9, 8.1));
     let sw = p.y * 0.22 + (fbm(sy / 70.0) - 0.5) * 9.0 + (fbm(sy / 22.0 + 3.0) - 0.5) * 2.5;
-    let beds_fw = fwidth(beds);
-    let sw_fw = fwidth(sw);
-    if (beyond(p)) { discard; }
+    let rise = abs(dp1.y) + abs(dp2.y);
+    let beds_fw = select(fwidth(beds), rise / max(size.y, 1e-3), blocky);
+    let sw_fw = select(fwidth(sw), rise * 0.22, blocky);
+    if (beyond(i.wall)) { discard; }
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let ground = ground_material(l, i.wp, i.uv, i.pc, up, up, i.c, i.id.y, dg1, dg2, dx, dy, px, py).colour;
-    let c = strata(l, p, i.top, ground, dp1, dp2, beds_fw, sw_fw, beds, g, sw);
-    let n = normalize(mix(normalize(i.n), up, c.w));
-    return terrain_classic(l, c.rgb, p, n, cell, light_pixel_of(p, dp1, dp2, false), vec2<f32>(i.pos.x, -i.pos.y), shadows);
+    let c = strata(l, p, b, select(vec2<f32>(fract(beds), 0.0), in_block, blocky), i.top, ground, dp1, dp2, beds_fw, sw_fw, beds, g, sw);
+    let n = normalize(mix(normalize(i.n), up, select(c.w, 0.0, blocky)));
+    return terrain_classic(l, c.rgb, i.wall, n, cell, light_pixel_of(i.wall, dp1, dp2, false), vec2<f32>(i.pos.x, -i.pos.y), shadows);
 }
 @fragment fn skirt_fs(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(skirt_colour(i, 1), 1.0); }
 @fragment fn skirt_fs_hd(i: SV) -> HdOut {

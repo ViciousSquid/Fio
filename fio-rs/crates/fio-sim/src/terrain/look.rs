@@ -33,6 +33,9 @@ pub struct Appearance {
     pub skirt: bool,
     /// Smooth terrain: cliff walls of rock strata at its edge.
     pub strata: bool,
+    /// Blocks: the same rock down its sides, laid in blocks (Rust-only; off
+    /// unless asked for, as `strata` is on in every Blocks map).
+    pub strata_blocks: bool,
     pub strata_layers: i64,
     pub color_mode: ColorMode,
     /// `palette_colors()`: 2 to 8 colours.
@@ -385,6 +388,7 @@ impl Default for Appearance {
         Appearance {
             skirt: true,
             strata: true,
+            strata_blocks: false,
             strata_layers: 24,
             color_mode: ColorMode::Natural,
             palette: palette("meadow").unwrap_or_default().to_vec(),
@@ -457,6 +461,7 @@ impl Appearance {
         Appearance {
             skirt: b("skirt", d.skirt),
             strata: b("strata", d.strata),
+            strata_blocks: b("strata_blocks", d.strata_blocks),
             strata_layers: i("strata_layers", d.strata_layers, 4.0, 80.0),
             color_mode: match m.get("color_mode") {
                 Some(Value::Str(s)) if s == "palette" => ColorMode::Palette,

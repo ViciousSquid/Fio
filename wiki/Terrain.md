@@ -195,7 +195,8 @@ How the ground looks is the record's `appearance`. Every field is held to its ra
 | `terrace_ramp` | 0.35 | 0.05..1 | Share of each step spent on the riser (`smooth`, `sharp`) |
 | `block_size` | 16.0 | 2..128 | Terrain-space footprint of a column (`blocks`) |
 | `skirt` | True | bool | `blocks`: solid side walls at the terrain edge |
-| `strata` | True | bool | Smooth terrain: cliff walls of rock strata at the terrain's edge (the edge of the world). Not drawn in `blocks` mode |
+| `strata` | True | bool | Smooth terrain: cliff walls of rock strata at the terrain's edge (the edge of the world). The top layer is the ground's own (grass, sand, snow) and fades into the rock over the next (3.6 has brown earth there). In `blocks` mode `strata_blocks` says instead |
+| `strata_blocks` | False | bool | *New in 4.0.* `blocks` mode: the same rock down the terrain's sides, laid block by block and upright. It takes the place of `skirt`'s plain sides. Shown in `maps/Terrain_Test_medium.json`; 3.6 ignores it |
 | `strata_layers` | 24 | 4..80 | Rock beds a strata wall shows from its foot to the top of the terrain |
 | `color_mode` | `'natural'` | `natural`, `palette`, `bands` | Biome gradient / textures, palette graded by height, or strata bands |
 | `palette` | `'meadow'` | `forest_tiles`, `meadow`, `dusty_tiles`, `highland_strata`, `island_strata`, `canyon_strata`, `alpine`, `autumn`, `mono`, `custom` | Palette for `palette` / `bands` |
@@ -321,9 +322,9 @@ A lower *Scale* makes the hills larger and further apart.
 |---|---|
 | | *Style* (the six presets, plus *Custom*) |
 | Ground | *Colours from* (Biome, Palette, Bands). With Biome, *Textures*; with the others, *Palette*, its two to eight colours with −/+, and *Band height*. A bar shows sand, grass, rock and snow from the lowest ground to the highest: drag the handles between them. *Use the Biome's Layers* puts them back. *Blend*, *Rock on slopes*. The bar stays without textures while the grass follows it |
-| Steps | Off, Smooth, Sharp or Blocks; *Step height*; *Slope share* (Smooth, Sharp); *Block size* and *Solid sides* (Blocks) |
+| Steps | Off, Smooth, Sharp or Blocks; *Step height*; *Slope share* (Smooth, Sharp); *Block size* and, without strata, *Solid sides* (Blocks) |
 | Details | *Contour lines* and *Line width*, *Tile grid*, *Tile variation* and *Tile size*, *Cliffs* and *Cliff stripes*, *Shrubs*, *Patches* |
-| Strata | A switch for the walls of rock layers at the terrain's edge; *Layers* (4..80). Not with Blocks |
+| Strata | A switch for the walls of rock layers at the terrain's edge; *Layers* (4..80). With Blocks the rock is laid in blocks (`strata_blocks`), and is off until switched on |
 | Shading | *Smooth*, *Own sunlight*, *Light bands*, *Colour depth* |
 
 **Grass**: a switch, *Height*, *Density* (a percentage of the default 0.02), *Colour* / *Match Ground*, *Tips* / *Auto*, *Grows between* (the lowest and highest ground it grows on) / *Follow Texture Layers*.
@@ -393,7 +394,7 @@ Both renderers draw terrain. Under a sky the [Advanced renderer](https://github.
 |---|---|
 | `maps/Terrain_Test_small.json` | Alpine Forest, 5×5 chunks of 256, textures and grass on, smooth terraces with strata bands |
 | `maps/Terrain_Test_small2.json` | Rocky Mountains, 5×5 chunks of 256, textures and grass on, natural look, baked texture paint on 13 chunks |
-| `maps/Terrain_Test_medium.json` | Desert Canyon, 9×9 chunks at `mesh_scale` 2 (chunk size 512), blocks with a height palette |
+| `maps/Terrain_Test_medium.json` | Desert Canyon, 9×9 chunks at `mesh_scale` 2 (chunk size 512), blocks with a height palette and blocky strata walls |
 | `maps/Terrain_Test_medium2.json` | Desert Canyon, 9×9 chunks at `mesh_scale` 2, sharp terraces with a height palette |
 | `maps/Topdown_example.json` | Low Poly Valley, 11×11 chunks, `flat_mode` |
 | `maps/BigWorld_streaming_test.json` | Grassy Hills with sculpt offsets, used with Big World streaming |

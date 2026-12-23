@@ -32,6 +32,7 @@ use fio_sim::terrain::frame::{Frame, SKIRT_LEAN};
 use fio_sim::terrain::grass::{Blade, MAX_DISTANCE};
 use fio_sim::terrain::look::{effective_layers, MAX_PALETTE, TILING_SCALE};
 use fio_sim::terrain::mesh::{grid_indices, BlockVertex};
+use fio_sim::terrain::TerraceMode;
 use fio_sim::terrain::paint::{Tile, MIP_LEVELS, SIDE};
 use fio_sim::terrain::table::{visible, Source};
 use fio_sim::terrain::{Terrain as Land, TerrainSet};
@@ -65,6 +66,7 @@ struct Look {
     skirt: [f32; 4],
     edge: [f32; 4],
     soil: [f32; 4],
+    blocks: [f32; 4],
     grass: [f32; 4],
     grass_tip: [f32; 4],
     palette: [[f32; 4]; MAX_PALETTE],
@@ -137,6 +139,12 @@ fn look(t: &Land, f: &Frame) -> Look {
         skirt: [0.0; 4],
         edge: row(t.rect()),
         soil: row([0.0, SKIRT_LEAN, l.grass.height, 0.0]),
+        blocks: if t.shape.mode == TerraceMode::Blocks {
+            let cell = t.block_cell();
+            row([cell, t.terrace_step(), t.offset_x.rem_euclid(cell), t.offset_z.rem_euclid(cell)])
+        } else {
+            [0.0; 4]
+        },
         grass: rgb(l.grass.color, 0.0),
         grass_tip: rgb(l.grass_tip(), 0.0),
         palette,
@@ -378,6 +386,8 @@ struct Item {
     lines: bool,
     /// A Blocks chunk's vertices; else the heightfield's detail.
     blocks: Option<(wgpu::Buffer, u32)>,
+    /// How many of them, the last, are walls of strata.
+    cliffs: u32,
     res: u32,
     /// Its record; its weld passes' follow, then its walls'.
     rec: u32,
@@ -401,6 +411,7 @@ struct Pipes {
     ground: wgpu::RenderPipeline,
     blocks: wgpu::RenderPipeline,
     walls: wgpu::RenderPipeline,
+    block_walls: wgpu::RenderPipeline,
     /// Drawn over or among filled ground alone.
     ground_weld: Option<wgpu::RenderPipeline>,
     blocks_weld: Option<wgpu::RenderPipeline>,
@@ -460,6 +471,7 @@ impl Maker {
             if weld {
                 data.write_mask = wgpu::ColorWrites::empty();
             }
+            let wall = fs == "skirt_fs";
             let fs = match (distance, fs) {
                 (true, "skirt_fs") => "skirt_wire_fs",
                 (true, _) => "ground_wire_fs",
@@ -493,8 +505,9 @@ impl Maker {
                     } else {
                         wgpu::PrimitiveTopology::TriangleList
                     },
-                    // A wall is culled seen from behind; the ground is not.
-                    cull_mode: strip.then_some(wgpu::Face::Back),
+                    // A wall is culled seen from behind (blocks' are wound the
+                    // other way about); the ground is not.
+                    cull_mode: wall.then_some(if strip { wgpu::Face::Back } else { wgpu::Face::Front }),
                     polygon_mode: if lines {
                         wgpu::PolygonMode::Line
                     } else {
@@ -523,6 +536,7 @@ impl Maker {
             ground: pipe("ground_vs", "ground_fs", &[None, recs()], false, false),
             blocks: pipe("blocks_vs", "ground_fs", &blocks, false, false),
             walls: pipe("skirt_vs", "skirt_fs", &[None, recs()], false, true),
+            block_walls: pipe("block_skirt_vs", "skirt_fs", &blocks, false, false),
             ground_weld: filled
                 .then(|| pipe("ground_vs", "ground_fs", &[None, recs()], true, false)),
             blocks_weld: filled.then(|| pipe("blocks_vs", "ground_fs", &blocks, true, false)),
@@ -937,6 +951,7 @@ impl Terrain {
                     y: [c.low, c.high],
                     lines: s.scene.terrain.lines.contains(&t.id),
                     blocks,
+                    cliffs: c.cliffs,
                     res: if c.grid.is_some() { c.res } else { 0 },
                     rec: first,
                     welds,
@@ -1037,13 +1052,14 @@ impl Terrain {
             pass.set_pipeline(pipe);
             for (_, i) in seen.iter().filter(|(_, i)| !weld || i.welds > 0) {
                 let Some((buf, n)) = &i.blocks else { continue };
+                let n = n - i.cliffs;
                 pass.set_vertex_buffer(0, buf.slice(..));
                 if weld {
                     for r in i.rec + 1..=i.rec + i.welds {
-                        pass.draw(0..*n, r..r + 1);
+                        pass.draw(0..n, r..r + 1);
                     }
                 } else {
-                    pass.draw(0..*n, i.rec..i.rec + 1);
+                    pass.draw(0..n, i.rec..i.rec + 1);
                 }
             }
         };
@@ -1053,6 +1069,14 @@ impl Terrain {
             field(pass, &p.ground, false);
             if any_blocks {
                 blocky(pass, &p.blocks, false);
+            }
+            if seen.iter().any(|(_, i)| i.cliffs > 0) {
+                pass.set_pipeline(&p.block_walls);
+                for (_, i) in seen.iter().filter(|(_, i)| i.cliffs > 0) {
+                    let Some((buf, n)) = &i.blocks else { continue };
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(n - i.cliffs..*n, i.rec..i.rec + 1);
+                }
             }
         }
         let stands = |i: &&Item| {

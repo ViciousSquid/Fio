@@ -70,23 +70,38 @@ impl Terrain {
         }
     }
 
+    /// The side of a block as drawn.
+    pub fn block_cell(&self) -> f64 {
+        let cell = self.shape.block_size * self.mesh_scale;
+        // `max_cells`.
+        if self.chunk_size / cell > 128.0 {
+            self.chunk_size / 128.0
+        } else {
+            cell
+        }
+    }
+
     /// `_block_mesh(slot)`: the land columns whose centres the chunk holds,
     /// two triangles a face, walls where the neighbour is lower. `range`:
-    /// the terrain's `_layer_height_range()`.
-    pub fn block_mesh(&self, coord: (i64, i64), range: [f64; 2]) -> Vec<BlockVertex> {
+    /// the terrain's `_layer_height_range()`. With `strata`, the foot of the
+    /// rock at the terrain's edge, the walls there come last: how many
+    /// vertices they are, each with the top of its column in its smooth
+    /// normal.
+    pub fn block_mesh(
+        &self,
+        coord: (i64, i64),
+        range: [f64; 2],
+        strata: Option<f64>,
+    ) -> (Vec<BlockVertex>, u32) {
         let [wx, wz] = self.chunk_origin(coord);
         let size = self.chunk_size;
-        let mut cell = self.shape.block_size * self.mesh_scale;
-        // `max_cells`.
-        if size / cell > 128.0 {
-            cell = size / 128.0;
-        }
+        let cell = self.block_cell();
         let (ox, oz) = (self.offset_x, self.offset_z);
         let first = |w: f64, o: f64| ((w - o) / cell - 0.5).ceil() as i64;
         let (k0x, k1x) = (first(wx, ox), first(wx + size, ox));
         let (k0z, k1z) = (first(wz, oz), first(wz + size, oz));
         if k1x <= k0x || k1z <= k0z {
-            return Vec::new();
+            return (Vec::new(), 0);
         }
         let (nx, nz) = ((k1x - k0x) as usize, (k1z - k0z) as usize);
         let stride = nz + 2;
@@ -124,7 +139,14 @@ impl Terrain {
             self.look.gradient_at((h as f32 - range[0] as f32) / span)
         };
         let mut out: Vec<BlockVertex> = Vec::new();
-        let mut quad = |corners: [[f64; 3]; 6], uv: [[f64; 2]; 6], n: [f32; 3], c: [f32; 3]| {
+        let mut cliffs: Vec<BlockVertex> = Vec::new();
+        let mut quad = |corners: [[f64; 3]; 6],
+                        uv: [[f64; 2]; 6],
+                        n: [f32; 3],
+                        c: [f32; 3],
+                        cliff: Option<f64>| {
+            let out = if cliff.is_some() { &mut cliffs } else { &mut out };
+            let s = cliff.map_or(n, |top| [0.0, top as f32, 0.0]);
             for (p, t) in corners.iter().zip(&uv) {
                 out.push([
                     p[0] as f32,
@@ -138,9 +160,9 @@ impl Terrain {
                     c[2],
                     (t[0] / TILING_SCALE) as f32,
                     (t[1] / TILING_SCALE) as f32,
-                    n[0],
-                    n[1],
-                    n[2],
+                    s[0],
+                    s[1],
+                    s[2],
                 ]);
             }
         };
@@ -155,7 +177,7 @@ impl Terrain {
             let (x0, z0, x1, z1) = edges(i, k);
             let y = heights[at];
             let xz = [[x0, z0], [x1, z0], [x0, z1], [x1, z0], [x1, z1], [x0, z1]];
-            quad(xz.map(|p| [p[0], y, p[1]]), xz, [0.0, 1.0, 0.0], color(y));
+            quad(xz.map(|p| [p[0], y, p[1]]), xz, [0.0, 1.0, 0.0], color(y), None);
         }
         // +x, -x, +z, -z, each wall's foot run anticlockwise from outside.
         for side in 0..4 {
@@ -166,8 +188,10 @@ impl Terrain {
                 [0.0, 0.0, -1.0],
             ][side];
             for (i, k, at) in cells().filter(|c| !outside[c.2]) {
-                let nb = heights[[at + stride, at - stride, at + 1, at - 1][side]];
+                let next = [at + stride, at - stride, at + 1, at - 1][side];
                 let top = heights[at];
+                let foot = strata.filter(|_| outside[next] && !self.joined(side ^ 1, edges(i, k)));
+                let nb = foot.map_or(heights[next], |f| f.min(top - 1.0));
                 if !(nb.is_finite() && nb < top - 1e-6) {
                     continue;
                 }
@@ -198,10 +222,21 @@ impl Terrain {
                     ],
                     normal,
                     color(top),
+                    foot.map(|_| top),
                 );
             }
         }
-        out
+        let n = cliffs.len() as u32;
+        out.append(&mut cliffs);
+        (out, n)
+    }
+
+    /// Whether another terrain is joined to this one's side (low x, high x,
+    /// low z, high z) where the block `(x0, z0, x1, z1)` meets it.
+    fn joined(&self, side: usize, b: (f64, f64, f64, f64)) -> bool {
+        let at = 0.5 * if side < 2 { b.1 + b.3 } else { b.0 + b.2 };
+        let mut on = self.joins.iter().filter(|j| j.0 as usize == side);
+        on.any(|&(_, lo, hi)| lo <= at && at <= hi)
     }
 
     /// Whether the chunk at `coord` lies wholly inside a hole

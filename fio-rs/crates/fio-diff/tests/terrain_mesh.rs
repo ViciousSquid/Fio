@@ -140,8 +140,13 @@ fn drawn_terrain_matches_python() {
                 1e-3,
             );
 
-            // The walls.
+            // The walls. A Blocks terrain's strata are Rust's alone.
             let want = row.get("skirt").and_then(Value::as_array);
+            let mut own = frame.clone();
+            if t.look.appearance.strata_blocks {
+                own.skirt = None;
+            }
+            let frame = &own;
             assert_eq!(frame.skirt.is_some(), want.is_some(), "{at}: skirt");
             if let Some(s) = &frame.skirt {
                 let got = [&s.edge[..], &[s.floor, s.low, s.high]].concat();
@@ -257,7 +262,7 @@ fn drawn_terrain_matches_python() {
             for b in arr(row, "blocks") {
                 let b = b.as_array().unwrap();
                 let c = (int(&b[0]), int(&b[1]));
-                let mesh = t.block_mesh(c, frame.range);
+                let mesh = t.block_mesh(c, frame.range, None).0;
                 let got: Vec<f32> = mesh
                     .iter()
                     .step_by(int(&b[3]) as usize)
