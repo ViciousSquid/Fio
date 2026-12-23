@@ -350,7 +350,8 @@ pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &m
         }
     }
     for target in targets {
-        if Path::new(&target).is_absolute() {
+        // (`../next.json`, from a map beside it, is allowed below.)
+        if Path::new(&target).is_absolute() || !crate::user_files::inside(&format!("x/x/x/{target}")) {
             errors.push(format!("Skipped map outside the project: '{target}' referenced in {shown}"));
             continue;
         }

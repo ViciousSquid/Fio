@@ -42,8 +42,9 @@ pub const VALUES: u32 = 500;
 /// on a full machine, which in Rust is a panic. (While it grows, up to twice
 /// that may be set aside for it.)
 pub const MEMORY_BYTES: usize = 64 << 20;
-/// Its one table (of functions to call by number).
-pub const TABLE_ITEMS: usize = 20_000;
+/// Its one table (of functions to call by number): as many as there may be
+/// functions in a large game, for 1 MB at most, filled in 0.6 ms.
+pub const TABLE_ITEMS: usize = 60_000;
 
 /// Functions inside each other, and the bytes of all their variables. The
 /// interpreter keeps these on the heap: Fio's own stack does not grow.

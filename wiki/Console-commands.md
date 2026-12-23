@@ -137,6 +137,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | --- | --- | --- | --- |
 | `god` | | none | Play only. Toggles invincibility; turning it on turns `buddha` off. |
 | `buddha` | | none | Play only. Health cannot drop below 2; turning it on turns `god` off. |
+| `nav_record` | | `[mesh \| patrol \| pause \| resume \| undo \| node \| stop]` | Play only. Records navigation as you walk: a mesh for monsters, or a patrol's stops. `undo` takes back the last stretch, `node` leaves a node where you stand, `stop` finishes. Only you can run it, never a map. |
 | `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the world. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |

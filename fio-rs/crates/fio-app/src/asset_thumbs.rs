@@ -81,7 +81,7 @@ pub fn read_size(index: &AssetIndex, rel: &str) -> (u32, u32) {
     if index.is_loose_file(rel) {
         // A header's worth is enough for every format the browser lists.
         use std::io::Read;
-        if let Ok(f) = std::fs::File::open(index.root().join(rel)) {
+        if let Ok(f) = std::fs::File::open(fio_format::user_files::find(index.root(), rel)) {
             let mut head = Vec::with_capacity(64 * 1024);
             if f.take(64 * 1024).read_to_end(&mut head).is_ok() {
                 if let Some(s) = size(&head) {

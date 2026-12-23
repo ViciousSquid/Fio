@@ -99,6 +99,13 @@ fn read_doc(path: &Path, errors: &mut Vec<String>) -> Option<(Vec<u8>, Map)> {
 /// `_resolve_cutscene(name, map_file)`.
 fn resolve_cutscene(root: &Path, name: &str, map_file: &Path, errors: &mut Vec<String>) -> Option<PathBuf> {
     let rel = name.replace('\\', "/");
+    let where_ = file_name(map_file);
+    let outside = format!("Skipped cutscene outside cutscenes/: '{name}' referenced in {where_}");
+    // (By its text, before the disk is asked: see `user_files::inside`.)
+    if !crate::user_files::inside(&rel) {
+        errors.push(outside);
+        return None;
+    }
     // The user's own comes first, as when it is played.
     if let Some(user) = crate::user_files::dir(root) {
         let own = user.join(&rel);
@@ -106,11 +113,10 @@ fn resolve_cutscene(root: &Path, name: &str, map_file: &Path, errors: &mut Vec<S
             return Some(own);
         }
     }
-    let where_ = file_name(map_file);
     let candidate = root.join(&rel);
     let climbs = Path::new(&rel).is_absolute() || rel.split('/').any(|p| p == "..");
     if climbs || !(candidate.starts_with(root.join("cutscenes")) || package::inside(&candidate, &root.join("cutscenes"))) {
-        errors.push(format!("Skipped cutscene outside cutscenes/: '{name}' referenced in {where_}"));
+        errors.push(outside);
         return None;
     }
     if !candidate.is_file() || !package::inside(&candidate, &root.join("cutscenes")) {

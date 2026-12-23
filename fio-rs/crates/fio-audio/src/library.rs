@@ -391,9 +391,11 @@ fn explicit_rel(name: &str) -> Option<String> {
     }
 }
 
-/// `os.path.basename` (POSIX: after the last `/`).
+/// `os.path.basename`, on Windows' terms too: what follows the last `/` or
+/// `\\`; nothing where even that leads elsewhere (`C:x.wav`).
 fn basename(name: &str) -> &str {
-    name.rsplit('/').next().unwrap_or(name)
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if fio_format::user_files::inside(base) { base } else { "" }
 }
 
 /// One preload job: the keys and where the bytes come from.
@@ -463,4 +465,23 @@ fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>
     fio_format::asset_archive::readable(&mut zip).ok()?;
     let entry = zip.entry(member).filter(|e| e.file_size <= MAX_AUDIO_BYTES)?.clone();
     zip.read_entry(&entry).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::basename;
+
+    /// A map's sound is looked for by its last part, whatever system's path
+    /// it is: none leads to another folder, drive or computer.
+    #[test]
+    fn a_sounds_name_is_no_path() {
+        for name in ["door.wav", "assets/sounds/door.wav", "../../door.wav", r"..\..\door.wav", r"\\server\share\door.wav", r"C:\door.wav"] {
+            assert_eq!(basename(name), "door.wav", "{name}");
+        }
+        // (A drive and a device are Windows' only.)
+        let windows: &[&str] = if cfg!(windows) { &["C:door.wav", "NUL", "con.wav"] } else { &[] };
+        for name in ["..", r"x\..", "a/"].iter().chain(windows) {
+            assert_eq!(basename(name), "", "{name}");
+        }
+    }
 }

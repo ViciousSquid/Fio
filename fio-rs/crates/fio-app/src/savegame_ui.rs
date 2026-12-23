@@ -34,6 +34,10 @@ pub(crate) const QUICKSAVE_NAME: &str = "quicksave";
 const SAVE_EXT: &str = ".fiosave";
 /// How many saves one map's logic may keep.
 const MAX_MAP_SAVES: usize = 16;
+/// Saves a map may have waiting to be written: each holds the whole Play.
+const MAX_MAP_WAITING: usize = MAX_GAME_SAVES;
+/// Commands of a map's that may wait for a load.
+const MAX_MAP_HELD: usize = 1024;
 /// The pause menu's slots (`MainWindow.SAVE_SLOTS`).
 const SAVE_SLOTS: u8 = 3;
 
@@ -146,10 +150,17 @@ impl Saves {
     pub(crate) fn loading(&self) -> bool {
         self.load.is_some()
     }
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.writing.len()
+    }
     pub(crate) fn busy(&self) -> bool {
         self.in_flight > 0
     }
     pub(crate) fn hold(&mut self, line: &str, from_map: bool) {
+        if from_map && self.held.len() >= MAX_MAP_HELD {
+            return;
+        }
         self.held.push_back((line.to_string(), from_map));
     }
 
@@ -410,7 +421,10 @@ impl App {
     /// reads, `map-<map>-<name>`; `None` when it would be one too many.
     fn map_save_name(&mut self, dir: &Path, name: &str, writing: bool) -> Option<String> {
         let prefix = self.map_prefix();
-        self.slot_of(dir, &prefix, name, writing.then_some(("map", MAX_MAP_SAVES)))
+        // (`a:b` is no file of its own on Windows but a stream hidden in the
+        // file `a`, and what a map calls a slot may be anything.)
+        let name: String = name.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).take(100).collect();
+        self.slot_of(dir, &prefix, &name, writing.then_some(("map", MAX_MAP_SAVES)))
     }
 
     fn map_prefix(&self) -> String {
@@ -479,6 +493,10 @@ impl App {
             return false;
         }
         let Some(path) = self.save_path(name, from_map, true) else { return false };
+        if from_map && self.saves.writing.len() >= MAX_MAP_WAITING {
+            self.log("Error", format!("save: {MAX_MAP_WAITING} saves are still being written; '{}' was not.", file_name(&path)));
+            return false;
+        }
         self.sim_home();
         let (map, mode) = (self.world_name(), self.save_mode());
         let saved_at = local_time::local(SystemTime::now()).iso();

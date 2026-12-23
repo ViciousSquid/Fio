@@ -66,6 +66,26 @@ pub struct LevelChange {
     pub generator_params: Option<Map>,
 }
 
+// What a map's logic (or a game's code) may pile up, so that Fio is never too
+// busy or too full for the user to press Stop. (Rust only: Python has no end.)
+
+/// Things made in one Play, counting those still there.
+pub const MOST_MADE: usize = 20_000;
+/// Why there is no other.
+pub const NO_ROOM: &str = "this Play has made 20000 things already, and may not make more";
+/// Console commands waiting for the frame that runs them.
+pub const MOST_COMMANDS: usize = 4096;
+/// Log lines waiting for the console, and the length of one.
+const MOST_LOG_LINES: usize = 10_000;
+const MOST_LOG_CHARS: usize = 4000;
+
+impl GameState {
+    /// Whether the session may have another thing made in it.
+    pub fn room_for_another(&self) -> bool {
+        self.session_things.len() < MOST_MADE
+    }
+}
+
 /// Gameplay state owned by the session besides the player and the grid.
 #[derive(Debug, Default)]
 pub struct GameState {
@@ -574,8 +594,11 @@ impl<'a> IoHost for Host<'a> {
         }
     }
     fn log(&mut self, category: &str, message: &str) {
-        if let Some(log) = self.state.log.as_mut() {
-            log.push((category.to_string(), message.to_string()));
+        if let Some(log) = self.state.log.as_mut().filter(|l| l.len() < MOST_LOG_LINES) {
+            log.push((category.to_string(), message.chars().take(MOST_LOG_CHARS).collect()));
+            if log.len() == MOST_LOG_LINES {
+                log.push(("Warning".into(), "the map's logic says more than can be shown".into()));
+            }
         }
     }
     fn other_input(&mut self, name: &str, id: &str, input: &str) -> bool {
@@ -586,7 +609,11 @@ impl<'a> IoHost for Host<'a> {
         true
     }
     fn queue_console_command(&mut self, command: &str) {
-        self.state.console_commands.push(command.to_string());
+        if self.state.console_commands.len() < MOST_COMMANDS {
+            self.state.console_commands.push(command.to_string());
+        } else {
+            self.log("Error", &format!("The map's logic asked for more than {MOST_COMMANDS} console commands at once; the rest were not run."));
+        }
     }
     fn monster_spawn_health(&self, entity_id: &str) -> Option<i64> {
         self.state.monster_spawn_health.get(entity_id).copied()

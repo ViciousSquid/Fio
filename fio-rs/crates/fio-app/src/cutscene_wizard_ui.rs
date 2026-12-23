@@ -278,7 +278,7 @@ impl App {
         let file = (0..w.things.len())
             .filter(|&r| &*w.things.kind[r] == "logiccamera")
             .map(|r| text(&w.things.props[r], "cutscene_file").replace('\\', "/").trim().to_string())
-            .find(|f| !f.is_empty() && self.root.join(f).is_file());
+            .find(|f| !f.is_empty() && fio_format::user_files::find(&self.root, f).is_file());
         if let Some(f) = file {
             self.load_cutscene(&f);
         }
@@ -532,7 +532,7 @@ impl App {
 
     /// Load (`_load_cutscene`), a path within the project.
     pub(crate) fn load_cutscene(&mut self, file: &str) {
-        let read = std::fs::read(self.root.join(file)).map_err(|e| e.to_string());
+        let read = std::fs::read(fio_format::user_files::find(&self.root, file)).map_err(|e| e.to_string());
         let data = match read.and_then(|b| fio_json::parse_bytes(&b).map_err(|e| e.to_string())) {
             Ok(v) => v,
             Err(e) => return self.cutscene_says("Load failed", format!("The cutscene could not be read:\n{e}")),

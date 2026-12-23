@@ -507,7 +507,7 @@ impl Docks {
             let r = Rect::from_min_max(pos2(a.min.x.min(b.min.x), a.min.y), pos2(a.max.x.max(b.max.x), a.max.y));
             areas[own as usize] = Some(r);
             // What stood over the Asset Browser comes down, or goes up, to it.
-            let above = if over == Area::Below { Area::Centre } else { Area::Right };
+            let above = if over == Area::Bottom { Area::Centre } else { Area::Right };
             if let Some(v) = &mut areas[above as usize] {
                 v.max.y = r.min.y - SEPARATOR;
             }
@@ -801,7 +801,7 @@ mod tests {
         let [_, c, r, b, assets] = a.areas;
         let (c, r, b) = (c.unwrap(), r.unwrap(), b.unwrap());
         assert_eq!(assets, None);
-        assert_eq!((b.min.x, b.max), (c.min.x, r.max));
+        assert_eq!((b.min.x, b.max), (c.min.x, pos2(r.max.x, full().max.y)));
         assert_eq!((c.max.y, r.max.y), (b.min.y - SEPARATOR, b.min.y - SEPARATOR));
         assert!(a.handles.iter().all(|h| h.0 != Handle::Assets));
         // Shrunk, all is as it was.

@@ -21,6 +21,8 @@ const HURT_USAGE: &str = "Usage: hurt <monster, !player or explosive Prop> <amou
 
 /// The most `push` pushes at, in units a second.
 const PUSH_MOST: f64 = 5000.0;
+/// How long an `each` of a map's may take.
+const MAP_EACH_LASTS: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// An `each` that is running: its commands' edits are one undo step, and of
 /// what they say only the first fault is told, unless they were asked.
@@ -443,6 +445,7 @@ impl App {
         };
         match s.clone_as_began(&mut self.ed.world, h, at) {
             Some((copy, id)) => self.log("Info", format!("Cloned '{who}' as '{copy}' (UUID {id})")),
+            None if !s.gameplay.state.room_for_another() => self.log("Error", format!("clone: {}", fio_sim::io_host::NO_ROOM)),
             None => self.log("Error", format!("clone: '{who}' is gone")),
         }
     }
@@ -572,7 +575,14 @@ impl App {
         if step {
             self.ed.begin(&format!("Each {kind}: {cmd}"));
         }
-        for id in &targets {
+        let began = std::time::Instant::now();
+        let mut done = targets.len();
+        for (n, id) in targets.iter().enumerate() {
+            // A map must not keep Fio from the user: a person may wait.
+            if from_map && began.elapsed() > MAP_EACH_LASTS {
+                done = n;
+                break;
+            }
             self.console_command(format!("{cmd} {id} {args}").trim_end(), from_map);
         }
         if step {
@@ -582,7 +592,9 @@ impl App {
         if !edits.is_empty() {
             self.edit_now(Command::Together { label: format!("Each {kind}: {cmd}"), commands: edits });
         }
-        if !asked {
+        if done < targets.len() {
+            self.log("Warning", format!("each: {cmd} took too long and was stopped after {done} of {} '{kind}'", targets.len()));
+        } else if !asked {
             let failed = if faults > 0 { format!(", {faults} could not") } else { String::new() };
             self.log("Info", format!("each: {cmd} on {} '{kind}'{failed}", targets.len()));
         }

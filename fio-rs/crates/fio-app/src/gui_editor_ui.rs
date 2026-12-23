@@ -1511,7 +1511,7 @@ impl App {
                 } else {
                     format!("{t}{}", gui_edit::GUI_FILE_EXTENSION)
                 };
-                let p = fio_format::user_files::to_write(&self.root, t);
+                let p = fio_format::user_files::to_write_chosen(&self.root, &t);
                 if p.exists() {
                     w.ask = Some(Ask::Replace(p));
                 } else {
@@ -1572,9 +1572,10 @@ fn read(index: &fio_app::asset_index::AssetIndex, path: &str) -> Result<Map, Str
             file_name(std::path::Path::new(path))
         )
     };
-    let data = match index.bytes(path) {
+    let own = fio_format::user_files::inside(path).then(|| index.bytes(path)).flatten();
+    let data = match own {
         Some(b) => b,
-        None => std::fs::read(fio_format::user_files::find(index.root(), path)).map_err(|e| failed(e.to_string()))?,
+        None => std::fs::read(fio_format::user_files::chosen(index.root(), path)).map_err(|e| failed(e.to_string()))?,
     };
     gui_edit::layout_from_gui_file(&data).map_err(failed)
 }

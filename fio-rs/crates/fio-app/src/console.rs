@@ -760,6 +760,22 @@ mod tests {
         }
     }
 
+    /// A new command is the user's alone until somebody puts it in one of
+    /// `fio_logic::commands`' lists.
+    #[test]
+    fn whether_a_map_may_run_it_is_decided_for_every_command() {
+        use fio_logic::commands::MAP_MAY;
+        for c in ACCEPTED {
+            let (may, not) = (MAP_MAY.contains(c), USER_ONLY.contains(c));
+            assert!(may != not, "'{c}': may a map or a game's code run it? Say so in fio_logic::commands");
+            assert_eq!(user_only(c), not, "'{c}'");
+        }
+        for c in MAP_MAY.iter().chain(&USER_ONLY) {
+            assert!(ACCEPTED.contains(c), "'{c}' is no command");
+        }
+        assert!(user_only("a_new_one"));
+    }
+
     #[test]
     fn lines_split_into_a_lower_case_command_and_its_arguments() {
         assert_eq!(parse("  "), None);

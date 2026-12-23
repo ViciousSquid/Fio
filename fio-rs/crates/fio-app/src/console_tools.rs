@@ -188,6 +188,10 @@ impl App {
             let by = if m.wanted_by.is_empty() { Vec::new() } else { vec![m.wanted_by] };
             found.push((m.path, Some(m.kind), by));
         }
+        for path in fio_format::user_files::take_refused(&self.root) {
+            let line = format!("'{path}' was not opened: a map may only use the files of its project");
+            self.ui.console.toast(ToastLevel::Warning, line, None);
+        }
         for (path, kind, by) in found {
             self.tell_missing(&path, kind, &by);
         }

@@ -207,13 +207,13 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
     };
     too("pages of memory", "(memory 1025)".into());
     too("pages of memory", "(memory 65536)".into());
-    too("table items", "(table 20001 funcref)".into());
+    too("table items", "(table 60001 funcref)".into());
     too("table items", "(table 4294967295 funcref)".into());
     too(
         "table items",
         format!(
             "(table 1 funcref) (func $f) (elem (i32.const 0) func {})",
-            "$f ".repeat(20_001)
+            "$f ".repeat(60_001)
         ),
     );
     too("functions", "(func)".repeat(limits::FUNCTIONS as usize + 1));
@@ -270,7 +270,6 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
     assert!(begun.elapsed().as_secs() < 60);
 }
 
-/// A list of types that no other number gives.
 /// Neither the gate nor the interpreter refuses what the limits allow.
 #[test]
 fn a_module_as_large_as_the_limits_is_taken() {
@@ -284,6 +283,7 @@ fn a_module_as_large_as_the_limits_is_taken() {
     assert_eq!(Sandbox::new(&wasm).err(), None);
 }
 
+/// A list of types that no other number gives.
 fn bits(n: u32) -> String {
     (0..12)
         .map(|i| if n >> i & 1 == 1 { "i32 " } else { "i64 " })
@@ -2612,6 +2612,21 @@ fn the_most_that_may_be_kept_is_kept_and_given_back() {
 #[test]
 #[ignore = "measures"]
 fn measure() {
+    // What a table costs.
+    for n in [1, limits::TABLE_ITEMS / 3, limits::TABLE_ITEMS] {
+        let wasm = module(&format!(
+            "(func $f) (table {n} {n} funcref) (elem (i32.const 0) func {})",
+            "$f ".repeat(n)
+        ));
+        let game = Sandbox::new(&wasm).unwrap();
+        let (before, begun) = (resident(), Instant::now());
+        let twenty: Vec<_> = (0..20).map(|_| game.fresh().unwrap()).collect();
+        println!(
+            "a table of {n}: {:?} to make afresh, {} KB",
+            begun.elapsed() / 20,
+            (resident() - before) / twenty.len() as i64
+        );
+    }
     let mut game = sandbox(BUSY);
     let mut host = Still(
         (0..800)
@@ -3030,6 +3045,12 @@ fn measure_module() {
         memory_now("VmRSS").saturating_sub(before),
         checked.err().or(made.err()).unwrap_or("taken".into())
     );
+}
+
+/// KB of memory in use (0 where that is not to be read).
+fn resident() -> i64 {
+    let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    text.split(' ').nth(1).and_then(|n| n.parse::<i64>().ok()).unwrap_or(0) * 4
 }
 
 /// Of this program, in MB; 0 where there is no telling.

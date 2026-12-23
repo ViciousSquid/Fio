@@ -659,6 +659,10 @@ impl Host<'_> {
             per_spawn = per_spawn.min(max_spawn - spawn_count);
         }
         for k in 0..per_spawn {
+            if !self.state.room_for_another() {
+                IoHost::log(self, "Error", &format!("LogicSpawner '{name}': nothing spawned: {}", crate::io_host::NO_ROOM));
+                return;
+            }
             let built = {
                 let f = self.factory();
                 let mut pos = spawn_pos;
@@ -958,6 +962,31 @@ mod tests {
         );
         step(&mut s, &mut w);
         s.stop(&mut w);
+        assert_eq!(w.to_level(), authored);
+    }
+
+    /// A map may ask for any number, over and over.
+    #[test]
+    fn a_play_makes_so_many_things_and_no_more() {
+        let spawner = r#"{"type":"logic_spawner","pos":[100,0,100],"properties":{"type":"logic_spawner","name":"Sp","spawn_type":"light","spawn_count":1000000000}}"#;
+        let mut w = world(&[], &[spawner]);
+        let authored = w.to_level();
+        let before = w.things.len();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.gameplay.state.log = Some(Vec::new());
+        let t = std::time::Instant::now();
+        s.fire_input(&mut w, "Sp", "Spawn", "");
+        eprintln!("SPAWNED {:?}", t.elapsed());
+        assert_eq!(w.things.len(), before + crate::io_host::MOST_MADE);
+        assert!(s.gameplay.state.log.as_ref().unwrap().len() <= 10_001);
+        let e = s.spawn_thing(&mut w, "Light", [0.0; 3], Default::default()).unwrap_err();
+        assert_eq!(e, crate::io_host::NO_ROOM);
+        let t = std::time::Instant::now();
+        step(&mut s, &mut w);
+        eprintln!("STEP {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        s.stop(&mut w);
+        eprintln!("STOP {:?}", t.elapsed());
         assert_eq!(w.to_level(), authored);
     }
 

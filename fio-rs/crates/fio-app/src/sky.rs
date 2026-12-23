@@ -244,22 +244,15 @@ impl Panoramas {
         }
     }
 
-    /// The bytes of `path` (`sky_source`): a project-relative asset, or a
-    /// file elsewhere; a UNC or device path is never probed.
+    /// The bytes of `path` (`sky_source`): a file of the project. (Python
+    /// also reads one elsewhere on the disk: a map from a stranger could
+    /// have named it, and nobody else has it.)
     fn read(&mut self, path: &str) -> Option<Vec<u8>> {
         let normal = path.replace('\\', "/");
         if normal.starts_with("//") || normal.contains("://") {
             return None;
         }
-        let assets = self.assets.as_mut()?;
-        if let Some(b) = assets.bytes(&normal) {
-            return Some(b);
-        }
-        let p = std::path::Path::new(path);
-        if p.is_absolute() && p.is_file() {
-            return std::fs::read(p).ok();
-        }
-        None
+        self.assets.as_mut()?.bytes(&normal)
     }
 }
 
