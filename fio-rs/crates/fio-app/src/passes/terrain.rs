@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use fio_app::brush_shapes::Display;
-use fio_sim::terrain::frame::{Frame, SKIRT_LEAN};
+use fio_sim::terrain::frame::Frame;
 use fio_sim::terrain::grass::{Blade, MAX_DISTANCE};
 use fio_sim::terrain::look::{effective_layers, MAX_PALETTE, TILING_SCALE};
 use fio_sim::terrain::mesh::{grid_indices, BlockVertex};
@@ -138,7 +138,7 @@ fn look(t: &Land, f: &Frame) -> Look {
         ],
         skirt: [0.0; 4],
         edge: row(t.rect()),
-        soil: row([0.0, SKIRT_LEAN, l.grass.height, 0.0]),
+        soil: row([0.0, 0.0, l.grass.height, 0.0]),
         blocks: if t.shape.mode == TerraceMode::Blocks {
             let cell = t.block_cell();
             row([cell, t.terrace_step(), t.offset_x.rem_euclid(cell), t.offset_z.rem_euclid(cell)])
@@ -159,6 +159,7 @@ fn look(t: &Land, f: &Frame) -> Look {
     if let Some(s) = &f.skirt {
         out.skirt = row([s.floor, s.basement, s.meta, s.band]);
         out.soil[0] = s.soil as f32;
+        out.soil[1] = s.lean as f32;
     }
     if let Some(w) = &f.weld {
         out.misc[3] = w.band as f32;
@@ -935,7 +936,7 @@ impl Terrain {
                     }
                     // `skirt_visible`: down to the foot, out by the lean.
                     let bottom = c.low.min(k.floor);
-                    let reach = (c.high - bottom).max(0.0) * SKIRT_LEAN;
+                    let reach = (c.high - bottom).max(0.0) * k.lean;
                     wall_box = [
                         [origin[0] - reach, bottom, origin[1] - reach],
                         [

@@ -577,7 +577,12 @@ fn contacts_of(
         let step = 2.0;
         // `grid.terrain_heights`: the batch query.
         let at = |x: f64, z: f64| terrain.height_in_batch(x, z);
+        let sides = terrain.has_sides();
         for (q, p) in points.iter().enumerate() {
+            if let Some(w) = sides.then(|| terrain.side_at(p[0], p[1], p[2], 0.0, 0.0)).flatten() {
+                out.batch.push((q, w.depth, [w.way[0], 0.0, w.way[1]]));
+                continue;
+            }
             let ht = at(p[0], p[2]);
             if !(ht.is_finite() && p[1] < ht) {
                 continue;

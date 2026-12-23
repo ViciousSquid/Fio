@@ -62,6 +62,13 @@ impl MoverRuntime for RuntimeTable {
     }
 }
 
+/// Out of a wall: which way along the ground, and how far.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallPush {
+    pub way: [f64; 2],
+    pub depth: f64,
+}
+
 /// The map's terrain as collision sees it (`engine.terrain.Terrain`'s
 /// `is_solid` / `get_height_at_safe` / `get_heights_at_safe`). The terrain
 /// crate implements it.
@@ -81,6 +88,20 @@ pub trait Terrain: Send + Sync {
     /// Heights at many points, NaN outside (`get_heights_at_safe`).
     fn heights(&self, x: &[f64], z: &[f64]) -> Vec<f64> {
         x.iter().zip(z).map(|(&x, &z)| self.height_in_batch(x, z)).collect()
+    }
+    /// Whether it has solid walls round it (Rust-only: the strata at a
+    /// terrain's edge, a terrain on top of another).
+    fn has_sides(&self) -> bool {
+        false
+    }
+    /// What puts a body `radius` wide and `tall` high, its feet at `foot`,
+    /// out of such a wall.
+    fn side_at(&self, _x: f64, _foot: f64, _z: f64, _radius: f64, _tall: f64) -> Option<WallPush> {
+        None
+    }
+    /// Where the unit ray meets one from outside, within `reach`.
+    fn side_met(&self, _o: [f64; 3], _d: [f64; 3], _reach: f64) -> Option<f64> {
+        None
     }
 }
 

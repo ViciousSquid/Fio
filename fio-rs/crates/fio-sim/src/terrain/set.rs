@@ -4,7 +4,7 @@
 //! does to them (`plugins/bigworld/runtime.py`, `_setup_terrain`).
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use fio_format::terrain_set::{record_chunks, MAX_TERRAINS, MAX_TOTAL_CHUNKS};
 use fio_json::{Map, Value};
@@ -20,6 +20,8 @@ use super::Terrain;
 #[derive(Clone, Debug)]
 pub struct TerrainSet {
     pub terrains: Vec<Terrain>,
+    /// The walls round each, once asked for.
+    pub(super) sides: OnceLock<Vec<Option<super::stack::Side>>>,
 }
 
 impl TerrainSet {
@@ -27,6 +29,7 @@ impl TerrainSet {
     pub fn single(terrain: Terrain) -> TerrainSet {
         TerrainSet {
             terrains: vec![terrain],
+            sides: OnceLock::new(),
         }
     }
 
@@ -87,7 +90,7 @@ impl TerrainSet {
             }
             seen.insert(t.id.clone());
         }
-        let mut set = TerrainSet { terrains };
+        let mut set = TerrainSet { terrains, sides: OnceLock::new() };
         set.weld();
         Some(set)
     }
@@ -96,6 +99,7 @@ impl TerrainSet {
     /// ground while it is made, before the map's record holds it.
     pub fn sculpted(&self, i: usize, cells: Arc<super::sculpt::Cells>) -> TerrainSet {
         let mut set = self.clone();
+        set.sides = OnceLock::new();
         if let Some(t) = set.terrains.get_mut(i) {
             t.sculpt_dense = super::dense_sculpt(&cells);
             t.sculpt_offsets = cells;
@@ -114,13 +118,14 @@ impl TerrainSet {
     /// `weld_terrains(terrains)`: every group of terrains that touch, edge
     /// to edge or one in a hole of another (directly or through others),
     /// is welded into one surface. A terrain that is off or built as blocks
-    /// is welded to none.
+    /// is welded to none, nor is one on top of others.
     pub fn weld(&mut self) {
+        self.sides = OnceLock::new();
         let n = self.terrains.len();
         let live: Vec<usize> = (0..n)
             .filter(|&i| {
                 let t = &self.terrains[i];
-                t.enabled && t.shape.mode != TerraceMode::Blocks
+                t.enabled && !t.stacked && t.shape.mode != TerraceMode::Blocks
             })
             .collect();
         let mut parent: Vec<usize> = (0..n).collect();
@@ -211,9 +216,10 @@ impl TerrainSet {
         let Some(first) = self.terrains.first_mut() else {
             return;
         };
+        self.sides = OnceLock::new();
         first.set_world_extent(extent[0], extent[1], extent[2], extent[3]);
         if self.terrains.len() > 1 {
-            let holes = self.terrains[1..].iter().map(Terrain::rect).collect();
+            let holes = self.terrains[1..].iter().filter(|t| !t.stacked).map(Terrain::rect).collect();
             self.terrains[0].holes = holes;
             self.weld();
         }
@@ -225,8 +231,13 @@ impl TerrainSet {
     }
 
     /// `get_height_at_safe(x, z)`: the first enabled terrain whose bounds
-    /// hold the point (and not a hole of it) answers.
+    /// hold the point (and not a hole of it) answers; one on top of it, if
+    /// that is higher.
     pub fn height_at_safe(&self, x: f64, z: f64) -> Option<f64> {
+        if self.has_stacked() {
+            let base = self.terrains.iter().filter(|t| !t.stacked).find_map(|t| t.height_at_safe(x, z));
+            return self.topped(base, x, z, |t, x, z| t.height_at_safe(x, z));
+        }
         let t = self.terrains.iter().find(|t| {
             let r = t.rect();
             t.enabled && r[0] <= x && x <= r[1] && r[2] <= z && z <= r[3] && !t.in_holes(x, z)
@@ -237,6 +248,11 @@ impl TerrainSet {
     /// One point of `get_heights_at_safe(x, z)`: the first terrain that has
     /// the point answers; NaN off every terrain.
     pub fn height_in_batch(&self, x: f64, z: f64) -> f64 {
+        if self.has_stacked() {
+            let ask = |t: &Terrain, x: f64, z: f64| Some(t.height_in_batch(x, z)).filter(|h| !h.is_nan());
+            let base = self.terrains.iter().filter(|t| !t.stacked).find_map(|t| ask(t, x, z));
+            return self.topped(base, x, z, ask).unwrap_or(f64::NAN);
+        }
         for t in &self.terrains {
             let h = t.height_in_batch(x, z);
             if !h.is_nan() {
@@ -313,6 +329,18 @@ impl fio_physics::Terrain for TerrainSet {
 
     fn height_in_batch(&self, x: f64, z: f64) -> f64 {
         TerrainSet::height_in_batch(self, x, z)
+    }
+
+    fn has_sides(&self) -> bool {
+        self.sides().iter().any(Option::is_some)
+    }
+
+    fn side_at(&self, x: f64, foot: f64, z: f64, radius: f64, tall: f64) -> Option<fio_physics::WallPush> {
+        self.side_push(x, foot, z, radius, tall)
+    }
+
+    fn side_met(&self, o: [f64; 3], d: [f64; 3], reach: f64) -> Option<f64> {
+        TerrainSet::side_met(self, o, d, reach)
     }
 }
 

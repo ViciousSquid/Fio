@@ -91,6 +91,7 @@ pub mod mesh;
 pub mod paint;
 pub mod sculpt;
 mod set;
+mod stack;
 pub mod stamps;
 mod style;
 pub mod table;
@@ -687,6 +688,8 @@ pub struct Terrain {
     pub id: String,
     pub enabled: bool,
     pub solid: bool,
+    /// It lies on top of the terrains it overlaps (`stack.rs`).
+    pub stacked: bool,
     pub seed: u32,
     pub biome: Biome,
     pub chunk_size: f64,
@@ -863,6 +866,7 @@ impl Terrain {
             id,
             enabled: flag(data.get("enabled"), true),
             solid: flag(data.get("solid"), true),
+            stacked: flag(data.get("stacked"), false),
             seed,
             biome,
             chunk_size,

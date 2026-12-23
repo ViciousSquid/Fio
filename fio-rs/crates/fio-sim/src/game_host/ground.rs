@@ -119,6 +119,14 @@ impl Reader<'_> {
     /// Where the unit ray goes down into the terrain: about, by the heights
     /// kept, then exactly, by the terrain's own.
     pub(super) fn met(&mut self, o: DVec3, d: DVec3, reach: f64) -> Option<f64> {
+        let side = match self.terrain.has_sides() {
+            true => self.terrain.side_met(o.to_array(), d.to_array(), reach),
+            false => None,
+        };
+        self.met_ground(o, d, side.unwrap_or(reach)).or(side)
+    }
+
+    fn met_ground(&mut self, o: DVec3, d: DVec3, reach: f64) -> Option<f64> {
         let mut above = |t: f64| {
             let p = o + d * t;
             p.y - self.height(p.x, p.z)
@@ -156,6 +164,12 @@ impl Reader<'_> {
     /// is above it and the other under it.
     pub(super) fn between(&mut self, a: DVec3, b: DVec3) -> bool {
         let way = b - a;
+        if self.terrain.has_sides() {
+            let far = way.length();
+            if far > 0.0 && self.terrain.side_met(a.to_array(), (way / far).to_array(), far).is_some() {
+                return true;
+            }
+        }
         // (The same places from either end.)
         let steps = (way.length() / STEP).ceil().max(1.0) as u32;
         let mut above: Option<bool> = None;

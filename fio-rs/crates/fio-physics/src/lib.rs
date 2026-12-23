@@ -59,7 +59,7 @@ pub mod travel;
 pub use gravity_frame::{frame_for, GravityFrame};
 pub use gravity_volumes::{GravityState, GravityVolumes};
 pub use grid::{Collider, GridOptions, Shape, SpatialGrid};
-pub use inputs::{FlatTerrain, MoverRuntime, RuntimeTable, Still, Terrain};
+pub use inputs::{FlatTerrain, MoverRuntime, RuntimeTable, Still, Terrain, WallPush};
 pub use mesh::{MeshProxy, MeshWorld};
 pub use player::{Extras, Ground, MoveInput, Player, Reach, Scene};
 pub use portal_holes::PortalHole;

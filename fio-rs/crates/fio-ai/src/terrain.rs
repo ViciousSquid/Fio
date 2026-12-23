@@ -38,6 +38,8 @@ const PROBE: f64 = 1.0;
 const LEVEL: f64 = 0.05;
 /// This near the surface it stands on it.
 const STANDS: f64 = 1.0;
+/// It comes this near a wall at the terrain's edge.
+const BESIDE: f64 = 16.0;
 /// On terrain, how far off the surface is left alone.
 pub(crate) const REST: f64 = 0.05;
 /// A monster the map puts no further than this above the terrain stands on
@@ -103,8 +105,16 @@ pub(crate) fn too_steep(grid: &SpatialGrid, half: f64, from: Vec3, to: Vec3) -> 
     let Some(t) = grid.monster_terrain() else { return false };
     let height = |x: f64, z: f64| t.height_at(x, z).filter(|h| h.is_finite());
     let (x, z) = (to.x as f64, to.z as f64);
-    let Some(there) = height(x, z) else { return false };
     let foot = to.y as f64 - half;
+    if t.has_sides() {
+        // Into the wall round it; one that is in it may leave.
+        if let Some(p) = t.side_at(x, foot, z, BESIDE, half * 2.0) {
+            if (x - from.x as f64) * p.way[0] + (z - from.z as f64) * p.way[1] < 0.0 {
+                return true;
+            }
+        }
+    }
+    let Some(there) = height(x, z) else { return false };
     if there <= foot {
         return false; // over it, or going down
     }

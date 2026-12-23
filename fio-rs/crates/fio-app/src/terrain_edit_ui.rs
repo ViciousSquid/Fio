@@ -833,6 +833,16 @@ impl App {
         }
     }
 
+    /// One on top of it (`edit::on_top`).
+    pub(crate) fn add_terrain_on_top(&mut self, i: usize) {
+        self.sim_home();
+        let id = new_id();
+        let rec = records(&self.ed.world).get(i).and_then(|r| edit::on_top(r, &id));
+        if let Some(rec) = rec {
+            self.add_terrain_record("Add Terrain on Top", rec);
+        }
+    }
+
     /// `remove_terrain`: the others stay.
     pub(crate) fn remove_terrain(&mut self, i: usize) {
         self.sim_home();
@@ -879,7 +889,11 @@ impl App {
         let Some((size, chunk)) = made else {
             return self.terrain_toast(ToastLevel::Error, "Could not make a terrain");
         };
-        let list = match edit::added(w, rec) {
+        // Drawn over a terrain, it lies on top of it.
+        let list = match edit::added(w, rec.clone()).or_else(|_| {
+            edit::set_stacked(&mut rec, true);
+            edit::added(w, rec)
+        }) {
             Ok(list) => list,
             Err(e) => {
                 self.terrain_toast(ToastLevel::Error, &e);
@@ -1489,6 +1503,9 @@ impl App {
             }
             qt::menu_strip(ui, qt::SUBMENU_STRIP);
         });
+        if item(ui, true, "Add Terrain on Top") {
+            self.add_terrain_on_top(i);
+        }
         ui.separator();
         if item(ui, !locked, "Delete Terrain") {
             self.remove_terrain(i);
@@ -1865,7 +1882,7 @@ fn place_tab(f: &mut Form, s: &Shown, managed: bool) {
     let far = [-10000.0, 10000.0, 50.0];
     let place = ["offset_x", "offset_y", "offset_z"];
     let all: [_; 3] = std::array::from_fn(|i| {
-        let range = if i == 1 { [-500.0, 500.0, 5.0] } else { far };
+        let range = if i == 1 { [-2000.0, 2000.0, 5.0] } else { far };
         (["X", "Y", "Z"][i], place[i], number(&s.rec, place[i]), range)
     });
     if let Some((i, v)) = f.numbers("Position", &all, 2) {
@@ -1873,16 +1890,23 @@ fn place_tab(f: &mut Form, s: &Shown, managed: bool) {
             edit::set_value(r, place[i], Some(Value::Float(v)))
         });
     }
-    let width = s.rec.get("blend_width").and_then(Value::as_f64);
-    let width = width.unwrap_or(2.0).clamp(0.25, 8.0);
-    let tip = "How wide this terrain's biome blends into a terrain it touches, in chunks: height, colours, textures and grass cross-fade over this width, along a meandering line. Where two terrains disagree, the wider is used on both sides.";
-    if let Some(v) = f.both("Join width", "blend_width", width, [0.25, 8.0, 0.25], 2, tip) {
-        f.put("Terrain Blend Width", "blend_width", move |r| {
-            edit::set_value(r, "blend_width", (v != 2.0).then_some(Value::Float(v)))
-        });
+    if !edit::is_stacked(&s.rec) {
+        let width = s.rec.get("blend_width").and_then(Value::as_f64);
+        let width = width.unwrap_or(2.0).clamp(0.25, 8.0);
+        let tip = "How wide this terrain's biome blends into a terrain it touches, in chunks: height, colours, textures and grass cross-fade over this width, along a meandering line. Where two terrains disagree, the wider is used on both sides.";
+        if let Some(v) = f.both("Join width", "blend_width", width, [0.25, 8.0, 0.25], 2, tip) {
+            f.put("Terrain Blend Width", "blend_width", move |r| {
+                edit::set_value(r, "blend_width", (v != 2.0).then_some(Value::Float(v)))
+            });
+        }
+    }
+    let on = edit::is_stacked(&s.rec);
+    let tip = "It may cover other terrains: the higher ground is the one walked on, and its sides are cliffs. It is not joined to what it touches";
+    if let Some(on) = f.toggle("On top", "stacked", on, "Lies on the terrains it covers", tip) {
+        f.put("Terrain on Top", "stacked", move |r| edit::set_stacked(r, on));
     }
     let solid = s.rec.get("solid").is_none_or(Value::truthy);
-    if let Some(on) = f.toggle("Solid", "solid", solid, "Things can stand on it", "") {
+    if let Some(on) = f.toggle("Solid", "solid", solid, "Things stand on it, and its sides stop them", "") {
         f.put("Terrain Options", "solid", move |r| edit::set_value(r, "solid", Some(Value::Bool(on))));
     }
 }

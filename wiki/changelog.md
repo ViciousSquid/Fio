@@ -25,6 +25,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Monsters' AI tab.** What a monster hears, its team, patrol, supplies and inventory have a tab of their own in the Property Editor.
 - **A simpler Terrain Editor.** Four tabs (Shape, Look, Grass, Place) in place of seven, with sections that fold and only the settings that do something. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#editor-panel)
 - **Strata walls for Blocks terrain.** The rock layers at a terrain's edge now have a blocky version: whole blocks of sandstone, shale and chalk, with fossils and gold. Switch it on under *Look > Strata*; `Terrain_Test_medium` shows it. In both kinds the top layer is now the ground's own grass, sand or snow, fading into the rock below. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
+- **Terrain on top of terrain.** Right-click a terrain in the Scene Hierarchy > **Add Terrain on Top** for a raised plateau with cliffs. `Terrain_Stacked_Test` shows one, with ramps and cut steps up to it. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#terrains-in-a-map)
+- **Strata walls are solid.** They stop the player, monsters, props and shots. You used to be lifted straight to the top.
 - **Terrain is see-through from below.** Its underside and the insides of its walls are not drawn.
 - **Panels on a second monitor.** Drag a panel by its title past the edge of the window and it gets a window of its own. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
 - **Snap to Grid.** The magnet, **Ctrl+G** and **Edit > Snap to Grid** move what is selected onto the grid.

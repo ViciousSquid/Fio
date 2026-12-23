@@ -20,7 +20,10 @@ A map has no terrain, one, or several, up to `MAX_TERRAINS` = 64. Together they 
 
 - **One is edited at a time**, the *active* terrain: the Terrain Editor, the brush bar, sculpting and paint all work on it. Selecting a terrain anywhere makes it the active one.
 - **Each has an id**, a 32-character hex string kept in its record. Two records with the same id (a copied record) get a new id on load. A terrain may also have a `name`; without one the editor calls it "Terrain N (Biome)".
-- **Terrains may not overlap.** The editor refuses an addition, a resize or a move that would make two overlap ("Terrains may not overlap"). Where a hand-edited map has overlapping terrains, the first in the list wins.
+- **Terrains may not overlap, unless one is on top.** The editor refuses an addition, a resize or a move that would make two overlap. Where a hand-edited map has overlapping terrains, the first in the list wins.
+- **A terrain on top of another** (*new in 4.0*). Right-click a terrain's row > **Add Terrain on Top**: a second one, raised, over half of the first. Move and resize it as you like. Any terrain can be put on top with **On top** on the Terrain Editor's Place tab (`stacked` in its record). Where two cover the same place, the higher ground is the one walked on. It isn't joined to what it touches, and its cliffs go down to the foot of the terrain below. There is no room between the two: it is a plateau, not a bridge. 3.6 ignores `stacked`, and the first in the list wins there.
+- **Strata walls are solid** (*new in 4.0*). They stop the player, monsters, props and shots from outside, down to their foot. Turn **Solid** off and the ground and its walls both let everything through.
+- **Ways up.** Use a ramp-shaped brush against the cliff, or cut steps with [Subtract](#csg-subtraction). `maps/Terrain_Stacked_Test.json` has both, from the ground outside to the top of the upper terrain.
 - **Touching terrains weld**. Two terrains touch when an edge of one lies on an edge of the other along part of its length; a group of terrains that touch, directly or through one another, is welded. Near a join a point's height is the weighted mean of every member's own surface there, so both sides read the same surface. Height, colours, texture layers and grass cross-fade across the join along a meandering line seeded by the terrains' ids, the same every time. A terrain that is disabled, or drawn as `blocks`, is welded to none.
 - **Blend width.** How wide the cross-fade is, in chunks: the whole transition, half on each side of the join. Set it on the Terrain Editor's Place tab, **Join width** (0.25 to 8, default 2). Where two members disagree, the widest in the group is used on both sides.
 - **Snap to neighbour.** A terrain added, converted or resized to within an eighth of a chunk of a neighbour's edge is moved onto it, so the two weld.
@@ -150,6 +153,8 @@ A heightmap image is read as greyscale, black 0 to white 1, and stretched over t
 
 `Terrain.subtract_aabb(min_corner, max_corner)` adds a cut and returns `False` (adding nothing) when the box has no volume, does not overlap the terrain bounds in XZ, or is already present. The editor calls it from the CSG Subtract operation when there is no target brush and the selected brush is a plain axis-aligned box (`brush_geometry.is_plain_aabb_brush`); a brush with custom convex geometry shows the toast "Terrain CSG requires a plain axis-aligned box brush" and is not applied to the terrain. There is no API or UI to remove a single cut other than undo.
 
+A cut is a box with a level floor, so a way up is made of steps: one box for each, 16 units higher than the last. A cut into a strata wall leaves the wall's foot where it is, unless it goes deeper than the foot. Cut the upper terrain and the lower one separately, or one box through both.
+
 ### Texture paint and stamps
 
 Paint is baked into the terrain: each painted chunk owns one RGBA8 map of `TERRAIN_PAINT_RESOLUTION`² = 256×256 texels, blended over the ground colour by its alpha.
@@ -256,7 +261,8 @@ The first terrain is the top-level `terrain_data` object of the map file and the
 | `height_rect` | `[x0, x1, z0, z1]` | none | Written once the terrain has been resized: the world rectangle its own surface covers |
 | `height_gain`, `height_bias` | float | 1.0, 0.0 | Written only when not the default (the 2D views' top and bottom handles) |
 | `enabled` | bool | true | Drawn and collidable at all |
-| `solid` | bool | true | Player collides with it |
+| `solid` | bool | true | Things stand on it, and its strata walls stop them |
+| `stacked` | bool | none | *New in 4.0.* It lies on top of the terrains it covers |
 | `seed` | int | 42 | Noise seed |
 | `biome` | string | — | Display name of the biome (informational; shown in the scene hierarchy). Only used as a preset key if it matches a key of `BIOMES` and no `custom_biome` is present |
 | `custom_biome` | object | — | Full `BiomeConfig.to_dict()`; always written, and replaces the biome on load |
@@ -329,7 +335,7 @@ A lower *Scale* makes the hills larger and further apart.
 
 **Grass**: a switch, *Height*, *Density* (a percentage of the default 0.02), *Colour* / *Match Ground*, *Tips* / *Auto*, *Grows between* (the lowest and highest ground it grows on) / *Follow Texture Layers*.
 
-**Place**: *Size* (1×1 to 11×11 chunks, and *Double* for twice as far each way), *Edges* (each edge's own chunk, −20..20), *Scale* (1x to 16x), *Position* (X and Z −10000..10000, Y −500..500), *Join width* (0.25..8 chunks), *Solid*. Big World's "Fill world with terrain" owns the size while it is on.
+**Place**: *Size* (1×1 to 11×11 chunks, and *Double* for twice as far each way), *Edges* (each edge's own chunk, −20..20), *Scale* (1x to 16x), *Position* (X and Z −10000..10000, Y −2000..2000), *Join width* (0.25..8 chunks), *On top*, *Solid*. Big World's "Fill world with terrain" owns the size while it is on.
 
 3.6's *Vertices per Chunk* is gone: it changed nothing, there or here. A map keeps its `base_resolution`.
 
@@ -396,5 +402,6 @@ Both renderers draw terrain. Under a sky the [Advanced renderer](https://github.
 | `maps/Terrain_Test_small2.json` | Rocky Mountains, 5×5 chunks of 256, textures and grass on, natural look, baked texture paint on 13 chunks |
 | `maps/Terrain_Test_medium.json` | Desert Canyon, 9×9 chunks at `mesh_scale` 2 (chunk size 512), blocks with a height palette and blocky strata walls |
 | `maps/Terrain_Test_medium2.json` | Desert Canyon, 9×9 chunks at `mesh_scale` 2, sharp terraces with a height palette |
+| `maps/Terrain_Stacked_Test.json` | *New in 4.0.* A terrain on top of another, both blocks with strata walls. Two ways up: ramp brushes, and steps cut with Subtract |
 | `maps/Topdown_example.json` | Low Poly Valley, 11×11 chunks, `flat_mode` |
 | `maps/BigWorld_streaming_test.json` | Grassy Hills with sculpt offsets, used with Big World streaming |

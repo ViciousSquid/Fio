@@ -234,7 +234,11 @@ impl Terrain {
     /// Whether another terrain is joined to this one's side (low x, high x,
     /// low z, high z) where the block `(x0, z0, x1, z1)` meets it.
     fn joined(&self, side: usize, b: (f64, f64, f64, f64)) -> bool {
-        let at = 0.5 * if side < 2 { b.1 + b.3 } else { b.0 + b.2 };
+        self.joined_at(side, 0.5 * if side < 2 { b.1 + b.3 } else { b.0 + b.2 })
+    }
+
+    /// The same, at `at` along the side.
+    pub(super) fn joined_at(&self, side: usize, at: f64) -> bool {
         let mut on = self.joins.iter().filter(|j| j.0 as usize == side);
         on.any(|&(_, lo, hi)| lo <= at && at <= hi)
     }

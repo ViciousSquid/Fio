@@ -3309,3 +3309,12 @@ own changes to the letters' picture in turn, since egui may draw it anew between
 out again then (`LogCache::watch_letters`; they could show wrong letters before, in one window too). Tried on X11 only, with
 openbox: out, back in, Shift to dock, restart, Play, the 3D view's look. On Wayland the desktop moves the window, so dropping it
 back in is by its Dock button. The title keeps the map's name in Play. Hazmat's hood cannot be taken off.
+
+## Terrains on top of others, and solid walls (2026-12-23)
+
+`fio-sim::terrain::stack`: the walls of every solid terrain with drawn strata (or on top of another) as `Side`s, asked by the
+player, props, monsters' steps and shots through `fio_physics::Terrain`'s `side_at` / `side_met`. Tests:
+`fio-diff/tests/terrain_stack.rs`, a player walked with W: stopped at both cliffs, through them when the terrain isn't solid,
+off an edge and down, and from the lower foot to the upper top by ramp brushes and by Subtract's steps, in blocks and smooth,
+on `maps/Terrain_Stacked_Test.json` too. Not done: the navigation mesh doesn't know that smooth walls lean out past the edge;
+the sides of a hole cut *within* a terrain are still ground, so a player is lifted up them, as in Python.

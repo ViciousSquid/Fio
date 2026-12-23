@@ -432,14 +432,16 @@ impl App {
         }
         let Some(src) = self.scene.terrain.ground.source() else { return false };
         let records = fio_sim::terrain::records(&self.ed.world);
-        let found = src.set.terrains.iter().enumerate().position(|(i, t)| {
+        let mut hits = src.set.terrains.iter().enumerate().filter(|(i, t)| {
             let [x, z] = ground(t);
             t.enabled
-                && records.get(i).is_some_and(|r| !fio_sim::terrain::edit::is_locked(r))
+                && records.get(*i).is_some_and(|r| !fio_sim::terrain::edit::is_locked(r))
                 && (x[0]..=x[1]).contains(&p[0])
                 && (z[0]..=z[1]).contains(&p[1])
         });
-        let Some(i) = found else { return false };
+        // One on top of others first.
+        let first = hits.next();
+        let Some((i, _)) = hits.filter(|h| h.1.stacked).last().or(first) else { return false };
         self.select_terrain(i);
         true
     }

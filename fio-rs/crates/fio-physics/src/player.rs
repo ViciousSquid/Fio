@@ -975,6 +975,19 @@ impl Player {
         }
 
         if let Some(t) = terrain.filter(|t| t.is_solid()) {
+            if t.has_sides() {
+                let (x, z, foot) = (rd(self.pos.x), rd(self.pos.z), rd(self.pos.y) - self.height / 2.0);
+                let radius = py_max(rd(self.half.x), rd(self.half.z));
+                if let Some(p) = t.side_at(x, foot, z, radius, self.height) {
+                    self.pos.x = st(x + p.way[0] * p.depth);
+                    self.pos.z = st(z + p.way[1] * p.depth);
+                    let into = rd(self.velocity.x) * p.way[0] + rd(self.velocity.z) * p.way[1];
+                    if into < 0.0 {
+                        self.velocity.x = st(rd(self.velocity.x) - p.way[0] * into);
+                        self.velocity.z = st(rd(self.velocity.z) - p.way[1] * into);
+                    }
+                }
+            }
             if let Some(h) = t.height_at(rd(self.pos.x), rd(self.pos.z)) {
                 let feet_y = rd(self.pos.y) - self.height / 2.0;
                 if feet_y < h {

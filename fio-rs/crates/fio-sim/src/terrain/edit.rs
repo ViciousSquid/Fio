@@ -118,7 +118,7 @@ pub fn new_terrain(id: &str) -> Map {
 
 /// `to_dict`'s order of keys: what an edit adds takes its place among
 /// them, whatever else a record holds stays after.
-const ORDER: [&str; 45] = [
+const ORDER: [&str; 46] = [
     "enabled",
     "solid",
     "seed",
@@ -148,6 +148,7 @@ const ORDER: [&str; 45] = [
     "height_gain",
     "height_bias",
     "blend_width",
+    "stacked",
     "id",
     "name",
     "lock",
@@ -732,6 +733,43 @@ pub fn beside(rec: &Map, side: usize, id: &str) -> Option<Map> {
     Some(out)
 }
 
+/// A terrain on top of `rec`'s (Rust-only): over its high-X half, its lowest
+/// ground above the highest under it, cliffs of strata round it.
+pub fn on_top(rec: &Map, id: &str) -> Option<Map> {
+    let mut out = beside(rec, 0, id)?;
+    let t = Terrain::from_dict(rec)?;
+    let half = ((t.max_chunk_x - t.min_chunk_x + 1) / 2).max(1);
+    for key in ["offset_x", "offset_z"] {
+        out.remove(key);
+        if let Some(v) = rec.get(key) {
+            put(&mut out, key, v.clone());
+        }
+    }
+    set_bounds(&mut out, [t.max_chunk_x - half + 1, t.max_chunk_x, t.min_chunk_z, t.max_chunk_z]);
+    // Hills of its own.
+    put(&mut out, "seed", Value::Int((t.seed as i64 + 1) % 1_000_000));
+    set_stacked(&mut out, true);
+    let raise = t.own_range()[1] - Terrain::from_dict(&out)?.own_range()[0];
+    put(&mut out, "offset_y", Value::Float((t.offset_y + raise + 32.0).round()));
+    Some(out)
+}
+
+/// Whether a record's terrain lies on top of others.
+pub fn is_stacked(rec: &Map) -> bool {
+    rec.get("stacked").is_some_and(Value::truthy)
+}
+
+/// Lay it on top of others, its walls drawn, or no more. The key is there
+/// while it is on: another record is Python's.
+pub fn set_stacked(rec: &mut Map, on: bool) {
+    set_value(rec, "stacked", on.then_some(Value::Bool(true)));
+    if on {
+        let blocks = appearance(rec).get("terrace_mode").and_then(Value::as_str) == Some("blocks");
+        let key = if blocks { "strata_blocks" } else { "strata" };
+        set_appearance(rec, vec![(key, Value::Bool(true))]);
+    }
+}
+
 /// `Terrain.subtract_aabb(lo, hi)`: the ground inside the box goes down to
 /// its floor. Whether it reaches this terrain (and is not there already).
 pub fn subtract_aabb(rec: &mut Map, lo: [f64; 3], hi: [f64; 3]) -> bool {
@@ -802,10 +840,10 @@ pub fn added(world: &World, rec: Map) -> Result<Vec<Map>, String> {
     let own = Terrain::from_dict(&rec).ok_or("Could not make a terrain")?;
     let clash = TerrainSet::shared(world).is_some_and(|set| {
         let r = own.rect();
-        set.terrains.iter().any(|o| overlaps(r, o.authored_rect()))
+        set.terrains.iter().any(|o| !o.stacked && overlaps(r, o.authored_rect()))
     });
-    if clash {
-        return Err("Terrains may not overlap".into());
+    if clash && !own.stacked {
+        return Err("Terrains may not overlap, unless one is on top of the other".into());
     }
     let mut out: Vec<Map> = held.into_iter().cloned().collect();
     out.push(rec);
@@ -974,6 +1012,8 @@ impl Resizing {
             .enumerate()
             .filter(|(k, _)| *k != i)
             .filter_map(|(_, r)| Terrain::from_dict(r))
+            // One on top may lie anywhere.
+            .filter(|t| !t.stacked && !own.stacked)
             .collect();
         let range = own.own_range();
         Some(Resizing { start, own, others, range })
