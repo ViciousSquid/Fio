@@ -183,7 +183,7 @@ pub(crate) fn raycast(t: &Terrain, o: [f64; 3], d: [f64; 3]) -> Option<[f64; 3]>
 impl App {
     /// The edited terrain as the view has it, a stroke with it, and its
     /// place among those drawn.
-    fn ground_shown(&self) -> Option<(usize, &Terrain)> {
+    pub(crate) fn ground_shown(&self) -> Option<(usize, &Terrain)> {
         let i = self.active_terrain()?;
         let id = records(&self.ed.world)[i].get("id").and_then(Value::as_str);
         let set = &self.scene.terrain.ground.source()?.set;

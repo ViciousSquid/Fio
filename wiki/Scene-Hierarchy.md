@@ -60,6 +60,7 @@ Section headers have no menu. What a row's menu offers depends on what is select
 | **Lock** / **Unlock** | A locked terrain cannot be sculpted or edited. |
 | **Rename...** | Renames this terrain. |
 | **Add Terrain Beside** | Adds a terrain next to this one: West (-X), East (+X), North (-Z) or South (+Z). |
+| **Add Terrain on Top** | *New in 4.0.* Adds a raised terrain over half of this one, with cliffs. See [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#terrains-in-a-map). |
 | **Delete Terrain** | Removes this terrain. |
 
 ## Hidden, locked and tagged

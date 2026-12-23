@@ -185,6 +185,8 @@ struct Play {
 
 impl Play {
     fn start(name: &str) -> Play {
+        // (The player of Topdown_example walks off its terrain.)
+        fio_sim::terrain::stack::open_edges();
         let file = format!("{name}.json");
         let mut world = load_world(&root().join("maps").join(&file)).expect("the map loads");
         let base = base_of(&world);

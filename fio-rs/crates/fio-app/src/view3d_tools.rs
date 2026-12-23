@@ -139,7 +139,9 @@ impl App {
         let taking = self.ui.press3.is_some();
         let gizmo_free = self.gizmo_free();
 
-        if let (Some(p), Some(q)) = (at, local) {
+        let mine = crate::terrain_parts::Pointer { over: over && free && !taking, pressed, down, right, shift: m.shift };
+        let mine = self.parts_3d(&cam, rect, local, &mine);
+        if let (Some(p), Some(q), false) = (at, local, mine) {
             if right && matches!(self.ui.press3, Some(Press3::Held)) {
                 // Blender: a right click lets go of the drag.
                 self.edit(Command::CancelHeld);

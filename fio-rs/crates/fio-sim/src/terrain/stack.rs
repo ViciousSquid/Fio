@@ -9,6 +9,8 @@
 //! highest ground at a place is the ground, and its sides are cliffs down
 //! to the terrain below.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use fio_physics::WallPush;
 
 use super::{TerraceMode, Terrain, TerrainSet};
@@ -19,6 +21,14 @@ const STEP: f64 = 18.0;
 const DEEP: f64 = 64.0;
 /// How finely a shot's way through a side is looked at.
 const LOOK: f64 = 4.0;
+
+static OPEN_EDGES: AtomicBool = AtomicBool::new(false);
+
+/// For the tests that compare with Python, whose terrains have no walls:
+/// from now on none in this process has.
+pub fn open_edges() {
+    OPEN_EDGES.store(true, Ordering::Relaxed);
+}
 
 /// The walls round a solid terrain.
 #[derive(Clone, Debug)]
@@ -53,6 +63,9 @@ impl TerrainSet {
     /// Each terrain's walls, worked out once.
     pub(super) fn sides(&self) -> &[Option<Side>] {
         self.sides.get_or_init(|| {
+            if OPEN_EDGES.load(Ordering::Relaxed) {
+                return vec![None; self.terrains.len()];
+            }
             let frames = self.frames();
             let side = |(t, f): (&Terrain, &super::frame::Frame)| {
                 if !(t.enabled && t.solid) {

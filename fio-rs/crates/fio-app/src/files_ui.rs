@@ -19,6 +19,7 @@ pub(crate) enum FileFor {
     ExportPackage,
     DebugTables,
     Heightmap,
+    ExportHeightmap,
     ImportStamps,
     ExportStamps,
 }
@@ -97,6 +98,14 @@ impl App {
         self.ask_file(FileDialog::open("Load Heightmap Image", &folder, &[kind, ANY], self.map_places()), FileFor::Heightmap);
     }
 
+    pub(crate) fn ask_heightmap_export(&mut self) {
+        let kind = FileKind { label: "PNG image", extensions: &["png"] };
+        let folder = user_paths::map_dialog_dir(&self.root, self.ed.path.as_deref(), true);
+        let map = self.ed.path.as_ref().and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned()));
+        let name = format!("{}_heightmap.png", map.unwrap_or_else(|| "terrain".into()));
+        self.ask_file(FileDialog::save("Export Heightmap", &folder.join(name), &[kind], self.map_places()), FileFor::ExportHeightmap);
+    }
+
     pub(crate) fn ask_stamps(&mut self, save: Option<&str>) {
         let kind = FileKind { label: "Terrain paint", extensions: &["paint", "terrainstamps", "stamp"] };
         let folder = user_paths::map_dialog_dir(&self.root, self.ed.path.as_deref(), save.is_some());
@@ -129,6 +138,7 @@ impl App {
             FileFor::ExportPackage => self.export_package(path),
             FileFor::DebugTables => self.debug_tables_to(&path),
             FileFor::Heightmap => self.load_heightmap(&text),
+            FileFor::ExportHeightmap => self.export_heightmap(&text),
             FileFor::ImportStamps => self.import_stamps(&text),
             FileFor::ExportStamps => self.export_stamps(&text),
         }

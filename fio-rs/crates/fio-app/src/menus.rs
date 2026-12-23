@@ -960,7 +960,7 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("Shift+Space", "Clone the selection: the copies follow the cursor until a click (Esc puts them away)"),
     ("[ / ]", "Grid smaller / larger; the terrain brush's size while it is out (Shift: its strength)"),
     ("1 / 2", "Select tool / Brush tool"),
-    ("3 / 4 / 5", "Edit the selected brushes' vertices / edges / faces (Ctrl on an edge in Vertex mode adds a corner)"),
+    ("3 / 4 / 5", "Edit the selected brushes' or terrain's vertices / edges / faces (Ctrl on a brush's edge in Vertex mode adds a corner)"),
     ("R", "The 3D gizmo: Move, Rotate, Scale (Ctrl while dragging: the grid the other way)"),
     ("Shift+R", "Rotate the selection in a 2D view"),
     ("X, then Enter / Shift+Enter", "Clip: two points in a 2D view, then cut / split"),

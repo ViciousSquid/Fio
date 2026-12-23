@@ -307,6 +307,8 @@ fn audio_and_maps_as_python() {
     }
     let maps: Vec<&str> = arr(f.get("maps").unwrap()).iter().map(s).collect();
     let mut got = ab::maps_list(&root().join("maps"));
+    // Newer than the fixture.
+    got.retain(|m| m != "Terrain_Stacked_Test.json");
     if got.is_empty() {
         got.push("No maps found".into());
     }

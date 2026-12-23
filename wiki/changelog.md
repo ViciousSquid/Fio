@@ -26,6 +26,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **A simpler Terrain Editor.** Four tabs (Shape, Look, Grass, Place) in place of seven, with sections that fold and only the settings that do something. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#editor-panel)
 - **Strata walls for Blocks terrain.** The rock layers at a terrain's edge now have a blocky version: whole blocks of sandstone, shale and chalk, with fossils and gold. Switch it on under *Look > Strata*; `Terrain_Test_medium` shows it. In both kinds the top layer is now the ground's own grass, sand or snow, fading into the rock below. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Terrain on top of terrain.** Right-click a terrain in the Scene Hierarchy > **Add Terrain on Top** for a raised plateau with cliffs. `Terrain_Stacked_Test` shows one, with ramps and cut steps up to it. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#terrains-in-a-map)
+- **Vertex, Edge and Face tools work on terrain.** Select a terrain, press `3`, `4` or `5`, and drag a point, an edge or a square up or down. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#vertices-edges-and-faces)
+- **Export a heightmap** from the Terrain Editor: a 16-bit greyscale picture of the ground, black lowest and white highest. Loading one keeps all its shades. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#heightmap-overlay)
 - **Strata walls are solid.** They stop the player, monsters, props and shots. You used to be lifted straight to the top.
 - **Terrain is see-through from below.** Its underside and the insides of its walls are not drawn.
 - **Panels on a second monitor.** Drag a panel by its title past the edge of the window and it gets a window of its own. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
@@ -1147,7 +1149,7 @@ Breaking changes and upgrade notes
 
 ### v1.3.1.0
 
-* **NEW:** [LogicKeyValueStore](https://github.com/ViciousSquid/Fio/wiki/LogicKeyValueStore) — persists up to 25 key/value pairs across map transitions
+* **NEW:** [LogicKeyValueStore](https://github.com/ViciousSquid/Fio/wiki/LogicState) (LogicState since 4.0) — persists up to 25 key/value pairs across map transitions
 
 **Optimizations:**
 * Vectorized brush frustum culling with NumPy (replaced per-brush Python loop)

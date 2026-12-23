@@ -306,6 +306,7 @@ fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
 /// The Play session: its grid holds what Python's Soma grid holds (the
 /// angled brushes baked, the terrain, the solid curves' meshes).
 fn session_for(level: &str) -> PlaySession {
+    fio_sim::terrain::stack::open_edges();
     let root = workspace_root();
     let mut world = load_world(&root.join("..").join(level)).unwrap();
     PlaySession::start_in(&mut world, &root.join("..")).unwrap()

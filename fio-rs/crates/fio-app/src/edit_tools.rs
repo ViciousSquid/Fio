@@ -35,6 +35,11 @@ impl App {
         if mode != ComponentMode::Object {
             self.set_sculpting(false);
         }
+        if self.terrain_has_parts() {
+            // (The editor itself knows of brushes alone.)
+            self.edit_now(Command::SetComponentMode(mode));
+            return self.say_terrain_mode(mode);
+        }
         self.edit(Command::SetComponentMode(mode));
     }
 
@@ -87,7 +92,7 @@ impl App {
         if !esc || self.looking() {
             return;
         }
-        let used = if self.ui.link.take().is_some() || self.drop_terrain_pull() {
+        let used = if self.ui.link.take().is_some() || self.drop_terrain_pull() || self.drop_parts() {
             true
         } else if self.ed.held().is_some() {
             self.edit(Command::CancelHeld);

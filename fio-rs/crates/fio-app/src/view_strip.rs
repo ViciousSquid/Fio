@@ -91,6 +91,20 @@ impl App {
             ];
             return Some(Shown { label: "Clip".into(), groups: if say.is_none() { groups } else { Vec::new() }, say, leave: true });
         }
+        let mode = self.ed.manip.mode;
+        let part = |icon, m, tip| Button { text: "", icon: Some(icon), on: mode == m, tip, act: Act::Part(m) };
+        if self.terrain_has_parts() {
+            let groups = vec![Group {
+                colour: TOOLS,
+                lead: None,
+                buttons: vec![
+                    part("assets/comp_vertex.png", ComponentMode::Vertex, "Vertex mode (3 or Shift+V)\nDrag a point of the terrain up or down. Its points are as far apart as the grid"),
+                    part("assets/comp_edge.png", ComponentMode::Edge, "Edge mode (4 or Shift+E)\nDrag an edge of the terrain up or down"),
+                    part("assets/comp_face.png", ComponentMode::Face, "Face mode (5 or Shift+F)\nDrag a square of the terrain up or down (with Blocks, straight up)"),
+                ],
+            }];
+            return Some(Shown { label: "Terrain".into(), groups, say: None, leave: false });
+        }
         let first = self.ed.selection.first()?;
         let brushes = self.ed.selection.iter().filter(|o| matches!(o, ObjectRef::Brush(_))).count();
         let n = self.ed.selection.len();
@@ -102,7 +116,6 @@ impl App {
             _ if brushes == n => format!("{n} brushes"),
             _ => format!("{n} selected"),
         };
-        let mode = self.ed.manip.mode;
         let gizmo = |m: GizmoMode, tip| Button { text: m.name(), icon: None, on: mode == ComponentMode::Object && self.ed.gizmo_mode() == m, tip, act: Act::Gizmo(m) };
         let mut groups = vec![Group {
             colour: ARRANGE,
@@ -114,7 +127,6 @@ impl App {
             ],
         }];
         if brushes > 0 {
-            let part = |icon, m, tip| Button { text: "", icon: Some(icon), on: mode == m, tip, act: Act::Part(m) };
             groups.push(Group {
                 colour: TOOLS,
                 lead: None,

@@ -106,6 +106,7 @@ impl App {
         }
         // A new corner in hand has no place in a brush yet.
         out.points.extend(m.components.iter().filter(|c| c.indices.is_empty() && c.plane.is_none()).map(|c| (c.position, true)));
+        self.part_handles(&mut out);
         out
     }
 

@@ -54,6 +54,7 @@ pub(crate) struct Shown {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ask {
     Heightmap,
+    ExportHeightmap,
     ImportStamps,
     ExportStamps,
     Rename,
@@ -76,6 +77,8 @@ pub(crate) struct TerrainUi {
     heightmap: Option<(u64, String)>,
     ask: Option<(Ask, String)>,
     pub brush: crate::terrain_brush::Brush,
+    /// Vertex, Edge and Face modes on it.
+    pub parts: crate::terrain_parts::Parts,
 }
 
 type Edits = Vec<(&'static str, u64, Box<dyn FnOnce(&mut Map)>)>;
@@ -668,7 +671,10 @@ pub(crate) fn slide(ui: &mut Ui, r: Rect, id: Id, v: f64, [lo, hi, step]: [f64; 
 fn heights_of(image: image::DynamicImage) -> (usize, usize, Vec<f32>) {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let gray = |l: u32| l as f32 / 255.0;
-    let heights = if image.color().has_color() {
+    let heights = if matches!(image.color(), image::ColorType::L16 | image::ColorType::La16) {
+        // Every shade it has (Python keeps 256 of them).
+        image.into_luma16().pixels().map(|p| p.0[0] as f32 / 65535.0).collect()
+    } else if image.color().has_color() {
         let rgb = image.into_rgb8();
         let luma = |p: &image::Rgb<u8>| {
             let [r, g, b] = p.0.map(u32::from);
@@ -771,6 +777,7 @@ impl App {
     pub(crate) fn select_terrain(&mut self, i: usize) {
         if self.ui.terrain.active != i {
             self.leave_stroke();
+            self.drop_parts();
             self.ui.terrain.brush.stamps.clear();
         }
         self.ui.terrain.active = i;
@@ -1310,10 +1317,15 @@ impl App {
             let has = s.heightmap.is_some();
             f.note("A greyscale image that raises the ground: white is high, black is low.");
             let r = f.line(28.0);
-            let all = [("Load Image…", ""), ("Clear", "")];
-            let all = if has { &all[..] } else { &all[..1] };
+            let all = [
+                ("Load Image…", ""),
+                ("Export…", "Save the ground as it is now as a greyscale image: black where it is lowest, white where it is highest"),
+                ("Clear", "Take the loaded image off"),
+            ];
+            let all = if has { &all[..] } else { &all[..2] };
             match buttons(f.ui, Rect::from_min_size(r.min, vec2(126.0 * all.len() as f32, r.height())), all, true) {
                 Some(0) => self.ui.terrain.ask = Some((Ask::Heightmap, String::new())),
+                Some(1) => self.ui.terrain.ask = Some((Ask::ExportHeightmap, String::new())),
                 Some(_) => {
                     self.ui.terrain.heightmap = None;
                     f.put("Clear Heightmap", "clear", |r| {
@@ -1346,6 +1358,30 @@ impl App {
         f.end();
     }
 
+    /// The edited terrain's ground, as an image to load again or to take to
+    /// another program.
+    pub(crate) fn export_heightmap(&mut self, path: &str) {
+        self.sim_home();
+        self.scene.terrain.settle(&self.ed.world);
+        let mut full = self.root.join(path);
+        if full.extension().is_none() {
+            full.set_extension("png");
+        }
+        let Some((_, t)) = self.ground_shown() else {
+            return self.terrain_toast(ToastLevel::Error, "The terrain is switched off: there is no ground to export");
+        };
+        let made = fio_sim::terrain::export::height_image(t);
+        match made.and_then(|m| std::fs::write(&full, &m.png).map(|()| m).map_err(|e| e.to_string())) {
+            Ok(m) => {
+                let ([w, h], [low, high]) = (m.size, m.range);
+                let name = full.file_name().unwrap_or_default().to_string_lossy();
+                let text = format!("{name}: {w}×{h} px, black at {low:.0}, white at {high:.0}. Loaded again, its Strength is {:.0}", high - low);
+                self.terrain_toast(ToastLevel::Success, &text);
+            }
+            Err(e) => self.terrain_toast(ToastLevel::Error, &format!("Could not export the heightmap: {e}")),
+        }
+    }
+
     /// `load_heightmap_image`.
     pub(crate) fn load_heightmap(&mut self, path: &str) {
         let full = self.root.join(path);
@@ -1375,7 +1411,7 @@ impl App {
 
     pub(crate) fn ask_terrain(&mut self, what: Ask) {
         let text = match what {
-            Ask::Heightmap => String::new(),
+            Ask::Heightmap | Ask::ExportHeightmap => String::new(),
             Ask::Rename => self.active_terrain().map_or(String::new(), |i| {
                 let list = records(&self.ed.world);
                 list[i]
@@ -1405,6 +1441,7 @@ impl App {
         let name = || std::path::Path::new(&text).file_name().unwrap_or_default().to_string_lossy().into_owned();
         match what {
             Ask::Heightmap => return self.ask_heightmap(),
+            Ask::ExportHeightmap => return self.ask_heightmap_export(),
             Ask::ImportStamps => return self.ask_stamps(None),
             Ask::ExportStamps => return self.ask_stamps(Some(&name())),
             Ask::Rename => {}
@@ -1952,6 +1989,35 @@ fn view_planes(cam: &crate::gfx::Camera, aspect: f32) -> [[f64; 4]; 6] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exported_heightmap_loads_as_the_same_ground() {
+        let mut r = edit::new_terrain("a");
+        for (key, v) in [("chunk_size", 256.0), ("mesh_scale", 1.0)] {
+            edit::set_value(&mut r, key, Some(Value::Float(v)));
+        }
+        edit::set_bounds(&mut r, [-1, 0, -1, 1]);
+        let t = fio_sim::terrain::Terrain::from_dict(&r).unwrap();
+        let made = fio_sim::terrain::export::height_image(&t).unwrap();
+        assert_eq!(made.size, [129, 193]);
+        let [low, high] = made.range;
+        assert!(high - low > 5.0, "{low} {high}: not flat");
+        let image = fio_sim::pictures::load(&made.png).unwrap();
+        assert_eq!(image.color(), image::ColorType::L16);
+        let (w, h, heights) = heights_of(image);
+        assert_eq!((heights.iter().copied().fold(1.0, f32::min), heights.iter().copied().fold(0.0, f32::max)), (0.0, 1.0));
+        // In place of the biome's: the same hills, as high.
+        let mut again = r.clone();
+        for (key, v) in [("heightmap_blob", encode(w, h, &heights)), ("heightmap_strength", Value::Float(high - low)), ("heightmap_blend", "replace".into())] {
+            edit::set_value(&mut again, key, Some(v));
+        }
+        let b = fio_sim::terrain::Terrain::from_dict(&again).unwrap();
+        let off = b.height_at_safe(0.0, 0.0).unwrap() - t.height_at_safe(0.0, 0.0).unwrap();
+        for (x, z) in [(-256.0, -256.0), (-100.0, 340.0), (64.0, -32.0), (200.0, 480.0), (4.0, 8.0)] {
+            let gone = b.height_at_safe(x, z).unwrap() - t.height_at_safe(x, z).unwrap() - off;
+            assert!(gone.abs() < 0.02, "({x}, {z}): {gone} off");
+        }
+    }
 
     #[test]
     fn a_heightmap_is_the_file_numpy_saves() {

@@ -3318,3 +3318,12 @@ player, props, monsters' steps and shots through `fio_physics::Terrain`'s `side_
 off an edge and down, and from the lower foot to the upper top by ramp brushes and by Subtract's steps, in blocks and smooth,
 on `maps/Terrain_Stacked_Test.json` too. Not done: the navigation mesh doesn't know that smooth walls lean out past the edge;
 the sides of a hole cut *within* a terrain are still ground, so a player is lifted up them, as in Python.
+
+**Terrain's vertices, edges and faces, and heightmap export (owner, 2026-12-23).** `fio-sim::terrain::parts` (a grid of points no
+finer than a block or a 48th of a chunk; what is written is sculpt) and `fio-app::terrain_parts` (3D, Front and Side drag; Top
+chooses). Only the selection matters, not whether the Terrain Editor is open. `terrain::export::height_image`: a pixel for each
+sculpt cell, 4097 a side at most; loaded again with Replace and the Strength told, it is the same ground
+(`an_exported_heightmap_loads_as_the_same_ground`). Both tried on screen, smooth and in blocks.
+
+Tests that compare play with Python (`rigid_world`, `savegame`) switch strata walls off (`terrain::stack::open_edges`), which
+Python has not: the player of `Topdown_example` walks off its edge and now slides down the leaning cliff.

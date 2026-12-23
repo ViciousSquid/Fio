@@ -655,7 +655,9 @@ impl App {
             self.clone_sel();
         }
         if k(Modifiers::NONE, Key::Delete) || k(Modifiers::NONE, Key::Backspace) {
-            self.edit(Command::Delete);
+            if !self.clear_parts() {
+                self.edit(Command::Delete);
+            }
         }
         if k(Modifiers::CTRL, Key::Tab) {
             // MainWindow.cycle_2d_view: the next 2D tab (Hammer: the next
@@ -1477,6 +1479,9 @@ impl App {
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
         let fresh = pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press && !self.carrying();
+        let mine = crate::terrain_parts::Pointer { over: hovered && !resizing && !linking && !curves_press && self.ui.pressing.is_none(), pressed: fresh, down, right: sec_pressed, shift: mods.shift };
+        let resizing = resizing || self.parts_2d(kind, ptr.map(to_w), zoom, &mine);
+        let fresh = fresh && !resizing;
         let resizing = resizing || self.pull_terrain(ui, kind, ptr.map(to_w), fresh, down, zoom);
         if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);

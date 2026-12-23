@@ -147,6 +147,10 @@ A heightmap image is read as greyscale, black 0 to white 1, and stretched over t
 
 `heightmap_strength` defaults to 100.0. The pixel array itself is saved in the map (`heightmap_blob`), not the image path.
 
+A 16-bit greyscale image keeps all its 65,536 shades (*new in 4.0*; 3.6 reads 256). With 256, a high mountain has visible steps.
+
+**Exporting** (*new in 4.0*): **Export…**, beside **Load Image…**, saves the ground as it is now as a heightmap, also called a height sheet or heightfield: a 16-bit greyscale PNG, black at the lowest point and white at the highest. Sculpting, cuts and steps are in it; grass, paint and other terrains are not. There is a pixel for every 4 units (the sculpt grid), up to 4097 a side. The Console then says how high black and white are, and the **Strength** that gives the same hills again: load it with that and **Blend: Replace**, on a terrain without sculpting.
+
 ### CSG subtraction
 
 `Terrain.csg_subtractions` is a list of world-space boxes `[min_x, min_y, min_z, max_x, max_y, max_z]`. Because the terrain is a heightfield, a cut can only lower the surface: a sample inside the box's XZ footprint whose current height is strictly between `min_y` and `max_y` is lowered to `min_y`.
@@ -318,7 +322,7 @@ The panel edits the active terrain. *New in 4.0:* it has four tabs down its left
 | Mountains | A switch; *Scale* (0.001..0.05), *Strength* (0..2), *Sharpness* (0..1) |
 | Valleys | A switch; *Scale* (0.001..0.02), *Depth* (0..1) |
 | Plateaus | A switch; *Scale* (0.001..0.02), *Strength* (0..1.5), *Flatness* (0..1) |
-| Heightmap | *Load Image…* (png, jpg, bmp, tga, webp, gif), *Clear*, *Strength* (1..2000), *Blend* (Add / Replace). The last two are saved with the image, so they show once one is loaded |
+| Heightmap | *Load Image…* (png, jpg, bmp, tga, webp, gif), *Export…* (16-bit greyscale PNG), *Clear*, *Strength* (1..2000), *Blend* (Add / Replace). The last two are saved with the image, so they show once one is loaded |
 
 A lower *Scale* makes the hills larger and further apart.
 
@@ -338,6 +342,19 @@ A lower *Scale* makes the hills larger and further apart.
 **Place**: *Size* (1×1 to 11×11 chunks, and *Double* for twice as far each way), *Edges* (each edge's own chunk, −20..20), *Scale* (1x to 16x), *Position* (X and Z −10000..10000, Y −2000..2000), *Join width* (0.25..8 chunks), *On top*, *Solid*. Big World's "Fill world with terrain" owns the size while it is on.
 
 3.6's *Vertices per Chunk* is gone: it changed nothing, there or here. A map keeps its `base_resolution`.
+
+## Vertices, edges and faces
+
+*New in 4.0.* The **Vertex**, **Edge** and **Face** tools work on a terrain as on a brush. Select a terrain (click it, or its row in the Scene Hierarchy), then press `3`, `4` or `5`, or use the buttons over the 3D view. The Terrain Editor needn't be open.
+
+- **Handles** show round the pointer. They are as far apart as the grid (`[` and `]`), but no closer than a block, or than the ground is drawn.
+- **Drag** one up or down. With Snap to Grid it stops at the grid's heights. The Console tells the height when you let go.
+- **Vertex** makes a peak or a dip, **Edge** a ridge or a ditch, **Face** a flat top with sloping sides. With Blocks a face goes straight up or down.
+- **Shift+click** adds more, or takes one away. They all move together.
+- **In the Top view** a click chooses; drag from the Front or Side view, or in 3D.
+- **Delete** takes the sculpting away under those chosen. **Esc** or a right click cancels a drag.
+
+They only go up and down: a terrain has one height at each place, so it can't have an overhang. What they change is the sculpt, so *Clear Sculpt* clears it too. A locked terrain has no handles.
 
 ## Sculpting and stamping
 

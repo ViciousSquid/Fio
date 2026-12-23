@@ -401,6 +401,7 @@ Written from `EditorState._logic_graph_positions`, which the graph window update
 | `csg_subtractions` (list of lists) | When terrain cuts exist |
 | `paint_file` | `true` on `terrain_data` when the map has a paint file holding terrain paint |
 | `heightmap_blob` (base64 of a NumPy `.npy` array), `heightmap_strength`, `heightmap_blend` | When a heightmap is loaded |
+| `stacked` (`true`) | When the terrain lies on top of others (*new in 4.0*; 3.6 ignores it) |
 
 The paint (`texture_paint`, `texture_paint_resolution`, `paint_stamps`, `texture_paint_base`) is not written to the map: it goes to `<map name>.paint` beside it (format `terrain_paint`), the other terrains' paint keyed by terrain id. A map saved before paint moved out still carries those keys and they are read.
 

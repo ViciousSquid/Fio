@@ -71,11 +71,12 @@ The picture is of version 3.6. In 4.0 the buttons are in coloured groups with a 
 
 | When | What it has |
 | --- | --- |
+| **A terrain is selected** | Vertex (3), edge (4) and face (5) editing. |
 | **A brush is selected** | **Move**, **Rotate** and **Scale**; vertex (3 or Shift+V), edge (4 or Shift+E) and face (5 or Shift+F) editing; **Room** and **Hollow**. |
 | **Something else is selected** | **Move**, **Rotate** and **Scale**. |
 | **The Clip tool is on** | Which side to keep (**This side**, **Other side** or **Both**), **Cut** and **Start again**. The side that stays is marked in the 2D view. |
 
-- **Vertex, edge and face editing:** drag a corner, an edge or a face of the selected brush. Ctrl-drag shears a face.
+- **Vertex, edge and face editing:** drag a corner, an edge or a face of the selected brush. Ctrl-drag shears a face. On a terrain they go up and down: [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#vertices-edges-and-faces).
 - **Room** asks for a wall thickness, hollows the brush into six walls, and hangs lights from the ceiling (one for every 1024 × 1024 units of floor).
 - **Hollow** makes a hollow shell of the thickness you choose, without lights.
 

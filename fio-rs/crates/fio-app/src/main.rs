@@ -159,6 +159,7 @@ mod savegame_ui_tests;
 mod settings_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
+mod terrain_parts;
 mod sheet2d;
 mod ui;
 mod view2d_tools;
