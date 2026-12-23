@@ -53,6 +53,7 @@ jobs:
             tests
             tools
             player
+            wiki
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
@@ -125,7 +126,7 @@ jobs:
     # The owner's Mac only for a run started by hand: this repository is
     # public, and a pull request's code must not run on it.
     runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       # Maps and fixtures exactly as committed (no CRLF on Windows).
       - run: git config --global core.autocrlf false
@@ -140,6 +141,7 @@ jobs:
             assets
             plugins
             cutscenes
+            wiki
           sparse-checkout-cone-mode: true
 
       # The owner's Mac: Rust in a folder of the runner's own, so neither its
@@ -161,6 +163,15 @@ jobs:
       - name: Run the portable-maths tests and simulation digests
         working-directory: fio-rs
         run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
+
+      # What a game's own code and a stranger's files may do, monsters finding
+      # their way, and a whole match of the example game from its package.
+      - name: Test the sandbox, files and paths, navigation and the example game
+        working-directory: fio-rs
+        run: |
+          cargo test --no-fail-fast -p fio-game -p fio-format -p fio-nav -p fio-json
+          cargo test --no-fail-fast -p fio-sim --test navigation --test save_hostile --test map_hostile --test nav_hostile
+          cargo test --no-fail-fast -p fio-app --bins --lib
 
       # The system's menu bar, driven on the main thread (native_menu.rs).
       - name: Test the macOS menu bar
