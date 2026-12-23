@@ -28,6 +28,9 @@ fn reach(v: &Value) -> u64 {
     ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
 )]
 fn trace_parity_does_not_regress() {
+    // (The players of Terrain_Test_small2 and Topdown_example walk off their
+    // terrains, which have no walls in Python.)
+    fio_sim::terrain::stack::open_edges();
     let files = fixtures();
     if files.is_empty() {
         eprintln!("skipped: no trace fixtures (run diff/python/emit_trace_fixtures.py)");

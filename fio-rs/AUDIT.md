@@ -1,6 +1,6 @@
 # For the audit: Fio 4.0, frozen 23 December 2026
 
-**The frozen build is `2db7d6ca`.** Later commits only change documents, unless said here. (The one after it took the `wiki/` folder out, with the console test that read a page of it; nothing in Fio itself.) It takes the place of `a58bff66`; what
+**The frozen build is `2db7d6ca`.** Later commits only change documents, unless said here. (The one after it took the `wiki/` folder out, with the console test that read a page of it; the next made `fio-diff/tests/trace.rs`, which compares with Python, allow for terrain's solid walls, as two other tests did. Nothing in Fio itself.) It takes the place of `a58bff66`; what
 came between, `git log a58bff66..2db7d6ca`, all asked for by the owner:
 
 | | Where |
