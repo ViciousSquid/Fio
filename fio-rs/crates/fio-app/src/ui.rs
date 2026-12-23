@@ -683,10 +683,11 @@ impl App {
         if k(Modifiers::NONE, Key::G) {
             self.ui.ground_grid = !self.ui.ground_grid;
         }
-        if k(Modifiers::NONE, Key::OpenBracket) {
+        // (In Play they step through the navigation shown: `nav_show.rs`.)
+        if !self.playing() && k(Modifiers::NONE, Key::OpenBracket) {
             self.edit(Command::GridHalve);
         }
-        if k(Modifiers::NONE, Key::CloseBracket) {
+        if !self.playing() && k(Modifiers::NONE, Key::CloseBracket) {
             self.edit(Command::GridDouble);
         }
         if let Some(v) = self.ui.hovered_view {
@@ -1109,6 +1110,7 @@ impl App {
             // indicators, the death and level-complete screens, messages.
             let point = resp.interact_pointer_pos().or(resp.hover_pos()).filter(|p| one.contains(*p));
             let mut clicked = resp.clicked();
+            self.nav_show_view(ui, one, two.map(|(_, half)| half));
             self.draw_big_world(&painter, one);
             self.console_pick_frame(&painter, one, point);
             if let Some(cam) = self.play_cam {
