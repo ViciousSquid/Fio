@@ -585,16 +585,26 @@ pub fn cutscene_file_path(root: &Path, filename: &str) -> Option<PathBuf> {
 /// `_load_cutscene_file`: the document, when it is a dict with a `camera`
 /// list. The played package's cutscenes come before the project's.
 pub fn load_cutscene_file(root: &Path, filename: &str) -> Option<Map> {
+    read_cutscene_file(root, filename).ok()
+}
+
+/// [`load_cutscene_file`], or what the console says is wrong with it.
+fn read_cutscene_file(root: &Path, filename: &str) -> Result<Map, String> {
+    let bad = |e: String| format!("FAILED: '{filename}' could not be loaded: {e}");
     let doc = match fio_format::package_session::cutscene(root, filename) {
         Some(doc) => doc,
         None => {
-            let bytes = std::fs::read(cutscene_file_path(root, filename)?).ok()?;
-            fio_json::parse_bytes(&bytes).ok()?
+            let path = cutscene_file_path(root, filename)
+                .ok_or_else(|| format!("FAILED: '{filename}' not found or outside cutscenes/"))?;
+            let bytes = std::fs::read(path).map_err(|e| bad(e.to_string()))?;
+            fio_json::parse_bytes(&bytes).map_err(|e| bad(e.to_string()))?
         }
     };
     match doc {
-        Value::Object(m) if m.get("camera").is_some_and(|c| c.as_array().is_some()) => Some(m),
-        _ => None,
+        Value::Object(m) if m.get("camera").is_some_and(|c| c.as_array().is_some()) => Ok(m),
+        _ => Err(format!(
+            "FAILED: '{filename}' is invalid (camera keyframes missing)"
+        )),
     }
 }
 
@@ -728,7 +738,7 @@ impl CutsceneRuntime {
                     }
                 }
             }
-            "lookat" => self.camera_look_at(cx, entity, param),
+            "lookat" => self.camera_look_at(cx, io, entity, param),
             _ => return false,
         }
         true
@@ -750,25 +760,33 @@ impl CutsceneRuntime {
     }
 
     /// `camera_look_at`.
-    fn camera_look_at(&mut self, cx: &mut Cx<'_>, entity: Handle, param: &str) {
+    fn camera_look_at(
+        &mut self,
+        cx: &mut Cx<'_>,
+        io: &mut dyn CutsceneIo,
+        entity: Handle,
+        param: &str,
+    ) {
+        let name = thing_props(cx.world, entity).map_or_else(String::new, |p| text(p, "name"));
+        let mut say = |what: &str| io.log("IO", &format!("LogicCamera '{name}': {what}"));
         let Some(cs) = self.state.as_mut().filter(|s| s.entity == entity) else {
-            return;
+            return say("LookAt ignored because the camera is not active.");
         };
         let target_ref = param.trim();
         if target_ref.is_empty() {
-            return;
+            return say("LookAt requires a target name or UUID.");
         }
         let Some(target) = cx
             .index
             .find_by_id(cx.world, target_ref)
             .or_else(|| cx.index.find_by_name(target_ref))
             .and_then(|e| cx.index.object(e))
+            .filter(|&o| entity_pos(cx, o).is_some())
         else {
-            return;
+            return say(&format!(
+                "LookAt target '{target_ref}' not found or has no position."
+            ));
         };
-        if entity_pos(cx, target).is_none() {
-            return;
-        }
         let return_time =
             match thing_props(cx.world, entity).and_then(|p| p.get("lookat_return_time")) {
                 None => 5.0,
@@ -778,6 +796,11 @@ impl CutsceneRuntime {
             p.lookat_target = Some(target);
             p.lookat_return_remaining = (return_time != 0.0).then_some(return_time);
         }
+        let long = match return_time {
+            0.0 => "indefinitely".to_string(),
+            t => format!("for {}s", crate::sky_cycle::py_g(t)),
+        };
+        say(&format!("focusing on '{target_ref}' {long}"));
     }
 
     /// `camera_start(entity, param, logic)`.
@@ -796,8 +819,9 @@ impl CutsceneRuntime {
         };
         let file = text(props, "cutscene_file").trim().to_string();
         if !file.is_empty() {
-            let Some(mut data) = load_cutscene_file(cx.root, &file) else {
-                return;
+            let mut data = match read_cutscene_file(cx.root, &file) {
+                Ok(data) => data,
+                Err(why) => return io.log("Cutscene", &why),
             };
             // Images only from the project's assets/ folder: the rest are
             // dropped here, at load.
@@ -825,7 +849,11 @@ impl CutsceneRuntime {
                 .unwrap_or("")
                 .to_string();
             let Some(node) = cx.index.find_path_node(cx.world, &target) else {
-                return;
+                let name = text(props, "name");
+                return io.log(
+                    "IO",
+                    &format!("LogicCamera '{name}': path_target '{target}' not found — aborting start."),
+                );
             };
             let origin = cx
                 .world
@@ -1301,6 +1329,10 @@ impl CutsceneRuntime {
                 .unwrap_or_default()
         };
         let Some(node) = cx.index.find_path_node(cx.world, &p.current_node) else {
+            io.log(
+                "IO",
+                &format!("CinematicCamera: node '{}' not found — aborting", p.current_node),
+            );
             self.state = None;
             io.fire_output(self, cx, entity, "OnFinished", None);
             return;

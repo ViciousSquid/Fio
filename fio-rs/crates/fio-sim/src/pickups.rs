@@ -58,12 +58,12 @@
 //! held body turns by the hold). A held physics brush goes through a
 //! portal as a held Prop does.
 //!
+//! `Prop._carry_before_collect` has no counterpart: a Prop loaded already
+//! collected keeps its authored `carry_enabled` (`fio_entities::prop`), and
+//! what is collected is never carried.
+//!
 //! ## Not ported
 //!
-//! * `Prop._carry_before_collect`: a Prop authored already collected has
-//!   `carry_enabled` forced off when it is loaded, and Python puts the
-//!   authored value back at Play start; the loaded record no longer has it,
-//!   so it stays off.
 //! * The `prop_collected` plugin event and `drop_interceptor` (there is no
 //!   plugin to hear them); `collect_prop`'s `grant` and `collector`.
 
@@ -377,8 +377,8 @@ struct Fall {
 /// `_WORLD_DOWN`.
 const WORLD_DOWN: [f64; 3] = [0.0, -1.0, 0.0];
 
-/// Where the player sees from and which way (`tick`'s `eye`, `_forward`):
-/// in their gravity frame when they have one.
+/// Where the player sees from and which way (`tick`'s `eye`, `_forward`;
+/// `LogicCombat._aim`): in their gravity frame when they have one.
 pub(crate) fn view_of(player: &fio_physics::Player) -> ([f64; 3], [f64; 3]) {
     use fio_physics::gravity_frame as frame;
     if frame::has_view_basis(player) {
@@ -386,7 +386,15 @@ pub(crate) fn view_of(player: &fio_physics::Player) -> ([f64; 3], [f64; 3]) {
         let (f, _) = frame::view_vectors(player.angle, player.pitch, player.gravity_frame.as_ref());
         return ([eye.x as f64, eye.y as f64, eye.z as f64], f);
     }
-    let (angle, pitch) = (player.angle, player.pitch);
+    world_view_of(player, player.pitch)
+}
+
+/// [`view_of`] with the world's up, the view tilted by `pitch`.
+pub(crate) fn world_view_of(
+    player: &fio_physics::Player,
+    pitch: f64,
+) -> ([f64; 3], [f64; 3]) {
+    let angle = player.angle;
     (
         [
             player.pos.x as f64,
@@ -2544,6 +2552,28 @@ mod tests {
     }
 
     /// tests/test_prop_runtime.py::test_non_physics_prop_still_falls_to_ground_on_drop,
+    /// tests/editor/test_models_are_props.py::test_resetting_collection_restores_the_authored_carry_setting:
+    /// as the map loads, through the entity classes.
+    #[test]
+    fn a_prop_authored_collected_is_carried_after_play_starts() {
+        let doc = r#"{"version":5,"brushes":[{"pos":[0,-8,0],"size":[2048,16,2048],"id":"floor"}],"things":[
+            {"type":"playerstart","pos":[0,48,0],"properties":{"name":"PlayerStart","primary":true,"angle":90}},
+            {"type":"prop_physics","pos":[0,88,-60],"properties":{"name":"C","render_mode":"billboard","sprite_size":[32,32],"physics_enabled":true,"carry_enabled":true,"collect_collected":true}}]}"#;
+        let registry = fio_entities::Registry::core(fio_entities::EntityEnv::default());
+        let mut cx = fio_entities::EntityContext::deterministic();
+        let doc = fio_json::parse(doc).unwrap();
+        let mut ids = fio_format::ids::SeqUuids { next: 0 };
+        let mut w = fio_world::load::load_map(&doc, &registry, &mut cx, &mut ids, String::new)
+            .unwrap()
+            .0;
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        step(&mut s, &mut w, true);
+        assert_eq!(s.players.hands.held_thing(), Some(w.things.handle(1)));
+    }
+
     /// test_holding_shows_only_e_drop_and_only_for_the_first_hold: a carry-enabled billboard
     /// is picked up with use, follows the hands, shows the drop hint once,
     /// and falls to the floor when put down.

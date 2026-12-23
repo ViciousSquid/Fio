@@ -7,13 +7,16 @@
 //! monster's head (`alert_icon`) is a readout of its behaviour state
 //! ([`icon_of`]), republished only when it changes.
 //!
-//! Not ported: BigWorld tiers (`tier_of(m) >= TIER_DISTANT`: every monster
-//! is resident), the
-//! perception log and the F7 debug lines.
+//! A monster in Big World's distant tier (still in the live region, past
+//! the activation radius) hears no shout and notices no body or shot, as in
+//! Python; a noise and a hurt reach it.
+//!
+//! Not ported: the perception log and the F7 debug lines.
 
 use fio_json::{Map, Value};
 use fio_math::det;
 use fio_math::Vec3;
+use fio_world::spatial::{SIM_TIER_KEY, TIER_DISTANT};
 use fio_world::{Handle, World};
 
 use crate::ai::{
@@ -989,6 +992,9 @@ impl MonsterAi {
 
     /// `_look_for_bodies(monster, st)`.
     fn look_for_bodies(&mut self, cx: &mut Cx, monster: Handle) {
+        if props(cx.world, monster).get(SIM_TIER_KEY).is_some_and(distant) {
+            return;
+        }
         let [hx, hy, hz] = pos64(cx.world, monster);
         let r_sq = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
         let mut eye = None;
@@ -1161,14 +1167,21 @@ impl MonsterAi {
     }
 }
 
-/// `props.get('awake', False)` and none of `dead`, `hidden`, `disabled`
-/// truthy: the record read once, not once per key.
+/// Whether a `_sim_tier` stamp is of a tier not simulated
+/// (`tier_of(m) >= TIER_DISTANT`).
+fn distant(tier: &Value) -> bool {
+    tier.as_i64().is_some_and(|t| t >= i64::from(TIER_DISTANT))
+}
+
+/// `props.get('awake', False)`, none of `dead`, `hidden`, `disabled` truthy
+/// and not [`distant`]: the record read once, not once per key.
 fn awake_and_about(p: &fio_json::Map) -> bool {
     let mut awake = false;
     for (k, v) in p.entries() {
         match &**k {
             "awake" => awake = v.truthy(),
             "dead" | "hidden" | "disabled" if v.truthy() => return false,
+            SIM_TIER_KEY if distant(v) => return false,
             _ => {}
         }
     }
