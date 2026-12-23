@@ -44,7 +44,9 @@ fn a_monster_spawned_as_another_thing_leaves_is_a_monster() {
             let lamp = named(&w, "lamp");
             assert_eq!(s.remove_objects(&mut w, &[ObjectRef::Thing(lamp)]), 1);
         }
-        let m = s.spawn_thing(&mut w, "Monster", [300.0, 64.0, 0.0], Map::new()).unwrap();
+        let m = s
+            .spawn_thing(&mut w, "Monster", [300.0, 64.0, 0.0], Map::new())
+            .unwrap();
         ticks(&mut s, &mut w, 4);
         assert!(
             s.monsters.handles().contains(&m),
@@ -73,7 +75,9 @@ fn the_start_reports_a_death_after_an_earlier_thing_is_removed() {
         ticks(&mut s, &mut w, 4);
         let fired = s.gameplay.state.outputs.take().unwrap();
         assert!(
-            fired.iter().any(|(name, output, _)| name == "Start" && output == "OnPlayerDeath"),
+            fired
+                .iter()
+                .any(|(name, output, _)| name == "Start" && output == "OnPlayerDeath"),
             "no OnPlayerDeath from the start (a thing removed first: {with_removal}): {fired:?}"
         );
     }
@@ -90,6 +94,9 @@ fn a_terrain_added_on_top_of_a_scaled_one_is_just_above_it() {
         let top = edit::on_top(&rec, "b").expect("one on top");
         let under = Terrain::from_dict(&rec).unwrap().own_range()[1];
         let over = Terrain::from_dict(&top).unwrap().own_range()[0];
-        assert!((over - (under + 32.0)).abs() <= 2.0, "Scale {scale}x: its lowest ground is at {over}, the highest under it at {under}");
+        assert!(
+            (over - (under + 32.0)).abs() <= 2.0,
+            "Scale {scale}x: its lowest ground is at {over}, the highest under it at {under}"
+        );
     }
 }

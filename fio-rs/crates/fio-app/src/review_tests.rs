@@ -1,9 +1,9 @@
 //! Faults found by the 4.0 review (REVIEW.md), each shown by a test that
 //! failed before it was mended.
 
-use crate::console_tests::thing;
 use super::menus::{Pending, A};
 use super::Dialog;
+use crate::console_tests::thing;
 use crate::{headless_app, App};
 use fio_editor::{Command, Editor};
 use std::path::PathBuf;
@@ -18,7 +18,12 @@ fn app(tag: &str) -> (App, PathBuf) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("maps")).unwrap();
     std::fs::write(dir.join("maps/one.json"), MAP).unwrap();
-    let ed = Editor::open(dir.join("maps/one.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    let ed = Editor::open(
+        dir.join("maps/one.json"),
+        fio_editor::default_registry(None),
+        crate::new_context(),
+    )
+    .unwrap();
     (headless_app(ed, dir.clone()), dir)
 }
 
@@ -34,13 +39,27 @@ fn save_asked_for_while_playing_writes_the_map_not_the_game() {
     a.toggle_play();
     assert!(a.playing());
     a.console_submit("delete imp");
-    assert!(fio_app::console::find_by_name(&a.ed.world, "imp").is_none(), "gone from the game");
+    assert!(
+        fio_app::console::find_by_name(&a.ed.world, "imp").is_none(),
+        "gone from the game"
+    );
     a.run(A::Exit);
-    assert!(matches!(a.ui.dialog, Dialog::Unsaved(Pending::Exit)), "it asks before it goes");
+    assert!(
+        matches!(a.ui.dialog, Dialog::Unsaved(Pending::Exit)),
+        "it asks before it goes"
+    );
     // The dialog's Save button.
     a.save_then(Some(Pending::Exit));
-    let on_disk = Editor::open(dir.join("maps/one.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
-    assert!(fio_app::console::find_by_name(&on_disk.world, "imp").is_some(), "the file still has the mapper's monster");
+    let on_disk = Editor::open(
+        dir.join("maps/one.json"),
+        fio_editor::default_registry(None),
+        crate::new_context(),
+    )
+    .unwrap();
+    assert!(
+        fio_app::console::find_by_name(&on_disk.world, "imp").is_some(),
+        "the file still has the mapper's monster"
+    );
     assert!(fio_app::console::find_by_name(&on_disk.world, "lamp").is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -52,14 +71,22 @@ fn navigation_that_could_not_be_written_is_asked_about_on_exit() {
     let (mut a, dir) = app("nav-unwritten");
     a.nav_map_changed();
     let ids = &mut fio_format::ids::OsUuids;
-    assert!(a.nav_edit("Add a node", 0, |n| !n.meshes[0].add_node([7.0, 0.0, 9.0], ids).is_empty()));
+    assert!(a.nav_edit("Add a node", 0, |n| !n.meshes[0]
+        .add_node([7.0, 0.0, 9.0], ids)
+        .is_empty()));
     // Where its folder would be there is a file: it cannot be written.
     std::fs::write(dir.join("navigation"), b"").unwrap();
     a.edit_now(Command::Save);
-    assert!(!a.ed.is_modified() && a.nav_unsaved(), "the map is written, its navigation is not");
+    assert!(
+        !a.ed.is_modified() && a.nav_unsaved(),
+        "the map is written, its navigation is not"
+    );
     assert!(a.window_title().ends_with('*'));
     a.run(A::Exit);
-    assert!(matches!(a.ui.dialog, Dialog::Unsaved(Pending::Exit)), "it asks before it goes");
+    assert!(
+        matches!(a.ui.dialog, Dialog::Unsaved(Pending::Exit)),
+        "it asks before it goes"
+    );
     // "Save" there cannot write it either: Fio stays open.
     a.save_then(Some(Pending::Exit));
     assert!(a.nav_unsaved());

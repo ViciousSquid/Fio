@@ -23,7 +23,10 @@ fn the_screens_of_a_second_map_settle_as_those_of_the_first() {
         for _ in 0..3 {
             s.sync(w, None, far, 0.0, 0.0);
         }
-        assert_eq!(s.verts_version, at, "{what}: nothing changed, yet the screens were worked out again");
+        assert_eq!(
+            s.verts_version, at,
+            "{what}: nothing changed, yet the screens were worked out again"
+        );
     };
     settles(&mut s, &mut first, "the first map");
     settles(&mut s, &mut second, "the second map");

@@ -4,7 +4,9 @@
 use fio_json::Value;
 
 fn ids(level: &fio_json::Map, key: &str) -> Vec<String> {
-    let Some(Value::Array(rows)) = level.get(key) else { panic!("no {key}") };
+    let Some(Value::Array(rows)) = level.get(key) else {
+        panic!("no {key}")
+    };
     rows.iter()
         .map(|r| {
             let o = r.as_object().unwrap();
@@ -12,7 +14,10 @@ fn ids(level: &fio_json::Map, key: &str) -> Vec<String> {
                 Some(Value::Object(p)) if key == "things" => p,
                 _ => o,
             };
-            o.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string()
+            o.get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
         })
         .collect()
 }
@@ -35,8 +40,12 @@ fn an_id_given_by_place_is_never_one_another_object_has() {
         // The same file later: a new object with no id before the one that
         // was given that id.
         let two = match key {
-            "brushes" => format!(r#"{{"brushes":[{{"pos":[64,0,0],"size":[8,8,8]}},{{"id":"{first}","pos":[0,0,0],"size":[8,8,8]}}],"things":[]}}"#),
-            _ => format!(r#"{{"brushes":[],"things":[{{"type":"light","pos":[64,0,0],"properties":{{}}}},{{"type":"light","pos":[0,0,0],"properties":{{"id":"{first}"}}}}]}}"#),
+            "brushes" => format!(
+                r#"{{"brushes":[{{"pos":[64,0,0],"size":[8,8,8]}},{{"id":"{first}","pos":[0,0,0],"size":[8,8,8]}}],"things":[]}}"#
+            ),
+            _ => format!(
+                r#"{{"brushes":[],"things":[{{"type":"light","pos":[64,0,0],"properties":{{}}}},{{"type":"light","pos":[0,0,0],"properties":{{"id":"{first}"}}}}]}}"#
+            ),
         };
         let mut level = fio_json::parse(&two).unwrap().as_object().unwrap().clone();
         fio_world::ids::mend(&mut level);
