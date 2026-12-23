@@ -45,6 +45,9 @@ imports! {
     fn object(name: *const u8, len: usize) -> Object = Object::NONE;
     fn name(who: Object, out: *mut u8, room: usize) -> i32 = -2;
     fn answer(out: *mut u8, room: usize) -> i32 = 0;
+    fn data_names(offset: usize, out: *mut u8, room: usize) -> i32 = -2;
+    fn data_size(name: *const u8, len: usize) -> i32 = -2;
+    fn data_read(name: *const u8, len: usize, offset: usize, out: *mut u8, room: usize) -> i32 = -2;
 }
 
 /// What `ray` writes: 36 bytes.
@@ -147,6 +150,26 @@ pub fn name(who: Object, room: &mut [u8]) -> Option<usize> {
 /// What the last answer that had no room was: bytes, or objects.
 pub fn answer<T: Plain>(out: &mut [T]) {
     unsafe { raw::answer(out.as_mut_ptr().cast(), std::mem::size_of_val(out)) };
+}
+
+pub fn data_names(offset: usize, out: &mut [u8]) -> usize {
+    length(unsafe { raw::data_names(offset, out.as_mut_ptr(), out.len()) }).unwrap_or(0)
+}
+
+pub fn data_size(name: &str) -> Option<usize> {
+    length(unsafe { raw::data_size(name.as_ptr(), name.len()) })
+}
+
+pub fn data_read(name: &str, offset: usize, out: &mut [u8]) -> Option<usize> {
+    length(unsafe {
+        raw::data_read(
+            name.as_ptr(),
+            name.len(),
+            offset,
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    })
 }
 
 /// Types any bytes are a value of.

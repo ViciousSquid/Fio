@@ -28,7 +28,13 @@ impl Hello {
 impl Game for Hello {
     fn start(&mut self, fio: &Fio) {
         self.begin(fio);
-        fio.log("Hello from the game.");
+        // `game/data/greeting.txt`, when the game has one.
+        let greeting = fio.data_text("greeting.txt");
+        fio.log(
+            greeting
+                .as_deref()
+                .map_or("Hello from the game.", str::trim),
+        );
     }
 
     fn tick(&mut self, fio: &Fio, _dt: f64) {

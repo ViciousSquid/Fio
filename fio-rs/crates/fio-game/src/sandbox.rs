@@ -58,6 +58,9 @@
 //! | `object(name, len)` | the handle of a UUID or a player's word |
 //! | `name(who, out, room)` | the length of its UUID or word, or -1 |
 //! | `answer(out, room)` | the last answer that had no room |
+//! | `data_names(offset, out, room)` | how many bytes were written, of the names of the game's data files, each ended by a 0, from byte `offset` of them on |
+//! | `data_size(name, len)` | a data file's bytes, or -1 |
+//! | `data_read(name, len, offset, out, room)` | how many bytes of it were written, from `offset` on: 0 past its end; or -1 |
 //!
 //! An answer longer than its `room` is not written: the length is given, and
 //! `answer` then gives it. During `fio_before_hit`, `fio_save` and `fio_api`
@@ -67,6 +70,13 @@
 //! A pointer outside the module's memory stops the code. Anything else that
 //! cannot be done (an unknown handle, text too long or not UTF-8, a number
 //! that is not finite) is a plain "no".
+//!
+//! # Data files
+//!
+//! The names are those of [`Files::names`], and only a name that is exactly
+//! one of them is ever looked for. Reading is quickest file by file: only the
+//! last one read is held, and going back to another is charged as the first
+//! time.
 //!
 //! # What stops it
 //!
@@ -80,13 +90,14 @@ pub mod limits;
 #[cfg(test)]
 mod tests;
 
-use crate::{Event, Game, Hit, Host, API_VERSION};
-use calls::State;
+use crate::{Event, Files, Game, Hit, Host, API_VERSION};
+use calls::{Data, State};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 use wasmi::errors::ErrorKind;
 use wasmi::{
-    CompilationMode, Config, CustomFuelCosts, EnforcedLimits, Engine, Error, Linker, Memory,
-    Module, Store, TrapCode, TypedFunc,
+    CompilationMode, Config, CustomFuelCosts, Engine, Error, Linker, Memory, Module, Store,
+    TrapCode, TypedFunc,
 };
 
 /// The kinds of [`Hit`], by the numbers a module has them by, from 1.
@@ -128,6 +139,8 @@ struct Machine {
 pub struct Sandbox {
     /// What is compiled: never changed, and shared by every [`Sandbox::fresh`].
     module: Module,
+    /// The game's data files, of which nothing changes either.
+    data: Option<Arc<Data>>,
     /// `None` once stopped.
     machine: Option<Machine>,
     minds_hits: bool,
@@ -144,7 +157,8 @@ fn engine() -> Engine {
         .compilation_mode(CompilationMode::Eager)
         .ignore_custom_sections(true)
         .allow_start_fn(false)
-        .enforced_limits(EnforcedLimits::strict())
+        // (Its own limits are not turned on: they are fixed, at 10,000
+        // functions, and the gate has counted all that they count.)
         .fuel_cost(CustomFuelCosts {
             bytes_copied_per_fuel: limits::BYTES_COPIED_A_FUEL,
             fuel_per_bytes_translated: 0,
@@ -184,10 +198,24 @@ impl Sandbox {
     }
 
     /// The same code, compiled once, from its beginning: a memory of its own,
-    /// not started, sharing nothing that changes with this one. It may be
-    /// asked of a sandbox that has stopped.
+    /// not started, sharing nothing that changes with this one, and with the
+    /// same data files. It may be asked of a sandbox that has stopped.
     pub fn fresh(&self) -> Result<Self, String> {
-        guarded(|| Self::from_module(self.module.clone()))
+        let made = guarded(|| Self::from_module(self.module.clone()))?;
+        Ok(made.with_data(self.data.clone()))
+    }
+
+    /// Let the code read `files`, its game's own. Without this it has none.
+    pub fn with_files(self, files: Arc<dyn Files>) -> Self {
+        self.with_data(Some(Arc::new(Data::new(files))))
+    }
+
+    fn with_data(mut self, data: Option<Arc<Data>>) -> Self {
+        if let Some(machine) = &mut self.machine {
+            machine.store.data_mut().data = data.clone();
+        }
+        self.data = data;
+        self
     }
 
     fn from_module(module: Module) -> Result<Self, String> {
@@ -246,6 +274,7 @@ impl Sandbox {
         let machine = Some(Machine { store, exports });
         Ok(Self {
             module,
+            data: None,
             machine,
             minds_hits,
             left: limits::FUEL_TICK,

@@ -241,6 +241,44 @@ impl Fio {
     pub fn name(&self, who: Object) -> Option<String> {
         text(|room| calls::name(who, room))
     }
+
+    /// The names of the game's own data files, those in `game/data`, in
+    /// order: `levels/one.txt`.
+    pub fn data_names(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        let mut room = [0; 4096];
+        loop {
+            let len = calls::data_names(all.len(), &mut room);
+            all.extend_from_slice(&room[..len]);
+            if len < room.len() {
+                break;
+            }
+        }
+        all.split(|b| *b == 0)
+            .filter(|name| !name.is_empty())
+            .filter_map(|name| String::from_utf8(name.to_vec()).ok())
+            .collect()
+    }
+
+    /// A data file, whole. The name has to be one of [`Fio::data_names`] to
+    /// the letter; any other is `None`.
+    pub fn data(&self, name: &str) -> Option<Vec<u8>> {
+        let mut bytes = vec![0; calls::data_size(name)?];
+        let len = calls::data_read(name, 0, &mut bytes)?;
+        bytes.truncate(len);
+        Some(bytes)
+    }
+
+    /// A data file that is text: `None` as well when it is not UTF-8.
+    pub fn data_text(&self, name: &str) -> Option<String> {
+        String::from_utf8(self.data(name)?).ok()
+    }
+
+    /// Part of a data file, from byte `offset` on, for one too big to have
+    /// whole: how many bytes of `room` were filled, 0 past the end.
+    pub fn data_part(&self, name: &str, offset: usize, room: &mut [u8]) -> Option<usize> {
+        calls::data_read(name, offset, room)
+    }
 }
 
 /// Text that `call` gives the length of, written when there was room.
@@ -383,6 +421,7 @@ mod tests {
         let mut places = Vec::new();
         fio.positions(&[Object(1)], &mut places);
         assert_eq!(places, [None]);
+        assert!(fio.data_names().is_empty() && fio.data("a").is_none());
         assert!(!fio.command("god") && fio.ray([0.0; 3], [1.0; 3], Object::NONE).is_none());
     }
 }

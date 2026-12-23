@@ -1,7 +1,7 @@
 //! A game's own code (`game/game.wasm` in its project and its `.fiopak`).
 //!
 //! The code is a WebAssembly module with no way out but the calls of
-//! [`Host`]: no files, no network, no clock, no other programs, and nothing
+//! [`Host`], and reading its own data files ([`Files`]): no other file, no network, no clock, no other programs, and nothing
 //! of Fio's memory. It has a budget of memory and of work for each call; over
 //! it, or on any fault, the game's code stops, Fio says so, and the world
 //! goes on.
@@ -24,6 +24,20 @@ pub use sandbox::{limits, Sandbox, HIT_KINDS};
 
 /// Where a game's code is, in a project's folder and in a `.fiopak`.
 pub const CODE_PATH: &str = "game/game.wasm";
+
+/// Where a game's data files are, in a project's folder and in a `.fiopak`.
+pub const DATA_PATH: &str = "game/data/";
+
+/// A game's own data files, read only. Names are relative to [`DATA_PATH`],
+/// with `/`. The list is made once, before the code starts, and does not
+/// change while it plays. [`limits::DATA_FILES`], [`limits::DATA_FILE_BYTES`]
+/// and [`limits::DATA_NAME`] say how much of it a game's code can see.
+pub trait Files: Send + Sync {
+    /// Every file's name, sorted by its bytes.
+    fn names(&self) -> &[String];
+    /// A file's bytes; `None` when there is none of exactly that name.
+    fn read(&self, name: &str) -> Option<std::sync::Arc<[u8]>>;
+}
 
 /// The version of [`Host`] and [`Game`] a module says it was made for.
 pub const API_VERSION: u32 = 1;
@@ -93,6 +107,24 @@ pub struct RayHit {
     pub what: String,
 }
 
+/// One that is near another, by their places in the lists given to
+/// [`Host::near`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Near {
+    pub from: u32,
+    pub to: u32,
+    pub distance: f32,
+}
+
+/// What [`Host::near`] found, and what it cost: pairs measured and lines of
+/// sight drawn, the same on every machine.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NearAnswer {
+    pub found: Vec<Near>,
+    pub measured: u64,
+    pub lines: u64,
+}
+
 /// All that a game's code may ask of Fio. Nothing here reaches a file, the
 /// network or the clock. `who` is a UUID, or a player's word; an object that
 /// is not there answers `None` or `false`, never a fault.
@@ -117,6 +149,19 @@ pub trait Host {
     /// collisions. `x`, `z` is the way, at `speed` units a second.
     fn walk(&mut self, who: &str, x: f64, z: f64, speed: f64) -> bool;
     fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit>;
+    /// For each of `from`, in order, those of `to` within `radius`, nearest
+    /// first, `most` of them at most (equal distances: by their place in
+    /// `to`). Nobody is near themselves; who is not there is left out. With
+    /// `sight`, only those with no wall, closed door or hill between: as the
+    /// live value `sees:` draws its line, but whichever way they face.
+    fn near(
+        &mut self,
+        from: &[String],
+        to: &[String],
+        radius: f64,
+        most: u32,
+        sight: bool,
+    ) -> NearAnswer;
     /// Hear `output` of `who` from now on; `""` for either is every one.
     fn listen(&mut self, who: &str, output: &str);
     /// A line in the console, marked as the game's.
