@@ -168,6 +168,8 @@ jobs:
       # their way, and a whole match of the example game from its package.
       - name: Test the sandbox, files and paths, navigation and the example game
         working-directory: fio-rs
+        # (PowerShell goes on past a command that failed.)
+        shell: bash
         run: |
           cargo test --no-fail-fast -p fio-game -p fio-format -p fio-nav -p fio-json
           cargo test --no-fail-fast -p fio-sim --test navigation --test save_hostile --test map_hostile --test nav_hostile
