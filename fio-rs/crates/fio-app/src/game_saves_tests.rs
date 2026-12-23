@@ -299,3 +299,51 @@ fn a_game_cannot_nag_to_quit_or_quit_by_itself() {
     a.console_submit("quitgame");
     assert!(a.pause.is_none() && !a.ui.quit);
 }
+
+/// A game that keeps some bytes, and tells those it is given back.
+struct Keeps(Vec<u8>);
+
+impl fio_game::Game for Keeps {
+    fn start(&mut self, _: &mut dyn fio_game::Host) {}
+    fn tick(&mut self, _: &mut dyn fio_game::Host, _: f64) {}
+    fn event(&mut self, _: &mut dyn fio_game::Host, _: &fio_game::Event) {}
+    fn before_hit(&mut self, hit: &fio_game::Hit) -> f64 {
+        hit.damage
+    }
+    fn minds_hits(&self) -> bool {
+        false
+    }
+    fn save(&mut self) -> Vec<u8> {
+        self.0.clone()
+    }
+    fn load(&mut self, _: &mut dyn fio_game::Host, state: &[u8]) {
+        self.0 = state.to_vec();
+    }
+    fn take_fault(&mut self) -> Option<String> {
+        None
+    }
+    fn running(&self) -> bool {
+        true
+    }
+}
+
+/// What the game's code keeps is in the file, however it is saved.
+#[test]
+fn a_save_has_what_the_games_code_keeps() {
+    for mode in ["full", "delta", "both"] {
+        let mut a = app(&format!("keeps-{mode}"), true);
+        a.ui.settings.save_key("Settings", "save_mode", mode).unwrap();
+        let game = |a: &mut App, state: &[u8]| {
+            let s = a.session.as_mut().unwrap();
+            s.game = Some(Box::new(Keeps(state.to_vec())));
+            s.tick_on(&mut a.ed.world);
+        };
+        game(&mut a, b"as it was");
+        from_map(&mut a, &["save x"]);
+        game(&mut a, b"later");
+        has(&from_map(&mut a, &["load x"]), "Loaded play session");
+        let s = a.session.as_mut().unwrap();
+        s.tick_on(&mut a.ed.world);
+        assert_eq!(s.game.as_mut().unwrap().save(), b"as it was", "{mode}");
+    }
+}
