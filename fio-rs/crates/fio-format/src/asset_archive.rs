@@ -115,7 +115,11 @@ pub fn user_member_name(member: &str) -> Option<String> {
 
 /// The version of the `.fiopak` archives Fio 4 writes; it reads that and later.
 pub const FIOPAK_VERSION: i64 = 4;
-/// The comment of an archive of that version. (A file in it would have
+/// The version of a world package with a game's own code
+/// ([`crate::game_code`]), so that a Fio that cannot run it says that it left
+/// something out; and the newest this Fio knows all of.
+pub const CODE_VERSION: i64 = 5;
+/// The comment of an archive of [`FIOPAK_VERSION`]. (A file in it would have
 /// Python refuse a built-in one; it takes no notice of a comment.)
 pub const MARK: &str = "fiopak 4";
 /// The key of a `metadata.json` in the archive that says it as well: a world
@@ -162,7 +166,7 @@ pub struct Admitted {
     pub skipped: usize,
 }
 
-fn symlink(e: &ZipEntry) -> bool {
+pub(crate) fn symlink(e: &ZipEntry) -> bool {
     (e.external_attr >> 16) & 0o170000 == 0o120000
 }
 

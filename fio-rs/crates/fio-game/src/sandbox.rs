@@ -80,12 +80,13 @@ pub mod limits;
 #[cfg(test)]
 mod tests;
 
-use crate::{Event, Game, Hit, Host, API_VERSION};
-use calls::State;
+use crate::{Event, Files, Game, Hit, Host, API_VERSION};
+use calls::{Data, State};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 use wasmi::errors::ErrorKind;
 use wasmi::{
-    CompilationMode, Config, CustomFuelCosts, EnforcedLimits, Engine, Error, Linker, Memory,
+    CompilationMode, Config, CustomFuelCosts, Engine, Error, Linker, Memory,
     Module, Store, TrapCode, TypedFunc,
 };
 
@@ -128,6 +129,8 @@ struct Machine {
 pub struct Sandbox {
     /// What is compiled: never changed, and shared by every [`Sandbox::fresh`].
     module: Module,
+    /// The game's data files, of which nothing changes either.
+    data: Option<Arc<Data>>,
     /// `None` once stopped.
     machine: Option<Machine>,
     minds_hits: bool,
@@ -144,7 +147,8 @@ fn engine() -> Engine {
         .compilation_mode(CompilationMode::Eager)
         .ignore_custom_sections(true)
         .allow_start_fn(false)
-        .enforced_limits(EnforcedLimits::strict())
+        // (Its own limits are not turned on: they are fixed, at 10,000
+        // functions, and the gate has counted all that they count.)
         .fuel_cost(CustomFuelCosts {
             bytes_copied_per_fuel: limits::BYTES_COPIED_A_FUEL,
             fuel_per_bytes_translated: 0,
@@ -184,10 +188,24 @@ impl Sandbox {
     }
 
     /// The same code, compiled once, from its beginning: a memory of its own,
-    /// not started, sharing nothing that changes with this one. It may be
-    /// asked of a sandbox that has stopped.
+    /// not started, sharing nothing that changes with this one, and with the
+    /// same data files. It may be asked of a sandbox that has stopped.
     pub fn fresh(&self) -> Result<Self, String> {
-        guarded(|| Self::from_module(self.module.clone()))
+        let made = guarded(|| Self::from_module(self.module.clone()))?;
+        Ok(made.with_data(self.data.clone()))
+    }
+
+    /// Let the code read `files`, its game's own. Without this it has none.
+    pub fn with_files(self, files: Arc<dyn Files>) -> Self {
+        self.with_data(Some(Arc::new(Data::new(files))))
+    }
+
+    fn with_data(mut self, data: Option<Arc<Data>>) -> Self {
+        if let Some(machine) = &mut self.machine {
+            machine.store.data_mut().data = data.clone();
+        }
+        self.data = data;
+        self
     }
 
     fn from_module(module: Module) -> Result<Self, String> {
@@ -246,6 +264,7 @@ impl Sandbox {
         let machine = Some(Machine { store, exports });
         Ok(Self {
             module,
+            data: None,
             machine,
             minds_hits,
             left: limits::FUEL_TICK,

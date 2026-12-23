@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use fio_app::game_code::Home;
 use fio_format::package::inside;
 use fio_format::package_session::{member_name, PackageSession};
 use fio_json::{Map, Value};
@@ -28,17 +29,6 @@ pub(crate) enum Game {
     Package(Arc<PackageSession>),
     /// A project's folder.
     Project(PathBuf),
-}
-
-/// The project the map at `map` is in: `root`, or the folder its `maps`
-/// folder is in. (Not what a built Fio is shipped with.)
-fn project_of(root: &Path, map: &Path, packaged: bool) -> Option<PathBuf> {
-    if inside(map, root) {
-        return (!packaged).then(|| root.to_path_buf());
-    }
-    let maps = map.ancestors().skip(1).find(|d| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("maps")))?;
-    let project = maps.parent()?;
-    (!packaged || !inside(project, root)).then(|| project.to_path_buf())
 }
 
 /// `text` as part of a file's name: letters, digits, `_` and what `also`
@@ -98,11 +88,10 @@ fn from_maps(path: &str) -> String {
 impl App {
     /// The game the open world is one of, if it is one.
     pub(crate) fn game(&self) -> Option<Game> {
-        if let Some(p) = &self.package {
-            return Some(Game::Package(p.clone()));
+        match self.game_home()? {
+            Home::Package(p) => Some(Game::Package(p)),
+            Home::Project(dir) => dir.join(fio_game::CODE_PATH).is_file().then_some(Game::Project(dir)),
         }
-        let dir = project_of(&self.root, self.ed.path.as_deref()?, fio_app::user_paths::is_packaged())?;
-        dir.join(fio_game::CODE_PATH).is_file().then_some(Game::Project(dir))
     }
 
     /// What a save calls the open world: its map's file name, "" if it has
@@ -163,19 +152,5 @@ mod tests {
         assert_ne!(a, prefix("Lost Hills", "Lost Hills\0Bob"));
         // A title that is another's whole prefix.
         assert!(!prefix(&a[5..], "x").starts_with(&a));
-    }
-
-    #[test]
-    fn a_project_is_where_the_maps_folder_is() {
-        let dir = std::env::temp_dir().join(format!("fio-game-of-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("Fio/maps")).unwrap();
-        std::fs::create_dir_all(dir.join("mine/maps/deep")).unwrap();
-        let of = |map: &str, packaged| project_of(&dir.join("Fio"), &dir.join(map), packaged);
-        assert_eq!(of("Fio/maps/a.json", false), Some(dir.join("Fio")));
-        assert_eq!(of("Fio/maps/a.json", true), None);
-        assert_eq!(of("mine/maps/deep/a.json", true), Some(dir.join("mine")));
-        assert_eq!(of("mine/a.json", false), None);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

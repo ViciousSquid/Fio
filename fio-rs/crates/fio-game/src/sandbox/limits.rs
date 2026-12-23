@@ -5,13 +5,14 @@
 
 /// A module's bytes: what a big Rust game is, several times over. Compiling
 /// is done for the whole module at once, so this bounds that too.
-pub const MODULE_BYTES: usize = 4 << 20;
-/// Bytes of functions among them, which is what takes time to compile.
-pub const CODE_BYTES: usize = 2 << 20;
+pub const MODULE_BYTES: usize = 12 << 20;
+/// Bytes of functions among them, which is what takes time to compile: as
+/// many as fit (owner, 2026-12-23: 12 MB).
+pub const CODE_BYTES: usize = 12 << 20;
 /// Functions, imports, and the other lists of a module. Each is held in
 /// tables by the interpreter, so a list must not be long for few bytes. The
 /// slowest module found within all of these takes 0.3 s.
-pub const FUNCTIONS: u32 = 10_000;
+pub const FUNCTIONS: u32 = 60_000;
 pub const TYPES: u32 = 2_000;
 pub const IMPORTS: u32 = 64;
 pub const GLOBALS: u32 = 1_000;
@@ -97,6 +98,13 @@ pub const FOUND: usize = 100_000;
 pub const HANDLES: usize = 200_000;
 /// Bytes of properties it has written, since the world has to hold them.
 pub const WRITTEN: usize = 32 << 20;
+
+/// A game's own data files ([`crate::Files`]), and the bytes of one: the last
+/// one read is held, so that it can be read in parts.
+pub const DATA_FILES: usize = 10_000;
+pub const DATA_FILE_BYTES: usize = 16 << 20;
+/// Bytes of a data file's name.
+pub const DATA_NAME: usize = 1_024;
 
 /// What it would have a saved game keep.
 pub const STATE_BYTES: usize = 1 << 20;
