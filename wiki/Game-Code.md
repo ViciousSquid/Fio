@@ -140,7 +140,7 @@ That is enough for friendly fire, armour classes, critical hits or a shield. Eac
 | Work | 20 million steps for a tick, 300 million for `start` and `load`, 100 million for `save` |
 | Calls to Fio | 50,000 a tick |
 | Memory | 64 MB |
-| Saved state | 1 MB |
+| Saved state | 16 MB |
 | The file | 12 MB |
 
 The SDK's [README](https://github.com/ViciousSquid/Fio/blob/4.0-RUST-REWRITE/fio-rs/sdk/README.md) has them all, and what each call costs.
