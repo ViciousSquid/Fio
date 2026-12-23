@@ -218,6 +218,7 @@ impl MonsterAi {
         face_direction(cx.world, monster, d[0], d[2]);
         // Through: the way it was going for its PathNode is done.
         self.drop_portal_goal_if_any(monster, true);
+        self.nav_through(monster);
         if let Some(i) = self.knockback.iter().position(|e| e.0 == monster) {
             let (_, x, z) = self.knockback[i];
             let v = self.portal_sight.carry_dir(k, [x, 0.0, z]);

@@ -235,6 +235,12 @@ impl MonsterHost for Host<'_> {
             },
         })
     }
+    fn mover(&self, world: &World, brush: Handle) -> Option<fio_ai::host::MoverView> {
+        let gone = |rec: &Map| ["disabled", "hidden"].iter().any(|k| rec.get(k).is_some_and(Value::truthy));
+        let view = self.gameplay.state.movers.mover_view(brush)?;
+        let off = world.brushes.record(brush).is_none_or(gone);
+        Some(fio_ai::host::MoverView { running: view.running && !off, ..view })
+    }
     fn request_monster_open(&mut self, door: Handle, _index: usize, from: [f64; 3], hold: f64) {
         self.gameplay
             .state

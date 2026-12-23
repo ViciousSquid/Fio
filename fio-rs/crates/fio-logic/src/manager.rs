@@ -139,6 +139,11 @@ pub trait IoHost {
     fn log(&mut self, _category: &str, _message: &str) {}
     /// The plugin event bus (`logic._plugin_emit`).
     fn emit(&mut self, _event: HostEvent) {}
+    /// An input for something with a UUID that is no entity (Rust only: a
+    /// link of the map's navigation): whether there is such a thing.
+    fn other_input(&mut self, _target_name: &str, _target_id: &str, _input: &str) -> bool {
+        false
+    }
     /// `game_state.queue_console_command(cmd)`.
     fn queue_console_command(&mut self, _command: &str) {}
     /// How many connections call `input_name` on the entity named /
@@ -1164,6 +1169,9 @@ impl IoManager {
             }
         }
         let Some(target) = target else {
+            if host.other_input(target_name, target_id, input_name) {
+                return;
+            }
             host.log("Error", &format!("I/O: Target '{}' (id={}) not found!", target_name, target_id));
             return;
         };

@@ -15,6 +15,7 @@ use crate::ai::{glen, pop_prop, pos32, props, record_home, set_pos_v, Cx, Monste
 use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
 use crate::facing::face_direction;
 use crate::host::PATH_NODE_KIND;
+use crate::nav::Went;
 use crate::props::{floor_i, get_f64_or, get_str, truthy};
 
 /// `DETOUR_RETRY_TICKS`, `DETOUR_MEMO_CELL`.
@@ -277,6 +278,7 @@ impl MonsterAi {
         }
 
         // ---- Detour handling ----
+        let mut goal = pos32(cx.world, node);
         let mut speed_mult = None;
         if !self.states[&monster].detour_node.is_empty() {
             let detour = cx
@@ -300,6 +302,7 @@ impl MonsterAi {
                         return;
                     }
                     to_node = d_vec;
+                    goal = pos32(cx.world, d);
                     dist_to_node = d_dist;
                     speed_mult = Some(node_speed(dp));
                 }
@@ -326,6 +329,7 @@ impl MonsterAi {
         });
         if let Some((name, want)) = &portal_want {
             if let Some(aim) = self.portal_patrol_aim(cx, monster, *want, name, m_pos, flying) {
+                goal = aim;
                 to_node = if flying {
                     aim - m_pos
                 } else {
@@ -347,7 +351,7 @@ impl MonsterAi {
             }
         }
         let factors = [MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster)), speed_mult, delta];
-        if self.step_towards(cx, monster, flying, m_pos, direction, dist_to_node as f64, &factors, delta) {
+        if self.step_towards(cx, monster, flying, m_pos, goal, direction, dist_to_node as f64, &factors, delta) {
             self.states.get_mut(&monster).expect("state").patrol_blocked_count = 0;
             return;
         }
@@ -392,7 +396,7 @@ impl MonsterAi {
         }
     }
 
-    /// A step in `direction`, round what it is stuck on and through doors:
+    /// A step in `direction` (`goal` lies there), round what it is stuck on and through doors:
     /// false when it is held up.
     #[allow(clippy::too_many_arguments)]
     fn step_towards(
@@ -401,11 +405,20 @@ impl MonsterAi {
         monster: Handle,
         flying: bool,
         m_pos: Vec3,
+        goal: Vec3,
         direction: Vec3,
         dist: f64,
         factors: &[f64],
         delta: f64,
     ) -> bool {
+        if self.nav.is_some() {
+            // (The last factor is the tick's time.)
+            let speed = factors[..factors.len() - 1].iter().product();
+            if let Some(went) = self.nav_walk(cx, monster, flying, m_pos, goal, speed, delta) {
+                self.states.get_mut(&monster).expect("state").sidestep = None;
+                return went != Went::Held;
+            }
+        }
         face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
         let door_work = self.doors.wanted(cx, monster, self.gravity.current.is_some());
         if door_work {
@@ -477,7 +490,7 @@ impl MonsterAi {
             return true;
         };
         let speed = MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster));
-        self.step_towards(cx, monster, flying, here, direction, dist as f64, &[speed, delta], delta);
+        self.step_towards(cx, monster, flying, here, target, direction, dist as f64, &[speed, delta], delta);
         true
     }
 

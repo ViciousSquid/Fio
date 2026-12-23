@@ -420,6 +420,8 @@ pub struct PlaySession {
     /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
     /// sounds and the scorch marks).
     pub explosions: crate::explosions::Explosions,
+    /// The map's navigation, and what is recorded into it (`crate::nav`).
+    pub(crate) nav: crate::nav::NavPlay,
 }
 
 /// The scenery models' collision, kept while it is off
@@ -679,6 +681,7 @@ impl PlaySession {
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
             explosions: Default::default(),
+            nav: Default::default(),
         };
         // `effect_store.begin_session(things)`, `explosion_runtime.start()`,
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
@@ -1356,10 +1359,13 @@ impl PlaySession {
         for e in &events {
             match e {
                 E::Output { portal, output } => self.fire_thing_output(world, *portal, output),
-                E::Transit { from, to } => self.plugin_events.emit(P::PortalTransit {
-                    portal_from: *from,
-                    portal_to: *to,
-                }),
+                E::Transit { from, to } => {
+                    self.nav_transit(world, *from);
+                    self.plugin_events.emit(P::PortalTransit {
+                        portal_from: *from,
+                        portal_to: *to,
+                    });
+                }
                 E::ExitPush {
                     portal,
                     lo,
@@ -1980,6 +1986,7 @@ impl PlaySession {
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         let _span = fio_prof::Scope::new("portals");
         self.portals_phase(world);
+        self.nav_record_tick(world);
         drop(_span);
         self.portals.flush(world, &mut self.write_log);
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
@@ -2480,6 +2487,7 @@ impl PlaySession {
                 }
             }
         }
+        self.nav_before_monsters();
         let parts = crate::io_host::Parts {
             world,
             index: &mut self.index,
@@ -2502,6 +2510,7 @@ impl PlaySession {
                 Some(&mut self.pickups),
             )
         );
+        self.nav_after_monsters();
         for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
             self.plugin_events
                 .emit(crate::plugin_events::PluginEvent::PortalMonsterTransit {

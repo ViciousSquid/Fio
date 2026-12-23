@@ -1,0 +1,374 @@
+//! The map as navigation sees it: walls, doors, movers and portals, and
+//! whether a body gets from one place to another. Read from the World in one
+//! go, so that it can be used on another thread. Furniture (models, props)
+//! and curves are not looked at.
+
+use crate::doc::{Link, LinkKind, Mesh};
+use crate::body::{self, Block, Walls, Way};
+use crate::ride::{reach, Line};
+use crate::{mix, P3};
+use fio_geometry::kinds::{self, PASS_MONSTERS};
+use fio_json::{Map, Value};
+use fio_physics::classify;
+use fio_physics::inputs::Terrain;
+use fio_world::World;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// The size of the squares solids are filed under.
+const CELL: f64 = 256.0;
+/// How far a portal's node stands in front of it.
+pub const PORTAL_FRONT: f64 = 48.0;
+/// A brush.
+#[derive(Clone, Debug)]
+pub struct Solid {
+    pub id: String,
+    pub name: String,
+    pub lo: P3,
+    pub hi: P3,
+    /// Its sides when it is not that box: inside where `n . p <= d`.
+    planes: Vec<[f64; 4]>,
+    pub is_door: bool,
+    /// Something that carries: a mover that is no door.
+    pub is_mover: bool,
+    /// The key a door asks for.
+    pub key: String,
+    pub locked: bool,
+    /// Where a mover goes; of a wall or door, nothing.
+    pub line: Line,
+}
+
+impl Solid {
+    fn block(&self) -> Block<'_> {
+        Block { lo: self.lo, hi: self.hi, planes: &self.planes, is_door: self.is_door, is_mover: self.is_mover, id: &self.id, row: 0 }
+    }
+
+    pub fn centre(&self) -> P3 {
+        mix(self.lo, self.hi, 0.5)
+    }
+
+    /// Where the middle of its top is with its centre at `stop`.
+    pub fn deck(&self, stop: P3) -> P3 {
+        [stop[0], stop[1] + (self.hi[1] - self.lo[1]) * 0.5, stop[2]]
+    }
+
+    /// Whether someone with their feet at `at` is beside it, or on it, when
+    /// it is at `stop`: within `reach` of its edge, and level with its top.
+    pub fn beside(&self, stop: P3, at: P3, reach: f64, step_up: f64) -> bool {
+        let half = [0, 1, 2].map(|k| (self.hi[k] - self.lo[k]) * 0.5);
+        crate::ride::beside(half, stop, at, reach, step_up)
+    }
+}
+
+/// A portal, and where it leads.
+#[derive(Clone, Debug)]
+pub struct Portal {
+    pub id: String,
+    pub name: String,
+    pub pos: P3,
+    /// The way it faces.
+    pub normal: P3,
+    pub width: f64,
+    pub height: f64,
+    pub on: bool,
+    /// The UUID of the portal it leads to.
+    pub to: Option<String>,
+}
+
+/// What a portal link is, from its portals as they are now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PortalLink {
+    /// UUID and name of the portal at `a`'s end, and of the one it leads to.
+    pub from: (String, String),
+    pub to: (String, String),
+    /// The far one leads back.
+    pub both_ways: bool,
+    /// Both are on.
+    pub open: bool,
+    /// The size of the smaller opening.
+    pub width: f64,
+    pub height: f64,
+}
+
+impl PortalLink {
+    pub fn fits(&self, mesh: &Mesh) -> bool {
+        mesh.wide <= self.width && mesh.tall <= self.height
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Scene {
+    pub solids: Vec<Solid>,
+    pub portals: Vec<Portal>,
+    cells: HashMap<(i64, i64), Vec<u32>>,
+    by_id: HashMap<String, usize>,
+    terrain: Option<Arc<dyn Terrain>>,
+}
+
+fn text<'a>(m: &'a Map, key: &str) -> &'a str {
+    m.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn on(m: &Map, key: &str) -> bool {
+    m.get(key).is_some_and(Value::truthy)
+}
+
+fn number(m: &Map, key: &str, or: f64) -> f64 {
+    m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(or)
+}
+
+fn cell(v: f64) -> i64 {
+    (v / CELL).floor() as i64
+}
+
+/// A monster's body as navigation has it, wide and tall, from its sprite's
+/// size: the standard person (128 by 192) is 64 wide and 96 tall.
+pub fn body_of(props: &Map) -> (f64, f64) {
+    let side = |key: &str, or: f64| Some(number(props, key, or)).filter(|v| *v > 0.0).unwrap_or(or);
+    let flying = text(props, "monster_type") == "flying";
+    (side("sprite_width", if flying { 160.0 } else { 128.0 }) * 0.5, side("sprite_height", if flying { 160.0 } else { 192.0 }) * 0.5)
+}
+
+/// The way a portal faces (`portal_transform.basis_from_rotation`).
+fn facing(props: &Map) -> P3 {
+    let r = props.get("rotation").and_then(Value::as_vec3).unwrap_or_else(|| [number(props, "angle", 0.0), 0.0, 0.0]);
+    let (yaw, pitch) = (r[0].to_radians(), r[1].to_radians());
+    let cp = fio_math::det::cos(pitch);
+    [fio_math::det::sin(yaw) * cp, -fio_math::det::sin(pitch), fio_math::det::cos(yaw) * cp]
+}
+
+fn portal_on(props: &Map) -> bool {
+    match props.get("active") {
+        None => true,
+        Some(Value::Str(s)) => !matches!(s.to_lowercase().as_str(), "false" | "0" | "no"),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// The map's portals as they are now, in the order they are in.
+pub fn portals_of(world: &World) -> Vec<Portal> {
+    let t = &world.things;
+    let of_name = |name: &str| {
+        // The last thing of a name answers for it (`rebuild_links`).
+        let found = (0..t.len()).rev().find(|&r| &*t.names[r] == name)?;
+        (&*t.kind[found] == "portal").then(|| t.ids[found].to_string())
+    };
+    let portal = |r: usize| {
+        let p = &t.props[r];
+        let target = text(p, "portal_target");
+        Portal {
+            id: t.ids[r].to_string(),
+            name: t.names[r].to_string(),
+            pos: t.pos[r].to_array(),
+            normal: facing(p),
+            width: number(p, "width", 128.0).max(16.0),
+            height: number(p, "height", 256.0).max(16.0),
+            on: portal_on(p),
+            to: if target.is_empty() { None } else { of_name(target) },
+        }
+    };
+    (0..t.len()).filter(|&r| &*t.kind[r] == "portal").map(portal).collect()
+}
+
+impl std::fmt::Debug for Scene {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Scene({} solids, {} portals)", self.solids.len(), self.portals.len())
+    }
+}
+
+impl Scene {
+    /// Everything in the way of a monster, as the map has it: doors shut and
+    /// movers where they start. `terrain`: the map's, when it has one.
+    pub fn of(world: &World, terrain: Option<Arc<dyn Terrain>>) -> Scene {
+        let solver = fio_geometry::GeoCache::new();
+        let b = &world.brushes;
+        let mut scene = Scene { portals: portals_of(world), terrain: terrain.filter(|t| t.is_solid()), ..Default::default() };
+        for r in 0..b.len() {
+            let rec = &b.records[r];
+            if !matches!(classify::filing(rec, true), classify::Filing::Static | classify::Filing::Moving) || on(rec, "disabled") {
+                continue;
+            }
+            if kinds::passes_mask(rec) & PASS_MONSTERS != 0 {
+                continue;
+            }
+            let c = fio_physics::grid::collider_from_record(b.handle(r), rec, &solver, None, 0);
+            let planes = match &c.shape {
+                Some(s) if rec.contains_key("geometry") => fio_physics::grid::world_planes(s),
+                _ => Vec::new(),
+            };
+            let is_door = on(rec, "is_door");
+            let is_mover = !is_door && on(rec, "is_mover");
+            let (lo, hi) = ([c.bounds[0], c.bounds[1], c.bounds[2]], [c.bounds[3], c.bounds[4], c.bounds[5]]);
+            if lo.iter().chain(&hi).any(|v| !v.is_finite()) {
+                continue;
+            }
+            scene.add(Solid {
+                id: b.ids[r].to_string(),
+                name: text(rec, "name").to_string(),
+                lo,
+                hi,
+                planes,
+                is_door,
+                is_mover,
+                key: if is_door && on(rec, "door_needs_key") { text(rec, "door_key_name").to_string() } else { String::new() },
+                locked: is_door && on(rec, "door_locked"),
+                line: if is_mover { Line::of(world, rec, mix(lo, hi, 0.5)) } else { Line::default() },
+            });
+        }
+        scene
+    }
+
+    fn add(&mut self, solid: Solid) {
+        let at = self.solids.len();
+        let (x0, x1, z0, z1) = (cell(solid.lo[0]), cell(solid.hi[0]), cell(solid.lo[2]), cell(solid.hi[2]));
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                self.cells.entry((x, z)).or_default().push(at as u32);
+            }
+        }
+        self.by_id.entry(solid.id.clone()).or_insert(at);
+        self.solids.push(solid);
+    }
+
+    /// A door, mover or wall by its UUID.
+    pub fn solid(&self, id: &str) -> Option<&Solid> {
+        self.by_id.get(id).map(|&i| &self.solids[i])
+    }
+
+    pub fn portal(&self, id: &str) -> Option<&Portal> {
+        self.portals.iter().find(|p| p.id == id)
+    }
+
+    fn near(&self, lo: P3, hi: P3) -> impl Iterator<Item = &Solid> + '_ {
+        let (x0, x1, z0, z1) = (cell(lo[0]), cell(hi[0]), cell(lo[2]), cell(hi[2]));
+        (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z))).flat_map(move |at| {
+            // One in several squares answers in the first of them only.
+            let first = move |s: &&Solid| at.0 == cell(s.lo[0]).max(x0) && at.1 == cell(s.lo[2]).max(z0);
+            self.cells.get(&at).into_iter().flatten().map(|&i| &self.solids[i as usize]).filter(first)
+        })
+    }
+
+    /// The height of the floor under `at`: the highest one no more than `up`
+    /// above it. A mover is no floor: it may be elsewhere.
+    pub fn floor(&self, at: P3, up: f64) -> Option<f64> {
+        body::floor(self, at, up)
+    }
+
+    /// Whether a body stands at `feet` without touching a wall. The lowest
+    /// `step_up` of it steps over things.
+    pub fn stands(&self, feet: P3, wide: f64, tall: f64, step_up: f64) -> bool {
+        body::stands(self, feet, wide, tall, step_up)
+    }
+
+    /// What a body of `mesh`'s size meets going straight from `a` to `b`. It
+    /// may keep to one side by up to half its own width.
+    pub fn way(&self, mesh: &Mesh, a: P3, b: P3) -> Way {
+        body::way(self, mesh, a, b, true)
+    }
+
+    /// Whether a body of `mesh`'s size gets straight from `a` to `b`.
+    pub fn fits(&self, mesh: &Mesh, a: P3, b: P3) -> bool {
+        body::way(self, mesh, a, b, false).clear
+    }
+
+    /// What riding `mover` from beside `a` to beside `b` counts for in a
+    /// route, its wait included. `None`: it does not go that way.
+    pub fn ride(&self, mesh: &Mesh, mover: &Solid, a: P3, b: P3) -> Option<f64> {
+        let near = |p: P3| move |stop: P3| mover.beside(stop, p, reach(mesh.wide), mesh.step_up);
+        mover.line.between(near(a), near(b)).map(|t| t.2)
+    }
+
+    /// The mover that takes someone from beside `a` to beside `b`.
+    pub fn carrier(&self, mesh: &Mesh, a: P3, b: P3) -> Option<&Solid> {
+        self.solids.iter().find(|s| s.is_mover && self.ride(mesh, s, a, b).is_some())
+    }
+
+    /// Where a portal's node goes: on the floor in front of it.
+    pub fn portal_front(&self, portal: &Portal) -> P3 {
+        let flat = (portal.normal[0].powi(2) + portal.normal[2].powi(2)).sqrt();
+        let n = if flat > 1e-3 { [portal.normal[0] / flat, portal.normal[2] / flat] } else { [0.0, 0.0] };
+        let at = [portal.pos[0] + n[0] * PORTAL_FRONT, portal.pos[1], portal.pos[2] + n[1] * PORTAL_FRONT];
+        [at[0], self.floor(at, 0.0).unwrap_or(portal.pos[1] - portal.height * 0.5), at[2]]
+    }
+
+    /// What a portal link is now, from the portals it follows. `None`: it is
+    /// no portal link, or the portal is gone or leads nowhere.
+    pub fn portal_link(&self, link: &Link) -> Option<PortalLink> {
+        portal_link(&self.portals, link)
+    }
+
+    /// Whether a link can be taken by a body of its mesh's size: as it is
+    /// drawn, or through what it goes through.
+    pub fn link_works(&self, mesh: &Mesh, link: &Link) -> bool {
+        let Some((a, b)) = mesh.ends(link) else { return false };
+        match link.kind {
+            LinkKind::Portal => self.portal_link(link).is_some_and(|p| p.fits(mesh)),
+            LinkKind::Mover => self.solid(&link.object).is_some_and(|s| s.is_mover && (self.ride(mesh, s, a, b).is_some() || self.ride(mesh, s, b, a).is_some())),
+            _ => {
+                let way = self.way(mesh, a, b);
+                way.clear && (link.one_way || way.drop == 0.0)
+            }
+        }
+    }
+
+    /// What `link` goes through, read from the map: its kind, its door or
+    /// mover and, down a ledge, the one way (its ends are swapped if it only
+    /// goes the other). For a link just made, or whose nodes moved. A key
+    /// the door asks for is left to a suggestion. A portal link, and one
+    /// that is blocked, stay as they are.
+    pub fn read_link(&self, mesh: &Mesh, link: &Link) -> Link {
+        let mut out = link.clone();
+        let Some((a, b)) = mesh.ends(link).filter(|_| link.kind != LinkKind::Portal) else { return out };
+        let mut way = self.way(mesh, a, b);
+        if !way.clear {
+            way = self.way(mesh, b, a);
+            if !way.clear {
+                if let Some(s) = self.carrier(mesh, a, b) {
+                    (out.kind, out.object) = (LinkKind::Mover, s.id.clone());
+                }
+                return out;
+            }
+            // Only the other way: down.
+            std::mem::swap(&mut out.a, &mut out.b);
+        }
+        (out.kind, out.object) = match way.doors.first() {
+            Some(d) => (LinkKind::Door, d.clone()),
+            None if way.drop > 0.0 => (LinkKind::Drop, String::new()),
+            None => (LinkKind::Walk, String::new()),
+        };
+        if way.drop > 0.0 {
+            out.one_way = true;
+        } else if link.kind == LinkKind::Drop {
+            out.one_way = false;
+        }
+        out
+    }
+}
+
+impl Walls for Scene {
+    fn each(&self, lo: P3, hi: P3, f: &mut dyn FnMut(&Block) -> bool) -> bool {
+        self.near(lo, hi).any(|s| f(&s.block()))
+    }
+
+    fn ground(&self, x: f64, z: f64) -> Option<f64> {
+        self.terrain.as_ref()?.height_at(x, z)
+    }
+}
+
+/// [`Scene::portal_link`] over portals read by themselves ([`portals_of`]).
+pub fn portal_link(portals: &[Portal], link: &Link) -> Option<PortalLink> {
+    if link.kind != LinkKind::Portal {
+        return None;
+    }
+    let find = |id: &str| portals.iter().find(|p| p.id == id);
+    let from = find(&link.object)?;
+    let to = find(from.to.as_deref()?)?;
+    Some(PortalLink {
+        from: (from.id.clone(), from.name.clone()),
+        to: (to.id.clone(), to.name.clone()),
+        both_ways: to.to.as_deref() == Some(&from.id),
+        open: from.on && to.on,
+        width: from.width.min(to.width),
+        height: from.height.min(to.height),
+    })
+}

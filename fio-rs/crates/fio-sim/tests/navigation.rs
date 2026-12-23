@@ -1,0 +1,407 @@
+//! Monsters going by the map's navigation, and a walk recorded into it
+//! (Rust only).
+
+use fio_format::ids::SeqUuids;
+use fio_json::Value;
+use fio_nav::{Link, LinkKind, Navigation, P3};
+use fio_sim::input::TickInput;
+use fio_sim::session::PlaySession;
+use fio_world::{Handle, World};
+use std::sync::Arc;
+
+/// A brush: its UUID, its low and high corners, and more properties.
+fn brush(id: &str, lo: P3, hi: P3, more: &str) -> String {
+    let (c, s) = ([0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0), [0, 1, 2].map(|k| hi[k] - lo[k]));
+    format!(r#"{{"id":"{id}","name":"{id}","pos":{c:?},"size":{s:?}{more}}}"#)
+}
+
+fn thing(kind: &str, id: &str, pos: P3, more: &str) -> String {
+    format!(r#"{{"type":"{kind}","pos":{pos:?},"properties":{{"id":"{id}","name":"{id}"{more}}}}}"#)
+}
+
+/// A person of the usual size with its feet at `at`.
+fn person(id: &str, at: P3, more: &str) -> String {
+    thing("monster", id, [at[0], at[1] + 96.0, at[2]], &format!(r#","monster_type":"human","sprite_width":128,"sprite_height":192,"health":100,"damage":0,"wake_on_sight":false{more}"#))
+}
+
+fn world(player: P3, brushes: &[String], things: &[String]) -> World {
+    let floor = brush("floor", [-2048.0, -16.0, -2048.0], [2048.0, 0.0, 2048.0], "");
+    let start = thing("playerstart", "Start", player, r#","primary":true,"angle":0"#);
+    let brushes = [&[floor], brushes].concat().join(",");
+    let things = [&[start], things].concat().join(",");
+    World::from_level(&fio_json::parse(&format!(r#"{{"version":5,"brushes":[{brushes}],"things":[{things}]}}"#)).unwrap()).unwrap()
+}
+
+/// The People mesh with these nodes, joined as told.
+fn mesh(nodes: &[P3], links: &[(usize, usize, LinkKind, &str)]) -> Navigation {
+    let (mut nav, mut ids) = (Navigation::default(), SeqUuids::default());
+    let m = &mut nav.meshes[0];
+    let n: Vec<String> = nodes.iter().map(|p| m.add_node(*p, &mut ids)).collect();
+    for &(a, b, kind, object) in links {
+        let id = m.add_link(&n[a], &n[b], &mut ids).unwrap();
+        *m.link_mut(&id).unwrap() = Link { kind, object: object.into(), ..m.link(&id).unwrap().clone() };
+    }
+    nav
+}
+
+/// Play with the player out of everything.
+fn play(w: &mut World, nav: Option<&Navigation>) -> PlaySession {
+    let mut s = PlaySession::start(w).unwrap();
+    s.players.vitals.god_mode = true;
+    s.set_navigation(w, nav.map(|n| Arc::new(n.clone())));
+    s
+}
+
+fn run(s: &mut PlaySession, w: &mut World, seconds: f64) {
+    for _ in 0..(seconds * 60.0) as usize {
+        s.step(w, &TickInput::default());
+        s.step_monster_ai(w);
+    }
+}
+
+fn at(w: &World, id: &str) -> Handle {
+    let row = (0..w.things.len()).find(|&r| &*w.things.ids[r] == id);
+    w.things.handle(row.expect(id))
+}
+
+/// Where its feet are.
+fn feet(w: &World, id: &str) -> P3 {
+    let p = w.things.pos[w.things.row(at(w, id)).unwrap()].to_array();
+    [p[0], p[1] - 96.0, p[2]]
+}
+
+fn near(a: P3, b: P3, by: f64) -> bool {
+    (a[0] - b[0]).hypot(a[2] - b[2]) <= by && (a[1] - b[1]).abs() <= 24.0
+}
+
+/// Its `OnTrigger` goes to `target`.
+fn relay(target: &str, input: &str) -> String {
+    format!(r#"{{"type":"logicrelay","pos":[0,900,0],"io_connections":[{{"output":"OnTrigger","target":"{target}","input":"{input}","parameter":"","delay":0,"fire_once":false}}],"properties":{{"id":"relay","name":"relay"}}}}"#)
+}
+
+const FAR: P3 = [1900.0, 0.0, 1900.0];
+
+/// A wall across x = 0 with a gap 80 wide at z = 600.
+fn wall() -> Vec<String> {
+    vec![brush("w1", [-8.0, 0.0, -2048.0], [8.0, 256.0, 560.0], ""), brush("w2", [-8.0, 0.0, 640.0], [8.0, 256.0, 2048.0], "")]
+}
+
+fn round_the_wall() -> Navigation {
+    use LinkKind::Walk as W;
+    mesh(&[[-300.0, 0.0, 0.0], [-100.0, 0.0, 600.0], [100.0, 0.0, 600.0], [300.0, 0.0, 0.0]], &[(0, 1, W, ""), (1, 2, W, ""), (2, 3, W, "")])
+}
+
+const TO: &str = r#","non_hostile":true,"walk_to":"400 0 0""#;
+
+#[test]
+fn it_goes_round_a_wall_only_by_a_mesh() {
+    let go = |nav: Option<&Navigation>, seconds| {
+        let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO)]);
+        let mut s = play(&mut w, nav);
+        run(&mut s, &mut w, seconds);
+        (feet(&w, "m"), s.take_nav().stuck)
+    };
+    let (without, stuck) = go(None, 30.0);
+    assert!(without[0] < 0.0 && stuck.is_empty(), "{without:?}");
+    // Nothing in the file is no file at all.
+    assert_eq!(go(Some(&Navigation::default()), 30.0).0, without);
+    let (with, stuck) = go(Some(&round_the_wall()), 30.0);
+    assert!(near(with, [400.0, 0.0, 0.0], 40.0), "{with:?}");
+    assert!(stuck.is_empty(), "{stuck:?}");
+}
+
+#[test]
+fn a_clear_way_is_walked_straight() {
+    let mut w = world(FAR, &[], &[person("m", [-400.0, 0.0, 0.0], TO)]);
+    let mut s = play(&mut w, Some(&round_the_wall()));
+    for _ in 0..10 {
+        run(&mut s, &mut w, 0.5);
+        assert!(feet(&w, "m")[2].abs() < 1.0);
+    }
+    run(&mut s, &mut w, 5.0);
+    assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0));
+}
+
+#[test]
+fn whose_row_says_none_goes_without() {
+    let none = r#","non_hostile":true,"walk_to":"400 0 0","navigation":"none""#;
+    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], none)]);
+    let mut s = play(&mut w, Some(&round_the_wall()));
+    run(&mut s, &mut w, 30.0);
+    assert!(feet(&w, "m")[0] < 0.0);
+}
+
+/// Many at once: the same on any number of threads.
+#[test]
+fn the_threads_make_no_difference() {
+    let all = |threads| {
+        fio_par::with_threads(threads, || {
+            let people: Vec<String> = (0..60).map(|i| person(&format!("m{i}"), [-1500.0 + 40.0 * f64::from(i % 20), 0.0, 220.0 * f64::from(i / 20) - 200.0], TO)).collect();
+            let mut w = world(FAR, &wall(), &people);
+            let mut s = play(&mut w, Some(&round_the_wall()));
+            run(&mut s, &mut w, 25.0);
+            let routes = s.monsters.ai.nav.as_ref().unwrap().worked_out;
+            ((0..60).map(|i| feet(&w, &format!("m{i}"))).collect::<Vec<_>>(), routes)
+        })
+    };
+    let (one, routes) = all(1);
+    assert_eq!((one.clone(), routes), all(4));
+    assert!(one.iter().filter(|p| p[0] > 0.0).count() > 40, "{one:?}");
+    // They go to one place: its routes are shared.
+    assert!(routes <= 4, "{routes}");
+}
+
+#[test]
+fn a_patrol_keeps_its_stops() {
+    let stop = |id: &str, x: f64, next: &str| thing("pathnode", id, [x, 32.0, 0.0], &format!(r#","next_node":"{next}","radius":48,"wait_time":1"#));
+    let walks = r#","non_hostile":true,"patrol":true,"patrol_target":"A","patrol_mode":"loop""#;
+    let mut w = world(FAR, &wall(), &[person("m", [-500.0, 0.0, 0.0], walks), stop("A", -400.0, "B"), stop("B", 400.0, "C"), stop("C", 400.0, "")]);
+    let row = w.things.row(at(&w, "C")).unwrap();
+    let c = w.things.handle(row);
+    w.set_thing_pos(c, fio_math::DVec3::new(400.0, 32.0, 300.0));
+    let mut s = play(&mut w, Some(&round_the_wall()));
+    s.gameplay.state.outputs = Some(Vec::new());
+    run(&mut s, &mut w, 75.0);
+    let arrived: Vec<String> = s.gameplay.state.outputs.take().unwrap().into_iter().filter(|o| o.1 == "OnMonsterArrived").map(|o| o.0).collect();
+    assert!(arrived.len() >= 5, "{arrived:?} at {:?}", feet(&w, "m"));
+    let order = ["A", "B", "C"];
+    assert!(arrived.iter().enumerate().all(|(i, a)| a == order[i % 3]), "{arrived:?}");
+}
+
+/// It is after the player, who stands behind the wall.
+#[test]
+fn a_chase_goes_round_too() {
+    let go = |nav: Option<&Navigation>| {
+        let mut w = world([300.0, 0.0, 300.0], &wall(), &[person("m", [-300.0, 0.0, 300.0], r#","awake":true"#)]);
+        let mut s = play(&mut w, nav);
+        run(&mut s, &mut w, 15.0);
+        feet(&w, "m")
+    };
+    assert!(go(None)[0] < 0.0);
+    let there = go(Some(&round_the_wall()));
+    assert!(there[0] > 100.0, "{there:?}");
+}
+
+/// The gap has a door in it.
+fn with_door(more: &str) -> Vec<String> {
+    let mut all = wall();
+    all.push(brush("door", [-4.0, 0.0, 560.0], [4.0, 200.0, 640.0], &format!(r#","is_door":true,"door_direction":"up","door_distance":220,"door_speed":200{more}"#)));
+    all
+}
+
+fn by_the_door() -> Navigation {
+    use LinkKind::{Door, Walk};
+    mesh(&[[-300.0, 0.0, 0.0], [-100.0, 0.0, 600.0], [100.0, 0.0, 600.0], [300.0, 0.0, 0.0]], &[(0, 1, Walk, ""), (1, 2, Door, "door"), (2, 3, Walk, "")])
+}
+
+#[test]
+fn doors_are_opened_and_keys_asked_for() {
+    let go = |door: &str, monster: &str| {
+        let mut w = world(FAR, &with_door(door), &[person("m", [-400.0, 0.0, 0.0], &format!("{TO}{monster}"))]);
+        let mut s = play(&mut w, Some(&by_the_door()));
+        run(&mut s, &mut w, 35.0);
+        feet(&w, "m")
+    };
+    let there = |p: P3| near(p, [400.0, 0.0, 0.0], 40.0);
+    let p = go("", "");
+    assert!(there(p), "{p:?}");
+    let locked = go(r#","door_locked":true"#, "");
+    assert!(locked[0] < 0.0 && locked[2] < 400.0, "it does not even go there: {locked:?}");
+    let red = r#","door_needs_key":true,"door_key_name":"red_key""#;
+    assert!(go(red, "")[0] < 0.0);
+    let p = go(red, r#","inventory_enabled":true,"inventory":{"red_key":1}"#);
+    assert!(there(p), "{p:?}");
+}
+
+/// A ledge 200 up at x > 100, and a lift to it that goes up and down.
+fn ledge() -> Vec<String> {
+    vec![
+        brush("ledge", [100.0, 0.0, -300.0], [900.0, 200.0, 300.0], ""),
+        brush("lift", [-32.0, -8.0, -64.0], [96.0, 0.0, 64.0], r#","is_mover":true,"start_on":true,"direction":[0,1,0],"distance":200,"speed":64"#),
+        brush("side", [-32.0, 0.0, 200.0], [100.0, 200.0, 216.0], ""),
+    ]
+}
+
+fn by_the_lift() -> Navigation {
+    use LinkKind::{Mover, Walk};
+    mesh(&[[-300.0, 0.0, 0.0], [-96.0, 0.0, 0.0], [160.0, 200.0, 0.0], [500.0, 200.0, 0.0]], &[(0, 1, Walk, ""), (1, 2, Mover, "lift"), (2, 3, Walk, "")])
+}
+
+const UP: &str = r#","non_hostile":true,"walk_to":"600 200 0""#;
+
+#[test]
+fn it_waits_for_a_lift_rides_and_gets_off() {
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&by_the_lift()));
+    let mut heights = Vec::new();
+    for _ in 0..50 {
+        run(&mut s, &mut w, 0.5);
+        heights.push(feet(&w, "m"));
+    }
+    assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{heights:?}");
+    assert!(heights.iter().any(|p| p[1] > 20.0 && p[1] < 180.0), "it was carried up: {heights:?}");
+    assert!(s.take_nav().stuck.is_empty());
+}
+
+/// Saved while it rides, and put back into a new session: it goes on.
+#[test]
+fn a_save_keeps_a_ride() {
+    let nav = by_the_lift();
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&nav));
+    while !(40.0..160.0).contains(&feet(&w, "m")[1]) {
+        run(&mut s, &mut w, 0.1);
+        assert!(s.ticks < 3000, "it rides some time");
+    }
+    let (at_save, saved) = (feet(&w, "m"), s.capture_save(&w, "maps/x.json", "now"));
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&nav));
+    s.restore_save(&mut w, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+    assert_eq!(feet(&w, "m"), at_save);
+    let mut before = at_save[1];
+    for _ in 0..200 {
+        run(&mut s, &mut w, 0.1);
+        let y = feet(&w, "m")[1];
+        assert!(y > before - 60.0, "it does not fall: {before} {y}");
+        before = y;
+    }
+    assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
+#[test]
+fn a_stopped_lift_is_no_way() {
+    let mut brushes = ledge();
+    brushes[1] = brushes[1].replace(r#""start_on":true"#, r#""start_on":false"#);
+    let mut w = world(FAR, &brushes, &[person("m", [-400.0, 0.0, 200.0], UP), relay("lift", "Enable")]);
+    let mut s = play(&mut w, Some(&by_the_lift()));
+    run(&mut s, &mut w, 8.0);
+    assert!(feet(&w, "m")[1] < 1.0);
+    // A wire starts it.
+    let relay = at(&w, "relay");
+    s.fire_thing_output(&mut w, relay, "OnTrigger");
+    run(&mut s, &mut w, 40.0);
+    assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
+/// A platform on a path goes sideways over a gap, and waits at each end.
+#[test]
+fn it_is_carried_across() {
+    let stop = |id: &str, x: f64, next: &str| thing("pathnode", id, [x, 392.0, 0.0], &format!(r#","next_node":"{next}","wait_time":3"#));
+    let brushes = [
+        brush("one", [-900.0, 0.0, -300.0], [-300.0, 400.0, 300.0], ""),
+        brush("two", [300.0, 0.0, -300.0], [900.0, 400.0, 300.0], ""),
+        brush("raft", [-290.0, 384.0, -64.0], [-162.0, 400.0, 64.0], r#","is_mover":true,"start_on":true,"path_target":"P","speed":100"#),
+    ];
+    use LinkKind::{Mover, Walk};
+    let nav = mesh(&[[-600.0, 400.0, 0.0], [-350.0, 400.0, 0.0], [350.0, 400.0, 0.0], [600.0, 400.0, 0.0]], &[(0, 1, Walk, ""), (1, 2, Mover, "raft"), (2, 3, Walk, "")]);
+    let mut w = world(FAR, &brushes, &[person("m", [-700.0, 400.0, 0.0], r#","non_hostile":true,"walk_to":"700 400 0""#), stop("P", -226.0, "Q"), stop("Q", 226.0, "P")]);
+    let mut s = play(&mut w, Some(&nav));
+    let mut way = Vec::new();
+    for _ in 0..80 {
+        run(&mut s, &mut w, 0.5);
+        way.push(feet(&w, "m"));
+    }
+    assert!(near(feet(&w, "m"), [700.0, 400.0, 0.0], 40.0), "{way:?}");
+    assert!(way.iter().all(|p| p[1] > 390.0), "it never fell: {way:?}");
+}
+
+#[test]
+fn it_drops_from_a_ledge() {
+    let mut nav = mesh(&[[500.0, 200.0, 0.0], [160.0, 200.0, 0.0], [-100.0, 0.0, 0.0]], &[(0, 1, LinkKind::Walk, ""), (1, 2, LinkKind::Drop, "")]);
+    nav.meshes[0].links[1].one_way = true;
+    let down = r#","non_hostile":true,"walk_to":"-400 0 0""#;
+    let mut w = world(FAR, &ledge()[..1], &[person("m", [600.0, 200.0, 0.0], down)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 20.0);
+    assert!(near(feet(&w, "m"), [-400.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
+#[test]
+fn it_steps_through_a_portal() {
+    let whole = vec![brush("w", [-8.0, 0.0, -2048.0], [8.0, 512.0, 2048.0], "")];
+    let portal = |id: &str, to: &str, x: f64, yaw: f64| {
+        thing("portal", id, [x, 100.0, -200.0], &format!(r#","type":"portal","portal_target":"{to}","width":200,"height":200,"rotation":[{yaw},0,0],"active":true,"portal_direction":"both""#))
+    };
+    let nav = mesh(&[[-300.0, 0.0, 0.0], [-60.0, 0.0, -200.0], [60.0, 0.0, -200.0], [300.0, 0.0, 0.0]], &[(0, 1, LinkKind::Walk, ""), (1, 2, LinkKind::Portal, "p"), (2, 3, LinkKind::Walk, "")]);
+    let go = |on: &str| {
+        let p = portal("p", "q", -9.0, 270.0).replace(r#""active":true"#, on);
+        let mut w = world(FAR, &whole, &[person("m", [-400.0, 0.0, 0.0], TO), p, portal("q", "p", 9.0, 90.0)]);
+        let mut s = play(&mut w, Some(&nav));
+        run(&mut s, &mut w, 25.0);
+        feet(&w, "m")
+    };
+    let p = go(r#""active":true"#);
+    assert!(near(p, [400.0, 0.0, 0.0], 40.0), "{p:?}");
+    let p = go(r#""active":false"#);
+    assert!(p[0] < 0.0, "{p:?}");
+}
+
+/// A wire that names a link by its UUID.
+#[test]
+fn wires_switch_links() {
+    let mut nav = round_the_wall();
+    let link = nav.meshes[0].links[1].id.clone();
+    nav.meshes[0].links[1].on = false;
+    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO), relay(&link, "Enable")]);
+    let mut s = play(&mut w, Some(&nav));
+    s.gameplay.state.log = Some(Vec::new());
+    run(&mut s, &mut w, 10.0);
+    assert!(feet(&w, "m")[2] < 400.0);
+    assert!(s.monsters.ai.save_navigation(&w, Some(&nav)).is_empty(), "nothing was switched");
+    let relay = at(&w, "relay");
+    s.fire_thing_output(&mut w, relay, "OnTrigger");
+    run(&mut s, &mut w, 30.0);
+    assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{:?} {:?}", feet(&w, "m"), s.gameplay.state.log);
+    let saved = s.monsters.ai.save_navigation(&w, Some(&nav));
+    assert_eq!(saved.get("switched").and_then(|m| m.get(&link)), Some(&Value::Bool(true)), "a save has what is");
+}
+
+#[test]
+fn where_it_sticks_is_counted() {
+    // The gap is walled up; the mesh does not know.
+    let mut brushes = wall();
+    brushes.push(brush("new", [-8.0, 0.0, 540.0], [8.0, 200.0, 660.0], ""));
+    let mut w = world(FAR, &brushes, &[person("m", [-400.0, 0.0, 0.0], TO)]);
+    let nav = round_the_wall();
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 30.0);
+    let found = s.take_nav().stuck;
+    assert!(found.iter().any(|f| f.mesh == nav.meshes[0].id && f.pos[2] > 500.0), "{found:?}");
+}
+
+#[test]
+fn a_mesh_that_is_not_there_is_told_once() {
+    let lost = r#","navigation":"3a0c6a1e-0000-4000-8000-000000000001""#;
+    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], &format!("{TO}{lost}"))]);
+    let mut s = play(&mut w, Some(&round_the_wall()));
+    s.gameplay.state.log = Some(Vec::new());
+    run(&mut s, &mut w, 3.0);
+    let log = s.gameplay.state.log.take().unwrap();
+    assert_eq!(log.iter().filter(|l| l.0 == "Navigation").count(), 1, "{log:?}");
+}
+
+#[test]
+fn a_walk_is_recorded() {
+    let mut w = world([0.0, 40.0, -600.0], &[], &[]);
+    let mut s = play(&mut w, None);
+    assert!(s.nav_record(Some("Nobody")).is_err());
+    s.nav_record(Some("people")).unwrap();
+    let walk = |s: &mut PlaySession, w: &mut World, turn: f64, seconds: f64| {
+        s.players.body.angle += turn;
+        for _ in 0..(seconds * 60.0) as usize {
+            s.step(w, &TickInput { keys: fio_sim::input::Keys::W, ..Default::default() });
+        }
+    };
+    for turn in [0.0, 90.0, 90.0, 90.0] {
+        walk(&mut s, &mut w, turn, 2.0);
+    }
+    walk(&mut s, &mut w, 0.0, 0.3);
+    let told = s.nav_recorder().unwrap().told.clone();
+    let (nodes, links) = s.nav_recorded_now();
+    let nav = s.take_nav().recorded.expect("something");
+    let m = &nav.meshes[0];
+    assert!(nodes >= 4 && links >= nodes, "a square, closed: {:?} {told:?}", m.nodes.iter().map(|n| n.pos).collect::<Vec<_>>());
+    assert!(told.is_some_and(|t| t.text.contains("loop")));
+    assert!(m.nodes.iter().all(|n| n.pos[1].abs() < 2.0), "on the floor: {:?}", m.nodes);
+    assert!(s.take_nav().recorded.is_none());
+}

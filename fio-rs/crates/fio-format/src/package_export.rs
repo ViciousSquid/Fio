@@ -206,6 +206,7 @@ pub fn export_with(
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     let mut others: BTreeMap<String, bool> = BTreeMap::new();
     let mut cutscenes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut navigation: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let (mut entities, mut terrain) = (false, false);
     let own = OwnPaths::new(&root);
     let indent2 = DumpOptions { indent: Some(2), ..Default::default() };
@@ -265,6 +266,15 @@ pub fn export_with(
                     cutscenes.insert(member, raw);
                 }
                 None => cutscenes.extend(std::fs::read(&path).ok().map(|raw| (member, raw))),
+            }
+        }
+        // How its monsters find their way (Rust only), found as `fio-nav`
+        // finds it; one that cannot be read does nothing in Play either.
+        let name = |p: &Path| p.file_stem().map(|n| format!("navigation/{}.json", n.to_string_lossy()));
+        if let (Some(from), Some(member)) = (name(file), name(Path::new(archive))) {
+            let from = crate::user_files::find(&root, &from);
+            if from.is_file() {
+                navigation.extend(read_doc(&from, &mut errors).map(|(raw, _)| (member, raw)));
             }
         }
         let paint_path = terrain_stamp::paint_path(file);
@@ -407,7 +417,7 @@ pub fn export_with(
                 MapSource::Json { doc, minified: false } => add(&mut zf, &m.archive_path, fio_json::dumps(doc, &indent2).as_bytes())?,
             }
         }
-        for (name, data) in &cutscenes {
+        for (name, data) in cutscenes.iter().chain(&navigation) {
             add(&mut zf, name, data)?;
         }
         // A batch is read here in turn, inflated and deflated on all cores,
