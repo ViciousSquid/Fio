@@ -6,7 +6,7 @@
 //! `_terminal_glass`, `_draw_terminal_element`, `_term_text`, `_wrap`,
 //! `_ink`, `_with_glow`, `_draw_bezel`; `_draw_flapboard`). Python draws
 //! with Pillow; this draws the same shapes with a small coverage
-//! rasteriser and the project's own fonts (`assets/fonts`, read through
+//! rasteriser and the project's fonts (`fio_sim::decal_text`, read through
 //! `fio_sim::assets`) with `ab_glyph`, so the pictures match in layout and
 //! colour, not to the pixel (Pillow's hinting and its blur are its own).
 //!
@@ -26,21 +26,6 @@ use fio_sim::assets::Assets;
 use fio_sim::gui::{self, ElementView};
 use fio_sim::gui_edit;
 
-/// `decal_text.FONTS` (and the terminal's VT323), name -> file under
-/// `assets/fonts`.
-const FONTS: [(&str, &str); 7] = [
-    ("Fio UI", "editor/FioUI-Regular.ttf"),
-    ("Fio UI Bold", "editor/FioUI-Bold.ttf"),
-    ("Rushford Clean", "Rushfordclean-rgz89.otf"),
-    ("O.K. Retro", "O.K.Retro.otf"),
-    ("Hornet Display", "HornetDisplay-Regular.ttf"),
-    ("LCD AT&T Phone Time/Date", "LCDAT&TPhoneTimeDate.ttf"),
-    ("VT323", "VT323-Regular.ttf"),
-];
-/// `decal_text.font_names()`.
-pub fn font_names() -> [&'static str; FONTS.len()] {
-    FONTS.map(|(name, _)| name)
-}
 const DEFAULT_FONT: &str = "Fio UI";
 const TERMINAL_FONT: &str = "VT323";
 
@@ -353,6 +338,8 @@ impl Picture {
 pub struct Baker {
     assets: Assets,
     fonts: HashMap<String, Option<FontArc>>,
+    /// The set of archives `fonts` is of: a package played brings its own.
+    fonts_of: u64,
     /// Shared with this one's [`Baker::sharing`]s.
     images: Images,
     /// The clock GIFs are drawn at.
@@ -423,7 +410,7 @@ struct Line {
 
 impl Baker {
     pub fn new(root: &std::path::Path) -> Baker {
-        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
+        Baker { assets: Assets::new(root), fonts: HashMap::new(), fonts_of: 0, images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
     }
 
     /// Another baker of this project, with the same images.
@@ -439,20 +426,17 @@ impl Baker {
 
     /// `_font(name, size)`'s face: its file, else Fio UI's.
     fn font(&mut self, name: &str) -> Option<FontArc> {
+        let now = fio_format::asset_archive::generation();
+        if self.fonts_of != now {
+            self.fonts.clear();
+            self.fonts_of = now;
+        }
         let name = if name.trim().is_empty() { DEFAULT_FONT } else { name.trim() };
         if let Some(f) = self.fonts.get(name) {
             return f.clone();
         }
-        let file = FONTS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, f)| *f);
-        let mut found = None;
-        for f in [file, Some(FONTS[0].1)].into_iter().flatten() {
-            if let Some(bytes) = self.assets.bytes(&format!("assets/fonts/{f}")) {
-                if let Ok(font) = FontArc::try_from_vec(bytes) {
-                    found = Some(font);
-                    break;
-                }
-            }
-        }
+        let root = self.assets.root().to_path_buf();
+        let found = fio_sim::decal_text::load_font(&root, name, |file| FontArc::try_from_vec(self.assets.bytes(file)?).ok());
         self.fonts.insert(name.to_string(), found.clone());
         found
     }
@@ -1299,6 +1283,42 @@ mod tests {
         let mut grey = views.clone();
         grey[0].enabled = false;
         assert_eq!(at(&b.bake(&l, &grey), 14, 14)[..3], mix([52, 86, 120], DISABLED_GREY, 0.85));
+    }
+
+    /// A font the user put in `assets/fonts` (VT323 here, by a name of its
+    /// own) draws a GUI's words, in either style; an unknown one is Fio UI.
+    #[test]
+    fn a_font_of_the_users_own_draws_a_gui() {
+        let dir = std::env::temp_dir().join(format!("fio-gui-font-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets/fonts/editor")).unwrap();
+        let fonts = fio_sim::assets::default_project_root().join("assets/fonts");
+        let vt = std::fs::read(fonts.join("VT323-Regular.ttf")).unwrap();
+        // The same font, called "Mine9" (names are UTF-16 or Mac's bytes).
+        let wide = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
+        let (from, to) = (wide("VT323"), wide("Mine9"));
+        let mut mine = vt.clone();
+        for i in 0..mine.len() - from.len() {
+            if mine[i..].starts_with(&from) {
+                mine[i..i + to.len()].copy_from_slice(&to);
+            }
+        }
+        std::fs::write(dir.join("assets/fonts/mine.ttf"), &mine).unwrap();
+        let ui = Assets::new(&fio_sim::assets::default_project_root()).bytes("assets/fonts/editor/FioUI-Regular.ttf").unwrap();
+        std::fs::write(dir.join("assets/fonts/editor/FioUI-Regular.ttf"), ui).unwrap();
+        assert_eq!(fio_sim::decal_text::font_names_cached(&dir).last().unwrap(), "Mine9");
+        let mut b = Baker::new(&dir);
+        for style in ["modern", "terminal"] {
+            let mut drawn = |font: &str| {
+                let l = layout(&format!(
+                    r#"{{"size":[200,100],"style":"{style}","terminal_font":"{font}","elements":[{{"type":"text","name":"T","rect":[0,0,200,100],"text":"Words","size":40,"font":"{font}"}}]}}"#
+                ));
+                b.bake(&l, &gui::resolve(&l, &gui::NoLookup))
+            };
+            let plain = drawn("Fio UI");
+            assert!(drawn(" mine9 ") != plain, "{style}");
+            assert!(drawn("Nobody's") == plain, "{style}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Each way it fills, its parts, and its colour when low; any size, and

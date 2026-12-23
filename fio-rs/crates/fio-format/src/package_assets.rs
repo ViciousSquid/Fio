@@ -97,6 +97,25 @@ pub fn other_files(node: &Value) -> BTreeMap<String, bool> {
     out
 }
 
+/// The fonts GUIs in `node` are drawn in, as `map_assets` has a decal's
+/// (Rust only: Python leaves the user's own behind).
+pub fn gui_fonts(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) -> BTreeSet<String> {
+    fn visit(v: &Value, element: bool, fonts: &dyn Fn(Option<&Value>) -> String, out: &mut BTreeSet<String>) {
+        match v {
+            Value::Object(m) => {
+                let named = [m.get("terminal_font"), m.get("font").filter(|_| element)];
+                out.extend(named.into_iter().flatten().map(|f| format!("fonts/{}", fonts(Some(f)))));
+                m.iter().for_each(|(k, v)| visit(v, &**k == "elements", fonts, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| visit(v, element, fonts, out)),
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    visit(node, false, font_file, &mut out);
+    out
+}
+
 /// The maps that may lie beside the picture `name` (normal, material,
 /// height, emission) and their settings (Rust only).
 pub fn texture_companions(name: &str) -> Vec<String> {

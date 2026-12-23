@@ -456,11 +456,9 @@ impl PlacedDecals {
         if let Some(f) = self.fonts.get(name) {
             return f.clone();
         }
-        let others = fio_sim::decal_text::other_fonts_cached(textures.root());
-        let of = |n: &str| fio_sim::decal_text::font_file(Some(&Value::Str(n.into())), &others);
-        let found = [of(name), of("")].iter().find_map(|file| {
-            let bytes = textures.asset_bytes(&format!("assets/fonts/{file}"))?;
-            FontArc::try_from_vec(bytes).ok()
+        let root = textures.root().to_path_buf();
+        let found = fio_sim::decal_text::load_font(&root, name, |file| {
+            FontArc::try_from_vec(textures.asset_bytes(file)?).ok()
         });
         self.fonts.insert(name.to_string(), found.clone());
         found
