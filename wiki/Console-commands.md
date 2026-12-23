@@ -44,7 +44,7 @@ A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entit
 | `stop` | none | Stops Play and returns to the editor. Prints a note if Play is not running. User-only. |
 | `condump` | `[N]` | Writes the console history, or only its last `N` messages, as plain text to `logs/console.txt`. If that file exists the name becomes `console_1.txt`, `console_2.txt` and so on: a file is never overwritten. The history is the logger's buffer of the newest 1000 messages, without the `condump` line itself. User-only. |
 | `clear` | none | Clears the console and its history. |
-| `bind` | `<key> <command...>` | Binds a key to a console command line, kept in the `[KeyBindings]` section of `settings.ini`. If the key is already bound you are asked before it is replaced. User-only. |
+| `bind` | `<key> <command...>` | Binds a key to a console command line, kept in the `[KeyBindings]` section of `settings.ini`. If the key is already bound you are asked before it is replaced. On a Mac, `Ctrl` here is the Command key. User-only. |
 | `bind` | none | Opens the dialog to bind a key: press the key, then type the command. |
 | `fps` | none | Shows or hides the FPS counter. Saved as `[Display] show_fps`, unless run by map logic. |
 | `map` | `<name>` | Opens `maps/<name>.json` (`.json` is added if missing). The file must be inside `maps/`; anything else is refused with `map: '<name>' is outside the maps folder`. In the editor the unsaved-changes question applies. In Play the world changes without leaving Play; a world that cannot be opened, or that has no PlayerStart, leaves you where you are and says why. |
