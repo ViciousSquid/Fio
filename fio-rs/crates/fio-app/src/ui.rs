@@ -783,7 +783,7 @@ impl App {
         self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
-        if let Some(then) = then.filter(|_| !self.ed.is_modified()) {
+        if let Some(then) = then.filter(|_| !self.ed.is_modified() && !self.nav_unsaved()) {
             self.proceed(then);
         }
     }

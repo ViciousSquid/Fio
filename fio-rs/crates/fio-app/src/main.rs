@@ -459,7 +459,7 @@ impl App {
 
     /// What the system asked since the last frame (`fio_app::platform`).
     fn answer_asked(&mut self) {
-        fio_app::platform::may_quit(!self.playing() && !self.ed.is_modified());
+        fio_app::platform::may_quit(!self.playing() && !self.ed.is_modified() && !self.nav_unsaved());
         for asked in fio_app::platform::asked() {
             match asked {
                 fio_app::platform::Asked::Quit if self.kiosk.on && self.playing() => self.ask_quit_game(),

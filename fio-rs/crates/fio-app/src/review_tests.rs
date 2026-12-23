@@ -44,3 +44,25 @@ fn save_asked_for_while_playing_writes_the_map_not_the_game() {
     assert!(fio_app::console::find_by_name(&on_disk.world, "lamp").is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The map was written and the navigation beside it could not be: the
+/// title keeps its star, and Exit asks as for any other unsaved work.
+#[test]
+fn navigation_that_could_not_be_written_is_asked_about_on_exit() {
+    let (mut a, dir) = app("nav-unwritten");
+    a.nav_map_changed();
+    let ids = &mut fio_format::ids::OsUuids;
+    assert!(a.nav_edit("Add a node", 0, |n| !n.meshes[0].add_node([7.0, 0.0, 9.0], ids).is_empty()));
+    // Where its folder would be there is a file: it cannot be written.
+    std::fs::write(dir.join("navigation"), b"").unwrap();
+    a.edit_now(Command::Save);
+    assert!(!a.ed.is_modified() && a.nav_unsaved(), "the map is written, its navigation is not");
+    assert!(a.window_title().ends_with('*'));
+    a.run(A::Exit);
+    assert!(matches!(a.ui.dialog, Dialog::Unsaved(Pending::Exit)), "it asks before it goes");
+    // "Save" there cannot write it either: Fio stays open.
+    a.save_then(Some(Pending::Exit));
+    assert!(a.nav_unsaved());
+    assert!(!a.ui.quit, "it does not go with the navigation unwritten");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

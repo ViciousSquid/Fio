@@ -721,7 +721,9 @@ impl App {
         // The map is the editor's, which Play may have on its own thread:
         // the spare one left here has no changes to ask about.
         self.sim_home();
-        if self.ed.is_modified() {
+        // (Navigation its file does not hold is unsaved work as well: the
+        // map may have been written when it could not be.)
+        if self.ed.is_modified() || self.nav_unsaved() {
             // Leave Play first, as closing the window does: "Save" is then
             // the map as it was made, not the game in progress
             // (`closeEvent`, `_refuse_file_command_in_play`).
