@@ -3285,3 +3285,12 @@ PARITY.md, the section of the same name. Tests: `live_values.rs` and
 `a_maps_command_knows_who_set_it_off`, and those of `give`, `take`,
 `hurt`, `angle`, `push`, `respawn`, `clone`, `speed`, `sound`, `pause` and `each`: `console_each.rs`). A hand-written test map must give each
 object's `type` in its `properties` too: I/O goes by that one.
+
+## The pinned console (2026-12-23)
+
+The owner chose the layout from mockups: under the game. `Docks::play_split` divides Play's window (`[Layout] console_pinned`,
+`console_height`) and `App::pinned_console` draws the Properties and Console tabs there. `console_overlay` means "the console
+has the keyboard", pinned or not. The property page is disabled in Play and reads the live values each frame; it fetches the
+world home first (`sim_home`), so with Properties on show a tick is waited for, not drawn beside. Tests:
+`main_window_tests.rs` (`a_pinned_console_stays_in_view_in_play`, `the_pinned_panel_shows_a_logicstates_live_values`). Not
+looked at: split screen with the console pinned.
