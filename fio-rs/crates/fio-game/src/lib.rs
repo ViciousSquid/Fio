@@ -1,7 +1,7 @@
 //! A game's own code (`game/game.wasm` in its project and its `.fiopak`).
 //!
 //! The code is a WebAssembly module with no way out but the calls of
-//! [`Host`]: no files, no network, no clock, no other programs, and nothing
+//! [`Host`], and reading its own data files ([`Files`]): no other file, no network, no clock, no other programs, and nothing
 //! of Fio's memory. It has a budget of memory and of work for each call; over
 //! it, or on any fault, the game's code stops, Fio says so, and the world
 //! goes on.
@@ -24,6 +24,20 @@ pub use sandbox::{limits, Sandbox, HIT_KINDS};
 
 /// Where a game's code is, in a project's folder and in a `.fiopak`.
 pub const CODE_PATH: &str = "game/game.wasm";
+
+/// Where a game's data files are, in a project's folder and in a `.fiopak`.
+pub const DATA_PATH: &str = "game/data/";
+
+/// A game's own data files, read only. Names are relative to [`DATA_PATH`],
+/// with `/`. The list is made once, before the code starts, and does not
+/// change while it plays. [`limits::DATA_FILES`], [`limits::DATA_FILE_BYTES`]
+/// and [`limits::DATA_NAME`] say how much of it a game's code can see.
+pub trait Files: Send + Sync {
+    /// Every file's name, sorted by its bytes.
+    fn names(&self) -> &[String];
+    /// A file's bytes; `None` when there is none of exactly that name.
+    fn read(&self, name: &str) -> Option<std::sync::Arc<[u8]>>;
+}
 
 /// The version of [`Host`] and [`Game`] a module says it was made for.
 pub const API_VERSION: u32 = 1;
