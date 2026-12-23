@@ -1,0 +1,368 @@
+//! A GUI shown flat on the players' screens, over the 3D view: a timer, a
+//! list of who is winning, what one carries, a conversation (this port only).
+//!
+//! It is any GUI (`crate::gui`: a brush face's or a Prop's) whose layout
+//! says `on_screen`. Its elements, texts, `{store.key}` values, buttons,
+//! inputs and outputs are the same as on a face; only where it is shown
+//! differs, and its face in the world is then dark. The layout's own keys,
+//! each missing in a map that does not use it:
+//!
+//! * [`ON_SCREEN`]: on the screen, not in the world;
+//! * [`ANCHOR`]: where, one of [`ANCHORS`]; [`SIZE`]: its height as part of
+//!   the view's, so it looks the same at any resolution and in each view of
+//!   a split screen; [`ORDER`]: the higher is drawn over the lower;
+//! * [`TAKES_POINTER`]: while it is shown the player's look moves a pointer
+//!   instead of the view, and use and fire press what is under it;
+//! * [`SEEN_BY`]: every player, or only those who showed it;
+//! * [`OPACITY`]: how much its background covers what is behind it.
+//!
+//! `GuiOn`, `GuiOff` and `ToggleGui` show and hide it (the layout's
+//! `enabled`; false in the map: hidden at the start). For one seen by those
+//! who showed it they speak for the acting player, and [`SHOWN_TO`] holds
+//! whom it is shown to; saves keep both. [`ON_SHOWN`] and [`ON_HIDDEN`] fire
+//! as it changes.
+
+use std::sync::Arc;
+
+use fio_json::{Map, Value};
+use fio_world::{ObjectRef, World};
+
+use crate::gui::{self, ElementView, Lookup};
+use crate::gui_runtime::{Cx, Focus, GuiHand, GuiRuntime, Published};
+use crate::players::Players;
+use crate::splitflap::BoardMotion;
+
+pub const ON_SCREEN: &str = "on_screen";
+pub const ANCHOR: &str = "screen_anchor";
+pub const SIZE: &str = "screen_size";
+pub const ORDER: &str = "screen_order";
+pub const TAKES_POINTER: &str = "takes_pointer";
+pub const SEEN_BY: &str = "seen_by";
+pub const OPACITY: &str = "background_opacity";
+/// Whom a GUI seen by [`ACTIVATOR`] is shown to: the players' ids, 0 for the
+/// first ([`Players::acting_id`]). Missing: everyone (shown from the start).
+pub const SHOWN_TO: &str = fio_format::savegame::GUI_SHOWN_TO;
+/// [`SEEN_BY`]: those who set off the wire that showed it.
+pub const ACTIVATOR: &str = "!activator";
+/// Where on the view a GUI goes; [`FILL`]: as large as fits.
+pub const ANCHORS: [&str; 10] = [
+    "top_left", "top", "top_right", "left", "centre", "right", "bottom_left", "bottom",
+    "bottom_right", FILL,
+];
+pub const FILL: &str = "fill";
+pub const CENTRE: &str = "centre";
+pub const DEFAULT_SIZE: f64 = 0.5;
+/// How far from the view's edges it keeps, in view heights.
+pub const MARGIN: f64 = 0.02;
+
+pub const ON_SHOWN: &str = "OnGuiShown";
+pub const ON_HIDDEN: &str = "OnGuiHidden";
+pub const OUTPUTS: [(&str, &str); 2] = [
+    (ON_SHOWN, "Fired when the GUI comes up on the screen"),
+    (ON_HIDDEN, "Fired when the GUI goes from the screen, by GuiOff or by Escape"),
+];
+
+pub fn is_on_screen(layout: &Map) -> bool {
+    layout.get(ON_SCREEN).is_some_and(Value::truthy)
+}
+
+pub fn takes_pointer(layout: &Map) -> bool {
+    is_on_screen(layout) && layout.get(TAKES_POINTER).is_some_and(Value::truthy)
+}
+
+pub fn for_activator(layout: &Map) -> bool {
+    layout.get(SEEN_BY).and_then(Value::as_str) == Some(ACTIVATOR)
+}
+
+pub fn order_of(layout: &Map) -> f64 {
+    gui::number(layout.get(ORDER), 0.0, None, None)
+}
+
+pub fn anchor_of(layout: &Map) -> &str {
+    let named = layout.get(ANCHOR).and_then(Value::as_str);
+    named.filter(|a| ANCHORS.contains(a)).unwrap_or(CENTRE)
+}
+
+pub fn size_of(layout: &Map) -> f64 {
+    gui::number(layout.get(SIZE), DEFAULT_SIZE, Some(0.02), Some(1.0))
+}
+
+/// How much of what is behind it a GUI's background hides, 0 to 1.
+pub fn opacity_of(layout: &Map) -> f64 {
+    gui::number(layout.get(OPACITY), 1.0, Some(0.0), Some(1.0))
+}
+
+/// Whether the player of [`Players::acting_id`] `id` sees `layout` on their
+/// screen now.
+pub fn seen_by(layout: &Map, id: u32) -> bool {
+    if !is_on_screen(layout) || !layout.get("enabled").is_none_or(Value::truthy) {
+        return false;
+    }
+    match layout.get(SHOWN_TO).and_then(Value::as_array) {
+        Some(ids) if for_activator(layout) => ids.iter().any(|v| v.as_i64() == Some(i64::from(id))),
+        _ => true,
+    }
+}
+
+/// `GuiOn`, `GuiOff` or `ToggleGui` (in lower case) on a GUI on the screen,
+/// set off by player `me`, one of `everyone`: what fires, if it changed.
+pub fn show_input(layout: &mut Map, input: &str, me: u32, everyone: &[u32]) -> Option<&'static str> {
+    let before = seen_by(layout, me);
+    let on = match input {
+        "guion" => true,
+        "guioff" => false,
+        _ => !before,
+    };
+    if on == before {
+        return None;
+    }
+    let mut enabled = on;
+    if for_activator(layout) {
+        let mut ids: Vec<u32> = everyone.iter().copied().filter(|&id| id != me && seen_by(layout, id)).collect();
+        if on {
+            ids.push(me);
+        }
+        enabled = !ids.is_empty();
+        let ids = ids.into_iter().map(|id| Value::Int(i64::from(id)));
+        layout.insert(SHOWN_TO, Value::Array(ids.collect()));
+    }
+    layout.insert("enabled", Value::Bool(enabled));
+    Some(if on { ON_SHOWN } else { ON_HIDDEN })
+}
+
+/// Where `layout` is on a view `aspect` wide for its height: x, y, width and
+/// height in view heights, from its top left.
+pub fn place(layout: &Map, aspect: f64) -> [f64; 4] {
+    let (cw, ch) = gui::canvas_size(layout);
+    let shape = cw as f64 / ch as f64;
+    let anchor = anchor_of(layout);
+    let wanted = if anchor == FILL { 1.0 } else { size_of(layout) };
+    let h = wanted.min(aspect / shape);
+    let w = h * shape;
+    let along = |room: f64, start: bool, end: bool| {
+        let edge = MARGIN.min(room * 0.5);
+        match (start, end) {
+            (true, _) => edge,
+            (_, true) => room - edge,
+            _ => room * 0.5,
+        }
+    };
+    let x = along(aspect - w, anchor.ends_with("left"), anchor.ends_with("right"));
+    let y = along(1.0 - h, anchor.starts_with("top"), anchor.starts_with("bottom"));
+    [x, y, w, h]
+}
+
+/// One GUI on a player's screen, as the app draws it.
+#[derive(Clone, Debug)]
+pub struct ScreenGui {
+    pub carrier: ObjectRef,
+    pub face: String,
+    /// The layout and its values as this player sees them: the same `Arc`s
+    /// for as long as nothing in them changed.
+    pub layout: Arc<Map>,
+    pub views: Arc<Vec<ElementView>>,
+    revision: u32,
+    dynamic: bool,
+    /// The motions of its split-flap boards, by element.
+    pub boards: Vec<(u32, BoardMotion)>,
+    /// The pointer is on it.
+    pub focus: Option<Published>,
+}
+
+type Key = (u64, usize, usize);
+
+/// The GUIs on the screens of a session.
+#[derive(Default)]
+pub struct OnScreen {
+    /// The carriers' faces that say so, in the map's order, with the key
+    /// they were found for.
+    faces: Vec<(ObjectRef, String)>,
+    key: Option<Key>,
+    /// What each player's screen shows, by place, the lowest first.
+    shown: Vec<Vec<ScreenGui>>,
+}
+
+fn revision(world: &World, carrier: ObjectRef) -> Option<u32> {
+    match carrier {
+        ObjectRef::Brush(h) => world.brushes.row(h).map(|r| world.brushes.revision[r]),
+        ObjectRef::Thing(h) => world.things.row(h).map(|r| world.things.revision[r]),
+    }
+}
+
+fn layout<'w>(world: &'w World, (carrier, face): &(ObjectRef, String)) -> Option<&'w Map> {
+    GuiRuntime::record(world, *carrier).and_then(|r| gui::layout_for(r, face))
+}
+
+/// Everyone in the session, as [`Players::acting_id`] names them.
+pub fn everyone(players: &Players) -> Vec<u32> {
+    (0..players.len()).map(|place| id_at(players, place)).collect()
+}
+
+fn id_at(players: &Players, place: usize) -> u32 {
+    match place {
+        0 => 0,
+        _ => players.get(place).map_or(0, |p| p.id),
+    }
+}
+
+impl OnScreen {
+    /// Find the faces again when the world's structure (`key`) changed.
+    pub(crate) fn follow(&mut self, world: &World, carriers: &[ObjectRef], key: Option<Key>) {
+        if self.key == key {
+            return;
+        }
+        self.key = key;
+        self.faces.clear();
+        for &c in carriers {
+            let Some(rec) = GuiRuntime::record(world, c) else { continue };
+            let faces = match c {
+                ObjectRef::Brush(_) => gui::brush_gui_faces(rec),
+                ObjectRef::Thing(_) => gui::layouts(rec).into_iter().flat_map(Map::keys).map(|k| k.to_string()).collect(),
+            };
+            let on = |f: &String| gui::layout_for(rec, f).is_some_and(is_on_screen);
+            self.faces.extend(faces.into_iter().filter(on).map(|f| (c, f)));
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.faces.is_empty()
+    }
+
+    /// The GUIs that take player `id`'s pointer now, the uppermost first.
+    fn takers(&self, world: &World, id: u32) -> Vec<(ObjectRef, String)> {
+        let taken = |f: &&(ObjectRef, String)| layout(world, f).is_some_and(|l| takes_pointer(l) && seen_by(l, id));
+        let mut out: Vec<_> = self.faces.iter().filter(taken).cloned().collect();
+        out.sort_by(|a, b| {
+            let order = |f| layout(world, f).map_or(0.0, order_of);
+            order(a).total_cmp(&order(b))
+        });
+        out.reverse();
+        out
+    }
+
+    /// What the screen of the player at `place` shows, brought up to date
+    /// with `lookup` (theirs): a GUI is worked out again only when it
+    /// changed or its text reads a value.
+    pub(crate) fn refresh(&mut self, world: &World, players: &Players, place: usize, lookup: &dyn Lookup) {
+        if self.shown.len() <= place {
+            self.shown.resize_with(place + 1, Vec::new);
+        }
+        let id = id_at(players, place);
+        let mut held = std::mem::take(&mut self.shown[place]);
+        let mut now = Vec::new();
+        for face in &self.faces {
+            let (Some(l), Some(revision)) = (layout(world, face), revision(world, face.0)) else { continue };
+            if !seen_by(l, id) {
+                continue;
+            }
+            let kept = held.iter().position(|g| g.carrier == face.0 && g.face == face.1);
+            let mut g = match kept.map(|i| held.swap_remove(i)) {
+                Some(mut g) => {
+                    let changed = g.revision != revision && *g.layout != *l;
+                    g.revision = revision;
+                    if changed {
+                        g.layout = Arc::new(l.clone());
+                        g.dynamic = crate::gui_runtime::reads_values(l);
+                    }
+                    if changed || g.dynamic {
+                        let views = gui::resolve(l, lookup);
+                        if *g.views != views {
+                            g.views = Arc::new(views);
+                        }
+                    }
+                    g
+                }
+                None => ScreenGui {
+                    carrier: face.0,
+                    face: face.1.clone(),
+                    layout: Arc::new(l.clone()),
+                    views: Arc::new(gui::resolve(l, lookup)),
+                    revision,
+                    dynamic: crate::gui_runtime::reads_values(l),
+                    boards: Vec::new(),
+                    focus: None,
+                },
+            };
+            g.boards.clear();
+            now.push(g);
+        }
+        now.sort_by(|a, b| order_of(&a.layout).total_cmp(&order_of(&b.layout)));
+        self.shown[place] = now;
+    }
+
+    pub(crate) fn shown_mut(&mut self, place: usize) -> &mut Vec<ScreenGui> {
+        &mut self.shown[place]
+    }
+
+    pub fn shown(&self, place: usize) -> &[ScreenGui] {
+        self.shown.get(place).map_or(&[], Vec::as_slice)
+    }
+}
+
+impl GuiHand {
+    /// Escape: hide the uppermost GUI that takes the pointer (at the next
+    /// tick). Whether there is one.
+    pub fn request_close(&mut self) -> bool {
+        self.close_asked = self.pointer.is_some();
+        self.close_asked
+    }
+}
+
+/// The acting player's tick with the GUIs that take their pointer: where it
+/// is, what it is on, a press, Escape. `None` when there are none, and the
+/// player aims at the world; else whether the use key was theirs.
+pub(crate) fn tick_pointer(run: &mut GuiRuntime, cx: &mut Cx<'_>, use_pressed: bool) -> Option<bool> {
+    let takers = match run.on_screen.is_empty() || cx.players.vitals.dead {
+        true => Vec::new(),
+        false => run.on_screen.takers(cx.world, cx.players.acting_id()),
+    };
+    if takers.is_empty() {
+        let hand = &mut cx.players.gui;
+        (hand.pointer, hand.close_asked) = (None, false);
+        return None;
+    }
+    if cx.players.gui.zoom.is_some() {
+        run.drop_zoom(cx);
+    }
+    let hand = &mut cx.players.gui;
+    let (aspect, height) = (hand.view.aspect, hand.view.height_px.max(1.0));
+    // One that has just come up has the pointer in the middle.
+    let fresh = hand.pointer.is_none();
+    let motion = std::mem::take(&mut hand.cursor_motion);
+    let at = hand.pointer.unwrap_or((aspect * 0.5, 0.5));
+    let motion = if fresh { (0.0, 0.0) } else { motion };
+    let at = ((at.0 + motion.0 / height).clamp(0.0, aspect), (at.1 + motion.1 / height).clamp(0.0, 1.0));
+    hand.pointer = Some(at);
+    hand.prompt = None;
+    if std::mem::take(&mut hand.close_asked) {
+        hide(cx, &takers[0]);
+        return Some(true);
+    }
+    let under = takers.into_iter().find_map(|f| {
+        let [x, y, w, h] = place(layout(cx.world, &f)?, aspect);
+        let (u, v) = ((at.0 - x) / w, (at.1 - y) / h);
+        ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some((f, u, v))
+    });
+    let previous = cx.players.gui.focus.take();
+    cx.players.gui.focus = under.map(|(f, u, v)| {
+        let hit = layout(cx.world, &f).and_then(|l| cx.with_lookup(|lk| gui::element_at(l, u, v, lk)));
+        Focus { carrier: f.0, face: f.1, u, v, hit }
+    });
+    let current = cx.players.gui.focus.clone();
+    GuiRuntime::announce(cx, previous.as_ref(), current.as_ref());
+    GuiRuntime::beep_on_new_button(cx, previous.as_ref(), current.as_ref());
+    if use_pressed {
+        run.press(cx);
+    }
+    Some(use_pressed)
+}
+
+/// `GuiOff` for the acting player.
+fn hide(cx: &mut Cx<'_>, face: &(ObjectRef, String)) {
+    let Some(mut l) = layout(cx.world, face).cloned() else { return };
+    let (me, all) = (cx.players.acting_id(), everyone(cx.players));
+    if let Some(output) = show_input(&mut l, "guioff", me, &all) {
+        cx.write_layout(face.0, &face.1, l);
+        cx.fire(face.0, output, None);
+    }
+}

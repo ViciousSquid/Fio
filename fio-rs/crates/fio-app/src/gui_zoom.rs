@@ -5,7 +5,8 @@
 //!
 //! The Zoom interaction is the port's own (`fio_sim::gui_runtime`). Escape
 //! is not touched: it keeps its Play meaning (the pause menu) while a screen
-//! is zoomed.
+//! is zoomed. It hides a GUI on the screen that takes the pointer
+//! ([`PlayGui::close`]) before it pauses.
 
 use fio_sim::gui_runtime::ViewShape;
 use fio_sim::session::PlaySession;
@@ -27,6 +28,10 @@ pub(crate) struct PlayGui {
     use_key: bool,
     /// Tab pressed: the engaged Zoom screen is left.
     leave: bool,
+    /// Escape pressed: the GUI with the pointer is hidden.
+    close: bool,
+    /// As of the last hand-off: a GUI on the screen has the pointer.
+    pointer: bool,
     /// As of the last hand-off: the use prompt, and whether a Zoom screen
     /// holds the player.
     prompt: Option<&'static str>,
@@ -43,6 +48,13 @@ impl PlayGui {
         true
     }
 
+    /// Escape, when a GUI on the screen (`fio_sim::gui_on_screen`) has the
+    /// pointer: that GUI is hidden. False when none has: it pauses then.
+    pub(crate) fn close(&mut self) -> bool {
+        self.close |= self.pointer;
+        self.pointer
+    }
+
     /// Queue one use action from Play's right mouse button.
     pub(crate) fn use_button(&mut self) {
         self.use_key = true;
@@ -57,6 +69,9 @@ impl PlayGui {
         if std::mem::take(&mut self.leave) {
             s.leave_gui();
         }
+        if std::mem::take(&mut self.close) {
+            s.close_screen_gui(0);
+        }
         if let Some(size) = size {
             s.set_gui_view(0, shape(size, fov_y));
         }
@@ -66,6 +81,7 @@ impl PlayGui {
     pub(crate) fn read(&mut self, s: &PlaySession) {
         self.prompt = s.gui_prompt();
         self.holds = s.gui_holds_player();
+        self.pointer = s.players[0].gui.pointer.is_some();
     }
 
     /// Play stopped.
