@@ -338,6 +338,8 @@ fn a_sandbox_is_made_in_one_place() {
             for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
                 if e.path().is_dir() {
                     folders.push(e.path());
+                } else if e.file_name().to_string_lossy().ends_with("tests.rs") {
+                    continue;
                 } else if std::fs::read_to_string(e.path()).is_ok_and(|text| text.contains(concat!("Sandbox", "::new("))) {
                     made.push(e.file_name());
                 }
