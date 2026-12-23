@@ -95,6 +95,8 @@ impl SpawnFactory {
                 return Some(t.clone());
             }
         }
+        // What the editor calls a LevelChanger; it was once saved as one.
+        let wanted = if wanted == "worldchanger" { "levelchanger" } else { &wanted };
         types.iter().find(|t| t.to_lowercase() == wanted).cloned()
     }
 }
@@ -1029,6 +1031,17 @@ mod tests {
         s.stop(&mut w);
         eprintln!("STOP {:?}", t.elapsed());
         assert_eq!(w.to_level(), authored);
+    }
+
+    #[test]
+    fn a_spawner_saved_with_the_editors_name_for_a_level_changer_makes_one() {
+        let s = r#"{"type":"logic_spawner","pos":[0,40,0],"properties":{"type":"logic_spawner","name":"s","spawn_type":"WorldChanger","spawn_count":1}}"#;
+        let mut w = world(&[], &[s]);
+        let mut p = PlaySession::start(&mut w).unwrap();
+        let before = w.things.len();
+        p.fire_input(&mut w, "s", "Spawn", "");
+        assert_eq!(w.things.len(), before + 1);
+        assert_eq!(&*w.things.kind[before], "levelchanger");
     }
 
     #[test]
