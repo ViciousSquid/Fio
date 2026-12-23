@@ -530,7 +530,9 @@ impl GuiScreens {
                     .copied(),
             );
         }
-        match self.brush_cursor {
+        // (These screens outlive a map: the cursor of the last one's World
+        // is none on this one, which would answer "everything" for ever.)
+        match self.brush_cursor.filter(|&c| world.owns_brush_cursor(c)) {
             None => {
                 self.brush_cursor = Some(world.subscribe_brushes(ALL));
                 full = true;
@@ -542,7 +544,7 @@ impl GuiScreens {
                 }
             },
         }
-        match self.thing_cursor {
+        match self.thing_cursor.filter(|&c| world.owns_thing_cursor(c)) {
             None => {
                 self.thing_cursor = Some(world.subscribe_things(ALL));
                 full = true;

@@ -719,6 +719,10 @@ impl World {
     pub fn subscribe_things(&mut self, watch: u8) -> Cursor {
         self.thing_journal.subscribe(watch)
     }
+    /// Whether `c` is a live cursor on this world's thing journal.
+    pub fn owns_thing_cursor(&self, c: Cursor) -> bool {
+        self.thing_journal.owns(c)
+    }
     pub fn unsubscribe_things(&mut self, c: Cursor) {
         self.thing_journal.unsubscribe(c)
     }
