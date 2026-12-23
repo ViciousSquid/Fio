@@ -86,7 +86,7 @@ five stops the game for good.
 | Memory | 64 MB, and functions 1,000 deep. |
 | Saved state | 1 MB. |
 | Objects and properties | 200,000 different objects met, and 32 MB of properties set, in one Play. |
-| The file | 8 MB, and no piece of data over 1 MB. |
+| The file | 12 MB, and no piece of data over 1 MB. |
 | Text | 4,096 bytes to Fio, 256 for a name; longer is refused. 65,536 from Fio; longer is cut. |
 | Lines, listens | 100 lines a tick, 1,000 listens; more are ignored. |
 | Numbers | Places, ways and speeds up to 1,000,000; more, or not a number, is refused. |
