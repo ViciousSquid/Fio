@@ -885,7 +885,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
             g(
                 "Character",
                 &[
-                    Field::Text { section: "Appearance", key: "character", default: "<None>" },
+                    Field::Text { section: "Appearance", key: "character", default: "hazmat" },
                     Field::Text { section: "Appearance", key: "helmet", default: "" },
                     Field::Text { section: "Appearance", key: "suit_colour", default: "" },
                     Field::Text { section: "Appearance", key: "p2_character", default: "<None>" },

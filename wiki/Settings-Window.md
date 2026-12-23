@@ -125,9 +125,9 @@ Music is what plays from `assets/music`; everything else is sound. The pause men
 
 *New in 4.0; it replaces the glasses.* Who you are to everyone else: the other player in split-screen, mirrors, portals, and the Third Person and Overhead cameras. **Player 1** and **Player 2** each have their own. What is chosen is framed in orange for Player 1 and in green for Player 2; the others are faint, and the chosen character walks.
 
-- The character: **Default**, **Brute** or **Hazmat** (`[Appearance] character`, `p2_character`).
+- The character: **Marine**, **Brute** or **Hazmat** (`[Appearance] character`, `p2_character`). Until you choose, Player 1 is Hazmat and Player 2 is the Marine.
 - The helmet: none, the soldier's (`variant1`) or the hazmat hood in the colour of the suit (`variant2`) (`helmet`, `p2_helmet`). Hazmat always wears his hood.
-- **Suit Colour**, for Default only: any colour, green until you pick one (`suit_colour`, `p2_suit_colour`, as `#rrggbb`).
+- **Suit Colour**, for the Marine only: any colour, green until you pick one (`suit_colour`, `p2_suit_colour`, as `#rrggbb`).
 
 ### Pickups
 

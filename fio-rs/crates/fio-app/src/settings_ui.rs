@@ -818,7 +818,7 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     let [mark, _] = player_colours(win.player);
     let keys = Look::keys(win.player);
     let [v, h, t] = keys.map(|k| win.form.get("Appearance", k).to_string());
-    let look = Look::new(&v, &h, &t);
+    let look = Look::of_player(win.player, [&v, &h, &t]);
     // A picture is made again only when what it shows changes.
     let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
         let slot = &mut win.looks[slot];

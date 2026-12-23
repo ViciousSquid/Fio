@@ -1026,7 +1026,8 @@ follows its entity by UUID through Stop.
   mirrors and portals, in Third Person and (from above) in Overhead. Python's
   glasses, with `show_glasses` and `showglasses`, are gone.
   In the window Player 1's choices are marked in orange and Player 2's in
-  green, the others are faint, and the chosen character walks (`WALK_FPS`).
+  green, the others are faint, and the chosen character walks (`WALK_FPS`). Player 1 is Hazmat until
+  someone chooses (`Look::of_player`), Player 2 the Marine (`<None>` as stored; so called in the Property Editor too).
 * **Rust only** (owner): the pictures a map can want in Play (every way each of
   its monsters, those its spawners make and the players may be seen, their
   shots) and its models are loaded before it can be played: at start-up behind

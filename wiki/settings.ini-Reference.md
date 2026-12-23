@@ -145,9 +145,9 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `character`, `p2_character` | name | | `<None>` | Settings > Appearance > **Character** | Who the first and the second player are: `<None>` (Default), `variant1` (Brute), `hazmat`. |
+| `character`, `p2_character` | name | | `hazmat`, `<None>` | Settings > Appearance > **Character** | Who the first and the second player are: `<None>` (Marine), `variant1` (Brute), `hazmat`. For the first player, `<None>` counts only with a `helmet` or `suit_colour` beside it, as the window writes them. |
 | `helmet`, `p2_helmet` | name | | as he comes | Settings > Appearance > **Character** | `<None>`, `variant1` (the soldier's) or `variant2` (the hazmat hood). Hazmat always wears his. |
-| `suit_colour`, `p2_suit_colour` | `#rrggbb` | | green | Settings > Appearance > **Suit Colour** | The colour of the default character's suit. |
+| `suit_colour`, `p2_suit_colour` | `#rrggbb` | | green | Settings > Appearance > **Suit Colour** | The colour of the Marine's suit. |
 | `pickup_style` | `flat` / `neon` | | `flat` | Settings > Appearance > **Pickup style** | Weapon pickups as round coins (`flat`, **Coins** in Settings and the default *in 4.0*) or square glowing tiles (`neon`) |
 | `pickup_rotates` | bool | | `True` | Settings > Appearance > **Rotates** | Weapon pickups spin during Play |
 

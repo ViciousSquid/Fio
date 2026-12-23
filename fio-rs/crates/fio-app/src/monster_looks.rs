@@ -126,7 +126,7 @@ pub struct Look {
 
 /// The human monsters a player can be, too: (the variant as a map stores it,
 /// its name in the windows).
-pub const CHARACTERS: [(&str, &str); 3] = [("<None>", "Default"), ("variant1", "Brute"), ("hazmat", "Hazmat")];
+pub const CHARACTERS: [(&str, &str); 3] = [("<None>", "Marine"), ("variant1", "Brute"), ("hazmat", "Hazmat")];
 
 /// The name a monster's variant goes by in the property editor.
 pub fn variant_name<'a>(kind: &str, variant: &'a str) -> &'a str {
@@ -165,9 +165,19 @@ impl Look {
         }
     }
 
+    /// A player's, of the settings' three values. Player 1 is Hazmat until
+    /// someone chooses (owner). The window's OK writes every value, so a
+    /// Default without a helmet or a colour was never chosen: choosing him
+    /// writes his helmet.
+    pub fn of_player(player: usize, [v, h, t]: [&str; 3]) -> Look {
+        let none = |s: &str| s.trim().is_empty();
+        let unchosen = none(v) || (v.trim() == CHARACTERS[0].0 && none(h) && none(t));
+        Look::new(if player == 0 && unchosen { "hazmat" } else { v }, h, t)
+    }
+
     pub fn from_ini(text: &str, player: usize) -> Look {
         let [v, h, t] = Look::keys(player).map(|k| crate::settings::get_ini(text, "Appearance", k).unwrap_or_default());
-        Look::new(&v, &h, &t)
+        Look::of_player(player, [&v, &h, &t])
     }
 
     /// The path of one of the look's pictures.
@@ -299,6 +309,18 @@ mod tests {
         assert_eq!((Look::from_ini(ini, 0).variant, Look::from_ini(ini, 0).helmet), ("<None>", "<None>"));
         assert_eq!(Look::from_ini(ini, 1), Look::default());
         assert_eq!(Look::default().tint, GREEN);
+    }
+
+    #[test]
+    fn player_1_is_hazmat_until_someone_chooses() {
+        let who = |ini: &str, p| Look::from_ini(&format!("[Appearance]\n{ini}"), p).variant;
+        assert_eq!((who("", 0), who("", 1)), ("hazmat", "<None>"));
+        // Written by OK, not chosen; then chosen, by his helmet or his colour.
+        assert_eq!(who("character = <None>\nhelmet = \nsuit_colour = \n", 0), "hazmat");
+        assert_eq!(who("character = <None>\nhelmet = variant1\n", 0), "<None>");
+        assert_eq!(who("character = <None>\nsuit_colour = #0080ff\n", 0), "<None>");
+        assert_eq!(who("character = variant1\n", 0), "variant1");
+        assert_eq!(who("p2_character = <None>\n", 1), "<None>");
     }
 
     #[test]
