@@ -778,6 +778,26 @@ impl Soma {
         }
     }
 
+    /// Which of the contacts hold their body up, and which the body it met
+    /// (along each body's own up).
+    fn which_way(&self, c: &rigid::bodies::Contacts, sc: &mut Scratch) {
+        let own = self.own_g_on;
+        sc.up.clear();
+        sc.down.clear();
+        for k in 0..c.len() {
+            let (b, o, nrm) = (c.body[k] as usize, c.other[k], c.normal[k]);
+            let (up, down) = if !own {
+                (nrm[1] > 0.5, o >= 0 && nrm[1] < -0.5)
+            } else {
+                let ub = rigid::roll::up_of(self.own_g[b]).0;
+                let uo = rigid::roll::up_of(self.own_g[o.max(0) as usize]).0;
+                (dot_c(nrm, ub) > 0.5, o >= 0 && dot_c(nrm, uo) < -0.5)
+            };
+            sc.up.push(up);
+            sc.down.push(down);
+        }
+    }
+
     /// `_after_step(moving, contacts, was_awake)`: from the step's
     /// contacts, what each moving body stands on (`grounded`, `support`,
     /// along its own up under a volume); the moving bodies synced
@@ -811,21 +831,7 @@ impl Soma {
         sc.landing.resize(n, 0.0);
         sc.hits.clear();
         if let Some(c) = contacts.filter(|c| !c.is_empty()) {
-            let own = self.own_g_on;
-            sc.up.clear();
-            sc.down.clear();
-            for k in 0..c.len() {
-                let (b, o, nrm) = (c.body[k] as usize, c.other[k], c.normal[k]);
-                let (up, down) = if !own {
-                    (nrm[1] > 0.5, o >= 0 && nrm[1] < -0.5)
-                } else {
-                    let ub = rigid::roll::up_of(self.own_g[b]).0;
-                    let uo = rigid::roll::up_of(self.own_g[o.max(0) as usize]).0;
-                    (dot_c(nrm, ub) > 0.5, o >= 0 && dot_c(nrm, uo) < -0.5)
-                };
-                sc.up.push(up);
-                sc.down.push(down);
-            }
+            self.which_way(c, &mut sc);
             for k in 0..c.len() {
                 if sc.up[k] {
                     self.grounded[c.body[k] as usize] = true;
@@ -846,6 +852,18 @@ impl Soma {
                     self.support[c.other[k] as usize] = i64::from(c.body[k]);
                 }
             }
+        }
+        // What was met on the way as well: the hardest of the step's
+        // substeps counts, not only the last's.
+        let mut heard = std::mem::take(&mut self.knocks);
+        if !heard.is_empty() {
+            if let Some(c) = contacts {
+                heard.extend_from(c, 0..c.len());
+            }
+            self.which_way(&heard, &mut sc);
+        }
+        let all = if heard.is_empty() { contacts } else { Some(&heard) };
+        if let Some(c) = all.filter(|c| !c.is_empty()) {
             for k in 0..c.len() {
                 if sc.up[k] {
                     let b = c.body[k] as usize;
@@ -884,6 +902,8 @@ impl Soma {
                 }
             }
         }
+        heard.clear();
+        self.knocks = heard;
         self.after_scratch = sc;
         self.sync(moving, &mut intact, writes);
         let mut sc = std::mem::take(&mut self.after_scratch);

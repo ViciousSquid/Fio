@@ -36,6 +36,7 @@ use super::*;
 use crate::assets::Assets;
 use crate::io_host::Parts;
 use crate::obj_bounds::ModelBounds;
+use crate::props::Knock;
 use crate::sounds::{Owner, Play, SoundRequest};
 
 /// A burning barrel (`burning[id(prop)] = [prop, when it goes, fire]`).
@@ -88,6 +89,9 @@ pub struct Explosions {
     pub blame: Vec<(Handle, Blame)>,
     /// Props no one is to blame for, but which someone set going.
     thrown: Vec<(Handle, By)>,
+    /// The Props that are landing, when each began to, and the damage of its
+    /// hardest knock so far, as a share of its health.
+    landing: Vec<(Handle, f64, f64)>,
     scald_due: Option<f64>,
     clock: Option<f64>,
     /// `_serial`: the debris', husks' and scorches' fixed sequence.
@@ -122,7 +126,7 @@ pub struct Explosions {
     unlit: Vec<Handle>,
     /// `_heard`: the bodies and the standing explosives when their impacts
     /// were last listened for.
-    heard: Option<(usize, usize)>,
+    heard: Option<(usize, usize, usize)>,
     bounds: ModelBounds,
     assets: Option<Assets>,
     factory: Option<Box<Factory>>,
@@ -140,6 +144,7 @@ impl Default for Explosions {
             debris: Vec::new(),
             blame: Vec::new(),
             thrown: Vec::new(),
+            landing: Vec::new(),
             scald_due: None,
             clock: None,
             serial: 0,
@@ -257,6 +262,7 @@ impl Explosions {
         self.blame.clear();
         self.thrown.clear();
         self.unlit.clear();
+        self.landing.clear();
         self.scald_due = None;
         self.clock = None;
         self.serial = 0;
@@ -807,38 +813,45 @@ impl Explosions {
     fn listen_for_impacts(&mut self, cx: &mut Cx<'_>) {
         let world = &*cx.parts.world;
         let key = (cx.physics.count(), self.explosives(world).len());
-        if self.heard == Some(key) {
+        // (A body made again, as many as before, is heard again too.)
+        if self.heard == Some((key.0, key.1, cx.physics.listened())) {
             return;
         }
-        self.heard = Some(key);
         for &h in self.explosives(world) {
             let wants = props_of(world, h).is_some_and(|p| flag(p.get("impact_damage"), true));
             if wants {
                 cx.physics.on_impact(h);
             }
         }
+        self.heard = Some((key.0, key.1, cx.physics.listened()));
     }
 
-    /// `_impact(prop, speed, other)`: a hard knock's damage. `thrower`: the
-    /// player whose doing the Prop's flight is, to whom what comes of it is
-    /// credited (but whom, as in Python, no monster turns on for it).
+    /// `_impact(prop, speed, other)`: a hard knock's damage. What comes of it
+    /// is credited to the player whose doing it is (but, as in Python, no
+    /// monster turns on them for it). A landing is one knock, its hardest,
+    /// though corner after corner of the Prop comes down (Rust only).
     #[allow(clippy::too_many_arguments)]
     pub fn impact(
         &mut self,
         world: &World,
         players: &Players,
         hits: &mut Hits,
-        h: Handle,
-        speed: f64,
+        knock: Knock,
         now: f64,
-        thrower: Option<u32>,
     ) {
+        let Knock { thing: h, speed, player } = knock;
         if speed <= IMPACT_MIN_SPEED || self.is_exploded(h) {
             return;
         }
-        let share = ((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED)).min(1.0);
+        let mut share = ((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED)).min(1.0);
+        self.landing.retain(|l| now - l.1 < LANDING);
+        match self.landing.iter_mut().find(|l| l.0 == h) {
+            Some(l) if share <= l.2 => return,
+            Some(l) => share -= std::mem::replace(&mut l.2, share),
+            None => self.landing.push((h, now, share)),
+        }
         let health = props_of(world, h).map_or(20.0, |p| number(p, "explosive_health"));
-        let blow = Blow::new("impact", thrower.map_or(By::Nobody, By::Player));
+        let blow = Blow::new("impact", player.map_or(By::Nobody, By::Player));
         let damage = share * health;
         let landed = self.hit_prop(world, h, damage, 0.0, now, None, |left| {
             hits.ask_thing(world, players, h, || left, damage, &blow)

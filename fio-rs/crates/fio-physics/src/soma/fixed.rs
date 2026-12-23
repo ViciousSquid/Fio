@@ -195,6 +195,8 @@ impl Soma {
         } else {
             None
         };
+        // (Nobody listening, nothing is kept.)
+        sc.step.hear = self.events_wanted || !self.impact_listeners.is_empty();
         let rigid_span = fio_prof::Scope::new("soma rigid step");
         let stepped = rigid::step::step(
             &mut self.rows,
@@ -207,6 +209,7 @@ impl Soma {
             &mut sc.step,
         );
         drop(rigid_span);
+        std::mem::swap(&mut self.knocks, &mut sc.step.knocks);
         self.rows.falls.copy_from_slice(&sc.falls);
         self.last_contact_pairs = if stepped { sc.contacts.body.len() } else { 0 };
         self.forget_boxes();

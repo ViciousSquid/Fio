@@ -108,6 +108,8 @@ pub const SCORCH_FRACTION: f64 = 0.55;
 /// `IMPACT_MIN_SPEED`, `IMPACT_FULL_SPEED`.
 pub const IMPACT_MIN_SPEED: f64 = 450.0;
 pub const IMPACT_FULL_SPEED: f64 = 950.0;
+/// The knocks of one landing come within this, in seconds (Rust only).
+pub const LANDING: f64 = 0.25;
 /// `BARREL_FIREBALL_FRACTION`, `BARREL_COVER`, `BARREL_SKIP`,
 /// `TRANSIENT_LINGER`, `PROJECTILE_FIREBALL_FRACTION`.
 pub const BARREL_FIREBALL_FRACTION: f64 = 0.3;

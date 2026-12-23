@@ -124,6 +124,11 @@ pub struct SubstepScratch {
 /// Reusable buffers of [`step`].
 #[derive(Debug, Default)]
 pub struct StepScratch {
+    /// Keep the knocks of the substeps before the last, whose contacts
+    /// [`step`] does not hand on (Rust only: Python never knows of them).
+    pub hear: bool,
+    /// They, while [`hear`](Self::hear): the contacts that closed, in order.
+    pub knocks: Contacts,
     rows: Vec<usize>,
     fast_rows: Vec<usize>,
     each: Vec<f64>,
@@ -186,6 +191,7 @@ pub fn step(
     s: &mut StepScratch,
 ) -> bool {
     out.clear();
+    s.knocks.clear();
     let n = b.len();
     s.rows.clear();
     s.rows
@@ -308,8 +314,11 @@ fn step_rows(
         // once, a whole step, in the last substep, with the fast ones' last.
         let all_fast = s.need.iter().all(|&v| v > 1.0);
         if all_fast {
-            for _ in 0..substeps {
+            for k in 0..substeps {
                 substep(b, grid, &s.rows, Length::One(h), wake, up, out, &mut s.sub);
+                if s.hear && k + 1 < substeps {
+                    s.knocks.extend_closing(out);
+                }
             }
         } else {
             s.fast_rows.clear();
@@ -332,6 +341,9 @@ fn step_rows(
                     out,
                     &mut s.sub,
                 );
+                if s.hear {
+                    s.knocks.extend_closing(out);
+                }
             }
             substep(
                 b,
