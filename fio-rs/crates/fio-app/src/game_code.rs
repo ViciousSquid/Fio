@@ -129,6 +129,12 @@ impl Cache {
         let _ = self.within(home, |_| Ok(()));
     }
 
+    /// Whether `home`'s code, if it has any, would run here; the error says
+    /// why not.
+    pub fn check(&self, home: &Home) -> Result<(), String> {
+        self.game(home).map(drop)
+    }
+
     /// The game of `home`, not started; None: it has no code.
     pub fn game(&self, home: &Home) -> Result<Option<Box<dyn Game>>, String> {
         self.within(home, |make| make())

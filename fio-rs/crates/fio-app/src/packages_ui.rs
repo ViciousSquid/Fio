@@ -157,8 +157,16 @@ impl App {
         let beside = self.ed.path.as_deref().filter(|p| !fio_app::user_paths::inside(p, &root)).and_then(Path::parent);
         let own: Vec<PathBuf> = beside.map(Path::to_path_buf).into_iter().chain([fio_app::user_paths::user_maps_dir()]).collect();
         let (ctx, code) = (self.egui_ctx.clone(), home);
+        // What would not run is not packed. (Turned off, nothing of it runs.)
+        let cache = self.ui.settings.prefs.run_game_code.then(|| self.game_code.cache.clone());
         let spawned = std::thread::Builder::new().name("fio-export".into()).spawn(move || {
-            let code = code.map_or(Ok(None), |c| c.read());
+            let code = code.map_or(Ok(None), |home| {
+                let code = home.read()?;
+                if let Some(cache) = cache {
+                    cache.check(&home).map_err(|e| format!("The game's own code would not run: {e}"))?;
+                }
+                Ok(code)
+            });
             let _ = tx.send(code.and_then(|code| export(&root, &at, &metadata, &copy.map, &own, &p, code.as_deref())));
             drop(copy);
             ctx.request_repaint();

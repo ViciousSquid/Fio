@@ -24,6 +24,7 @@ struct Counter {
     log: Log,
     ticks: u8,
     fault: Option<String>,
+    stopped: bool,
 }
 
 impl Game for Counter {
@@ -48,10 +49,11 @@ impl Game for Counter {
         self.log.lock().unwrap().push(format!("load {}", state[0]));
     }
     fn take_fault(&mut self) -> Option<String> {
+        self.stopped |= self.fault.is_some();
         self.fault.take()
     }
     fn running(&self) -> bool {
-        self.fault.is_none()
+        !self.stopped && self.fault.is_none()
     }
 }
 
@@ -135,7 +137,7 @@ fn cache(log: &Log) -> Cache {
         }
         let log = log.clone();
         Ok(Box::new(move || {
-            let game = Counter { log: log.clone(), ticks: 0, fault: None };
+            let game = Counter { log: log.clone(), ticks: 0, fault: None, stopped: false };
             Ok(Box::new(game) as Box<dyn Game>)
         }) as Make)
     })
@@ -248,13 +250,22 @@ fn what_the_game_keeps_goes_to_the_next_world() {
 fn a_game_that_stopped_carries_nothing_and_says_why_once() {
     let (mut a, dir, log) = app("fault", Some("one"));
     a.toggle_play();
-    let faulty = Counter { log: log.clone(), ticks: 9, fault: Some("it ran too long".into()) };
+    let faulty = Counter { log: log.clone(), ticks: 9, fault: Some("it ran too long".into()), stopped: false };
     a.session.as_mut().unwrap().game = Some(Box::new(faulty));
     assert!(a.game_leaves().is_none());
     a.tell_game_fault();
     a.tell_game_fault();
     assert!(a.playing(), "the world goes on");
     assert!(a.ui.status.contains("it ran too long"), "{}", a.ui.status);
+    a.toggle_play();
+    // Why was taken by another, who put it in the console: a toast says so.
+    a.toggle_play();
+    a.session.as_mut().unwrap().game = Some(Box::new(Counter { log, ticks: 0, fault: None, stopped: true }));
+    a.tell_game_fault();
+    assert!(a.ui.status.contains("the console says why"), "{}", a.ui.status);
+    a.ui.status.clear();
+    a.tell_game_fault();
+    assert!(a.ui.status.is_empty(), "once");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -286,6 +297,22 @@ fn code_that_will_not_do_leaves_the_world_playing() {
     a.toggle_play();
     assert!(a.playing() && !has_game(&a) && lines(&log).is_empty());
     assert!(console_says(&a, "not a WebAssembly module") >= 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn code_that_would_not_run_is_not_packed() {
+    let (mut a, dir, log) = app("unfit", Some("bad"));
+    let file = dir.join("game.fiopak");
+    export(&mut a, &file);
+    assert!(!file.exists() && a.ui.status.contains("it is no good"), "{}", a.ui.status);
+    std::fs::write(dir.join(CODE_PATH), module("good")).unwrap();
+    export(&mut a, &file);
+    assert!(file.is_file(), "{}", a.ui.status);
+    // Compiled for that, it is not again for Play.
+    a.toggle_play();
+    assert!(has_game(&a));
+    assert_eq!(lines(&log), ["compiled bad", "compiled good"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

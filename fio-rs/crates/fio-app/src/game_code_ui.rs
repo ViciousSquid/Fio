@@ -16,6 +16,8 @@ pub(crate) struct GameCode {
     pub made_by: Option<Home>,
     /// What a game saved as it left a world, for the Play that starts next.
     pub carry: Option<(Home, Vec<u8>)>,
+    /// That it stopped was told in this Play.
+    stop_told: bool,
     /// Play waits for its code to be compiled.
     starting: Option<(Home, Receiver<()>)>,
 }
@@ -99,6 +101,7 @@ impl App {
     /// Play has started: its game's code goes in, if it has any and may run.
     pub(crate) fn give_game_code(&mut self) {
         let carry = self.game_code.carry.take();
+        self.game_code.stop_told = false;
         if self.session.is_none() {
             return;
         }
@@ -122,12 +125,21 @@ impl App {
         }
     }
 
-    /// Once a frame of Play, the session here: a fault is told, once; the
-    /// world goes on without the code.
+    /// Once a frame of Play, the session here: that the code stopped is told,
+    /// once; the world goes on without it.
     pub(crate) fn tell_game_fault(&mut self) {
-        let fault = self.session.as_mut().and_then(|s| s.game.as_mut()?.take_fault());
-        if let Some(why) = fault {
-            self.game_trouble(format!("The game's own code stopped: {why}"));
+        let Some(game) = self.session.as_mut().and_then(|s| s.game.as_mut()) else { return };
+        match game.take_fault() {
+            Some(why) => {
+                self.game_code.stop_told = true;
+                self.game_trouble(format!("The game's own code stopped: {why}"));
+            }
+            // (The simulation has put why in the console.)
+            None if !game.running() && !self.game_code.stop_told => {
+                self.game_code.stop_told = true;
+                self.say(ToastLevel::Error, "The game's own code stopped: the console says why".into());
+            }
+            None => {}
         }
     }
 

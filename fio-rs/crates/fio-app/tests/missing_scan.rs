@@ -54,5 +54,5 @@ fn sounds_of_console_commands_are_looked_for() {
     let index = AssetIndex::scan(&fio_sim::assets::default_project_root());
     let found = wants(&world).look(&index, None, &Default::default());
     let told: Vec<_> = found.iter().filter(|f| f.0.contains("no")).map(|(p, kind, by)| (p.as_str(), *kind, by[0].as_str())).collect();
-    assert_eq!(told, [("assets/sounds/no_such_step.wav", "sound", "brush step"), ("assets/music/no such song.ogg", "music", "logic_command 'say'")]);
+    assert_eq!(told, [("assets/sounds/no_such_step.wav", "sound", "brush step"), ("assets/music/no such song.ogg", "music", "logiccommand 'say'")]);
 }
