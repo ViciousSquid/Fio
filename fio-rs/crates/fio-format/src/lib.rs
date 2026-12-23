@@ -26,6 +26,7 @@ pub mod gltf;
 pub mod ids;
 pub mod level;
 pub mod npy;
+pub mod own_paths;
 pub mod package;
 pub mod package_assets;
 pub mod package_export;

@@ -50,13 +50,7 @@ fn deathmatch_flag_init(c: &mut Ctor<'_>) {
     } else {
         "red_flag.png"
     };
-    // str(Path(__file__).parent / 'sprites' / filename): native separators.
-    let sprite = std::path::Path::new(&c.env.plugin_dir)
-        .join("deathmatch")
-        .join("sprites")
-        .join(file)
-        .to_string_lossy()
-        .into_owned();
+    let sprite = format!("{}/deathmatch/sprites/{file}", c.env.plugin_dir);
     c.set("render_mode", s("billboard"));
     c.set("sprite_path", Value::Str(sprite));
     c.set("sprite_size", Value::Array(vec![i(128), i(128)]));

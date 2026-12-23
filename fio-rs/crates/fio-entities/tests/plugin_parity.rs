@@ -203,29 +203,17 @@ fn fresh_bigworld_settings_seed_config_fields_in_order() {
     );
 }
 
+/// Python writes `str(Path(__file__).parent / 'sprites' / f)`: its owner's
+/// folders in every map. Here a map says nothing of the computer it is from.
 #[test]
-fn deathmatch_flag_sprite_is_absolute_under_project_root() {
-    // plugins/deathmatch/entities.py: str(Path(__file__).parent / 'sprites' / f)
-    let env = EntityEnv::from_project_root(&repo());
-    let dir = PathBuf::from(&env.plugin_dir);
-    assert!(dir.is_absolute(), "{}", env.plugin_dir);
-    assert!(!env.plugin_dir.contains(".."), "{}", env.plugin_dir);
-    assert_eq!(dir, std::fs::canonicalize(repo().join("plugins")).unwrap());
-    let r = with_plugins(env);
+fn a_flags_sprite_is_the_projects() {
+    let r = with_plugins(EntityEnv::from_project_root(&repo()));
     let mut cx = EntityContext::deterministic();
-    let red = r.construct("DeathmatchFlag", None, None, &mut cx).unwrap();
-    let want = dir.join("deathmatch").join("sprites").join("red_flag.png");
-    assert_eq!(
-        red.properties.get("sprite_path"),
-        Some(&Value::Str(want.to_string_lossy().into_owned()))
-    );
-    let blue = parse(r#"{"team": "blue"}"#).unwrap();
-    let blue = r
-        .construct("DeathmatchFlag", None, blue.as_object().cloned(), &mut cx)
-        .unwrap();
-    let want = dir.join("deathmatch").join("sprites").join("blue_flag.png");
-    assert_eq!(
-        blue.properties.get("sprite_path"),
-        Some(&Value::Str(want.to_string_lossy().into_owned()))
-    );
+    for team in ["red", "blue"] {
+        let props = parse(&format!(r#"{{"team": "{team}", "sprite_path": "/home/someone/Fio/plugins/x.png"}}"#)).unwrap();
+        let flag = r.construct("DeathmatchFlag", None, props.as_object().cloned(), &mut cx).unwrap();
+        let want = format!("plugins/deathmatch/sprites/{team}_flag.png");
+        assert!(repo().join(&want).is_file());
+        assert_eq!(flag.properties.get("sprite_path"), Some(&Value::Str(want)));
+    }
 }

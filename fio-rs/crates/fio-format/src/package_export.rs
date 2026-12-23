@@ -23,6 +23,7 @@ use crate::asset_archive::{casefold, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
 use crate::package_assets::{companion_assets, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
 use crate::pycompat::{lower, splitext};
 use crate::zip::{ZipWriter, DEFLATED, STORED};
+use crate::own_paths::{self, OwnPaths};
 use crate::shipped;
 use crate::terrain_stamp;
 use fio_json::{DumpOptions, Map, Value};
@@ -157,6 +158,22 @@ pub fn export(
     let mut others: BTreeMap<String, bool> = BTreeMap::new();
     let mut cutscenes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let (mut entities, mut terrain) = (false, false);
+    let own = OwnPaths::new(&root);
+    let indent2 = DumpOptions { indent: Some(2), ..Default::default() };
+    // A document with this computer's folders taken out, and its text: as it
+    // was saved when there were none.
+    let tidy = |raw: Vec<u8>, doc: Map| {
+        let mut doc = Value::Object(doc);
+        let changed = own.inside(&mut doc);
+        let mut packed = doc.clone();
+        let raw = if OwnPaths::outside(&mut packed) || changed {
+            if package::is_minified(&raw) { fio_json::dumps_compact(&packed) } else { fio_json::dumps(&packed, &indent2) }.into_bytes()
+        } else {
+            raw
+        };
+        let map = |v| if let Value::Object(m) = v { m } else { Map::new() };
+        (raw, map(doc), map(packed))
+    };
     for (file, archive) in &paths {
         // One that could not be read was reported when it was looked at.
         let Some((raw, doc)) = read_doc(file, &mut Vec::new()) else {
@@ -165,6 +182,7 @@ pub fn export(
             }
             continue;
         };
+        let (raw, doc, packed) = tidy(raw, doc);
         entities |= doc.get("things").and_then(Value::as_array).is_some_and(|t| !t.is_empty());
         terrain |= doc.get("terrain_data").is_some_and(Value::truthy);
         let whole = Value::Object(doc.clone());
@@ -179,6 +197,7 @@ pub fn export(
             }
             match read_doc(&path, &mut errors) {
                 Some((raw, doc)) => {
+                    let (raw, doc, _) = tidy(raw, doc);
                     // The actors it spawns, and the images its events show.
                     for row in doc.get("actors").and_then(Value::as_array).into_iter().flatten() {
                         if let Some(d) = row.get("definition").filter(|d| d.as_object().is_some()) {
@@ -205,8 +224,14 @@ pub fn export(
                 .map_err(|e| errors.push(format!("{}: {e}", file_name(p))))
                 .ok()
         });
+        let paint = paint.map(|p| {
+            let mut p = Value::Object(p);
+            own.inside(&mut p);
+            OwnPaths::outside(&mut p);
+            if let Value::Object(p) = p { p } else { Map::new() }
+        });
         let stamp = file.with_extension("paint");
-        let (map, more) = package::prepare_map(archive, &raw, &doc, paint, None, &file_name(&stamp));
+        let (map, more) = package::prepare_map(archive, &raw, &packed, paint, None, &file_name(&stamp));
         errors.extend(more);
         maps.push(map);
     }
@@ -307,7 +332,6 @@ pub fn export(
     let written = crate::fileio::checked_output(output, |file| {
         let fail = |e: &dyn std::fmt::Display| std::io::Error::other(e.to_string());
         let mut zf = ZipWriter::new(std::io::BufWriter::new(file));
-        let indent2 = DumpOptions { indent: Some(2), ..Default::default() };
         let mut add = |zf: &mut ZipWriter<_>, name: &str, data: &[u8]| {
             total += data.len() as u64;
             zf.add(name, data, DEFLATED).map_err(|e| fail(&e))
@@ -353,7 +377,10 @@ pub fn export(
                     s.spawn(|| loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(raw) = slots.get(i).and_then(|m| m.lock().ok()?.take()) else { break };
-                        let done = raw.and_then(Raw::finish).map(|data| {
+                        let done = raw.and_then(Raw::finish).map(|mut data| {
+                            if lower(splitext(batch[i]).1) == ".mtl" {
+                                data = own_paths::material(&data).unwrap_or(data);
+                            }
                             let (crc, size) = (crate::crc32::crc32(&data), data.len() as u64);
                             let small = crate::zip::deflate(&data);
                             if small.len() < data.len() {

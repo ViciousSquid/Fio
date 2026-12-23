@@ -323,3 +323,46 @@ fn a_shipped_maps_package_is_only_its_worlds() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Nothing in a package says where on whose computer it was made.
+#[test]
+fn a_package_says_nothing_of_its_makers_folders() {
+    let dir = project("ana lucia secret");
+    let full = |n: &str| fio_json::dumps_compact(&Value::Str(dir.join(n).to_string_lossy().into_owned()));
+    let away = std::env::temp_dir().join("secret pictures/me.png");
+    let away = fio_json::dumps_compact(&Value::Str(away.to_string_lossy().into_owned()));
+    std::fs::create_dir_all(dir.join("assets/models")).unwrap();
+    std::fs::create_dir_all(dir.join("assets/sprites")).unwrap();
+    std::fs::create_dir_all(dir.join("cutscenes")).unwrap();
+    std::fs::write(dir.join("assets/sprites/mine.png"), b"mine").unwrap();
+    std::fs::write(dir.join("assets/models/hut.obj"), b"mtllib hut.mtl\nv 0 0 0\n").unwrap();
+    std::fs::write(dir.join("assets/models/hut.mtl"), format!("newmtl a\nmap_Kd {}\n", dir.join("assets/models/w.png").display())).unwrap();
+    std::fs::write(dir.join("cutscenes/c.json"), format!(r#"{{"version": 1, "actors": [], "events": [{{"type": "image", "image": {}}}]}}"#, full("assets/textures/only.png"))).unwrap();
+    let map = format!(
+        r#"{{"version": 5, "brushes": [{{"id": "b", "name": "wall", "pos": [0, 0, 0], "size": [64, 64, 64], "textures": {{"top": {}, "north": {away}}}}}],
+            "things": [{{"type": "playerstart", "pos": [0, 40, 0], "properties": {{"name": "s", "id": "s"}}}},
+                {{"type": "logiccamera", "pos": [0, 40, 0], "properties": {{"name": "c", "id": "c", "cutscene_file": "cutscenes/c.json"}}}},
+                {{"type": "deathmatchflag", "pos": [0, 0, 0], "properties": {{"name": "f", "id": "f", "sprite_path": {}}}}},
+                {{"type": "prop", "pos": [0, 0, 0], "properties": {{"name": "h", "id": "h", "model_path": "assets/models/hut.obj"}}}},
+                {{"type": "prop", "pos": [0, 0, 0], "properties": {{"name": "p", "id": "p", "render_mode": "billboard", "sprite_path": {}}}}}]}}"#,
+        full("assets/textures/only.png"),
+        full("plugins/deathmatch/sprites/red_flag.png"),
+        full("assets/sprites/mine.png"),
+    );
+    std::fs::write(dir.join("maps/world.json"), map).unwrap();
+    pack(&dir, &Progress::default()).unwrap();
+    let s = PackageSession::open(&dir.join("world.fiopak")).unwrap();
+    for name in ["assets/sprites/mine.png", "assets/textures/only.png", "assets/models/hut.mtl", "cutscenes/c.json"] {
+        assert!(s.names.contains(name), "{name}: {:?}", s.names);
+    }
+    for name in &s.names {
+        let data = s.read(name).unwrap();
+        let text = String::from_utf8_lossy(&data);
+        assert!(!text.contains("secret"), "{name}: {text}");
+    }
+    let map = String::from_utf8(s.read("maps/world.json").unwrap()).unwrap();
+    for path in ["assets/textures/only.png", "me.png", "plugins/deathmatch/sprites/red_flag.png", "assets/sprites/mine.png"] {
+        assert!(map.contains(&format!("\"{path}\"")), "{path}: {map}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -892,7 +892,10 @@ follows its entity by UUID through Stop.
   (`user_files`). Assets Fio ships with are left out unless changed
   (`fio_format::shipped`, `shipped.txt`), listed in the manifest's
   `fio_assets`; of the user's own only what is used goes in (Python packs every
-  sprite and sound). The export window has no Close button, only its X (owner).
+  sprite and sound). Full paths in what is packed become the project's own
+  (`fio_format::own_paths`), and a DeathmatchFlag's `sprite_path` is
+  `plugins/deathmatch/sprites/...` in every map (Python: its owner's absolute
+  path). The export window has no Close button, only its X (owner).
   Everything in the played package comes before this Fio's own
   files (`asset_archive::is_own`). Worlds are packed exactly as saved, not
   turned into map version 4 (that lost brush planes); the new file is read back

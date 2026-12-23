@@ -471,10 +471,7 @@ fn differ(a: &Value, b: &Value, at: &str) -> Option<String> {
         (Value::Array(x), Value::Array(y)) if x.len() == y.len() => x.iter().zip(y).enumerate().find_map(|(i, (v, w))| differ(v, w, &format!("{at}[{i}]"))),
         _ => {
             let (a, b) = (fio_json::dumps_compact(a), fio_json::dumps_compact(b));
-            // (A flag's picture is Fio's own, wherever this one is. JSON
-            // writes a Windows separator as two.)
-            let place = |s: &str| s.replace(r"\\", "/").split_once("/plugins/").map(|(_, p)| p.to_string());
-            (a != b && (place(&a).is_none() || place(&a) != place(&b))).then(|| format!("{at}: {a:.160} became {b:.160}"))
+            (a != b).then(|| format!("{at}: {a:.160} became {b:.160}"))
         }
     }
 }
@@ -593,7 +590,6 @@ fn see(root: &Path, l: &Library) -> Seen {
 fn missing(ed: &Editor, root: &Path, package: Option<&PackageSession>, maps: &HashSet<String>) -> Vec<String> {
     let found = fio_app::missing_scan::wants(&ed.world).look(&AssetIndex::scan(root), package, maps);
     let mut out: Vec<String> = found.into_iter().map(|(path, kind, _)| format!("{kind} {path}")).collect();
-    out.retain(|f| !f.replace('\\', "/").contains("/plugins/"));
     out.sort();
     out
 }
@@ -770,11 +766,15 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
     result
 }
 
+/// One test at a time: which package is open is the program's, not a test's.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The packages in the folders of `FIO_CROSS_IN`, exported and played by Fio
 /// on Windows, a Mac or Linux (`FIO_CROSS_OUT`), are here what they were there.
 #[test]
 fn a_world_from_another_system() {
     let Some(from) = std::env::var_os("FIO_CROSS_IN") else { return };
+    let _turn = TURN.lock();
     let (mut n, mut bad) = (0, Vec::new());
     let root = std::env::temp_dir().join(format!("fio-cross-{}", std::process::id()));
     for dir in std::fs::read_dir(from).unwrap().flatten().map(|e| e.path()) {
@@ -793,6 +793,7 @@ fn a_world_from_another_system() {
 
 #[test]
 fn a_world_never_seen_plays_the_same_in_another_fio() {
+    let _turn = TURN.lock();
     let var = |n: &str| std::env::var(n).ok().and_then(|v| v.parse::<u64>().ok());
     let seeds: Vec<u64> = match var("FIO_TRANSFER_SEED") {
         Some(s) => vec![s],

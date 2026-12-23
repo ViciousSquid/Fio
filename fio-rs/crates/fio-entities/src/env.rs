@@ -14,8 +14,10 @@ pub struct EntityEnv {
     /// (`engine.decal_textures.images()`, without its text layers).
     pub decal_images: Vec<String>,
     /// The plugins folder as plugin entities write it into properties.
-    /// Python uses the absolute `Path(__file__).parent` there (DeathmatchFlag's
-    /// `sprite_path`), so this is machine dependent; default `plugins`.
+    /// (DeathmatchFlag's `sprite_path`). Python has the absolute
+    /// `Path(__file__).parent` there ([`plugins_dir`]), which puts the names
+    /// of its owner's folders in every map; here it is `plugins`, of the
+    /// project, as every other asset is.
     pub plugin_dir: String,
 }
 
@@ -26,16 +28,13 @@ impl Default for EntityEnv {
 }
 
 impl EntityEnv {
-    /// Read the decal folder under a Fio project root (missing folder: none),
-    /// and locate the plugins folder the way Python does: plugin modules
-    /// build paths from `Path(__file__).parent`, which is absolute and
-    /// symlink-resolved, so `plugin_dir` is the canonical `<root>/plugins`.
+    /// Read the decal folder under a Fio project root (missing folder: none).
     pub fn from_project_root(root: &Path) -> Self {
-        Self { decal_images: scan_decal_images(&root.join(DECAL_FOLDER)), plugin_dir: plugins_dir(root) }
+        Self { decal_images: scan_decal_images(&root.join(DECAL_FOLDER)), ..Self::default() }
     }
 }
 
-/// `str(Path(plugins/__file__).parent)` for a project at `root`: absolute,
+/// Python's `str(Path(plugins/__file__).parent)` for a project at `root`: absolute,
 /// `..`-free, native separators. Falls back to an unresolved join when the
 /// folder cannot be canonicalised (e.g. missing).
 pub fn plugins_dir(root: &Path) -> String {
