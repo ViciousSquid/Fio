@@ -129,7 +129,7 @@ mod tests {
         let high = Footprint::below(1200.0, 16.0 / 9.0, 90.0);
         assert!(near(high.half[0], 3.0 * low.half[0]));
         let wide = Footprint::below(800.0, 16.0 / 9.0, 110.0);
-        assert!(near(wide.half[1], 800.0 * 55f64.to_radians().tan()) && wide.reach > f.reach);
+        assert!(near(wide.half[1], 800.0 * det::tan(55f64.to_radians())) && wide.reach > f.reach);
     }
 
     #[test]
