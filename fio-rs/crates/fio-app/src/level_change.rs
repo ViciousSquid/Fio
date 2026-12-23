@@ -125,6 +125,8 @@ impl App {
         }
         let can_start = start.is_some();
         let was_playing = self.playing();
+        // So does what the game's own code keeps.
+        let (game, carry) = (self.game_home(), self.game_leaves());
         // Everyone goes along, armed as they are.
         let loadouts: Vec<_> = self.session.iter().flat_map(|s| s.players.iter().map(|p| p.arms.loadout())).collect();
         if was_playing {
@@ -142,10 +144,14 @@ impl App {
         match &source {
             Some(Source::File(p)) => self.note_recent(p),
             Some(Source::Package(..)) => {}
-            None => self.ui.generated = Some(self.ed.undo_serial()),
+            None => {
+                self.ui.generated = Some(self.ed.undo_serial());
+                self.game_code.made_by = game.filter(|_| from_game);
+            }
         }
         if was_playing && can_start {
             self.next_spawn = spawn.map(str::to_string);
+            self.game_code.carry = carry;
             self.toggle_play();
             if loadouts.len() > 1 {
                 self.toggle_split_screen();

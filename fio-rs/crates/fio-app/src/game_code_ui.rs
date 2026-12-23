@@ -1,0 +1,164 @@
+//! A game's own code in the app: which one Play gets, what is told of it,
+//! and what goes along to the next world (`fio_app::game_code`).
+
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+
+use fio_app::console::ToastLevel;
+use fio_app::game_code::{self, Cache, Carried, Home};
+
+use crate::loading::{Source, Then};
+use crate::App;
+
+#[derive(Default)]
+pub(crate) struct GameCode {
+    pub cache: Cache,
+    /// The game whose level changer made the open, untitled world.
+    pub made_by: Option<Home>,
+    /// What a game saved as it left a world, for the Play that starts next.
+    pub carry: Option<(Home, Vec<u8>)>,
+    /// Play waits for its code to be compiled.
+    starting: Option<(Home, Receiver<()>)>,
+}
+
+impl App {
+    fn project_home(&self, map: &std::path::Path) -> Option<Home> {
+        game_code::project_of(&self.root, map, fio_app::user_paths::is_packaged()).map(Home::Project)
+    }
+
+    /// Whose code the open world is played with: the open package's, else
+    /// the map's own project's. (Not whether there is any.)
+    pub(crate) fn game_home(&self) -> Option<Home> {
+        match (&self.package, &self.ed.path) {
+            (Some(p), _) => Some(Home::Package(p.clone())),
+            (None, Some(map)) => self.project_home(map),
+            (None, None) => self.game_code.made_by.clone(),
+        }
+    }
+
+    /// The code to compile while the map is read, if it is read to be played.
+    pub(crate) fn code_to_prepare(&self, source: &Source, then: &Then) -> Option<Home> {
+        let plays = match then {
+            Then::Open => false,
+            Then::Save(_) => true,
+            Then::Package => !self.packages_open_in_editor(),
+            Then::Level { .. } => self.playing(),
+        };
+        let home = match source {
+            Source::Package(p, _) => Some(Home::Package(p.clone())),
+            Source::File(map) => self.project_home(map),
+        };
+        home.filter(|_| plays && self.ui.settings.prefs.run_game_code)
+    }
+
+    /// Before Play is started by hand: true when its code is to be compiled
+    /// first, on a thread; Play then starts by itself ([`App::poll_game_code`]).
+    pub(crate) fn wait_for_code(&mut self) -> bool {
+        if self.game_code.starting.is_some() {
+            return true;
+        }
+        if self.playing() || self.window.is_none() || self.opts.max_frames.is_some() || !self.ui.settings.prefs.run_game_code {
+            return false;
+        }
+        let Some(home) = self.game_home().filter(|h| self.game_code.cache.slow(h)) else { return false };
+        let (tx, rx) = channel();
+        let (cache, of, ctx) = (self.game_code.cache.clone(), home.clone(), self.egui_ctx.clone());
+        let spawned = std::thread::Builder::new().name("fio-game-code".into()).spawn(move || {
+            cache.prepare(&of);
+            let _ = tx.send(());
+            ctx.request_repaint();
+        });
+        if spawned.is_err() {
+            return false;
+        }
+        self.ui.status = "Preparing the game's code".into();
+        self.game_code.starting = Some((home, rx));
+        true
+    }
+
+    /// Once a frame.
+    pub(crate) fn poll_game_code(&mut self) {
+        let Some((_, rx)) = &self.game_code.starting else { return };
+        if matches!(rx.try_recv(), Err(TryRecvError::Empty)) {
+            return;
+        }
+        let Some((home, _)) = self.game_code.starting.take() else { return };
+        self.sim_home();
+        // (Another map may have been opened meanwhile.)
+        if !self.playing() && self.loading.is_none() && self.game_home() == Some(home) {
+            self.toggle_play();
+        }
+    }
+
+    /// What the game in Play would take to another world.
+    pub(crate) fn game_leaves(&mut self) -> Option<(Home, Vec<u8>)> {
+        let home = self.game_home()?;
+        let game = self.session.as_mut()?.game.as_mut().filter(|g| g.running())?;
+        Some((home, game.save())).filter(|(_, state)| !state.is_empty())
+    }
+
+    /// Play has started: its game's code goes in, if it has any and may run.
+    pub(crate) fn give_game_code(&mut self) {
+        let carry = self.game_code.carry.take();
+        if self.session.is_none() {
+            return;
+        }
+        let Some(home) = self.game_home().filter(|h| h.size().is_some()) else { return };
+        if !self.ui.settings.prefs.run_game_code {
+            let text = "This game's own code was not run: it is turned off in Settings > Play Modes";
+            return self.ui.console.log("Warning", text);
+        }
+        match self.game_code.cache.game(&home) {
+            Ok(Some(game)) => {
+                let game = match carry {
+                    Some((from, state)) if from == home => Box::new(Carried::new(game, state)),
+                    _ => game,
+                };
+                if let Some(s) = self.session.as_mut() {
+                    s.game = Some(game);
+                }
+            }
+            Ok(None) => {}
+            Err(e) => self.game_trouble(format!("This game's own code was not run: {e}")),
+        }
+    }
+
+    /// Once a frame of Play, the session here: a fault is told, once; the
+    /// world goes on without the code.
+    pub(crate) fn tell_game_fault(&mut self) {
+        let fault = self.session.as_mut().and_then(|s| s.game.as_mut()?.take_fault());
+        if let Some(why) = fault {
+            self.game_trouble(format!("The game's own code stopped: {why}"));
+        }
+    }
+
+    fn game_trouble(&mut self, text: String) {
+        self.ui.console.log("Error", text.clone());
+        self.say(ToastLevel::Error, text);
+    }
+
+    /// A package was opened: what it is, if it has code of its own.
+    pub(crate) fn tell_package_code(&mut self) {
+        let Some(p) = &self.package else { return };
+        if p.code.is_none() {
+            if p.names.contains(fio_game::CODE_PATH) {
+                let text = format!("{} in this package is not run: the package does not say that it is the game's code", fio_game::CODE_PATH);
+                self.ui.console.log("Warning", text);
+            }
+        } else if self.ui.settings.prefs.run_game_code {
+            if self.kiosk.on {
+                // The console is out of sight.
+                self.ui.console.log("Info", game_code::SAYS);
+                let now = self.play_hud.now();
+                self.play_hud.messages.show(1, game_code::SAYS_SHORT, now);
+            } else {
+                self.say(ToastLevel::Info, game_code::SAYS.into());
+            }
+        }
+    }
+
+    /// The line on the Export window, when there is code to go along.
+    pub(crate) fn export_code_line(&self) -> Option<String> {
+        let size = self.game_home()?.size()?;
+        Some(format!("This game has its own code ({}, {} KB), which goes into the package.", fio_game::CODE_PATH, size.div_ceil(1024)))
+    }
+}

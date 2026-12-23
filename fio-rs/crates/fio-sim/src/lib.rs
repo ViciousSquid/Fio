@@ -58,7 +58,7 @@ pub mod runner;
 pub mod savegame;
 pub mod savegame_bodies;
 pub mod session;
-pub mod sha256;
+pub use fio_format::sha256;
 pub mod pil_resize;
 pub mod sky_cycle;
 pub mod texture_light;

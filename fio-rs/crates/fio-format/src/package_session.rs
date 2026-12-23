@@ -46,6 +46,8 @@ pub struct PackageSession {
     /// Assets of Fio's own its worlds use, with their checksums: it has none
     /// of them ([`crate::shipped`]).
     pub shipped: Vec<(String, u32)>,
+    /// The game's own code, checked ([`crate::game_code`]).
+    pub code: Option<crate::game_code::GameCode>,
     /// Plugins the package says it needs.
     pub required_plugins: Vec<String>,
 }
@@ -82,8 +84,9 @@ impl PackageSession {
             return Err(format!("Start map '{start_map}' missing from package"));
         }
         let version = crate::asset_archive::readable(&mut zip)?;
+        let code = crate::game_code::of_package(&mut zip, package.metadata())?;
         let own = crate::asset_archive::own_assets(&path).unwrap_or_default();
-        Ok(PackageSession { shipped, version, own, path, title, start_map, names, required_plugins })
+        Ok(PackageSession { code, shipped, version, own, path, title, start_map, names, required_plugins })
     }
 
     /// Read all of it as a player would: it opens, every map in it parses

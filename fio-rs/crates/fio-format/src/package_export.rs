@@ -10,6 +10,9 @@
 //! What every Fio ships with is left out, and only named in the manifest
 //! ([`crate::shipped`]; Rust only). One of those files changed is packed.
 //!
+//! A project's `game/game.wasm` goes along as the game's own code
+//! ([`crate::game_code`]; Rust only). Nothing else that could run does.
+//!
 //! Better than Python: members are compressed on all cores (the archive is
 //! the same whatever their number), one that deflate cannot shrink is
 //! stored, and what is written is read back as its player would before it
@@ -17,9 +20,10 @@
 //! that cannot be read) is an error, not a file.
 
 use crate::fiopak::{MAX_ASSET_ENTRY_BYTES, MAX_TOTAL_ASSET_BYTES};
+use crate::game_code;
 use crate::package::{self, MapSource};
 use crate::package_session::PackageSession;
-use crate::asset_archive::{casefold, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
+use crate::asset_archive::{casefold, CODE_VERSION, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
 use crate::package_assets::{companion_assets, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
 use crate::pycompat::{lower, splitext};
 use crate::zip::{ZipWriter, DEFLATED, STORED};
@@ -62,6 +66,8 @@ pub struct Exported {
     pub assets: usize,
     /// Assets every Fio has, left out.
     pub shipped: usize,
+    /// The game's own code is in it (`crate::game_code`).
+    pub code: bool,
     /// What was left out, or wrong: the package was written all the same.
     pub warnings: Vec<String>,
 }
@@ -127,6 +133,7 @@ fn note(others: &mut BTreeMap<String, bool>, doc: &Value) {
 /// `export(output_path, metadata, current_map_path)`: write the package.
 /// `metadata` is the form's (title, author, version, description). `Err`
 /// says why nothing was written; an existing package is then untouched.
+/// The game's code is the project's, if it has any.
 pub fn export(
     root: &Path,
     output: &Path,
@@ -134,6 +141,21 @@ pub fn export(
     current_map: &Path,
     hooks: &Hooks,
     progress: &Progress,
+) -> Result<Exported, String> {
+    let code = game_code::of_project(root)?;
+    export_with(root, output, metadata, current_map, hooks, progress, code.as_deref())
+}
+
+/// [`export`] with `code` as the game's: a map may be of another project
+/// than the one its assets are found in, or be a copy made to be packed.
+pub fn export_with(
+    root: &Path,
+    output: &Path,
+    metadata: &Map,
+    current_map: &Path,
+    hooks: &Hooks,
+    progress: &Progress,
+    code: Option<&[u8]>,
 ) -> Result<Exported, String> {
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
     if !root.is_dir() {
@@ -149,7 +171,13 @@ pub fn export(
     let paths = package::archive_paths(&root, &current, &found);
     let mut manifest = metadata.clone();
     manifest.insert("map_path", Value::Str(paths[0].1.as_str().into()));
-    manifest.insert(FORMAT_KEY, Value::Int(FIOPAK_VERSION));
+    // A world without code stays one any Fio 4 knows all of.
+    let version = if code.is_some() { CODE_VERSION } else { FIOPAK_VERSION };
+    manifest.insert(FORMAT_KEY, Value::Int(version));
+    manifest.remove(game_code::CODE_KEY);
+    if let Some(code) = code {
+        manifest.insert(game_code::CODE_KEY, game_code::manifest_entry(code));
+    }
     manifest.insert("exporter", Value::Str(format!("Fio Package Exporter {EXPORTER_VERSION}")));
 
     // The maps, their cutscenes, and every asset name in either.
@@ -318,11 +346,11 @@ pub fn export(
     if let Some(name) = assets.iter().find(|n| sources.size(n) > MAX_ASSET_ENTRY_BYTES) {
         return Err(too_big(name, sources.size(name)));
     }
-    let sum: u64 = assets.iter().map(|n| sources.size(n)).sum();
+    let sum = assets.iter().map(|n| sources.size(n)).sum::<u64>() + code.map_or(0, |c| c.len() as u64);
     if sum > MAX_TOTAL_ASSET_BYTES {
         return Err(too_much(sum));
     }
-    let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, shipped: left_out.len(), warnings: Vec::new() };
+    let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, shipped: left_out.len(), code: code.is_some(), warnings: Vec::new() };
     left_out.retain(|n, _| !engines.contains(n));
     if !left_out.is_empty() {
         let list = left_out.into_iter().map(|(n, sum)| (n, Value::Int(i64::from(sum)))).collect();
@@ -333,11 +361,15 @@ pub fn export(
     let written = crate::fileio::checked_output(output, |file| {
         let fail = |e: &dyn std::fmt::Display| std::io::Error::other(e.to_string());
         let mut zf = ZipWriter::new(std::io::BufWriter::new(file));
+        zf.comment = format!("fiopak {version}").into();
         let mut add = |zf: &mut ZipWriter<_>, name: &str, data: &[u8]| {
             total += data.len() as u64;
             zf.add(name, data, DEFLATED).map_err(|e| fail(&e))
         };
         add(&mut zf, "metadata.json", fio_json::dumps(&Value::Object(manifest.clone()), &indent2).as_bytes())?;
+        if let Some(code) = code {
+            add(&mut zf, fio_game::CODE_PATH, code)?;
+        }
         for m in &maps {
             if let Some(p) = &m.paint {
                 add(&mut zf, &terrain_stamp::stamp_member(&m.archive_path), terrain_stamp::stamp_file_text(p).as_bytes())?;

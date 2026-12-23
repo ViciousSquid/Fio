@@ -804,6 +804,7 @@ impl App {
     pub(crate) fn after_load(&mut self) {
         self.grey.hurry(std::time::Instant::now());
         self.ui.generated = None;
+        self.game_code.made_by = None;
         self.close_gui_editors();
         // They are the last map's.
         self.ui.items = None;

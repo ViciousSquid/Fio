@@ -138,15 +138,25 @@ impl App {
             return false;
         }
         self.sim_home();
+        let code = self.code_to_prepare(&source, &then);
         if self.window.is_none() || self.opts.max_frames.is_some() {
             let read = read(&source, &self.root, |_| {});
+            if let Some(home) = code.filter(|_| read.is_ok()) {
+                self.game_code.cache.prepare(&home);
+            }
             return self.loaded(read, source, then);
         }
         let stage = Arc::new(Mutex::new("Reading the map".to_string()));
         let (tx, rx) = channel();
         let (at, from, root, ctx) = (stage.clone(), source.clone(), self.root.clone(), self.egui_ctx.clone());
+        let cache = self.game_code.cache.clone();
         let spawned = std::thread::Builder::new().name("fio-load".into()).spawn(move || {
-            let _ = tx.send(read(&from, &root, |s| *at.lock().unwrap() = s));
+            let read = read(&from, &root, |s| *at.lock().unwrap() = s);
+            if let Some(home) = code.filter(|_| read.is_ok()) {
+                *at.lock().unwrap() = "Preparing the game's code".into();
+                cache.prepare(&home);
+            }
+            let _ = tx.send(read);
             ctx.request_repaint();
         });
         if let Err(e) = spawned {

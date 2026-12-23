@@ -1,0 +1,349 @@
+//! A game's own code, from its file to Play, with a game made for the test
+//! in the sandbox's place (`game_code_ui.rs`).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::files_ui::FileFor;
+use crate::ui::Pending;
+use crate::{headless_app, App};
+use fio_app::game_code::{Cache, Make};
+use fio_editor::Editor;
+use fio_game::{Event, Game, Hit, Host, RayHit, CODE_PATH};
+use fio_sim::io_host::LevelChange;
+
+const START: &str = r#"{"brushes": [], "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"name": "start", "id": "s"}},
+    {"type": "level_changer", "pos": [500, 40, 0], "properties": {"type": "level_changer", "name": "on", "id": "c", "target_map": "maps/next.json"}}]}"#;
+const NEXT: &str = r#"{"brushes": [], "things": [{"type": "playerstart", "pos": [100, 40, 0], "properties": {"name": "front", "id": "s1"}}]}"#;
+
+/// What the test's games did, in order: `made x`, `start`, `load 3`...
+type Log = Arc<Mutex<Vec<String>>>;
+
+struct Counter {
+    log: Log,
+    ticks: u8,
+    fault: Option<String>,
+}
+
+impl Game for Counter {
+    fn start(&mut self, _: &mut dyn Host) {
+        self.log.lock().unwrap().push("start".into());
+    }
+    fn tick(&mut self, _: &mut dyn Host, _: f64) {
+        self.ticks += 1;
+    }
+    fn event(&mut self, _: &mut dyn Host, _: &Event) {}
+    fn before_hit(&mut self, hit: &Hit) -> f64 {
+        hit.damage
+    }
+    fn minds_hits(&self) -> bool {
+        false
+    }
+    fn save(&mut self) -> Vec<u8> {
+        vec![self.ticks]
+    }
+    fn load(&mut self, _: &mut dyn Host, state: &[u8]) {
+        self.ticks = state[0];
+        self.log.lock().unwrap().push(format!("load {}", state[0]));
+    }
+    fn take_fault(&mut self) -> Option<String> {
+        self.fault.take()
+    }
+    fn running(&self) -> bool {
+        self.fault.is_none()
+    }
+}
+
+/// A world with nothing in it.
+struct Nothing;
+
+impl Host for Nothing {
+    fn find(&mut self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn position(&mut self, _: &str) -> Option<[f64; 3]> {
+        None
+    }
+    fn property(&mut self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+    fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+    fn value(&mut self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+    fn input(&mut self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+    fn command(&mut self, _: &str) -> bool {
+        false
+    }
+    fn walk(&mut self, _: &str, _: f64, _: f64, _: f64) -> bool {
+        false
+    }
+    fn ray(&mut self, _: [f64; 3], _: [f64; 3], _: &str) -> Option<RayHit> {
+        None
+    }
+    fn listen(&mut self, _: &str, _: &str) {}
+    fn log(&mut self, _: &str) {}
+    fn random(&mut self) -> f64 {
+        0.0
+    }
+    fn time(&mut self) -> f64 {
+        0.0
+    }
+}
+
+fn module(name: &str) -> Vec<u8> {
+    [b"\0asm\x01\0\0\0", name.as_bytes()].concat()
+}
+
+/// A project of two maps, its code and the app on the first; what is
+/// compiled is told in the log by its last letters.
+fn app(tag: &str, code: Option<&str>) -> (App, PathBuf, Log) {
+    let dir = std::env::temp_dir().join(format!("fio-game-code-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["maps", "assets", "game"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    std::fs::write(dir.join("maps/start.json"), START).unwrap();
+    std::fs::write(dir.join("maps/next.json"), NEXT).unwrap();
+    if let Some(name) = code {
+        std::fs::write(dir.join(CODE_PATH), module(name)).unwrap();
+    }
+    let (a, log) = on(&dir);
+    (a, dir, log)
+}
+
+fn on(dir: &Path) -> (App, Log) {
+    let ed = Editor::open(dir.join("maps/start.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    let mut a = headless_app(ed, dir.to_path_buf());
+    let log = Log::default();
+    a.game_code.cache = cache(&log);
+    (a, log)
+}
+
+fn cache(log: &Log) -> Cache {
+    let log = log.clone();
+    Cache::with(move |bytes| {
+        let name = String::from_utf8_lossy(&bytes[8..]).into_owned();
+        log.lock().unwrap().push(format!("compiled {name}"));
+        if name == "bad" {
+            return Err("it is no good".into());
+        }
+        let log = log.clone();
+        Ok(Box::new(move || {
+            let game = Counter { log: log.clone(), ticks: 0, fault: None };
+            Ok(Box::new(game) as Box<dyn Game>)
+        }) as Make)
+    })
+}
+
+fn lines(log: &Log) -> Vec<String> {
+    std::mem::take(&mut log.lock().unwrap())
+}
+
+fn to(a: &mut App, map: &str) {
+    a.follow_level_change(LevelChange {
+        target_map: Some(format!("maps/{map}.json")),
+        destination_spawn: String::new(),
+        generate: false,
+        generator_params: None,
+    });
+}
+
+fn has_game(a: &App) -> bool {
+    a.session.as_ref().is_some_and(|s| s.game.is_some())
+}
+
+fn console_says(a: &App, text: &str) -> usize {
+    a.ui.console.entries().iter().filter(|e| e.plain().contains(text)).count()
+}
+
+fn start_game(a: &mut App) {
+    a.session.as_mut().unwrap().game.as_mut().unwrap().start(&mut Nothing);
+}
+
+fn tick(a: &mut App) {
+    a.session.as_mut().unwrap().game.as_mut().unwrap().tick(&mut Nothing, 0.0);
+}
+
+fn ticks(a: &mut App) -> Vec<u8> {
+    a.session.as_mut().unwrap().game.as_mut().unwrap().save()
+}
+
+fn export(a: &mut App, file: &Path) {
+    a.export_package(file.into());
+    let ctx = egui::Context::default();
+    let since = Instant::now();
+    while a.ui.export.exporting() {
+        assert!(since.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(5));
+        a.poll_export(&ctx);
+    }
+}
+
+#[test]
+fn play_gets_the_projects_code_compiled_once() {
+    let (mut a, dir, log) = app("once", Some("one"));
+    assert_eq!(lines(&log), Vec::<String>::new(), "nothing of it is touched outside Play");
+    for _ in 0..3 {
+        a.toggle_play();
+        assert!(has_game(&a) && ticks(&mut a) == [0]);
+        tick(&mut a);
+        a.toggle_play();
+    }
+    assert_eq!(lines(&log), ["compiled one"]);
+    // Built again, it is read again.
+    std::fs::write(dir.join(CODE_PATH), module("other")).unwrap();
+    a.toggle_play();
+    assert!(has_game(&a));
+    assert_eq!(lines(&log), ["compiled other"]);
+    a.toggle_play();
+    // Taken away, there is none.
+    std::fs::remove_file(dir.join(CODE_PATH)).unwrap();
+    a.toggle_play();
+    assert!(a.playing() && !has_game(&a));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_the_game_keeps_goes_to_the_next_world() {
+    let (mut a, dir, log) = app("carry", Some("one"));
+    a.toggle_play();
+    start_game(&mut a);
+    (0..3).for_each(|_| tick(&mut a));
+    to(&mut a, "next");
+    assert!(a.ed.path.as_ref().unwrap().ends_with("maps/next.json") && has_game(&a));
+    // Before it has started there, what it keeps is not lost.
+    assert_eq!(ticks(&mut a), [3]);
+    start_game(&mut a);
+    tick(&mut a);
+    assert_eq!(ticks(&mut a), [4]);
+    assert_eq!(lines(&log), ["compiled one", "start", "start", "load 3"]);
+    // Into a made world, which has no file, and out of it.
+    a.follow_level_change(LevelChange { target_map: None, destination_spawn: String::new(), generate: true, generator_params: None });
+    assert!(a.ed.path.is_none() && has_game(&a), "{}", a.ui.status);
+    start_game(&mut a);
+    assert_eq!(ticks(&mut a), [4]);
+    to(&mut a, "start");
+    start_game(&mut a);
+    assert_eq!(ticks(&mut a), [4]);
+    // A new Play is a new game.
+    a.toggle_play();
+    a.toggle_play();
+    start_game(&mut a);
+    assert_eq!(ticks(&mut a), [0]);
+    assert!(!lines(&log).iter().any(|l| l.starts_with("compiled")));
+    a.toggle_play();
+    // An untitled world of one's own is no game's.
+    a.proceed(Pending::New);
+    assert!(a.game_home().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_game_that_stopped_carries_nothing_and_says_why_once() {
+    let (mut a, dir, log) = app("fault", Some("one"));
+    a.toggle_play();
+    let faulty = Counter { log: log.clone(), ticks: 9, fault: Some("it ran too long".into()) };
+    a.session.as_mut().unwrap().game = Some(Box::new(faulty));
+    assert!(a.game_leaves().is_none());
+    a.tell_game_fault();
+    a.tell_game_fault();
+    assert!(a.playing(), "the world goes on");
+    assert!(a.ui.status.contains("it ran too long"), "{}", a.ui.status);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_setting_turns_it_off() {
+    let (mut a, dir, log) = app("off", Some("one"));
+    a.ui.settings.prefs = fio_app::prefs::Prefs::load("[Settings]\nrun_game_code = False\n");
+    a.toggle_play();
+    assert!(a.playing() && !has_game(&a) && lines(&log).is_empty());
+    assert_eq!(console_says(&a, "was not run"), 1);
+    a.toggle_play();
+    a.ui.settings.prefs = fio_app::prefs::Prefs::load("");
+    a.toggle_play();
+    assert!(has_game(&a));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn code_that_will_not_do_leaves_the_world_playing() {
+    let (mut a, dir, log) = app("bad", Some("bad"));
+    for _ in 0..2 {
+        a.toggle_play();
+        assert!(a.playing() && !has_game(&a));
+        a.toggle_play();
+    }
+    assert_eq!(lines(&log), ["compiled bad"], "not tried again");
+    assert!(console_says(&a, "it is no good") >= 1);
+    std::fs::write(dir.join(CODE_PATH), "#!/bin/sh").unwrap();
+    a.toggle_play();
+    assert!(a.playing() && !has_game(&a) && lines(&log).is_empty());
+    assert!(console_says(&a, "not a WebAssembly module") >= 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_package_plays_its_own_code_and_no_other() {
+    let (mut a, dir, _) = app("package", Some("theirs"));
+    // Changed since it was saved: what is packed is a copy, and the code is
+    // still the project's.
+    a.console_submit("spawn light");
+    let file = dir.join("game.fiopak");
+    assert!(a.export_code_line().unwrap().contains(CODE_PATH));
+    export(&mut a, &file);
+    assert!(file.is_file(), "{}", a.ui.status);
+    std::fs::remove_file(dir.join(CODE_PATH)).unwrap();
+    assert!(a.export_code_line().is_none());
+    let bare = dir.join("bare.fiopak");
+    export(&mut a, &bare);
+
+    // Played in a Fio whose own project has code as well, and code lying
+    // about in other places.
+    let (_, away, _) = app("away", Some("mine"));
+    for at in ["assets/game/game.wasm", "maps/game/game.wasm", "game.wasm"] {
+        std::fs::create_dir_all(away.join(at).parent().unwrap()).unwrap();
+        std::fs::write(away.join(at), module("stray")).unwrap();
+    }
+    let (mut b, log) = on(&away);
+    b.play_package(&file);
+    // (With no window it opens in the editor: there it is told.)
+    assert_eq!(b.ui.status, fio_app::game_code::SAYS);
+    b.toggle_play();
+    assert!(has_game(&b));
+    assert_eq!(lines(&log), ["compiled theirs"]);
+    start_game(&mut b);
+    tick(&mut b);
+    // On to its next world, the same game.
+    to(&mut b, "next");
+    assert!(b.package.is_some() && has_game(&b), "{}", b.ui.status);
+    start_game(&mut b);
+    assert_eq!(ticks(&mut b), [1]);
+    assert_eq!(lines(&log), ["start", "start", "load 1"]);
+    // A package without code plays without.
+    b.toggle_play();
+    b.play_package(&bare);
+    assert!(b.ui.status.starts_with("Loaded package"), "{}", b.ui.status);
+    b.toggle_play();
+    assert!(b.playing() && !has_game(&b) && lines(&log).is_empty(), "not the project's");
+    b.toggle_play();
+    // Then a map of one's own: its own project's.
+    b.file_chosen(away.join("maps/next.json"), 0, FileFor::OpenMap);
+    b.toggle_play();
+    assert_eq!(lines(&log), ["compiled mine"]);
+    // One by itself has none, whatever Fio's project has.
+    std::fs::create_dir_all(dir.join("loose/game")).unwrap();
+    std::fs::write(dir.join("loose/alone.json"), NEXT).unwrap();
+    std::fs::write(dir.join("loose").join(CODE_PATH), module("loose")).unwrap();
+    b.file_chosen(dir.join("loose/alone.json"), 0, FileFor::OpenMap);
+    b.toggle_play();
+    assert!(b.playing() && !has_game(&b) && lines(&log).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(away).unwrap();
+}

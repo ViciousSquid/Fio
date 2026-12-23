@@ -77,6 +77,13 @@ pub fn listener(pos: [f32; 3], forward: [f32; 3]) -> Listener {
     Listener { pos, front }
 }
 
+/// What `sound` commands play, in LogicCommands and in wires to them.
+fn told_sounds(world: &World) -> Vec<String> {
+    let things = world.things.props.iter().zip(&world.things.io).map(|(p, io)| (p.get("command").and_then(fio_json::Value::as_str), &io[..]));
+    let wires = world.brushes.records.iter().filter_map(|b| b.get("io_connections")?.as_array());
+    things.chain(wires.map(|io| (None, &io[..]))).flat_map(|(command, io)| fio_format::package::object_sounds(command, io)).collect()
+}
+
 impl GameAudio {
     /// The project at `root`: its sounds, played on the default device
     /// (`device` false: on nothing, as with no sound card).
@@ -96,7 +103,7 @@ impl GameAudio {
     }
 
     /// `begin_level(things)`: every thing's `sound_file`, loaded as Play
-    /// starts.
+    /// starts; and the sounds the map's console commands play (Rust only).
     pub fn begin_level(&mut self, world: &World) -> usize {
         let files: Vec<String> = world
             .things
@@ -109,6 +116,7 @@ impl GameAudio {
                 fio_json::Value::Float(f) if *f != 0.0 => Some(f.to_string()),
                 _ => None,
             })
+            .chain(told_sounds(world))
             .collect();
         self.view.begin_level(files.iter().map(String::as_str))
     }
@@ -156,6 +164,15 @@ impl GameAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_sound_commands_play_is_loaded_with_the_level() {
+        let level = r#"{"brushes": [{"id": "b", "pos": [0, 0, 0], "size": [64, 64, 64], "io_connections": [{"input": "RunCommand", "target_id": "k", "parameter": "sound step.wav"}]}],
+            "things": [{"type": "logic_command", "pos": [0, 0, 0], "properties": {"id": "k", "command": "god; sound music/song.ogg !player"},
+                        "io_connections": [{"input": "SetCommand", "target_id": "k", "parameter": "sound a.mp3"}]}]}"#;
+        let world = World::from_level(&fio_json::parse(level).unwrap()).unwrap();
+        assert_eq!(told_sounds(&world), ["assets/music/song.ogg", "assets/sounds/a.mp3", "assets/sounds/step.wav"]);
+    }
 
     #[test]
     fn owners_keep_apart() {

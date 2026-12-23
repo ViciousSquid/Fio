@@ -75,10 +75,14 @@ impl App {
         let (mut open, mut export, mut stop) = (true, false, false);
         let at = self.beside_3d(ctx, vec2(420.0, 400.0));
         let base = self.ed.path.as_deref().map_or("untitled".into(), file_name);
+        let code = self.export_code_line();
         let e = &mut self.ui.export;
         egui::Window::new("Export Game Package").open(&mut open).collapsible(false).resizable(false).default_pos(at).show_dialog(ctx, |ui| {
             ui.set_width(400.0);
             ui.weak(format!("Base map: {base}"));
+            if let Some(code) = &code {
+                ui.weak(code);
+            }
             ui.add_space(4.0);
             egui::Grid::new("export-form").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 for (name, text, hint) in [
@@ -141,6 +145,7 @@ impl App {
             Ok(map) => map,
             Err(e) => return self.say(ToastLevel::Error, format!("Failed to snapshot the map for export: {e}")),
         };
+        let home = self.game_home();
         let e = &mut self.ui.export;
         let mut metadata = Map::new();
         for (key, text) in [("title", &e.title), ("author", &e.author), ("version", &e.version), ("description", &e.description)] {
@@ -151,9 +156,10 @@ impl App {
         let (root, at, p) = (self.root.clone(), output.clone(), progress.clone());
         let beside = self.ed.path.as_deref().filter(|p| !fio_app::user_paths::inside(p, &root)).and_then(Path::parent);
         let own: Vec<PathBuf> = beside.map(Path::to_path_buf).into_iter().chain([fio_app::user_paths::user_maps_dir()]).collect();
-        let ctx = self.egui_ctx.clone();
+        let (ctx, code) = (self.egui_ctx.clone(), home);
         let spawned = std::thread::Builder::new().name("fio-export".into()).spawn(move || {
-            let _ = tx.send(export(&root, &at, &metadata, &copy.map, &own, &p));
+            let code = code.map_or(Ok(None), |c| c.read());
+            let _ = tx.send(code.and_then(|code| export(&root, &at, &metadata, &copy.map, &own, &p, code.as_deref())));
             drop(copy);
             ctx.request_repaint();
         });
@@ -197,7 +203,8 @@ impl App {
         let (level, toast, said) = match result {
             Ok(done) if done.warnings.is_empty() => {
                 let size = if size < 1 << 20 { format!("{} KB", size.div_ceil(1 << 10)) } else { format!("{:.1} MB", size as f64 / f64::from(1 << 20)) };
-                let what = format!("{} world(s), {} asset(s) of yours, {size}", done.maps, done.assets);
+                let code = if done.code { ", its own code" } else { "" };
+                let what = format!("{} world(s), {} asset(s) of yours{code}, {size}", done.maps, done.assets);
                 (ToastLevel::Success, format!("Package exported: {name}"), format!("Export successful!\nSaved to: {name}\n{what}"))
             }
             Ok(done) => {
@@ -225,7 +232,7 @@ impl App {
                     let names = session.required_plugins.join(", ");
                     self.ui.console.log("Info", format!("This package asks for the plugins: {names}"));
                 }
-                if session.version > asset_archive::FIOPAK_VERSION {
+                if session.version > asset_archive::CODE_VERSION {
                     let v = session.version;
                     self.ui.console.log("Warning", format!("This package is from a newer Fio (.fiopak version {v}): what this one does not know is left out"));
                 }
@@ -249,6 +256,7 @@ impl App {
         } else {
             self.enter_kiosk();
         }
+        self.tell_package_code();
     }
 
     /// Settings' "Launch packages in editor mode".
@@ -325,11 +333,11 @@ impl Drop for Snapshot {
 }
 
 /// The exporter with the rules of the crates it does not know.
-pub(crate) fn export(root: &Path, output: &Path, metadata: &Map, map: &Path, own_maps: &[PathBuf], progress: &Progress) -> Result<Exported, String> {
+pub(crate) fn export(root: &Path, output: &Path, metadata: &Map, map: &Path, own_maps: &[PathBuf], progress: &Progress, code: Option<&[u8]>) -> Result<Exported, String> {
     let fonts = fio_sim::decal_text::other_fonts(root);
     let hooks = Hooks {
         own_maps,
         font_file: &|name| fio_sim::decal_text::font_file(name, &fonts),
     };
-    package_export::export(root, output, metadata, map, &hooks, progress)
+    package_export::export_with(root, output, metadata, map, &hooks, progress, code)
 }

@@ -927,6 +927,7 @@ name = "fio-format"
 version = "0.1.0"
 dependencies = [
  "bzip2",
+ "fio-game",
  "fio-json",
  "getrandom",
  "lzma-rust2",

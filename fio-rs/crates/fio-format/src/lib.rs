@@ -13,6 +13,7 @@
 //! | [`savegame`] | `engine/savegame.py` (format: read / validate / migrate / write) |
 //! | [`fileio`] | `engine/fileio.py`, the map writer's strict JSON |
 //! | [`terrain_set`], [`terrain_stamp`] | document halves of the terrain modules |
+//! | [`game_code`], [`sha256`] | a game's own code (Rust only); `hashlib.sha256` |
 //! | [`zip`], [`crc32`] | Python `zipfile` semantics, `zlib.crc32` |
 //! | [`ids`] | `uuid.uuid4()` behind a trait (deterministic in tests) |
 //! | [`pycompat`] | `repr`, `int()`, `float()`, `posixpath` details the messages depend on |
@@ -22,6 +23,7 @@ pub mod audio_paths;
 pub mod crc32;
 pub mod fileio;
 pub mod fiopak;
+pub mod game_code;
 pub mod gltf;
 pub mod ids;
 pub mod level;
@@ -33,6 +35,7 @@ pub mod package_export;
 pub mod package_session;
 pub mod pycompat;
 pub mod savegame;
+pub mod sha256;
 pub mod shipped;
 pub mod terrain_set;
 pub mod terrain_stamp;

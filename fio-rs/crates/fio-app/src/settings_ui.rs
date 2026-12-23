@@ -787,7 +787,9 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         let rest = b.form_row(r.row(CHECK_H), lw, label);
         b.percent(rest, "Audio", key);
     }
-    b.check(rows.row(CHECK_H), "Kiosk", "launch_in_editor");
+    let [a, c] = halves(rows.row(CHECK_H));
+    b.check(a, "Kiosk", "launch_in_editor");
+    b.check(c, "Settings", "run_game_code");
 }
 
 fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
