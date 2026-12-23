@@ -73,7 +73,8 @@ struct Ids {
 
 impl Ids {
     fn of(map: &Path) -> Ids {
-        let text = std::fs::read_to_string(map).unwrap();
+        // (From its file, else from a pack: the office map is in one.)
+        let text = String::from_utf8(fio_format::pack_maps::read(map).unwrap()).unwrap();
         let mut known = std::collections::HashSet::new();
         Self::each(&text, |id| {
             known.insert(id.to_string());
@@ -650,7 +651,7 @@ fn every_map_saved_again() {
         let file = to.join(map.file_name().unwrap());
         ed.save_as(&file)
             .unwrap_or_else(|e| panic!("{}: {e:?}", map.display()));
-        let same = std::fs::read(&map).unwrap() == std::fs::read(&file).unwrap();
+        let same = fio_format::pack_maps::read(&map).unwrap() == std::fs::read(&file).unwrap();
         println!(
             "{} {}",
             map.file_name().unwrap().to_string_lossy(),
