@@ -1182,6 +1182,9 @@ impl MonsterAi {
         let Some(nav) = self.nav.as_ref().filter(|n| !n.follows.is_empty()) else { return out };
         let t = &world.things;
         let mut ways = Map::new();
+        // The links of the ways on, each once: a way has their places here.
+        let mut links = Vec::new();
+        let mut listed: HashMap<(usize, u32), i64> = HashMap::new();
         for r in 0..t.len() {
             let h = t.handle(r);
             let Some(f) = nav.follows.get(&h).filter(|_| !t.ids[r].is_empty()) else { continue };
@@ -1191,11 +1194,21 @@ impl MonsterAi {
             match &f.going {
                 Going::AsEver => {}
                 Going::Straight => drop(o.insert("straight", Value::Bool(true))),
-                Going::Route { to, by, last, .. } => {
+                Going::Route { to, by, last, hops, at, .. } => {
                     let node = |i: u32| m.nodes.get(i as usize).map_or("", |n| &n.id);
                     let link = m.links.get(*by as usize).map_or("", |l| &l.id);
                     for (key, id) in [("to", node(*to)), ("by", link), ("last", node(*last))] {
                         o.insert(key, Value::from(id));
+                    }
+                    let mut place = |link: u32| {
+                        *listed.entry((f.mesh, link)).or_insert_with(|| {
+                            links.push(Value::from(m.links[link as usize].id.as_str()));
+                            links.len() as i64 - 1
+                        })
+                    };
+                    let then: Vec<Value> = hops.iter().skip(*at as usize).map(|h| Value::Int(place(h.link))).collect();
+                    if !then.is_empty() {
+                        o.insert("then", Value::Array(then));
                     }
                 }
             }
@@ -1206,7 +1219,7 @@ impl MonsterAi {
                 o.insert("asked", Value::vec3(f.asked));
             }
             o.insert("held", Value::Float(f.held));
-            for (key, tick) in [("look", f.look), ("looked", f.looked)] {
+            for (key, tick) in [("look", f.look), ("looked", f.looked), ("walked", f.walked)] {
                 o.insert(key, Value::Int(tick as i64));
             }
             let stale = f.version != nav.versions[usize::from(!monster_opens_doors(&t.props[r]))];
@@ -1217,6 +1230,9 @@ impl MonsterAi {
         }
         out.insert("tick", Value::Int(nav.tick as i64));
         out.insert("ways", Value::Object(ways));
+        if !links.is_empty() {
+            out.insert("links", Value::Array(links));
+        }
         let closed = nav.closed.iter().map(|c| Value::Array(vec![Value::from(nav.doc.meshes[c.0].links[c.1 as usize].id.as_str()), Value::Int(c.2 as i64)]));
         if !nav.closed.is_empty() {
             out.insert("closed", Value::Array(closed.collect()));
@@ -1245,6 +1261,7 @@ impl MonsterAi {
             .iter()
             .map(|m| m.nodes.iter().map(|n| &n.id).enumerate().chain(m.links.iter().map(|l| &l.id).enumerate()).map(|(i, id)| (id.as_str(), i as u32)).collect())
             .collect();
+        let links: Vec<&str> = saved.get("links").and_then(Value::as_array).into_iter().flatten().map(|l| l.as_str().unwrap_or("")).collect();
         for (id, o) in saved.get("ways").and_then(Value::as_object).into_iter().flat_map(|w| w.iter()) {
             let (Some(ObjectRef::Thing(h)), Some(o)) = (world.lookup_id(id), o.as_object()) else { continue };
             let text = |key: &str| o.get(key).and_then(Value::as_str).unwrap_or("");
@@ -1254,15 +1271,28 @@ impl MonsterAi {
             let by = place("by", doc.meshes[mesh].links.len()).unwrap_or(NONE);
             let at = |key: &str| o.get(key).and_then(Value::as_vec3).filter(|v| v.iter().all(|c| c.is_finite()));
             let is = |key: &str| o.get(key).is_some_and(Value::truthy);
-            let going = match nav.follows.remove(&h).map(|f| f.going) {
+            let mut going = match nav.follows.remove(&h).map(|f| f.going) {
                 Some(leg) => leg,
                 None if is("straight") => Going::Straight,
                 None => match node("last") {
                     // (To a node that is not there any more: it looks again.)
-                    Some(last) if text("to").is_empty() || node("to").is_some() => Going::Route { to: node("to").unwrap_or(NONE), by, last, leg: None },
+                    Some(last) if text("to").is_empty() || node("to").is_some() => Going::Route { to: node("to").unwrap_or(NONE), by, last, leg: None, hops: Arc::new([]), at: 0 },
                     _ => Going::AsEver,
                 },
             };
+            if let Going::Route { to, leg, hops, .. } = &mut going {
+                // The way on from there, as far as its links are there and
+                // one leads to the next. (At its end it looks again.)
+                let mut node = leg.as_ref().map_or(*to, |l| l.to);
+                let hop = |v: &Value| {
+                    let link = *places[mesh].get(*links.get(usize::try_from(v.as_i64()?).ok()?)?)?;
+                    let (a, b) = (*nav.joined[mesh].get(link as usize)?)?;
+                    let next = if a == node { b } else if b == node { a } else { return None };
+                    node = next;
+                    Some(Hop { link, to: next })
+                };
+                *hops = o.get("then").and_then(Value::as_array).into_iter().flatten().map_while(hop).collect();
+            }
             let here = pos64(world, h);
             let look = int(o, "look").min(nav.tick + CLOSED_TICKS);
             let held = o.get("held").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);
@@ -1275,6 +1305,7 @@ impl MonsterAi {
                 going,
                 look,
                 looked: int(o, "looked").min(nav.tick),
+                walked: int(o, "walked").min(nav.tick),
                 version,
                 anchor: at("anchor").unwrap_or(here),
                 held,
