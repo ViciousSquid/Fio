@@ -658,7 +658,7 @@ impl App {
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
         let second = self.split.shown.as_ref().map(|two| two.ears);
-        self.audio_frame(if first { cam } else { ears }, second, true);
+        self.audio_frame(if first || !player { cam } else { ears }, second, true);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);

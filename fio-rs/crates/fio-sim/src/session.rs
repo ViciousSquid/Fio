@@ -41,7 +41,7 @@ pub const PITCH_LIMIT: f64 = 1.5;
 pub const KILL_MARGIN: f64 = 1024.0;
 /// Further than this along an axis in a tick, a player was put where they
 /// are: nothing is drawn between.
-const PUT_THERE: f64 = 64.0;
+pub(crate) const PUT_THERE: f64 = 64.0;
 
 /// A PlayerStart as Play reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
