@@ -287,6 +287,16 @@ Agreed 2026-12-22; nothing of it is built except where said.
   on terrain. Fail, so out: holding the world still, the pointer on the ground,
   Player Start speed and jump. With game code, neither game needs the LogicState
   additions below or a native bot brain; those stand or fall by themselves.
+* **Questions of the world belong to LogicState** (owner, 2026-12-23: agreed for
+  the plan, NOT approved to build), so (3) above is no system of its own and
+  the minimum is five: game code; objects by UUID with LogicState; a GUI on the
+  screen; keys to the game; asked before a hit lands. Live keys, worked out
+  when asked and never stored: `Compare` and `GetValue` on, say,
+  `sees:player`, `distance:player`, `ground`, `fits:<name>`, about whoever set
+  off the wire, as object-local values are. Game code asks the same questions
+  by the same names and gets numbers, not text. LogicState answers; it does
+  not loop. To settle on paper: the names, that a stored key of the same name
+  keeps its meaning, and that a map without live keys plays bit for bit as now.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
   gathering, manifest and layout, plus the game's title screen, icon and the
