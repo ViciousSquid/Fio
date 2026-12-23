@@ -315,7 +315,6 @@ impl App {
                 self.read_autosave_settings();
                 let text = self.ui.settings.read_text();
                 crate::qt::set_font_size(&self.egui_ctx, self.ui.settings.font_size);
-                self.ui.assets.set_filters(&text);
                 self.split.read_turn(&text);
                 let sysmon = SysMon::from_ini(&text);
                 if sysmon.on != sysmon_was {
@@ -463,12 +462,7 @@ impl App {
         let rest = b.form_row(row, lw, "Tool Brush Opacity:");
         b.percent(rest, "Display", "ToolOpacity");
 
-        let [ab, tt] = {
-            let c = columns(rows.row(group_h(COMBO_H)), &[None, None], 8.0);
-            [c[0], c[1]]
-        };
-        group_frame(b.ui, ab, "Asset Browser", qt::p().border);
-        b.check(inner(ab), "AssetBrowser", "HideFiopakTextures");
+        let tt = rows.row(group_h(COMBO_H));
         group_frame(b.ui, tt, "Tooltips", qt::p().border);
         let labels: Vec<&str> = TOOLTIP_CHOICES.iter().map(|c| c.0).collect();
         qt::combo(

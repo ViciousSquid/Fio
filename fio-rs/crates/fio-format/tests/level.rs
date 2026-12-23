@@ -46,7 +46,7 @@ fn every_shipped_map_round_trips() {
         return;
     }
     for path in &paths {
-        let bytes = std::fs::read(path).unwrap();
+        let bytes = fio_format::pack_maps::read(path.as_ref()).unwrap();
         let original = parse_bytes(&bytes).unwrap();
         let level = Level::parse_bytes(&bytes).unwrap();
         level.validate().unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -75,7 +75,7 @@ fn editor_pipeline_over_the_corpus() {
     let mut identical = 0;
     let mut report = Vec::new();
     for path in maps() {
-        let v = parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
+        let v = parse_bytes(&fio_format::pack_maps::read(path.as_ref()).unwrap()).unwrap();
         let mut uuids = SeqUuids::default();
         let mut loaded = load_level_data(&v, false, &mut uuids, &mut NoGeometry).unwrap();
         let saved = loaded.to_level_data(|| "2026-01-01T00:00:00".into());

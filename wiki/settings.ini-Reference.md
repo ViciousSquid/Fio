@@ -190,8 +190,8 @@ Written when the layout is saved (**View > Save Layout**, or closing Fio). See [
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `thumbnail_size` | `medium` / `small` / `smallest` | | `smallest` | **View > Thumbnail Size** | Thumbnail size: 90, 72 or 58 pixels |
 | `WireframePreviews` | bool | `False` | `False` | By hand | Model thumbnails drawn as wireframes instead of rendered, shaded and textured |
-| `HideFiopakTextures` | bool | `True` | `True` | Settings > Editor > **.fiopak textures on Home** (the opposite of the box) | Leaves the textures of `.fiopak` packs out of the Textures tab's first page |
-| `HideFiopakModels` | bool | `True` | `True` | By hand | The same for the models of packs |
+| `hidden_packs` | text | | | The checkboxes in the Asset Browser's folder panel | *New in 4.0.* The packs unticked there: their file names, with `\|` between |
+| `HideFiopakTextures`, `HideFiopakModels` | bool | `True` | | — | *Not read in 4.0*, which has a checkbox for each pack instead |
 
 See [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser).
 

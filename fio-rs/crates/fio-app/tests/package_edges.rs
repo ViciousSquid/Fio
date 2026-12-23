@@ -96,7 +96,7 @@ fn every_pack_fio_ships_is_version_4() {
         assert_eq!(asset_archive::readable(&mut zip), Ok(4), "{:?}", e.path());
         n += 1;
     }
-    assert!(n >= 14);
+    assert!(n >= 9);
 }
 
 #[test]

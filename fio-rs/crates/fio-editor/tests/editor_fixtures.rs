@@ -340,7 +340,7 @@ fn apply(ed: &mut Editor, op: &Value) {
 fn replay(path: &Path) -> Result<usize, String> {
     let fx = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
     let map = repo().join(fx.get("map").unwrap().as_str().unwrap());
-    let source = std::fs::read_to_string(&map).unwrap();
+    let source = String::from_utf8(fio_format::pack_maps::read(map.as_ref()).unwrap()).unwrap();
     let doc = fio_json::parse(&source).unwrap();
     let reg = default_registry(Some(&repo()));
     let mut ed =

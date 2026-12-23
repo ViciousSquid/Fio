@@ -513,15 +513,13 @@ pub fn with_recent(text: &str, path: &str) -> String {
 /// One control of the Settings window.
 #[derive(Clone, Copy, Debug)]
 pub enum Field {
-    /// `QCheckBox`; `invert` stores the opposite (".fiopak textures on Home"
-    /// is `HideFiopakTextures = not checked`). `default` is the file's
-    /// fallback (Python's `getboolean(..., fallback=)`), not the box's.
+    /// `QCheckBox`. `default` is the file's fallback (Python's
+    /// `getboolean(..., fallback=)`), not the box's.
     Check {
         label: &'static str,
         section: &'static str,
         key: &'static str,
         default: bool,
-        invert: bool,
     },
     /// `QSpinBox`.
     Int {
@@ -606,7 +604,6 @@ const fn check(
         section,
         key,
         default,
-        invert: false,
     }
 }
 
@@ -683,16 +680,6 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         default: 30,
                     },
                 ],
-            ),
-            g(
-                "Asset Browser",
-                &[Field::Check {
-                    label: ".fiopak textures on Home",
-                    section: "AssetBrowser",
-                    key: "HideFiopakTextures",
-                    default: true,
-                    invert: true,
-                }],
             ),
             g("Tooltips", &[Field::Tooltips]),
             g(
@@ -1181,15 +1168,14 @@ impl Form {
         }
     }
 
-    /// The value a Check shows (its stored value, inverted if it inverts).
+    /// The value a Check shows (its stored value).
     pub fn checked(&self, f: &Field) -> bool {
         match *f {
             Field::Check {
                 section,
                 key,
-                invert,
                 ..
-            } => parse_bool(self.get(section, key)).unwrap_or(false) ^ invert,
+            } => parse_bool(self.get(section, key)).unwrap_or(false),
             _ => false,
         }
     }
@@ -1198,11 +1184,10 @@ impl Form {
         if let Field::Check {
             section,
             key,
-            invert,
             ..
         } = *f
         {
-            self.set(section, key, py_bool(on ^ invert).into());
+            self.set(section, key, py_bool(on).into());
         }
     }
 
@@ -1637,9 +1622,6 @@ mod tests {
                 assert!(out.lines().any(|l| l == line), "lost line {line:?}");
             }
         }
-        // The project file says HideFiopakTextures = True: the box is off.
-        let f = SETTINGS_TABS[0].groups[2].fields[0];
-        assert!(!form.checked(&f));
     }
 
     #[test]
@@ -1694,18 +1676,18 @@ mod tests {
         assert_eq!(form.get("Editor", "autosave_interval"), "10");
         assert_eq!(form.get("Display", "ui_scale"), "auto");
         assert_eq!(form.tooltips, 2, "both shown by default");
-        let f = SETTINGS_TABS[0].groups[2].fields[0];
-        form.set_checked(&f, true);
+        let f = check("", "Display", "show_connections", true);
+        form.set_checked(&f, false);
         form.set("Settings", "physics_mode", "off".into());
         form.tooltips = 3;
         form.layout = ViewLayout::Hammer;
-        let out = form.apply("[AssetBrowser]\nHideFiopakTextures = True\n");
+        let out = form.apply("[Display]\nShow_Connections = True\n");
         assert_eq!(
-            get_ini(&out, "AssetBrowser", "hidefiopaktextures").as_deref(),
+            get_ini(&out, "Display", "show_connections").as_deref(),
             Some("False")
         );
         assert!(
-            out.contains("HideFiopakTextures = False"),
+            out.contains("Show_Connections = False"),
             "existing spelling kept"
         );
         assert_eq!(

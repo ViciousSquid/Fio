@@ -198,17 +198,7 @@ fn tabs_list_as_python() {
             t.get("tree").unwrap(),
             name,
         );
-        // Python hides a theme's files in the home view as any pack's; Rust
-        // shows them with the loose ones.
-        let all = tabs.get("show_packs").unwrap().get(name).unwrap().get("views").unwrap().get("home").unwrap();
-        let home: Vec<Value> = arr(all)
-            .iter()
-            .filter(|i| index.archive_name(s(i.get("path").unwrap())).is_none_or(fio_app::asset_index::is_theme))
-            .cloned()
-            .collect();
-        let home = Value::from(home);
         for (key, want) in t.get("views").unwrap().as_object().unwrap().iter() {
-            let want = if key == "home" { &home } else { want };
             let items = if key == "home" {
                 ab::list(&index, &spec, &spec.root, None, false, Filters::default())
             } else {

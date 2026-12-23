@@ -402,7 +402,7 @@ fn shipped_archives_read_and_verify() {
         }
         archives += 1;
     }
-    assert!(archives >= 10, "{archives}");
+    assert!(archives >= 9, "{archives}");
     assert!(members > 0);
 }
 

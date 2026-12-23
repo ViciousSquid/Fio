@@ -30,6 +30,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Export a heightmap** from the Terrain Editor: a 16-bit greyscale picture of the ground, black lowest and white highest. Loading one keeps all its shades. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#heightmap-overlay)
 - **The 1970s are one pack.** `assets/theme_1970s.fiopak` holds the 1970s maps with all their models, textures and sounds. Take the file away and they are gone; everything else works as before. [Packs](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive#theme-packs)
 - **Maps in packs.** A `.fiopak` in `assets/` can hold maps as well.
+- **Choose which packs you see.** Each pack in the Asset Browser's folder panel has a checkbox, and an orange parcel marks what is in a pack. This takes the place of **.fiopak textures on Home** in Settings. [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)
 - **Ogg sounds** with three to eight channels are mixed down to two. [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker)
 - **Your own fonts** can be used in GUI screens, as in text decals. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
 - **Strata walls are solid.** They stop the player, monsters, props and shots. You used to be lifted straight to the top.

@@ -735,7 +735,7 @@ fn a_full_disk_leaves_the_world_in_memory() {
     assert_eq!(b.world.away(), 0, "all of it is back, for good");
     same_whole("full disk", &mut a, &mut b);
     // And where no file can be made at all.
-    let nowhere = root().join("maps/Office_Floor.json/not-a-folder");
+    let nowhere = root().join("maps/Elevator_Test.json/not-a-folder");
     let mut c = Play::new(&doc);
     assert!(!c
         .session

@@ -87,9 +87,15 @@ fn find(path: &Path) -> Option<(PathBuf, ZipEntry)> {
     })
 }
 
+/// Whether something is at `path` that a pack's map must not stand in for. (A
+/// folder that happens to be called `x.json` is no map.)
+fn taken(path: &Path) -> bool {
+    path.exists() && !path.is_dir()
+}
+
 /// The pack that has the map at `path`; `None` for a file, or no map.
 pub fn pack_of(path: &Path) -> Option<PathBuf> {
-    if path.exists() {
+    if taken(path) {
         return None;
     }
     find(path).map(|(pack, _)| pack)
@@ -103,7 +109,7 @@ pub fn is_file(path: &Path) -> bool {
 /// The map at `path`, from its file, else from a pack.
 pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     let missing = match std::fs::read(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound || path.is_dir() => e,
         done => return done,
     };
     let Some((pack, e)) = find(path) else { return Err(missing) };
@@ -114,7 +120,9 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 /// How long the map at `path` is, and when it was changed (its pack was).
 pub fn size_and_time(path: &Path) -> Option<(u64, Option<SystemTime>)> {
     if let Ok(m) = std::fs::metadata(path) {
-        return m.is_file().then(|| (m.len(), m.modified().ok()));
+        if !m.is_dir() {
+            return m.is_file().then(|| (m.len(), m.modified().ok()));
+        }
     }
     let (pack, e) = find(path)?;
     Some((e.file_size, sign(&pack)?.0))
@@ -127,7 +135,7 @@ pub fn in_folder(folder: &Path) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, pack) in packs(root) {
         for (name, _) in &pack.maps {
-            if !folder.join(name).exists() && !out.iter().any(|n| casefold(n) == casefold(name)) {
+            if !taken(&folder.join(name)) && !out.iter().any(|n| casefold(n) == casefold(name)) {
                 out.push(name.clone());
             }
         }
@@ -139,7 +147,7 @@ pub fn in_folder(folder: &Path) -> Vec<String> {
 /// Every map in `folder`, files and packs' both, sorted.
 pub fn files(folder: &Path) -> Vec<PathBuf> {
     let there = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
-    let mut out: Vec<PathBuf> = there.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))).collect();
+    let mut out: Vec<PathBuf> = there.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) && !p.is_dir()).collect();
     out.extend(in_folder(folder).into_iter().map(|n| folder.join(n)));
     out.sort();
     out
@@ -175,6 +183,11 @@ mod tests {
         assert_eq!(pack_of(&maps.join("one.json")), Some(pack.clone()));
         assert_eq!(pack_of(&maps.join("both.json")), None);
         assert_eq!(size_and_time(&maps.join("one.json")).unwrap().0, 3);
+        // A folder of the name is no map.
+        std::fs::create_dir(maps.join("one.json")).unwrap();
+        assert_eq!(files(&maps), [maps.join("both.json"), maps.join("one.json")]);
+        assert!(read(&maps.join("one.json")).unwrap() == b"one" && size_and_time(&maps.join("one.json")).unwrap().0 == 3);
+        std::fs::remove_dir(maps.join("one.json")).unwrap();
         for no in ["deep/no.json", "no.json", "out.json", "notes.txt", "../assets/one.json"] {
             assert!(!is_file(&maps.join(no)) && read(&maps.join(no)).is_err(), "{no}");
         }

@@ -44,8 +44,7 @@ pub const FIO_GREEN: [u8; 3] = [0x2E, 0x7D, 0x32];
 pub const SECTION: &str = "AssetBrowser";
 pub const THUMBNAIL_SIZE_KEY: &str = "thumbnail_size";
 pub const WIREFRAME_KEY: &str = "WireframePreviews";
-pub const HIDE_PACK_TEXTURES_KEY: &str = "HideFiopakTextures";
-pub const HIDE_PACK_MODELS_KEY: &str = "HideFiopakModels";
+pub const HIDDEN_PACKS_KEY: &str = "hidden_packs";
 pub const SIDE_BUTTON_KEY: &str = "asset_browser_toolbar_size";
 
 /// The Textures tab's file types.
@@ -401,7 +400,7 @@ impl TabKind {
     }
 }
 
-/// The settings that filter the home views.
+/// What Python's settings leave out of the home views.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Filters {
     /// `[AssetBrowser] HideFiopakTextures` (default on).
@@ -417,9 +416,28 @@ impl Default for Filters {
 }
 
 impl Filters {
-    pub fn from_ini(text: &str) -> Filters {
-        let b = |k: &str| crate::settings::get_ini(text, SECTION, k).and_then(|v| crate::settings::parse_bool(&v)).unwrap_or(true);
-        Filters { hide_pack_textures: b(HIDE_PACK_TEXTURES_KEY), hide_pack_models: b(HIDE_PACK_MODELS_KEY) }
+    /// Every pack's files too: as Fio lists them. Which packs are left out is
+    /// for the tree's checkboxes ([`without_packs`]).
+    pub const ALL: Filters = Filters { hide_pack_textures: false, hide_pack_models: false };
+}
+
+/// The packs unticked in the folder panel, by file name (Rust only, owner).
+pub type HiddenPacks = std::collections::BTreeSet<String>;
+
+/// `[AssetBrowser] hidden_packs`: file names with `|` between, which no
+/// Windows file's name has.
+pub fn hidden_packs(text: &str) -> HiddenPacks {
+    let list = crate::settings::get_ini(text, SECTION, HIDDEN_PACKS_KEY).unwrap_or_default();
+    list.split('|').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
+}
+
+/// Leave out what is in an unticked pack. `pack`: the one whose files are
+/// listed, if they are one pack's.
+pub fn without_packs(items: &mut Vec<Item>, pack: Option<&str>, hidden: &HiddenPacks) {
+    match pack {
+        Some(p) if hidden.contains(p) => items.clear(),
+        Some(_) => {}
+        None => items.retain(|i| i.pack.as_ref().is_none_or(|p| !hidden.contains(p))),
     }
 }
 
@@ -630,7 +648,7 @@ pub fn list(index: &AssetIndex, spec: &Spec, folder: &str, pack: Option<&str>, l
             _ => filters.hide_pack_textures,
         };
     if hide_packs {
-        rels.retain(|r| index.archive_name(&join(folder, r)).is_none_or(crate::asset_index::is_theme));
+        rels.retain(|r| index.archive_name(&join(folder, r)).is_none());
     }
     rels.into_iter()
         .filter(|r| has_ext(r, exts))

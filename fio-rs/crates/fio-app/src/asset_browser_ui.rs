@@ -149,7 +149,8 @@ pub(crate) struct Browser {
     strip_scroll: f32,
     strip_len: f32,
     wireframe: bool,
-    filters: ab::Filters,
+    /// The packs unticked in the folder panel: nothing here shows theirs.
+    hidden: ab::HiddenPacks,
     /// The Tint button's picker, open on this brush with this colour.
     tint: Option<(fio_world::Handle, [u8; 3])>,
     maps_packages: bool,
@@ -187,7 +188,7 @@ impl Default for Browser {
             strip_scroll: 0.0,
             strip_len: 0.0,
             wireframe: false,
-            filters: Default::default(),
+            hidden: Default::default(),
             tint: None,
             maps_packages: false,
             maps: None,
@@ -227,17 +228,22 @@ impl Browser {
             }
         }
         self.wireframe = get_ini(text, ab::SECTION, ab::WIREFRAME_KEY).and_then(|v| parse_bool(&v)).unwrap_or(false);
-        self.filters = ab::Filters::from_ini(text);
+        self.hidden = ab::hidden_packs(text);
     }
 
-    /// The home views' filters as settings.ini's text has them now.
-    pub fn set_filters(&mut self, text: &str) {
-        let filters = ab::Filters::from_ini(text);
-        if filters != self.filters {
-            self.filters = filters;
-            for tab in &mut self.tabs {
-                tab.stale = true;
-            }
+    /// A pack ticked or unticked in the folder panel: every tab shows or
+    /// leaves out what is in it, now and next time.
+    fn toggle_pack(&mut self, pack: &str, settings: &Settings) {
+        if !self.hidden.remove(pack) {
+            self.hidden.insert(pack.to_string());
+        }
+        for tab in &mut self.tabs {
+            tab.stale = true;
+        }
+        self.maps = None;
+        let list: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
+        if let Err(e) = settings.save_key(ab::SECTION, ab::HIDDEN_PACKS_KEY, &list.join("|")) {
+            eprintln!("fio-app: hidden packs not saved: {e}");
         }
     }
 
@@ -318,8 +324,9 @@ impl Browser {
         tab.folder = folder;
         tab.pack = pack;
         tab.loose = loose;
-        tab.items = ab::list(&index, &tab.spec, &tab.folder, tab.pack.as_deref(), tab.loose, self.filters);
+        tab.items = ab::list(&index, &tab.spec, &tab.folder, tab.pack.as_deref(), tab.loose, ab::Filters::ALL);
         ab::mark_packs(&index, &mut tab.items);
+        ab::without_packs(&mut tab.items, tab.pack.as_deref(), &self.hidden);
         tab.rows.clear();
         for (i, it) in tab.items.iter().enumerate() {
             tab.rows.entry(it.path.clone()).or_default().push(i);
@@ -795,17 +802,21 @@ impl App {
         let list = Rect::from_min_max(pos2(r.min.x, home.max.y), r.max);
         let tree = b.tabs[t].tree.clone().unwrap_or_default();
         let mut clicked: Option<(String, Option<String>)> = None;
+        let mut ticked: Option<String> = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
             egui::ScrollArea::vertical().id_salt(("asset-tree", t)).auto_shrink(false).show(ui, |ui| {
-                let tab = &mut b.tabs[t];
+                let Browser { tabs, hidden, .. } = &mut *b;
                 for node in &tree {
-                    tree_rows(ui, node, 0, tab, &mut clicked);
+                    tree_rows(ui, node, 0, &mut tabs[t], hidden, &mut clicked, &mut ticked);
                 }
             });
         });
         if let Some((path, pack)) = clicked {
             let loose = pack.is_none();
             b.load(t, path, pack, loose);
+        }
+        if let Some(pack) = ticked {
+            b.toggle_pack(&pack, &self.ui.settings);
         }
     }
 
@@ -1030,7 +1041,7 @@ impl App {
         let b = &mut self.ui.assets;
         if let Some(found) = found {
             let pack = |f: &std::path::PathBuf| fio_format::pack_maps::pack_of(f).and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
-            b.maps = Some(found.into_iter().map(|f| (pack(&f), f)).map(|(p, f)| (f, p)).collect());
+            b.maps = Some(found.into_iter().map(|f| (pack(&f), f)).map(|(p, f)| (f, p)).filter(|(_, p)| p.as_ref().is_none_or(|p| !b.hidden.contains(p))).collect());
             b.map_selected = None;
         }
         let files = b.maps.clone().unwrap_or_default();
@@ -1405,7 +1416,7 @@ fn shown_name(node: &FolderNode) -> &str {
 
 /// How wide a row and its open children are.
 fn row_width(ui: &egui::Ui, node: &FolderNode, depth: usize, open: &std::collections::HashSet<String>) -> f32 {
-    let before = 6.0 + depth as f32 * 14.0 + if is_pack_entry(node) { 32.0 } else { 14.0 };
+    let before = 6.0 + depth as f32 * 14.0 + if is_pack_entry(node) { PACK_TEXT_X } else { 14.0 };
     let own = before + crate::qt::text_width(ui, shown_name(node), &crate::qt::font(ui));
     if node.children.is_empty() || !open.contains(&row_key(node)) {
         return own;
@@ -1415,6 +1426,20 @@ fn row_width(ui: &egui::Ui, node: &FolderNode, depth: usize, open: &std::collect
 
 fn row_key(node: &FolderNode) -> String {
     format!("{}|{}", node.pack.as_deref().unwrap_or(""), node.path)
+}
+
+/// Where a pack row's name starts, after its arrow, checkbox and parcel.
+const PACK_TEXT_X: f32 = 50.0;
+
+/// A pack's checkbox: Qt's, smaller.
+fn tick_box(p: &egui::Painter, c: egui::Pos2, on: bool) {
+    let r = Rect::from_center_size(c, vec2(13.0, 13.0));
+    if on {
+        p.rect_filled(r, 0.0, ORANGE);
+        p.line(vec![r.min + vec2(3.0, 6.5), r.min + vec2(5.5, 9.0), r.min + vec2(10.0, 3.5)], Stroke::new(1.5, Color32::WHITE));
+    } else {
+        p.rect(r, 0.0, Color32::from_gray(0x2a), Stroke::new(1.0, Color32::from_gray(0x88)), StrokeKind::Inside);
+    }
 }
 
 /// `pack_entry_icon()`: a small orange parcel.
@@ -1435,7 +1460,15 @@ fn in_pack(p: &egui::Painter, right: egui::Pos2, pack: &str, font: FontId) {
 }
 
 /// One folder row and its open children.
-fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, clicked: &mut Option<(String, Option<String>)>) {
+fn tree_rows(
+    ui: &mut egui::Ui,
+    node: &FolderNode,
+    depth: usize,
+    tab: &mut Tab,
+    hidden: &ab::HiddenPacks,
+    clicked: &mut Option<(String, Option<String>)>,
+    ticked: &mut Option<String>,
+) {
     let key = row_key(node);
     let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TREE_ROW_H), Sense::click());
     let current = tab.folder == node.path && tab.pack == node.pack && (node.pack.is_some() || tab.loose);
@@ -1457,16 +1490,28 @@ fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, 
         p.add(egui::Shape::convex_polygon(tri, Color32::from_gray(0xaa), Stroke::NONE));
     }
     let parcel = is_pack_entry(node);
+    let off = node.pack.as_ref().is_some_and(|p| hidden.contains(p));
     if parcel {
-        pack_icon(p, pos2(x + 20.0, row.center().y));
+        tick_box(p, pos2(x + 20.0, row.center().y), !off);
+        pack_icon(p, pos2(x + 38.0, row.center().y));
     }
-    p.text(pos2(x + if parcel { 32.0 } else { 14.0 }, row.center().y), Align2::LEFT_CENTER, shown_name(node), crate::qt::font(ui), if current { Color32::WHITE } else { Color32::from_gray(0xdd) });
+    let colour = match (off, current) {
+        (true, _) => Color32::from_gray(0x77),
+        (false, true) => Color32::WHITE,
+        (false, false) => Color32::from_gray(0xdd),
+    };
+    p.text(pos2(x + if parcel { PACK_TEXT_X } else { 14.0 }, row.center().y), Align2::LEFT_CENTER, shown_name(node), crate::qt::font(ui), colour);
     let resp = match &node.pack {
-        Some(pack) if parcel => resp.on_hover_text(format!("{pack}: {} files", node.held)),
+        Some(pack) if parcel => resp.on_hover_text(format!("{pack}: {} files\n{}", node.held, if off { "Not shown: tick to show them" } else { "Untick to leave them out of the Asset Browser" })),
         _ => resp,
     };
     if resp.clicked() {
-        let on_arrow = resp.interact_pointer_pos().is_some_and(|q| q.x < x + 12.0);
+        let at = resp.interact_pointer_pos().map_or(f32::MAX, |q| q.x);
+        let on_arrow = at < x + 12.0;
+        if parcel && !on_arrow && at < x + 29.0 {
+            *ticked = node.pack.clone();
+            return;
+        }
         if !node.children.is_empty() && (on_arrow || !open) {
             if open {
                 tab.open.remove(&key);
@@ -1480,7 +1525,7 @@ fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, 
     }
     if tab.open.contains(&key) {
         for c in &node.children {
-            tree_rows(ui, c, depth + 1, tab, clicked);
+            tree_rows(ui, c, depth + 1, tab, hidden, clicked, ticked);
         }
     }
 }

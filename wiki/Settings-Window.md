@@ -43,12 +43,6 @@ Autosave writes the open map to an autosave file in the `maps` folder, only when
 | **Focus Player_Start on load** | A map opens with the 3D camera exactly at its Player Start, facing the way the player will. Off, the camera opens above and behind it, looking down. | `[Display] place_camera_at_player_start` |
 | **Tool Brush Opacity:** (0–100%) | How opaque trigger, gravity volume and clip brushes are in the 3D view while editing. | `[Display] ToolOpacity` |
 
-### Asset Browser
-
-| Control | What it does | Key |
-|---|---|---|
-| **.fiopak textures on Home** | Shows the textures of `.fiopak` packs on the Textures tab's first page too, and not only in each pack's own folder. | `[AssetBrowser] HideFiopakTextures` (the opposite of the box) |
-
 ### Tooltips
 
 One list: **Property Editor**, **Toolbar**, **Both** or **None**. Which parts of the editor show tooltips. Keys: `[Editor] property_editor_tooltips` and `[Editor] toolbar_tooltips`.

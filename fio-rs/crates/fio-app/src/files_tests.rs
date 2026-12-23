@@ -172,20 +172,28 @@ fn a_theme_packs_maps_come_and_go_with_it() {
     assert_eq!(listed(), ["next.json", "start.json"]);
     assert_eq!(fio_app::asset_index::AssetIndex::scan(&dir).archive_name("assets/textures/only.png"), Some("theme_test.fiopak"));
     assert_eq!(fio_app::forms::start_names(&dir, "next"), ["front"]);
-    // The folder panel has the pack, its folders under it; hiding packs
-    // leaves its files, as if they were loose.
+    // The folder panel has the pack, its folders under it; unticked, none
+    // of its files are listed.
     use fio_app::asset_browser as ab;
     let index = fio_app::asset_index::AssetIndex::scan(&dir);
     let tree = ab::folder_tree(&index, "assets/textures", &[".png"], true);
     assert_eq!(tree.iter().map(|n| (n.name.as_str(), n.held, n.children[0].name.as_str())).collect::<Vec<_>>(), [("theme_test", 2, "old")]);
     let spec = ab::Spec::new(ab::TabKind::Textures);
-    let hide = ab::Filters { hide_pack_textures: true, ..Default::default() };
-    let mut marked = ab::list(&index, &spec, "assets/textures", None, false, hide);
-    ab::mark_packs(&index, &mut marked);
-    assert!(marked.iter().all(|i| i.pack.as_deref() == Some("theme_test.fiopak")));
-    let names = |folder: &str, pack| ab::list(&index, &spec, folder, pack, false, hide).into_iter().map(|i| i.name).collect::<Vec<_>>();
-    assert_eq!(names("assets/textures", None), ["only.png", "wall.png"]);
-    assert_eq!(names("assets/textures/old", Some("theme_test.fiopak")), ["wall.png"]);
+    std::fs::write(dir.join("assets/textures/loose.png"), "loose").unwrap();
+    let index = fio_app::asset_index::AssetIndex::scan(&dir);
+    let names = |folder: &str, pack, ini| {
+        let mut items = ab::list(&index, &spec, folder, pack, false, ab::Filters::ALL);
+        ab::mark_packs(&index, &mut items);
+        ab::without_packs(&mut items, pack, &ab::hidden_packs(ini));
+        items.into_iter().map(|i| (i.name, i.pack.is_some())).collect::<Vec<_>>()
+    };
+    let item = |n: &str, packed| (n.to_string(), packed);
+    let pack_name = Some("theme_test.fiopak");
+    assert_eq!(names("assets/textures", None, ""), [item("loose.png", false), item("only.png", true), item("wall.png", true)]);
+    assert_eq!(names("assets/textures/old", pack_name, "[AssetBrowser]\nhidden_packs = other.fiopak\n"), [item("wall.png", true)]);
+    let unticked = "[AssetBrowser]\nhidden_packs = a.fiopak|theme_test.fiopak\n";
+    assert_eq!(names("assets/textures", None, unticked), [item("loose.png", false)]);
+    assert!(names("assets/textures/old", pack_name, unticked).is_empty());
 
     // Opened by its name, and led to in Play.
     a.console_submit("map next");
