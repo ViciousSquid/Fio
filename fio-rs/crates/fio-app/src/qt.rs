@@ -664,18 +664,8 @@ const SIDE_TAB_HOVER: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
 
 /// [`tab_bar`] standing on its side down the left edge (Qt's `West` tabs):
 /// each title reads bottom to top. Returns the strip's width.
-pub fn vertical_tab_bar(
-    ui: &mut Ui,
-    at: egui::Pos2,
-    id: Id,
-    titles: &[&str],
-    current: &mut usize,
-) -> f32 {
-    vertical_tab_bar_in(ui, at, id, titles, current, f32::INFINITY)
-}
-
-/// [`vertical_tab_bar`] with its tabs drawn in, as far as their titles
-/// allow, to be no taller than `tall`.
+/// Its tabs are drawn in, as far as their titles allow, to be no taller than
+/// `tall`.
 pub fn vertical_tab_bar_in(
     ui: &mut Ui,
     at: egui::Pos2,

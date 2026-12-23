@@ -647,6 +647,10 @@ impl MonsterAi {
         if !stale && matches!(&f.going, Going::Route { leg: Some(_), .. }) {
             return; // it goes on waiting
         }
+        let on = match f.going {
+            Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
+            _ => None,
+        };
         f.going = Going::AsEver;
         let ready = nav.ready(f.mesh, who.opens);
         let square = goal.map(|v| (v / 32.0).floor() as i64);
@@ -666,7 +670,15 @@ impl MonsterAi {
             return;
         }
         let keys = ready.graph.held(|k| crate::inventory::has_key(cx.world, who.monster, k));
-        let starts = nodes_near(&live, cx, &ready.graph, &body, who, feet, false);
+        let mut starts = nodes_near(&live, cx, &ready.graph, &body, who, feet, false);
+        // On a link that is still open it goes on, though something pokes into
+        // the way: the nearest node may be the one it came from, for ever.
+        if let Some((to, by)) = on {
+            let open = ready.graph.edges.iter().any(|e| e.to == to && e.link == by && e.key & !keys == 0);
+            if open && starts.iter().all(|s| s.1 != to) {
+                starts.push((distance(ready.graph.places[to as usize], feet), to));
+            }
+        }
         let before = ready.shared.worked_out;
         let mut best: Option<(f64, u32, u32)> = None;
         for &(last, end) in ends.iter() {
@@ -681,7 +693,8 @@ impl MonsterAi {
         let more = ready.shared.worked_out - before;
         nav.worked_out += more;
         if let Some((_, to, last)) = best {
-            f.going = Going::Route { to, by: NONE, last, leg: None };
+            let by = on.filter(|o| o.0 == to).map_or(NONE, |o| o.1);
+            f.going = Going::Route { to, by, last, leg: None };
         }
     }
 

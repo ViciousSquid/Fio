@@ -39,6 +39,8 @@ pub mod level_delta;
 pub mod link;
 pub mod make;
 pub mod marks;
+pub mod navigation;
+pub mod paths;
 pub mod pick;
 pub mod placement;
 pub mod pynum;

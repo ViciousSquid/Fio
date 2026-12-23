@@ -133,6 +133,9 @@ pub struct Docks {
     pub assets_frac: f32,
     /// Hammer: where the cross between the views is, across and down (0..1).
     pub cross: [f32; 2],
+    /// Navigation's Expand: Properties has the Asset Browser's room too
+    /// ([`Docks::widen`]). Not saved.
+    pub expanded: bool,
 }
 
 /// `[Layout] toolbar`: the tool strip's place (the native editor's own key;
@@ -244,6 +247,7 @@ impl Docks {
             row_frac: if hammer { 0.5 } else { 600.0 / 900.0 },
             assets_frac: 600.0 / 900.0,
             cross: [0.5; 2],
+            expanded: false,
         };
         for a in AREAS {
             d.current[a as usize] = d.tabs(a).first().copied();
@@ -473,10 +477,54 @@ impl Docks {
                 (false, false) => {}
             }
         }
+        if self.expanded {
+            self.widen(&mut areas, &mut handles);
+        }
         if let Some(r) = areas[Area::Centre as usize] {
             handles.extend(self.cross_handles(r));
         }
         Arranged { areas, handles }
+    }
+
+    /// The area Properties takes when expanded, and its own: the Asset
+    /// Browser's, beside or under it, while nothing else is docked there.
+    /// `None`: there is nothing to take (it is hidden, floating, or the two
+    /// share an area or stand corner to corner).
+    pub fn expands_over(&self) -> Option<(Area, Area)> {
+        let docked = |id| self.get(id).filter(|d| d.visible && d.floating.is_none()).map(|d| d.area);
+        let (own, over) = (docked(DockId::Properties)?, docked(DockId::Assets)?);
+        let beside = |a, b| matches!((a, b), (Area::Bottom, Area::Below) | (Area::Centre, Area::Bottom) | (Area::Right, Area::Below));
+        (self.tabs(over).len() == 1 && (beside(own, over) || beside(over, own))).then_some((own, over))
+    }
+
+    /// Give Properties' area the Asset Browser's too. Side by side, the 3D
+    /// view ends where the panel begins.
+    fn widen(&self, areas: &mut [Option<Rect>; 5], handles: &mut Vec<(Handle, Rect)>) {
+        let Some((own, over)) = self.expands_over() else { return };
+        let (Some(a), Some(b)) = (areas[own as usize], areas[over as usize]) else { return };
+        areas[over as usize] = None;
+        if matches!((own, over), (Area::Bottom, Area::Below) | (Area::Below, Area::Bottom)) {
+            let r = Rect::from_min_max(pos2(a.min.x.min(b.min.x), a.min.y), pos2(a.max.x.max(b.max.x), a.max.y));
+            areas[own as usize] = Some(r);
+            // What stood over the Asset Browser comes down, or goes up, to it.
+            let above = if over == Area::Bottom { Area::Centre } else { Area::Right };
+            if let Some(v) = &mut areas[above as usize] {
+                v.max.y = r.min.y - SEPARATOR;
+            }
+            let (keep, drop) = if own == Area::Below { (Handle::Rows, Handle::Assets) } else { (Handle::Assets, Handle::Rows) };
+            handles.retain(|h| h.0 != drop);
+            for (h, at) in handles.iter_mut() {
+                if *h == keep {
+                    (at.min.x, at.max.x) = (r.min.x, r.max.x);
+                } else if *h == Handle::Columns {
+                    at.max.y = r.min.y - SEPARATOR;
+                }
+            }
+        } else {
+            areas[own as usize] = Some(a.union(b));
+            let drop = if own == Area::Right || own == Area::Below { Handle::Rows } else { Handle::Assets };
+            handles.retain(|h| h.0 != drop);
+        }
     }
 
     /// A separator dragged to `at` (the pointer), within `full`.
@@ -740,6 +788,34 @@ mod tests {
         assert!((c.height() / assets.height() - 2.0).abs() < 0.02);
         assert_eq!((c.max.y + SEPARATOR, c.width()), (assets.min.y, assets.width()));
         assert_eq!(a.handles.len(), 4);
+    }
+
+    #[test]
+    fn expanded_properties_take_the_asset_browser_s_room() {
+        // Beside it: the panel is as wide as both, the views end above it.
+        let mut d = Docks::new(ViewLayout::Radiant);
+        d.assets_frac = 0.5;
+        let was = d.arrange(full());
+        d.expanded = true;
+        let a = d.arrange(full());
+        let [_, c, r, b, assets] = a.areas;
+        let (c, r, b) = (c.unwrap(), r.unwrap(), b.unwrap());
+        assert_eq!(assets, None);
+        assert_eq!((b.min.x, b.max), (c.min.x, pos2(r.max.x, full().max.y)));
+        assert_eq!((c.max.y, r.max.y), (b.min.y - SEPARATOR, b.min.y - SEPARATOR));
+        assert!(a.handles.iter().all(|h| h.0 != Handle::Assets));
+        // Shrunk, all is as it was.
+        d.expanded = false;
+        assert_eq!(d.arrange(full()), was);
+        // Over it: the whole column.
+        let mut d = Docks::new(ViewLayout::Hammer);
+        d.expanded = true;
+        let a = d.arrange(full());
+        assert_eq!(a.areas[Area::Right as usize].unwrap().height(), full().height());
+        assert_eq!(a.areas[Area::Below as usize], None);
+        // With no Asset Browser there is nothing to take.
+        d.close(DockId::Assets);
+        assert_eq!(d.expands_over(), None);
     }
 
     #[test]

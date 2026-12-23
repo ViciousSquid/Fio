@@ -134,6 +134,9 @@ pub struct Editor {
     pub copies_refused: usize,
     /// The file this map was opened from / last saved to.
     pub path: Option<PathBuf>,
+    /// The map's navigation file as edited (`navigation.rs`): the app reads
+    /// and writes it beside the map.
+    pub navigation: crate::navigation::Held,
     txn: Option<Txn>,
     drag: Option<Drag>,
     /// A draw or marquee in progress (`gesture.rs`).
@@ -216,6 +219,7 @@ impl Editor {
             clipboard: Vec::new(),
             copies_refused: 0,
             path: None,
+            navigation: None,
             txn: None,
             drag: None,
             gesture: None,
@@ -736,7 +740,7 @@ impl Editor {
         self.refused.take()
     }
 
-    fn log(&mut self, c: Change) {
+    pub(crate) fn log(&mut self, c: Change) {
         self.revision += 1;
         let t = self
             .txn
@@ -765,7 +769,7 @@ impl Editor {
                 }
                 t.open_edits.insert((*kind, *row), t.changes.len());
             }
-            Change::Level { .. } => {}
+            Change::Level { .. } | Change::Navigation { .. } => {}
             _ => t.open_edits.clear(),
         }
         t.changes.push(c);
@@ -914,8 +918,13 @@ impl Editor {
             self.revision += 1;
             return;
         }
+        if let Change::Navigation { before, after } = c {
+            self.navigation = if forward { after } else { before }.clone();
+            self.revision += 1;
+            return;
+        }
         let (kind, row) = match c {
-            Change::Level { .. } => return,
+            Change::Level { .. } | Change::Navigation { .. } => return,
             Change::Insert { kind, row, .. }
             | Change::Remove { kind, row, .. }
             | Change::Edit { kind, row, .. } => (*kind, *row),

@@ -326,6 +326,15 @@ pub enum Command {
     },
     /// The curve tools (`curves.rs`).
     Curve(crate::curves::CurveCommand),
+    /// A patrol or a mover path (`paths.rs`): the stops it made.
+    Path(crate::paths::PathEdit),
+    /// The map's navigation as it is to be (`navigation.rs`). Edits of one
+    /// `run` (0: none) are one undo step.
+    Navigation {
+        label: String,
+        to: crate::navigation::Held,
+        run: u64,
+    },
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -770,6 +779,8 @@ impl Editor {
                 model_name,
             } => Outcome::Collision(self.collision_save(*thing, root, rel, model_name)),
             C::CollisionDiscard { thing } => Outcome::Collision(self.collision_discard(*thing)),
+            C::Path(e) => self.edit_path(e).map_or(Outcome::Changed(None), Outcome::Made),
+            C::Navigation { label, to, run } => Outcome::Changed(self.set_navigation(label, to.clone(), *run).then(|| label.clone())),
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {

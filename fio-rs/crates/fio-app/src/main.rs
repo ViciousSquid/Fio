@@ -122,6 +122,12 @@ mod logic_graph_ui;
 #[cfg(test)]
 mod logic_wizard_tests;
 mod logic_wizard_ui;
+mod nav_bar;
+mod nav_draw;
+mod nav_edit;
+mod nav_panel;
+mod nav_play;
+mod nav_ui;
 mod owner;
 mod packages_ui;
 mod page_wants;
@@ -688,6 +694,7 @@ impl App {
         let first = mode == CameraMode::FirstPerson;
         let second = self.split.shown.as_ref().map(|two| two.ears);
         self.audio_frame(if first || !player { cam } else { ears }, second, true);
+        self.nav_see();
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -738,6 +745,7 @@ impl App {
             // Leaving Play stops every game sound, before the session goes
             // and again after (`stop_all_sounds`, twice in Python).
             self.audio.stop_all(Some(&mut s));
+            let walked = s.take_nav();
             let restore = self.ui.settings.prefs.restore_world;
             let policy = match restore {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
@@ -779,6 +787,7 @@ impl App {
                 true => "Play stopped: the world is back as authored".into(),
                 false => "Play stopped: the world is as Play left it".into(),
             };
+            self.nav_from_play(walked);
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
@@ -797,6 +806,7 @@ impl App {
             self.ed.world.log_io = true;
             self.session =
                 PlaySession::start_prepared_at(&mut self.ed.world, &self.root, &mut self.ed.grid_prep, self.next_spawn.take().as_deref());
+            self.nav_to_play();
             self.stream_play();
             self.plugins_to_play();
             if let Some(s) = self.session.as_mut() {
@@ -1787,6 +1797,10 @@ impl App {
     /// `[Shortcuts]`: `play_setting_key`), whether the mouse
     /// is taken or not. True when the key was used.
     fn play_function_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        // (While navigation is being recorded, its keys come first.)
+        if self.mods.is_empty() && self.nav_play_key(k, repeat) {
+            return true;
+        }
         // F11, or the key Settings > Shortcuts gives it.
         if self.press_names(k).contains(&self.ui.settings.prefs.keys.cycle_renderer) {
             if !repeat {
@@ -2345,6 +2359,7 @@ fn main() {
             eprintln!("fio-app: --ticks needs a map with a PlayerStart");
             std::process::exit(1)
         };
+        s.set_navigation(&ed.world, fio_nav::load(&root, &map).ok().flatten().map(Arc::new));
         report(&s, "spawn");
         let held = Held {
             forward: walk,
@@ -2548,6 +2563,7 @@ fn main() {
         tools,
     };
     app.load_view_filters();
+    app.nav_map_changed();
     app.read_autosave_settings();
     // What the map names and the project lacks, told in the console.
     if app.opts.bench.is_none() && app.suite.is_none() {

@@ -32,6 +32,7 @@ fio-ai = { path = "../fio-ai" }
 # and played on the audio device (`sound.rs`).
 fio-audio = { path = "../fio-audio" }
 fio-logic = { path = "../fio-logic" }
+fio-nav = { path = "../fio-nav" }
 fio-par = { path = "../fio-par" }
 fio-json.workspace = true
 fio-math.workspace = true

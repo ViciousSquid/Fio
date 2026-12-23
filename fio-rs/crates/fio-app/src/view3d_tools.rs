@@ -122,7 +122,7 @@ impl App {
     /// Whether the gizmo may show: not in Face Mode, sculpting, or with
     /// the Decal tool.
     pub(crate) fn gizmo_free(&self) -> bool {
-        !self.playing() && !self.ui.assets.face_mode && !self.ui.terrain.brush.on && !self.ui.decal.active
+        !self.playing() && !self.ui.assets.face_mode && !self.ui.terrain.brush.on && !self.ui.decal.active && !self.ui.nav.open
     }
 
     /// Everything but Play's own over the 3D view, and the left button's
