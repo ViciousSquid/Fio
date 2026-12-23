@@ -133,13 +133,68 @@ impl Hidden {
         }
     }
 
-    /// The groups with a button left, and those buttons.
-    fn shown(self) -> impl Iterator<Item = (&'static str, Color32, Vec<&'static Tile>)> {
-        GROUPS.iter().filter_map(move |(name, colour, tiles)| {
-            let left: Vec<_> = tiles.iter().filter(|x| !self.has(x.t)).collect();
-            (!left.is_empty()).then_some((*name, *colour, left))
-        })
+    /// Every button's [`Come`] with none of them moving.
+    fn settled(self) -> Come {
+        std::array::from_fn(|i| if self.0 & (1 << i) != 0 { 0.0 } else { 1.0 })
     }
+}
+
+/// How many buttons there are.
+const COUNT: usize = {
+    let (mut n, mut g) = (0, 0);
+    while g < GROUPS.len() {
+        n += GROUPS[g].2.len();
+        g += 1;
+    }
+    n
+};
+
+/// How far in each button is, 0 (off the strip) to 1.
+type Come = [f32; COUNT];
+
+/// How long a button takes to come or go, in seconds.
+const COME: f32 = 0.26;
+
+/// 0 to 1, slow at both ends.
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * x * (x * (6.0 * x - 15.0) + 10.0)
+}
+
+/// The room a button takes, of all of it: the gap opens first on its way in,
+/// and shuts last on its way out.
+fn room_of(come: f32) -> f32 {
+    ease(come / 0.72)
+}
+
+/// How much of the button itself is there: last in, first out.
+fn seen(come: f32) -> f32 {
+    ease((come - 0.34) / (1.0 - 0.34))
+}
+
+/// A group on the strip.
+struct Part {
+    name: &'static str,
+    colour: Color32,
+    tiles: &'static [Tile],
+    /// Its first button's place among them all.
+    first: usize,
+    /// How much of the group is there, and of the line before it.
+    there: f32,
+    line: f32,
+}
+
+/// The groups with a button left, or still on its way.
+fn parts(come: &Come) -> impl Iterator<Item = Part> + '_ {
+    let (mut next, mut before) = (0, 0.0f32);
+    GROUPS.iter().filter_map(move |&(name, colour, tiles)| {
+        let first = next;
+        next += tiles.len();
+        let there = come[first..next].iter().fold(0.0, |m: f32, c| m.max(room_of(*c)));
+        let line = there * before;
+        before = before.max(there);
+        (there > 0.0).then_some(Part { name, colour, tiles, first, there, line })
+    })
 }
 
 fn tiles() -> impl Iterator<Item = &'static Tile> {
@@ -285,28 +340,30 @@ const GRIP: f32 = 10.0;
 pub(super) struct Strip {
     pub place: ToolbarPlace,
     icon: f32,
-    hidden: Hidden,
+    come: Come,
 }
 
 /// A strip's length along its run.
-fn run_length(icon: f32, vertical: bool, hidden: Hidden) -> f32 {
+fn run_length(icon: f32, vertical: bool, come: &Come) -> f32 {
     // A button is icon + 8 tall and icon + 4 wide.
     let button = icon + if vertical { 8.0 } else { 4.0 } + GAP;
-    let (groups, buttons) = hidden.shown().fold((0, 0), |(g, b), x| (g + 1, b + x.2.len()));
-    GAP / 2.0 + GRIP + buttons as f32 * button + (groups as f32 - 1.0).max(0.0) * SEPARATOR
+    let buttons: f32 = come.iter().map(|c| room_of(*c)).sum();
+    let lines: f32 = parts(come).map(|g| g.line).sum();
+    GAP / 2.0 + GRIP + buttons * button + lines * SEPARATOR
 }
 
 /// The least room, along its run, a strip needs with default-size buttons.
 pub(crate) fn least_run(vertical: bool, hidden: Hidden) -> f32 {
-    run_length(icon_size(false), vertical, hidden)
+    run_length(icon_size(false), vertical, &hidden.settled())
 }
 
 impl Strip {
     /// The strip asked for, made to fit `room` with every button in it:
     /// large buttons shrink, never below the default size; a strip whose
     /// default buttons do not fit runs the other way (a docked one along
-    /// the top).
-    pub(super) fn fitted(asked: ToolbarPlace, big: bool, room: egui::Vec2, hidden: Hidden) -> Strip {
+    /// the top). Which way it runs is by the buttons it is to have; their size
+    /// by those there are, so that it changes smoothly as they come and go.
+    fn fitted(asked: ToolbarPlace, big: bool, room: egui::Vec2, hidden: Hidden, come: Come) -> Strip {
         let along = |vertical: bool| if vertical { room.y } else { room.x };
         let fits = |vertical: bool| least_run(vertical, hidden) <= along(vertical);
         let v = asked.vertical();
@@ -321,10 +378,11 @@ impl Strip {
         };
         let v = place.vertical();
         let (small, large) = (icon_size(false), icon_size(big));
-        let (lo, hi) = (least_run(v, hidden), run_length(large, v, hidden));
+        let (lo, hi) = (run_length(small, v, &come), run_length(large, v, &come));
         let t = if hi > lo { ((along(v) - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
-        let icon = (small + (large - small) * t).floor();
-        Strip { place, icon, hidden }
+        let icon = small + (large - small) * t;
+        let icon = if come == hidden.settled() { icon.floor() } else { icon };
+        Strip { place, icon, come }
     }
 
     /// Its thickness across its run.
@@ -335,7 +393,7 @@ impl Strip {
     /// Its size as a window of its own.
     fn size(&self) -> egui::Vec2 {
         let v = self.place.vertical();
-        let l = run_length(self.icon, v, self.hidden);
+        let l = run_length(self.icon, v, &self.come);
         if v { vec2(self.width(), l) } else { vec2(l, self.width()) }
     }
 }
@@ -345,7 +403,14 @@ impl App {
     /// a floating one has the whole window).
     pub(super) fn strip(&self, asked: ToolbarPlace, area: Rect, ctx: &egui::Context) -> Strip {
         let room = if matches!(asked, ToolbarPlace::Floating { .. }) { ctx.content_rect() } else { area };
-        Strip::fitted(asked, self.ui.settings.big_toolbar_buttons, room.size(), self.ui.hidden_buttons)
+        // A button clicked again on its way turns round from where it is.
+        let hidden = self.ui.hidden_buttons;
+        let mut come = hidden.settled();
+        for (tile, c) in tiles().zip(&mut come) {
+            let id = egui::Id::NULL.with(egui::IdSalt::new(("tool-come", tile.t.key())));
+            *c = ctx.animate_bool_with_time(id, *c > 0.0, COME);
+        }
+        Strip::fitted(asked, self.ui.settings.big_toolbar_buttons, room.size(), hidden, come)
     }
 
     fn tool_on(&self, t: T) -> bool {
@@ -437,7 +502,7 @@ impl App {
     /// The strip's buttons along `full` (top to bottom, or left to right).
     fn tool_strip(&mut self, ui: &mut egui::Ui, full: Rect, strip: Strip) {
         let q = crate::qt::p();
-        let Strip { place, icon, hidden } = strip;
+        let Strip { place, icon, come } = strip;
         let vertical = place.vertical();
         let (bw, bh) = (icon + 4.0, icon + 8.0);
         // Along the run (a) and across it (c).
@@ -480,27 +545,38 @@ impl App {
         }
 
         let step = if vertical { bh } else { bw } + GAP;
-        for (g, (group, colour, tiles)) in hidden.shown().enumerate() {
-            if g > 0 {
-                let m = a + SEPARATOR / 2.0 - GAP / 2.0;
-                let st = Stroke::new(1.0, SEPARATOR_LINE);
+        for Part { name: group, colour, tiles, first, there, line } in parts(&come) {
+            if line > 0.0 {
+                let m = a + line * SEPARATOR / 2.0 - GAP / 2.0;
+                let st = Stroke::new(1.0, SEPARATOR_LINE.gamma_multiply(line));
                 if vertical {
                     ui.painter().hline(c_mid - bw / 2.0 - 3.0..=c_mid + bw / 2.0 + 3.0, m, st);
                 } else {
                     ui.painter().vline(m, c_mid - bh / 2.0 - 3.0..=c_mid + bh / 2.0 + 3.0, st);
                 }
-                a += SEPARATOR;
+                a += line * SEPARATOR;
             }
+            let come = &come[first..first + tiles.len()];
             // The group's ground, and its colour down one side of it.
             let thick = if vertical { bw } else { bh } + 8.0;
-            let back = at(a - 2.0, c_mid, tiles.len() as f32 * step, thick);
-            ui.painter().rect_filled(back, 3.0, colour.gamma_multiply(0.18));
+            let long = come.iter().map(|c| room_of(*c)).sum::<f32>() * step;
+            let back = at(a - 2.0, c_mid, long, thick);
+            let ground = (there * 1.6).min(1.0);
+            ui.painter().rect_filled(back, 3.0, colour.gamma_multiply(0.18 * ground));
             let edge = if vertical { vec2(3.0, back.height()) } else { vec2(back.width(), 3.0) };
-            ui.painter().rect_filled(Rect::from_min_size(back.min, edge), 0.0, colour);
-            for tile in tiles {
-                let r = if vertical { at(a, c_mid, bh, bw) } else { at(a, c_mid, bw, bh) };
-                a += step;
-                let works = !playing;
+            ui.painter().rect_filled(Rect::from_min_size(back.min, edge), 0.0, colour.gamma_multiply(ground));
+            for (tile, &come) in tiles.iter().zip(come) {
+                let (room, seen) = (room_of(come), seen(come));
+                let slot = at(a - GAP / 2.0, c_mid, room * step, thick);
+                a += room * step;
+                if seen <= 0.0 {
+                    continue;
+                }
+                // On its way it is smaller, in the middle of its room.
+                let scale = 0.72 + 0.28 * seen;
+                let r = Rect::from_center_size(slot.center(), vec2(bw, bh) * scale);
+                let icon = icon * scale;
+                let works = !playing && come == 1.0;
                 let id = egui::Id::NULL.with(egui::IdSalt::new(("tool", tile.t.key())));
                 let resp = ui.interact(r, id, if works { Sense::click() } else { Sense::hover() });
                 let on = self.tool_on(tile.t);
@@ -511,13 +587,13 @@ impl App {
                 } else {
                     q.field
                 };
-                ui.painter().rect_filled(r, 0.0, fill);
+                let mut p = ui.painter().with_clip_rect(r.intersect(slot));
+                p.multiply_opacity(seen);
+                p.rect_filled(r, 0.0, fill);
                 let lit = if tile.toggles && on { q.accent } else { q.off_border };
-                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0), r.max), 0.0, lit);
-                let c = pos2(r.center().x, r.top() + 1.0 + icon / 2.0);
-                let dim = if works { 1.0 } else { 0.35 };
-                let mut p = ui.painter().with_clip_rect(r);
-                p.multiply_opacity(dim);
+                p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0 * scale), r.max), 0.0, lit);
+                let c = pos2(r.center().x, r.top() + scale + icon / 2.0);
+                p.multiply_opacity(if playing { 0.35 } else { 1.0 });
                 match tile.icon {
                     Icon::Paintbrush => crate::ui::asset_browser_ui::paintbrush(&p, c, icon * 0.42),
                     Icon::Drawn(draw) => draw(&Pen::new(&p, c, icon)),
@@ -565,11 +641,11 @@ impl App {
                 self.ui.hidden_buttons.turn(tile.t);
             }
         }
-        if was != Hidden::default() {
-            ui.separator();
-            if ui.button("Show All").clicked() {
-                self.ui.hidden_buttons = Hidden::default();
-            }
+        // Always there: the menu would grow, and its rows move from under
+        // the pointer, as the first button is taken away.
+        ui.separator();
+        if ui.add_enabled(was != Hidden::default(), egui::Button::new("Show All")).clicked() {
+            self.ui.hidden_buttons = Hidden::default();
         }
         crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         if self.ui.hidden_buttons != was {
@@ -676,7 +752,7 @@ mod tests {
                 for w in (least_run(false, ALL).ceil() as u32..2600).step_by(37) {
                     for h in (300..1600).step_by(31) {
                         let room = vec2(w as f32, h as f32);
-                        all_in(Strip::fitted(place, big, room, ALL), room);
+                        all_in(Strip::fitted(place, big, room, ALL, ALL.settled()), room);
                     }
                 }
             }
@@ -698,7 +774,7 @@ mod tests {
 
     #[test]
     fn large_buttons_shrink_then_the_strip_lies_down() {
-        let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h), ALL);
+        let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h), ALL, ALL.settled());
         assert_eq!(at(true, 1200.0).icon, icon_size(true));
         let mid = at(true, 760.0);
         assert!(mid.place == RIGHT && mid.icon > 26.0 && mid.icon < 40.0, "{mid:?}");
@@ -718,17 +794,48 @@ mod tests {
             h.turn(t);
         }
         // Create is empty: it goes, and its line with it.
-        assert_eq!(h.shown().map(|g| g.0).collect::<Vec<_>>(), ["Tools", "Arrange", "Shape", "Editors", "View"]);
+        assert_eq!(parts(&h.settled()).map(|g| g.name).collect::<Vec<_>>(), ["Tools", "Arrange", "Shape", "Editors", "View"]);
         assert_eq!(least_run(true, ALL) - least_run(true, h), 4.0 * (icon_size(false) + 8.0 + GAP) + SEPARATOR);
         let ini = fio_app::settings::set_ini("", "Display", "toolbar_hidden", &h.names());
         assert_eq!(Hidden::load(&ini), h);
         assert_eq!(Hidden::load("[Display]\ntoolbar_hidden = merge, nonsense\n").names(), "merge");
         let mut none = ALL;
         tiles().for_each(|x| none.turn(x.t));
-        assert_eq!((none.shown().count(), least_run(true, none)), (0, GAP / 2.0 + GRIP));
+        assert_eq!((parts(&none.settled()).count(), least_run(true, none)), (0, GAP / 2.0 + GRIP));
         // Every name and every key is its own.
         for f in [|x: &Tile| x.name(), |x: &Tile| x.t.key()] {
             assert_eq!(tiles().map(f).collect::<std::collections::HashSet<_>>().len(), tiles().count());
         }
+    }
+
+    #[test]
+    fn a_button_comes_and_goes_smoothly() {
+        // Its room and its picture run from nothing to all, never back.
+        for f in [room_of, seen] {
+            assert_eq!((f(0.0), f(1.0)), (0.0, 1.0));
+            assert!((0..100).all(|i| f(i as f32 / 100.0) <= f((i + 1) as f32 / 100.0)));
+        }
+        // The picture is never there before there is room for it.
+        assert!((0..=100).all(|i| seen(i as f32 / 100.0) <= room_of(i as f32 / 100.0)));
+        // A whole group going: the strip's length and its buttons' size have
+        // no jump in them, and all of it is always in the window.
+        let mut h = ALL;
+        [T::Curves, T::Terrain, T::Generator].into_iter().for_each(|t| h.turn(t));
+        let room = vec2(1280.0, 760.0);
+        let at = |i: usize| {
+            let mut come = ALL.settled();
+            for (c, x) in come.iter_mut().zip(tiles()) {
+                if h.has(x.t) {
+                    *c = 1.0 - i as f32 / 200.0;
+                }
+            }
+            Strip::fitted(RIGHT, true, room, if i == 0 { ALL } else { h }, come)
+        };
+        for i in 0..200 {
+            let (a, b) = (at(i), at(i + 1));
+            all_in(b, room + vec2(0.0, 0.01));
+            assert!((a.size().y - b.size().y).abs() < 20.0 && (a.icon - b.icon).abs() < 1.0, "{i}: {} {}", a.icon, b.icon);
+        }
+        assert_eq!(at(200), Strip::fitted(RIGHT, true, room, h, h.settled()));
     }
 }
