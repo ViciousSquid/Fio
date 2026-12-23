@@ -99,7 +99,7 @@ pub mod cost {
     pub const NEAR_FOUND: u64 = 10;
     /// Starting a helper, beside what setting up the module takes.
     pub const HELPER: u64 = 100_000;
-    /// For each object found.
+    /// For each object found, before the list of them is made.
     pub const FOUND: u64 = 50;
     /// A ray, for each unit of its length.
     pub const RAY_UNIT: u64 = 1;

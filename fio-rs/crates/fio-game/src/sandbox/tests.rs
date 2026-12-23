@@ -672,6 +672,7 @@ impl Host for Big {
         std::thread::sleep(Duration::from_millis(5));
         Vec::new()
     }
+    fn count(&mut self, _: &str) -> usize { 0 }
     fn position(&mut self, _: &str) -> Option<[f64; 3]> { None }
     fn property(&mut self, _: &str, _: &str) -> Option<String> { None }
     fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool { false }
@@ -685,6 +686,45 @@ impl Host for Big {
     fn log(&mut self, _: &str) {}
     fn random(&mut self) -> f64 { 0.0 }
     fn time(&mut self) -> f64 { 0.0 }
+}
+
+/// Everything there is, as often as an event or a tick asks: no list is made
+/// that was not paid for first.
+#[test]
+fn a_list_too_dear_for_the_fuel_left_is_never_made() {
+    struct Lists(Still, usize);
+    #[rustfmt::skip]
+    impl Host for Lists {
+        fn find(&mut self, kind: &str) -> Vec<String> { self.1 += 1; self.0.find(kind) }
+        fn count(&mut self, kind: &str) -> usize { self.0.count(kind) }
+        fn position(&mut self, _: &str) -> Option<[f64; 3]> { None }
+        fn property(&mut self, _: &str, _: &str) -> Option<String> { None }
+        fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool { false }
+        fn value(&mut self, _: &str, _: &str) -> Option<String> { None }
+        fn input(&mut self, _: &str, _: &str, _: &str) -> bool { false }
+        fn command(&mut self, _: &str) -> bool { false }
+        fn walk(&mut self, _: &str, _: f64, _: f64, _: f64) -> bool { false }
+        fn ray(&mut self, _: [f64; 3], _: [f64; 3], _: &str) -> Option<RayHit> { None }
+        fn near(&mut self, _: &[String], _: &[String], _: f64, _: u32, _: bool) -> NearAnswer { NearAnswer::default() }
+        fn listen(&mut self, _: &str, _: &str) {}
+        fn log(&mut self, _: &str) {}
+        fn random(&mut self) -> f64 { 0.0 }
+        fn time(&mut self) -> f64 { 0.0 }
+    }
+    let all = "$find (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)";
+    let names = || Still((0..limits::FOUND).map(|i| format!("m{i}")).collect());
+    let mut game = sandbox(&flood(all));
+    let mut host = Lists(names(), 0);
+    game.tick(&mut host, 0.016);
+    assert_eq!(host.1 as u64, limits::FUEL_TICK / (limits::FOUND as u64 * limits::cost::FOUND + limits::cost::FIND));
+    stopped(&mut game, "more work");
+    let mut game = sandbox(&format!(
+        r#"(func (export "fio_event") (param i32 i32 i32 i32 i32 i32) (drop (call {all})))"#
+    ));
+    let mut host = Lists(names(), 0);
+    game.event(&mut host, &key("jump"));
+    assert_eq!(host.1, 0);
+    stopped(&mut game, "more work");
 }
 
 /// `n` looks through the world, which fuel alone allows 2,000 of in a tick.
@@ -1265,6 +1305,7 @@ fn fios_own_panic_is_not_the_games() {
     #[rustfmt::skip]
     impl Host for Broken {
         fn find(&mut self, kind: &str) -> Vec<String> { self.0.find(kind) }
+        fn count(&mut self, kind: &str) -> usize { self.0.count(kind) }
         fn position(&mut self, who: &str) -> Option<[f64; 3]> { self.0.position(who) }
         fn property(&mut self, who: &str, key: &str) -> Option<String> { self.0.property(who, key) }
         fn set_property(&mut self, who: &str, key: &str, value: &str) -> bool { self.0.set_property(who, key, value) }
@@ -2259,6 +2300,7 @@ impl Crowd {
 #[rustfmt::skip]
 impl Host for Crowd {
     fn find(&mut self, kind: &str) -> Vec<String> { self.names.find(kind) }
+    fn count(&mut self, kind: &str) -> usize { self.names.count(kind) }
     fn position(&mut self, who: &str) -> Option<[f64; 3]> { self.names.position(who) }
     fn property(&mut self, _: &str, _: &str) -> Option<String> { None }
     fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool { true }
@@ -3068,6 +3110,7 @@ struct Still(Vec<String>);
 #[rustfmt::skip]
 impl Host for Still {
     fn find(&mut self, _: &str) -> Vec<String> { self.0.clone() }
+    fn count(&mut self, _: &str) -> usize { self.0.len() }
     fn position(&mut self, _: &str) -> Option<[f64; 3]> { Some([1.0, 2.0, 3.0]) }
     fn property(&mut self, _: &str, _: &str) -> Option<String> { None }
     fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool { true }

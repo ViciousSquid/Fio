@@ -133,6 +133,9 @@ pub trait Host {
     /// The UUIDs of the objects of a type (`monster`), in the map's order;
     /// `""` for all; `player` for the players' words.
     fn find(&mut self, kind: &str) -> Vec<String>;
+    /// How many [`Host::find`] would find, without making the list: what it
+    /// costs is paid before it is made.
+    fn count(&mut self, kind: &str) -> usize;
     fn position(&mut self, who: &str) -> Option<[f64; 3]>;
     /// A property, as a wire would read it.
     fn property(&mut self, who: &str, key: &str) -> Option<String>;

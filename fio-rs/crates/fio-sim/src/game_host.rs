@@ -611,6 +611,19 @@ impl fio_game::Host for Host<'_> {
         let brushes = b.ids.iter().filter(|_| wanted.is_empty() || wanted == "brush");
         let things = t.ids.iter().zip(&t.kind);
         let things = things.filter(|(_, k)| wanted.is_empty() || crate::live_values::kind_word(k) == wanted);
+    fn count(&mut self, kind: &str) -> usize {
+        let wanted = crate::live_values::kind_word(kind);
+        let (brushes, things) = (self.world.brushes.len(), &self.world.things.kind);
+        match wanted.as_str() {
+            "player" => self.s.players.len(),
+            "" => brushes + things.len(),
+            w => {
+                let things = things.iter().filter(|k| crate::live_values::is_kind(k, w)).count();
+                things + if w == "brush" { brushes } else { 0 }
+            }
+        }
+    }
+
         brushes.chain(things.map(|(id, _)| id)).take(fio_game::limits::FOUND).map(|id| id.to_string()).collect()
     }
 

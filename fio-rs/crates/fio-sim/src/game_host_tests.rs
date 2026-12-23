@@ -931,6 +931,18 @@ fn a_list_of_everything_is_no_longer_than_it_may_be() {
     assert_eq!(host.find("monster").len(), fio_game::limits::FOUND);
 }
 
+/// What a list would hold, told before it is made.
+#[test]
+fn a_count_is_what_a_find_would_find() {
+    let mut w = world("");
+    let (mut s, _) = play(&mut w, script());
+    let mut host = crate::game_host::Host { s: &mut s, world: &mut w };
+    for kind in ["", "_", "brush", "BRUSH", "monster", "Logic_State", "logicstate", "player", "nothing"] {
+        assert_eq!(host.count(kind), host.find(kind).len(), "{kind}");
+    }
+    assert!(host.count("") > 3);
+}
+
 /// What the engine keeps for itself, and where the project lies on this
 /// computer, are not told.
 #[test]

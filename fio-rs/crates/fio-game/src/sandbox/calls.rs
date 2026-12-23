@@ -380,9 +380,12 @@ fn find(mut c: Asker, kind: i32, kind_len: i32, out: i32, room: i32) -> Result<i
         return Ok(NOT_NOW);
     }
     let Some(kind) = kind else { return Ok(NO) };
+    // Paid for before the list is made: a game with no fuel left for it
+    // makes Fio copy no name.
+    let many = ask(&mut c, |host| host.count(&kind))?.min(limits::FOUND);
+    spend(&mut c, many as u64 * cost::FOUND)?;
     let mut found = ask(&mut c, |host| host.find(&kind))?;
-    found.truncate(limits::FOUND);
-    spend(&mut c, found.len() as u64 * cost::FOUND)?;
+    found.truncate(many);
     let mut handles = Vec::with_capacity(found.len() * 4);
     for name in &found {
         handles.extend(c.data_mut().handle(name)?.to_le_bytes());

@@ -80,6 +80,10 @@ impl Host for MockHost {
             .collect()
     }
 
+    fn count(&mut self, kind: &str) -> usize {
+        self.find(kind).len()
+    }
+
     fn position(&mut self, who: &str) -> Option<[f64; 3]> {
         self.object(who).map(|o| o.position)
     }
