@@ -126,6 +126,38 @@ impl App {
         }
     }
 
+    /// The magnet: what is selected goes onto the grid; with nothing off
+    /// it, snapping goes on or off.
+    pub(crate) fn magnet(&mut self) {
+        if self.playing() || !self.snap_selected() {
+            self.edit(Command::ToggleSnap);
+        }
+    }
+
+    /// Edit > Snap to Grid.
+    pub(crate) fn snap_to_grid(&mut self) {
+        if self.playing() || self.snap_selected() {
+            return;
+        }
+        if self.ed.selection.is_empty() {
+            return self.csg_say(ToastLevel::Error, "Snap to Grid: select something first".into());
+        }
+        self.csg_say(ToastLevel::Info, format!("Snap to Grid: already on the {} grid, or locked", self.ed.grid.size));
+    }
+
+    /// Whether anything selected was off the grid; it is on it now.
+    fn snap_selected(&mut self) -> bool {
+        self.sim_home();
+        self.whole_world();
+        let n = self.ed.off_grid().len();
+        if n > 0 {
+            self.edit(Command::SnapSelection);
+            let what = if n == 1 { "moved".into() } else { format!("{n} moved") };
+            self.csg_say(ToastLevel::Info, format!("Snap to Grid: {what} onto the {} grid", self.ed.grid.size));
+        }
+        n > 0
+    }
+
     /// Isolate: only what is selected shows, or everything again.
     pub(crate) fn toggle_isolate(&mut self) {
         if self.ui.view_filters.isolating() {

@@ -261,6 +261,15 @@ pub struct PropPhysics {
     noted: std::collections::HashSet<Handle>,
 }
 
+/// A hard knock of a Prop that is listened to.
+#[derive(Clone, Copy, Debug)]
+pub struct Knock {
+    pub thing: Handle,
+    pub speed: f64,
+    /// The player whose doing it is, by id.
+    pub player: Option<u32>,
+}
+
 impl PropPhysics {
     /// Play start: `Soma(grid)` + `rebuild(_physics_body_brushes)`: every
     /// physics model registered in thing order, the sunk ones lifted onto
@@ -605,8 +614,9 @@ impl PropPhysics {
     }
 
     /// The hard knocks of the last step's bodies that are listened to
-    /// (`Soma.on_impact`), in Python's order: the Prop and the speed.
-    pub fn take_impacts(&mut self) -> Vec<(Handle, f64)> {
+    /// (`Soma.on_impact`), in Python's order. One in the hands is not
+    /// knocked by the world it is carried against (Rust only).
+    pub fn take_impacts(&mut self) -> Vec<Knock> {
         use fio_physics::soma::after::Notice;
         if self.soma.notices.is_empty() {
             return Vec::new();
@@ -614,7 +624,13 @@ impl PropPhysics {
         let mut hard = Vec::new();
         for n in self.soma.notices.drain(..) {
             match n {
-                Notice::Impact { row, speed, .. } => hard.push((self.things[row], speed)),
+                Notice::Impact { row, other: None, .. } if self.soma.held[row] => {}
+                Notice::Impact { row, speed, other, .. } => {
+                    // The player whose doing it is: whoever set the Prop
+                    // going, else what it met.
+                    let by = [Some(row), other].into_iter().flatten().find(|&r| self.soma.blame[r]);
+                    hard.push(Knock { thing: self.things[row], speed, player: by.map(|r| self.soma.blamer[r]) });
+                }
                 Notice::RestCallback { row } => self.rested.push(self.things[row]),
                 _ => {}
             }

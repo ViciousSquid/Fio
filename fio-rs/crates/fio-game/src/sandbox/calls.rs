@@ -16,7 +16,7 @@ use wasmi::{Caller, Error, Linker, Memory, StoreLimits, StoreLimitsBuilder, Trap
 pub const MODULE: &str = "fio";
 
 /// All that is in it, as [`define`] has it.
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 21] = [
     "find",
     "position",
     "positions",
@@ -34,6 +34,10 @@ pub const NAMES: [&str; 17] = [
     "object",
     "name",
     "answer",
+    "data_names",
+    "data_size",
+    "data_read",
+    "near",
 ];
 
 /// Answers of the calls.
@@ -55,17 +59,19 @@ pub fn lend<R>(host: &mut dyn Host, f: impl FnOnce() -> R) -> R {
 pub struct Data {
     files: Arc<dyn Files>,
     names: BTreeSet<String>,
+    /// The names in order, each ended by a 0.
+    list: Vec<u8>,
 }
 
 impl Data {
     pub fn new(files: Arc<dyn Files>) -> Self {
         let names = files.names().iter().take(limits::DATA_FILES);
-        let names = names
-            // Each name ends with a 0 where they are listed.
+        let names: BTreeSet<String> = names
             .filter(|n| n.len() <= limits::DATA_NAME && !n.contains('\0'))
             .cloned()
             .collect();
-        Self { files, names }
+        let list = names.iter().flat_map(|n| n.bytes().chain([0])).collect();
+        Self { files, names, list }
     }
 }
 
@@ -81,6 +87,10 @@ pub struct State {
     names: Vec<Arc<str>>,
     handles: HashMap<Arc<str>, i32>,
     pub data: Option<Arc<Data>>,
+    /// The data file last read, and its name.
+    held: Option<(String, Arc<[u8]>)>,
+    /// Data files that are in the list and could not be read.
+    gone: BTreeSet<String>,
     /// The last answer that had no room.
     answer: Vec<u8>,
     listens: BTreeSet<(i32, String)>,
@@ -112,6 +122,8 @@ impl State {
             names: Vec::new(),
             handles: HashMap::new(),
             data: None,
+            held: None,
+            gone: BTreeSet::new(),
             answer: Vec::new(),
             listens: BTreeSet::new(),
             written: HashMap::new(),
@@ -250,9 +262,14 @@ fn begin(c: &mut Asker, fuel: u64) -> Result<bool, Error> {
 /// panic there may not pass through the interpreter, which would end Fio
 /// with no word: it waits in [`State`] until the interpreter has returned.
 fn ask<R>(c: &mut Asker, f: impl FnOnce(&mut dyn Host) -> R) -> Result<R, Error> {
-    match catch_unwind(AssertUnwindSafe(|| lent::with(|host| f(host)))) {
+    caught(c, || lent::with(|host| f(host)))?.ok_or_else(|| Error::new("there is no world to ask"))
+}
+
+/// Run code of Fio's whose panic is to wait.
+fn caught<R>(c: &mut Asker, f: impl FnOnce() -> R) -> Result<R, Error> {
+    match catch_unwind(AssertUnwindSafe(f)) {
         Ok(_) if Instant::now() > c.data().until => Err(Error::new(super::TOO_SLOW)),
-        Ok(answer) => answer.ok_or_else(|| Error::new("there is no world to ask")),
+        Ok(answer) => Ok(answer),
         Err(panic) => {
             c.data_mut().panic = Some(panic);
             Err(Error::new("Fio failed while it answered"))
@@ -415,6 +432,9 @@ fn read(
     let (Some(who), Some(key)) = (c.data().name(who), key) else {
         return Ok(NONE);
     };
+    if fuel == cost::VALUE && key.to_ascii_lowercase().contains("nearest") {
+        spend(&mut c, cost::NEAREST)?;
+    }
     let found = ask(&mut c, |host| f(host, &who, &key))?;
     give_text(&mut c, found, out, room)
 }
@@ -542,6 +562,108 @@ fn ray(mut c: Asker, line: i32, ignore: i32, out: i32) -> Result<i32, Error> {
     Ok(YES)
 }
 
+/// The names of a list of handles in the module's memory; an empty one for
+/// a handle that is nobody's.
+fn names(c: &Asker, at: i32, count: usize) -> Result<Vec<String>, Error> {
+    let handles = bytes(c, at, count as i32 * 4)?.chunks_exact(4);
+    Ok(handles
+        .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .map(|who| {
+            c.data()
+                .name(who)
+                .map_or_else(String::new, |n| n.to_string())
+        })
+        .collect())
+}
+
+#[allow(clippy::too_many_arguments)] // as the module gives them
+fn near(
+    mut c: Asker,
+    from: i32,
+    from_count: i32,
+    to: i32,
+    to_count: i32,
+    radius: f64,
+    most: i32,
+    sight: i32,
+    out: i32,
+    room: i32,
+) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    let bytes_of = |count: i32, each: i32| {
+        count
+            .checked_mul(each)
+            .filter(|n| *n >= 0)
+            .ok_or_else(outside)
+    };
+    let bytes_of_room = bytes_of(room, 12)?;
+    bytes(&c, out, bytes_of_room)?;
+    bytes(&c, from, bytes_of(from_count, 4)?)?;
+    bytes(&c, to, bytes_of(to_count, 4)?)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let count = |n: i32| usize::try_from(n).ok().filter(|n| *n <= limits::NEAR);
+    let most = u32::try_from(most).ok().filter(|n| *n <= limits::NEAR_MOST);
+    let (Some(from_count), Some(to_count), Some(most)) = (count(from_count), count(to_count), most)
+    else {
+        return Ok(NONE);
+    };
+    if !radius.is_finite() || radius < 0.0 {
+        return Ok(NONE);
+    }
+    // No two places a game can name are further from each other.
+    let radius = radius.min(limits::NUMBER * 4.0);
+    spend(&mut c, (from_count + to_count) as u64 * cost::NEAR_NAME)?;
+    let from = names(&c, from, from_count)?;
+    let to = names(&c, to, to_count)?;
+    if from.is_empty() || to.is_empty() || most == 0 {
+        return Ok(0);
+    }
+    let sight = sight != 0;
+    // What one of `from` could cost at the worst.
+    let lines = if sight {
+        to_count as u64 * (1 + (radius / 1024.0) as u64)
+    } else {
+        0
+    };
+    if lines > limits::NEAR_LINES {
+        return Ok(NONE);
+    }
+    let worst = to_count as u64 * cost::NEAR_PAIR + lines * cost::NEAR_LINE;
+    let mut found = Vec::new();
+    let mut done = 0;
+    while done < from.len() {
+        // As many as are sure to be paid for, and always one: what that one
+        // costs too much is little, and the last thing it does.
+        let run = c.get_fuel()?.min(limits::NEAR_RUN) / worst;
+        let run = (run as usize).clamp(1, from.len() - done);
+        // `to` is looked up for each run.
+        spend(&mut c, to_count as u64 * cost::NEAR_NAME)?;
+        let asked = &from[done..done + run];
+        let answer = ask(&mut c, |host| host.near(asked, &to, radius, most, sight))?;
+        let fuel = answer
+            .measured
+            .saturating_mul(cost::NEAR_PAIR)
+            .saturating_add(answer.lines.saturating_mul(cost::NEAR_LINE))
+            .saturating_add((answer.found.len() as u64).saturating_mul(cost::NEAR_FOUND));
+        spend(&mut c, fuel)?;
+        for near in answer.found.iter().take(run * most as usize) {
+            if near.from as usize >= run || near.to as usize >= to_count {
+                continue;
+            }
+            let distance = finite(f64::from(near.distance)) as f32;
+            found.extend((done as u32 + near.from).to_le_bytes());
+            found.extend(near.to.to_le_bytes());
+            found.extend(distance.to_le_bytes());
+        }
+        done += run;
+    }
+    let count = found.len() / 12;
+    give(&mut c, found, out, bytes_of_room)?;
+    Ok(count as i32)
+}
+
 fn listen(mut c: Asker, who: i32, output: i32, output_len: i32) -> Result<i32, Error> {
     let here = begin(&mut c, cost::LISTEN)?;
     let output = text(&mut c, output, output_len, limits::NAME)?;
@@ -627,6 +749,93 @@ fn answer(mut c: Asker, out: i32, room: i32) -> Result<i32, Error> {
     Ok(len)
 }
 
+/// Give the part of `whole` from `offset` on that `room` holds. The length
+/// of that part.
+fn give_part(c: &mut Asker, whole: &[u8], offset: i32, out: i32, room: i32) -> Result<i32, Error> {
+    // Unsigned, as an address is: past the end there is nothing.
+    let from = usize::try_from(offset as u32).map_err(|_| outside())?;
+    let rest = whole.get(from..).unwrap_or(&[]);
+    let len = rest.len().min(bytes(c, out, room)?.len());
+    spend(c, len as u64 / 8)?;
+    bytes_mut(c, out, room)?[..len].copy_from_slice(&rest[..len]);
+    Ok(len as i32)
+}
+
+fn data_names(mut c: Asker, offset: i32, out: i32, room: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    bytes(&c, out, room)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(data) = c.data().data.clone() else {
+        return Ok(0);
+    };
+    give_part(&mut c, &data.list, offset, out, room)
+}
+
+/// A data file, by a name that is in the list: nothing else is ever asked
+/// for. One that is not the last one read is charged for all its bytes, each
+/// time, before the module sees any; if that is more than it has left, it
+/// stops, so Fio reads at most one file that is not paid for.
+fn open(c: &mut Asker, name: &str) -> Result<Option<Arc<[u8]>>, Error> {
+    if let Some((held, bytes)) = &c.data().held {
+        if held == name {
+            return Ok(Some(bytes.clone()));
+        }
+    }
+    let Some(data) = c.data().data.clone().filter(|d| d.names.contains(name)) else {
+        return Ok(None);
+    };
+    if c.data().gone.contains(name) {
+        return Ok(None);
+    }
+    spend(c, cost::DATA_OPEN)?;
+    // Let go of the last one first, so that there are never two.
+    c.data_mut().held = None;
+    let found = caught(c, || data.files.read(name))?;
+    let Some(found) = found.filter(|f| f.len() <= limits::DATA_FILE_BYTES) else {
+        // It may have taken as long as any to find out: charged as the
+        // largest, and not tried again.
+        c.data_mut().gone.insert(name.to_owned());
+        spend(c, limits::DATA_FILE_BYTES as u64 / cost::DATA_BYTES)?;
+        return Ok(None);
+    };
+    spend(c, found.len() as u64 / cost::DATA_BYTES)?;
+    c.data_mut().held = Some((name.to_owned(), found.clone()));
+    Ok(Some(found))
+}
+
+fn data_size(mut c: Asker, name: i32, name_len: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    let name = text(&mut c, name, name_len, limits::DATA_NAME)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(name) = name else { return Ok(NONE) };
+    Ok(open(&mut c, &name)?.map_or(NONE, |f| f.len() as i32))
+}
+
+fn data_read(
+    mut c: Asker,
+    name: i32,
+    name_len: i32,
+    offset: i32,
+    out: i32,
+    room: i32,
+) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    let name = text(&mut c, name, name_len, limits::DATA_NAME)?;
+    bytes(&c, out, room)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(name) = name else { return Ok(NONE) };
+    match open(&mut c, &name)? {
+        Some(file) => give_part(&mut c, &file, offset, out, room),
+        None => Ok(NONE),
+    }
+}
+
 pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
     linker
         .func_wrap(MODULE, "find", find)?
@@ -645,6 +854,10 @@ pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
         .func_wrap(MODULE, "time", time)?
         .func_wrap(MODULE, "object", object)?
         .func_wrap(MODULE, "name", name)?
-        .func_wrap(MODULE, "answer", answer)?;
+        .func_wrap(MODULE, "answer", answer)?
+        .func_wrap(MODULE, "data_names", data_names)?
+        .func_wrap(MODULE, "data_size", data_size)?
+        .func_wrap(MODULE, "data_read", data_read)?
+        .func_wrap(MODULE, "near", near)?;
     Ok(())
 }

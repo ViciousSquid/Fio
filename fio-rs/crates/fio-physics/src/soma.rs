@@ -204,6 +204,9 @@ pub struct Soma {
     pub events_wanted: bool,
     pub events: Vec<after::Event>,
     pub notices: Vec<after::Notice>,
+    /// What the step's substeps before the last met (Rust only: Python hears
+    /// the last's alone, and so misses many hard knocks).
+    pub(crate) knocks: rigid::bodies::Contacts,
     /// `_prev_position` / `_prev_orientation` (`prev_valid` false: None)
     /// and `_stepped`, for `render_poses`.
     pub prev_position: Vec<[f64; 3]>,

@@ -3,8 +3,10 @@
 //! keys and buttons, laid out as its Qt layouts lay them out, drawn with
 //! `qt`'s look-alike widgets. One addition, in the Editor tab: Layout
 //! ("Hammer-inspired" / "Radiant-inspired"). Values are edited in a
-//! `Form` and written to settings.ini only by OK or Apply & Restart.
+//! `Form` and written to settings.ini only by OK, which puts it all in
+//! force at once (Python restarts for some of it).
 
+use crate::sysmon_ui::SysMon;
 use crate::qt::ShowDialog;
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
 use crate::App;
@@ -32,8 +34,6 @@ enum Prompt {
         title: &'static str,
         text: String,
     },
-    /// Apply & Restart with unsaved map changes: Save / Discard / Cancel.
-    Restart,
 }
 
 pub(crate) struct SettingsWin {
@@ -217,7 +217,6 @@ impl App {
         let mut open = true;
         let mut close = false;
         let mut accept = false;
-        let mut restart = false;
         egui::Window::new("Settings")
             .id(sid("settings-window"))
             .open(&mut open)
@@ -262,17 +261,6 @@ impl App {
                     4 => appearance_tab(ui, page, &mut win, &self.root),
                     _ => advanced_tab(ui, page, &mut win),
                 }
-                let apply =
-                    Rect::from_min_size(pos2(o.x + 10.0, o.y + H - 46.0), vec2(145.0, 36.0));
-                if qt::strong_button(ui, apply, sid("settings-restart"), "Apply & Restart")
-                    .clicked()
-                {
-                    if self.ed.is_modified() {
-                        win.prompt = Some(Prompt::Restart);
-                    } else {
-                        restart = true;
-                    }
-                }
                 let cancel = Rect::from_min_size(
                     pos2(o.x + W - 10.0 - 82.0, o.y + H - 42.0),
                     vec2(82.0, 28.0),
@@ -288,40 +276,9 @@ impl App {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && win.prompt.is_none() {
             close = true;
         }
-        if let Some(choice) = self.settings_prompt(ctx, &mut win) {
-            restart = choice;
-        }
-        if accept || restart {
-            let layout_was = self.ui.settings.layout;
-            match self.ui.settings.save_form(&win.form) {
-                Ok(()) => {
-                    self.ui.status = format!("Saved {}", self.ui.settings.path.display());
-                    // The HUD's `[Display]` settings, its runtime style kept.
-                    let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
-                    self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
-                    self.scene.looks = self.player_looks();
-                    if self.ui.settings.prefs.preload_assets {
-                        self.scene.precache(&self.ed.world);
-                    }
-                    let look = &mut self.play_hud.look;
-                    (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
-                        (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
-                    if self.ui.settings.layout != layout_was {
-                        self.layout_changed();
-                    }
-                    // `apply_renderer_setting`, then the anisotropy.
-                    self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
-                    self.apply_audio_volumes();
-                    self.apply_kiosk_window();
-                    self.apply_vsync();
-                    self.apply_prefs();
-                    self.read_autosave_settings();
-                }
-                Err(e) => self.ui.status = format!("Settings not saved: {e}"),
-            }
-            if restart {
-                self.restart();
-            }
+        self.settings_prompt(ctx, &mut win);
+        if accept {
+            self.accept_settings(&win.form);
             close = true;
         }
         if open && !close {
@@ -329,25 +286,52 @@ impl App {
         }
     }
 
-    /// Python's `_restart_application`: the same program and arguments,
-    /// started once this one is closing.
-    fn restart(&mut self) {
-        self.save_layout();
-        match std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
-                .args(std::env::args_os().skip(1))
-                .spawn()
-        }) {
-            Ok(_) => self.ui.quit = true,
-            Err(e) => self.ui.status = format!("Restart failed: {e}"),
+    /// OK: `form` in settings.ini, and in force.
+    pub(crate) fn accept_settings(&mut self, form: &Form) {
+        let layout_was = self.ui.settings.layout;
+        let sysmon_was = SysMon::from_ini(&self.ui.settings.read_text()).on;
+        match self.ui.settings.save_form(form) {
+            Ok(()) => {
+                self.ui.status = format!("Saved {}", self.ui.settings.path.display());
+                // The HUD's `[Display]` settings, its runtime style kept.
+                let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
+                self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
+                self.scene.looks = self.player_looks();
+                if self.ui.settings.prefs.preload_assets {
+                    self.scene.precache(&self.ed.world);
+                }
+                let look = &mut self.play_hud.look;
+                (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
+                    (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
+                if self.ui.settings.layout != layout_was {
+                    self.layout_changed();
+                }
+                // `apply_renderer_setting`, then the anisotropy.
+                self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
+                self.apply_audio_volumes();
+                self.apply_kiosk_window();
+                self.apply_vsync();
+                self.apply_prefs();
+                self.read_autosave_settings();
+                let text = self.ui.settings.read_text();
+                crate::qt::set_font_size(&self.egui_ctx, self.ui.settings.font_size);
+                self.ui.assets.set_filters(&text);
+                self.split.read_turn(&text);
+                let sysmon = SysMon::from_ini(&text);
+                if sysmon.on != sysmon_was {
+                    self.sysmon = sysmon;
+                }
+            }
+            Err(e) => self.ui.status = format!("Settings not saved: {e}"),
         }
     }
 
-    /// The window's message boxes. Returns Some(true) to restart now.
-    fn settings_prompt(&mut self, ctx: &egui::Context, win: &mut SettingsWin) -> Option<bool> {
-        let prompt = win.prompt.take()?;
+    /// The window's message boxes.
+    fn settings_prompt(&mut self, ctx: &egui::Context, win: &mut SettingsWin) {
+        let Some(prompt) = win.prompt.take() else {
+            return;
+        };
         let mut keep = true;
-        let mut result = None;
         let (title, text) = match &prompt {
             Prompt::Offer { offers, at, reason } => {
                 let (key, value, name, why) = offers[*at];
@@ -363,10 +347,6 @@ impl App {
                 )
             }
             Prompt::Info { title, text } => (title.to_string(), text.clone()),
-            Prompt::Restart => (
-                "Restart".to_string(),
-                "The map has unsaved changes. Save them before restarting?".to_string(),
-            ),
         };
         egui::Window::new(title)
             .id(sid("settings-prompt"))
@@ -386,7 +366,6 @@ impl App {
                 let labels: &[&str] = match prompt {
                     Prompt::Offer { .. } => &["Yes", "No"],
                     Prompt::Info { .. } => &["OK"],
-                    Prompt::Restart => &["Save", "Discard", "Cancel"],
                 };
                 let (row, _) = ui.allocate_exact_size(
                     vec2(ui.available_width().max(90.0 * labels.len() as f32), 28.0),
@@ -426,23 +405,12 @@ impl App {
                             }
                         }
                         Prompt::Info { .. } => {}
-                        Prompt::Restart => match i {
-                            0 => {
-                                self.save();
-                                if !self.ed.is_modified() {
-                                    result = Some(true);
-                                }
-                            }
-                            1 => result = Some(true),
-                            _ => {}
-                        },
                     }
                 }
             });
         if keep {
             win.prompt = Some(prompt);
         }
-        result
     }
 
     fn editor_tab(&mut self, ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
@@ -451,6 +419,28 @@ impl App {
             ui,
             form: &mut win.form,
         };
+
+        let g = rows.row(LAYOUT_GROUP_H);
+        group_frame(b.ui, g, "Layout", qt::p().border);
+        let [hammer, radiant] = halves(inner(g));
+        for (r, layout, title, detail) in [
+            (
+                hammer,
+                ViewLayout::Hammer,
+                "Hammer-inspired",
+                "Four views at once, in a square",
+            ),
+            (
+                radiant,
+                ViewLayout::Radiant,
+                "Radiant-inspired",
+                "One 2D view, with tabs",
+            ),
+        ] {
+            if layout_choice(b.ui, r, layout, b.form.layout == layout, title, detail) {
+                b.form.layout = layout;
+            }
+        }
 
         let g = rows.row(group_h(SPIN_H));
         group_frame(b.ui, g, "Autosave", qt::p().border);
@@ -494,28 +484,6 @@ impl App {
         let [a, c2] = halves(inner(g));
         b.check(a, "Display", "show_connections");
         b.check(c2, "Display", "locked_not_selectable_2d");
-
-        let g = rows.row(LAYOUT_GROUP_H);
-        group_frame(b.ui, g, "Layout", qt::p().border);
-        let [hammer, radiant] = halves(inner(g));
-        for (r, layout, title, detail) in [
-            (
-                hammer,
-                ViewLayout::Hammer,
-                "Hammer-inspired",
-                "Each 2D view in its own window",
-            ),
-            (
-                radiant,
-                ViewLayout::Radiant,
-                "Radiant-inspired",
-                "One 2D view: Top, Side, Front tabs",
-            ),
-        ] {
-            if layout_choice(b.ui, r, layout, b.form.layout == layout, title, detail) {
-                b.form.layout = layout;
-            }
-        }
 
         let g = rows.row(group_h(CHECK_H + 6.0 + COMBO_H));
         group_frame(b.ui, g, "Cache", CACHE_BORDER);
@@ -594,8 +562,8 @@ fn layout_choice(
     resp.clicked()
 }
 
-/// A miniature of the layout: Hammer, each view its own window (one
-/// floating); Radiant, the 3D view beside the tabbed 2D view.
+/// A miniature of the layout: Hammer, the 3D view, Top, Front and Side in a
+/// square, Properties and the Asset Browser beside them; Radiant, the 3D view beside the tabbed 2D view.
 fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let view3d = Color32::from_rgb(0x3a, 0x48, 0x50);
     let grid = Color32::from_rgb(0x2b, 0x2b, 0x2b);
@@ -619,8 +587,20 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let right = Rect::from_min_max(pos2(cx + gap, r.min.y), r.max);
     match layout {
         ViewLayout::Hammer => {
-            // Docked: 3D and Top, each with its own title bar.
-            for (i, w) in [left, right].into_iter().enumerate() {
+            // The four views, each with its own title bar, and the panels.
+            let side = r.max.x - r.width() * 0.24;
+            let views = Rect::from_min_max(r.min, pos2(side - 2.0, r.max.y));
+            let c = views.center();
+            let row = |y0: f32, y1: f32| {
+                [(views.min.x, c.x - 1.0), (c.x + 1.0, views.max.x)].map(|(a, b)| Rect::from_min_max(pos2(a, y0), pos2(b, y1)))
+            };
+            let [a, b] = row(views.min.y, c.y - 1.0);
+            let [d, e] = row(c.y + 1.0, views.max.y);
+            let panes = [a, b, d, e];
+            for (y0, y1) in [(r.min.y, c.y - 1.0), (c.y + 1.0, r.max.y)] {
+                p.rect_filled(Rect::from_min_max(pos2(side, y0), pos2(r.max.x, y1)), 0.0, bar);
+            }
+            for (i, w) in panes.into_iter().enumerate() {
                 p.rect_filled(
                     Rect::from_min_max(w.min, pos2(w.max.x, w.min.y + 5.0)),
                     0.0,
@@ -633,25 +613,6 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
                     view2d(body);
                 }
             }
-            // Floating: Front, over the others with a shadow.
-            let f = Rect::from_min_size(pos2(cx - 14.0, r.max.y - 26.0), vec2(30.0, 24.0));
-            p.rect_filled(
-                f.translate(vec2(2.0, 2.0)),
-                0.0,
-                Color32::from_black_alpha(160),
-            );
-            p.rect_filled(
-                Rect::from_min_max(f.min, pos2(f.max.x, f.min.y + 5.0)),
-                0.0,
-                qt::p().select,
-            );
-            view2d(Rect::from_min_max(pos2(f.min.x, f.min.y + 5.0), f.max));
-            p.rect_stroke(
-                f,
-                0.0,
-                Stroke::new(1.0, Color32::from_rgb(0x80, 0x80, 0x80)),
-                StrokeKind::Outside,
-            );
         }
         ViewLayout::Radiant => {
             p.rect_filled(left, 0.0, view3d);
@@ -723,16 +684,14 @@ fn display_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     let g = rows.row(group_h(CHECK_H));
     group_frame(b.ui, g, "Connection Visualization", qt::p().border);
     b.check(inner(g), "Display", "animate_connections");
-    let adv = Rect::from_min_max(pos2(page.min.x, page.max.y - 29.0), page.max);
-    if qt::button(
-        b.ui,
-        adv,
-        sid("settings-advanced"),
-        "Advanced Graphics Settings...",
-        false,
-    )
-    .clicked()
-    {
+    let adv = Rect::from_min_max(pos2(page.min.x, page.max.y - 58.0), page.max);
+    let clicked = b.ui.scope(|ui| {
+        if let Some(f) = ui.style_mut().text_styles.get_mut(&egui::TextStyle::Body) {
+            f.size *= 1.2;
+        }
+        qt::button(ui, adv, sid("settings-advanced"), "Advanced Graphics Settings...", false).clicked()
+    });
+    if clicked.inner {
         win.tab = 5;
     }
 }

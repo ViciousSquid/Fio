@@ -445,9 +445,7 @@ fn a_crush_and_a_trigger_are_asked_about() {
 /// thrower for it (as in Python), but the dead were killed by them.
 #[test]
 fn a_thrown_barrels_blast_is_its_throwers() {
-    // (A knock is heard only from the last substep of a step, as in Python:
-    // from this high it comes in one.)
-    let bomb = barrel(0, -400, "").replace("[0,40,", "[0,844,").replace(
+    let bomb = barrel(0, -400, "").replace("[0,40,", "[0,900,").replace(
         r#""burn_time":0.0"#,
         r#""burn_time":0.0,"render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"no_collision":false,"mass":20.0,"gravity":true"#,
     );

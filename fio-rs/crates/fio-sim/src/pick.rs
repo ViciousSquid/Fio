@@ -164,7 +164,12 @@ impl crate::session::PlaySession {
         match o {
             ObjectRef::Thing(h) => Some(world.things.pos[world.things.row(h)?].to_array()),
             ObjectRef::Brush(h) => {
-                let rec = &world.brushes.records[world.brushes.row(h)?];
+                let row = world.brushes.row(h)?;
+                if world.brushes.is_away(row) {
+                    // Paged out: none that moves is.
+                    return Some(crate::streaming::paging::centre_away(world, row));
+                }
+                let rec = &world.brushes.records[row];
                 let b = resolve_row(rec, &self.solver, self.brush_runtime().runtime(h).as_ref()).bounds;
                 Some([b[0], b[1], b[2]])
             }

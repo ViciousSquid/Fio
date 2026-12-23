@@ -639,7 +639,11 @@ impl PlaySession {
             "mover_path_states",
             Value::Object(state.movers.capture_paths(index)),
         );
-        out.insert(RUST_KEY, Value::Object(self.capture_rust(world)));
+        let mut rust = self.capture_rust(world);
+        if let Some(game) = self.capture_game() {
+            rust.insert(crate::game_host::GAME_KEY, game);
+        }
+        out.insert(RUST_KEY, Value::Object(rust));
         out
     }
 
@@ -919,6 +923,8 @@ impl PlaySession {
         self.restore_players(&players, &runtime);
         self.write_log.flush(world);
         self.settle_restored(world);
+        let game = object(&runtime, RUST_KEY).and_then(|r| r.get(crate::game_host::GAME_KEY));
+        self.restore_game(world, game);
     }
 
     /// What belongs to the moment before the load and to no save: what the

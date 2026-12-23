@@ -6,6 +6,7 @@
 //! render-table publication) are integrated in later milestones.
 
 pub mod assets;
+mod base64;
 pub mod body_transit;
 pub mod brush_bodies;
 pub mod brush_table;
@@ -17,6 +18,7 @@ pub mod dolly_zoom;
 pub mod effect_render;
 pub mod entity_rows;
 pub mod entity_table;
+pub mod game_host;
 pub mod game_keys;
 pub mod gameplay;
 pub mod groups;

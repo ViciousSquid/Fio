@@ -54,7 +54,7 @@ pub(crate) struct Split {
     /// Crouching as of the last hand-off: letting go of a GUI is a press.
     crouched: bool,
     /// A turn at full tilt, in radians a second.
-    turn: f64,
+    pub(crate) turn: f64,
     pub(crate) hud: PlayHud,
     pub(crate) key_hud: KeyHud,
     /// The water on this lens.
@@ -79,6 +79,11 @@ impl Split {
             self.lens.clear();
             self.pressed = Actions::NONE;
         }
+    }
+
+    /// How fast the second player turns, from settings.ini's text.
+    pub(crate) fn read_turn(&mut self, ini: &str) {
+        self.turn = turn_speed(ini);
     }
 }
 
@@ -133,7 +138,7 @@ impl App {
         if on {
             s.add_player(&self.ed.world);
             let ini = fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&self.root));
-            self.split.turn = turn_speed(&ini);
+            self.split.read_turn(&ini);
             self.split.hud = self.play_hud.another();
             self.split.key_hud.clear();
             self.split.key_hud.place = PromptPlace::Off;

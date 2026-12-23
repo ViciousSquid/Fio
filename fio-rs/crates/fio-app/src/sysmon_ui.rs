@@ -31,7 +31,7 @@ const COUNT: Duration = Duration::from_secs(1);
 const NAMES: f32 = 52.0;
 
 impl SysMon {
-    /// At launch: `[Display] always_show_sysmon` shows it opened.
+    /// At launch, and as it is set: `[Display] always_show_sysmon` shows it opened.
     pub(crate) fn from_ini(ini: &str) -> SysMon {
         let on = crate::hud::ini_bool(ini, "Display", "always_show_sysmon", false);
         SysMon { on, expanded: on, ..Default::default() }

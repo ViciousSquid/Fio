@@ -206,3 +206,50 @@ fn a_kept_side_holds_whatever_the_cursor_does() {
     ed.apply(&Command::ApplyClip { split: false });
     assert_eq!(ed.world.brushes.len(), 2);
 }
+
+#[test]
+fn what_is_selected_snaps_onto_the_grid_without_changing_size() {
+    let mut ed = editor(
+        r#"[{"name":"a","pos":[35,9,-70],"size":[64,32,64]},{"name":"odd","pos":[100.5,0,0],"size":[10,16,16]},
+            {"name":"g1","pos":[3,8,8],"size":[16,16,16],"brush_group":"g"},{"name":"g2","pos":[23,8,8],"size":[16,16,16],"brush_group":"g"}]"#,
+    );
+    let was = ed.world.brushes.records.clone();
+    ed.grid.snap = false;
+    // Nothing selected: nothing to move.
+    assert!(ed.off_grid().is_empty());
+    pick(&mut ed, &[0, 1, 2]);
+    assert_eq!(ed.snap_selection(), 4, "the group goes whole");
+    assert!(ed.grid.snap);
+    let at = |ed: &Editor, n: &str| v3(&rec(ed, n), "pos");
+    // Sides at 3..67 and -102..-38 go to 0..64 and -96..-32; -7..25 to 0..32 or -16..16.
+    assert_eq!(at(&ed, "a"), [32.0, 16.0, -64.0]);
+    assert!(rec(&ed, "a").get("pos").unwrap().as_array().unwrap().iter().all(|v| matches!(v, Value::Int(_))));
+    // The nearer side goes: 95.5 to 96.
+    assert_eq!((at(&ed, "odd")[0], v3(&rec(&ed, "odd"), "size")), (101.0, [10.0, 16.0, 16.0]));
+    assert_eq!(at(&ed, "g2")[0] - at(&ed, "g1")[0], 20.0);
+    // All are on it now, at this grid; at a coarser one they are not.
+    assert!(ed.off_grid().is_empty());
+    ed.undo();
+    assert_eq!(ed.world.brushes.records, was, "one step");
+    ed.redo();
+    ed.grid.size = 128;
+    assert!(!ed.off_grid().is_empty());
+}
+
+#[test]
+fn a_curve_and_a_turned_brush_snap_too() {
+    let mut ed = editor(r#"[{"name":"b","pos":[7,16,300],"size":[70,32,64]}]"#);
+    ed.apply(&fio_editor::Command::Curve(fio_editor::CurveCommand::Create { kind: "bevel".into(), grid: (3, 3), at: [35.0, 3.0, -61.0] }));
+    pick(&mut ed, &[0]);
+    assert_eq!(ed.quarter_turn(ViewKind::Top, false), 1);
+    pick(&mut ed, &[0, 1]);
+    let shapes: Vec<_> = ed.world.brushes.records.iter().map(|r| fio_editor::pick::brush_bounds(r)).collect();
+    assert!(ed.snap_selection() > 0);
+    for (r, (lo, hi)) in ed.world.brushes.records.iter().zip(shapes) {
+        let (a, b) = fio_editor::pick::brush_bounds(r);
+        for k in 0..3 {
+            assert!(((b[k] - a[k]) - (hi[k] - lo[k])).abs() < 1e-6, "same size");
+            assert!([a[k], b[k]].iter().any(|v| (v / 16.0 - (v / 16.0).round()).abs() < 1e-6), "{a:?} {b:?}");
+        }
+    }
+}

@@ -64,7 +64,14 @@ impl App {
         let arr = self.ui.docks.arrange(full);
         for area in AREAS {
             if let Some(r) = arr.areas[area as usize] {
-                self.docked_area(ui, area, r);
+                let panes = self.ui.docks.panes(area, r);
+                if panes.is_empty() {
+                    let tabs = self.ui.docks.tabs(area);
+                    self.docked_area(ui, area, r, &tabs);
+                }
+                for (id, r) in panes {
+                    self.docked_area(ui, area, r, &[id]);
+                }
             }
         }
         for (h, r) in arr.handles {
@@ -76,10 +83,15 @@ impl App {
         self.title_drag(ui.ctx(), full);
     }
 
-    fn docked_area(&mut self, ui: &mut egui::Ui, area: Area, rect: Rect) {
+    fn docked_area(&mut self, ui: &mut egui::Ui, area: Area, rect: Rect, tabs: &[DockId]) {
         let q = crate::qt::p();
-        let tabs = self.ui.docks.tabs(area);
-        let Some(shown) = self.ui.docks.shown(area) else { return };
+        let shown = match tabs {
+            [one] => *one,
+            _ => match self.ui.docks.shown(area) {
+                Some(s) => s,
+                None => return,
+            },
+        };
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, q.window);
         if area == Area::Left && self.ui.docks.scene_collapsed {
@@ -97,7 +109,7 @@ impl App {
         }
         let th = if shown == DockId::Scene && tabs.len() == 1 { SCENE_HEADER_H } else { TITLE_H };
         let title = Rect::from_min_size(rect.min, vec2(rect.width(), th));
-        let act = self.title_bar(ui, title, &tabs, shown, false);
+        let act = self.title_bar(ui, title, tabs, shown, false);
         let body = Rect::from_min_max(pos2(rect.min.x, title.max.y), rect.max);
         self.apply_title(act, Rect::from_min_size(body.min + vec2(30.0, 30.0), body.size()), ui.ctx());
         self.dock_body(ui, shown, body);
@@ -339,7 +351,7 @@ impl App {
     fn separator(&mut self, ui: &mut egui::Ui, h: Handle, r: Rect, full: Rect) {
         let hit = r.expand(2.0);
         let resp = ui.interact(hit, sid(("dock-separator", h as u8)), Sense::drag());
-        let icon = if matches!(h, Handle::Rows | Handle::Assets) { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
+        let icon = if matches!(h, Handle::Rows | Handle::Assets | Handle::CrossY) { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(icon);
             ui.painter().rect_filled(r, 0.0, crate::qt::p().accent.gamma_multiply(0.6));

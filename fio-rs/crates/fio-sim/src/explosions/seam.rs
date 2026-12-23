@@ -57,6 +57,8 @@ pub trait BlastPush {
     /// `physics.on_impact(thing, ...)`: its hard knocks are told from now on
     /// ([`PropPhysics::take_impacts`]).
     fn on_impact(&mut self, thing: Handle);
+    /// How many are listened to so.
+    fn listened(&self) -> usize;
     /// The brushes made `prop_physics` (`_physics_brushes`) that have a
     /// body: the brush, its centre and its runtime transform.
     fn brushes(&self) -> Vec<(Handle, [f64; 3], Option<fio_geometry::placement::Runtime>)>;
@@ -106,6 +108,10 @@ impl BlastPush for PropPhysics {
 
     fn count(&self) -> usize {
         self.soma.len()
+    }
+
+    fn listened(&self) -> usize {
+        self.soma.impact_listeners.len()
     }
 
     fn on_impact(&mut self, thing: Handle) {

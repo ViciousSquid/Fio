@@ -303,11 +303,7 @@ impl Settings {
         let layout = get_ini(&text, VIEW_SECTION, LAYOUT_KEY)
             .and_then(|v| ViewLayout::parse(&v))
             .unwrap_or_default();
-        let font_size = get_ini(&text, "Display", "font_size")
-            .and_then(|v| v.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-            .unwrap_or(11.0)
-            .clamp(6.0, 48.0);
+        let font_size = font_size(&text);
         Settings {
             path: path.to_path_buf(),
             layout,
@@ -987,6 +983,12 @@ fn py_bool(b: bool) -> &'static str {
     }
 }
 
+/// `[Display] font_size` in points (main.py's fallback 11).
+fn font_size(text: &str) -> f32 {
+    let set = get_ini(text, "Display", "font_size").and_then(|v| v.trim().parse::<f32>().ok());
+    set.filter(|v| v.is_finite()).unwrap_or(11.0).clamp(6.0, 48.0)
+}
+
 /// The window's edited values: every field's value as text, keyed by
 /// (section, key) as Python stores it; `layout` apart.
 #[derive(Clone, Debug, PartialEq)]
@@ -1185,6 +1187,7 @@ impl Settings {
         let out = form.apply(&text);
         self.write_text(&out)?;
         self.layout = form.layout;
+        self.font_size = font_size(&out);
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");

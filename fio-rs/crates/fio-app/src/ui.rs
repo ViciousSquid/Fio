@@ -633,7 +633,8 @@ impl App {
             // 2D dock of the 2D area).
             match self.ui.settings.layout {
                 ViewLayout::Radiant => self.ui.tab = (self.ui.tab + 1) % 3,
-                ViewLayout::Hammer => self.ui.docks.cycle_2d(),
+                // All of them are on show.
+                ViewLayout::Hammer => {}
             }
         }
         if k(Modifiers::NONE, Key::P) {
@@ -1042,7 +1043,10 @@ impl App {
     }
 
     pub(crate) fn layout_changed(&mut self) {
-        self.ui.docks.set_layout(self.ui.settings.layout);
+        // Each layout keeps its own arrangement.
+        self.save_layout();
+        self.ui.docks = fio_app::docks::Docks::new(self.ui.settings.layout);
+        self.ui.docks.load_ini(&self.ui.settings.read_text());
         self.ui.framed = [false; 3];
     }
 
@@ -1187,10 +1191,11 @@ impl App {
     /// What the GPU draws a 2D view with: its camera at `ppp` physical
     /// pixels a point, and the grid.
     pub(crate) fn view2d_uniform(&self, kind: ViewKind, v: &View2D, ppp: f32) -> View2DUniform {
-        let grid = self.ed.grid.size;
-        // View2D.draw_grid: no grid when its lines would be under 4px apart.
-        let grid = if self.ed.grid.visible && grid as f64 * v.zoom >= 4.0 {
-            grid as f32
+        // Where its lines would be under 4 px apart, every 2nd, 4th... one is
+        // drawn. (View2D.draw_grid draws none; side by side, the views would
+        // disagree on whether there is a grid.)
+        let grid = if self.ed.grid.visible {
+            v.grid_step(self.ed.grid.size as i64, 4.0) as f32
         } else {
             0.0
         };

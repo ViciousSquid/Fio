@@ -200,9 +200,118 @@ fn a_fault_in_play_ends_the_play_and_the_users_map_is_back() {
     }
 }
 
+/// Values that no map should have.
+const ODD: [&str; 36] = [
+    "", "0", "-1", "1", "nan", "inf", "-inf", "1e308", "-1e308", "1e-320", "9223372036854775807", "-9223372036854775808", "1e39",
+    "2147483648", "4294967296", "true", "false", "[]", "{}", "null", "[1]", "[1,2,3]", "[nan,nan,nan]", "[1e308,1e308,1e308]", "[-1,-1,-1]",
+    "0 0 0", "1e300 1e300 1e300", "nan nan nan", "\u{0}", "é漢🙂", "../../x.png", "\"", "x=y", "!player", "[[[[]]]]", "0.0000001",
+];
+
+/// A game that asks everything it can, with anything: what the sandbox hands
+/// on to the simulation, without the sandbox.
+struct Anything {
+    rng: u64,
+    ids: Vec<String>,
+}
+
+impl Anything {
+    fn any(&mut self, n: usize) -> usize {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng % n as u64) as usize
+    }
+    fn odd(&mut self) -> &'static str {
+        ODD[self.any(ODD.len())]
+    }
+    fn who(&mut self) -> String {
+        match self.any(12) {
+            0 => self.odd().into(),
+            1 => "!player".into(),
+            2 => "!player9".into(),
+            _ if self.ids.is_empty() => String::new(),
+            _ => {
+                let i = self.any(self.ids.len());
+                self.ids[i].clone()
+            }
+        }
+    }
+    // (The sandbox takes no number past 1e9, and none that is not one.)
+    fn number(&mut self) -> f64 {
+        [0.0, -0.0, 1.0, -1.0, 1e-300, 1e9, -1e9, 300.0, 63.999, 0.5][self.any(10)]
+    }
+}
+
+impl fio_game::Game for Anything {
+    fn start(&mut self, _: &mut dyn fio_game::Host) {}
+    fn tick(&mut self, host: &mut dyn fio_game::Host, _: f64) {
+        self.ids = host.find("");
+        let registry = crate::props_ui::io_registry();
+        for _ in 0..40 {
+            let (who, odd) = (self.who(), self.odd());
+            let keys = ["pos", "size", "rotation", "hidden", "scale", "mass", "health", "model_path", "texture", "color", "io_connections", "type", "_x", "intensity", "speed", "radius", "state", "name", "disabled", "gravity", "triggers"];
+            let key = keys[self.any(keys.len())];
+            match self.any(12) {
+                0 => drop(host.position(&who)),
+                1 => drop(host.property(&who, key)),
+                2 | 3 => drop(host.set_property(&who, key, odd)),
+                4 => {
+                    let about = ["distance:", "nearest:", "prop:", "sees:", "count:", "health", "speed", "holding", "x", ""][self.any(10)];
+                    let of = if self.any(2) == 0 { self.who() } else { odd.into() };
+                    drop(host.value(&who, &format!("{about}{of}")));
+                }
+                5 | 6 => {
+                    let kind = ["monster", "door", "light", "prop_physics", "speaker", "logic_timer", "spawner", "player", "particle_emitter"][self.any(9)];
+                    let names = registry.get_input_names(kind);
+                    if !names.is_empty() {
+                        host.input(&who, &names[self.any(names.len())], odd);
+                    }
+                }
+                7 => {
+                    let (x, z, speed) = (self.number(), self.number(), self.number());
+                    host.walk(&who, x, z, speed);
+                }
+                8 => {
+                    let mut at = || std::array::from_fn(|_| self.number());
+                    let (from, to) = (at(), at());
+                    host.ray(from, to, &who);
+                }
+                9 => {
+                    let (from, to) = ([who, self.who()], self.ids.clone());
+                    let (radius, sight) = (self.number(), self.any(2) == 0);
+                    host.near(&from, &to, radius, 64, sight);
+                }
+                10 => host.listen(&who, ["OnTick", "", "OnDeath", "OnTrigger"][self.any(4)]),
+                _ => {
+                    host.log(odd);
+                    host.random();
+                    host.time();
+                }
+            }
+        }
+    }
+    fn event(&mut self, _: &mut dyn fio_game::Host, _: &fio_game::Event) {}
+    fn before_hit(&mut self, _: &fio_game::Hit) -> f64 {
+        self.number()
+    }
+    fn minds_hits(&self) -> bool {
+        true
+    }
+    fn save(&mut self) -> Vec<u8> {
+        vec![0; 9]
+    }
+    fn load(&mut self, _: &mut dyn fio_game::Host, _: &[u8]) {}
+    fn take_fault(&mut self) -> Option<String> {
+        None
+    }
+    fn running(&self) -> bool {
+        true
+    }
+}
+
 /// Every command, property and input a map may use, with values no map
 /// should have, on maps of every kind of thing: nothing panics.
-fn fuzz(maps: &[&str], rounds: usize, seed: u64) -> std::collections::BTreeMap<String, String> {
+fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections::BTreeMap<String, String> {
     use std::sync::{Arc, Mutex};
     let mut rng = seed;
     let mut any = move |n: usize| {
@@ -217,17 +326,15 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64) -> std::collections::BTreeMap<S
     let hook = std::panic::take_hook();
     let seen = at.clone();
     std::panic::set_hook(Box::new(move |i| *seen.lock().unwrap() = i.to_string().replace('\n', " ")));
-    const ODD: [&str; 36] = [
-        "", "0", "-1", "1", "nan", "inf", "-inf", "1e308", "-1e308", "1e-320", "9223372036854775807", "-9223372036854775808", "1e39",
-        "2147483648", "4294967296", "true", "false", "[]", "{}", "null", "[1]", "[1,2,3]", "[nan,nan,nan]", "[1e308,1e308,1e308]", "[-1,-1,-1]",
-        "0 0 0", "1e300 1e300 1e300", "nan nan nan", "\u{0}", "é漢🙂", "../../x.png", "\"", "x=y", "!player", "[[[[]]]]", "0.0000001",
-    ];
     for name in maps {
         let doc = fio_json::parse_bytes(&std::fs::read(project.join("maps").join(name)).unwrap()).unwrap();
         let fresh = || {
             let ed = Editor::load_doc(&doc, fio_editor::default_registry(Some(&project)), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
             let mut a = headless_app(ed, project.clone());
             a.toggle_play();
+            if let (Some(s), true) = (a.session.as_mut(), code) {
+                s.game = Some(Box::new(Anything { rng: seed ^ 0x5555, ids: Vec::new() }));
+            }
             a
         };
         let mut a = fresh();
@@ -288,9 +395,106 @@ fn odd_values_on_shipped_maps_for_long() {
     let rounds = std::env::var("FIO_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(2_000);
     let seed = std::env::var("FIO_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     let maps = ["Simple_Map_Test.json", "Key_Test.json", "Glass_Test.json", "Spawner_Test.json", "Speaker_Test.json", "Portal_Test.json", "Elevator_Test.json", "Email_Terminals_Test.json", "Light_Test.json", "Fog_Test.json", "MonsterTest.json", "Terrain_Test_small.json"];
-    let faults = fuzz(&maps, rounds, seed);
+    let mut faults = fuzz(&maps, rounds, seed, false);
+    faults.extend(fuzz(&maps, rounds, seed, true));
     for (at, how) in &faults {
         println!("FAULT {at}\n   {how}");
     }
     assert!(faults.is_empty());
+}
+
+/// A project with code of its own, as Fio opens it.
+fn app_with_code(tag: &str, body: &str) -> (App, PathBuf) {
+    let (_, dir) = app(tag);
+    let root = dir.join("project");
+    std::fs::create_dir_all(root.join("game")).unwrap();
+    std::fs::write(root.join(fio_game::CODE_PATH), wat::parse_str(body).unwrap()).unwrap();
+    let ed = Editor::open(root.join("maps/one.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    (headless_app(ed, root), dir)
+}
+
+/// The whole way, from the file to the console: what only the user may run
+/// is refused, and no path leads out.
+#[test]
+fn a_games_code_reaches_no_file_and_no_setting() {
+    let lines = [
+        "bind x quit", "quit", "stop", "condump ../mine.txt", "vsync off", "phys_mode off", "r_renderer hd", "nonsense",
+        "map ../../mine", "load ../../mine", "save ../../mine", "r_parallax 0", "r_lodbias 2", "sky ../mine.png", "setprop lamp texture ../mine.png",
+    ];
+    let mut data = String::new();
+    let mut calls = String::new();
+    for (i, l) in lines.iter().enumerate() {
+        data += &format!("(data (i32.const {}) \"{l}\")", 1024 + i * 64);
+        calls += &format!("(drop (call $command (i32.const {}) (i32.const {})))", 1024 + i * 64, l.len());
+    }
+    let (mut a, dir) = app_with_code(
+        "code",
+        &format!(
+            r#"(module (import "fio" "command" (func $command (param i32 i32) (result i32)))
+                (memory (export "memory") 1) {data}
+                (func (export "fio_api") (result i32) (i32.const {}))
+                (func (export "fio_tick") (param f64) {calls}))"#,
+            fio_game::API_VERSION
+        ),
+    );
+    a.ui.settings.path = dir.join("settings.ini");
+    std::fs::write(&a.ui.settings.path, "[Settings]\nx = 1\n").unwrap();
+    let before = std::fs::read(&a.ui.settings.path).unwrap();
+    let mine = std::fs::read(dir.join("mine.json")).unwrap();
+    a.toggle_play();
+    for _ in 0..5 {
+        a.play_frame(1.0 / 30.0);
+        a.drain_missing();
+    }
+    a.poll_saves(true);
+    assert!(a.playing(), "{}", said(&a));
+    assert!(a.session.as_ref().unwrap().game.as_ref().is_some_and(|g| g.running()), "{}", said(&a));
+    assert!(said(&a).contains("is outside the maps folder"), "{}", said(&a));
+    assert!(a.ed.path.as_ref().unwrap().ends_with("maps/one.json"));
+    assert_eq!(std::fs::read(&a.ui.settings.path).unwrap(), before);
+    assert_eq!(std::fs::read(dir.join("mine.json")).unwrap(), mine);
+    let mut there: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    there.sort();
+    assert_eq!(there, ["mine.json", "mine.png", "project", "scene.json", "settings.ini"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One that never stops asking leaves the user able to press Stop.
+#[test]
+fn a_games_flood_leaves_the_user_able_to_stop() {
+    for (what, line) in [("spawn", "spawn light"), ("clone", "clone lamp"), ("log", ""), ("each", "each light clone 0 0 0"), ("save", "save x"), ("load", "quickload")] {
+        let (mut a, dir) = app_with_code(
+            &format!("flood-{what}"),
+            &format!(
+                r#"(module (import "fio" "command" (func $command (param i32 i32) (result i32)))
+                    (import "fio" "log" (func $log (param i32 i32) (result i32)))
+                    (memory (export "memory") 1) (data (i32.const 1024) "{line}")
+                    (func (export "fio_api") (result i32) (i32.const {}))
+                    (func (export "fio_tick") (param f64) (local $i i32)
+                        (loop $l
+                            (drop (call $command (i32.const 1024) (i32.const {})))
+                            (drop (call $log (i32.const 1024) (i32.const 4000)))
+                            (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 900))))))"#,
+                fio_game::API_VERSION,
+                line.len()
+            ),
+        );
+        a.toggle_play();
+        assert!(a.session.as_ref().unwrap().game.is_some(), "{}", said(&a));
+        let mut worst = std::time::Duration::ZERO;
+        for _ in 0..60 {
+            let begun = std::time::Instant::now();
+            a.play_frame(1.0 / 60.0);
+            worst = worst.max(begun.elapsed());
+        }
+        let begun = std::time::Instant::now();
+        if a.playing() {
+            a.toggle_play();
+        }
+        println!("{what}: a frame at most {worst:?}, stop {:?}, {}", begun.elapsed(), a.ui.console.entries().len());
+        // (Debug code, on a machine that does other things as well.)
+        assert!(worst.as_secs() < 5 && begun.elapsed().as_secs() < 5, "{what}: {worst:?}");
+        assert_eq!(a.ed.world.things.len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

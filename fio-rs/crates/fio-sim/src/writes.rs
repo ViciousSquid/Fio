@@ -371,8 +371,10 @@ impl WriteLog {
         let rec = &*rec;
         #[cfg(debug_assertions)]
         for (k, v) in whole.iter().chain(rec.iter()) {
+            // (A NaN, which an input may have left, is not equal to itself.)
+            let same = |a: Option<&Value>, b: Option<&Value>| a == b || format!("{a:?}") == format!("{b:?}");
             debug_assert!(
-                keys.contains(&k.as_str()) || whole.get(k) == rec.get(k),
+                keys.contains(&k.as_str()) || same(whole.get(k), rec.get(k)),
                 "write_keys: {k} changed but was not named ({v:?})"
             );
         }

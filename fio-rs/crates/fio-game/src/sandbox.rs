@@ -18,7 +18,7 @@
 //! | `fio_tick` | `(dt: f64)` | |
 //! | `fio_event` | `(kind, who, by, text, name_len, value_len)` | see below |
 //! | `fio_before_hit` | `(victim, attacker, kind, weapon, weapon_len, damage: f64, health: f64, x: f64, y: f64, z: f64) -> f64` | the damage to do; `kind` counts from 1 in [`HIT_KINDS`], 0 for one not there |
-//! | `fio_save` | `() -> i64` | `ptr << 32 \| len` of what to keep, 0 for nothing |
+//! | `fio_save` | `() -> i64` | `ptr << 32 \| len` of what to keep, up to 16 MB, 0 for nothing; it is copied from there as the call returns |
 //! | `fio_load` | `(ptr, len)` | |
 //!
 //! An event's `kind` is 1 for an output (`who` its source, `by` the
@@ -52,12 +52,16 @@
 //! | `command(line, len)` | 1 or 0 |
 //! | `walk(who, x: f64, z: f64, speed: f64)` | 1 or 0 |
 //! | `ray(line, ignore, out)` | `line` is six `f64`, from and to; 1 and `x y z distance` as `f64` and what was hit as a handle (36 bytes), or 0 |
+//! | `near(from, from_count, to, to_count, radius: f64, most, sight, out, room)` | how many pairs; for each the places in `from` and in `to`, and the distance as an `f32` (12 bytes): for each of `from` those of `to` within `radius`, nearest first; with `sight` not 0, only those it could see, whichever way it faces. -1 past [`limits::NEAR`], [`limits::NEAR_MOST`] or [`limits::NEAR_LINES`], or for a radius that is none |
 //! | `listen(who, output, output_len)` | 1, or 0 past [`limits::LISTENS`] |
 //! | `log(line, len)` | 1, or 0 past [`limits::LOG_LINES`] |
 //! | `random() -> f64`, `time() -> f64` | |
 //! | `object(name, len)` | the handle of a UUID or a player's word |
 //! | `name(who, out, room)` | the length of its UUID or word, or -1 |
 //! | `answer(out, room)` | the last answer that had no room |
+//! | `data_names(offset, out, room)` | how many bytes were written, of the names of the game's data files, each ended by a 0, from byte `offset` of them on |
+//! | `data_size(name, len)` | a data file's bytes, or -1 |
+//! | `data_read(name, len, offset, out, room)` | how many bytes of it were written, from `offset` on: 0 past its end; or -1 |
 //!
 //! An answer longer than its `room` is not written: the length is given, and
 //! `answer` then gives it. During `fio_before_hit`, `fio_save` and `fio_api`
@@ -67,6 +71,13 @@
 //! A pointer outside the module's memory stops the code. Anything else that
 //! cannot be done (an unknown handle, text too long or not UTF-8, a number
 //! that is not finite) is a plain "no".
+//!
+//! # Data files
+//!
+//! The names are those of [`Files::names`], and only a name that is exactly
+//! one of them is ever looked for. Reading is quickest file by file: only the
+//! last one read is held, and going back to another is charged as the first
+//! time.
 //!
 //! # What stops it
 //!
@@ -87,7 +98,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wasmi::errors::ErrorKind;
 use wasmi::{
-    CompilationMode, Config, CustomFuelCosts, Engine, Error, Linker, Memory,
+    CompilationMode, Config, CustomFuelCosts, EnforcedLimits, Engine, Error, Linker, Memory,
     Module, Store, TrapCode, TypedFunc,
 };
 
@@ -154,8 +165,10 @@ fn engine() -> Engine {
         .compilation_mode(CompilationMode::Eager)
         .ignore_custom_sections(true)
         .allow_start_fn(false)
-        // (Its own limits are not turned on: they are fixed, at 10,000
-        // functions, and the gate has counted all that they count.)
+        // (Every one of the interpreter's own set, `strict`, is the gate's to
+        // hold, by `limits`: that set cannot be changed, and allows no more
+        // than 10,000 functions whatever ours says.)
+        .enforced_limits(EnforcedLimits::default())
         .fuel_cost(CustomFuelCosts {
             bytes_copied_per_fuel: limits::BYTES_COPIED_A_FUEL,
             fuel_per_bytes_translated: 0,
@@ -305,7 +318,11 @@ impl Sandbox {
     ) -> Option<R> {
         let mut machine = self.machine.take()?;
         let once = matches!(what, "start" | "load");
-        let longest = if once { limits::LONGEST_START } else { limits::LONGEST };
+        let longest = if once {
+            limits::LONGEST_START
+        } else {
+            limits::LONGEST
+        };
         machine.store.data_mut().begin(host.is_some(), longest);
         let began = Instant::now();
         let result = catch_unwind(AssertUnwindSafe(|| {
