@@ -52,7 +52,8 @@ fn weights(frac: f64, half: i64, cutoff: f64, out: &mut Vec<f64>) {
 
 /// Interleaved stereo `input` at `from` Hz as `to` Hz (a copy when equal).
 /// The rates' ratio is rational, so the kernel's phases repeat: they are
-/// computed once (at most a few hundred for the common rates).
+/// computed once (at most a few hundred for the common rates), but for a
+/// short sound of an odd rate, which has fewer samples than phases.
 pub fn resample_stereo(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || input.is_empty() || from == 0 || to == 0 {
         return input.to_vec();
@@ -65,7 +66,7 @@ pub fn resample_stereo(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     let cutoff = (to as f64 / from as f64).min(1.0);
     let half = (HALF_TAPS as f64 / cutoff).ceil() as i64;
     let taps = (2 * half) as usize;
-    let table: Option<Vec<f64>> = (l <= 4096).then(|| {
+    let table: Option<Vec<f64>> = (l <= 4096 || l <= out_frames as u64).then(|| {
         let mut all = Vec::with_capacity(l as usize * taps);
         let mut w = Vec::with_capacity(taps);
         for p in 0..l {
