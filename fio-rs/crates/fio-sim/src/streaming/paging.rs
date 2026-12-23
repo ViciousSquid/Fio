@@ -337,7 +337,7 @@ fn add_cutscenes(names: &mut Names, root: &Path) {
     let files: Vec<Box<str>> = names
         .words
         .iter()
-        .filter(|w| w.len() > 5 && w[w.len() - 5..].eq_ignore_ascii_case(".json"))
+        .filter(|w| w.len() > 5 && w.get(w.len() - 5..).is_some_and(|e| e.eq_ignore_ascii_case(".json")))
         .cloned()
         .collect();
     for f in files {
@@ -1034,5 +1034,22 @@ impl Paging {
             file: s.file.load(Ordering::Relaxed),
             ..self.counts
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Letters of more than one byte where a file's ending would be.
+    #[test]
+    fn a_name_in_any_letters_names_no_cutscene() {
+        let mut names = Names::default();
+        for s in ["é漢🙂", "漢漢", "é.json", "x漢json", "🙂🙂🙂"] {
+            names.add(s);
+        }
+        let before = names.words.len();
+        add_cutscenes(&mut names, Path::new("/nowhere"));
+        assert_eq!(names.words.len(), before);
     }
 }
