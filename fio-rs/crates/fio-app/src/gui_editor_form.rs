@@ -647,6 +647,22 @@ fn element_fields(
             f.e_colour("Case", "housing", e, [10, 10, 11]);
             f.e_check("Clatter as it turns", "sound", on(e, "sound", true));
         }
+        if kind == gui::BAR {
+            f.e_text("Value", "text", e, "{player.health}", true);
+            f.e_text("Full at", "full", e, "100", true);
+            f.note("{player.health}, {store.key} of a LogicState, or a number. SetGuiText <name>,<number> sets it from a wire.");
+            f.e_combo("Fills to the", "way", &gui_edit::BAR_WAYS, &or(e, "way", "right"));
+            f.e_int("Parts (0: smooth)", "parts", num(e, "parts", 0.0), (0.0, 100.0));
+            f.e_int("Low at (percent)", "low", num(e, "low", 0.0), (0.0, 100.0));
+            if terminal {
+                f.e_colour("Brightness", "colour", e, [90, 200, 90]);
+            } else {
+                f.e_colour("Bar", "colour", e, [90, 200, 90]);
+                f.e_colour("Bar when low", "low_colour", e, [220, 60, 50]);
+                f.e_colour("Behind it", "fill", e, [30, 36, 44]);
+                f.e_colour("Border", "border", e, [150, 200, 240]);
+            }
+        }
         if terminal && matches!(kind, "text" | "button" | "list") {
             f.e_colour("Brightness", "colour", e, [235, 240, 245]);
             if kind != "list" {

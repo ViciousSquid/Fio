@@ -1191,7 +1191,7 @@ impl PlaySession {
     /// [`Self::click`] of the player at `place`: their fire button.
     pub fn click_of(&mut self, place: usize) -> bool {
         let clock = self.clock;
-        let Some(p) = self.players.get_mut(place).filter(|p| !p.vitals.dead) else {
+        let Some(p) = self.players.get_mut(place).filter(|p| !p.vitals.dead || p.gui.pointer.is_some()) else {
             return false;
         };
         let holds_body = p.hands.held.is_some_and(|o| self.props.row_of_body(o).is_some());
@@ -1788,9 +1788,20 @@ impl PlaySession {
                 // A dead player neither moves, looks, uses, shoots nor
                 // switches: the latched input is spent and nothing of it is
                 // kept. The world still advances.
+                // (A GUI on the screen that has their pointer goes on: a
+                // game's own death screen, `DeathScreen::of`.)
+                let own = self.death_screen(world).is_none();
                 let me = self.players.me();
-                me.input.consume_tick();
+                let did = me.input.consume_tick();
                 me.last = Default::default();
+                me.gui.when_dead = own;
+                if own && me.gui.pointer.is_some() {
+                    let counts = TICK_DT / MOUSE_SENSITIVITY;
+                    me.gui.add_cursor_motion(did.look.0 + did.turn.0 * counts, did.look.1 + did.turn.1 * counts);
+                    for a in [Action::Use, Action::Fire] {
+                        me.last.actions.set(a, did.does(a));
+                    }
+                }
             } else {
                 self.player_phase(world);
             }
@@ -2048,7 +2059,7 @@ impl PlaySession {
         }
         // Aimed at a screen, the fire button presses it (no shot); a Zoom
         // screen holding the player takes it whatever it is on.
-        if self.gui.press(&mut gui_cx!(self, world)) || self.players.gui.holds_player() {
+        if self.gui.press(&mut gui_cx!(self, world)) || self.players.gui.holds_player() || self.players.dead() {
             return;
         }
         debug_assert_eq!(now, self.clock);

@@ -1703,7 +1703,7 @@ impl ApplicationHandler for App {
                 ..
             } if play_look => {
                 // A dead player's click does nothing (`mousePressEvent`).
-                if !self.hud_click() && !self.play_hud.state.dead {
+                if !self.hud_click() && (!self.play_hud.state.dead || self.gui_play.points()) {
                     self.shot = true;
                 }
                 window.request_redraw();
@@ -1718,7 +1718,7 @@ impl ApplicationHandler for App {
             } if play_look => {
                 if self.play_hud.state.level_complete.is_some() {
                     self.confirm_level_complete();
-                } else if !self.play_hud.state.dead {
+                } else if !self.play_hud.state.dead || self.gui_play.points() {
                     self.gui_play.use_button();
                 }
                 window.request_redraw();

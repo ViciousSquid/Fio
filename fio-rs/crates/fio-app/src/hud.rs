@@ -993,8 +993,8 @@ impl PlayHud {
         {
             self.draw_damage(&painter.with_clip_rect(one), one, camera, view.player, now);
         }
-        if self.state.dead {
-            draw_death_screen(painter, one, self.packaged);
+        if let Some(words) = &self.state.death {
+            draw_death_screen(painter, one, words, self.packaged);
         }
         if self.flash_frames > 0 {
             self.flash_frames -= 1;
@@ -1561,21 +1561,24 @@ pub(crate) fn death_line(packaged: bool) -> &'static str {
     }
 }
 
-/// `_draw_death_screen`.
-pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect, packaged: bool) {
+/// `_draw_death_screen`, in the map's words where it has its own.
+pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect, words: &fio_sim::hud::DeathScreen, packaged: bool) {
+    let or = |own: &'_ str, fio: &'static str| if own.is_empty() { fio.to_string() } else { own.to_string() };
+    let (said, text) = (or(&words.title, "DIED"), or(&words.line, death_line(packaged)));
+    let (said, text) = (said.as_str(), text.as_str());
     let (w, h) = (rect.width().floor(), rect.height().floor());
     painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 160));
     // As large as the view takes, 64 points at most.
-    let fits = w * 0.9 / hud_text::advance(painter, Font::pt(Face::UiBold, 64.0), "DIED");
+    let fits = w * 0.9 / hud_text::advance(painter, Font::pt(Face::UiBold, 64.0), said);
     let title = Font::pt(Face::UiBold, (64.0 * fits).clamp(8.0, 64.0));
-    let tx = ((w - hud_text::advance(painter, title, "DIED")) / 2.0).floor();
+    let tx = ((w - hud_text::advance(painter, title, said)) / 2.0).floor();
     let ty = (h / 2.0).floor() - 20.0;
     let o = rect.min;
     hud_text::text_at(
         painter,
         o.x + tx + 3.0,
         o.y + ty + 3.0,
-        "DIED",
+        said,
         title,
         Color32::from_rgba_unmultiplied(60, 0, 0, 220),
     );
@@ -1583,12 +1586,12 @@ pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect, packaged: bool) {
         painter,
         o.x + tx,
         o.y + ty,
-        "DIED",
+        said,
         title,
         Color32::from_rgb(255, 60, 60),
     );
-    let sub = Font::pt(Face::Ui, 18.0);
-    let text = death_line(packaged);
+    let fits = w * 0.9 / hud_text::advance(painter, Font::pt(Face::Ui, 18.0), text);
+    let sub = Font::pt(Face::Ui, (18.0 * fits).clamp(8.0, 18.0));
     let sx = ((w - hud_text::advance(painter, sub, text)) / 2.0).floor();
     let sy = ty + 60.0;
     hud_text::text_at(

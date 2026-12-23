@@ -53,7 +53,7 @@ fn play(n: usize, more: &str) -> (World, PlaySession) {
     );
     let doc = format!(
         r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}},{log},{menu},{trigger}],
-            "things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"type":"playerstart","name":"Start","primary":true,
+            "things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"type":"playerstart","name":"Start","id":"start","primary":true,
                 "starting_weapon":"gun1"}}}}]}}"#
     );
     let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
@@ -281,4 +281,102 @@ fn order_and_outputs() {
     let outputs = gui::outputs_of(&[&on]);
     assert!(outputs.iter().any(|o| o == "OnGuiShown") && !outputs.iter().any(|o| o == "OnUnlocked"));
     assert!(!gui::outputs_of(&[&layout("{}")]).iter().any(|o| o == "OnGuiShown"));
+}
+
+fn start_props(w: &mut World, key: &str, value: Value) {
+    let row = (0..w.things.len()).find(|&r| &*w.things.kind[r] == "playerstart").unwrap();
+    w.things.props[row].insert(key, value);
+}
+
+fn die(s: &mut PlaySession, w: &mut World) {
+    s.players.vitals.health = 0.0;
+    s.players.vitals.dead = true;
+    s.tick_on(w);
+}
+
+fn hud(s: &PlaySession, w: &World) -> fio_sim::hud::Hud {
+    let mut h = fio_sim::hud::Hud::default();
+    h.read(w, s);
+    h
+}
+
+/// The death screen is Fio's, the map's own words, or none; and only a map
+/// with none gives a dead player the pointer, for its own "Try again".
+#[test]
+fn a_map_has_its_own_death_screen_or_none() {
+    use fio_sim::hud::{DeathScreen, DEATH_LINE, DEATH_SCREEN, DEATH_TITLE};
+    let shown = |s: &mut PlaySession, w: &mut World| {
+        walk_in(s, w, 0);
+        assert!(s.players[0].gui.pointer.is_some());
+    };
+    let (mut w, mut s) = play(1, POINTER);
+    assert_eq!(hud(&s, &w).death, None, "alive");
+    shown(&mut s, &mut w);
+    die(&mut s, &mut w);
+    assert_eq!(hud(&s, &w).death, Some(DeathScreen::default()));
+    assert!(s.players[0].gui.pointer.is_none() && !s.click(), "as it always was");
+    start_props(&mut w, DEATH_TITLE, Value::Str(" GAME\nOVER ".into()));
+    start_props(&mut w, DEATH_LINE, Value::Str("x".repeat(100_000).into()));
+    let own = hud(&s, &w).death.unwrap();
+    assert_eq!((own.title.as_str(), own.line.len()), ("GAME OVER", 200));
+
+    let (mut w, mut s) = play(1, POINTER);
+    start_props(&mut w, DEATH_SCREEN, Value::Bool(false));
+    shown(&mut s, &mut w);
+    let ammo = s.players.arms.ammo;
+    die(&mut s, &mut w);
+    s.tick_on(&mut w);
+    assert!(hud(&s, &w).dead && hud(&s, &w).death.is_none());
+    // The pointer is in the middle, on Go; it moves, and a click presses.
+    assert!(s.players[0].gui.pointer.is_some());
+    let at = s.players[0].gui.pointer.unwrap();
+    let before = s.players.body.pos;
+    act(&mut s, &mut w, 0, (3.0, 0.0), &[Action::Jump]);
+    assert!(s.players[0].gui.pointer.unwrap().0 > at.0);
+    act(&mut s, &mut w, 0, (0.0, 0.0), &[Action::Use]);
+    assert_eq!(log(&mut s, &w, 0)[0], "went");
+    assert!(s.click(), "the fire button is the GUI's too");
+    s.tick_on(&mut w);
+    assert_eq!((s.players.arms.ammo, s.players.body.pos), (ammo, before), "nothing shot, nobody walked");
+    // Back again, and dying again.
+    assert!(s.respawn_player(&w, 0, None));
+    s.tick_on(&mut w);
+    assert!(!hud(&s, &w).dead);
+}
+
+/// A bar's level goes by its value and what it is full at.
+#[test]
+fn a_bar_shows_a_number_as_a_length() {
+    use gui::bar_level;
+    for (value, full, level) in [
+        ("50", "100", 500), ("50", "", 500), ("50", "0", 500), ("150", "100", 1000), ("-5", "100", 0), ("0", "100", 0),
+        ("", "100", 0), ("nan", "100", 0), ("inf", "100", 0), ("0.001", "100", 1), (" 1 ", "4", 250), ("full", "100", 0),
+        ("1e300", "1e-300", 1000),
+    ] {
+        assert_eq!(bar_level(value, full), level, "{value} of {full}");
+    }
+    let bar = carrier(
+        "Bars",
+        r#"{"size":[100,100],"on_screen":true,"elements":[
+            {"type":"bar","name":"Health","rect":[0,0,100,10],"text":"{player.health}","full":"{player.max_health}"},
+            {"type":"bar","name":"Rage","rect":[0,20,100,10],"text":"{param.rage}","full":"8"}],"params":{"rage":"2"}}"#,
+        "",
+    );
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}},{bar}],
+            "things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"type":"playerstart","primary":true}}}}]}}"#
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.tick_on(&mut w);
+    let levels = |s: &mut PlaySession, w: &World| s.screen_guis(w, 0)[0].views.iter().map(|v| v.level).collect::<Vec<_>>();
+    assert_eq!(levels(&mut s, &w), [1000, 250]);
+    s.players.vitals.health = 40.0;
+    s.tick_on(&mut w);
+    assert_eq!(levels(&mut s, &w), [400, 250]);
+    // From a wire.
+    let fio_world::ObjectRef::Brush(h) = s.screen_guis(&w, 0)[0].carrier else { panic!() };
+    let mut l = w.brushes.record(h).unwrap().get("gui_faces").unwrap().get("north").unwrap().as_object().unwrap().clone();
+    assert!(gui::apply_input(&mut l, "setguitext", "Rage,6"));
+    assert_eq!(gui::resolve(&l, &gui::NoLookup)[1].level, 750);
 }

@@ -314,6 +314,79 @@ fn the_death_screen_of_a_package_names_no_editor() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A map with no death screen of Fio's has the pause menu on Escape, and
+/// lives on after its own.
+#[test]
+fn a_map_without_the_death_screen_pauses_on_escape() {
+    let _one = one_package();
+    let dir = folder("own_death");
+    let file = package(&dir, &[]);
+    let mut a = play(&dir, &file);
+    run(&mut a, 3 * SECOND);
+    let w = &mut a.ed.world;
+    for r in 0..w.things.len() {
+        if &*w.things.kind[r] == "playerstart" {
+            w.things.props[r].insert(fio_sim::hud::DEATH_SCREEN, fio_json::Value::Bool(false));
+        }
+    }
+    command(&mut a, "hurt !player 1000");
+    a.play_frame(1.0 / 60.0 + 1e-10);
+    a.play_frame(1.0 / 60.0);
+    assert!(a.play_hud.state.dead && a.play_hud.state.death.is_none());
+    assert!(a.pause_key(KeyCode::Escape, false) && a.playing() && a.pause.is_some());
+    a.close_pause();
+    a.sim_home();
+    command(&mut a, "respawn !player");
+    a.play_frame(1.0 / 60.0 + 1e-10);
+    a.play_frame(1.0 / 60.0);
+    assert!(a.playing() && !a.play_hud.state.dead);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The wiki's "Try again" (`Player-Start.md`): die, press Retry, live.
+#[test]
+fn the_wikis_try_again_screen_brings_the_player_back() {
+    let dir = folder("try_again");
+    std::fs::create_dir_all(dir.join("maps")).unwrap();
+    let wire = |o: &str, t: &str, i: &str| format!(r#"{{"output":"{o}","target":"{t}","input":"{i}","parameter":"","delay":0.0,"fire_once":false}}"#);
+    let map = format!(
+        r#"{{"version":5,"brushes":[{{"id":"floor","pos":[0,-8,0],"size":[1024,16,1024],"type":"brush"}},
+        {{"id":"again","name":"Again","hidden":true,"pos":[0,900,0],"size":[16,16,16],"textures":{{"north":"tools/gui.png"}},
+          "io_connections":[{},{}],"gui_faces":{{"north":{{"size":[200,200],"enabled":false,"on_screen":true,"takes_pointer":true,
+          "screen_size":0.5,"screen_anchor":"centre","elements":[{{"type":"button","name":"Retry","rect":[0,0,200,200],"text":"Retry"}}]}}}}}}],
+        "things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"type":"playerstart","name":"Start","id":"start","primary":true,
+          "death_screen":false}},"io_connections":[{}]}},
+        {{"type":"logic_command","pos":[0,0,0],"properties":{{"type":"logic_command","name":"Revive","id":"r","command":"respawn !player"}}}}]}}"#,
+        wire("OnRetry", "Again", "GuiOff"),
+        wire("OnRetry", "Revive", "RunCommand"),
+        wire("OnPlayerDeath", "Again", "GuiOn"),
+    );
+    let file = dir.join("maps/again.json");
+    std::fs::write(&file, map).unwrap();
+    let mut a = app(&dir, Some(&file));
+    a.toggle_play();
+    assert!(a.playing(), "{}", a.ui.status);
+    let points = |a: &App| a.session.as_ref().unwrap().players[0].gui.pointer.is_some();
+    for _ in 0..2 {
+        run(&mut a, 10);
+        command(&mut a, "hurt !player 1000");
+        run(&mut a, 10);
+        assert!(a.session.as_ref().unwrap().players[0].dead() && points(&a));
+        assert!(a.session.as_mut().unwrap().click());
+        run(&mut a, 10);
+        assert!(!a.session.as_ref().unwrap().players[0].dead() && !points(&a));
+    }
+    // Its words, set while it plays.
+    command(&mut a, "set Start death_screen true");
+    command(&mut a, "set Start death_title OUT OF AIR");
+    command(&mut a, "hurt !player 1000");
+    run(&mut a, 10);
+    let shown = a.session.as_ref().unwrap().death_screen(&a.ed.world).unwrap();
+    assert_eq!(shown.title, "OUT OF AIR");
+    a.toggle_play();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A match gone back to goes as it went, whatever the number of threads.
 #[test]
 fn a_saved_match_goes_on_the_same_with_one_worker_and_eight() {

@@ -297,9 +297,9 @@ impl App {
     pub(crate) fn pause_key(&mut self, k: KeyCode, repeat: bool) -> bool {
         let Some(m) = self.pause.as_mut() else {
             if k == KeyCode::Escape && !repeat {
-                let dead = self.play_hud.state.dead;
-                if dead {
-                    // A dead player's Esc leaves Play, as before the menu.
+                if self.play_hud.state.death.is_some() {
+                    // The death screen's Esc leaves Play, as before the
+                    // menu. (A map without one has the menu.)
                     self.toggle_play();
                 } else {
                     self.open_pause();

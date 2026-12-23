@@ -24,6 +24,43 @@ use crate::interact::LevelCompleteUi;
 use crate::pickups::PLAYER_MAX_HEALTH;
 use crate::session::PlaySession;
 
+/// The screen a dead player is shown, as the primary Player Start sets it
+/// (Rust only): `death_title` and `death_line`, empty for Fio's own words.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeathScreen {
+    pub title: String,
+    pub line: String,
+}
+
+/// The Player Start's properties for it. [`DEATH_SCREEN`] off: there is
+/// none, and a GUI on the screen may take a dead player's pointer.
+pub const DEATH_SCREEN: &str = "death_screen";
+pub const DEATH_TITLE: &str = "death_title";
+pub const DEATH_LINE: &str = "death_line";
+/// As much of either as is shown.
+const DEATH_WORDS: usize = 200;
+
+/// A property that is on unless it is turned off, in the editor or by the
+/// console's `set`, which may write it as a word.
+pub(crate) fn switched_on(p: &fio_json::Map, key: &str) -> bool {
+    match p.get(key) {
+        None | Some(fio_json::Value::Null) => true,
+        Some(fio_json::Value::Str(s)) => !matches!(s.trim().to_lowercase().as_str(), "false" | "0" | "no" | "off"),
+        Some(v) => v.truthy(),
+    }
+}
+
+impl DeathScreen {
+    /// As `start` sets it; `None` when it is off.
+    pub fn of(start: &fio_json::Map) -> Option<DeathScreen> {
+        let words = |key: &str| {
+            let text = start.get(key).and_then(fio_json::Value::as_str).unwrap_or("");
+            text.trim().chars().map(|c| if c.is_control() { ' ' } else { c }).take(DEATH_WORDS).collect()
+        };
+        switched_on(start, DEATH_SCREEN).then(|| DeathScreen { title: words(DEATH_TITLE), line: words(DEATH_LINE) })
+    }
+}
+
 /// The HUD's view of a Play session (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hud {
@@ -33,6 +70,8 @@ pub struct Hud {
     /// `max(0, int(player_ammo))`.
     pub ammo: i64,
     pub dead: bool,
+    /// The screen that says so, while [`Self::dead`] and the map has one.
+    pub death: Option<DeathScreen>,
     /// `active_weapon`: a slot of `items::ITEM_IDS`.
     pub active: Option<usize>,
     /// `shown_weapon()`: the slot drawn and how far down (0 up, 1 gone).
@@ -82,6 +121,7 @@ impl Hud {
         set!(armor, combat.armor);
         set!(ammo, arms.ammo.max(0));
         set!(dead, combat.dead);
+        set!(death, if combat.dead { s.death_screen(world) } else { None });
         set!(active, arms.active);
         set!(shown, shown);
         set!(offset, offset);

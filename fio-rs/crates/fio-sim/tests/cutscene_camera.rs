@@ -66,3 +66,34 @@ fn a_camera_on_a_path_looks_along_it() {
     assert!(eye.pos[0] > 50.0 && eye.pos[1] == 200.0 && eye.pos[2].abs() < 1e-6, "{eye:?}");
     assert!(near(eye.dir(), [1.0, 0.0, 0.0], 0.01), "{:?}", eye.dir());
 }
+
+/// The player stands in the shot (Rust only), faded where the camera is in
+/// their face, and not where the LogicCamera says so.
+#[test]
+fn a_cutscene_sees_the_player_where_they_stand() {
+    let map = |more: &str| {
+        format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[
+            {{"type":"playerstart","pos":[0,48,0],"properties":{{"type":"playerstart","name":"Start","id":"start","primary":true}},
+             "io_connections":[{{"output":"OnPlayerSpawn","target":"cam","target_id":"cam","input":"Start"}}]}},
+            {{"type":"logic_camera","pos":[0,200,0],"properties":{{"type":"logic_camera","name":"cam","id":"cam","path_target":"A","speed":100{more}}}}},
+            {{"type":"pathnode","pos":[0,200,500],"properties":{{"type":"pathnode","id":"a","name":"A","next_node":"B"}}}},
+            {{"type":"pathnode","pos":[1000,200,500],"properties":{{"type":"pathnode","id":"b","name":"B"}}}}]}}"#
+        )
+    };
+    let (mut w, mut s) = play(&map(""));
+    run(&mut s, &mut w, 30);
+    assert!(s.cutscene.active());
+    let (seen, stands) = (s.view().body.expect("in the shot"), s.render_eye().pos);
+    assert!((seen.pos[0] - stands[0]).abs() < 1.0 && (seen.pos[2] - stands[2]).abs() < 1.0, "{seen:?} {stands:?}");
+    assert_eq!(seen.alpha, 1.0);
+    // Over: First Person has nobody in it again.
+    run(&mut s, &mut w, 60 * 20);
+    assert!(!s.cutscene.active());
+    assert_eq!(s.view().body, None);
+    for off in ["false", "\"off\""] {
+        let (mut w, mut s) = play(&map(&format!(r#","show_player":{off}"#)));
+        run(&mut s, &mut w, 30);
+        assert!(s.cutscene.active() && s.view().body.is_none(), "{off}");
+    }
+}

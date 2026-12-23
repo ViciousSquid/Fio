@@ -1,5 +1,8 @@
 # For the audit: Fio 4.0, frozen 23 December 2026
 
+**The frozen build is `a58bff66`.** Later commits add three things the owner approved after the freeze (`STATUS.md`): a map's
+own death screen, the player seen in cutscenes, and a bar element for GUIs. This report is about the frozen build.
+
 What changed since the last frozen build (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
 has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: `wiki/`.
 

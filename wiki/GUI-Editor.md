@@ -40,7 +40,7 @@ The GUI Editor is a window of its own. There is one per face: opening a face who
 
 | Control | What it does |
 | :--- | :--- |
-| **+** / **-** (at the foot) | Adds a Text, Button, Image, List or Split-flap board element, or deletes the selected one. A new element goes in the middle of the canvas, on the page being viewed |
+| **+** / **-** (at the foot) | Adds a Text, Button, Image, List, Split-flap board or Bar element, or deletes the selected one. A new element goes in the middle of the canvas, on the page being viewed |
 | **Ctrl+D** / **Delete** | Duplicates or deletes the selected element |
 | **Up** / **Down** arrows | Draws the element later (over the others) or sooner (under them) |
 | **Grid** | Snap to grid, show the grid, and the grid step (2, 4, 8, 16 or 32 GUI pixels) |
@@ -79,12 +79,28 @@ The column has two tabs.
 | **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
 | **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page. **Output per row** gives each row an output of its own as well |
 | **Split-flap board** | Rows of letters on turning flaps, like an old departures board. `SetGuiText` turns every cell round to its new letter, with a clatter | Yes |
+| **Bar** | *New in 4.0.* A number as a length: health, ammunition, progress. See [Bars](#bars) | No |
 
 *New in 4.0:* an image or a background may be an animated **GIF**, which plays on the screen. An image whose file is missing shows the dark screen's picture in its place.
 
 Fio's symbols are drawn rather than loaded: `@arrow_up`, `@arrow_down`, `@arrow_left`, `@arrow_right`, `@chevron_up`, `@chevron_down`, `@dot` and `@block` (a solid block, for a terminal cursor). **Repeat** draws a symbol several times along its direction.
 
 Every element has a **Name**. It names the button's or list's output and is how the GUI inputs find the element. Every element also has a position and size (**X Y**, **W H**) in GUI pixels from the canvas's top left.
+
+### Bars
+
+*New in 4.0.* A bar is as long as its value: health, armour, a countdown, a lift's progress.
+
+| Field | Meaning |
+| :--- | :--- |
+| **Value** | The number shown: `{player.health}`, `{player.armor}`, a LogicState's `{store.key}`, a parameter, or a plain number. Anything that is not a number is an empty bar |
+| **Full at** | The value at which the bar is full: a number, or a value such as `{player.max_health}` (default 100) |
+| **Fills to the** | `right`, `left`, `up` or `down` |
+| **Parts** | 0 is one smooth length. Otherwise the bar is that many blocks, and a block is lit as soon as it is begun |
+| **Low at** | At this percentage and under, a modern bar takes the **Bar when low** colour. 0: only when it is empty |
+| **Bar**, **Bar when low**, **Behind it**, **Border** | Its colours. On a terminal, only **Brightness** |
+
+`SetGuiText` sets the value from a wire: `Health,50`. In the editor, a bar whose value is known only in Play is drawn part full.
 
 ### When: showing and greying out
 
@@ -175,7 +191,8 @@ Tick **Zoom** in the screen settings (or beside **Edit GUI...**) and the player 
 - The brush that carries it may be hidden.
 - With **Takes the pointer**, use **Seen by: Who showed it** for conversations and inventories. If every player sees it, one player's Escape hides it for all. In split screen each player has a pointer, and the second player closes theirs with crouch.
 - It is not drawn during a cutscene, over a finished world or behind the pause menu.
-- There is no bar element for health or progress yet: show a number, or a row of images with `ShowElement` and `HideElement`.
+- For health or progress, use a [bar](#bars).
+- A dead player can press its buttons only if the primary Player Start's [Death screen](https://github.com/ViciousSquid/Fio/wiki/Player-Start#the-death-screen) is off.
 
 ## Styles
 
@@ -240,7 +257,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
-| `SetGuiText` | `element,text` | Sets an element's text (`\n`: a new line) |
+| `SetGuiText` | `element,text` | Sets an element's text (`\n`: a new line), or a bar's value |
 | `ShowElement` / `HideElement` | element name | Shows or hides it |
 | `EnableElement` / `DisableElement` | element name | Lets a button or list be used, or greys it out |
 | `SetGuiBackground` | a texture, or empty | The screen's background image |

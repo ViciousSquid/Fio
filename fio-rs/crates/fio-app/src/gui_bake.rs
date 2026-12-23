@@ -755,6 +755,17 @@ impl Baker {
                 }
             }
             "flapboard" => self.draw_flapboard(pic, e, v, r),
+            gui::BAR => {
+                let low = num(e.get("low"), 0.0, 0.0, 100.0) * 10.0;
+                let bar = match f32::from(v.level) <= low {
+                    true => colour(e.get("low_colour"), [220, 60, 50]),
+                    false => colour(e.get("colour"), [90, 200, 90]),
+                };
+                pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(colour(e.get("fill"), DEFAULT_LIST_FILL)));
+                let line = (2.0 * scale).round().max(1.0);
+                draw_bar(pic, e, v.level, (x0 + line, y0 + line, x1 - line, y1 - line), line, rgba(bar));
+                pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(colour(e.get("border"), DEFAULT_BUTTON_BORDER)), line);
+            }
             _ => {}
         }
     }
@@ -1069,6 +1080,12 @@ impl Baker {
                 }
             }
             "flapboard" => self.draw_flapboard(pic, e, v, r),
+            gui::BAR => {
+                let fill = Self::ink(layout, e, "colour", 1.0);
+                pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
+                let gap = 2.0 * line;
+                draw_bar(pic, e, v.level, (x0 + gap, y0 + gap, x1 - gap, y1 - gap), gap, fill);
+            }
             _ => {}
         }
     }
@@ -1147,6 +1164,38 @@ pub fn cut_corner_outline(corner: &str, b: (f32, f32, f32, f32)) -> Option<Vec<(
         "bottom_left" => vec![(x0, y0), (x1, y0), (x1, y1), (x0 + c, y1), (x0, y1 - c)],
         _ => return None,
     })
+}
+
+/// A bar's `level` over `r`: a length of it, or the `parts` it lights, `gap`
+/// apart.
+fn draw_bar(pic: &mut Picture, e: &Map, level: u16, r: (f32, f32, f32, f32), gap: f32, c: Rgba) {
+    let (w, h) = (r.2 - r.0, r.3 - r.1);
+    if level == 0 || w < 1.0 || h < 1.0 {
+        return;
+    }
+    let share = f32::from(level) / f32::from(gui::BAR_STEPS);
+    let way = text_of(e, "way");
+    // From `a` to `b` of the way it fills, in pixels.
+    let long = if matches!(way.as_str(), "up" | "down") { h } else { w };
+    let mut fill = |a: f32, b: f32| {
+        let (x0, y0, x1, y1) = match way.as_str() {
+            "left" => (r.2 - b, r.1, r.2 - a, r.3),
+            "up" => (r.0, r.3 - b, r.2, r.3 - a),
+            "down" => (r.0, r.1 + a, r.2, r.1 + b),
+            _ => (r.0 + a, r.1, r.0 + b, r.3),
+        };
+        pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, c);
+    };
+    let parts = num(e.get("parts"), 0.0, 0.0, 100.0).floor();
+    // (Parts too small to tell apart are one length.)
+    let each = (long + gap) / parts.max(1.0);
+    if parts < 1.0 || each - gap < 1.0 {
+        return fill(0.0, (long * share).max(1.0));
+    }
+    for k in 0..(share * parts - 1e-3).ceil() as u32 {
+        let a = k as f32 * each;
+        fill(a, a + each - gap);
+    }
 }
 
 /// `_symbol(name, size, colour, count)` drawn over `r`.
@@ -1250,6 +1299,37 @@ mod tests {
         let mut grey = views.clone();
         grey[0].enabled = false;
         assert_eq!(at(&b.bake(&l, &grey), 14, 14)[..3], mix([52, 86, 120], DISABLED_GREY, 0.85));
+    }
+
+    /// Each way it fills, its parts, and its colour when low; any size, and
+    /// any nonsense, draws.
+    #[test]
+    fn a_bar_is_as_long_as_its_value() {
+        let root = fio_sim::assets::default_project_root();
+        let mut b = Baker::new(&root);
+        let mut lit = |more: &str, style: &str, at: &[(u32, u32)]| {
+            let l = layout(&format!(
+                r#"{{"size":[104,104]{style},"elements":[{{"type":"bar","name":"B","rect":[0,0,104,104],"colour":[0,250,0],"low":25,
+                "low_colour":[250,0,0],"fill":[0,0,90],"border":[9,9,9]{more}}}]}}"#
+            ));
+            let p = b.bake(&l, &gui::resolve(&l, &gui::NoLookup));
+            at.iter().map(|&(x, y)| p.px[((y * p.w + x) * 4) as usize..][..3].to_vec()).collect::<Vec<_>>()
+        };
+        let (on, low, off) = ([0, 250, 0], [250, 0, 0], [0, 0, 90]);
+        assert_eq!(lit(r#","text":"60""#, "", &[(10, 50), (58, 50), (66, 50), (90, 50)]), [on, on, off, off]);
+        assert_eq!(lit(r#","text":"60","way":"left""#, "", &[(10, 50), (90, 50)]), [off, on]);
+        assert_eq!(lit(r#","text":"60","way":"up""#, "", &[(50, 10), (50, 90)]), [off, on]);
+        assert_eq!(lit(r#","text":"60","way":"down""#, "", &[(50, 10), (50, 90)]), [on, off]);
+        assert_eq!(lit(r#","text":"25""#, "", &[(10, 50), (50, 50)]), [low, off]);
+        assert_eq!(lit(r#","text":"0""#, "", &[(3, 50)]), [off]);
+        // Four parts of 24.5 with 2 between: a third one started is lit.
+        assert_eq!(lit(r#","text":"51","parts":4"#, "", &[(10, 50), (27, 50), (60, 50), (90, 50)]), [on, off, on, off]);
+        for more in [r#","text":"1","parts":100"#, r#","text":[1],"parts":"x","low":null,"way":7"#, r#","text":"5","rect":[0,0,3,3]"#, r#","text":"5","rect":[-900,5,1e9,1]"#] {
+            lit(more, "", &[(0, 0)]);
+            lit(more, r#","style":"terminal""#, &[(0, 0)]);
+        }
+        let glass = lit(r#","text":"60""#, r#","style":"terminal","bezel":false"#, &[(30, 50), (85, 50)]);
+        assert!(glass[0].iter().max() > glass[1].iter().max(), "{glass:?}");
     }
 
     #[test]

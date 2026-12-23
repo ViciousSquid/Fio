@@ -155,6 +155,15 @@ impl PlaySession {
         self.keys_giver(world).and_then(|h| world.things.row(h)).map_or("", |r| text_of(&world.things.props[r]))
     }
 
+    /// What a dead player is shown ([`crate::hud::DeathScreen`]), as the
+    /// primary Player Start has it now: Fio's own without one.
+    pub fn death_screen(&self, world: &World) -> Option<crate::hud::DeathScreen> {
+        match self.keys_giver(world).and_then(|h| world.things.row(h)) {
+            Some(r) => crate::hud::DeathScreen::of(&world.things.props[r]),
+            None => Some(Default::default()),
+        }
+    }
+
     fn keys_giver(&self, world: &World) -> Option<fio_world::Handle> {
         match world.lookup_id(&self.keys_from)? {
             fio_world::ObjectRef::Thing(h) => Some(h),

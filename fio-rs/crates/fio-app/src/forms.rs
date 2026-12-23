@@ -1759,6 +1759,13 @@ pub const LOGIC_CAMERA: &[Field] = &[Field::Group {
             invert: false,
             tip: "Camera smoothly faces the next PathNode",
         },
+        Field::Check {
+            key: fio_sim::cutscene::SHOW_PLAYER,
+            label: "Show the player",
+            default: true,
+            invert: false,
+            tip: "The player's character is seen where the player stands, when the camera looks there.",
+        },
         Field::Spin {
             key: "lookat_return_time",
             label: "LookAt Return",
@@ -2204,6 +2211,37 @@ pub const PLAYER_START: &[Field] = &[
                   key here is the game's alone: 1 to 5 no longer choose weapons if they are listed.\n\
                   Escape, F1 to F12, the console's key, and Ctrl, Alt and Cmd stay Fio's.",
         }],
+    },
+    Field::When {
+        cond: Cond::On("primary", false),
+        fields: &[
+            Field::Check {
+                key: fio_sim::hud::DEATH_SCREEN,
+                label: "Death screen",
+                default: true,
+                invert: false,
+                tip: "The red screen shown when the player dies.\n\
+                      Off: nothing is shown and Escape pauses, so that the game can show a GUI of its own (OnPlayerDeath to \
+                      its GuiOn) and bring the player back (the console command respawn !player).",
+            },
+            Field::When {
+                cond: Cond::On(fio_sim::hud::DEATH_SCREEN, true),
+                fields: &[
+                    Field::Text {
+                        key: fio_sim::hud::DEATH_TITLE,
+                        label: "Death title",
+                        placeholder: "DIED",
+                        tip: "What the death screen says.",
+                    },
+                    Field::Text {
+                        key: fio_sim::hud::DEATH_LINE,
+                        label: "Line under it",
+                        placeholder: "Press Escape to ...",
+                        tip: "The smaller line under the title. Empty: what Escape does there.",
+                    },
+                ],
+            },
+        ],
     },
     Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle, Field::HdSky] },
 ];

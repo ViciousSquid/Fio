@@ -55,6 +55,11 @@ impl PlayGui {
         self.pointer
     }
 
+    /// Whether a GUI on the screen has the pointer.
+    pub(crate) fn points(&self) -> bool {
+        self.pointer
+    }
+
     /// Queue one use action from Play's right mouse button.
     pub(crate) fn use_button(&mut self) {
         self.use_key = true;

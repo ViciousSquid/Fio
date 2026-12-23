@@ -338,12 +338,13 @@ impl PlaySession {
                 c.tween = None;
             }
         }
-        // A cinematic's camera is its own; the player stands where they are.
+        // A cinematic's camera is its own; the player stands where they are,
+        // and it sees them there (Rust only) unless its LogicCamera says not.
         let part = self.tick_part();
         let shot = self.cutscene.state.as_ref().and_then(|s| s.eye(part));
         let plain = Placed {
             eye: shot.unwrap_or(eye),
-            body: None,
+            body: shot.filter(|_| self.cutscene.shows_players(world)).and_then(|from| self.marine(p, &eye, &from)),
             aim: None,
         };
         let placed = if self.cutscene.active()
@@ -379,7 +380,7 @@ impl PlaySession {
         c.placed = Some(placed);
         let me = &mut self.players[place];
         me.camera = c;
-        if let (Some(p), true) = (&mut me.camera.placed, me.gui.holds_player()) {
+        if let (Some(p), true) = (&mut me.camera.placed, me.gui.holds_player() && shot.is_none()) {
             // A zoomed screen fills the view: nobody stands in front of it.
             (p.body, p.aim) = (None, None);
         }

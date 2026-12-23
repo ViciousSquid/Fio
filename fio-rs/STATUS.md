@@ -7,6 +7,13 @@ including parity evidence against the Python reference.
 were shown to play the same, what was attacked and mended, and what is not tested. Navigation (`fio-nav`), a game's own
 code (`fio-game`, `sdk/`) and the example Deathmatch are built; PARITY.md has a section on each.
 
+**After the freeze (owner, 2026-12-23), Rust only:** (1) the primary PlayerStart's `death_screen`, `death_title` and
+`death_line` (`fio_sim::hud::DeathScreen`): with it off Escape pauses, and a GUI on the screen may take a dead player's
+pointer (`GuiHand::when_dead`); with it on nothing is different from before. (2) A cutscene's camera sees the players where they
+stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `show_player` is off: **maps made before show
+the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
+as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,

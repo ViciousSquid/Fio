@@ -14,7 +14,9 @@ use fio_geometry::py::py_str;
 use fio_json::{Map, Value};
 
 /// `ELEMENT_TYPES`.
-pub const ELEMENT_TYPES: [&str; 5] = ["text", "button", "image", "list", "flapboard"];
+pub const ELEMENT_TYPES: [&str; 6] = ["text", "button", "image", "list", "flapboard", gui::BAR];
+/// The ways a bar fills.
+pub const BAR_WAYS: [&str; 4] = ["right", "left", "up", "down"];
 /// `ANIMATIONS`.
 pub const ANIMATIONS: [&str; 6] = [
     "none",
@@ -176,6 +178,17 @@ pub fn new_element(kind: &str, name: &str, rect: [f64; 4]) -> Map {
             ("enabled_if", s("")),
             ("frame", no.clone()),
             ("row_outputs", no),
+        ],
+        gui::BAR => vec![
+            ("text", s("{player.health}")),
+            ("full", s("100")),
+            ("way", s("right")),
+            ("parts", Value::Int(0)),
+            ("colour", rgb([90, 200, 90])),
+            ("fill", rgb([30, 36, 44])),
+            ("border", rgb(border)),
+            ("low", Value::Int(25)),
+            ("low_colour", rgb([220, 60, 50])),
         ],
         _ => vec![
             ("text", s("FIO|SPLIT FLAP")),
@@ -381,6 +394,7 @@ pub fn add_element(layout: &mut Map, kind: &str, page: &str) -> usize {
         "button" => (cw * 0.35, ch * 0.12, "Button"),
         "image" => (cw * 0.25, cw * 0.25, "Image"),
         "list" => (cw * 0.6, ch * 0.3, "List"),
+        gui::BAR => (cw * 0.6, ch * 0.08, "Bar"),
         _ => (cw * 0.9, ch * 0.6, "Board"),
     };
     let name = unique_name(layout, &format!("{base}1"));
@@ -396,6 +410,18 @@ pub fn add_element(layout: &mut Map, kind: &str, page: &str) -> usize {
         e.insert("image", s("@arrow_up"));
     }
     push_element(layout, e)
+}
+
+/// In the editor, a bar whose value is known only in Play is drawn part full,
+/// so that its colours can be seen.
+pub fn fill_unknown_bars(layout: &Map, views: &mut [gui::ElementView], lookup: &dyn gui::Lookup) {
+    for (e, v) in elements(layout).iter().zip(views) {
+        let Some(e) = e.as_object().filter(|e| gui::kind_of(e) == gui::BAR) else { continue };
+        let known = gui::bindings(&text_of(e, "text")).iter().all(|(store, key)| store == "param" || lookup.get(store, key).is_some());
+        if v.level == 0 && !known {
+            v.level = gui::BAR_STEPS * 7 / 10;
+        }
+    }
 }
 
 /// `duplicate_element()`: two grid steps down and right of the original.

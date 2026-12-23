@@ -922,6 +922,7 @@ impl App {
         let solver = fio_geometry::brush::GeoCache::default();
         let layout = w.shown();
         w.views = gui::resolve(&layout, &lookup(world, &solver));
+        gui_edit::fill_unknown_bars(&layout, &mut w.views, &lookup(world, &solver));
         if w.live {
             w.baker.show(Scene {
                 layout,
@@ -1309,6 +1310,7 @@ impl App {
                 ("Image", "image"),
                 ("List", "list"),
                 ("Split-flap board", "flapboard"),
+                ("Bar", gui::BAR),
             ] {
                 if item(ui, edits, label) {
                     w.design.add(kind);

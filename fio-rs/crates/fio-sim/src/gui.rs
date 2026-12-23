@@ -676,6 +676,9 @@ pub fn layout_bindings(layout: &Map) -> Vec<(String, String)> {
         if let Some(t) = e.get("text") {
             found.extend(bindings(&py_str(t)));
         }
+        if let (BAR, Some(t)) = (kind_of(e), e.get("full")) {
+            found.extend(bindings(&py_str(t)));
+        }
         for item in items_of(e) {
             found.extend(bindings(&item));
         }
@@ -1465,6 +1468,25 @@ pub struct ElementView {
     pub enabled: bool,
     pub text: String,
     pub items: Vec<String>,
+    /// How full a [`BAR`] is, in [`BAR_STEPS`]: what is less than a step
+    /// needs no new picture. (Its `text` is left out for the same reason.)
+    pub level: u16,
+}
+
+/// The element that shows a number as a length (Rust only): `text` is its
+/// value, `{player.health}` say, and `full` the value it is full at.
+pub const BAR: &str = "bar";
+pub const BAR_STEPS: u16 = 1000;
+
+/// A bar's level: none for a value that is no number, all of it for one past
+/// `full`, and never nothing while there is something left.
+pub fn bar_level(value: &str, full: &str) -> u16 {
+    let number = |t: &str| t.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+    let full = number(full).filter(|n| *n > 0.0).unwrap_or(100.0);
+    match number(value).filter(|n| *n > 0.0) {
+        Some(n) => ((n / full).min(1.0) * f64::from(BAR_STEPS)).round().max(1.0) as u16,
+        None => 0,
+    }
 }
 
 /// `[ElementView]` of a layout, in element order (`bake`'s reads of
@@ -1480,7 +1502,11 @@ pub fn resolve(layout: &Map, lookup: &dyn Lookup) -> Vec<ElementView> {
             let enabled = shown && element_enabled(e, Some(&lk));
             let text = format_text(&py_str_or_empty(e.get("text")), Some(&lk));
             let items = items_of(e).iter().map(|i| format_text(&row_text(i), Some(&lk))).collect();
-            ElementView { shown, enabled, text, items }
+            if kind_of(e) == BAR {
+                let full = format_text(&py_str_or_empty(e.get("full")), Some(&lk));
+                return ElementView { shown, enabled, text: String::new(), items, level: bar_level(&text, &full) };
+            }
+            ElementView { shown, enabled, text, items, level: 0 }
         })
         .collect()
 }

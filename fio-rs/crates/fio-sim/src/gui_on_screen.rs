@@ -312,7 +312,7 @@ impl GuiHand {
 /// is, what it is on, a press, Escape. `None` when there are none, and the
 /// player aims at the world; else whether the use key was theirs.
 pub(crate) fn tick_pointer(run: &mut GuiRuntime, cx: &mut Cx<'_>, use_pressed: bool) -> Option<bool> {
-    let takers = match run.on_screen.is_empty() || cx.players.vitals.dead {
+    let takers = match run.on_screen.is_empty() || (cx.players.vitals.dead && !cx.players.gui.when_dead) {
         true => Vec::new(),
         false => run.on_screen.takers(cx.world, cx.players.acting_id()),
     };

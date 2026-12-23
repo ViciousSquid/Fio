@@ -422,6 +422,9 @@ pub struct GuiHand {
     /// changes its shape keeps it where it was on a GUI in the middle.
     pub pointer: Option<(f64, f64)>,
     pub(crate) close_asked: bool,
+    /// A dead player's pointer may be taken: the map shows no death screen
+    /// of Fio's.
+    pub(crate) when_dead: bool,
 }
 
 impl GuiHand {

@@ -16,6 +16,8 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
 | `starting_weapon` | string | `none` | **Starting Weapon**: the weapon the player has on spawning: `none`, `gun1`, `gun2` or `gun3`. |
 | `game_keys` | string | absent | *New in 4.0.* On the primary start only: **Game keys**, the keys this world gives its game (see [below](#game-keys)). |
+| `death_screen` | bool | `true` | *New in 4.0.* On the primary start only: **Death screen**, whether Fio's is shown (see [below](#the-death-screen)). |
+| `death_title`, `death_line` | string | absent | *New in 4.0.* On the primary start only: the death screen's words. Empty: Fio's own. |
 | `hd_*` | | absent | On the primary start only: the world's **HD Sky** settings (see below). |
 
 ## Which start is used
@@ -57,6 +59,23 @@ Start.OnKeyUp    → Board.GuiOff
 ```
 
 `Board` is a [GUI on the player's screen](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen).
+
+## The death screen
+
+*New in 4.0.* When the player dies the view turns red and says **DIED**, and Escape leaves the game. The primary start can change that:
+
+- **Death title** and **Line under it** put your own words there. Left empty, they are Fio's. The keys do the same as before.
+- With **Death screen** off, nothing is shown and Escape opens the pause menu. The game shows a screen of its own, and brings the player back.
+
+A "Try again" screen, with **Death screen** off: make a [GUI on the player's screen](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen) called `Again`, not **Shown at the start**, with **Takes the pointer** and a button `Retry`. Then a [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) `Revive` whose command is `respawn !player`, and these wires:
+
+```text
+Start.OnPlayerDeath → Again.GuiOn
+Again.OnRetry       → Again.GuiOff
+Again.OnRetry       → Revive.RunCommand
+```
+
+A dead player can use a GUI's pointer only while **Death screen** is off. The settings can be changed while playing: `set Start death_title OUT OF AIR` in the console, or from a LogicCommand.
 
 ## Outputs
 

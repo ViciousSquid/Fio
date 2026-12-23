@@ -15,6 +15,7 @@ A **LogicCamera** (`type: "logic_camera"`) takes the view away from the player f
 | `speed` | float | `200.0` | Travel speed along the path. |
 | `fov_override` | float | `0.0` | Field of view; `0` keeps the default. |
 | `look_ahead` | bool | `true` | Face the next node while travelling. |
+| `show_player` | bool | `true` | *New in 4.0.* The player's character is seen where the player stands. |
 | `lookat_return_time` | float (s) | `5.0` | Time to return after a `LookAt`. |
 
 ## Inputs and outputs

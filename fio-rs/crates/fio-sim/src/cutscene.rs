@@ -430,6 +430,9 @@ pub enum Track {
     Path(PathCutscene),
 }
 
+/// A LogicCamera's property: the players stand in its cutscene (Rust only).
+pub const SHOW_PLAYER: &str = "show_player";
+
 /// `CutsceneRuntime.state`.
 #[derive(Clone, Debug)]
 pub struct CutsceneState {
@@ -642,6 +645,13 @@ fn spawn_actor(
 
 impl CutsceneRuntime {
     /// `bool(cutscene_runtime.state)`: player input and gameplay are frozen.
+    /// Whether the players are seen in the cutscene playing: its LogicCamera's
+    /// [`SHOW_PLAYER`], on unless it is turned off.
+    pub fn shows_players(&self, world: &World) -> bool {
+        let camera = self.state.as_ref().and_then(|s| world.things.row(s.entity));
+        camera.is_none_or(|r| crate::hud::switched_on(&world.things.props[r], SHOW_PLAYER))
+    }
+
     pub fn active(&self) -> bool {
         self.state.is_some()
     }

@@ -305,7 +305,7 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "weapon_in_hand",
         ]),
         Class::PathNode => any(&["radius", "show_radius", "affects_type", "next_node", "wait_time", "speed", "patrol_speed"]),
-        Class::LogicCamera => any(&["path_target", "speed", "fov_override", "look_ahead", "lookat_return_time"]),
+        Class::LogicCamera => any(&["path_target", "speed", "fov_override", "look_ahead", "lookat_return_time", fio_sim::cutscene::SHOW_PLAYER]),
         Class::Shake => any(&["intensity", "duration"]),
         Class::LogicSpawner => {
             any(&["spawn_type", "target_node", "max_spawn", "spawn_properties", "spawn_count", "spawn_radius"])

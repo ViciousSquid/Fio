@@ -19,11 +19,12 @@ A cutscene is a timed camera sequence played in Play mode by a **LogicCamera** e
 | `fov_override` | float | 0.0 | FOV in degrees during a legacy sequence; 0 uses 90 |
 | `look_ahead` | bool | True | Legacy mode: face the node after the one being approached; when False, face the node being approached |
 | `lookat_return_time` | float | 5.0 | Seconds an explicit `LookAt` holds before the path target resumes; 0 holds indefinitely |
+| `show_player` | bool | True | *New in 4.0.* **Show the player**: the player's character is seen where the player stands, when the camera looks there. Both kinds of cutscene |
 | `cutscene_restore_actors` | bool | True | Fallback for `settings.restore_actors` when the JSON file does not set it |
 | `cutscene_io_events` | list | — | Timed I/O events for the **legacy** mode (same schema as JSON `io` events). Written by the wizard's *Apply* |
 | `cutscene_trigger_mode`, `cutscene_trigger_radius`, `cutscene_once`, `cutscene_stop_on_escape` | — | — | Written by the wizard's *Apply*. No runtime code reads them |
 
-The property editor shows these in the *Cinematic Camera* group (*Cutscene File*, *Path Target*, *Speed*, *FOV Override*, look-ahead, *LookAt Return*); the *Cutscene File* combo lists `cutscenes/*.json`.
+The property editor shows these in the *Cinematic Camera* group (*Cutscene File*, *Path Target*, *Speed*, *FOV Override*, look-ahead, *LookAt Return*, *Show the player*); the *Cutscene File* combo lists `cutscenes/*.json`.
 
 ### Inputs
 
