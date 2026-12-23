@@ -329,6 +329,87 @@ fn walked_into_a_wall_off_a_ledge_and_not_at_all() {
     assert!(!s.walk_thing(&mut w, m, 1.0, 0.0, 100.0), "dead");
 }
 
+#[test]
+fn a_game_cannot_walk_one_up_too_steep_a_hill() {
+    for (slope, climbs) in [(0.9, true), (1.75, false)] {
+        for more in [ASLEEP, r#","disabled":true"#] {
+            let (mut w, mut s) =
+                play(&terrain(ridge(slope), ""), [-1500.0, 40.0, 0.0], "", &[monster("m", [0.0, 64.0, 0.0], more)]);
+            let m = at(&w, "m");
+            for _ in 0..240 {
+                s.step(&mut w, &TickInput::default());
+                assert!(s.walk_thing(&mut w, m, 1.0, 0.0, 150.0));
+                s.step_monster_ai(&mut w);
+                assert!(over(&s, &w, "m").abs() < 0.2);
+            }
+            let p = pos(&w, "m");
+            assert_eq!(p[0] > 590.0, climbs, "{slope}: {p:?}");
+            assert!(climbs || (p[0] > 100.0 && p[0] < 180.0), "{slope}: {p:?}");
+        }
+    }
+}
+
+/// The dense pass's own patrols: the player seen by nobody, but there.
+#[test]
+fn friendly_patrols_cross_a_hill_by_the_dense_path() {
+    let node = |name: &str, x: f64, next: &str| {
+        format!(r#"{{"type":"path_node","pos":[{x},64,0],"properties":{{"id":"{name}","name":"{name}","radius":32,"next_node":"{next}"}}}}"#)
+    };
+    let patrol = r#","wake_on_sight":false,"non_hostile":true,"patrol":true,"patrol_target":"A""#;
+    let (mut w, mut s) = play(
+        &terrain(ridge(0.6), ""),
+        [-1500.0, 40.0, -1900.0],
+        "",
+        &[monster("m", [-100.0, 64.0, 0.0], patrol), node("A", 900.0, "B"), node("B", -100.0, "A")],
+    );
+    let (mut far, mut top) = (0.0f64, 0.0f64);
+    for i in 0..1200 {
+        tick(&mut s, &mut w);
+        assert!(i <= 4 || over(&s, &w, "m").abs() < 0.2, "{}", over(&s, &w, "m"));
+        far = far.max(pos(&w, "m")[0]);
+        top = top.max(pos(&w, "m")[1]);
+    }
+    assert!(far > 860.0 && top > 64.0 + 180.0, "{far} {top}");
+}
+
+/// A weak pull down, the monster upright: the terrain holds it, and a game
+/// walks it over the hill at the speed it says.
+#[test]
+fn under_a_gravity_volume_the_terrain_still_holds() {
+    let volume = r#"{"name":"G","id":"G","pos":[0,1000,0],"size":[3000,3000,3000],"is_gravity_volume":true,"gravity_direction":"down","gravity_strength":0.5}"#;
+    let (mut w, mut s) = play(
+        &terrain(|x, _| x.max(0.0) * 0.5, ""),
+        [-1900.0, 40.0, -1900.0],
+        volume,
+        &[monster("falls", [400.0, 500.0, 0.0], ASLEEP), monster("m", [0.0, 64.0, 500.0], ASLEEP)],
+    );
+    run(&mut s, &mut w, 240);
+    assert!(over(&s, &w, "falls").abs() < 1.0, "{}", over(&s, &w, "falls"));
+    let m = at(&w, "m");
+    for _ in 0..120 {
+        s.step(&mut w, &TickInput::default());
+        assert!(s.walk_thing(&mut w, m, 1.0, 0.0, 100.0));
+        s.step_monster_ai(&mut w);
+        assert!(over(&s, &w, "m").abs() < 1.0, "{}", over(&s, &w, "m"));
+    }
+    let far = 120.0 * fio_sim::TICK_DT * 100.0;
+    assert!((pos(&w, "m")[0] - far).abs() < 0.1, "{:?} for {far}", pos(&w, "m"));
+}
+
+#[test]
+fn a_crowd_on_hills_is_the_same_on_any_number_of_threads() {
+    let play = || {
+        let hill = |x: f64, z: f64| ((x + z).rem_euclid(512.0) - 256.0).abs() * 0.9;
+        let things: Vec<String> = (0..200)
+            .map(|i| monster(&format!("m{i}"), [(i % 20) as f64 * 90.0 - 900.0, 300.0, (i / 20) as f64 * 90.0 + 300.0], AWAKE))
+            .collect();
+        let (mut w, mut s) = play(&terrain(hill, ""), [0.0, 300.0, -400.0], "", &things);
+        run(&mut s, &mut w, 240);
+        w.things.pos.iter().map(|p| p.to_array().map(f64::to_bits)).collect::<Vec<_>>()
+    };
+    assert_eq!(fio_par::with_threads(1, play), fio_par::with_threads(4, play));
+}
+
 /// What hundreds of chasers cost on generated hills. `--ignored`, for the
 /// figures.
 #[test]

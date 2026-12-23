@@ -49,7 +49,7 @@ pub(crate) const PARALLEL_MIN: usize = 64;
 /// The terrain's surface at `(x, z)`: `None` off it, or without any.
 #[inline]
 pub(crate) fn surface(grid: &SpatialGrid, x: f64, z: f64) -> Option<f64> {
-    grid.terrain()?.height_at(x, z).filter(|h| h.is_finite())
+    grid.monster_terrain()?.height_at(x, z).filter(|h| h.is_finite())
 }
 
 /// The ground given the highest brush top `solid`, and whether it is the
@@ -73,7 +73,7 @@ pub(crate) fn ground_under(grid: &SpatialGrid, x: f64, z: f64, start_y: f64) -> 
 /// the terrain (empty without any).
 pub(crate) fn ground_under_batch(grid: &SpatialGrid, x: &[f64], z: &[f64], y: &[f64]) -> (Vec<f64>, Vec<bool>) {
     let mut tops = grid.raycast_down_batch(x, z, y, PASS_MONSTERS);
-    if grid.terrain().is_none() {
+    if grid.monster_terrain().is_none() {
         return (tops, Vec::new());
     }
     let found = fio_par::map_range(x.len(), PARALLEL_MIN, |i| {
@@ -100,7 +100,7 @@ pub(crate) fn stands(foot: f64, vel: f64, g: f64, terrain: bool) -> (bool, f64) 
 
 /// Whether the terrain stops a body `half` high going from `from` to `to`.
 pub(crate) fn too_steep(grid: &SpatialGrid, half: f64, from: Vec3, to: Vec3) -> bool {
-    let Some(t) = grid.terrain() else { return false };
+    let Some(t) = grid.monster_terrain() else { return false };
     let height = |x: f64, z: f64| t.height_at(x, z).filter(|h| h.is_finite());
     let (x, z) = (to.x as f64, to.z as f64);
     let Some(there) = height(x, z) else { return false };
@@ -169,7 +169,7 @@ impl MonsterAi {
     /// another way up.
     #[inline]
     fn meets_terrain(&self, cx: &Cx, monster: Handle) -> bool {
-        cx.grid.terrain().is_some()
+        cx.grid.monster_terrain().is_some()
             && self.gravity.current.or_else(|| self.gravity_row_of(monster)).is_none_or(|row| self.table.g[row].axis == 0)
     }
 
@@ -199,7 +199,7 @@ impl MonsterAi {
     /// Monsters new to the map: one sunk in the terrain, or a little above
     /// it, stands on it before it does anything (it may sleep for long).
     pub fn settle_new(&mut self, cx: &mut Cx, monsters: &[Handle]) {
-        if cx.grid.terrain().is_none() || self.settled == monsters {
+        if cx.grid.monster_terrain().is_none() || self.settled == monsters {
             return;
         }
         let known: HashSet<Handle> = self.settled.drain(..).collect();

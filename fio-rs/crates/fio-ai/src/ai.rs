@@ -376,7 +376,7 @@ impl MonsterAi {
                     x = at.x as f64;
                     y = at.y as f64;
                     z = at.z as f64;
-                } else if cx.grid.terrain().is_some() {
+                } else if cx.grid.monster_terrain().is_some() {
                     y = self.landed(cx, monster, flying, from, v3(x, y, z)).y as f64;
                 }
                 set_pos(cx.world, monster, [x, y, z]);
@@ -1247,7 +1247,7 @@ impl MonsterAi {
             }
             // A hillside too steep for them stops them as a wall does: each
             // step, then the slides of those it (or a wall) stopped.
-            if cx.grid.terrain().is_some() {
+            if cx.grid.monster_terrain().is_some() {
                 for c in 0..3 {
                     let ask: Vec<usize> =
                         (0..km).filter(|&j| (0..c).all(|b| blocked[b * km + j]) && !blocked[c * km + j]).collect();
@@ -1343,7 +1343,7 @@ impl MonsterAi {
         }
 
         // ---- On the terrain where they are now ----
-        if cx.grid.terrain().is_some() {
+        if cx.grid.monster_terrain().is_some() {
             let walked: Vec<usize> = (0..k).filter(|&i| stepped[i]).collect();
             let table = &self.table;
             let now = fio_par::map_range(walked.len(), terrain::PARALLEL_MIN, |a| {
