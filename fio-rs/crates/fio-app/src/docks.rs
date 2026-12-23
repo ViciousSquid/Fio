@@ -133,9 +133,46 @@ pub struct Docks {
     pub assets_frac: f32,
     /// Hammer: where the cross between the views is, across and down (0..1).
     pub cross: [f32; 2],
-    /// Navigation's Expand: Properties has the Asset Browser's room too
-    /// ([`Docks::widen`]). Not saved.
+    /// The Navigation tab is in front, and expanded: Properties has the
+    /// Asset Browser's room too ([`Docks::widen`]).
     pub expanded: bool,
+    /// What the user chose for it, and the sizes dragged to there.
+    pub navigation: Wide,
+}
+
+/// The Navigation tab's size, kept with the arrangement: expanded or shrunk
+/// and, expanded, its own [`Docks::col_frac`], `row_frac` and `assets_frac`
+/// once they were dragged (until then the arrangement's). Shrunk, it is as
+/// big as Properties is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wide {
+    pub on: bool,
+    pub fracs: [Option<f32>; 3],
+}
+
+impl Default for Wide {
+    fn default() -> Wide {
+        Wide { on: true, fracs: [None; 3] }
+    }
+}
+
+impl Wide {
+    fn to_value(self) -> String {
+        let f = self.fracs.map(|f| f.map_or("-".into(), |f| format!("{f}")));
+        format!("{},{}", if self.on { "expanded" } else { "shrunk" }, f.join(","))
+    }
+
+    fn parse(v: &str) -> Option<Wide> {
+        let parts: Vec<&str> = v.split(',').map(str::trim).collect();
+        let [on, fracs @ ..] = &parts[..] else { return None };
+        let on = match *on {
+            "expanded" => true,
+            "shrunk" => false,
+            _ => return None,
+        };
+        let frac = |i: usize| fracs.get(i)?.parse().ok().filter(|v: &f32| v.is_finite()).map(|v| v.clamp(0.1, 0.9));
+        Some(Wide { on, fracs: [frac(0), frac(1), frac(2)] })
+    }
 }
 
 /// `[Layout] toolbar`: the tool strip's place (the native editor's own key;
@@ -248,6 +285,7 @@ impl Docks {
             assets_frac: 600.0 / 900.0,
             cross: [0.5; 2],
             expanded: false,
+            navigation: Wide::default(),
         };
         for a in AREAS {
             d.current[a as usize] = d.tabs(a).first().copied();
@@ -419,6 +457,7 @@ impl Docks {
     pub fn arrange(&self, full: Rect) -> Arranged {
         let mut areas = [None; 5];
         let mut handles = Vec::new();
+        let [col_frac, row_frac, assets_frac] = self.fracs();
         let has = |a: Area| !self.tabs(a).is_empty();
         let mut x0 = full.min.x;
         if has(Area::Left) {
@@ -435,7 +474,7 @@ impl Docks {
         let (centre, right) = match (centre_col, right_col) {
             (true, true) => {
                 let w = (rest.width() - SEPARATOR).max(0.0);
-                let a = (w * self.col_frac).clamp(MIN_AREA.min(w * 0.5), (w - MIN_AREA).max(w * 0.5));
+                let a = (w * col_frac).clamp(MIN_AREA.min(w * 0.5), (w - MIN_AREA).max(w * 0.5));
                 let split = rest.min.x + a;
                 handles.push((Handle::Columns, Rect::from_min_max(pos2(split, rest.min.y), pos2(split + SEPARATOR, rest.max.y))));
                 (
@@ -451,7 +490,7 @@ impl Docks {
             match (has(Area::Centre), has(Area::Bottom)) {
                 (true, true) => {
                     let h = (col.height() - SEPARATOR).max(0.0);
-                    let a = (h * self.assets_frac).clamp(MIN_AREA.min(h * 0.5), (h - MIN_AREA).max(h * 0.5));
+                    let a = (h * assets_frac).clamp(MIN_AREA.min(h * 0.5), (h - MIN_AREA).max(h * 0.5));
                     let split = col.min.y + a;
                     handles.push((Handle::Assets, Rect::from_min_max(pos2(col.min.x, split), pos2(col.max.x, split + SEPARATOR))));
                     areas[Area::Centre as usize] = Some(Rect::from_min_max(col.min, pos2(col.max.x, split)));
@@ -466,7 +505,7 @@ impl Docks {
             match (has(Area::Right), has(Area::Below)) {
                 (true, true) => {
                     let h = (col.height() - SEPARATOR).max(0.0);
-                    let a = (h * self.row_frac).clamp(MIN_AREA.min(h * 0.5), (h - MIN_AREA).max(h * 0.5));
+                    let a = (h * row_frac).clamp(MIN_AREA.min(h * 0.5), (h - MIN_AREA).max(h * 0.5));
                     let split = col.min.y + a;
                     handles.push((Handle::Rows, Rect::from_min_max(pos2(col.min.x, split), pos2(col.max.x, split + SEPARATOR))));
                     areas[Area::Right as usize] = Some(Rect::from_min_max(col.min, pos2(col.max.x, split)));
@@ -527,6 +566,25 @@ impl Docks {
         }
     }
 
+    /// `col_frac`, `row_frac` and `assets_frac` as they are now.
+    fn fracs(&self) -> [f32; 3] {
+        let usual = [self.col_frac, self.row_frac, self.assets_frac];
+        if !self.expanded || self.expands_over().is_none() {
+            return usual;
+        }
+        std::array::from_fn(|i| self.navigation.fracs[i].unwrap_or(usual[i]))
+    }
+
+    /// One of them, dragged: expanded and shrunk each keep their own.
+    fn set_frac(&mut self, i: usize, to: f32) {
+        let to = to.clamp(0.1, 0.9);
+        if self.expanded && self.expands_over().is_some() {
+            self.navigation.fracs[i] = Some(to);
+        } else {
+            *[&mut self.col_frac, &mut self.row_frac, &mut self.assets_frac][i] = to;
+        }
+    }
+
     /// A separator dragged to `at` (the pointer), within `full`.
     pub fn drag_handle(&mut self, h: Handle, at: egui::Pos2, full: Rect) {
         let arr = self.arrange(full);
@@ -536,7 +594,7 @@ impl Docks {
                 if let (Some(c), Some(r)) = (arr.areas[1].or(arr.areas[4]), arr.areas[2].or(arr.areas[3])) {
                     let w = r.max.x - c.min.x - SEPARATOR;
                     if w > 0.0 {
-                        self.col_frac = ((at.x - c.min.x) / w).clamp(0.1, 0.9);
+                        self.set_frac(0, (at.x - c.min.x) / w);
                     }
                 }
             }
@@ -544,7 +602,7 @@ impl Docks {
                 if let (Some(t), Some(b)) = (arr.areas[2], arr.areas[3]) {
                     let h = b.max.y - t.min.y - SEPARATOR;
                     if h > 0.0 {
-                        self.row_frac = ((at.y - t.min.y) / h).clamp(0.1, 0.9);
+                        self.set_frac(1, (at.y - t.min.y) / h);
                     }
                 }
             }
@@ -559,7 +617,7 @@ impl Docks {
                 if let (Some(t), Some(b)) = (arr.areas[1], arr.areas[4]) {
                     let h = b.max.y - t.min.y - SEPARATOR;
                     if h > 0.0 {
-                        self.assets_frac = ((at.y - t.min.y) / h).clamp(0.1, 0.9);
+                        self.set_frac(2, (at.y - t.min.y) / h);
                     }
                 }
             }
@@ -710,11 +768,21 @@ impl Docks {
         }
     }
 
+    fn navigation_key(&self) -> &'static str {
+        match self.layout {
+            ViewLayout::Radiant => "navigation",
+            ViewLayout::Hammer => "navigation_hammer",
+        }
+    }
+
     /// Read the `[Layout]` keys from settings.ini's text.
     pub fn load_ini(&mut self, text: &str) {
         use crate::settings::{get_ini, parse_bool};
         if let Some(v) = get_ini(text, LAYOUT_SECTION, self.docks_key()) {
             self.apply_value(&v);
+        }
+        if let Some(w) = get_ini(text, LAYOUT_SECTION, self.navigation_key()).and_then(|v| Wide::parse(&v)) {
+            self.navigation = w;
         }
         if let Some(t) = get_ini(text, LAYOUT_SECTION, TOOLBAR_KEY).and_then(|v| ToolbarPlace::parse(&v)) {
             self.toolbar = t;
@@ -738,6 +806,7 @@ impl Docks {
         };
         let t = set_ini(&t, LAYOUT_SECTION, SCENE_WIDTH_KEY, &format!("{}", self.scene_w.round() as i64));
         let t = set_ini(&t, LAYOUT_SECTION, TOOLBAR_KEY, &self.toolbar.to_value());
+        let t = set_ini(&t, LAYOUT_SECTION, self.navigation_key(), &self.navigation.to_value());
         set_ini(&t, LAYOUT_SECTION, self.docks_key(), &self.to_value())
     }
 }
@@ -816,6 +885,35 @@ mod tests {
         // With no Asset Browser there is nothing to take.
         d.close(DockId::Assets);
         assert_eq!(d.expands_over(), None);
+    }
+
+    /// Expanded and shrunk each keep the size they were dragged to, through
+    /// a restart; expanded is how it starts.
+    #[test]
+    fn navigation_remembers_its_size() {
+        for (layout, handle, at) in [(ViewLayout::Radiant, Handle::Rows, pos2(900.0, 300.0)), (ViewLayout::Hammer, Handle::Columns, pos2(700.0, 400.0))] {
+            let mut d = Docks::new(layout);
+            assert!(d.navigation.on, "expanded from the first time");
+            let usual = d.arrange(full());
+            d.expanded = true;
+            d.drag_handle(handle, at, full());
+            let wide = d.arrange(full());
+            assert_ne!(wide, usual);
+            d.expanded = false;
+            assert_eq!(d.arrange(full()), usual, "Properties and the Asset Browser are as they were");
+            // Dragged there, the other keeps its own.
+            d.drag_handle(handle, at + egui::vec2(60.0, 60.0), full());
+            let usual = d.arrange(full());
+            d.expanded = true;
+            assert_eq!(d.arrange(full()), wide);
+            d.navigation.on = false;
+            let mut e = Docks::new(layout);
+            e.load_ini(&d.store_ini(""));
+            assert!(!e.navigation.on && !e.expanded);
+            assert_eq!(e.arrange(full()), usual);
+            e.expanded = true;
+            assert_eq!(e.arrange(full()), wide);
+        }
     }
 
     #[test]

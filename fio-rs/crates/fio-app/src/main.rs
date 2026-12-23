@@ -125,9 +125,12 @@ mod logic_wizard_ui;
 mod nav_bar;
 mod nav_draw;
 mod nav_edit;
+mod nav_guide;
 mod nav_panel;
 mod nav_play;
 mod nav_ui;
+#[cfg(test)]
+mod nav_ui_tests;
 mod owner;
 mod packages_ui;
 mod page_wants;

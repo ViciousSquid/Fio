@@ -49,6 +49,7 @@ const COLLISION_NOTE: &str = "Collision uses a rough triangle mesh of the surfac
      stays open. See it with the showcollision console command.";
 const BEND_NOTE: &str = "Right-click a curve and choose Bend (or press B). Drag the green handle in a 2D view to wrap the curve \
      round the circle; drag the circle to move it. Enter keeps the bend; Esc puts the curve back.";
+const BEND_TIP: &str = "Wrap the selected curve round a circle, as a pipe is bent: drag the green handle in a 2D view";
 const BEND_HINT: &str = "Drag the green handle in a 2D view   Drag the circle to slide it, scroll or ↑ ↓ to resize (or change \
      the grid size)   Tab: other side   Enter: keep   Esc: cancel";
 const REDISPERSE: [(&str, Along, bool); 4] = [
@@ -92,7 +93,11 @@ pub(crate) struct CurvesWin {
     held: Option<Held>,
     /// Bend's tip was closed (until the next bend).
     tip_closed: bool,
-    /// The curve the 3D view's right-click menu is for.
+    /// The panel's tab in the Properties dock is the one shown.
+    pub(crate) tab: bool,
+    /// The panel is in a window of its own (`set_curves_panel_floating`).
+    float: bool,
+    /// The curve, or the brush, the 3D view's right-click menu is for.
     menu3d: Option<Handle>,
     /// The press a panel field's drag began with (`Editor::burst`).
     run: u64,
@@ -158,6 +163,20 @@ fn shape_icon(p: &egui::Painter, r: Rect, kind: &str) {
             }
         }
     }
+}
+
+/// A pipe bent round a former.
+fn bend_icon(p: &egui::Painter, r: Rect) {
+    let s = r.width();
+    let c = r.min + vec2(0.30 * s, 0.70 * s);
+    let arc = |radius: f32| (0..=12).map(|i| c + radius * s * egui::Vec2::angled(-(i as f32) / 12.0 * std::f32::consts::FRAC_PI_2)).collect::<Vec<_>>();
+    for radius in [0.36, 0.62] {
+        p.add(Shape::line(arc(radius), Stroke::new(1.5, Color32::WHITE)));
+    }
+    for (a, b) in [((0.36, 0.0), (0.62, 0.0)), ((0.0, -0.36), (0.0, -0.62))] {
+        p.line_segment([c + vec2(a.0 * s, a.1 * s), c + vec2(b.0 * s, b.1 * s)], Stroke::new(1.5, Color32::WHITE));
+    }
+    p.circle_filled(c, 0.12 * s, Color32::from_rgb(79, 209, 58));
 }
 
 /// A button with a shape's icon, `size` across.
@@ -260,7 +279,39 @@ impl App {
     /// `toggle` of the tool strip's Curves button: `open_curves_panel`,
     /// closed again by a second press.
     pub(crate) fn set_curves_panel(&mut self, open: bool) {
+        if !open && self.ui.curves.open {
+            // Closing the panel keeps a bend in progress.
+            self.bend(BendCommand::End { keep: true });
+        }
         self.ui.curves.open = open;
+        self.ui.curves.tab = false;
+        if open && !self.ui.curves.float {
+            use fio_app::docks::DockId;
+            self.nav_put_by(true);
+            self.ui.curves.tab = true;
+            self.ui.docks.set_visible(DockId::Properties, true);
+            self.ui.docks.select(DockId::Properties);
+        }
+    }
+
+    /// The panel has a tab in the Properties dock.
+    pub(crate) fn curves_docked(&self) -> bool {
+        self.ui.curves.open && !self.ui.curves.float
+    }
+
+    /// The panel can be seen: its window, or its tab in front.
+    pub(crate) fn curves_seen(&self) -> bool {
+        self.ui.curves.open && (self.ui.curves.float || self.ui.curves.tab)
+    }
+
+    /// The panel as the Properties dock's page.
+    pub(crate) fn curves_page(&mut self, ui: &mut egui::Ui, r: Rect) {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r.shrink2(vec2(4.0, 0.0))), |ui| {
+            egui::ScrollArea::vertical().id_salt("curves").auto_shrink(false).show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - 8.0);
+                self.curves_panel(ui);
+            });
+        });
     }
 
     /// Carry out a curve's right-click action on `curve`, selecting it first.
@@ -330,8 +381,22 @@ impl App {
         let view = self.active_2d_view();
         self.edit_now(Command::Curve(CurveCommand::Bend(BendCommand::Begin { view })));
         if self.ed.bending().is_some() {
-            self.ui.curves.open = true;
+            self.set_curves_panel(true);
             self.ui.curves.tip_closed = false;
+            self.show_bend_view(view);
+        }
+    }
+
+    /// A curve seen end-on (an upright cylinder from the Top) has no circle
+    /// to drag in `view`: the 2D views' tab goes to one that shows it.
+    fn show_bend_view(&mut self, view: ViewKind) {
+        let Some(b) = self.ed.bending() else { return };
+        if self.ui.settings.layout != fio_app::settings::ViewLayout::Radiant || b.gizmo(view).is_some() {
+            return;
+        }
+        let shows = |active: bool| (0..3).find(|&t| b.gizmo(ViewKind::ALL[crate::ui::TAB_VIEWS[t]]).is_some_and(|g| g.active || !active));
+        if let Some(t) = shows(true).or_else(|| shows(false)) {
+            self.ui.tab = t;
         }
     }
 
@@ -606,20 +671,31 @@ impl App {
             self.ui.curves.menu3d = ptr.and_then(|p| {
                 let (o, d) = ray(p);
                 let (h, _) = fio_editor::pick::pick_face(&self.ed.world, o, d, |o| self.ed.view_hidden.contains(&o))?;
-                self.ed.world.brushes.record(h).filter(|r| patch::is_curve(r)).map(|_| h)
+                let rec = self.ed.world.brushes.record(h)?;
+                // A brush as in the 2D views: a selected one, not locked.
+                let brush = self.ed.selection.contains(&ObjectRef::Brush(h)) && !rec.get("lock").is_some_and(Value::truthy);
+                (patch::is_curve(rec) || brush).then_some(h)
             });
+            self.read_convert_style();
         }
         if let Some(h) = self.ui.curves.menu3d {
-            let mut act = None;
+            let (mut act, mut to_curve) = (None, None);
             resp.context_menu(|ui| {
                 qt::menu(ui);
-                if let Some(rec) = self.ed.world.brushes.record(h) {
-                    act = curve_menu(ui, rec);
+                match self.ed.world.brushes.record(h) {
+                    Some(rec) if patch::is_curve(rec) => act = curve_menu(ui, rec),
+                    Some(_) => to_curve = self.brush_to_curve_menu(ui),
+                    None => {}
                 }
                 qt::menu_strip(ui, qt::MENU_STRIP);
             });
             if let Some(a) = act {
                 self.run_curve_act(h, a);
+            }
+            if let Some(kind) = to_curve {
+                self.edit_now(Command::Select(vec![ObjectRef::Brush(h)]));
+                self.create_curve(kind, (3, 3));
+                self.ui.curves.menu3d = None;
             }
         }
         match self.ui.curves.held {
@@ -663,7 +739,8 @@ impl App {
     /// and its close button.
     fn bend_tip(&mut self, painter: &egui::Painter, rect: Rect, ptr: Option<Pos2>, pressed: bool) -> bool {
         let Some(text) = self.ed.bending().filter(|_| !self.ui.curves.tip_closed).map(|b| b.tip()) else { return false };
-        let tip = crate::view_tip::Tip { title: "BEND", text: &text, hint: BEND_HINT, top: 28.0, centred: false };
+        let top = self.strip_rect(rect).map_or(28.0, |s| (s.max.y - rect.min.y + 6.0).max(28.0));
+        let tip = crate::view_tip::Tip { title: "BEND", text: &text, hint: BEND_HINT, top, centred: false };
         let hot = crate::view_tip::paint(painter, rect, ptr, &tip);
         if hot && pressed {
             self.ui.curves.tip_closed = true;
@@ -696,12 +773,13 @@ impl App {
 
     pub(crate) fn curves_window(&mut self, ctx: &egui::Context) {
         self.curve_dialog(ctx);
-        if !self.ui.curves.open {
+        if !self.ui.curves.open || !self.ui.curves.float {
             return;
         }
         let mut open = true;
         let tall = 720.0f32.min(ctx.content_rect().height() - 90.0);
-        let at = self.beside_3d(ctx, vec2(W, tall));
+        // Over the 3D view: the 2D views are where a curve is worked on.
+        let at = self.ui.view3d.map_or(pos2(60.0, 60.0), |v| v.min + vec2(12.0, 12.0));
         egui::Window::new("Curves")
             .open(&mut open)
             .default_pos(at)
@@ -711,9 +789,7 @@ impl App {
             .vscroll(true)
             .show_dialog(ctx, |ui| self.curves_panel(ui));
         if !open {
-            // Closing the panel keeps a bend in progress.
-            self.ui.curves.open = false;
-            self.bend(BendCommand::End { keep: true });
+            self.set_curves_panel(false);
         }
     }
 
@@ -729,7 +805,22 @@ impl App {
                 format!("Editing {name}.")
             }
         };
-        ui.label(egui::RichText::new(hint).color(dim));
+        let r = row(ui, 1)[0];
+        let c = qt::columns(r, &[None, Some(64.0), Some(64.0)], 6.0);
+        ui.put(c[0], egui::Label::new(egui::RichText::new(hint).color(dim)).truncate().halign(egui::Align::Min));
+        let (word, tip) = match self.ui.curves.float {
+            true => ("Dock", "Put the Curves panel back in the Properties pane"),
+            false => ("Float", "Open the Curves panel in a window of its own"),
+        };
+        if button(ui, c[1], word, tip) {
+            self.ui.curves.float = !self.ui.curves.float;
+            self.set_curves_panel(true);
+        }
+        if button(ui, c[2], "Close", "Close the Curves panel") {
+            self.set_curves_panel(false);
+        }
+        // While bending, its fields first: nothing to scroll for.
+        self.bend_fields(ui);
         group(ui, "Type", |ui| {
             let w = (ui.available_width() - 12.0) / 3.0;
             ui.horizontal(|ui| {
@@ -762,9 +853,15 @@ impl App {
                 }
                 let id = ui.scope_id().with("redisperse");
                 qt::combo(ui, r[1], id, &mut self.ui.curves.redisperse, &REDISPERSE.map(|r| r.0));
+                if self.ed.bending().is_none() {
+                    let r = row(ui, 1)[0];
+                    if button(ui, r, "Pipe Bender (B)", BEND_TIP) {
+                        self.start_bend();
+                    }
+                    bend_icon(ui.painter(), Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(20.0, 20.0)));
+                }
             });
         });
-        self.bend_fields(ui);
         ui.add_enabled_ui(shown.is_some(), |ui| {
             group(ui, "Control Points", |ui| self.point_fields(ui, shown.as_ref()));
             group(ui, "Patch Settings", |ui| self.patch_fields(ui, shown.as_ref()));
@@ -1043,4 +1140,30 @@ fn draw_bend(p: &egui::Painter, (g, centre, radius, handle): &(fio_editor::curve
     let at = handle + way * (HANDLE_SIZE + 6.0 + way.x.abs() * half.x + way.y.abs() * half.y) - half;
     p.galley_with_override_text_color(at + vec2(1.0, 1.0), t.clone(), Color32::from_black_alpha(160));
     p.galley(at, t, Color32::WHITE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The panel is a tab of Properties, off the 2D views; a bend begun
+    /// where the curve is seen end-on turns to a view that shows its circle.
+    #[test]
+    fn the_panel_is_a_tab_and_a_bend_can_be_seen() {
+        let mut a = crate::console_tests::app("curves-tab");
+        a.ui.settings.layout = fio_app::settings::ViewLayout::Radiant;
+        a.create_curve("cylinder", (3, 3));
+        a.ui.tab = 0;
+        a.start_bend();
+        assert!(a.ed.bending().is_some_and(|b| b.gizmo(ViewKind::Top).is_none()));
+        assert!(a.ui.tab != 0 && a.ed.bending().unwrap().gizmo(a.active_2d_view()).is_some());
+        assert!(a.curves_docked() && a.curves_seen());
+        a.open_navigation(true);
+        assert!(!a.curves_seen() && a.ui.curves.open, "behind Navigation, still there");
+        a.set_curves_panel(true);
+        assert!(a.curves_seen() && !a.ui.nav.tab);
+        a.set_curves_panel(false);
+        a.sim_home();
+        assert!(!a.curves_docked() && a.ed.bending().is_none());
+    }
 }

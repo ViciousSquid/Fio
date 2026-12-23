@@ -211,6 +211,10 @@ pub(crate) struct NavUi {
     pub at: usize,
     /// The note is put away until the next one is asked for.
     pub quiet: bool,
+    /// "Start here" was asked for.
+    pub guide: bool,
+    /// Delete was pressed with nothing chosen.
+    pub ask_delete: bool,
     work: Option<Receiver<Vec<Suggestion>>>,
     /// What `advice` was worked out from, and since when that has changed.
     advised: Option<Seen>,
@@ -338,18 +342,18 @@ impl App {
         nav.quiet = false;
         (nav.hold, nav.menu, nav.join, nav.route) = (None, None, None, None);
         nav.ends.clear();
-        self.ui.docks.expanded &= open;
+        self.ui.curves.tab &= !open;
         if open {
             self.ui.docks.set_visible(fio_app::docks::DockId::Properties, true);
             self.ui.docks.select(fio_app::docks::DockId::Properties);
         }
     }
 
-    /// Another tab is wanted (`by`): Navigation's makes way.
+    /// Another tab is wanted (`by`): Navigation's, or Curves', makes way.
     pub(crate) fn nav_put_by(&mut self, by: bool) {
+        self.ui.curves.tab &= !by;
         if by && self.ui.nav.tab {
             self.ui.nav.tab = false;
-            self.ui.docks.expanded = false;
         }
     }
 

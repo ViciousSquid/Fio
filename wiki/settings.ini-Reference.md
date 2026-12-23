@@ -158,6 +158,7 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 | `property_editor_tooltips` | bool | `True` | `True` | Settings > Editor > Tooltips > **Property Editor** | Tooltips on the Property Editor. |
 | `toolbar_tooltips` | bool | `True` | `True` | Settings > Editor > Tooltips > **Toolbar** | Tooltips on the toolbar. |
 | `texture_lock` | bool | `True` | absent | Asset Browser > Textures > the padlock | On, textures go with their brush and stretch as it is resized; off, they stay where they are. |
+| `navigation_guide` | bool | `True` | absent | Navigation tab > Start here > **Don't show this again** | *New in 4.0.* **Start here** opens by itself with the Navigation tab. Off, the **?** button still opens it. |
 | `autosave_enabled` | bool | | `True` | Settings > Editor > **Enable Autosave** | Autosave the open map on a timer |
 | `autosave_interval` | int, minutes | | `10` | Settings > Editor > **Interval (min)** (5–60) | Autosave interval. The Settings window shows (and saves) one below 5 as 5 |
 | `cache_limit_mb` | int, MB | | `1024` | Settings > Editor > Cache > **Max size** | How large the disk caches may be. The least recently used files go first |
@@ -172,6 +173,7 @@ Written when the layout is saved (**View > Save Layout**, or closing Fio). See [
 | :--- | :--- | :--- | :--- |
 | `docks` | | — | *New in 4.0.* Where each panel is, whether it shows, and the sizes between them |
 | `toolbar` | | right | *New in 4.0.* Where the toolbar is: right, top, bottom, or floating at a place |
+| `navigation`, `navigation_hammer` | | expanded | *New in 4.0.* The Navigation tab's size in the Radiant and the Hammer layout: `expanded` or `shrunk`, then the three sizes dragged to (`-` where none was) |
 | `scene_hierarchy_collapsed` | `False` | `False` | Whether the [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy) dock is collapsed |
 | `scene_hierarchy_width` | `150` | `200` | Its width in pixels |
 

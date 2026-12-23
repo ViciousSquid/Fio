@@ -128,3 +128,22 @@ fn the_2d_menu_tells_a_curve_from_a_brush() {
     let t = ed.convert_targets(ViewKind::Top, [on.x, on.z], 1.0);
     assert_eq!((t.curve, t.brush), (None, None));
 }
+
+/// A floor made after the selected brush, and under it in the view, does not
+/// take its menu (the cylinder, bevel and mesh buttons).
+#[test]
+fn a_later_floor_does_not_hide_a_selected_brushs_menu() {
+    let doc = r#"{"version":5,"brushes":[{"pos":[0,64,0],"size":[128,128,128]},{"pos":[0,-8,0],"size":[1024,16,1024]}],"things":[]}"#;
+    let mut ed = Editor::load_doc(
+        &fio_json::parse(doc).unwrap(),
+        fio_editor::default_registry(None),
+        fio_entities::EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let (block, floor) = (ed.world.brushes.handle(0), ed.world.brushes.handle(1));
+    for (chosen, at, want) in [(block, 0.0, Some(block)), (floor, 0.0, Some(floor)), (block, 300.0, None)] {
+        ed.apply(&Command::Select(vec![fio_world::ObjectRef::Brush(chosen)]));
+        assert_eq!(ed.convert_targets(ViewKind::Top, [at, at], 1.0).brush, want);
+    }
+}

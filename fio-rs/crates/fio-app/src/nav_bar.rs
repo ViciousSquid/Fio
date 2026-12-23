@@ -256,12 +256,13 @@ impl App {
                     }
                     let nav = &mut self.ui.nav;
                     nav.tool = t;
-                    (nav.join, nav.route) = (None, None);
+                    (nav.join, nav.route, nav.ask_delete) = (None, None, false);
                     nav.ends.clear();
                 }
                 None => {
                     if !self.nav_delete() {
-                        self.ui.status = "Choose the nodes or links to delete first".into();
+                        self.ui.nav.ask_delete = true;
+                        self.ui.nav.quiet = true;
                     }
                 }
             }
@@ -360,7 +361,15 @@ impl App {
             return;
         }
         let path = matches!(self.ui.nav.on, Some(On::Path(..)));
-        if let Some((lead, say)) = tip(self.ui.nav.tool, path, self.ui.nav.ends.len()) {
+        let nav = &self.ui.nav;
+        let tool = match nav.route {
+            _ if nav.ask_delete && nav.picked.is_empty() => Some(("Delete:", "choose nodes or links first: click one, or drag a box round several.")),
+            Some(None) => Some(("Test route:", "there is no way between them. Press again to try another.")),
+            // (Select's makes way for a suggestion's note, and for what is chosen.)
+            _ if nav.tool == Tool::Select && (!nav.picked.is_empty() || self.nav_told().is_some()) => None,
+            _ => tip(nav.tool, path, nav.ends.len()),
+        };
+        if let Some((lead, say)) = tool {
             self.nav_tip(ui, clear, lead, say);
         }
         let Some(s) = self.nav_told().cloned() else { return };
