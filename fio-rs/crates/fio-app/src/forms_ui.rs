@@ -58,8 +58,14 @@ pub(crate) struct FormState {
     pub cycle_at: egui::Pos2,
     /// The LogicState table's selected row.
     pub kv_row: Option<usize>,
+    /// The LogicState's values in Play, as they were when the page was built
+    /// or refreshed.
+    pub live: Option<fio_logic::values::StateMap>,
     /// "Refresh Live Values" asked for the page again.
     pub refresh: bool,
+    /// What "Hurts on contact" was before Props was ticked; kept while the
+    /// page shows the same object.
+    pub hurt_before: Option<bool>,
     /// Sections folded shut, by title.
     pub collapsed: std::collections::HashSet<&'static str>,
     /// One component of a list was typed (`update_object_prop(component=)`):
@@ -227,9 +233,8 @@ fn pair(ui: &mut egui::Ui, line: &[(&Field, bool)], b: &mut Map, st: &mut FormSt
                 }
             } else if let Field::Pick { key, label, items, tip: t } = **f {
                 label_cell(ui, label, *enabled);
-                let names: Vec<String> = items.iter().map(|s| s.to_string()).collect();
                 let w = (from + w * 0.5 - ui.cursor().min.x).clamp(84.0, 160.0);
-                if let Some(v) = pick_in(ui, ("pick", key), w, forms::text_of(b, key, "").trim(), &names, "", *enabled, t) {
+                if let Some(v) = name_box(ui, st, key, w, forms::text_of(b, key, "").trim(), items, *enabled, t) {
                     put(st.thing, b, key, Value::Str(v), refused);
                 }
             } else {
@@ -379,16 +384,34 @@ fn room(ui: &egui::Ui) -> f32 {
     ui.available_width().min(ui.clip_rect().max.x - ui.cursor().min.x) - 4.0
 }
 
-/// An editable pick list: `names[0]` is "(none)" (stored ""); the current
-/// value is added when it is none of them, `missing` after it.
-fn pick(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, current: &str, names: &[String], missing: &str, enabled: bool, t: &str) -> Option<String> {
-    let w = room(ui).clamp(140.0, 260.0);
-    pick_in(ui, id, w, current, names, missing, enabled, t)
+/// An editable combo (`setEditable(True)`): a name to type, or to choose
+/// from the list, whose first is "(none)" (stored ""). `Some` when it is
+/// chosen, or typed and done.
+#[allow(clippy::too_many_arguments)]
+fn name_box(ui: &mut egui::Ui, st: &mut FormState, key: &str, w: f32, current: &str, names: &[&str], enabled: bool, t: &str) -> Option<String> {
+    let none = |s: &str| if s.trim() == "(none)" { String::new() } else { s.trim().to_string() };
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+    tip(resp, t);
+    let id = ui.make_persistent_id(("name", key));
+    let mut idx = names.iter().position(|n| none(n) == current).unwrap_or(usize::MAX);
+    // The list's own frame and arrow; what it shows is the box over it.
+    let chosen = ui.add_enabled_ui(enabled, |ui| crate::qt::edit_combo(ui, r, id, &mut idx, names)).inner;
+    let buf = st.bufs.entry(format!("name:{key}")).or_insert_with(|| current.to_string());
+    if chosen {
+        *buf = none(names[idx]);
+        return Some(buf.clone());
+    }
+    let inner = Rect::from_min_max(r.min + vec2(10.0, 3.0), r.max - vec2(24.0, 3.0));
+    let edit = egui::TextEdit::singleline(buf).id(id.with("text")).frame(egui::Frame::NONE).hint_text("(none)").margin(egui::Margin::ZERO).align(egui::Align2::LEFT_CENTER).text_color(crate::qt::p().text);
+    let e = ui.add_enabled_ui(enabled, |ui| ui.put(inner, edit)).inner;
+    let done = tip(e, t).lost_focus();
+    (done && none(buf) != current).then(|| none(buf))
 }
 
-/// [`pick`], `w` wide.
-#[allow(clippy::too_many_arguments)]
-fn pick_in(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, w: f32, current: &str, names: &[String], missing: &str, enabled: bool, t: &str) -> Option<String> {
+/// A pick list: `names[0]` is "(none)" (stored ""); the current value is
+/// added when it is none of them, `missing` after it.
+fn pick(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, current: &str, names: &[String], missing: &str, enabled: bool, t: &str) -> Option<String> {
+    let w = room(ui).clamp(140.0, 260.0);
     let mut shown: Vec<String> = names.to_vec();
     if !current.is_empty() && !names.iter().any(|n| n == current) {
         shown.push(format!("{current}{missing}"));
@@ -588,6 +611,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Choice { key, label, items, default, tip: t } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, default);
+            let items: Vec<&(&str, &str)> = items.iter().filter(|(s, _)| key != "spawn_type" || st.lists.tidy || !s.starts_with("Tidy")).collect();
             let known = items.iter().position(|(s, shown)| s.eq_ignore_ascii_case(current.trim()) || *shown == current);
             let mut shown: Vec<&str> = items.iter().map(|(_, s)| *s).collect();
             // A value that is none of them is shown as it is (Python shows
@@ -693,6 +717,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
                 if reset && ui.add_enabled(enabled, egui::Button::new("Reset")).on_hover_text("No tint: textures as they are, a plain brush the default grey").clicked() {
                     put(st.thing, b, "colour", forms::floats([0.8, 0.8, 0.8]), refused);
+                    st.own.push("colour");
                 }
             });
         }
@@ -708,7 +733,11 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                             .filter(|a| if *a == actor { !ticked } else { on.contains(a) })
                             .map(|a| Value::Str((*a).into()))
                             .collect();
-                        put(st.thing, b, key, Value::Array(list), refused);
+                        if key == "trigger_filters" {
+                            forms::set_trigger_filters(b, Value::Array(list), &mut st.hurt_before);
+                        } else {
+                            put(st.thing, b, key, Value::Array(list), refused);
+                        }
                     }
                 }
             });
@@ -724,12 +753,9 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             if names.is_empty() {
                 names.push("(none)");
             }
-            if !current.is_empty() && !names.contains(&current.as_str()) {
-                names.push(current.as_str());
-            }
-            let mut idx = if current.is_empty() { 0 } else { names.iter().position(|n| *n == current).unwrap_or(0) };
-            if combo(ui, ("path", key), wide.min(260.0), &mut idx, &names, enabled) {
-                let v = if idx == 0 { String::new() } else { names[idx].to_string() };
+            let names: Vec<String> = names.into_iter().map(String::from).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Some(v) = name_box(ui, st, key, wide.min(260.0), current.trim(), &names, enabled, "") {
                 put(st.thing, b, key, Value::Str(v), refused);
             }
         }
@@ -763,6 +789,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             if r.changed() {
                 fio_physics::brush_body::set_mass(b, &Value::Float(kg), &solver);
                 st.mass = Some((forms::number(b, "physics_density", 1.0), kg));
+                st.own.push("physics_density");
             }
         }
         Field::Caustics => {
@@ -852,8 +879,8 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         Field::Pick { key, label, items, tip: t } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, "");
-            let names: Vec<String> = items.iter().map(|s| s.to_string()).collect();
-            if let Some(v) = pick(ui, ("pick", key), current.trim(), &names, "", enabled, t) {
+            let w = room(ui).clamp(140.0, 260.0);
+            if let Some(v) = name_box(ui, st, key, w, current.trim(), items, enabled, t) {
                 put(st.thing, b, key, Value::Str(v), refused);
             }
         }
@@ -943,11 +970,12 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         }
         Field::Cutscene => {
             label_cell(ui, "Cutscene File", enabled);
-            let mut names = vec!["(none)".to_string()];
-            names.extend(st.lists.cutscenes.iter().cloned());
+            let files = st.lists.cutscenes.clone();
+            let names: Vec<&str> = std::iter::once("(none)").chain(files.iter().map(String::as_str)).collect();
             let current = forms::text_of(b, "cutscene_file", "").replace('\\', "/");
             let t = "Play this authored cutscene JSON. When set, it takes precedence over Path Target.";
-            if let Some(v) = pick(ui, "cutscene_file", current.trim(), &names, "", enabled, t) {
+            let w = room(ui).clamp(140.0, 260.0);
+            if let Some(v) = name_box(ui, st, "cutscene_file", w, current.trim(), &names, enabled, t) {
                 put(st.thing, b, "cutscene_file", Value::Str(v), refused);
             }
         }
@@ -1883,9 +1911,10 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
             put(st.thing, b, "capacity", Value::Int(c), refused);
         }
     });
-    let rows = forms::state_rows(b);
-    // What the table holds after this frame's edits: (key, value text).
-    let mut table: Vec<(String, String)> = rows.iter().map(|(k, _, v)| (k.clone(), v.clone())).collect();
+    let rows = forms::state_rows(b, st.live.as_ref());
+    // The designer defaults after this frame's edits: (key, value text). A
+    // value Play made is shown, and is one only if it is edited.
+    let mut table: Vec<(String, Option<String>)> = rows.iter().map(|r| (r.key.clone(), r.default.clone())).collect();
     let mut changed = false;
     egui::Frame::NONE.fill(egui::Color32::from_rgb(0x1e, 0x2b, 0x2a)).stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(0x2f, 0x43, 0x40))).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -1896,7 +1925,7 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
                     ui.label(egui::RichText::new(h).color(teal));
                 }
                 ui.end_row();
-                for (i, (key, kind, value)) in rows.iter().enumerate() {
+                for (i, forms::StateRow { key, kind, value, state, .. }) in rows.iter().enumerate() {
                     let selected = st.kv_row == Some(i);
                     let slot = format!("kv:{i}:{key}");
                     let k0 = key.clone();
@@ -1904,6 +1933,7 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
                     if let Some(t) = r {
                         if t != *key {
                             table[i].0 = t;
+                            table[i].1.get_or_insert_with(|| value.clone());
                             changed = true;
                         }
                     }
@@ -1915,15 +1945,16 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
                     let r = ui.allocate_ui(vec2(w, 24.0), |ui| text_field(ui, st, format!("{slot}:v"), || v0, w, "", enabled, "")).inner;
                     if let Some(t) = r {
                         if t != *value {
-                            table[i].1 = t;
+                            table[i].1 = Some(t);
                             changed = true;
                         }
                     }
-                    let state = egui::RichText::new("default").color(egui::Color32::from_rgb(0x88, 0x88, 0x88));
+                    let (state, [r, g, blue], what) = state.shown();
+                    let state = egui::RichText::new(state).color(egui::Color32::from_rgb(r, g, blue));
                     let state = if selected { state.underline() } else { state };
                     if ui
                         .add(egui::Label::new(state).sense(Sense::click()))
-                        .on_hover_text("A designer default. Nothing has written this during play. Click to select the row.")
+                        .on_hover_text(format!("{what} Click to select the row."))
                         .clicked()
                     {
                         st.kv_row = Some(i);
@@ -1937,7 +1968,7 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
         if ui.add_enabled(enabled, egui::Button::new("Add Key")).clicked() {
             if (table.len() as i64) < cap {
                 let existing: Vec<String> = table.iter().map(|(k, _)| k.clone()).collect();
-                table.push((forms::unused_state_key(&existing), "value".into()));
+                table.push((forms::unused_state_key(&existing), Some("value".into())));
                 changed = true;
             } else {
                 refused.push(format!("Logic state store is full ({cap} keys)."));
@@ -1951,10 +1982,62 @@ fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
             }
         }
     });
-    ui.label(egui::RichText::new(format!("{} / {cap} designer keys", rows.len())).italics().small().color(egui::Color32::from_rgb(0x88, 0x88, 0x88)));
+    ui.label(egui::RichText::new(format!("{} / {cap} designer keys", rows.iter().filter(|r| r.default.is_some()).count())).italics().small().color(egui::Color32::from_rgb(0x88, 0x88, 0x88)));
     if changed {
+        let table: Vec<(String, String)> = table.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
         forms::write_back_kv(b, &table);
         // The rows are drawn again from the store: old cells go.
         st.bufs.retain(|k, _| !k.starts_with("kv:"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_typed_or_chosen_from_the_list() {
+        let ctx = egui::Context::default();
+        let mut st = FormState::default();
+        let mut current = String::new();
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>, current: &mut String| {
+            time += 0.2;
+            let (mut at, mut got) = (egui::Pos2::ZERO, None);
+            let input = egui::RawInput { events, time: Some(time), screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 400.0))), ..Default::default() };
+            ctx.run_ui(input, |ui| {
+                at = ui.cursor().min;
+                got = name_box(ui, &mut st, "team", 200.0, current, &["(none)", "1", "2"], true, "");
+            })
+            .textures_delta
+            .clear();
+            if let Some(v) = &got {
+                *current = v.clone();
+            }
+            (at, got)
+        };
+        let click = |p: egui::Pos2| {
+            let press = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            [vec![egui::Event::PointerMoved(p)], vec![press(true)], vec![press(false)]]
+        };
+        let (at, _) = frame(vec![], &mut current);
+        // Typed in the box, done by Enter.
+        for e in click(at + vec2(40.0, 13.0)) {
+            frame(e, &mut current);
+        }
+        frame(vec![egui::Event::Text(" red ".into())], &mut current);
+        let key = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let got: Vec<_> = [vec![key], vec![]].into_iter().filter_map(|e| frame(e, &mut current).1).collect();
+        assert_eq!(got, ["red"]);
+        // The arrow opens the list; its first row is none.
+        for e in click(at + vec2(190.0, 13.0)) {
+            frame(e, &mut current);
+        }
+        frame(vec![], &mut current);
+        let mut got = Vec::new();
+        for e in click(at + vec2(40.0, 26.0 + 4.0 + 16.0)) {
+            got.extend(frame(e, &mut current).1);
+        }
+        assert_eq!(got, [""]);
     }
 }

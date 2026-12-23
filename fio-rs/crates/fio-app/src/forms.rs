@@ -560,6 +560,48 @@ fn set_hurt(b: &mut Map, on: bool) {
     }
 }
 
+/// The trigger's Detection Filters. Ticking Props clears "Hurts on contact"
+/// ([`set`]) and keeps what it was in `before`; unticking it puts that back
+/// (`_disable_trigger_damage_if_props`).
+pub fn set_trigger_filters(b: &mut Map, actors: Value, before: &mut Option<bool>) {
+    let props = |b: &Map| b.get("trigger_filters").and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v.as_str() == Some("props")));
+    let (had, hurt) = (props(b), flag(b, "hurt", false));
+    let _ = set(b, "trigger_filters", actors);
+    match (had, props(b)) {
+        (false, true) => *before = Some(hurt),
+        (true, false) => {
+            if let Some(was) = before.take().filter(|was| *was != flag(b, "hurt", false)) {
+                set_hurt(b, was);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The keys of a brush's edit (`before` to `after`) that go to the rest of
+/// the selection: those Python sends through `update_object_prop`. Written
+/// on this brush alone: what the page says is (`own`), Hurts on contact
+/// (but for the Action's), Needs a key and the values those two bring. The
+/// colour has its own rule: see [`recoloured`].
+pub fn brush_shared_keys(before: &Map, after: &Map, own: &[&str]) -> Vec<(String, Value)> {
+    let changed = |k: &str| before.get(k) != after.get(k);
+    let alone = |k: &str| match k {
+        "colour" | "door_needs_key" => true,
+        "hurt" => !changed("trigger_action"),
+        "hurt_amount" => changed("hurt"),
+        "door_key_name" => changed("door_needs_key"),
+        _ => own.contains(&k),
+    };
+    after.iter().filter(|(k, _)| changed(k) && !alone(k)).map(|(k, v)| (k.to_string(), v.clone())).collect()
+}
+
+/// `_pick_brush_colour` on another selected brush: its record in `colour`,
+/// or None for a kind that takes none.
+pub fn recoloured(brush: &Map, colour: &Value) -> Option<Map> {
+    let mut b = brush.clone();
+    set(&mut b, "colour", colour.clone()).ok().map(|_| b)
+}
+
 /// Set `key` on an entity's properties, with what Python's handler does
 /// besides.
 pub fn set_thing(p: &mut Map, key: &str, value: Value) {
@@ -714,6 +756,8 @@ pub struct Lists {
     pub fonts: Vec<String>,
     /// The map's item definitions (a prop_physics's Item row).
     pub items: Items,
+    /// Tidy is on: a Spawner may make its entities.
+    pub tidy: bool,
 }
 
 impl Lists {
@@ -747,7 +791,7 @@ impl Lists {
             }
         }
         let items = Items::of(world.level_value("items"));
-        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items, places: Vec::new(), meshes: Vec::new() }
+        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items, places: Vec::new(), meshes: Vec::new(), tidy: false }
     }
 
     pub fn places(world: &fio_world::World) -> Vec<String> {
@@ -1808,11 +1852,13 @@ pub const SHAKE: &[Field] = &[Field::Group {
     ],
 }];
 
-/// `sorted(ENTITY_TYPES)`: what a spawner may make.
+/// `sorted(ENTITY_TYPES)`: what a spawner may make, by class name (Tidy's
+/// two are listed only while it is on).
 const SPAWN_TYPES: &[(&str, &str)] = &[
+    ("BigWorld", "BigWorldSettings"),
     ("Decal", "Decal"),
     ("Effect", "Effect"),
-    ("WorldChanger", "LevelChanger"),
+    ("LevelChanger", "WorldChanger"),
     ("Light", "Light"),
     ("LightVolume", "LightVolume"),
     ("LogicCamera", "LogicCamera"),
@@ -1826,9 +1872,13 @@ const SPAWN_TYPES: &[(&str, &str)] = &[
     ("PathNode", "PathNode"),
     ("PlayerStart", "PlayerStart"),
     ("Portal", "Portal"),
+    ("Prop", "Prop"),
     ("ReflectionProbe", "ReflectionProbe"),
     ("Shake", "Shake"),
     ("Speaker", "Speaker"),
+    ("TidyGoal", "TidyGoal"),
+    ("TidyReceptacle", "TidyReceptacle"),
+    ("prop_physics", "prop_physics"),
 ];
 
 /// `_build_spawner_group`: the Spawner group, then Monster Spawn Settings
@@ -2139,19 +2189,58 @@ pub fn capacity(p: &Map) -> i64 {
     }
 }
 
-/// `_state_rows` with no live values (the editor's World is not playing):
-/// (key, type, shown value) of each designer default, by key.
-pub fn state_rows(p: &Map) -> Vec<(String, &'static str, String)> {
+/// A LogicState row's State (`_STATE_COLOURS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateOf {
+    Default,
+    Set,
+    Changed,
+    Runtime,
+}
+
+impl StateOf {
+    /// Its name, colour and tooltip.
+    pub fn shown(self) -> (&'static str, [u8; 3], &'static str) {
+        match self {
+            StateOf::Default => ("default", [0x88, 0x88, 0x88], "A designer default. Nothing has written this during play."),
+            StateOf::Set => ("set", [0x88, 0xFF, 0x88], "Written during play, and equal to the designer default."),
+            StateOf::Changed => ("changed", [0xF0, 0x80, 0x00], "Written during play, and different from the designer default."),
+            StateOf::Runtime => ("runtime", [0x88, 0xAA, 0xFF], "Created during play. This key has no designer default."),
+        }
+    }
+}
+
+/// One key of a LogicState's table: the live value if Play has one, and the
+/// designer default's text if it has one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StateRow {
+    pub key: String,
+    pub kind: &'static str,
+    pub value: String,
+    pub state: StateOf,
+    pub default: Option<String>,
+}
+
+/// `_state_rows`: the designer defaults and Play's `live` values, by key.
+pub fn state_rows(p: &Map, live: Option<&fio_logic::values::StateMap>) -> Vec<StateRow> {
     use fio_logic::values::{format_value, load_json_value, type_of};
-    let Some(data) = p.get("initial_data").and_then(Value::as_object) else { return Vec::new() };
-    let mut rows: Vec<(String, &'static str, String)> = data
-        .iter()
-        .map(|(k, v)| {
-            let sv = load_json_value(v);
-            (k.to_string(), type_of(&sv), format_value(&sv))
-        })
-        .collect();
-    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut rows: Vec<StateRow> = Vec::new();
+    for (k, v) in p.get("initial_data").and_then(Value::as_object).into_iter().flat_map(|d| d.iter()) {
+        let sv = load_json_value(v);
+        let text = format_value(&sv);
+        rows.push(StateRow { key: k.to_string(), kind: type_of(&sv), value: text.clone(), state: StateOf::Default, default: Some(text) });
+    }
+    for (k, v) in live.into_iter().flat_map(|l| l.iter()) {
+        let (kind, value) = (type_of(v), format_value(v));
+        match rows.iter_mut().find(|r| r.key == *k) {
+            Some(r) => {
+                r.state = if r.value == value { StateOf::Set } else { StateOf::Changed };
+                (r.kind, r.value) = (kind, value);
+            }
+            None => rows.push(StateRow { key: k.to_string(), kind, value, state: StateOf::Runtime, default: None }),
+        }
+    }
+    rows.sort_by(|a, b| a.key.cmp(&b.key));
     rows
 }
 
@@ -3603,6 +3692,31 @@ mod tests {
     }
 
     #[test]
+    fn unticking_props_restores_hurts_on_contact() {
+        let list = |a: &[&str]| Value::Array(a.iter().map(|s| Value::Str((*s).into())).collect());
+        for hurt in [true, false] {
+            let mut b = map(&[("hurt", Value::Bool(hurt)), ("hurt_amount", Value::Int(5)), ("trigger_filters", list(&["player"]))]);
+            let (was, mut before) = (b.clone(), None);
+            set_trigger_filters(&mut b, list(&["player", "props"]), &mut before);
+            assert_eq!(b.get("hurt"), Some(&Value::Bool(false)));
+            // Another filter in between changes nothing.
+            set_trigger_filters(&mut b, list(&["player", "props", "monsters"]), &mut before);
+            set_trigger_filters(&mut b, list(&["player"]), &mut before);
+            assert_eq!((b, before), (was, None));
+        }
+    }
+
+    #[test]
+    fn a_spawner_offers_what_the_registry_can_make() {
+        let reg = fio_editor::default_registry(None);
+        for (stored, _) in SPAWN_TYPES {
+            assert!(reg.entity_types().iter().any(|t| t == stored), "{stored}");
+        }
+        let missing: Vec<_> = reg.entity_types().iter().filter(|t| !t.starts_with("Deathmatch") && !SPAWN_TYPES.iter().any(|(s, _)| s == t)).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
     fn actors_parse_as_python_does() {
         let b = map(&[("f", Value::Str("Monsters, prop_physics junk".into()))]);
         assert_eq!(actors(&b, "f", &["player"]), vec!["props", "monsters"]);
@@ -3828,9 +3942,17 @@ mod tests {
         assert_eq!(data.len(), 2, "capacity");
         assert_eq!(data.get("b"), Some(&Value::Int(5)));
         assert_eq!(data.get("a"), Some(&Value::Bool(true)));
-        let shown = state_rows(&p);
-        assert_eq!(shown[0], ("a".to_string(), "bool", "true".to_string()));
-        assert_eq!(shown[1].1, "int");
+        let shown = state_rows(&p, None);
+        assert_eq!((shown[0].key.as_str(), shown[0].kind, shown[0].value.as_str(), shown[0].state), ("a", "bool", "true", StateOf::Default));
+        assert_eq!(shown[1].kind, "int");
+        // In Play: b as it was, a written, n made.
+        let mut live = fio_logic::values::StateMap::new();
+        for (k, v) in [("b", "5"), ("a", "false"), ("n", "1")] {
+            live.insert(k, fio_logic::values::parse_str(v));
+        }
+        let shown: Vec<_> = state_rows(&p, Some(&live)).into_iter().map(|r| (r.key, r.value, r.state, r.default)).collect();
+        let row = |k: &str, v: &str, s, d: Option<&str>| (k.to_string(), v.to_string(), s, d.map(String::from));
+        assert_eq!(shown, [row("a", "false", StateOf::Changed, Some("true")), row("b", "5", StateOf::Set, Some("5")), row("n", "1", StateOf::Runtime, None)]);
         assert_eq!(unused_state_key(&["new_key".into(), "new_key_2".into()]), "new_key_3");
         assert_eq!(capacity(&Map::new()), MAX_PAIRS);
     }
