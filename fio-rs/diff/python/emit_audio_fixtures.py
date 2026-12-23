@@ -21,6 +21,10 @@ stereo, twice: at the file's own rate (``native``: the decoder alone) and at
 the game's 44.1 kHz (``mixed``: decoder and SDL's resampler). Each is
 summarised: length in frames, and per channel the peak, the RMS and the RMS
 over each tenth of a second, as fractions of full scale.
+
+And ``ogg.json``: the same of the tones in ``ogg/`` (made here with ffmpeg
+when they are not there), as pygame plays them: whole, one after another in
+one file, and cut short or damaged in the middle.
 """
 import json
 import math
@@ -223,6 +227,50 @@ def decoded():
     print(f'{len(sounds)} sounds -> {os.path.relpath(path, REPO)}')
 
 
+#: name: (sample rate, ffmpeg's channel layout, each channel's tone in Hz)
+TONES = {'mono': (44100, 'mono', [440]),
+         'stereo': (44100, 'stereo', [440, 660]),
+         'slow': (22050, 'mono', [330]),
+         'six': (44100, '5.1', [440, 660, 550, 60, 770, 880])}
+
+
+def ogg():
+    import subprocess
+    os.environ.setdefault('SDL_AUDIODRIVER', 'dummy')
+    import io
+    import pygame
+    import pygame.sndarray
+    folder = os.path.join(OUT, 'ogg')
+    os.makedirs(folder, exist_ok=True)
+    files = {}
+    for serial, (name, (rate, layout, tones)) in enumerate(TONES.items(), 1):
+        path = os.path.join(folder, name + '.ogg')
+        if not os.path.exists(path):
+            waves = '|'.join(f'0.5*sin(2*PI*{hz}*t)' for hz in tones)
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                            f'aevalsrc={waves}:s={rate}:c={layout}:d=0.5', '-c:a', 'libvorbis',
+                            '-q:a', '1', '-page_duration', '50000', '-serial_offset', str(serial),
+                            '-bitexact', path], check=True)
+        with open(path, 'rb') as f:
+            files[name] = f.read()
+    mono, stereo = files['mono'], files['stereo']
+    files['mono+stereo'] = mono + stereo
+    files['mono+slow'] = mono + files['slow']
+    files['mono+mono'] = mono + mono
+    files['stereo cut'] = stereo[:len(stereo) * 3 // 4]
+    damaged = bytearray(stereo)
+    damaged[len(stereo) * 3 // 4] ^= 0xFF
+    files['stereo damaged'] = bytes(damaged)
+    pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+    sounds = {name: _summary(pygame.sndarray.array(pygame.mixer.Sound(io.BytesIO(data))), 4410)
+              for name, data in files.items()}
+    pygame.mixer.quit()
+    with open(os.path.join(OUT, 'ogg.json'), 'w') as f:
+        json.dump({'source': 'pygame.mixer.Sound, 16-bit stereo, at 44100 Hz', 'sounds': sounds}, f, indent=1)
+    print(f'{len(sounds)} ogg sounds')
+
+
 if __name__ == '__main__':
     main()
     decoded()
+    ogg()
