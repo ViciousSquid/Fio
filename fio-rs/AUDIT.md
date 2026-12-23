@@ -46,6 +46,8 @@ is mended, each with a test:
 The tests on Windows found one more: a map not yet on the disk was taken to be in the wrong project folder when Windows wrote
 that folder in two ways; and a path out through a folder that is not there counted as inside the project.
 
+On macOS a link inside a project was refused when the project lay in a folder with two names (`/tmp`, `/var`).
+
 The example game found four more: an exported game had no navigation; nor had a project outside Fio's folder; saves forgot
 monsters' routes; and a game's commands gave other results at other frame rates.
 
