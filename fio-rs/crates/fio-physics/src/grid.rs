@@ -450,6 +450,9 @@ pub struct SpatialGrid {
     refile_after: bool,
     pub populations: u64,
     terrain: Option<Arc<dyn Terrain>>,
+    /// Monsters see brushes only, as Python's do: for the comparison with it
+    /// (fio-diff), never for a game.
+    pub monsters_miss_terrain: bool,
     /// The solid curves' collision meshes: Python's rows flagged `curves`
     /// (met triangle by triangle by `rigid::curves`, never by their boxes).
     curves: Option<Arc<crate::rigid::curves::CurveRows>>,
@@ -1408,6 +1411,10 @@ impl SpatialGrid {
     /// The terrain bodies can stand on now (solid), or `None`.
     pub fn terrain(&self) -> Option<&dyn Terrain> {
         self.terrain.as_deref().filter(|t| t.is_solid())
+    }
+    /// The terrain monsters stand on: [`Self::terrain`].
+    pub fn monster_terrain(&self) -> Option<&dyn Terrain> {
+        self.terrain().filter(|_| !self.monsters_miss_terrain)
     }
     /// `terrain_heights(x, z)`: NaN outside; `None` without a solid terrain.
     pub fn terrain_heights(&self, x: &[f64], z: &[f64]) -> Option<Vec<f64>> {

@@ -10,6 +10,10 @@
 //! What every Fio ships with is left out, and only named in the manifest
 //! ([`crate::shipped`]; Rust only). One of those files changed is packed.
 //!
+//! A project's `game/game.wasm` goes along as the game's own code
+//! ([`crate::game_code`]; Rust only), and with it what it reads, all of
+//! `game/data/` ([`crate::game_data`]). Nothing else that could run does.
+//!
 //! Better than Python: members are compressed on all cores (the archive is
 //! the same whatever their number), one that deflate cannot shrink is
 //! stored, and what is written is read back as its player would before it
@@ -17,12 +21,15 @@
 //! that cannot be read) is an error, not a file.
 
 use crate::fiopak::{MAX_ASSET_ENTRY_BYTES, MAX_TOTAL_ASSET_BYTES};
+use crate::game_code;
+use crate::game_data::GameData;
 use crate::package::{self, MapSource};
 use crate::package_session::PackageSession;
-use crate::asset_archive::{casefold, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
+use crate::asset_archive::{casefold, CODE_VERSION, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
 use crate::package_assets::{companion_assets, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
 use crate::pycompat::{lower, splitext};
 use crate::zip::{ZipWriter, DEFLATED, STORED};
+use fio_game::{Files, DATA_PATH};
 use crate::own_paths::{self, OwnPaths};
 use crate::shipped;
 use crate::terrain_stamp;
@@ -62,6 +69,10 @@ pub struct Exported {
     pub assets: usize,
     /// Assets every Fio has, left out.
     pub shipped: usize,
+    /// The game's own code is in it (`crate::game_code`).
+    pub code: bool,
+    /// Files for that code to read (`crate::game_data`).
+    pub data: usize,
     /// What was left out, or wrong: the package was written all the same.
     pub warnings: Vec<String>,
 }
@@ -133,6 +144,7 @@ fn note(others: &mut BTreeMap<String, bool>, doc: &Value) {
 /// `export(output_path, metadata, current_map_path)`: write the package.
 /// `metadata` is the form's (title, author, version, description). `Err`
 /// says why nothing was written; an existing package is then untouched.
+/// The game's code, if it has any, and data are the project's.
 pub fn export(
     root: &Path,
     output: &Path,
@@ -141,6 +153,31 @@ pub fn export(
     hooks: &Hooks,
     progress: &Progress,
 ) -> Result<Exported, String> {
+    let game = match game_code::of_project(root)? {
+        Some(code) => Some(OwnGame { code: code.into(), data: GameData::of_project(root)? }),
+        None => None,
+    };
+    export_with(root, output, metadata, current_map, hooks, progress, game.as_ref())
+}
+
+/// A game's own code, and the data it reads.
+pub struct OwnGame {
+    pub code: std::sync::Arc<[u8]>,
+    pub data: GameData,
+}
+
+/// [`export`] with `game` as the game's own: a map may be of another project
+/// than the one its assets are found in, or be a copy made to be packed.
+pub fn export_with(
+    root: &Path,
+    output: &Path,
+    metadata: &Map,
+    current_map: &Path,
+    hooks: &Hooks,
+    progress: &Progress,
+    game: Option<&OwnGame>,
+) -> Result<Exported, String> {
+    let code = game.map(|g| &g.code[..]);
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
     if !root.is_dir() {
         return Err(format!("Project root not found: {}", root.display()));
@@ -155,7 +192,13 @@ pub fn export(
     let paths = package::archive_paths(&root, &current, &found);
     let mut manifest = metadata.clone();
     manifest.insert("map_path", Value::Str(paths[0].1.as_str().into()));
-    manifest.insert(FORMAT_KEY, Value::Int(FIOPAK_VERSION));
+    // A world without code stays one any Fio 4 knows all of.
+    let version = if code.is_some() { CODE_VERSION } else { FIOPAK_VERSION };
+    manifest.insert(FORMAT_KEY, Value::Int(version));
+    manifest.remove(game_code::CODE_KEY);
+    if let Some(code) = code {
+        manifest.insert(game_code::CODE_KEY, game_code::manifest_entry(code));
+    }
     manifest.insert("exporter", Value::Str(format!("Fio Package Exporter {EXPORTER_VERSION}")));
 
     // The maps, their cutscenes, and every asset name in either.
@@ -324,26 +367,36 @@ pub fn export(
     if let Some(name) = assets.iter().find(|n| sources.size(n) > MAX_ASSET_ENTRY_BYTES) {
         return Err(too_big(name, sources.size(name)));
     }
-    let sum: u64 = assets.iter().map(|n| sources.size(n)).sum();
+    let data = game.map(|g| &g.data);
+    let data_names: Vec<String> = data.iter().flat_map(|d| d.names()).map(|n| format!("{DATA_PATH}{n}")).collect();
+    // One of those, by its name in the package.
+    let data_file = |name: &str| Some((data?, name.strip_prefix(DATA_PATH)?.to_string()));
+    let data_size = |name: &str| data_file(name).and_then(|(d, n)| d.size(&n));
+    let sum = assets.iter().map(|n| sources.size(n)).chain(data_names.iter().filter_map(|n| data_size(n))).sum::<u64>() + code.map_or(0, |c| c.len() as u64);
     if sum > MAX_TOTAL_ASSET_BYTES {
         return Err(too_much(sum));
     }
-    let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, shipped: left_out.len(), warnings: Vec::new() };
+    let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, shipped: left_out.len(), code: code.is_some(), data: 0, warnings: Vec::new() };
+    errors.extend(data.iter().flat_map(|d| d.warnings.iter().cloned()));
     left_out.retain(|n, _| !engines.contains(n));
     if !left_out.is_empty() {
         let list = left_out.into_iter().map(|(n, sum)| (n, Value::Int(i64::from(sum)))).collect();
         manifest.insert(SHIPPED_KEY, Value::Object(list));
     }
-    progress.of.store(assets.len(), Ordering::Relaxed);
+    progress.of.store(assets.len() + data_names.len(), Ordering::Relaxed);
     let mut total = 0u64;
     let written = crate::fileio::checked_output(output, |file| {
         let fail = |e: &dyn std::fmt::Display| std::io::Error::other(e.to_string());
         let mut zf = ZipWriter::new(std::io::BufWriter::new(file));
+        zf.comment = format!("fiopak {version}").into();
         let mut add = |zf: &mut ZipWriter<_>, name: &str, data: &[u8]| {
             total += data.len() as u64;
             zf.add(name, data, DEFLATED).map_err(|e| fail(&e))
         };
         add(&mut zf, "metadata.json", fio_json::dumps(&Value::Object(manifest.clone()), &indent2).as_bytes())?;
+        if let Some(code) = code {
+            add(&mut zf, fio_game::CODE_PATH, code)?;
+        }
         for m in &maps {
             if let Some(p) = &m.paint {
                 add(&mut zf, &terrain_stamp::stamp_member(&m.archive_path), terrain_stamp::stamp_file_text(p).as_bytes())?;
@@ -359,14 +412,14 @@ pub fn export(
         }
         // A batch is read here in turn, inflated and deflated on all cores,
         // and written in order.
-        let names: Vec<&String> = assets.iter().collect();
+        let names: Vec<&String> = data_names.iter().chain(&assets).collect();
         let workers = std::thread::available_parallelism().map_or(2, |n| n.get());
         let mut rest = &names[..];
         while !rest.is_empty() {
             // Some for every core, but not a gigabyte in memory at once.
             let mut held = 0;
             let fits = rest.iter().take(workers * 4).take_while(|n| {
-                held += sources.size(n);
+                held += data_size(n).unwrap_or_else(|| sources.size(n));
                 held <= BATCH_BYTES
             });
             let (batch, after) = rest.split_at(fits.count().max(1));
@@ -374,7 +427,13 @@ pub fn export(
             if progress.cancel.load(Ordering::Relaxed) {
                 return Err(fail(&"Export cancelled"));
             }
-            let raws: Vec<Result<Raw, String>> = batch.iter().map(|n| sources.raw(n)).collect();
+            let raws: Vec<Result<Raw, String>> = batch
+                .iter()
+                .map(|n| match data_file(n) {
+                    Some((d, file)) => d.read(&file).map(|b| Raw::Bytes(b.to_vec())).ok_or_else(|| "it changed meanwhile".into()),
+                    None => sources.raw(n),
+                })
+                .collect();
             let slots: Vec<std::sync::Mutex<Option<Result<Raw, String>>>> = raws.into_iter().map(|r| std::sync::Mutex::new(Some(r))).collect();
             type Packed = Result<(Vec<u8>, u32, u64, u16), String>;
             let packed: Vec<std::sync::Mutex<Option<Packed>>> = batch.iter().map(|_| std::sync::Mutex::new(None)).collect();
@@ -385,7 +444,7 @@ pub fn export(
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(raw) = slots.get(i).and_then(|m| m.lock().ok()?.take()) else { break };
                         let done = raw.and_then(Raw::finish).map(|mut data| {
-                            if lower(splitext(batch[i]).1) == ".mtl" {
+                            if lower(splitext(batch[i]).1) == ".mtl" && !batch[i].starts_with(DATA_PATH) {
                                 data = own_paths::material(&data).unwrap_or(data);
                             }
                             let (crc, size) = (crate::crc32::crc32(&data), data.len() as u64);
@@ -410,7 +469,7 @@ pub fn export(
                             return Err(fail(&too_big(name, size)));
                         }
                         total += size;
-                        out.assets += 1;
+                        *(if name.starts_with(DATA_PATH) { &mut out.data } else { &mut out.assets }) += 1;
                         zf.add_compressed(name, &payload, crc, size, method).map_err(|e| fail(&e))?;
                     }
                     Some(Err(e)) => errors.push(format!("Cannot read {name}: {e}")),

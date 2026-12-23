@@ -1059,16 +1059,15 @@ impl MonsterAi {
         // Blocked is `False` (the investigation counts it as stuck); only a
         // wait at a door is `None`.
         let pace = crate::props::pace(crate::ai::props(cx.world, monster));
-        let Some(mut moved) = self.try_step(
+        let Some(moved) = self.try_step(
             cx,
+            monster,
             here,
             direction * ((MONSTER_MOVE_SPEED * pace) as f32) * (delta as f32),
         ) else {
             return Some(false);
         };
-        if flying && moved.y < here.y {
-            moved = self.floor_clamp(cx, monster, moved); // never into the floor
-        }
+        let moved = self.landed(cx, monster, flying, here, moved); // never into the floor
         set_pos_v(cx.world, monster, moved);
         if door_work {
             let st = self.states.get_mut(&monster).expect("state");

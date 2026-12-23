@@ -695,6 +695,7 @@ impl App {
                     Ok(ed) => {
                         self.ed = ed;
                         self.after_load();
+                        self.let_go_of_code();
                         self.ui.status = "New map".into();
                     }
                     Err(e) => self.ui.status = format!("New failed: {e:?}"),
@@ -707,7 +708,7 @@ impl App {
             Pending::AskPackage => self.ask_package(),
             Pending::Package(p) => self.play_package(&p),
             Pending::Generated(map) => self.load_generated(*map),
-            Pending::LoadSave(map, save) => self.load_onto_map(&map, save),
+            Pending::LoadSave(map, save) => self.load_onto_map(map, save),
             Pending::Exit => self.ui.quit = true,
         }
     }
@@ -899,7 +900,7 @@ pub(crate) enum Pending {
     Generated(Box<fio_json::Value>),
     /// Open the map a save was made on, then play the save (`load` from the
     /// editor).
-    LoadSave(std::path::PathBuf, crate::savegame_ui::ReadSave),
+    LoadSave(crate::loading::Source, crate::savegame_ui::ReadSave),
     Exit,
 }
 

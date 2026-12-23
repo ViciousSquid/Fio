@@ -61,6 +61,7 @@ mod edit_tools;
 mod tool_icons;
 mod view_strip;
 mod focus_ui;
+mod game_code_ui;
 #[cfg(test)]
 mod console_ui_tests;
 mod console_view;
@@ -72,6 +73,9 @@ mod file_dialog;
 mod files_ui;
 mod forms_ui;
 mod game_input;
+mod game_saves;
+#[cfg(test)]
+mod game_saves_tests;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;
@@ -94,6 +98,8 @@ mod lens_gfx;
 mod level_change;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod game_code_tests;
 #[cfg(test)]
 mod level_change_tests;
 #[cfg(test)]
@@ -270,6 +276,8 @@ pub(crate) struct App {
     pub(crate) audio: fio_app::sound::GameAudio,
     /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
     gui_screens: fio_app::gui_screens::GuiScreens,
+    /// The GUIs on the players' screens (`fio_app::gui_over`).
+    pub(crate) gui_over: fio_app::gui_over::GuiOver,
     pub(crate) cam: Camera,
     pub(crate) fly_speed: f32,
     opts: Opts,
@@ -285,6 +293,8 @@ pub(crate) struct App {
     package_at_start: Option<PathBuf>,
     /// The game package played, if any.
     pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
+    /// The game's own code (`game_code_ui.rs`).
+    pub(crate) game_code: game_code_ui::GameCode,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
@@ -573,6 +583,7 @@ impl App {
         // What map logic queued for the console (`RunCommand`) runs here,
         // with the World home, as Python's main thread runs it.
         self.run_map_commands();
+        self.tell_game_fault();
         let Some(mut s) = self.session.take() else {
             self.play_cam = None;
             self.hud = None;
@@ -647,6 +658,7 @@ impl App {
         );
         self.play_hud.read(&self.ed.world, s);
         self.play_hud.images.read(s, &self.root);
+        self.gui_over.read(self.session.as_mut(), &self.ed.world);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
         let now = self.play_hud.now();
@@ -701,7 +713,7 @@ impl App {
     pub(crate) fn play_or_open(&mut self) {
         if self.nothing_open() {
             self.ask_open();
-        } else {
+        } else if !self.wait_for_code() {
             self.toggle_play();
         }
     }
@@ -713,6 +725,7 @@ impl App {
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
+        self.gui_over.read(None, &self.ed.world);
         self.key_hud.clear();
         self.play_hud.clear();
         self.slot = None;
@@ -728,6 +741,7 @@ impl App {
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
             let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            self.game_code.data = None;
             if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
             }
@@ -807,6 +821,8 @@ impl App {
                 self.tab_before_play = Some(self.ui.console_tab);
                 self.ui.console_tab = true;
             }
+            // (Last: what it has to say is said over the game.)
+            self.give_game_code();
         }
     }
 
@@ -1145,6 +1161,7 @@ impl App {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
         self.poll_loading();
+        self.poll_game_code();
         self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
@@ -1713,6 +1730,11 @@ impl App {
                 self.cancel_console_pick();
                 return true;
             }
+            // Escape hides the GUI on the screen that has the pointer.
+            let free = self.pause.is_none() && self.play_hud.state.level_complete.is_none();
+            if k == KeyCode::Escape && !repeat && free && self.gui_play.close() {
+                return true;
+            }
             return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
         }
         if self.looking() && k == KeyCode::Escape {
@@ -1963,6 +1985,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         play_hud: Default::default(),
         audio,
         gui_screens,
+        gui_over: Default::default(),
         cam,
         fly_speed: 300.0,
         opts: Opts {
@@ -1988,6 +2011,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         loading: None,
         package_at_start: None,
         package: None,
+        game_code: Default::default(),
         pause: None,
         pause_fx: Default::default(),
         kiosk: Default::default(),
@@ -2455,6 +2479,7 @@ fn main() {
         play_hud: Default::default(),
         audio,
         gui_screens,
+        gui_over: Default::default(),
         cam,
         fly_speed,
         opts: Opts {
@@ -2480,6 +2505,7 @@ fn main() {
         loading: None,
         package_at_start: None,
         package: None,
+        game_code: Default::default(),
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),

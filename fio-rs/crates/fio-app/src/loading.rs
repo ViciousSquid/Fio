@@ -138,15 +138,25 @@ impl App {
             return false;
         }
         self.sim_home();
+        let code = self.code_to_prepare(&source, &then);
         if self.window.is_none() || self.opts.max_frames.is_some() {
             let read = read(&source, &self.root, |_| {});
+            if let Some(home) = code.filter(|_| read.is_ok()) {
+                self.game_code.cache.prepare(&home);
+            }
             return self.loaded(read, source, then);
         }
         let stage = Arc::new(Mutex::new("Reading the map".to_string()));
         let (tx, rx) = channel();
         let (at, from, root, ctx) = (stage.clone(), source.clone(), self.root.clone(), self.egui_ctx.clone());
+        let cache = self.game_code.cache.clone();
         let spawned = std::thread::Builder::new().name("fio-load".into()).spawn(move || {
-            let _ = tx.send(read(&from, &root, |s| *at.lock().unwrap() = s));
+            let read = read(&from, &root, |s| *at.lock().unwrap() = s);
+            if let Some(home) = code.filter(|_| read.is_ok()) {
+                *at.lock().unwrap() = "Preparing the game's code".into();
+                cache.prepare(&home);
+            }
+            let _ = tx.send(read);
             ctx.request_repaint();
         });
         if let Err(e) = spawned {
@@ -224,12 +234,38 @@ impl App {
                 self.start_package();
                 true
             }
+            Then::Save(save) if save.in_play() => self.go_to_save(ed, &source, save),
             Then::Save(save) => {
                 self.take_up(ed, &source);
                 self.play_save(save, true);
                 true
             }
         }
+    }
+
+    /// A load in Play of a game, whose save was made in another world of
+    /// it: Play goes on there. (Unsaved edits are kept, as by a level
+    /// change; what was to follow the load still does.)
+    fn go_to_save(&mut self, ed: Editor, source: &Source, save: ReadSave) -> bool {
+        if fio_sim::session::pick_start(&ed.world).is_none() {
+            self.log("Error", format!("Load failed: '{}' has no Player Start", source.name()));
+            return false;
+        }
+        let held = self.saves.take_held();
+        let two = self.session.as_ref().is_some_and(|s| s.players.len() > 1);
+        if self.playing() {
+            self.toggle_play();
+        }
+        if !self.untouched_generated() {
+            self.keep_unsaved_work();
+        }
+        self.take_up(ed, source);
+        self.play_save(save, true);
+        if two && self.playing() {
+            self.toggle_split_screen();
+        }
+        self.saves.hold_again(held);
+        true
     }
 
     fn take_up(&mut self, ed: Editor, source: &Source) {
@@ -239,6 +275,7 @@ impl App {
         self.settle_package(source);
         self.ed = ed;
         self.after_load();
+        self.let_go_of_code();
         match source {
             Source::File(path) => {
                 self.note_recent(path);

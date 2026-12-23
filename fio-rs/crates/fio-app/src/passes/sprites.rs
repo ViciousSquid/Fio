@@ -334,6 +334,8 @@ struct SO {
     @location(7) @interpolate(flat) light: vec3<f32>,
     @location(8) @interpolate(flat) pick: vec4<f32>,
     @location(9) @interpolate(flat) wound: vec2<f32>,
+    // Where the water's light finds it (`water_light`).
+    @location(10) across: vec2<f32>,
 };
 @vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                      @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32,
@@ -391,6 +393,7 @@ struct SO {
     o.edge = edge;
     o.light = light;
     o.pick = pick;
+    o.across = vec2<f32>(dot(c.xz, vec2<f32>(0.7071)) + local.x * size.x + offset.x, c.y + a.y * size.y + offset.y);
     return o;
 }
 // A Neon tile's clear margin, and how far its edge starts under the face
@@ -427,11 +430,37 @@ fn wounded_colour(colour: vec3<f32>, uv_in: vec2<f32>, wound: vec2<f32>) -> vec3
     let blood = vec3<f32>(0.40, 0.012, 0.012) * (0.40 + 0.85 * shade);
     return mix(colour, blood, clamp(stain, 0.0, 1.0) * 0.92);
 }
+// The dancing light water casts (its caustics), as it falls on a body: a
+// monster, a player or a lit pickup. Those are drawn bright whatever the
+// lamps, so of the frame's lights they take only this. A picture has no
+// shape to turn from the light, so it is lit as a rounded thing is.
+fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
+    light_face = vec3<f32>(0.0);
+    light_fine = fine;
+    // Finer than on a wall, so that a body shows more than one line of it.
+    light_across = vec3<f32>(across * 2.2, 1.0);
+    let cell = cell_bits(wp);
+    var sum = vec3<f32>(0.0);
+    for (var word = 0u; word < 4u; word++) {
+        var bits = cell[word];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (lights.l[6 * k + 2].w >= 0.0) { continue; }
+            let b = lights.l[6 * k + 1];
+            let d = length(caustic_from(k, wp));
+            if (d >= b.w) { continue; }
+            let att = 1.0 - d / b.w;
+            sum += 1.1 * lights.l[6 * k].w * att * att * b.rgb * caustic_tint(k, wp);
+        }
+    }
+    return sum;
+}
 // `sprite.frag` for an ordinary sprite; `PICKUP_FRAGMENT` for a pickup:
 // turned by spin.y about the vertical axis, the face squeezed to |cos| of
 // its width, the edge shown as |sin| of the thickness on the side turning
 // towards the viewer; then, lit by world, times the light at it.
-fn sprite_colour(i: SO) -> vec4<f32> {
+fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
     let shape = i.spin.x;
     let c = cos(i.spin.y);
     let s = sin(i.spin.y);
@@ -501,8 +530,14 @@ fn sprite_colour(i: SO) -> vec4<f32> {
     if (colour.a < 0.1 || beyond(i.wp)) { discard; }
     // Lit by world: the light at the pickup and the level's ambient,
     // never brighter than the pickup drawn full bright.
-    if (i.spin.w > 0.5) {
+    if (i.spin.w > 0.5 && i.spin.w < 1.5) {
         colour = vec4<f32>(colour.rgb * clamp(i.light + u.ambient.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), colour.a);
+    }
+    if (i.spin.w > 0.5) { 
+        // Part takes the body's colour, part glances off it: the light is
+        // the water's blue, and a green suit's colour alone would eat it.
+        let w = water_light(i.wp, i.across, fine);
+        colour = vec4<f32>(colour.rgb + w * (0.6 * colour.rgb + 0.3), colour.a);
     }
     colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a);
     if (i.wound.x > 0.0) {
@@ -511,13 +546,13 @@ fn sprite_colour(i: SO) -> vec4<f32> {
     return colour;
 }
 @fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_colour(i);
+    let t = sprite_colour(i, false);
     return vec4<f32>(mix(t.rgb, u.fog_col.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 // Advanced: the sprite's display colour as scene light (the HDR target
 // holds linear light), fogged with the scene-light fog.
 @fragment fn sprite_fs_hd(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_colour(i);
+    let t = sprite_colour(i, true);
     return vec4<f32>(mix(display_to_scene(t.rgb), u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 // The bullet marks (`simple`, colour black, alpha 1): world-space cubes.

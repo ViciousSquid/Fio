@@ -412,11 +412,16 @@ pub struct GuiHand {
     pressed_hit: Option<(ObjectRef, String, Option<Hit>)>,
     /// A Zoom screen aimed at and not engaged, or a lock screen whose key
     /// the player has: the HUD's use prompt.
-    prompt: Option<&'static str>,
+    pub(crate) prompt: Option<&'static str>,
     pub zoom: Option<Zoom>,
     pub view: ViewShape,
     leave_asked: bool,
-    cursor_motion: (f64, f64),
+    pub(crate) cursor_motion: (f64, f64),
+    /// The pointer while a GUI on the screen takes it (`gui_on_screen`), in
+    /// view heights from the middle of the view's top edge: a view that
+    /// changes its shape keeps it where it was on a GUI in the middle.
+    pub pointer: Option<(f64, f64)>,
+    pub(crate) close_asked: bool,
 }
 
 impl GuiHand {
@@ -434,9 +439,10 @@ impl GuiHand {
         }
     }
 
-    /// Whether a Zoom screen holds the player (engaged, or easing in or out).
+    /// Whether a Zoom screen holds the player (engaged, or easing in or
+    /// out), or a GUI on the screen has their pointer.
     pub fn holds_player(&self) -> bool {
-        self.zoom.is_some()
+        self.zoom.is_some() || self.pointer.is_some()
     }
 
     /// Whether a Zoom screen is engaged and taking presses.
@@ -489,6 +495,8 @@ pub struct GuiRuntime {
     /// `_boards`: each split-flap board's motion, by carrier, face and
     /// element.
     boards: HashMap<(ObjectRef, String, usize), Board>,
+    /// The GUIs shown on the players' screens.
+    pub on_screen: crate::gui_on_screen::OnScreen,
 }
 
 impl GuiRuntime {
@@ -501,6 +509,7 @@ impl GuiRuntime {
             board_carriers: Vec::new(),
             board_key: None,
             boards: HashMap::new(),
+            on_screen: Default::default(),
         }
     }
 
@@ -573,7 +582,11 @@ impl GuiRuntime {
         }
         for (carrier, face, u, v, (file, volume)) in bursts {
             use crate::sounds::{Play, SoundRequest};
-            let frame = {
+            // (On the screen, it is heard as the player's own.)
+            let flat = Self::layout(cx.world, carrier, &face).is_some_and(crate::gui_on_screen::is_on_screen);
+            let frame = if flat {
+                None
+            } else {
                 let scene = cx.scene();
                 self.frame(&scene, carrier, &face)
             };
@@ -609,6 +622,7 @@ impl GuiRuntime {
                     self.carriers.push(ObjectRef::Thing(world.things.handle(r)));
                 }
             }
+            self.on_screen.follow(world, &self.carriers, self.carriers_key);
         }
         &self.carriers
     }
@@ -737,7 +751,7 @@ impl GuiRuntime {
             for face in self.gui_faces(scene.world, carrier) {
                 let on = Self::record(scene.world, carrier)
                     .and_then(|r| gui::layout_for(r, &face))
-                    .is_some_and(layout_on);
+                    .is_some_and(|l| layout_on(l) && !crate::gui_on_screen::is_on_screen(l));
                 if !on {
                     continue;
                 }
@@ -852,7 +866,7 @@ impl GuiRuntime {
     }
 
     /// `_announce(previous, current)`.
-    fn announce(cx: &mut Cx<'_>, previous: Option<&Focus>, current: Option<&Focus>) {
+    pub(crate) fn announce(cx: &mut Cx<'_>, previous: Option<&Focus>, current: Option<&Focus>) {
         let before = previous.map(|f| (f.carrier, f.face.clone()));
         let after = current.map(|f| (f.carrier, f.face.clone()));
         if before.is_some() && before == after {
@@ -869,7 +883,7 @@ impl GuiRuntime {
     /// `_beep_on_new_button(previous, current)`: a gentle beep as the
     /// cursor comes onto a usable button -- one it was not on the tick
     /// before (a greyed-out button stays silent; a list row never beeps).
-    fn beep_on_new_button(cx: &mut Cx<'_>, previous: Option<&Focus>, current: Option<&Focus>) {
+    pub(crate) fn beep_on_new_button(cx: &mut Cx<'_>, previous: Option<&Focus>, current: Option<&Focus>) {
         let Some(cur) = current else { return };
         let Some(hit) = cur.hit else { return };
         if hit.1 >= 0 {
@@ -909,6 +923,10 @@ impl GuiRuntime {
     /// `tick(use_pressed)`: aim, hover, press, and the Zoom screen; returns
     /// whether the use key was the screen's (and so not the doors').
     pub fn tick(&mut self, cx: &mut Cx<'_>, use_pressed: bool) -> bool {
+        self.carriers(cx.world);
+        if let Some(taken) = crate::gui_on_screen::tick_pointer(self, cx, use_pressed) {
+            return taken;
+        }
         if cx.players.gui.zoom.is_some() {
             return self.tick_zoom(cx, use_pressed);
         }
@@ -1067,11 +1085,16 @@ impl GuiRuntime {
     }
 
     /// A cinematic, death or the level-complete screen took the player:
-    /// the Zoom screen is left at once (`OnGuiBlur` if it was engaged).
+    /// the Zoom screen is left at once (`OnGuiBlur` if it was engaged), and
+    /// so is the pointer of a GUI on the screen.
     pub fn drop_zoom(&mut self, cx: &mut Cx<'_>) {
         if cx.players.gui.zoom.is_some() {
             self.leave(cx);
             cx.players.gui.zoom = None;
+        }
+        if cx.players.gui.pointer.take().is_some() {
+            let previous = cx.players.gui.focus.take();
+            Self::announce(cx, previous.as_ref(), None);
         }
         cx.players.gui.prompt = None;
     }
@@ -1411,7 +1434,7 @@ pub struct GuiViews {
     pub version: u64,
 }
 
-fn reads_values(layout: &Map) -> bool {
+pub(crate) fn reads_values(layout: &Map) -> bool {
     if !gui::layout_bindings(layout).is_empty() {
         return true;
     }

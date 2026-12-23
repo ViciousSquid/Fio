@@ -466,3 +466,22 @@ fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>
     let entry = zip.entry(member).filter(|e| e.file_size <= MAX_AUDIO_BYTES)?.clone();
     zip.read_entry(&entry).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::basename;
+
+    /// A map's sound is looked for by its last part, whatever system's path
+    /// it is: none leads to another folder, drive or computer.
+    #[test]
+    fn a_sounds_name_is_no_path() {
+        for name in ["door.wav", "assets/sounds/door.wav", "../../door.wav", r"..\..\door.wav", r"\\server\share\door.wav", r"C:\door.wav"] {
+            assert_eq!(basename(name), "door.wav", "{name}");
+        }
+        // (A drive and a device are Windows' only.)
+        let windows: &[&str] = if cfg!(windows) { &["C:door.wav", "NUL", "con.wav"] } else { &[] };
+        for name in ["..", r"x\..", "a/"].iter().chain(windows) {
+            assert_eq!(basename(name), "", "{name}");
+        }
+    }
+}

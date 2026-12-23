@@ -36,6 +36,8 @@ pub fn member_name(path: &str) -> Option<String> {
 pub struct PackageSession {
     pub path: PathBuf,
     pub title: String,
+    /// Who made it, or empty.
+    pub author: String,
     pub start_map: String,
     /// Its `.fiopak` version, 4 or later.
     pub version: i64,
@@ -46,6 +48,8 @@ pub struct PackageSession {
     /// Assets of Fio's own its worlds use, with their checksums: it has none
     /// of them ([`crate::shipped`]).
     pub shipped: Vec<(String, u32)>,
+    /// The game's own code, checked ([`crate::game_code`]).
+    pub code: Option<crate::game_code::GameCode>,
     /// Plugins the package says it needs.
     pub required_plugins: Vec<String>,
 }
@@ -60,6 +64,7 @@ impl PackageSession {
         let list = package.metadata().get(crate::asset_archive::SHIPPED_KEY).and_then(Value::as_object);
         let shipped = list.into_iter().flat_map(|m| m.iter()).filter_map(|(n, sum)| Some((n.to_string(), u32::try_from(sum.as_i64()?).ok()?))).collect();
         let (title, required_plugins) = (package.title(), package.required_plugins());
+        let author = package.metadata().get("author").and_then(Value::as_str).unwrap_or_default().to_string();
         let mut zip = archive(&path)?;
         if zip.entries().len() > MAX_ENTRIES {
             return Err(format!("Package has too many files ({})", zip.entries().len()));
@@ -82,8 +87,12 @@ impl PackageSession {
             return Err(format!("Start map '{start_map}' missing from package"));
         }
         let version = crate::asset_archive::readable(&mut zip)?;
+        let code = crate::game_code::of_package(&mut zip, package.metadata())?;
+        if code.is_some() {
+            crate::game_data::check(&zip)?;
+        }
         let own = crate::asset_archive::own_assets(&path).unwrap_or_default();
-        Ok(PackageSession { shipped, version, own, path, title, start_map, names, required_plugins })
+        Ok(PackageSession { code, shipped, version, own, path, title, author, start_map, names, required_plugins })
     }
 
     /// Read all of it as a player would: it opens, every map in it parses
@@ -154,7 +163,7 @@ impl PackageSession {
     }
 }
 
-fn archive(path: &Path) -> Result<ZipArchive<std::io::BufReader<std::fs::File>>, String> {
+pub(crate) fn archive(path: &Path) -> Result<ZipArchive<std::io::BufReader<std::fs::File>>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())
 }

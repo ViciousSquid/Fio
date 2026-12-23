@@ -278,6 +278,9 @@ fn brushes(w: &World, out: &mut Wants) {
                 format!("{} ({})", brush_label(w, r), on.join(", "))
             });
         }
+        if let Some(wires) = rec.get("io_connections").and_then(Value::as_array) {
+            told_sounds(None, wires, out, &|| brush_label(w, r));
+        }
     }
 }
 
@@ -289,6 +292,13 @@ fn note<'a>(faces: &mut Vec<(&'a str, Vec<&'a str>)>, name: &'a Value, face: &'a
         Some(f) if f.1.contains(&face) => {}
         Some(f) => f.1.push(face),
         None => faces.push((name, vec![face])),
+    }
+}
+
+/// The sounds an object's console commands play (`sound hit.mp3`; Rust only).
+fn told_sounds(command: Option<&Value>, wires: &[Value], out: &mut Wants, who: &dyn Fn() -> String) {
+    for name in fio_format::package::object_sounds(command.and_then(Value::as_str), wires) {
+        out.sound(&name, who);
     }
 }
 
@@ -358,6 +368,7 @@ fn things(w: &World, out: &mut Wants) {
                 out.image(&path, "light cookie", who);
             }
         }
+        told_sounds(props.get("command"), &w.things.io[r], out, who);
         out.texture(str_of(props, "colour_from_texture").trim(), "textures", who);
         let sky = str_of(props, "sky_image").trim();
         if !sky.is_empty() {

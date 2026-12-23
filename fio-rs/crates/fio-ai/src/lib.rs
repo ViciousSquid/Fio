@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod alert;
+pub mod blow;
 pub mod constants;
 pub mod debug;
 pub mod doors;
@@ -24,5 +25,7 @@ pub mod state;
 pub mod inventory;
 pub mod supplies;
 pub mod table;
+mod terrain;
+mod walk;
 
 pub use ai::{Cx, MonsterAi};

@@ -253,8 +253,8 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
         r#"(import "fio" "time" (func (result f64)))"#.repeat(65),
     );
     too(
-        "bytes of functions",
-        format!("(func {})", "nop ".repeat(limits::CODE_BYTES)),
+        "too large",
+        format!("(func {})", "nop ".repeat(limits::MODULE_BYTES)),
     );
     assert!(refused(&vec![0; limits::MODULE_BYTES + 1]).contains("too large"));
     assert!(begun.elapsed().as_secs() < 60);

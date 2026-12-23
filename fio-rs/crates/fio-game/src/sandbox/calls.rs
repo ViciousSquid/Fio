@@ -4,7 +4,7 @@
 
 use super::limits::{self, cost};
 use super::{cut, finite};
-use crate::Host;
+use crate::{Files, Host};
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -51,6 +51,24 @@ pub fn lend<R>(host: &mut dyn Host, f: impl FnOnce() -> R) -> R {
     lent::using(host, f)
 }
 
+/// A game's data files, by the names it may ask for.
+pub struct Data {
+    files: Arc<dyn Files>,
+    names: BTreeSet<String>,
+}
+
+impl Data {
+    pub fn new(files: Arc<dyn Files>) -> Self {
+        let names = files.names().iter().take(limits::DATA_FILES);
+        let names = names
+            // Each name ends with a 0 where they are listed.
+            .filter(|n| n.len() <= limits::DATA_NAME && !n.contains('\0'))
+            .cloned()
+            .collect();
+        Self { files, names }
+    }
+}
+
 /// What is kept beside a running module.
 pub struct State {
     pub limits: StoreLimits,
@@ -62,6 +80,7 @@ pub struct State {
     /// Handle `n` is `names[n - 1]`.
     names: Vec<Arc<str>>,
     handles: HashMap<Arc<str>, i32>,
+    pub data: Option<Arc<Data>>,
     /// The last answer that had no room.
     answer: Vec<u8>,
     listens: BTreeSet<(i32, String)>,
@@ -92,6 +111,7 @@ impl State {
             panic: None,
             names: Vec::new(),
             handles: HashMap::new(),
+            data: None,
             answer: Vec::new(),
             listens: BTreeSet::new(),
             written: HashMap::new(),

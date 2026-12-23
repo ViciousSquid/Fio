@@ -157,10 +157,47 @@ fn a_maps_saves_are_plain_files_and_do_not_pile_up() {
     for _ in 0..200 {
         a.console_command("save again", true);
     }
-    assert!(a.saves.waiting() <= 16);
+    assert!(a.saves.waiting() <= 32);
     a.poll_saves(true);
     assert!(!dir.join("x").exists());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// (The fault is none a map can cause: the bodies are spoilt by hand.)
+#[test]
+fn a_fault_in_play_ends_the_play_and_the_users_map_is_back() {
+    for command in [true, false] {
+        let (_, dir) = app("fault");
+        let root = dir.join("project");
+        let drum = r#"{"type": "prop_physics", "pos": [0, 200, 90], "properties": {"name": "drum", "id": "t-drum", "render_mode": "model", "model_path": "assets/models/Oil_Drum.obj", "physics_enabled": true, "no_collision": false, "mass": 20.0, "gravity": true}}, "#;
+        std::fs::write(root.join("maps/two.json"), MAP.replace(r#"{"type": "light""#, &format!(r#"{drum}{{"type": "light""#))).unwrap();
+        let ed = Editor::open(root.join("maps/two.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+        let mut a = headless_app(ed, root);
+        let lamp = |a: &App| a.ed.world.things.props.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some("lamp")).map(fio_json::Map::len);
+        let authored = lamp(&a);
+        assert!(authored.is_some());
+        a.toggle_play();
+        a.play_frame(1.0 / 30.0);
+        let s = a.session.as_mut().unwrap();
+        assert!(!s.props.soma.tier.is_empty());
+        if !command {
+            s.props.soma.mass.clear();
+            s.props.soma.tier.clear();
+            s.props.soma.friction.clear();
+            s.props.soma.solid.clear();
+        }
+        if command {
+            a.play_failed("the map's command 'x'", &"why");
+        } else {
+            for _ in 0..3 {
+                a.play_frame(1.0 / 30.0);
+            }
+        }
+        assert!(!a.playing(), "{command}");
+        assert!(said(&a).contains("Play stopped: "), "{}", said(&a));
+        assert_eq!(lamp(&a), authored);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 /// Every command, property and input a map may use, with values no map

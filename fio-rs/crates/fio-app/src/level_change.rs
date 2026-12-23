@@ -128,6 +128,9 @@ impl App {
         }
         let can_start = start.is_some();
         let was_playing = self.playing();
+        // So does what the game's own code keeps.
+        self.sim_home();
+        let (game, carry, data) = (self.game_home(), self.game_leaves(), self.game_code.data.take());
         // Everyone goes along, armed as they are.
         let loadouts: Vec<_> = self.session.iter().flat_map(|s| s.players.iter().map(|p| p.arms.loadout())).collect();
         if was_playing {
@@ -137,18 +140,25 @@ impl App {
         if !self.untouched_generated() {
             self.keep_unsaved_work();
         }
-        if let Some(s) = &source {
-            self.settle_package(s);
+        match &source {
+            Some(s) => self.settle_package(s),
+            None => self.saves.world = None,
         }
         self.ed = next;
         self.after_load();
         match &source {
             Some(Source::File(p)) => self.note_recent(p),
             Some(Source::Package(..)) => {}
-            None => self.ui.generated = Some(self.ed.undo_serial()),
+            None => {
+                self.ui.generated = Some(self.ed.undo_serial());
+                self.game_code.made_by = game.filter(|_| from_game);
+            }
         }
+        self.let_go_of_code();
         if was_playing && can_start {
             self.next_spawn = spawn.map(str::to_string);
+            self.game_code.carry = carry;
+            self.game_code.goes_on = data;
             self.toggle_play();
             if loadouts.len() > 1 {
                 self.toggle_split_screen();
@@ -196,6 +206,7 @@ impl App {
                 self.set_package(None);
                 self.ed = ed;
                 self.after_load();
+                self.let_go_of_code();
                 self.ui.generated = Some(self.ed.undo_serial());
                 self.say(ToastLevel::Success, "Generated map loaded (not saved yet)".into());
             }

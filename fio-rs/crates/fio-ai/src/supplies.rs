@@ -206,7 +206,8 @@ impl MonsterAi {
         }
         let pace = crate::props::pace(crate::ai::props(cx.world, monster));
         let step = away / far as f32 * (MONSTER_MOVE_SPEED * pace) as f32 * delta as f32;
-        if let Some(moved) = self.try_step(cx, here, step) {
+        if let Some(moved) = self.try_step(cx, monster, here, step) {
+            let moved = self.landed(cx, monster, false, here, moved);
             set_pos_v(cx.world, monster, moved);
         }
     }

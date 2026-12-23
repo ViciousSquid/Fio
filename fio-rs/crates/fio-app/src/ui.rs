@@ -804,6 +804,7 @@ impl App {
     pub(crate) fn after_load(&mut self) {
         self.grey.hurry(std::time::Instant::now());
         self.ui.generated = None;
+        self.game_code.made_by = None;
         self.close_gui_editors();
         // They are the last map's.
         self.ui.items = None;
@@ -1108,6 +1109,13 @@ impl App {
                     let keys = [&mut self.key_hud, &mut split.key_hud];
                     self.play_hud
                         .draw_second(&mut split.hud, &painter, one, half, &self.root, &two.cam, two.view, keys);
+                }
+                // The game's own GUIs over it (none over a finished level).
+                if self.play_hud.state.level_complete.is_none() {
+                    self.gui_over.draw(&painter, 0, one, &self.root);
+                    if let Some((_, half)) = two {
+                        self.gui_over.draw(&painter, 1, half, &self.root);
+                    }
                 }
                 if self.play_hud.animating() || (two.is_some() && self.split.hud.animating()) {
                     ui.ctx().request_repaint();

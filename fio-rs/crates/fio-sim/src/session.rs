@@ -13,6 +13,7 @@
 //!   collision brush minus `KILL_MARGIN` (1024), respawn at the start;
 //! * fixed tick — the logic thread steps at 60 Hz.
 
+use fio_ai::blow::{Blow, By};
 use fio_math::det;
 use std::f64::consts::PI;
 
@@ -478,6 +479,18 @@ macro_rules! blast_cx {
             now: $now,
         }
     };
+}
+
+/// `$body` with the session's game at hand to be asked about its hits.
+macro_rules! judged {
+    ($s:expr, $body:expr) => {{
+        let lent = $s.gameplay.state.hits.lend(&mut $s.game);
+        let out = $body;
+        if lent {
+            $s.gameplay.state.hits.give_back(&mut $s.game);
+        }
+        out
+    }};
 }
 
 /// The session's fields the gameplay systems borrow for one phase.
@@ -1838,9 +1851,17 @@ impl PlaySession {
         // `ExplosionRuntime._impact`: a barrel knocked hard is hurt by it.
         for (barrel, speed) in self.props.take_impacts() {
             let now = self.clock;
-            self.explosions.impact(world, barrel, speed, now);
-            self.explosions
-                .light_fires(&mut blast_cx!(self, world, now));
+            let by = self.props.row_of(barrel).map(|row| self.props.by(row));
+            let thrower = by.and_then(|by| match by {
+                By::Player(id) => Some(id),
+                _ => None,
+            });
+            judged!(self, {
+                let hits = &mut self.gameplay.state.hits;
+                self.explosions.impact(world, &self.players, hits, barrel, speed, now, thrower);
+                self.explosions
+                    .light_fires(&mut blast_cx!(self, world, now));
+            });
         }
         // `PropSession._on_rest`. (Python means to in every session, but asks
         // for it before the physics world is there: a deviation.)
@@ -1851,14 +1872,10 @@ impl PlaySession {
             self.run_requests(world, now);
         }
         // `logic_thread`: a heavy body crushed the player.
-        for p in self.players.iter_mut() {
-            if std::mem::take(&mut p.crushed) {
-                p.hurt(
-                    fio_physics::rules::CRUSH_DAMAGE as f64,
-                    None,
-                    &mut self.monsters.combat.rng,
-                    &mut self.gameplay.state.sounds,
-                );
+        for place in 0..self.players.len() {
+            if let Some(by) = self.players[place].crushed.take() {
+                let damage = fio_physics::rules::CRUSH_DAMAGE as f64;
+                self.strike_player(world, place, damage, &Blow::new("crush", by));
             }
         }
         if wanted {
@@ -1874,12 +1891,15 @@ impl PlaySession {
             handles.extend_from_slice(self.monsters.handles());
             let (meet, physics) = (&mut self.meet, &mut self.props);
             let now = self.clock;
-            self.monsters.with_ai(
-                parts!(self, world),
-                &mut self.gameplay,
-                &self.grid,
-                now,
-                |ai, cx| meet.pass(ai, cx, &handles, physics),
+            judged!(
+                self,
+                self.monsters.with_ai(
+                    parts!(self, world),
+                    &mut self.gameplay,
+                    &self.grid,
+                    now,
+                    |ai, cx| meet.pass(ai, cx, &handles, physics),
+                )
             );
             self.props.flush_writes(world, &mut self.write_log);
             self.meet_monsters = handles;
@@ -1930,14 +1950,9 @@ impl PlaySession {
         drop(_span);
         self.run_requests(world, now);
         // `_apply_player_damage` of the hurt triggers, on the players' health.
-        for p in self.players.iter_mut() {
-            for damage in std::mem::take(&mut p.pending_damage) {
-                p.hurt(
-                    damage as f64,
-                    None,
-                    &mut self.monsters.combat.rng,
-                    &mut self.gameplay.state.sounds,
-                );
+        for place in 0..self.players.len() {
+            for (damage, blow) in std::mem::take(&mut self.players[place].pending_damage) {
+                self.strike_player(world, place, damage as f64, &blow);
             }
         }
         // `plugins.tick`, after the triggers and before the portals: Tidy's
@@ -1967,19 +1982,19 @@ impl PlaySession {
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
         for place in 0..self.players.len() {
             self.players.act_as(place);
-            self.player_combat(world, now);
+            judged!(self, self.player_combat(world, now));
         }
         self.players.act_as(0);
-        let mut cx = combat_cx!(self, world, now);
+        let cx = combat_cx!(self, world, now);
         self.gunfire.update_bullet_marks(now);
         cx.monsters
             .combat
             .noise
             .prune(crate::combat::NOISE_KEPT_SECONDS, now);
-        self.gunfire.update_projectiles(&mut cx, TICK_DT);
+        judged!(self, self.gunfire.update_projectiles(&mut combat_cx!(self, world, now), TICK_DT));
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
-        self.explosions.update(&mut blast_cx!(self, world, now));
+        judged!(self, self.explosions.update(&mut blast_cx!(self, world, now)));
         if !self.explosions.gibbed.is_empty() {
             self.gunfire.bleed_blasted(&mut combat_cx!(self, world, now));
         }
@@ -2119,8 +2134,7 @@ impl PlaySession {
     /// that phase does not hold: explosions, the Effects' clocks, the Shake,
     /// Props collected and brought back, bodies woken.
     fn run_requests(&mut self, world: &mut World, now: f64) {
-        self.explosions
-            .run_requests(&mut blast_cx!(self, world, now));
+        judged!(self, self.explosions.run_requests(&mut blast_cx!(self, world, now)));
         for h in self.gameplay.state.bodies_woken.drain(..) {
             // `_wake_physics_body`: not one the hands or `pick` hold.
             if let Some(row) = self.props.row_of(h) {
@@ -2303,7 +2317,8 @@ impl PlaySession {
         p.vitals.armor = 0.0;
         p.vitals.damage_marks.clear();
         p.pending_damage.clear();
-        p.crushed = false;
+        p.crushed = None;
+        p.killed_by.clear();
         p.body.pos = fio_math::Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
         p.body.velocity = fio_math::Vec3::ZERO;
         p.body.on_ground = false;
@@ -2373,24 +2388,62 @@ impl PlaySession {
         done
     }
 
-    /// The console's `hurt`, to player `id` (0: the first): at the next
-    /// tick, as a trigger's. False when there is none, or not alive.
-    pub fn hurt_player(&mut self, id: u32, damage: i64) -> bool {
+    /// A blow to the player at `place` in the list.
+    fn strike_player(&mut self, world: &World, place: usize, damage: f64, blow: &Blow) {
+        let (state, rng) = (&mut self.gameplay.state, &mut self.monsters.combat.rng);
+        let lent = state.hits.lend(&mut self.game);
+        crate::hits::hurt_player(world, &mut self.players, place, damage, blow, state, rng);
+        if lent {
+            state.hits.give_back(&mut self.game);
+        }
+    }
+
+    /// The console's `hurt`, to player `id` (0: the first), by `blow`: at
+    /// the next tick, as a trigger's. False when there is none, or not alive.
+    pub fn hurt_player(&mut self, id: u32, damage: i64, blow: Blow) -> bool {
         let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         let Some((_, p)) = slot.filter(|(_, p)| p.vitals.health > 0.0) else { return false };
-        p.pending_damage.push(damage);
+        p.pending_damage.push((damage, blow));
         true
     }
 
-    /// The console's `hurt`, to a monster: by nobody, from where it stands.
-    pub fn hurt_monster(&mut self, world: &mut World, h: Handle, damage: i64) {
+    /// The same to a monster, which turns on whoever `blow` is by as if
+    /// shot by them.
+    pub fn hurt_monster(&mut self, world: &mut World, h: Handle, damage: i64, blow: Blow) {
         let now = self.clock;
         let Some(row) = world.things.row(h) else { return };
-        let at = world.things.pos[row].to_array();
-        self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
-            ai.apply_monster_damage(cx, h, damage, None, Some(at));
+        let at = blow.from.unwrap_or(world.things.pos[row].to_array());
+        let attacker = match crate::explosions::blame_of(world, blow.by) {
+            Some(crate::explosions::Blame::Monster(m)) if m != h => Some(m),
+            _ => None,
+        };
+        judged!(self, {
+            self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
+                ai.apply_monster_damage(cx, h, damage, attacker, Some(at), blow);
+            })
         });
         self.run_requests(world, now);
+    }
+
+    /// The same to an explosive Prop.
+    pub fn hurt_prop(&mut self, world: &mut World, h: Handle, damage: i64, blow: Blow) {
+        let now = self.clock;
+        judged!(self, {
+            let hits = &mut self.gameplay.state.hits;
+            self.explosions.strike(world, &self.players, hits, h, damage as f64, &blow, now);
+            self.explosions.light_fires(&mut blast_cx!(self, world, now));
+        });
+        self.run_requests(world, now);
+    }
+
+    /// A game's own code walks a monster for this tick: toward `(x, z)` (of
+    /// any length) at `speed` units a second, by the monster's own body and
+    /// facing the way it goes. Its AI, if that is on, stands back while it is
+    /// walked; one that is off (`disabled`) can be walked too. No way or no
+    /// speed: it stands, or falls. False for anything but a living monster.
+    pub fn walk_thing(&mut self, world: &mut World, h: Handle, x: f64, z: f64, speed: f64) -> bool {
+        let (now, tick) = (self.clock, self.ticks);
+        self.monsters.walk(parts!(self, world), &mut self.gameplay, now, tick, h, [x, z], speed, TICK_DT)
     }
 
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
@@ -2434,14 +2487,17 @@ impl PlaySession {
             root: &self.root,
             grid: &self.grid,
         };
-        self.monsters.step(
-            parts,
-            &mut self.gameplay,
-            &self.grid,
-            2.0 * TICK_DT,
-            now,
-            Some(&mut self.explosions),
-            Some(&mut self.pickups),
+        judged!(
+            self,
+            self.monsters.step(
+                parts,
+                &mut self.gameplay,
+                &self.grid,
+                2.0 * TICK_DT,
+                now,
+                Some(&mut self.explosions),
+                Some(&mut self.pickups),
+            )
         );
         for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
             self.plugin_events
@@ -2461,15 +2517,16 @@ impl PlaySession {
                 (self.start.row < world.things.len()).then(|| world.things.handle(self.start.row))
             {
                 self.players.act_as(place);
+                let who = std::mem::take(&mut self.players.killed_by);
+                let who = Some(who.as_str()).filter(|w| !w.is_empty());
                 self.gameplay
-                    .fire_thing_output(parts!(self, world), start, "OnPlayerDeath");
+                    .fire_thing_output_value(parts!(self, world), start, "OnPlayerDeath", who);
                 self.players.act_as(0);
             }
         }
         // The fires barrels the monsters' shots set burning catch, and any
         // explosions input their outputs delivered.
-        self.explosions
-            .light_fires(&mut blast_cx!(self, world, now));
+        judged!(self, self.explosions.light_fires(&mut blast_cx!(self, world, now)));
         self.run_requests(world, now);
     }
 
@@ -2810,8 +2867,53 @@ impl PlaySession {
             live: &live,
             solver: &self.solver,
         };
+        if !self.gui.on_screen.is_empty() {
+            faces.retain(|(c, f)| {
+                let layout = crate::gui_runtime::GuiRuntime::record(world, *c).and_then(|r| crate::gui::layout_for(r, f));
+                !layout.is_some_and(crate::gui_on_screen::is_on_screen)
+            });
+        }
         self.gui_views.refresh(world, &faces, &lookup);
         &self.gui_views
+    }
+
+    /// The GUIs on the screen of the player at `place` now, the lowest
+    /// first, with that player's own values (`crate::gui_on_screen`); in a
+    /// cinematic none.
+    pub fn screen_guis(&mut self, world: &World, place: usize) -> &[crate::gui_on_screen::ScreenGui] {
+        self.gui.carriers(world);
+        let Some(me) = self.players.get(place) else { return &[] };
+        if self.gui.on_screen.is_empty() || self.cutscene.active() {
+            return &[];
+        }
+        let focus = me.gui.pointer.and_then(|_| me.gui.published_focus(self.clock));
+        let live = crate::gui_runtime::Live {
+            movers: &self.gameplay.state.movers,
+            portals: Some(&self.portals),
+            player: Some(me),
+        };
+        let lookup = crate::gui::WorldLookup {
+            world,
+            stores: Some(&self.index.registry),
+            names: Some(&self.index),
+            live: &live,
+            solver: &self.solver,
+        };
+        let mut screens = std::mem::take(&mut self.gui.on_screen);
+        screens.refresh(world, &self.players, place, &lookup);
+        for g in screens.shown_mut(place) {
+            let motion = |i: usize| Some((i as u32, self.gui.board(g.carrier, &g.face, i)?.clone()));
+            g.boards = (0..g.views.len()).filter_map(motion).collect();
+            g.focus = focus.clone().filter(|p| p.carrier == g.carrier && p.face == g.face);
+        }
+        self.gui.on_screen = screens;
+        self.gui.on_screen.shown(place)
+    }
+
+    /// Escape: hide the GUI that has the pointer of the player at `place`.
+    /// Whether there is one.
+    pub fn close_screen_gui(&mut self, place: usize) -> bool {
+        self.players.get_mut(place).is_some_and(|p| p.gui.request_close())
     }
 
     /// A split-flap board's motion ([`crate::gui_runtime::GuiRuntime::board`]),

@@ -373,7 +373,9 @@ impl MonsterAi {
         let t = &mut self.table;
         let fresh = gv.fresh;
         for row in 0..n {
-            let live = !(t.hidden[row] || t.disabled[row]);
+            // (One that is off, and a game's code walks, is pulled too.)
+            let walked = || self.walked.contains(&t.monsters[row]);
+            let live = !(t.hidden[row] || (t.disabled[row] && !walked()));
             let pos = t.pos[row];
             let g = &mut t.g[row];
             let (cx_, cz_) = (
@@ -571,6 +573,27 @@ impl MonsterAi {
     /// own tick for it with `current` naming it.
     pub(crate) fn gravity_update_row(&mut self, cx: &mut Cx, row: usize, delta: f64) {
         let h = self.table.monsters[row];
+        self.gravity_turn(cx, row);
+        if self.table.dead[row] {
+            pop_prop(cx.world, h, "is_shooting");
+            self.gravity_fall(cx, row, delta, true);
+            return;
+        }
+        self.gravity_fall(cx, row, delta, false);
+        self.gravity.current = Some(row);
+        self.update_monster(cx, h, delta);
+        self.gravity.current = None;
+    }
+
+    /// The row's gravity alone, for one walked by a game's code.
+    pub(crate) fn gravity_stand(&mut self, cx: &mut Cx, row: usize, delta: f64) {
+        self.gravity_turn(cx, row);
+        self.gravity_fall(cx, row, delta, false);
+    }
+
+    /// Its sprite stood along its up.
+    fn gravity_turn(&mut self, cx: &mut Cx, row: usize) {
+        let h = self.table.monsters[row];
         let axis = self.table.g[row].axis;
         if self.table.g[row].sprite != axis {
             // The renderer is told which way is up only when it changes.
@@ -582,15 +605,6 @@ impl MonsterAi {
                 pop_prop(cx.world, h, "_sprite_up");
             }
         }
-        if self.table.dead[row] {
-            pop_prop(cx.world, h, "is_shooting");
-            self.gravity_fall(cx, row, delta, true);
-            return;
-        }
-        self.gravity_fall(cx, row, delta, false);
-        self.gravity.current = Some(row);
-        self.update_monster(cx, h, delta);
-        self.gravity.current = None;
     }
 
     // -- the world, as the grid already holds it -------------------------------
@@ -703,6 +717,13 @@ impl MonsterAi {
             }
             false
         });
+        // The terrain, for one stood upright: never above it.
+        if self.table.g[row].axis == 0 {
+            let hill = crate::terrain::surface(grid, pos[0], pos[2]).filter(|h| low <= *h);
+            if let Some(h) = hill.filter(|h| best.is_none_or(|b| *h > b)) {
+                (best, moving) = (Some(h), false);
+            }
+        }
         (best, moving)
     }
 
@@ -749,6 +770,10 @@ impl MonsterAi {
                 *v *= drag;
             }
             let moved = self.gravity_drift(cx.grid, row, pos, &mut vel, delta);
+            let moved = match self.table.g[row].axis {
+                0 => self.gravity_floor_out(cx.grid, row, moved),
+                _ => moved,
+            };
             let g = &mut self.table.g[row];
             g.vel = vel;
             g.floor = f64::NAN;
@@ -829,6 +854,15 @@ impl MonsterAi {
         }
     }
 
+    /// Out of the terrain, for one that drifted into it.
+    fn gravity_floor_out(&self, grid: &SpatialGrid, row: usize, mut p: [f64; 3]) -> [f64; 3] {
+        let half = self.table.sprite_height[row] * 0.5;
+        if let Some(h) = crate::terrain::surface(grid, p[0], p[2]).filter(|h| p[1] - half < *h) {
+            p[1] = h + half;
+        }
+        p
+    }
+
     /// `floor_clamp(row, pos)`: the row's living flyer moved up along its up
     /// so its sprite's lowest point is not below the floor under it.
     pub fn gravity_floor_clamp(&self, grid: &SpatialGrid, row: usize, pos: Vec3) -> Vec3 {
@@ -880,7 +914,9 @@ impl MonsterAi {
         }
         let new = pos + step;
         let wall = self.gravity_wall_v(grid, row, new);
-        if !wall.blocked {
+        let half = self.table.sprite_height[row] * 0.5;
+        let hill = |to: Vec3| self.table.g[row].axis == 0 && crate::terrain::too_steep(grid, half, pos, to);
+        if !wall.blocked && !hill(new) {
             return (Some(new), false);
         }
         let k = AXIS[self.table.g[row].axis as usize].0;
@@ -891,7 +927,7 @@ impl MonsterAi {
             }
             let mut slide = pos;
             set_at(&mut slide, axis, at(pos, axis) + at(step, axis));
-            if !self.gravity_wall_v(grid, row, slide).blocked {
+            if !self.gravity_wall_v(grid, row, slide).blocked && !hill(slide) {
                 return (Some(slide), wall.refused);
             }
         }

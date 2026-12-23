@@ -18,9 +18,9 @@ pub const MAP_MAY: &[&str] = &[
     "spawn", "clone", "delete", "kill", "each", "give", "take", "hurt", "push", "angle", "setpos", "teleport", "walkto",
     "respawn", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all", "speed", "sound", "pause",
     "portal_create", "portal_link", "portal_color", "portal_enable", "portal_disable", "portal_delete",
-    // The players and the game. (`map` goes only to a project's or a
+    // The players and the game. (`quitgame` only asks the player; `map` goes only to a project's or a
     // package's own maps; `save` and `load` use the map's own slots.)
-    "map", "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql", "god", "buddha", "notarget",
+    "map", "quitgame", "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql", "god", "buddha", "notarget",
     "noclip", "cam", "camera", "ss", "physics", "phys", "phys_gravity", "phys_timescale", "phys_friction",
     "phys_damping", "phys_sleep", "phys_reset",
     // The screen, for this Play or this run of Fio: none of it is saved.

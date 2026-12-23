@@ -120,6 +120,9 @@ pub struct Prefs {
     /// Leaving Play puts the world back as authored; off, what Play changed
     /// stays. (Python's fallback is off; this editor has always restored.)
     pub restore_world: bool,
+    /// `[Settings] run_game_code` (Rust only): a game's own code runs in
+    /// Play (`game_code`).
+    pub run_game_code: bool,
     /// `[Editor] texture_lock` (Rust only): textures go with their brush.
     pub texture_lock: bool,
     pub editor_tooltips: bool,
@@ -155,6 +158,7 @@ impl Prefs {
             gore: gore_level(text),
             physics: physics_on(text),
             restore_world: flag(text, "Settings", "restore_world_on_stop", true),
+            run_game_code: flag(text, "Settings", "run_game_code", true),
             texture_lock: flag(text, "Editor", "texture_lock", true),
             editor_tooltips: flag(text, "Editor", "property_editor_tooltips", true),
             toolbar_tooltips: flag(text, "Editor", "toolbar_tooltips", true),
