@@ -488,10 +488,11 @@ impl Baker {
             .and_then(|p| self.assets.bytes(&p))
             .and_then(|b| {
                 let i = fio_sim::pictures::load(&b).ok()?.into_rgba8();
+                let held = Arc::new(fio_sim::pictures::hold(i.len())?);
                 let first = Arc::new(Picture { w: i.width(), h: i.height(), px: i.into_raw() });
                 let gif = b.starts_with(b"GIF8");
                 let film = gif.then(|| Arc::new(Playing { bytes: b.to_vec(), film: Default::default() }));
-                Some(Entry { first, film })
+                Some(Entry { first, film, held })
             });
         self.images.lock().expect("GUI images").insert(name.to_string(), found.clone());
         found

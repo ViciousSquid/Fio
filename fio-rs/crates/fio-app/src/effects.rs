@@ -72,6 +72,7 @@ pub struct Anim {
     pub size: (u32, u32),
     pub frames: Vec<Vec<u8>>,
     pub cumulative: Vec<f32>,
+    pub held: std::sync::Arc<fio_sim::pictures::Held>,
 }
 
 /// `logic_combat.BLOOD_LIFETIME`, `BLOOD_FADE_TIME`: a scorch fades as blood
@@ -149,10 +150,15 @@ pub fn decode_gif(bytes: &[u8]) -> Option<Anim> {
             break;
         }
     }
-    (!frames.is_empty()).then_some(Anim {
+    if frames.is_empty() {
+        return None;
+    }
+    let held = fio_sim::pictures::hold(frames.iter().map(Vec::len).sum())?.into();
+    Some(Anim {
         size,
         frames,
         cumulative,
+        held,
     })
 }
 

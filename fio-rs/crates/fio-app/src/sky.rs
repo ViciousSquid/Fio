@@ -210,7 +210,7 @@ impl Panoramas {
                 continue;
             }
             let Some(bytes) = self.read(path) else {
-                eprintln!("[Renderer] Missing sky image: {path}");
+                eprintln!("[Renderer] Missing sky image: {}", fio_format::user_files::said(path));
                 self.slots.insert(path.to_string(), Slot::Failed);
                 continue;
             };
@@ -235,7 +235,7 @@ impl Panoramas {
             let slot = match got {
                 Some(p) => Slot::Ready(Arc::new(p)),
                 None => {
-                    eprintln!("[Renderer] Could not load sky panorama '{path}'");
+                    eprintln!("[Renderer] Could not load sky panorama '{}'", fio_format::user_files::said(&path));
                     Slot::Failed
                 }
             };

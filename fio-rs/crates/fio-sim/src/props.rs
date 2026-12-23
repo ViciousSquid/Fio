@@ -1202,7 +1202,7 @@ impl PropPhysics {
                     None => world.things.kind[r].to_string(),
                 }
             });
-            println!("{}", stow::audit_message(&name));
+            println!("{}", stow::audit_message(&fio_format::user_files::said(&name)));
             out.push(h);
         }
         found.clear();
