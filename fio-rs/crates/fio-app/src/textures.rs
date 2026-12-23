@@ -864,6 +864,27 @@ pub fn unstretch(mips: &mut [Vec<u8>], side: u32, size: (u32, u32)) {
 mod tests {
     use super::*;
 
+    /// A map of many large pictures does not take all the memory: those past
+    /// the limit are kept small, and show.
+    #[test]
+    fn textures_have_a_total() {
+        let mut png = Vec::new();
+        image::GrayImage::new(1024, 1024).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let mut t = Textures::new(&std::env::temp_dir());
+        t.held = MOST_BYTES - layer_bytes(4);
+        t.preload_bytes((0..5).map(|i| (format!("{i}"), png.clone())).collect());
+        t.wait();
+        let side = |t: &Textures, i: u32| {
+            let id = t.lookup_path(&i.to_string()).unwrap();
+            assert_eq!(t.size_of(id), (1024, 1024), "laid out by its own size");
+            let l = &t.layers[id as usize];
+            assert_eq!(l.mips[0].len(), (BUCKETS[l.bucket] as usize).pow(2) * 4);
+            BUCKETS[l.bucket]
+        };
+        assert_eq!([0, 1, 4].map(|i| side(&t, i)), [1024, 256, 256]);
+        assert!(fio_sim::pictures::told().iter().any(|l| l.contains("no larger than 256 pixels")));
+    }
+
     /// A strip's smaller levels are averaged along its stretched side and
     /// keep what varies along the other.
     #[test]

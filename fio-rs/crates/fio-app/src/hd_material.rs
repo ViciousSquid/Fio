@@ -573,6 +573,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn maps_have_a_total() {
+        let ready = || Ready { id: 2, maps: maps_from(image::RgbaImage::new(64, 64), image::RgbaImage::new(64, 64)).unwrap(), parallax: 0.0, emission: 1.0 };
+        let held = std::sync::atomic::AtomicU64::new(MOST_BYTES - 50_000);
+        assert!(within(ready(), &held).is_some(), "two of 21844 bytes");
+        assert!(within(ready(), &held).is_none() && within(ready(), &held).is_none());
+        assert_eq!(held.into_inner(), MOST_BYTES - 50_000 + 43_688);
+    }
+
+    #[test]
     fn splitext_is_pythons() {
         assert_eq!(splitext("textures/a/b.png"), ("textures/a/b", ".png"));
         assert_eq!(splitext("textures/a.b/c"), ("textures/a.b/c", ""));

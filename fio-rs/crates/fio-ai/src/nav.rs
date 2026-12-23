@@ -434,6 +434,8 @@ impl Nav {
             let closed: HashSet<u32> = self.closed.iter().filter(|c| c.0 == mesh).map(|c| c.1).collect();
             let gate = |i: usize| if closed.contains(&(i as u32)) { Gate::Shut } else { self.gate(mesh, i, opens) };
             let graph = Graph::of(&self.doc.meshes[mesh], &self.joined[mesh], &self.portals, &gate, &|i| self.needs(mesh, i));
+            // (That was work too: about what a look at every node is.)
+            self.work = self.work.saturating_sub(graph.places.len() as u32);
             self.ready.insert((mesh, opens), Ready { graph, ways: BTreeMap::new(), asked: 0, made: tick, old: false });
         }
         self.ready.get_mut(&(mesh, opens)).expect("made just now")
@@ -776,6 +778,7 @@ impl MonsterAi {
             Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
             _ => None,
         };
+        nav.ready(f.mesh, who.opens);
         let mut work = nav.work;
         let ready = nav.ready(f.mesh, who.opens);
         let graph = &ready.graph;
