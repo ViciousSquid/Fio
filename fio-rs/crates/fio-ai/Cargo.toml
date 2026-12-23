@@ -13,6 +13,7 @@ fio-world = { path = "../fio-world" }
 fio-geometry = { path = "../fio-geometry" }
 fio-physics = { path = "../fio-physics" }
 fio-par = { path = "../fio-par" }
+fio-nav = { path = "../fio-nav" }
 
 [dev-dependencies]
 # Only to load shipped maps through fio_world::load::load_map in tests.

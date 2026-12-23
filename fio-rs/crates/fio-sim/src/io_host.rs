@@ -142,6 +142,8 @@ pub struct GameState {
     /// `game_state.sound_queue`: the sounds asked for, in order, until the
     /// application takes them (`PlaySession::take_sounds`).
     pub sounds: Vec<crate::sounds::SoundRequest>,
+    /// The navigation's nodes and links, as wires reach them (`crate::nav`).
+    pub nav: Option<Box<crate::nav::Wires>>,
     /// The doors' state codes at the end of the last door tick
     /// (`_door_codes`, for `_door_sounds`).
     pub(crate) door_codes: Option<Vec<u8>>,
@@ -575,6 +577,13 @@ impl<'a> IoHost for Host<'a> {
         if let Some(log) = self.state.log.as_mut() {
             log.push((category.to_string(), message.to_string()));
         }
+    }
+    fn other_input(&mut self, name: &str, id: &str, input: &str) -> bool {
+        let Some(known) = self.state.nav.as_mut().and_then(|n| n.input(name, id, input)) else { return false };
+        if !known {
+            self.log("Error", &format!("I/O: a navigation node or link has Enable, Disable and Toggle, not {input}: ignored"));
+        }
+        true
     }
     fn queue_console_command(&mut self, command: &str) {
         self.state.console_commands.push(command.to_string());

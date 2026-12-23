@@ -414,8 +414,8 @@ fn movers(mesh: &Mesh, scene: &Scene, row: &HashMap<&str, usize>, parts: &mut Pa
     if mesh.flies() {
         return;
     }
-    let reach = mesh.wide.max(64.0) * 1.5;
-    for s in scene.solids.iter().filter(|s| s.is_mover && s.stops.len() > 1) {
+    let reach = crate::ride::reach(mesh.wide);
+    for s in scene.solids.iter().filter(|s| s.is_mover && s.line.stops.len() > 1) {
         if mesh.links.iter().any(|l| l.kind == LinkKind::Mover && l.object == s.id) {
             continue;
         }
@@ -424,7 +424,7 @@ fn movers(mesh: &Mesh, scene: &Scene, row: &HashMap<&str, usize>, parts: &mut Pa
             let there = mesh.nodes.iter().filter(|n| s.beside(stop, n.pos, reach, mesh.step_up));
             there.min_by(|a, b| distance(a.pos, s.deck(stop)).total_cmp(&distance(b.pos, s.deck(stop))))
         };
-        let at: Vec<&Node> = s.stops.iter().filter_map(|&p| beside(p)).collect();
+        let at: Vec<&Node> = s.line.stops.iter().filter_map(|&p| beside(p)).collect();
         let Some(&a) = at.first() else { continue };
         let Some(&b) = at.iter().find(|b| parts.root(row[b.id.as_str()]) != parts.root(row[a.id.as_str()])) else { continue };
         parts.join(row[a.id.as_str()], row[b.id.as_str()]);
@@ -470,7 +470,7 @@ fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) 
         let n = plural(mends.len(), "link");
         let (title, detail, object) = match what.as_str() {
             "portal" => (format!("A portal that is gone breaks {n}."), "The portal, or the one it led to, is not there, or is too small.", ""),
-            "mover" => (format!("A lift that is gone breaks {n}."), "The mover is not in the map any more.", ""),
+            "mover" => (format!("A lift breaks {n}."), "The mover is gone, or does not go there any more.", ""),
             "" => (format!("The floor you changed breaks {n}."), "There is no floor to walk on, or the step is too high.", ""),
             wall => (format!("A wall you changed breaks {n}."), "Repair takes them round it, or takes them out.", wall),
         };
@@ -574,9 +574,9 @@ fn of_patrol(nav: &Navigation, scene: &Scene, chain: &Chain, out: &mut Vec<Sugge
     let Some(first) = chain.stops.first() else { return };
     let Some(user) = chain.users.first() else {
         out.push(Suggestion {
-            title: "Nobody uses this patrol.".into(),
-            short: "Nobody uses this patrol.".into(),
-            detail: "Give it to a monster: its Patrol Target is the first stop.".into(),
+            title: "Nobody uses this path.".into(),
+            short: "Nobody uses this path.".into(),
+            detail: "No monster walks it, and no mover follows it: give it to one, or take it out.".into(),
             nodes: chain.stops.iter().map(|s| s.id.clone()).collect(),
             ..blank(format!("unused:{}", first.id), Kind::Unused, Tone::Note, first.pos)
         });

@@ -14,6 +14,7 @@ pub mod doors;
 pub mod facing;
 pub mod gravity;
 pub mod host;
+pub mod nav;
 pub mod patrol;
 pub mod portal_sight;
 pub mod portals;

@@ -21,6 +21,7 @@ use crate::ai::{
 };
 use crate::constants::*;
 use crate::doors;
+use crate::nav::Went;
 use crate::facing::{face_direction, set_angle};
 use crate::props::{get_f64_or, hunts_player, radians, truthy};
 use crate::state::{Chasing, Investigation, Kind, MonsterState, Phase};
@@ -1035,6 +1036,16 @@ impl MonsterAi {
         let length = glen(direction);
         if length as f64 <= 0.001 {
             return Some(false);
+        }
+        if self.nav.is_some() {
+            let pace = crate::props::pace(crate::ai::props(cx.world, monster));
+            match self.nav_walk(cx, monster, flying, here, target, MONSTER_MOVE_SPEED * pace, delta) {
+                None => {}
+                Some(Went::Straight) => return Some(true),
+                Some(Went::Held) => return Some(false),
+                // (The way round may lead away from it for a while.)
+                Some(Went::Round | Went::Waiting) => return None,
+            }
         }
         direction = direction / length;
         if !flying {

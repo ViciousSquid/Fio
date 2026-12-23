@@ -25,9 +25,10 @@ pub type Keys = u64;
 pub enum Gate {
     Shut,
     Open,
-    /// And it takes that much longer, in units of distance: a mover's wait
-    /// and travel.
-    Slow(f64),
+    /// A mover's: what its wait and travel count for from the link's `a` to
+    /// its `b`, and back, in units of distance; infinite: it does not go
+    /// that way.
+    Ride { there: f64, back: f64 },
 }
 
 /// One direction of a link.
@@ -72,15 +73,15 @@ impl Graph {
             if !l.on || !g.node_on[a as usize] || !g.node_on[b as usize] {
                 continue;
             }
-            let more = match gate(i) {
+            let ride = match gate(i) {
                 Gate::Shut => continue,
-                Gate::Open => 0.0,
-                Gate::Slow(more) => more,
+                Gate::Open => (0.0, 0.0),
+                Gate::Ride { there, back } => (there, back),
             };
-            let far = distance(g.places[a as usize], g.places[b as usize]) + more;
+            let far = distance(g.places[a as usize], g.places[b as usize]);
             let (cost, both) = match l.kind {
                 LinkKind::Portal => match portal_link(portals, l) {
-                    Some(p) if p.open && p.fits(mesh) => (PORTAL_COST + more, p.both_ways),
+                    Some(p) if p.open && p.fits(mesh) => (PORTAL_COST, p.both_ways),
                     _ => continue,
                 },
                 LinkKind::Door => (far + DOOR_COST, !l.one_way),
@@ -93,9 +94,11 @@ impl Graph {
                     g.keys.len() - 1
                 })),
             };
-            g.edges.push(Edge { from: a, to: b, link: i as u32, cost, key });
-            if both {
-                g.edges.push(Edge { from: b, to: a, link: i as u32, cost, key });
+            if ride.0.is_finite() {
+                g.edges.push(Edge { from: a, to: b, link: i as u32, cost: cost + ride.0, key });
+            }
+            if both && ride.1.is_finite() {
+                g.edges.push(Edge { from: b, to: a, link: i as u32, cost: cost + ride.1, key });
             }
         }
         g.into_at = vec![0; g.places.len() + 1];
@@ -213,6 +216,19 @@ pub struct Route {
     pub length: f64,
     /// The keys whoever goes must hold.
     pub needs: Vec<String>,
+    /// The doors on it that are locked as the map starts, by UUID: until a
+    /// wire unlocks them nobody passes.
+    pub locked: Vec<String>,
+}
+
+/// A mover link's [`Gate`], every mover taken to be going; any other's, open.
+fn mover_gate(scene: &Scene, mesh: &Mesh, link: &crate::Link) -> Gate {
+    if link.kind != LinkKind::Mover {
+        return Gate::Open;
+    }
+    let (Some(s), Some((a, b))) = (scene.solid(&link.object).filter(|s| s.is_mover), mesh.ends(link)) else { return Gate::Shut };
+    let cost = |a, b| scene.ride(mesh, s, a, b).unwrap_or(f64::INFINITY);
+    Gate::Ride { there: cost(a, b), back: cost(b, a) }
 }
 
 /// Test route: the way over `mesh` from `from` to `to` as the map is now, by
@@ -224,7 +240,7 @@ pub fn route(nav: &Navigation, mesh: &str, from: P3, to: P3, scene: &Scene) -> O
     if straight.clear && straight.doors.is_empty() {
         return Some(Route { points: vec![from, to], length: distance(from, to), ..Default::default() });
     }
-    let graph = Graph::new(mesh, &scene.portals, &|_| Gate::Open);
+    let graph = Graph::new(mesh, &scene.portals, &|i| mover_gate(scene, mesh, &mesh.links[i]));
     let near = |at: P3, back: bool| {
         let mut nodes: Vec<(f64, usize)> = (0..graph.places.len()).filter(|&i| graph.node_on[i]).map(|i| (distance(graph.places[i], at), i)).collect();
         nodes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -268,6 +284,9 @@ pub fn route(nav: &Navigation, mesh: &str, from: P3, to: P3, scene: &Scene) -> O
         }
         if !link.needs.is_empty() && !out.needs.contains(&link.needs) {
             out.needs.push(link.needs.clone());
+        }
+        if scene.solid(&link.object).is_some_and(|d| d.locked) {
+            out.locked.push(link.object.clone());
         }
         out.links.push(link.id.clone());
         at = e.to as usize;
