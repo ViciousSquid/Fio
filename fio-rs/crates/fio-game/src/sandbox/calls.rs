@@ -15,7 +15,7 @@ use wasmi::{Caller, Error, Linker, Memory, StoreLimits, StoreLimitsBuilder, Trap
 pub const MODULE: &str = "fio";
 
 /// All that is in it, as [`define`] has it.
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 20] = [
     "find",
     "position",
     "positions",
@@ -33,6 +33,9 @@ pub const NAMES: [&str; 17] = [
     "object",
     "name",
     "answer",
+    "data_names",
+    "data_size",
+    "data_read",
 ];
 
 /// Answers of the calls.
@@ -54,17 +57,19 @@ pub fn lend<R>(host: &mut dyn Host, f: impl FnOnce() -> R) -> R {
 pub struct Data {
     files: Arc<dyn Files>,
     names: BTreeSet<String>,
+    /// The names in order, each ended by a 0.
+    list: Vec<u8>,
 }
 
 impl Data {
     pub fn new(files: Arc<dyn Files>) -> Self {
         let names = files.names().iter().take(limits::DATA_FILES);
-        let names = names
-            // Each name ends with a 0 where they are listed.
+        let names: BTreeSet<String> = names
             .filter(|n| n.len() <= limits::DATA_NAME && !n.contains('\0'))
             .cloned()
             .collect();
-        Self { files, names }
+        let list = names.iter().flat_map(|n| n.bytes().chain([0])).collect();
+        Self { files, names, list }
     }
 }
 
@@ -80,6 +85,10 @@ pub struct State {
     names: Vec<Arc<str>>,
     handles: HashMap<Arc<str>, i32>,
     pub data: Option<Arc<Data>>,
+    /// The data file last read, and its name.
+    held: Option<(String, Arc<[u8]>)>,
+    /// Data files that are in the list and could not be read.
+    gone: BTreeSet<String>,
     /// The last answer that had no room.
     answer: Vec<u8>,
     listens: BTreeSet<(i32, String)>,
@@ -109,6 +118,8 @@ impl State {
             names: Vec::new(),
             handles: HashMap::new(),
             data: None,
+            held: None,
+            gone: BTreeSet::new(),
             answer: Vec::new(),
             listens: BTreeSet::new(),
             written: HashMap::new(),
@@ -245,8 +256,13 @@ fn begin(c: &mut Asker, fuel: u64) -> Result<bool, Error> {
 /// panic there may not pass through the interpreter, which would end Fio
 /// with no word: it waits in [`State`] until the interpreter has returned.
 fn ask<R>(c: &mut Asker, f: impl FnOnce(&mut dyn Host) -> R) -> Result<R, Error> {
-    match catch_unwind(AssertUnwindSafe(|| lent::with(|host| f(host)))) {
-        Ok(answer) => answer.ok_or_else(|| Error::new("there is no world to ask")),
+    caught(c, || lent::with(|host| f(host)))?.ok_or_else(|| Error::new("there is no world to ask"))
+}
+
+/// Run code of Fio's whose panic is to wait.
+fn caught<R>(c: &mut Asker, f: impl FnOnce() -> R) -> Result<R, Error> {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(answer) => Ok(answer),
         Err(panic) => {
             c.data_mut().panic = Some(panic);
             Err(Error::new("Fio failed while it answered"))
@@ -621,6 +637,93 @@ fn answer(mut c: Asker, out: i32, room: i32) -> Result<i32, Error> {
     Ok(len)
 }
 
+/// Give the part of `whole` from `offset` on that `room` holds. The length
+/// of that part.
+fn give_part(c: &mut Asker, whole: &[u8], offset: i32, out: i32, room: i32) -> Result<i32, Error> {
+    // Unsigned, as an address is: past the end there is nothing.
+    let from = usize::try_from(offset as u32).map_err(|_| outside())?;
+    let rest = whole.get(from..).unwrap_or(&[]);
+    let len = rest.len().min(bytes(c, out, room)?.len());
+    spend(c, len as u64 / 8)?;
+    bytes_mut(c, out, room)?[..len].copy_from_slice(&rest[..len]);
+    Ok(len as i32)
+}
+
+fn data_names(mut c: Asker, offset: i32, out: i32, room: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    bytes(&c, out, room)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(data) = c.data().data.clone() else {
+        return Ok(0);
+    };
+    give_part(&mut c, &data.list, offset, out, room)
+}
+
+/// A data file, by a name that is in the list: nothing else is ever asked
+/// for. One that is not the last one read is charged for all its bytes, each
+/// time, before the module sees any; if that is more than it has left, it
+/// stops, so Fio reads at most one file that is not paid for.
+fn open(c: &mut Asker, name: &str) -> Result<Option<Arc<[u8]>>, Error> {
+    if let Some((held, bytes)) = &c.data().held {
+        if held == name {
+            return Ok(Some(bytes.clone()));
+        }
+    }
+    let Some(data) = c.data().data.clone().filter(|d| d.names.contains(name)) else {
+        return Ok(None);
+    };
+    if c.data().gone.contains(name) {
+        return Ok(None);
+    }
+    spend(c, cost::DATA_OPEN)?;
+    // Let go of the last one first, so that there are never two.
+    c.data_mut().held = None;
+    let found = caught(c, || data.files.read(name))?;
+    let Some(found) = found.filter(|f| f.len() <= limits::DATA_FILE_BYTES) else {
+        // It may have taken as long as any to find out: charged as the
+        // largest, and not tried again.
+        c.data_mut().gone.insert(name.to_owned());
+        spend(c, limits::DATA_FILE_BYTES as u64 / cost::DATA_BYTES)?;
+        return Ok(None);
+    };
+    spend(c, found.len() as u64 / cost::DATA_BYTES)?;
+    c.data_mut().held = Some((name.to_owned(), found.clone()));
+    Ok(Some(found))
+}
+
+fn data_size(mut c: Asker, name: i32, name_len: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    let name = text(&mut c, name, name_len, limits::DATA_NAME)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(name) = name else { return Ok(NONE) };
+    Ok(open(&mut c, &name)?.map_or(NONE, |f| f.len() as i32))
+}
+
+fn data_read(
+    mut c: Asker,
+    name: i32,
+    name_len: i32,
+    offset: i32,
+    out: i32,
+    room: i32,
+) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::SMALL)?;
+    let name = text(&mut c, name, name_len, limits::DATA_NAME)?;
+    bytes(&c, out, room)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(name) = name else { return Ok(NONE) };
+    match open(&mut c, &name)? {
+        Some(file) => give_part(&mut c, &file, offset, out, room),
+        None => Ok(NONE),
+    }
+}
+
 pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
     linker
         .func_wrap(MODULE, "find", find)?
@@ -639,6 +742,9 @@ pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
         .func_wrap(MODULE, "time", time)?
         .func_wrap(MODULE, "object", object)?
         .func_wrap(MODULE, "name", name)?
-        .func_wrap(MODULE, "answer", answer)?;
+        .func_wrap(MODULE, "answer", answer)?
+        .func_wrap(MODULE, "data_names", data_names)?
+        .func_wrap(MODULE, "data_size", data_size)?
+        .func_wrap(MODULE, "data_read", data_read)?;
     Ok(())
 }

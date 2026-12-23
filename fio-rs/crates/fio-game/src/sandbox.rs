@@ -58,6 +58,9 @@
 //! | `object(name, len)` | the handle of a UUID or a player's word |
 //! | `name(who, out, room)` | the length of its UUID or word, or -1 |
 //! | `answer(out, room)` | the last answer that had no room |
+//! | `data_names(offset, out, room)` | how many bytes were written, of the names of the game's data files, each ended by a 0, from byte `offset` of them on |
+//! | `data_size(name, len)` | a data file's bytes, or -1 |
+//! | `data_read(name, len, offset, out, room)` | how many bytes of it were written, from `offset` on: 0 past its end; or -1 |
 //!
 //! An answer longer than its `room` is not written: the length is given, and
 //! `answer` then gives it. During `fio_before_hit`, `fio_save` and `fio_api`
@@ -67,6 +70,13 @@
 //! A pointer outside the module's memory stops the code. Anything else that
 //! cannot be done (an unknown handle, text too long or not UTF-8, a number
 //! that is not finite) is a plain "no".
+//!
+//! # Data files
+//!
+//! The names are those of [`Files::names`], and only a name that is exactly
+//! one of them is ever looked for. Reading is quickest file by file: only the
+//! last one read is held, and going back to another is charged as the first
+//! time.
 //!
 //! # What stops it
 //!
@@ -86,8 +96,8 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use wasmi::errors::ErrorKind;
 use wasmi::{
-    CompilationMode, Config, CustomFuelCosts, Engine, Error, Linker, Memory,
-    Module, Store, TrapCode, TypedFunc,
+    CompilationMode, Config, CustomFuelCosts, Engine, Error, Linker, Memory, Module, Store,
+    TrapCode, TypedFunc,
 };
 
 /// The kinds of [`Hit`], by the numbers a module has them by, from 1.

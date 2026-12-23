@@ -71,8 +71,22 @@ harder than that.
 | `random()` | From 0 up to 1, the same in the same play. |
 | `time()` | Seconds of Play. |
 | `object(name)`, `name(who)` | From a UUID (or `!player`) to an `Object`, and back. |
+| `data_names()` | The names of the game's data files. |
+| `data(name)`, `data_text(name)` | A data file, as bytes or as text. |
+| `data_part(name, offset, room)` | Part of a big one. |
 
 A saved game has to keep `name(who)`, not the `Object`: the number is another one next time.
+
+## Data files
+
+Whatever is in the project's `game/data` folder goes into the `.fiopak`, and the game's code can read it: tables,
+dialogue, levels. It is the only folder it can read, and it can write none. (The hello example shows
+`data/greeting.txt` if it is put at `game/data/greeting.txt`.)
+
+A name is the path inside `game/data`, with `/`: `levels/one.txt`. It must be right to the letter, capitals too, on
+every system; anything else is `None`, and so is `..` or a path from the root. There are no files in `before_hit` and
+`save`: read what they need beforehand. Fio holds only the last file read, so read a file once, in `start` and `load`,
+and keep what is wanted of it.
 
 ## Limits
 
@@ -87,6 +101,7 @@ five stops the game for good.
 | Saved state | 1 MB. |
 | Objects and properties | 200,000 different objects met, and 32 MB of properties set, in one Play. |
 | The file | 12 MB, and no piece of data over 1 MB. |
+| Data files | 10,000, of 16 MB each. Reading takes 20,000 steps for a file and 1 for each 2 bytes of all of it, so `start` can read some 500 MB and a tick 30 MB. |
 | Text | 4,096 bytes to Fio, 256 for a name; longer is refused. 65,536 from Fio; longer is cut. |
 | Lines, listens | 100 lines a tick, 1,000 listens; more are ignored. |
 | Numbers | Places, ways and speeds up to 1,000,000; more, or not a number, is refused. |
@@ -96,7 +111,7 @@ a tick is about a whole tick at 60 a second.
 
 ## The same everywhere
 
-The same map, keys and code give the same play on every machine. There is no clock, no thread and no file here to
+The same map, keys and code give the same play on every machine. There is no clock, no thread and no file of the computer's here to
 break that: `std::time`, `std::thread` and `std::fs` compile, but fail when used. Take chance from `random()`, and use
 `BTreeMap` where the order of what is in it matters.
 

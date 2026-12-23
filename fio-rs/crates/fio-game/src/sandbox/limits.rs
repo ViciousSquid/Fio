@@ -71,6 +71,11 @@ pub mod cost {
     pub const WALK: u64 = 5_000;
     pub const RAY: u64 = 5_000;
     pub const COMMAND: u64 = 20_000;
+    /// Reading a data file, unless it is the last one read; and how many of
+    /// its bytes, all of them, a unit of fuel is for. (To unpack one takes
+    /// some 1 to 3 ns a byte.)
+    pub const DATA_OPEN: u64 = 20_000;
+    pub const DATA_BYTES: u64 = 2;
     /// For each object found.
     pub const FOUND: u64 = 50;
     /// A ray, for each unit of its length.

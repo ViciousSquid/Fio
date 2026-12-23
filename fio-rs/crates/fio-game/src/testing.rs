@@ -1,7 +1,8 @@
 //! A [`Host`] for tests: a list of objects, and a note of all that was asked.
 
-use crate::{Host, RayHit};
+use crate::{Files, Host, RayHit};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MockObject {
@@ -131,5 +132,43 @@ impl Host for MockHost {
 
     fn time(&mut self) -> f64 {
         self.time
+    }
+}
+
+/// Data files for tests, and a note of each name that was read.
+#[derive(Debug, Default)]
+pub struct MockFiles {
+    names: Vec<String>,
+    files: BTreeMap<String, Arc<[u8]>>,
+    read: Mutex<Vec<String>>,
+}
+
+impl MockFiles {
+    pub fn new<'a>(files: impl IntoIterator<Item = (&'a str, Vec<u8>)>) -> Self {
+        let files: BTreeMap<String, Arc<[u8]>> = files
+            .into_iter()
+            .map(|(name, bytes)| (name.to_owned(), bytes.into()))
+            .collect();
+        Self {
+            names: files.keys().cloned().collect(),
+            files,
+            read: Mutex::default(),
+        }
+    }
+
+    /// The names read so far, in order.
+    pub fn read_so_far(&self) -> Vec<String> {
+        self.read.lock().unwrap().clone()
+    }
+}
+
+impl Files for MockFiles {
+    fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    fn read(&self, name: &str) -> Option<Arc<[u8]>> {
+        self.read.lock().unwrap().push(name.to_owned());
+        self.files.get(name).cloned()
     }
 }

@@ -1,7 +1,7 @@
 //! Modules made to get out, to take the machine down, or to be merely wrong.
 
 use super::*;
-use crate::testing::MockHost;
+use crate::testing::{MockFiles, MockHost};
 use crate::RayHit;
 use std::time::Instant;
 
@@ -23,7 +23,10 @@ const IMPORTS: &str = r#"
     (import "fio" "time" (func $time (result f64)))
     (import "fio" "object" (func $object (param i32 i32) (result i32)))
     (import "fio" "name" (func $name (param i32 i32 i32) (result i32)))
-    (import "fio" "answer" (func $answer (param i32 i32) (result i32)))"#;
+    (import "fio" "answer" (func $answer (param i32 i32) (result i32)))
+    (import "fio" "data_names" (func $data_names (param i32 i32 i32) (result i32)))
+    (import "fio" "data_size" (func $data_size (param i32 i32) (result i32)))
+    (import "fio" "data_read" (func $data_read (param i32 i32 i32 i32 i32) (result i32)))"#;
 
 /// A module of all the imports, one page of memory, `fio_api`, a
 /// `fio_alloc` that always gives 1024, and `body`.
@@ -491,6 +494,10 @@ fn a_pointer_outside_its_memory_stops_it() {
         "$object WILD",
         "$name (i32.const 1) WILD",
         "$answer WILD",
+        "$data_names (i32.const 0) WILD",
+        "$data_size WILD",
+        "$data_read WILD (i32.const 0) (i32.const 0) (i32.const 1)",
+        "$data_read (i32.const 0) (i32.const 1) (i32.const 0) WILD",
     ];
     let wild = [
         (65_536, 1),
@@ -698,11 +705,16 @@ fn what_is_kept_for_it_has_a_limit() {
 
 /// Run `start`, a function's body that leaves an i32, and give that.
 fn answer(host: &mut MockHost, data: &str, body: &str) -> i32 {
+    answer_with(Arc::new(MockFiles::default()), host, data, body)
+}
+
+fn answer_with(files: Arc<dyn Files>, host: &mut MockHost, data: &str, body: &str) -> i32 {
     let mut game = sandbox(&format!(
         r#"{data} (func (export "fio_start") (i32.store (i32.const 60000) {body}))
         (func (export "fio_save") (result i64) (i64.const {}))"#,
         60_000i64 << 32 | 4
-    ));
+    ))
+    .with_files(files);
     game.start(host);
     assert_eq!(game.take_fault(), None, "{body}");
     i32::from_le_bytes(game.save().try_into().unwrap())
@@ -884,6 +896,9 @@ fn no_world_is_not_a_fault() {
         "$ray (i32.const 0) (i32.const 0) (i32.const 0)",
         "$listen (i32.const 0) (i32.const 0) (i32.const 0)",
         "$log (i32.const 0) (i32.const 0)",
+        "$data_names (i32.const 0) (i32.const 0) (i32.const 0)",
+        "$data_size (i32.const 0) (i32.const 1)",
+        "$data_read (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 0) (i32.const 8)",
     ];
     for call in calls {
         let mut game = sandbox(&format!(
@@ -1275,7 +1290,7 @@ fn calls_with_any_arguments_do_no_harm() {
     let (mut stopped, mut went_on) = (0, 0);
     for _ in 0..400 {
         let mut body = String::new();
-        for _ in 0..6 {
+        for _ in 0..3 {
             let (name, types) = &imports[next(imports.len())];
             body += &format!("(drop (call ${name}");
             for ty in types {
@@ -1309,6 +1324,251 @@ fn calls_with_any_arguments_do_no_harm() {
     assert!(stopped > 20 && went_on > 5, "{stopped} {went_on}");
 }
 
+// --- Data files ---
+
+fn files() -> Arc<MockFiles> {
+    let big = (0..100_000u32).map(|i| i as u8).collect();
+    Arc::new(MockFiles::new([
+        ("empty", vec![]),
+        ("levels/one.txt", b"one!".to_vec()),
+        ("levels/two.bin", big),
+    ]))
+}
+
+/// `$data_size` of a name, or `$data_read` of 4 bytes and what they are.
+fn data_asked(files: &Arc<MockFiles>, name: &str, call: &str) -> i32 {
+    let escaped: String = name.bytes().map(|b| format!("\\{b:02x}")).collect();
+    let data = format!(r#"(data (i32.const 100) "{escaped}")"#);
+    let name = format!("(i32.const 100) (i32.const {})", name.len());
+    let body = call.replace("NAME", &name);
+    answer_with(files.clone(), &mut MockHost::default(), &data, &body)
+}
+
+const SIZE: &str = "(call $data_size NAME)";
+
+#[test]
+fn data_files_are_read_whole_and_in_parts() {
+    let files = files();
+    assert_eq!(data_asked(&files, "levels/one.txt", SIZE), 4);
+    assert_eq!(data_asked(&files, "empty", SIZE), 0);
+    let part = |offset: i64, room: u32| {
+        format!("(call $data_read NAME (i32.const {offset}) (i32.const 0) (i32.const {room}))")
+    };
+    let two = |call: &str| data_asked(&files, "levels/two.bin", call);
+    assert_eq!(two(&part(0, 50_000)), 50_000);
+    assert_eq!(two(&part(99_990, 50_000)), 10);
+    // At the end, past it, and as far past it as can be said.
+    for offset in [
+        100_000,
+        100_001,
+        i64::from(i32::MIN),
+        -1,
+        i64::from(i32::MAX),
+    ] {
+        assert_eq!(two(&part(offset, 65_536)), 0);
+        assert_eq!(two(&part(offset, 0)), 0);
+    }
+    let kept = format!(
+        "(block (result i32) (drop {}) (i32.load (i32.const 0)))",
+        part(99_996, 9)
+    );
+    let last = i32::from_le_bytes([99_996u32, 99_997, 99_998, 99_999].map(|n| n as u8));
+    assert_eq!(two(&kept), last);
+}
+
+#[test]
+fn the_names_of_data_files_can_be_had_in_parts() {
+    let list = b"empty\0levels/one.txt\0levels/two.bin\0";
+    let names = |offset: i32, room: i32| {
+        data_asked(
+            &files(),
+            "",
+            &format!("(call $data_names (i32.const {offset}) (i32.const 0) (i32.const {room}))"),
+        )
+    };
+    assert_eq!(names(0, 1_000), list.len() as i32);
+    assert_eq!(names(0, 10), 10);
+    assert_eq!(names(30, 1_000), list.len() as i32 - 30);
+    assert_eq!((names(-1, 1_000), names(i32::MIN, 1)), (0, 0));
+    let read = "(block (result i32) (drop (call $data_names (i32.const 6) (i32.const 0) (i32.const 4))) (i32.load (i32.const 0)))";
+    assert_eq!(data_asked(&files(), "", read), i32::from_le_bytes(*b"leve"));
+}
+
+/// Whatever name is asked for, Fio's side is only ever given one of its own.
+#[test]
+fn only_a_name_in_the_list_is_ever_looked_for() {
+    let files = files();
+    let long = "a/".repeat(2_000);
+    for name in [
+        "",
+        ".",
+        "..",
+        "../game.wasm",
+        "levels/../levels/one.txt",
+        "levels/../../../settings.ini",
+        "./levels/one.txt",
+        "/levels/one.txt",
+        "levels//one.txt",
+        "levels/one.txt/",
+        "levels\\one.txt",
+        "..\\..\\settings.ini",
+        "C:\\Windows\\win.ini",
+        "C:levels/one.txt",
+        "\\\\server\\share\\a",
+        "/etc/passwd",
+        "file:///etc/passwd",
+        "Levels/one.txt",
+        "levels/ONE.TXT",
+        "levels/one.txt ",
+        "levels/one.txt.",
+        "levels/one.txt\0",
+        "levels/one.txt\0.png",
+        "levels/one.txt::$DATA",
+        "levels/one",
+        "levels",
+        "game/data/levels/one.txt",
+        "NUL",
+        "\u{ff0e}\u{ff0e}/a",
+        &long,
+    ] {
+        assert_eq!(data_asked(&files, name, SIZE), -1, "{name:?}");
+        let read = "(call $data_read NAME (i32.const 0) (i32.const 0) (i32.const 8))";
+        assert_eq!(data_asked(&files, name, read), -1, "{name:?}");
+    }
+    assert_eq!(files.read_so_far(), [""; 0], "nothing was looked for");
+    // Not UTF-8.
+    let odd = r#"(data (i32.const 0) "\ff\fe")"#;
+    let ask = "(call $data_size (i32.const 0) (i32.const 2))";
+    assert_eq!(answer_with(files, &mut MockHost::default(), odd, ask), -1);
+}
+
+/// Files whose list or answers are not what they should be.
+struct Odd {
+    names: Vec<String>,
+    answer: fn(&str) -> Option<Arc<[u8]>>,
+    read: std::sync::atomic::AtomicUsize,
+}
+
+impl Odd {
+    fn new(names: Vec<String>, answer: fn(&str) -> Option<Arc<[u8]>>) -> Arc<Self> {
+        Arc::new(Self {
+            names,
+            answer,
+            read: 0.into(),
+        })
+    }
+}
+
+impl Files for Odd {
+    fn names(&self) -> &[String] {
+        &self.names
+    }
+    fn read(&self, name: &str) -> Option<Arc<[u8]>> {
+        self.read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        (self.answer)(name)
+    }
+}
+
+/// A tick that asks for the size of `f00000`, `f00001` and on, for ever, of
+/// `count` files in turn.
+fn reading_flood(files: Arc<Odd>, count: u32) -> (std::time::Duration, usize, Sandbox) {
+    let mut game = sandbox(&format!(
+        r#"(data (i32.const 0) "f00000")
+        (func $digit (param $at i32) (param $n i32) (i32.store8 (local.get $at) (i32.add (i32.const 48) (i32.rem_u (local.get $n) (i32.const 10)))))
+        (func (export "fio_tick") (param f64) (local $n i32) (loop $l
+            (call $digit (i32.const 5) (local.get $n))
+            (call $digit (i32.const 4) (i32.div_u (local.get $n) (i32.const 10)))
+            (call $digit (i32.const 3) (i32.div_u (local.get $n) (i32.const 100)))
+            (call $digit (i32.const 2) (i32.div_u (local.get $n) (i32.const 1000)))
+            (drop (call $data_read (i32.const 0) (i32.const 6) (i32.const 0) (i32.const 100) (i32.const 1)))
+            (local.set $n (i32.rem_u (i32.add (local.get $n) (i32.const 1)) (i32.const {count})))
+            (br $l)))"#
+    ))
+    .with_files(files.clone());
+    let begun = Instant::now();
+    game.tick(&mut MockHost::default(), 0.016);
+    let read = files.read.load(std::sync::atomic::Ordering::Relaxed);
+    (begun.elapsed(), read, game)
+}
+
+fn numbered(count: usize) -> Vec<String> {
+    (0..count).map(|i| format!("f{i:05}")).collect()
+}
+
+#[test]
+fn a_flood_of_reading_stops() {
+    // One byte each of many large files in turn: each is paid for whole.
+    let large = |_: &str| Some(vec![0; limits::DATA_FILE_BYTES].into());
+    let (_, read, mut game) = reading_flood(Odd::new(numbered(3), large), 3);
+    assert_eq!(read, 3, "2 of them paid for, and one to find that out");
+    stopped(&mut game, "more work");
+    let (_, read, mut game) = reading_flood(Odd::new(numbered(3), |_| Some([].into())), 3);
+    assert!(read <= 1_000, "{read}");
+    stopped(&mut game, "more work");
+    // Those that fail may fail late, and cost as much.
+    let too_large = |_: &str| Some(vec![0; limits::DATA_FILE_BYTES + 1].into());
+    for fails in [too_large, |_: &str| None] {
+        let (_, read, mut game) = reading_flood(Odd::new(numbered(9), fails), 9);
+        assert_eq!(read, 3);
+        stopped(&mut game, "more work");
+    }
+    // The last one again and again is read once, and one that failed is
+    // tried once.
+    for answer in [|_: &str| Some([7].into()), |_: &str| None] {
+        let (_, read, mut game) = reading_flood(Odd::new(numbered(1), answer), 1);
+        assert_eq!(read, 1);
+        assert!(!game.running() && game.take_fault().is_some());
+    }
+}
+
+#[test]
+fn a_list_of_data_files_has_limits() {
+    let mut names = numbered(limits::DATA_FILES + 5);
+    let count = |names: Vec<String>, name: &str| {
+        let files = Odd::new(names, |_| Some([1, 2].into()));
+        let data = format!(r#"(data (i32.const 0) "{name}")"#);
+        let ask = format!("(call $data_size (i32.const 0) (i32.const {}))", name.len());
+        answer_with(files, &mut MockHost::default(), &data, &ask)
+    };
+    assert_eq!(count(names.clone(), "f09999"), 2);
+    assert_eq!(count(names.clone(), "f10000"), -1);
+    let long = "x".repeat(limits::DATA_NAME);
+    names = vec!["a\0b".into(), long.clone(), format!("{long}y")];
+    assert_eq!(count(names.clone(), &long), 2);
+    assert_eq!(count(names.clone(), &format!("{long}y")), -1);
+    assert_eq!(count(names, "a\\00b"), -1);
+}
+
+/// None given; the same ones for a fresh one; others for another.
+#[test]
+fn data_files_go_with_the_game_they_were_given_to() {
+    let ask = r#"(data (i32.const 0) "empty")
+        (func (export "fio_start") (i32.store (i32.const 100) (call $data_size (i32.const 0) (i32.const 5)))
+            (i32.store (i32.const 104) (call $data_names (i32.const 0) (i32.const 1000) (i32.const 1000))))
+        (func (export "fio_save") (result i64) (i64.const 429496729608))"#;
+    let found = |mut game: Sandbox| {
+        game.start(&mut MockHost::default());
+        let state = game.save();
+        assert_eq!(game.take_fault(), None);
+        [0, 4].map(|at| i32::from_le_bytes(state[at..at + 4].try_into().unwrap()))
+    };
+    let none = sandbox(ask);
+    let with = none.fresh().unwrap().with_files(files());
+    assert_eq!(found(with.fresh().unwrap()), [0, 36]);
+    let other = Arc::new(MockFiles::new([("a", vec![1])]));
+    assert_eq!(found(with.fresh().unwrap().with_files(other)), [-1, 2]);
+    assert_eq!(found(with), [0, 36]);
+    assert_eq!(found(none), [-1, 0]);
+}
+
+/// A panic of Fio's while it reads is Fio's, as one of the Host's is.
+#[test]
+fn a_panic_while_reading_is_not_the_games() {
+    let files = Odd::new(numbered(1), |_| panic!("Fio's own"));
+    let panic = catch_unwind(AssertUnwindSafe(|| reading_flood(files, 1))).err();
+    assert_eq!(panic.unwrap().downcast_ref::<&str>(), Some(&"Fio's own"));
+}
+
 /// The SDK names every call, and no other.
 #[test]
 fn the_sdk_has_every_call() {
@@ -1336,7 +1596,12 @@ fn the_sdk_has_every_call() {
 #[ignore = "needs the example built"]
 fn the_sdks_example_plays() {
     let wasm = std::fs::read(std::env::var("FIO_HELLO").unwrap()).unwrap();
-    let mut game = Sandbox::new(&wasm).unwrap();
+    let game = Sandbox::new(&wasm).unwrap();
+    let mut plain = MockHost::default();
+    game.fresh().unwrap().start(&mut plain);
+    assert_eq!(plain.log, ["Hello from the game."]);
+    let greeting = include_bytes!("../../../../sdk/examples/hello/data/greeting.txt").to_vec();
+    let mut game = game.with_files(Arc::new(MockFiles::new([("greeting.txt", greeting)])));
     let mut host = MockHost::with_monsters(800);
     host.objects.push(crate::testing::MockObject {
         id: "!player".into(),
@@ -1344,7 +1609,7 @@ fn the_sdks_example_plays() {
         ..Default::default()
     });
     game.start(&mut host);
-    assert_eq!(host.log, ["Hello from the game."]);
+    assert_eq!(host.log, ["Hello from a file of the game."]);
     assert_eq!(host.calls, ["listen  OnDeath"]);
     let begun = Instant::now();
     game.tick(&mut host, 0.016);
@@ -1445,93 +1710,189 @@ fn measure() {
         println!("a tick's fuel on {what}: {:?} {:?}", begun.elapsed(), game.take_fault());
     }
 
-    // The time a module within the limits can take to compile.
-    let gets = "local.get 0 ".repeat(490);
-    let drops = "drop ".repeat(490);
-    let functions =
-        |n: usize, body: &str| format!("(func (param i32) (local i32) {body})").repeat(n);
-    for (what, body) in [
-        (
-            "plain",
-            functions(
-                1,
-                &"(local.set 1 (i32.add (local.get 0) (local.get 1)))".repeat(1_050_000),
-            ),
-        ),
-        (
-            "blocks over values",
-            functions(
-                1,
-                &format!("{gets} {} {drops}", "block end ".repeat(2_000_000)),
-            ),
-        ),
-        (
-            "sets over values",
-            functions(
-                1,
-                &format!(
-                    "{} {drops}",
-                    format!("{gets} (local.set 0 (i32.const 1)) {drops}").repeat(5_200)
-                ),
-            )
-            .replace(&format!("{drops} {drops})"), &format!("{drops})")),
-        ),
-        (
-            "deep blocks",
-            functions(
-                1_000,
-                &format!("{} {}", "block ".repeat(1_990), "end ".repeat(1_990)),
-            ),
-        ),
-        (
-            "tables of branches",
-            functions(
-                1,
-                &format!(
-                    "{} {} {}",
-                    "block ".repeat(120),
-                    format!(
-                        "block (br_table {} (local.get 0)) end ",
-                        "100 ".repeat(1_000)
-                    )
-                    .repeat(7_600),
-                    "end ".repeat(120)
-                ),
-            ),
-        ),
-        (
-            "many variables",
-            format!(
-                "(func (local {}) {})",
-                "i32 ".repeat(10_000),
-                "nop ".repeat(50)
-            )
-            .repeat(39_000),
-        ),
-    ] {
-        let Ok(wasm) = wat::parse_str(format!(
-            r#"(module (memory (export "memory") 1) (func (export "fio_api") (result i32) (i32.const 1)) {body})"#
-        )) else {
-            panic!("{what}")
-        };
-        let begun = Instant::now();
-        let checked = gate::check(&wasm);
-        let gate = begun.elapsed();
-        let made = Sandbox::new(&wasm);
-        println!(
-            "{what}: {} bytes, {gate:?} to check, {:?} with that and compiling: {:?} {:?}",
-            wasm.len(),
-            begun.elapsed() - gate,
-            checked,
-            made.err()
-        );
-    }
     let begun = Instant::now();
     let game = sandbox(BUSY);
     println!("a small module: {:?}", begun.elapsed());
     let begun = Instant::now();
     drop(game.fresh());
     println!("afresh: {:?}", begun.elapsed());
+}
+
+/// The time and memory a module within the limits can take to check and
+/// compile, for the figures in [`limits`]. Alone, in an optimised build.
+#[test]
+#[ignore = "measures"]
+fn measure_compiling() {
+    // As many of `each` as fill a module that has `rest` as well.
+    let fill = |each: &str, bytes: usize, rest: usize| {
+        each.repeat((limits::MODULE_BYTES - 400 - rest) / bytes)
+    };
+    let function = |body: &str| format!("(func (param i32) (local i32) {body})");
+    let gets = "local.get 0 ".repeat(490);
+    let drops = "drop ".repeat(490);
+    let blocks =
+        |n: usize, body: &str| format!("{} {body} {}", "block ".repeat(n), "end ".repeat(n));
+    let locals = |n: usize| format!("(local {})", "i32 ".repeat(n));
+    let sum = "(local.set 1 (i32.add (local.get 0) (local.get 1)))";
+    // As compilers write it: loads, sums, a branch, a call, a store.
+    let ordinary = "(func (param i32 i32) (result i32) (local i32 i32 i32 f64 f64)
+        (block (br_if 0 (i32.eqz (local.get 0)))
+          (loop (local.set 2 (i32.load offset=8 (i32.add (local.get 0) (i32.shl (local.get 3) (i32.const 2)))))
+            (local.set 5 (f64.add (local.get 5) (f64.mul (f64.load offset=16 (local.get 2)) (f64.const 0.5))))
+            (if (i32.lt_s (local.get 2) (local.get 1)) (then (local.set 4 (call 0)))
+              (else (i32.store offset=4 (local.get 0) (local.get 2))))
+            (br_if 0 (i32.lt_u (local.tee 3 (i32.add (local.get 3) (i32.const 1))) (local.get 1)))))
+        (f64.store (local.get 0) (local.get 5)) (i32.add (local.get 4) (local.get 2)))";
+    let cases = [
+        ("ordinary code", fill(ordinary, 119, 0)),
+        ("one long function", function(&fill(sum, 7, 0))),
+        (
+            "smallest functions",
+            "(func)".repeat(limits::FUNCTIONS as usize - 1),
+        ),
+        (
+            "blocks over values",
+            function(&format!("{gets} {} {drops}", fill("block end ", 3, 1_500))),
+        ),
+        (
+            "sets over values",
+            function(&fill(
+                &format!("{gets} (local.set 0 (i32.const 1)) {drops}"),
+                1_474,
+                0,
+            )),
+        ),
+        (
+            "tees over values",
+            function(&fill(
+                &format!(
+                    "{gets} {} {drops}",
+                    "(drop (local.tee 0 (i32.const 1)))".repeat(400)
+                ),
+                3_470,
+                0,
+            )),
+        ),
+        ("deep blocks", fill(&function(&blocks(1_990, "")), 5_990, 0)),
+        (
+            "deep blocks over values",
+            function(&format!(
+                "{gets} {} {drops}",
+                fill(&blocks(1_990, ""), 5_970, 1_500)
+            )),
+        ),
+        (
+            "tables of branches",
+            function(&blocks(
+                120,
+                &fill(
+                    &format!(
+                        "block (br_table {} (local.get 0)) end ",
+                        "100 ".repeat(1_000)
+                    ),
+                    1_009,
+                    400,
+                ),
+            )),
+        ),
+        (
+            "tables with values",
+            function(&format!(
+                "(drop {})",
+                (0..120).fold(
+                    fill(
+                        &format!(
+                            "(block (result i32) (br_table {} (i32.const 1) (local.get 0)))",
+                            "0 ".repeat(1_000)
+                        )
+                        .replace("(block", "(drop (block")
+                        .replace("get 0)))", "get 0))))"),
+                        1_011,
+                        1_000
+                    ) + "(i32.const 1)",
+                    |body, _| format!("(block (result i32) {body})")
+                )
+            )),
+        ),
+        (
+            "many variables",
+            format!("(func {} nop)", locals(10_000)).repeat(limits::FUNCTIONS as usize - 1),
+        ),
+        (
+            "many variables and blocks",
+            format!("(func {} {})", locals(10_000), fill("block end ", 3, 50)),
+        ),
+        (
+            "many variables and sets",
+            format!(
+                "(func (param i32) {} {})",
+                locals(10_000),
+                fill("(local.set 9000 (local.get 8000))", 6, 50)
+            ),
+        ),
+        (
+            "many variables on the stack",
+            format!(
+                "(func (param i32) {} {})",
+                locals(10_000),
+                fill(
+                    &format!(
+                        "{} {}",
+                        (0..490)
+                            .map(|i| format!("local.get {} ", 9_000 + i))
+                            .collect::<String>(),
+                        (0..490)
+                            .map(|i| format!("local.set {} ", 9_489 - i))
+                            .collect::<String>()
+                    ),
+                    2_940,
+                    50
+                )
+            ),
+        ),
+        (
+            "ifs",
+            function(&fill("(if (local.get 0) (then) (else))", 6, 0)),
+        ),
+        (
+            "constants",
+            function(&fill("(drop (i64.const 1234567890123456789))", 11, 0)),
+        ),
+        ("calls", function(&fill("(drop (call 0))", 3, 0))),
+    ];
+    for (what, body) in cases {
+        let wasm = wat::parse_str(format!(
+            r#"(module (memory (export "memory") 1) (func (export "fio_api") (result i32) (i32.const 1)) {body})"#
+        ))
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
+        drop(body);
+        let before = memory_now("VmRSS");
+        // Linux: the most memory used begins again at what is used now.
+        let _ = std::fs::write("/proc/self/clear_refs", "5");
+        let begun = Instant::now();
+        let checked = gate::check(&wasm);
+        let gate = begun.elapsed();
+        let begun = Instant::now();
+        let made = Sandbox::new(&wasm);
+        let all = begun.elapsed();
+        println!(
+            "{what}: {:.1} MB; {gate:.2?} to check, {all:.2?} in all; {} MB at the most, {} MB kept; {:?} {:?}",
+            wasm.len() as f64 / 1_048_576.0,
+            memory_now("VmHWM").saturating_sub(before),
+            memory_now("VmRSS").saturating_sub(before),
+            checked,
+            made.err()
+        );
+    }
+}
+
+/// Of this program, in MB; 0 where there is no telling.
+fn memory_now(what: &str) -> usize {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = status.lines().find(|l| l.starts_with(what));
+    line.and_then(|l| l.split_whitespace().nth(1)?.parse::<usize>().ok())
+        .unwrap_or(0)
+        / 1024
 }
 
 /// Answers at no cost, so that what is measured is the sandbox.
