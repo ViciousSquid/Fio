@@ -33,7 +33,9 @@ Game code has no way out but the calls [listed below](#what-code-can-ask-of-fio)
 
 - That a game is good, fair or fast. Code can use all the work it is allowed in every tick, and that makes Fio slow.
 - What a game shows. Its worlds, pictures, sounds and words are its author's.
-- That no fault will ever be found. No sandbox can promise that. If you find a way out of this one, please report it as an [issue](https://github.com/ViciousSquid/Fio/issues).
+- What a game does to its own world. It can change it, spoil it, and run any console command a map may run.
+- Anything about the other files in a package. The sandbox is for `game/game.wasm`; Fio's ordinary loaders read the maps, models, pictures and sounds.
+- That no fault will ever be found, in Fio or in [wasmi](https://github.com/wasmi-labs/wasmi), the interpreter that runs the code. No sandbox can promise that. One that broke the interpreter could make Fio close. If you find a way out of the sandbox, please report it as an [issue](https://github.com/ViciousSquid/Fio/issues).
 
 In what it does to the world, game code can do what a map's wires can do, and it is held to the same console commands as [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand).
 
@@ -99,7 +101,7 @@ All are optional.
 | `key(fio, player, key, down)` | One of Player Start's [game keys](https://github.com/ViciousSquid/Fio/wiki/Player-Start#game-keys) went down or up |
 | `before_hit(hit) -> f64` | A hit is about to land; see [Hits](#hits) |
 | `save() -> Vec<u8>` | The game is being saved, or the player is leaving for another world |
-| `load(fio, state)` | What was saved is given back, in place of `start` |
+| `load(fio, state)` | What was saved is given back, in place of `start`. The game has to `listen` again here |
 
 ## What code can ask of Fio
 
@@ -139,7 +141,7 @@ That is enough for friendly fire, armour classes, critical hits or a shield. Eac
 | Calls to Fio | 50,000 a tick |
 | Memory | 64 MB |
 | Saved state | 1 MB |
-| The file | 4 MB |
+| The file | 4 MB, 2 MB of it functions |
 
 The SDK's [README](https://github.com/ViciousSquid/Fio/blob/4.0-RUST-REWRITE/fio-rs/sdk/README.md) has them all, and what each call costs.
 
