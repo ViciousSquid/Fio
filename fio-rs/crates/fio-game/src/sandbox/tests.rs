@@ -198,16 +198,16 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
     };
     too("pages of memory", "(memory 1025)".into());
     too("pages of memory", "(memory 65536)".into());
-    too("table items", "(table 20001 funcref)".into());
+    too("table items", "(table 60001 funcref)".into());
     too("table items", "(table 4294967295 funcref)".into());
     too(
         "table items",
         format!(
             "(table 1 funcref) (func $f) (elem (i32.const 0) func {})",
-            "$f ".repeat(20_001)
+            "$f ".repeat(60_001)
         ),
     );
-    too("functions", "(func)".repeat(10_001));
+    too("functions", "(func)".repeat(limits::FUNCTIONS as usize + 1));
     too("globals", "(global i32 (i32.const 0))".repeat(1_001));
     too(
         "types",
@@ -260,7 +260,6 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
     assert!(begun.elapsed().as_secs() < 60);
 }
 
-/// A list of types that no other number gives.
 /// Neither the gate nor the interpreter refuses what the limits allow.
 #[test]
 fn a_module_as_large_as_the_limits_is_taken() {
@@ -274,6 +273,7 @@ fn a_module_as_large_as_the_limits_is_taken() {
     assert_eq!(Sandbox::new(&wasm).err(), None);
 }
 
+/// A list of types that no other number gives.
 fn bits(n: u32) -> String {
     (0..12)
         .map(|i| if n >> i & 1 == 1 { "i32 " } else { "i64 " })
@@ -1456,6 +1456,21 @@ fn the_sdks_example_plays() {
 #[test]
 #[ignore = "measures"]
 fn measure() {
+    // What a table costs.
+    for n in [1, limits::TABLE_ITEMS / 3, limits::TABLE_ITEMS] {
+        let wasm = module(&format!(
+            "(func $f) (table {n} {n} funcref) (elem (i32.const 0) func {})",
+            "$f ".repeat(n)
+        ));
+        let game = Sandbox::new(&wasm).unwrap();
+        let (before, begun) = (resident(), Instant::now());
+        let twenty: Vec<_> = (0..20).map(|_| game.fresh().unwrap()).collect();
+        println!(
+            "a table of {n}: {:?} to make afresh, {} KB",
+            begun.elapsed() / 20,
+            (resident() - before) / twenty.len() as i64
+        );
+    }
     let mut game = sandbox(BUSY);
     let mut host = Still(
         (0..800)
@@ -1518,85 +1533,42 @@ fn measure() {
         println!("a tick's fuel on {what}: {:?} {:?}", begun.elapsed(), game.take_fault());
     }
 
-    // The time a module within the limits can take to compile.
-    let gets = "local.get 0 ".repeat(490);
-    let drops = "drop ".repeat(490);
-    let functions =
-        |n: usize, body: &str| format!("(func (param i32) (local i32) {body})").repeat(n);
-    for (what, body) in [
-        (
-            "plain",
-            functions(
-                1,
-                &"(local.set 1 (i32.add (local.get 0) (local.get 1)))".repeat(290_000),
-            ),
-        ),
-        (
-            "blocks over values",
-            functions(
-                1,
-                &format!("{gets} {} {drops}", "block end ".repeat(500_000)),
-            ),
-        ),
-        (
-            "sets over values",
-            functions(
-                1,
-                &format!(
-                    "{} {drops}",
-                    format!("{gets} (local.set 0 (i32.const 1)) {drops}").repeat(1_300)
-                ),
-            )
-            .replace(&format!("{drops} {drops})"), &format!("{drops})")),
-        ),
-        (
-            "deep blocks",
-            functions(
-                100,
-                &format!("{} {}", "block ".repeat(1_990), "end ".repeat(1_990)),
-            ),
-        ),
-        (
-            "tables of branches",
-            functions(
-                1,
-                &format!(
-                    "{} {} {}",
-                    "block ".repeat(120),
-                    format!(
-                        "block (br_table {} (local.get 0)) end ",
-                        "100 ".repeat(1_000)
-                    )
-                    .repeat(1_900),
-                    "end ".repeat(120)
-                ),
-            ),
-        ),
-        (
-            "many variables",
-            format!(
-                "(func (local {}) {})",
-                "i32 ".repeat(10_000),
-                "nop ".repeat(50)
-            )
-            .repeat(9_000),
-        ),
+    // The time a module as large as the limits can take to compile.
+    let gets = [0x20, 0].repeat(490); // local.get 0
+    let drops = [0x1a].repeat(490);
+    let sum = [0x20, 0, 0x20, 1, 0x6a, 0x21, 1]; // local 1 += local 0
+    let set = [0x41, 1, 0x21, 0]; // local 0 = 1
+    let (opens, end) = ([0x02, 0x40], [0x0b]);
+    let mut branches = vec![0x02, 0x40, 0x20, 0, 0x0e, 0xe8, 0x07]; // a br_table of 1,000
+    branches.extend([100u8; 1_001]);
+    branches.extend(end);
+    // (The validator takes no function over 7.6 MB.)
+    let parts = limits::CODE_BYTES / 7_000_000 + 1;
+    let many = limits::FUNCTIONS as usize - 1;
+    let part = (limits::CODE_BYTES - 100_000) / parts;
+    let each = limits::CODE_BYTES / many - 10;
+    let deep = opens.repeat(1_990).into_iter().chain(end.repeat(1_990)).collect::<Vec<u8>>();
+    for (what, wasm) in [
+        ("plain", binary(parts, 1, &sum.repeat(part / 7))),
+        ("small functions", binary(many, 1, &sum.repeat(each / 7))),
+        ("blocks over values", binary(parts, 1, &[&gets[..], &[0x02, 0x40, 0x0b].repeat(part / 3), &drops].concat())),
+        ("sets over values", binary(parts, 1, &[&gets[..], &set, &drops].concat().repeat(part / 1_474))),
+        ("deep blocks", binary(limits::CODE_BYTES / 6_000, 1, &deep)),
+        ("tables of branches", binary(parts, 1, &[&opens.repeat(120)[..], &branches.repeat(part / branches.len()), &end.repeat(120)].concat())),
+        ("many variables", binary(many, 9_999, &[0x01; 50])),
+        ("many variables, used", binary(limits::CODE_BYTES / 370, 9_999, &sum.repeat(50))),
     ] {
-        let Ok(wasm) = wat::parse_str(format!(
-            r#"(module (memory (export "memory") 1) (func (export "fio_api") (result i32) (i32.const 1)) {body})"#
-        )) else {
-            panic!("{what}")
-        };
         let begun = Instant::now();
         let checked = gate::check(&wasm);
         let gate = begun.elapsed();
+        let before = resident();
         let made = Sandbox::new(&wasm);
         println!(
-            "{what}: {} bytes, {gate:?} to check, {:?} with that and compiling: {:?} {:?}",
+            "{what}: {} bytes, {gate:?} to check, {:?} with that and compiling, {} KB kept: {checked:?} {:?}",
             wasm.len(),
             begun.elapsed() - gate,
-            checked,
-            made.err()
+            resident() - before,
+            made.as_ref().err(),
         );
     }
     let begun = Instant::now();
@@ -1605,6 +1577,41 @@ fn measure() {
     let begun = Instant::now();
     drop(game.fresh());
     println!("afresh: {:?}", begun.elapsed());
+}
+
+/// A module of `fio_api` and `count` functions, each of one parameter,
+/// `locals` variables and `code`. Written as bytes: as text, the largest take
+/// more memory to read than to compile.
+fn binary(count: usize, locals: usize, code: &[u8]) -> Vec<u8> {
+    fn number(mut n: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while n > 127 {
+            bytes.push(n as u8 | 128);
+            n >>= 7;
+        }
+        bytes.push(n as u8);
+        bytes
+    }
+    let sized = |bytes: &[u8]| [&number(bytes.len())[..], bytes].concat();
+    let function = sized(&[&[1][..], &number(locals), &[0x7f], code, &[0x0b]].concat());
+    let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+    for (section, body) in [
+        (1, vec![2, 0x60, 0, 1, 0x7f, 0x60, 1, 0x7f, 0]),
+        (3, [&number(count + 1)[..], &[0], &vec![1; count]].concat()),
+        (5, vec![1, 0, 1]),
+        (7, b"\x02\x06memory\x02\0\x07fio_api\0\0".to_vec()),
+        (10, [&number(count + 1)[..], &[4, 0, 0x41, 1, 0x0b], &function.repeat(count)].concat()),
+    ] {
+        wasm.push(section);
+        wasm.extend(sized(&body));
+    }
+    wasm
+}
+
+/// KB of memory in use (0 where that is not to be read).
+fn resident() -> i64 {
+    let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    text.split(' ').nth(1).and_then(|n| n.parse::<i64>().ok()).unwrap_or(0) * 4
 }
 
 /// Answers at no cost, so that what is measured is the sandbox.
