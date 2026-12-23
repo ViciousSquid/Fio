@@ -503,13 +503,13 @@ impl App {
                 hammer,
                 ViewLayout::Hammer,
                 "Hammer-inspired",
-                "Each 2D view in its own window",
+                "Top, Side and Front all at once",
             ),
             (
                 radiant,
                 ViewLayout::Radiant,
                 "Radiant-inspired",
-                "One 2D view: Top, Side, Front tabs",
+                "One 2D view, with tabs",
             ),
         ] {
             if layout_choice(b.ui, r, layout, b.form.layout == layout, title, detail) {
@@ -594,8 +594,8 @@ fn layout_choice(
     resp.clicked()
 }
 
-/// A miniature of the layout: Hammer, each view its own window (one
-/// floating); Radiant, the 3D view beside the tabbed 2D view.
+/// A miniature of the layout: Hammer, the 3D view beside Top over Side and
+/// Front; Radiant, the 3D view beside the tabbed 2D view.
 fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let view3d = Color32::from_rgb(0x3a, 0x48, 0x50);
     let grid = Color32::from_rgb(0x2b, 0x2b, 0x2b);
@@ -619,8 +619,15 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let right = Rect::from_min_max(pos2(cx + gap, r.min.y), r.max);
     match layout {
         ViewLayout::Hammer => {
-            // Docked: 3D and Top, each with its own title bar.
-            for (i, w) in [left, right].into_iter().enumerate() {
+            // 3D, then Top over Side and Front, each with its own title bar.
+            let c = right.center();
+            let panes = [
+                left,
+                Rect::from_min_max(right.min, pos2(right.max.x, c.y - 1.0)),
+                Rect::from_min_max(pos2(right.min.x, c.y + 1.0), pos2(c.x - 1.0, right.max.y)),
+                Rect::from_min_max(pos2(c.x + 1.0, c.y + 1.0), right.max),
+            ];
+            for (i, w) in panes.into_iter().enumerate() {
                 p.rect_filled(
                     Rect::from_min_max(w.min, pos2(w.max.x, w.min.y + 5.0)),
                     0.0,
@@ -633,25 +640,6 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
                     view2d(body);
                 }
             }
-            // Floating: Front, over the others with a shadow.
-            let f = Rect::from_min_size(pos2(cx - 14.0, r.max.y - 26.0), vec2(30.0, 24.0));
-            p.rect_filled(
-                f.translate(vec2(2.0, 2.0)),
-                0.0,
-                Color32::from_black_alpha(160),
-            );
-            p.rect_filled(
-                Rect::from_min_max(f.min, pos2(f.max.x, f.min.y + 5.0)),
-                0.0,
-                qt::p().select,
-            );
-            view2d(Rect::from_min_max(pos2(f.min.x, f.min.y + 5.0), f.max));
-            p.rect_stroke(
-                f,
-                0.0,
-                Stroke::new(1.0, Color32::from_rgb(0x80, 0x80, 0x80)),
-                StrokeKind::Outside,
-            );
         }
         ViewLayout::Radiant => {
             p.rect_filled(left, 0.0, view3d);
