@@ -99,6 +99,13 @@ pub const HANDLES: usize = 200_000;
 /// Bytes of properties it has written, since the world has to hold them.
 pub const WRITTEN: usize = 32 << 20;
 
+/// A game's own data files ([`crate::Files`]), and the bytes of one: the last
+/// one read is held, so that it can be read in parts.
+pub const DATA_FILES: usize = 10_000;
+pub const DATA_FILE_BYTES: usize = 16 << 20;
+/// Bytes of a data file's name.
+pub const DATA_NAME: usize = 1_024;
+
 /// What it would have a saved game keep.
 pub const STATE_BYTES: usize = 1 << 20;
 
