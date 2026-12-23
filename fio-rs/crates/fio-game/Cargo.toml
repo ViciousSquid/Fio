@@ -6,3 +6,17 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# The interpreter: no JIT, no WASI. Left out on purpose: `simd` (relaxed SIMD
+# is not deterministic), `memory64`, `wat` and `auto-dispatch` (whose tail
+# calls rely on the optimiser to keep the native stack small). `deterministic`
+# gives every NaN the same bits on every machine. `Cargo.lock` holds the version:
+# take a new one on purpose, after reading what it changes (fixes first).
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "deterministic", "portable-dispatch"] }
+# A second, newer validator, run before the interpreter sees the module.
+wasmparser = { version = "0.264.0", default-features = false, features = ["std", "validate", "features"] }
+# Lends a `&mut dyn Host` to the calls a module makes, for the length of one
+# call and no longer.
+environmental = "1.1.4"
+
+[dev-dependencies]
+wat = "1.264.0"

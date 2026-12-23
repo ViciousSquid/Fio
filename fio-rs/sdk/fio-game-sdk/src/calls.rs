@@ -1,0 +1,155 @@
+//! Fio's calls as they are, each in a safe wrapper: every pointer given is
+//! to memory the wrapper holds, with its true length.
+
+use crate::Object;
+
+macro_rules! imports {
+    ($(fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty = $none:expr;)*) => {
+        #[cfg(target_arch = "wasm32")]
+        mod raw {
+            use super::{Met, Object};
+
+            #[link(wasm_import_module = "fio")]
+            extern "C" {
+                $(pub fn $name($($arg: $ty),*) -> $ret;)*
+            }
+        }
+
+        /// Off WebAssembly (a game's own unit tests) there is no Fio: each
+        /// call answers as if there were no world.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
+        mod raw {
+            use super::{Met, Object};
+
+            $(pub unsafe fn $name($(_: $ty),*) -> $ret { $none })*
+        }
+    };
+}
+
+imports! {
+    fn find(kind: *const u8, len: usize, out: *mut Object, room: usize) -> i32 = -2;
+    fn position(who: Object, out: *mut f64) -> i32 = -2;
+    fn positions(whos: *const Object, count: usize, out: *mut f64) -> i32 = -2;
+    fn property(who: Object, key: *const u8, key_len: usize, out: *mut u8, room: usize) -> i32 = -2;
+    fn set_property(who: Object, key: *const u8, key_len: usize, value: *const u8, value_len: usize) -> i32 = -2;
+    fn value(who: Object, key: *const u8, key_len: usize, out: *mut u8, room: usize) -> i32 = -2;
+    fn input(who: Object, input: *const u8, input_len: usize, parameter: *const u8, parameter_len: usize) -> i32 = -2;
+    fn command(line: *const u8, len: usize) -> i32 = -2;
+    fn walk(who: Object, x: f64, z: f64, speed: f64) -> i32 = -2;
+    fn ray(line: *const f64, ignore: Object, out: *mut Met) -> i32 = -2;
+    fn listen(who: Object, output: *const u8, len: usize) -> i32 = -2;
+    fn log(line: *const u8, len: usize) -> i32 = -2;
+    fn random() -> f64 = -1.0;
+    fn time() -> f64 = -1.0;
+    fn object(name: *const u8, len: usize) -> Object = Object::NONE;
+    fn name(who: Object, out: *mut u8, room: usize) -> i32 = -2;
+    fn answer(out: *mut u8, room: usize) -> i32 = 0;
+}
+
+/// What `ray` writes: 36 bytes.
+#[repr(C)]
+struct Met {
+    at: [f64; 3],
+    distance: f64,
+    what: Object,
+}
+
+/// A length, or `None` for the answers below 0.
+fn length(answer: i32) -> Option<usize> {
+    usize::try_from(answer).ok()
+}
+
+// SAFETY, for all below: each pointer comes from a slice, a string or a local
+// that outlives the call, with its own length; Fio writes only whole numbers
+// of the types they point to, for which every bit pattern is a value.
+
+pub fn find(kind: &str, found: &mut [Object]) -> usize {
+    length(unsafe { raw::find(kind.as_ptr(), kind.len(), found.as_mut_ptr(), found.len()) })
+        .unwrap_or(0)
+}
+
+pub fn position(who: Object, at: &mut [f64; 3]) -> bool {
+    unsafe { raw::position(who, at.as_mut_ptr()) == 1 }
+}
+
+pub fn positions(whos: &[Object], places: &mut [[f64; 3]]) {
+    assert_eq!(whos.len(), places.len());
+    unsafe { raw::positions(whos.as_ptr(), whos.len(), places.as_mut_ptr().cast()) };
+}
+
+pub fn property(who: Object, key: &str, room: &mut [u8]) -> Option<usize> {
+    length(unsafe { raw::property(who, key.as_ptr(), key.len(), room.as_mut_ptr(), room.len()) })
+}
+
+pub fn set_property(who: Object, key: &str, value: &str) -> bool {
+    unsafe { raw::set_property(who, key.as_ptr(), key.len(), value.as_ptr(), value.len()) == 1 }
+}
+
+pub fn value(who: Object, key: &str, room: &mut [u8]) -> Option<usize> {
+    length(unsafe { raw::value(who, key.as_ptr(), key.len(), room.as_mut_ptr(), room.len()) })
+}
+
+pub fn input(who: Object, input: &str, parameter: &str) -> bool {
+    unsafe {
+        raw::input(
+            who,
+            input.as_ptr(),
+            input.len(),
+            parameter.as_ptr(),
+            parameter.len(),
+        ) == 1
+    }
+}
+
+pub fn command(line: &str) -> bool {
+    unsafe { raw::command(line.as_ptr(), line.len()) == 1 }
+}
+
+pub fn walk(who: Object, x: f64, z: f64, speed: f64) -> bool {
+    unsafe { raw::walk(who, x, z, speed) == 1 }
+}
+
+pub fn ray(line: [[f64; 3]; 2], ignore: Object) -> Option<([f64; 3], f64, Object)> {
+    let mut met = Met {
+        at: [0.0; 3],
+        distance: 0.0,
+        what: Object::NONE,
+    };
+    let hit = unsafe { raw::ray(line.as_ptr().cast(), ignore, &mut met) } == 1;
+    hit.then_some((met.at, met.distance, met.what))
+}
+
+pub fn listen(who: Object, output: &str) -> bool {
+    unsafe { raw::listen(who, output.as_ptr(), output.len()) == 1 }
+}
+
+pub fn log(line: &str) {
+    unsafe { raw::log(line.as_ptr(), line.len()) };
+}
+
+pub fn random() -> f64 {
+    unsafe { raw::random() }
+}
+
+pub fn time() -> f64 {
+    unsafe { raw::time() }
+}
+
+pub fn object(name: &str) -> Object {
+    unsafe { raw::object(name.as_ptr(), name.len()) }
+}
+
+pub fn name(who: Object, room: &mut [u8]) -> Option<usize> {
+    length(unsafe { raw::name(who, room.as_mut_ptr(), room.len()) })
+}
+
+/// What the last answer that had no room was: bytes, or objects.
+pub fn answer<T: Plain>(out: &mut [T]) {
+    unsafe { raw::answer(out.as_mut_ptr().cast(), std::mem::size_of_val(out)) };
+}
+
+/// Types any bytes are a value of.
+pub trait Plain {}
+impl Plain for u8 {}
+impl Plain for Object {}
