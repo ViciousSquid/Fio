@@ -62,6 +62,8 @@ Spawner.OnSpawn         → Cmd.RunCommand   (parameter: "walkto {value} gate")
 
 `OnSpawn` gives the new entity's UUID as `{value}` ([Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)).
 
+*New in 4.0:* a command runs after the tick that asked for it and before the next one, whatever the frame rate. What a command itself asks of the console runs one tick later. So a world plays the same on a fast computer and a slow one.
+
 ### Commands a map may not run
 
 `bind`, `r_renderer`, `phys_mode`, `vsync`, `r_vsync`, `quit`, `botdebug`, `monsterdebug`, `condump`, `r_nativekiosk`, `play`, `stop`, `pick` and `clear` are refused when they come from map logic (`'<cmd>' cannot be run by map logic.`). For a Quit in a game's own menu there is `quitgame`, which asks the player first. Commands that normally write `settings.ini` (`hudstyle`, `hudopacity`, `hudfade`, `fps`) apply for the session without saving the preference when a map runs them. The `map` command issued by a map is treated like a LevelChanger's level change.
