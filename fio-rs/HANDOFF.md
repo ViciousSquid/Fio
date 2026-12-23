@@ -277,6 +277,16 @@ Agreed 2026-12-22; nothing of it is built except where said.
   Plainer without: overhead height and turn, own overhead pictures, biomes,
   weather. The map loads now, but 1,467 of its 1,916 things are types Fio does
   not know: converted to Fio's own, their extra properties kept.
+* **The owner's test for each of those, 2026-12-23 (brainstorm, NOT approved to
+  build): only what Deathmatch as a `.fiopak` needs as well.** Checked against
+  the hooks in `plugins/deathmatch/runtime.py`. Pass: (1) to (5), a monster the
+  game moves (its bots are `disabled` to Fio's AI), and a sixth, missed above:
+  **the game is asked before a hit lands** (who, by whom, how much; friendly
+  fire, spawn protection, kills and respawns there; dice and armour in
+  MiniWind). "Move" means walking with the player's body, which already stands
+  on terrain. Fail, so out: holding the world still, the pointer on the ground,
+  Player Start speed and jump. With game code, neither game needs the LogicState
+  additions below or a native bot brain; those stand or fall by themselves.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
   gathering, manifest and layout, plus the game's title screen, icon and the
