@@ -23,16 +23,8 @@ pub type Make = Box<dyn FnMut() -> Result<Box<dyn Game>, String> + Send>;
 
 /// Compile `bytes` for as many Plays as there will be.
 pub fn compile(bytes: &[u8]) -> Result<Make, String> {
-    // MERGE: sandbox. With its `fresh` (a new instance of the same module):
-    //     let made = fio_game::Sandbox::new(bytes)?;
-    //     Ok(Box::new(move || Ok(Box::new(made.fresh()?) as Box<dyn Game>)))
-    let _ = bytes;
-    Err("this Fio has no sandbox to run it in".into())
-}
-
-/// The game in `bytes`, not started.
-pub fn load(bytes: &[u8]) -> Result<Box<dyn Game>, String> {
-    compile(bytes)?()
+    let made = fio_game::Sandbox::new(bytes)?;
+    Ok(Box::new(move || Ok(Box::new(made.fresh()?) as Box<dyn Game>)))
 }
 
 /// Whose code it is.

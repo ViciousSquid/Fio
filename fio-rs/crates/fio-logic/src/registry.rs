@@ -523,6 +523,8 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
      &[
         ("OnPlayerSpawn", "Fired when player spawns here", ""),
         ("OnPlayerDeath", "Fired when the player dies", ""),
+        ("OnKeyDown", "Primary start: fired when a player presses one of its Game keys (value: the key's name)", ""),
+        ("OnKeyUp", "Primary start: fired when a player lets go of one of its Game keys (value: the key's name)", ""),
      ]),
     ("monster",
      &[

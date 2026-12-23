@@ -13,7 +13,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Packages carry a whole world.** Exported `.fiopak` files now include GUI pictures, files named in connections, texture maps, worlds reached by a `map` command, and assets imported in an installed Fio; and they look right in a Fio that has other files of the same names.
 - **"Level" is now "world"** throughout the editor: Load World, Save World As, World generator, **WorldChanger** (was LevelChanger). Maps keep the old names inside (`levelchanger`, `ChangeLevel`), so old maps and Fio 3.6 are unaffected. `spawn levelchanger` still works.
 - **Fio opens with no map.** **Play** then asks which map to open.
-- **Fio opens in grey**, with only **Play** in colour. The colour fades in after five seconds, or as soon as you open a map or play.
+- **Fio opens in grey**, with only **Play** in colour. The colour fades in after three seconds, or as soon as you open a map or play.
 - **Right-click the toolbar** to choose which buttons it has, and where it is.
 - **The Plugins menu** is gone. Big World is switched on by its own entity, in the right-click menu of a 2D view, and Tidy by a map that uses it.
 - **A strip over the 3D view** has the buttons for the tool or object in hand: move, rotate, scale, vertex, edge, face, Room, Hollow, and the Clip tool's choices.

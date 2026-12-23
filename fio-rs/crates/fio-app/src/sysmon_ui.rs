@@ -6,7 +6,7 @@
 use crate::hud_text::{self, Face, Font};
 use crate::App;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, StrokeKind};
-use fio_app::sysmon::{Counts, Frames, COLLAPSED, EXPANDED, GAP, GRAPH, HEADER, LINE, MARGIN, WIDTH};
+use fio_app::sysmon::{height, Counts, Frames, GAP, GRAPH, HEADER, LINE, MARGIN, WIDTH};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -26,6 +26,9 @@ pub(crate) struct SysMon {
 
 /// `CACHE_INTERVAL_SEC`.
 const COUNT: Duration = Duration::from_secs(1);
+
+/// The room of the names, left of the figures.
+const NAMES: f32 = 52.0;
 
 impl SysMon {
     /// At launch: `[Display] always_show_sysmon` shows it opened.
@@ -102,15 +105,15 @@ impl App {
         let header = Color32::from_rgb(r, g, b);
         let m = &mut self.sysmon;
         m.frames.frame(ui.input(|i| i.time));
-        let high = if m.expanded { EXPANDED } else { COLLAPSED };
+        let high = height(if m.expanded { 1 + m.counts.lines().len() } else { 0 });
         // Within the view, which may have shrunk since.
         let clamp = |[x, y]: [f32; 2]| {
             [
                 x.min(rect.width() - WIDTH - 5.0).max(5.0),
-                y.min(rect.height() - 120.0).max(5.0),
+                y.min(rect.height() - high - 5.0).max(5.0),
             ]
         };
-        let [x, y] = clamp(m.at.unwrap_or([20.0, 20.0]));
+        let [x, y] = clamp(m.at.unwrap_or([10.0, 10.0]));
         let panel = Rect::from_min_size(rect.min + vec2(x, y), vec2(WIDTH, high));
         if !playing {
             let id = ui.scope_id().with("sysmon");
@@ -144,7 +147,7 @@ impl SysMon {
     fn paint(&self, p: &Painter, panel: Rect, header: Color32) {
         let rgb = Color32::from_rgb;
         let edge = Stroke::new(1.0, rgb(80, 80, 90));
-        let font = Font::pt(Face::Ui, 9.0);
+        let font = Font::pt(Face::Ui, 8.0);
         let text = |x: f32, y: f32, s: &str, c: Color32| hud_text::text_at(p, x, y, s, font, c);
         p.rect_filled(panel, 0.0, Color32::from_rgba_unmultiplied(20, 20, 25, 235));
         let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
@@ -154,13 +157,13 @@ impl SysMon {
         let mid = |x: f32, a: Align2, s: &str| {
             p.text(pos2(x, head.center().y), a, s, font.id(), Color32::WHITE);
         };
-        mid(panel.min.x + MARGIN, Align2::LEFT_CENTER, "SysMon [F3]");
+        mid(panel.min.x + MARGIN, Align2::LEFT_CENTER, "SysMon (F3)");
         // (A shape: the font has no such letters.)
         let arrow = pos2(panel.max.x - 1.5 * HEADER, head.center().y);
-        let points = [[-3.0f32, -5.0f32], [5.0, 0.0], [-3.0, 5.0]]
+        let points = [[-2.5f32, -4.0f32], [4.0, 0.0], [-2.5, 4.0]]
             .map(|[a, b]| arrow + if self.expanded { vec2(-b, a) } else { vec2(a, b) });
         p.add(egui::Shape::convex_polygon(points.to_vec(), Color32::WHITE, Stroke::NONE));
-        mid(panel.max.x - 0.5 * HEADER, Align2::CENTER_CENTER, "[X]");
+        crate::tool_icons::cross(p, Rect::from_center_size(pos2(panel.max.x - 0.5 * HEADER, head.center().y), vec2(8.0, 8.0)), Color32::WHITE);
 
         let at = pos2(panel.min.x + ((WIDTH - GRAPH[0]) / 2.0).floor(), head.max.y + GAP);
         let graph = Rect::from_min_size(at, GRAPH.into());
@@ -176,31 +179,22 @@ impl SysMon {
         p.add(egui::Shape::line(line, Stroke::new(1.0, rgb(100, 255, 100))));
 
         let [ms, fps] = self.frames.shown;
+        let white = Color32::WHITE;
         if !self.expanded {
-            let s = format!("Frame time: {ms:.1} ms");
-            let y = graph.max.y - 4.0 - 3.0;
-            hud_text::shadowed(p, pos2(at.x + 6.0, y), 1.0, &s, font, Color32::from_black_alpha(200), Color32::WHITE);
+            let at = pos2(at.x + 4.0, graph.max.y - 5.0);
+            hud_text::shadowed(p, at, 1.0, &format!("{ms:.1} ms"), font, Color32::from_black_alpha(200), white);
             return;
         }
-        let c = &self.counts;
         let x = panel.min.x + MARGIN;
-        let y = |line: f32| graph.max.y + 22.0 + line * LINE;
-        let grey = rgb(220, 220, 220);
-        text(x, y(0.0), &format!("Frame: {ms:.1}ms  FPS: {}", fps as i64), Color32::WHITE);
-        text(x, y(1.0), &c.vram(), rgb(255, 200, 100));
-        text(x, y(2.0), &format!("Things:   {}", c.things), grey);
-        text(x, y(3.0), &format!("Passes:   {}", c.passes), grey);
-        for (k, name, [all, seen]) in [(4.0, "Brushes:  ", c.brushes), (5.0, "Tris:     ", c.tris)] {
-            let s = format!("{name}{all} ");
-            text(x, y(k), &s, grey);
-            let w = hud_text::advance(p, font, &s);
-            text(x + w, y(k), &format!("(Visible: {seen})"), rgb(50, 200, 50));
+        let y = |line: usize| graph.max.y + GAP + (line + 1) as f32 * LINE - 3.0;
+        text(x, y(0), &format!("{ms:.1} ms"), white);
+        text(x + NAMES, y(0), &format!("{} FPS", fps as i64), white);
+        let tps = format!("{:.0} TPS", self.counts.tps);
+        text(panel.max.x - MARGIN - hud_text::advance(p, font, &tps), y(0), &tps, white);
+        for (k, (name, value)) in self.counts.lines().iter().enumerate() {
+            text(x, y(k + 1), name, rgb(150, 156, 168));
+            text(x + NAMES, y(k + 1), value, rgb(220, 220, 220));
         }
-        let foot = panel.max.y - MARGIN;
-        text(x, foot, &c.culled(), rgb(180, 180, 180));
-        let tps = format!("TPS: {:.1}", c.tps);
-        let w = hud_text::advance(p, font, &tps);
-        text(panel.max.x - w - MARGIN, foot, &tps, rgb(180, 180, 180));
     }
 
     /// What the renderer knows, taken when it is home with the counts.

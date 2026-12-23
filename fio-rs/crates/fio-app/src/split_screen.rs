@@ -38,6 +38,12 @@ const PRESSED: [(KeyCode, Action); 5] = [
     (KeyCode::PageUp, Action::PrevWeapon),
 ];
 
+/// Whether `k` is the second player's, when there is one.
+pub(crate) fn is_second_key(k: KeyCode) -> bool {
+    use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+    matches!(k, ArrowUp | ArrowDown | ArrowLeft | ArrowRight) || HELD.iter().chain(&PRESSED).any(|h| h.0 == k)
+}
+
 #[derive(Default)]
 pub(crate) struct Split {
     pads: Pads,
@@ -141,7 +147,6 @@ impl App {
     /// A press of key `k` in Play: true when it is the second player's,
     /// before it is anyone else's.
     pub(crate) fn second_key(&mut self, k: KeyCode, repeat: bool) -> bool {
-        use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
         if self.split.shown.is_none() {
             return false;
         }
@@ -151,7 +156,7 @@ impl App {
             }
             return true;
         }
-        let ours = matches!(k, ArrowUp | ArrowDown | ArrowLeft | ArrowRight) || HELD.iter().any(|h| h.0 == k);
+        let ours = is_second_key(k);
         if ours {
             self.keys.insert(k);
         }

@@ -6,19 +6,17 @@
 
 <img src="https://github.com/user-attachments/assets/7c23628b-561a-44d6-acc1-feb4114c7dcf" width="300">
 
-*In 4.0* its lines are:
+*In 4.0* it is a quarter of the size it was in 3.6. Under the graph of the last 60 frame times, which stays when the panel is collapsed, are:
 
 | Line | Meaning |
 | --- | --- |
-| `Frame` / `FPS` | The frame time in ms and frames per second, smoothed and shown five times a second |
-| `TPS` | Logic ticks per second (60 in Play when all is well) |
-| `Brushes` | Brushes in the world |
+| `ms`, `FPS`, `TPS` | The frame time, frames per second and logic ticks per second (60 in Play when all is well), shown five times a second; `TPS` once a second |
+| `Brushes` | Brushes in view / in the world |
+| `Culled` | How many of the brushes are out of view |
+| `Tris` | Triangles in view / in the scene |
 | `Things` | Entities in the world |
-| `Tris` | Triangles in the scene |
-| `Views` | How many views were drawn in the last frame: portals and mirrors add theirs |
-| `Scene` | How much memory the scene takes on the graphics card |
-
-3.6's visible, culled, draw-call and driver memory figures are not shown. Below the lines is a graph of the last 60 frame times, which stays visible when the panel is collapsed.
+| `Passes` | How many views were drawn in the last frame: portals and mirrors add theirs |
+| `VRAM` | Graphics memory in use / reserved. Left out where the graphics driver does not say |
 
 SysMon is one of Fio's floating windows, like the pause menu. **Edit > Colours…** sets their title bar colour (`[WindowColours] header`); the rest of their colours are fixed.
 

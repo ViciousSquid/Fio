@@ -338,8 +338,11 @@ impl PlaySession {
                 c.tween = None;
             }
         }
+        // A cinematic's camera is its own; the player stands where they are.
+        let part = self.tick_part();
+        let shot = self.cutscene.state.as_ref().and_then(|s| s.eye(part));
         let plain = Placed {
-            eye,
+            eye: shot.unwrap_or(eye),
             body: None,
             aim: None,
         };

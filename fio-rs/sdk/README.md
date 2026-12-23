@@ -1,0 +1,106 @@
+# Writing a game for Fio
+
+A game's own code is one file, `game/game.wasm`, in the project's folder. It goes into the `.fiopak` with the rest, and
+runs in a sandbox: it can do what is listed here, and nothing else on the player's computer. `fio-game-sdk` is the Rust
+side of it; `examples/hello` is a small game to start from.
+
+## Once
+
+    rustup target add wasm32-unknown-unknown
+
+## A game
+
+Copy `examples/hello`, and set the path to `fio-game-sdk` in its `Cargo.toml`. The parts that matter there are
+`crate-type = ["cdylib"]` and the `[profile.release]`, which keeps the file small.
+
+    #[derive(Default)]
+    struct MyGame { /* what it remembers */ }
+
+    impl Game for MyGame { /* the calls it wants, below */ }
+
+    game!(MyGame);               // or game!(MyGame, before_hit);
+
+Build it and put it in place:
+
+    cargo build --release --target wasm32-unknown-unknown
+    cp target/wasm32-unknown-unknown/release/hello.wasm MY_PROJECT/game/game.wasm
+
+It starts with Play. If it stops, the console says why; for a panic, the line before that says where.
+
+## What Fio calls
+
+All are optional.
+
+| | |
+|---|---|
+| `start(fio)` | Play began. |
+| `tick(fio, dt)` | Once a tick, after its events. |
+| `output(fio, source, output, value, activator)` | An output fired that was listened to. |
+| `key(fio, player, key, down)` | A key went down or up; see Keys below. |
+| `before_hit(hit) -> f64` | The damage to do instead: 0 for none, below 0 heals. Only with `game!(MyGame, before_hit)`. |
+| `save() -> Vec<u8>` | What a saved game is to keep. |
+| `load(fio, state)` | That given back to a new game, in place of `start`. |
+
+`before_hit` and `save` have no `fio`: they answer from what the game remembers.
+
+### Keys
+
+The map's primary Player Start must list a key in its `game_keys` (`G, Tab`), or the game is never told of it. A key's
+name comes to `key` written one way, whatever the list has: letters are capitals (`"G"`), and others are as `"Tab"`,
+`"PageUp"` and `"Mouse1"`.
+
+## What a game may ask
+
+An `Object` stands for an object's UUID, or a player. One that is gone answers `None` or `false`; nothing here fails
+harder than that.
+
+| | |
+|---|---|
+| `find(kind)`, `find_into(kind, list)` | The objects of a type, in the map's order; `""` for all, `"player"` for players. |
+| `position(who)` | Where it is. |
+| `positions(whos, places)` | Where many are, in one call: use this for a crowd. |
+| `property(who, key)`, `number(who, key)` | A property, as text or as a number. |
+| `set_property(who, key, value)` | Set one, as the console's `setprop` does. |
+| `value(who, key)` | A live value, as LogicState has them: `sees:!player`, `distance:<uuid>`, `ground`, `nearest:monster`. |
+| `input(who, input, parameter)` | Fire an input, as a wire does. |
+| `command(line)` | Run a console command, of those a map may run. |
+| `walk(who, x, z, speed)` | Walk a monster this tick, the way `x`, `z`. |
+| `ray(from, to, ignore)` | What a line meets first. |
+| `listen(who, output)` | Be told of an output; `Object::NONE` for anybody's, `""` for any. |
+| `log(line)` | A line in the console. |
+| `random()` | From 0 up to 1, the same in the same play. |
+| `time()` | Seconds of Play. |
+| `object(name)`, `name(who)` | From a UUID (or `!player`) to an `Object`, and back. |
+
+A saved game has to keep `name(who)`, not the `Object`: the number is another one next time.
+
+## Limits
+
+The ones a game may meet; `crates/fio-game/src/sandbox/limits.rs` has them all, with the reasons. Going over the first
+five stops the game for good.
+
+| | |
+|---|---|
+| Work | 20 million steps for a tick with its events and hits; 300 million for `start` and `load`; 100 million for `save`. |
+| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 5,000 for a walk, a ray or a live value, 10,000 for a `find`, 20,000 for a command. |
+| Memory | 64 MB, and functions 1,000 deep. |
+| Saved state | 1 MB. |
+| Objects and properties | 200,000 different objects met, and 32 MB of properties set, in one Play. |
+| The file | 4 MB, 2 MB of it functions, and no piece of data over 1 MB. |
+| Text | 4,096 bytes to Fio, 256 for a name; longer is refused. 65,536 from Fio; longer is cut. |
+| Lines, listens | 100 lines a tick, 1,000 listens; more are ignored. |
+| Numbers | Places, ways and speeds up to 1,000,000; more, or not a number, is refused. |
+
+A step is one WebAssembly instruction, some 2 to 4 ns. Fio does not wait for a game that is merely slow: 4 million steps
+a tick is about a whole tick at 60 a second.
+
+## The same everywhere
+
+The same map, keys and code give the same play on every machine. There is no clock, no thread and no file here to
+break that: `std::time`, `std::thread` and `std::fs` compile, but fail when used. Take chance from `random()`, and use
+`BTreeMap` where the order of what is in it matters.
+
+## Another language
+
+Anything that makes plain WebAssembly will do. The exact functions, with their types, are at the top of
+`crates/fio-game/src/sandbox.rs`.

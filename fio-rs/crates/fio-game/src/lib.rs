@@ -15,6 +15,13 @@
 //! is needed; the same map, input and code give the same result on every
 //! machine; a write asked for by a game happens in the order asked for.
 
+#![forbid(unsafe_code)]
+
+pub mod sandbox;
+pub mod testing;
+
+pub use sandbox::{limits, Sandbox, HIT_KINDS};
+
 /// Where a game's code is, in a project's folder and in a `.fiopak`.
 pub const CODE_PATH: &str = "game/game.wasm";
 

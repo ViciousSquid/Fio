@@ -1,5 +1,5 @@
 //! A game's own code, from its file to Play, with a game made for the test
-//! in the sandbox's place (`game_code_ui.rs`).
+//! in the sandbox's place (`game_code_ui.rs`); and once with the sandbox.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,8 @@ use crate::ui::Pending;
 use crate::{headless_app, App};
 use fio_app::game_code::{Cache, Make};
 use fio_editor::Editor;
-use fio_game::{Event, Game, Hit, Host, RayHit, CODE_PATH};
+use fio_game::testing::MockHost;
+use fio_game::{Event, Game, Hit, Host, CODE_PATH};
 use fio_sim::io_host::LevelChange;
 
 const START: &str = r#"{"brushes": [], "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"name": "start", "id": "s"}},
@@ -54,47 +55,6 @@ impl Game for Counter {
     }
     fn running(&self) -> bool {
         !self.stopped && self.fault.is_none()
-    }
-}
-
-/// A world with nothing in it.
-struct Nothing;
-
-impl Host for Nothing {
-    fn find(&mut self, _: &str) -> Vec<String> {
-        Vec::new()
-    }
-    fn position(&mut self, _: &str) -> Option<[f64; 3]> {
-        None
-    }
-    fn property(&mut self, _: &str, _: &str) -> Option<String> {
-        None
-    }
-    fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool {
-        false
-    }
-    fn value(&mut self, _: &str, _: &str) -> Option<String> {
-        None
-    }
-    fn input(&mut self, _: &str, _: &str, _: &str) -> bool {
-        false
-    }
-    fn command(&mut self, _: &str) -> bool {
-        false
-    }
-    fn walk(&mut self, _: &str, _: f64, _: f64, _: f64) -> bool {
-        false
-    }
-    fn ray(&mut self, _: [f64; 3], _: [f64; 3], _: &str) -> Option<RayHit> {
-        None
-    }
-    fn listen(&mut self, _: &str, _: &str) {}
-    fn log(&mut self, _: &str) {}
-    fn random(&mut self) -> f64 {
-        0.0
-    }
-    fn time(&mut self) -> f64 {
-        0.0
     }
 }
 
@@ -165,11 +125,11 @@ fn console_says(a: &App, text: &str) -> usize {
 }
 
 fn start_game(a: &mut App) {
-    a.session.as_mut().unwrap().game.as_mut().unwrap().start(&mut Nothing);
+    a.session.as_mut().unwrap().game.as_mut().unwrap().start(&mut MockHost::default());
 }
 
 fn tick(a: &mut App) {
-    a.session.as_mut().unwrap().game.as_mut().unwrap().tick(&mut Nothing, 0.0);
+    a.session.as_mut().unwrap().game.as_mut().unwrap().tick(&mut MockHost::default(), 0.0);
 }
 
 fn ticks(a: &mut App) -> Vec<u8> {
@@ -298,6 +258,63 @@ fn code_that_will_not_do_leaves_the_world_playing() {
     assert!(a.playing() && !has_game(&a) && lines(&log).is_empty());
     assert!(console_says(&a, "not a WebAssembly module") >= 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Counts its ticks, and keeps the number; `api`, and what else it does in one.
+fn counts(api: i32, more: &str) -> Vec<u8> {
+    let text = format!(
+        r#"(module (memory (export "memory") 1)
+        (func (export "fio_api") (result i32) (i32.const {api}))
+        (func (export "fio_alloc") (param i32) (result i32) (i32.const 1024))
+        (func (export "fio_tick") (param f64) (i32.store8 (i32.const 0) (i32.add (i32.load8_u (i32.const 0)) (i32.const 1))) {more})
+        (func (export "fio_save") (result i64) (i64.const 1))
+        (func (export "fio_load") (param i32 i32) (i32.store8 (i32.const 0) (i32.load8_u (local.get 0)))))"#
+    );
+    wat::parse_str(text).unwrap()
+}
+
+#[test]
+fn the_sandbox_runs_it() {
+    let (mut a, dir, _) = app("sandbox", None);
+    a.game_code.cache = Cache::default();
+    let (code, file) = (dir.join(CODE_PATH), dir.join("game.fiopak"));
+    // For another Fio: neither packed nor run.
+    std::fs::write(&code, counts(99, "")).unwrap();
+    export(&mut a, &file);
+    assert!(!file.exists() && a.ui.status.contains("would not run"), "{}", a.ui.status);
+    a.toggle_play();
+    assert!(a.playing() && !has_game(&a));
+    a.toggle_play();
+
+    std::fs::write(&code, counts(1, "")).unwrap();
+    export(&mut a, &file);
+    assert!(file.is_file(), "{}", a.ui.status);
+    let (mut b, away, _) = app("sandbox-away", None);
+    b.game_code.cache = Cache::default();
+    b.play_package(&file);
+    b.toggle_play();
+    start_game(&mut b);
+    (0..3).for_each(|_| tick(&mut b));
+    to(&mut b, "next");
+    assert!(has_game(&b), "{}", b.ui.status);
+    start_game(&mut b);
+    tick(&mut b);
+    assert_eq!(ticks(&mut b), [4]);
+    b.toggle_play();
+    b.toggle_play();
+    start_game(&mut b);
+    assert_eq!(ticks(&mut b), [0], "a new game");
+
+    // One that will not end is stopped, and the world goes on.
+    std::fs::write(&code, counts(1, "(loop (br 0))")).unwrap();
+    a.toggle_play();
+    start_game(&mut a);
+    tick(&mut a);
+    a.tell_game_fault();
+    assert!(a.playing() && a.game_leaves().is_none());
+    assert!(a.ui.status.starts_with("The game's own code stopped: "), "{}", a.ui.status);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(away).unwrap();
 }
 
 #[test]

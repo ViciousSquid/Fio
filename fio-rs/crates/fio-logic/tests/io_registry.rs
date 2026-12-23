@@ -48,6 +48,8 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "OnItemTaken"),
     ("monster", "OnHasItem"),
     ("monster", "OnItemMissing"),
+    ("playerstart", "OnKeyDown"),
+    ("playerstart", "OnKeyUp"),
 ];
 
 fn rust_only(kind: &str, name: &str) -> bool {

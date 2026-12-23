@@ -20,8 +20,7 @@ use std::sync::Arc;
 /// The key of a package's manifest that says it has code.
 pub const CODE_KEY: &str = "game_code";
 /// The most a game's code can be: what the sandbox takes.
-// MERGE: sandbox. Its own number: `fio_game::limits::MODULE_BYTES as u64`.
-pub const MAX_CODE_BYTES: u64 = 8 << 20;
+pub const MAX_CODE_BYTES: u64 = fio_game::limits::MODULE_BYTES as u64;
 
 /// The code of a package, as its manifest says it is.
 #[derive(Clone, PartialEq)]

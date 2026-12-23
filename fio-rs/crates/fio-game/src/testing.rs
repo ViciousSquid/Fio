@@ -1,0 +1,135 @@
+//! A [`Host`] for tests: a list of objects, and a note of all that was asked.
+
+use crate::{Host, RayHit};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MockObject {
+    pub id: String,
+    pub kind: String,
+    pub position: [f64; 3],
+    pub properties: BTreeMap<String, String>,
+}
+
+/// Answers from `objects`; every call that changes something is a line of
+/// `calls` (`set <who> <key> <value>`), in the order it was made.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MockHost {
+    pub objects: Vec<MockObject>,
+    pub calls: Vec<String>,
+    pub log: Vec<String>,
+    /// What `ray` answers.
+    pub ray: Option<RayHit>,
+    pub time: f64,
+    pub seed: u32,
+}
+
+impl Default for MockHost {
+    fn default() -> Self {
+        Self {
+            objects: Vec::new(),
+            calls: Vec::new(),
+            log: Vec::new(),
+            ray: None,
+            time: 0.0,
+            seed: 1,
+        }
+    }
+}
+
+impl MockHost {
+    /// `count` monsters in a row, 10 units apart, with a health of 100.
+    pub fn with_monsters(count: usize) -> Self {
+        let objects = (0..count)
+            .map(|i| MockObject {
+                id: format!("00000000-0000-4000-8000-{i:012x}"),
+                kind: "monster".into(),
+                position: [i as f64 * 10.0, 0.0, 0.0],
+                properties: [("health".to_owned(), "100".to_owned())].into(),
+            })
+            .collect();
+        Self {
+            objects,
+            ..Self::default()
+        }
+    }
+
+    fn object(&mut self, who: &str) -> Option<&mut MockObject> {
+        self.objects.iter_mut().find(|o| o.id == who)
+    }
+
+    fn note(&mut self, who: &str, line: String) -> bool {
+        let there = self.object(who).is_some();
+        if there {
+            self.calls.push(line);
+        }
+        there
+    }
+}
+
+impl Host for MockHost {
+    fn find(&mut self, kind: &str) -> Vec<String> {
+        self.objects
+            .iter()
+            .filter(|o| kind.is_empty() || o.kind == kind)
+            .map(|o| o.id.clone())
+            .collect()
+    }
+
+    fn position(&mut self, who: &str) -> Option<[f64; 3]> {
+        self.object(who).map(|o| o.position)
+    }
+
+    fn property(&mut self, who: &str, key: &str) -> Option<String> {
+        self.object(who)?.properties.get(key).cloned()
+    }
+
+    fn set_property(&mut self, who: &str, key: &str, value: &str) -> bool {
+        if let Some(object) = self.object(who) {
+            object.properties.insert(key.into(), value.into());
+        }
+        self.note(who, format!("set {who} {key} {value}"))
+    }
+
+    fn value(&mut self, who: &str, key: &str) -> Option<String> {
+        self.object(who).map(|_| format!("value of {key}"))
+    }
+
+    fn input(&mut self, who: &str, input: &str, parameter: &str) -> bool {
+        self.note(who, format!("input {who} {input} {parameter}"))
+    }
+
+    fn command(&mut self, line: &str) -> bool {
+        self.calls.push(format!("command {line}"));
+        true
+    }
+
+    fn walk(&mut self, who: &str, x: f64, z: f64, speed: f64) -> bool {
+        self.note(who, format!("walk {who} {x} {z} {speed}"))
+    }
+
+    fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit> {
+        self.calls.push(format!("ray {from:?} {to:?} {ignore}"));
+        self.ray.clone()
+    }
+
+    fn listen(&mut self, who: &str, output: &str) {
+        self.calls.push(format!("listen {who} {output}"));
+    }
+
+    fn log(&mut self, line: &str) {
+        self.log.push(line.into());
+    }
+
+    fn random(&mut self) -> f64 {
+        self.seed = self
+            .seed
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        f64::from(self.seed) / 4_294_967_296.0
+    }
+
+    fn time(&mut self) -> f64 {
+        self.time
+    }
+}

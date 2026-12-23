@@ -99,6 +99,9 @@ pub struct PlayerInput {
     pub actions: Actions,
     /// Weapon slots chosen (1 to 5), in order.
     pub slots: Vec<u8>,
+    /// Keys the map gives its game ([`crate::game_keys`]) that went down or
+    /// up, in order.
+    pub keys: Vec<(&'static str, bool)>,
 }
 
 impl PlayerInput {
@@ -222,9 +225,12 @@ impl InputState {
         let latched = self.now.actions.pressed();
         let mut slots = std::mem::take(&mut self.now.slots);
         slots.extend_from_slice(&input.slots);
+        let mut keys = std::mem::take(&mut self.now.keys);
+        keys.extend_from_slice(&input.keys);
         self.now = PlayerInput {
             actions: input.actions | latched,
             slots,
+            keys,
             ..input
         };
     }
@@ -253,12 +259,22 @@ impl InputState {
     pub fn select_slot(&mut self, slot: u8) {
         self.now.slots.push(slot);
     }
+    /// A key of the game's went down or up.
+    pub fn game_key(&mut self, key: &'static str, down: bool) {
+        self.now.keys.push((key, down));
+    }
+    /// Consume the game's keys alone: they are told at the head of the tick,
+    /// whatever becomes of the rest (a cutscene, a dead player).
+    pub(crate) fn take_game_keys(&mut self) -> Vec<(&'static str, bool)> {
+        std::mem::take(&mut self.now.keys)
+    }
     /// Snapshot what is held and consume the rest for one tick.
     pub fn consume_tick(&mut self) -> PlayerInput {
         let held = PlayerInput {
             actions: self.now.actions.held(),
             look: (0.0, 0.0),
             slots: Vec::new(),
+            keys: Vec::new(),
             ..self.now
         };
         std::mem::replace(&mut self.now, held)
@@ -321,6 +337,21 @@ mod tests {
         assert_eq!(first.slots, [2]);
         let second = s.consume_tick();
         assert_eq!(second, (Keys::W | Keys::SPACE).into());
+    }
+
+    /// In the order pressed, and in the one tick after.
+    #[test]
+    fn the_games_keys_wait_in_order() {
+        let mut s = InputState::default();
+        s.game_key("R", true);
+        s.game_key("R", false);
+        s.hold(PlayerInput { keys: vec![("R", true)], ..Keys::W.into() });
+        assert_eq!(s.pending().keys, [("R", true), ("R", false), ("R", true)]);
+        assert_eq!(s.consume_tick().keys.len(), 3);
+        assert_eq!(s.consume_tick(), Keys::W.into());
+        s.game_key("Tab", true);
+        assert_eq!(s.take_game_keys(), [("Tab", true)]);
+        assert_eq!(s.consume_tick(), Keys::W.into());
     }
 
     #[test]
