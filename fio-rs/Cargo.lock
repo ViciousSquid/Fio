@@ -876,7 +876,6 @@ dependencies = [
  "png",
  "pollster",
  "softbuffer",
- "ttf-parser",
  "unicode-normalization",
  "wat",
  "wgpu",
