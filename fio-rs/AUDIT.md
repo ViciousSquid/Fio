@@ -8,6 +8,15 @@ more than a tenth of a second, the rest wait for the next frame, and up to a fra
 (`finish_ticks`, `fio-app/src/main.rs`). It came out of a Windows test that failed once on a slow disk; that failure itself was
 the test's, which did not wait.
 
+**After it, the whole of the Python source was compared again, and gaps were closed** (`PARITY.md`, "The whole of the Python
+source, compared again"). `git log a58bff66..` has them. Those that reach furthest: aiming in turned gravity
+(`fio-sim/src/combat.rs`), LogicState stores that cross to another world (`fio-sim/src/index.rs`, `fio-app/src/level_change.rs`),
+Big World's radii per player (`fio-sim/src/streaming.rs`, `streaming/fit.rs`) and a reader of Ogg files, which strangers may
+make (`fio-audio/src/ogg.rs`; new library: `lewton`). Not tested of these: the crash log on a real Windows crash of a driver;
+Big World with one player overhead and the other not, on a screen. Known: a wire's `sees:` puts a player's eyes above them by
+the world's up, in turned gravity too; a save holds its own world's LogicStates only, so those of the others are lost when it is
+loaded after a restart (Python the same).
+
 What changed since the last frozen build (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
 has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: `wiki/`.
 
