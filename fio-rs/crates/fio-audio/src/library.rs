@@ -391,9 +391,11 @@ fn explicit_rel(name: &str) -> Option<String> {
     }
 }
 
-/// `os.path.basename` (POSIX: after the last `/`).
+/// `os.path.basename`, on Windows' terms too: what follows the last `/` or
+/// `\\`; nothing where even that leads elsewhere (`C:x.wav`).
 fn basename(name: &str) -> &str {
-    name.rsplit('/').next().unwrap_or(name)
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if fio_format::user_files::inside(base) { base } else { "" }
 }
 
 /// One preload job: the keys and where the bytes come from.

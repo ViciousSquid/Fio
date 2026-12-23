@@ -174,7 +174,7 @@ fn customise(ui: &mut egui::Ui, b: &mut Map, st: &mut FormState) {
             }
             ui.add_space((ui.available_width() - 130.0).max(0.0));
             if ui.add(egui::Button::new("OK").min_size(vec2(56.0, 0.0))).clicked() {
-                c.missing = c.paths.iter().find(|p| !p.is_empty() && !st.root.join(p).is_file()).cloned();
+                c.missing = c.paths.iter().find(|p| !p.is_empty() && !fio_format::user_files::find(&st.root, p).is_file()).cloned();
                 save = c.missing.is_none();
             }
             close = ui.add(egui::Button::new("Cancel").min_size(vec2(56.0, 0.0))).clicked();

@@ -811,6 +811,7 @@ impl App {
         self.ui.csg = Default::default();
         self.ui.view_filters.isolate(None);
         self.autosave.map_changed();
+        fio_format::user_files::forget_refused(&self.root);
         self.plugins_for_map();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();

@@ -565,7 +565,7 @@ fn entity_pos(cx: &Cx<'_>, o: ObjectRef) -> Option<[f64; 3]> {
 /// `None` (outside it, or not a file).
 pub fn cutscene_file_path(root: &Path, filename: &str) -> Option<PathBuf> {
     let raw = filename.trim().replace('\\', "/");
-    if raw.is_empty() {
+    if raw.is_empty() || !fio_format::user_files::inside(&raw) {
         return None;
     }
     let root = std::fs::canonicalize(root).ok()?;

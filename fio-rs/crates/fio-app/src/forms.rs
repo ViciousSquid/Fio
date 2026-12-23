@@ -3157,7 +3157,7 @@ pub fn start_names(root: &std::path::Path, target_map: &str) -> Vec<String> {
     use std::sync::Mutex;
     type Kept = Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>;
     static KEPT: Mutex<Kept> = Mutex::new(None);
-    let Some(path) = fio_sim::io_host::map_path(target_map).map(|p| root.join(p)) else { return Vec::new() };
+    let Some(path) = fio_sim::io_host::map_path(target_map).map(|p| fio_format::user_files::join(root, p)) else { return Vec::new() };
     let Ok(when) = std::fs::metadata(&path).and_then(|m| m.modified()) else { return Vec::new() };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, names)) = kept.as_ref().filter(|(p, w, _)| *p == path && *w == when) {

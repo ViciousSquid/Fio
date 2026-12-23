@@ -464,7 +464,7 @@ impl App {
             let bytes = (!refused)
                 .then(|| match &mut self.scene.textures {
                     Some(t) => t.asset_bytes(&name),
-                    None => std::fs::read(self.root.join(&name)).ok(),
+                    None => std::fs::read(fio_format::user_files::find(&self.root, &name)).ok(),
                 })
                 .flatten();
             let image = bytes
