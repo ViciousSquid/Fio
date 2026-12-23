@@ -150,13 +150,13 @@ pub struct PlayerSlot {
     pub last: PlayerInput,
     /// The use key went down in it, and no GUI screen took it.
     pub(crate) use_key: bool,
-    /// Damage triggers dealt this tick (`_apply_player_damage`).
+    /// Damage triggers dealt this tick (`_apply_player_damage`),
     /// each with its kind (`fio_game::Hit`).
     pub(crate) pending_damage: Vec<(i64, &'static str)>,
     /// Moved by a teleport this tick
     /// (`portal_runtime.note_player_teleported`).
     pub(crate) teleported: bool,
-    /// A heavy body crushed it in this step (`soma.player_crushed`).
+    /// A heavy body crushed it in this step (`soma.player_crushed`),
     /// and whose doing it was.
     pub(crate) crushed: Option<By>,
     /// Who did the blow that killed it, as wires name them, until told

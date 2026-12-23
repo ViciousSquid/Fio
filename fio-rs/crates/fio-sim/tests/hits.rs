@@ -380,6 +380,43 @@ fn a_thrown_prop_is_its_throwers_and_one_that_fell_its_own() {
     }
 }
 
+/// Taken and thrown with their own hands, it is the second player's.
+#[test]
+fn whoever_throws_it_is_known() {
+    let light = drum(0, 70, -80, 20.0).replace(r#""gravity":true"#, r#""gravity":true,"carry_enabled":true"#);
+    let (mut w, mut s) = play("", "", &light);
+    s.add_player(&w).unwrap();
+    let id = s.players[1].id;
+    s.players[0].body.pos.x = 600.0;
+    s.players[1].body.pos.x = 0.0;
+    s.players[1].body.pos.z = 0.0;
+    let row = s.props.row_of(at(&w, D)).unwrap();
+    s.players[1].input.press(Action::Use);
+    run(&mut s, &mut w, 5);
+    assert!(s.props.soma.is_held(row));
+    s.players[1].input.press(Action::Fire);
+    run(&mut s, &mut w, 1);
+    assert!(!s.props.soma.is_held(row));
+    assert_eq!((s.props.soma.blame[row], s.props.soma.blamer[row]), (true, id));
+}
+
+/// A burning barrel's fire is an explosion's, of whoever lit it.
+#[test]
+fn a_fire_is_whoevers_lit_it() {
+    let things = format!("{}{}", barrel(0, -400, "").replace(r#""burn_time":0.0"#, r#""burn_time":60.0,"fuse":"fixed""#), asleep(M, 60, -400, r#","sprite_width":64,"sprite_height":64"#));
+    let (mut w, mut s) = play(&gun("gun1"), "", &things);
+    run(&mut s, &mut w, 30);
+    let asked = judge(&mut s, |h| if h.kind == "explosion" { h.damage } else { h.damage.min(20.0) });
+    fire(&mut s, &mut w, 0);
+    run(&mut s, &mut w, 240);
+    let hits = taken(&asked);
+    assert_eq!((&*hits[0].victim, hits[0].kind), (B, "bullet"));
+    // (It runs from the fire, at the player.)
+    let burnt: Vec<_> = hits.iter().filter(|h| h.victim == M).collect();
+    assert!(!burnt.is_empty() && burnt.iter().all(|h| (&*h.attacker, h.kind) == ("!player", "explosion")), "{hits:?}");
+    assert_eq!(60 - health(&w, M), burnt.iter().map(|h| h.damage as i64).sum::<i64>());
+}
+
 #[test]
 fn a_crush_and_a_trigger_are_asked_about() {
     let (mut w, mut s) = play("", "", &drum(0, 400, 0, 2000.0));
@@ -398,15 +435,17 @@ fn a_crush_and_a_trigger_are_asked_about() {
     assert_eq!(said(&mut s), ["OnPlayerDeath=", "own"]);
 }
 
-/// A barrel thrown so hard that it goes off: no monster blames the thrower
-/// for it (as in Python), but the dead were killed by them.
+/// A barrel thrown down so hard that it goes off: no monster blames the
+/// thrower for it (as in Python), but the dead were killed by them.
 #[test]
 fn a_thrown_barrels_blast_is_its_throwers() {
-    let bomb = barrel(0, -200, "").replace(
+    // (A knock is heard only from the last substep of a step, as in Python:
+    // from this high it comes in one.)
+    let bomb = barrel(0, -400, "").replace("[0,40,", "[0,844,").replace(
         r#""burn_time":0.0"#,
         r#""burn_time":0.0,"render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"no_collision":false,"mass":20.0,"gravity":true"#,
     );
-    let (mut w, mut s) = play("", "", &format!("{bomb}{}", asleep(M, 120, -900, "")));
+    let (mut w, mut s) = play("", "", &format!("{bomb}{}", asleep(M, 120, -400, "")));
     s.add_player(&w).unwrap();
     let id = s.players[1].id;
     run(&mut s, &mut w, 5);
@@ -414,13 +453,12 @@ fn a_thrown_barrels_blast_is_its_throwers() {
     let row = s.props.row_of(at(&w, B)).unwrap();
     s.props.soma.acting = id;
     s.props.soma.blame_player(row);
-    s.props.soma.wake(row, Some([0.0, 200.0, -1100.0]));
+    s.props.soma.wake(row, Some([0.0, -950.0, 0.0]));
     run(&mut s, &mut w, 240);
     let (by, hits) = (format!("!player{id}"), taken(&asked));
-    let who: Vec<_> = hits.iter().filter(|h| h.victim != "!player").map(|h| (&*h.victim, &*h.attacker, h.kind)).collect();
-    assert_eq!(who[0], (B, &*by, "impact"), "{who:?}");
-    assert!(who.contains(&(M, &*by, "explosion")), "{who:?}");
-    assert_eq!(said(&mut s)[0], format!("OnDeath={by}"));
+    let who: Vec<_> = hits.iter().map(|h| (&*h.victim, &*h.attacker, h.kind)).collect();
+    assert_eq!(who, [(B, &*by, "impact"), (M, &*by, "explosion")]);
+    assert_eq!(said(&mut s), [format!("OnDeath={by}"), "own".into()]);
 }
 
 /// `OnDamaged` says it the same way.

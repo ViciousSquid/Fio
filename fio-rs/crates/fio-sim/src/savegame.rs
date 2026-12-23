@@ -953,6 +953,7 @@ impl PlaySession {
         combat.noise.events.clear();
         for p in self.players.iter_mut() {
             p.pending_damage.clear();
+            p.killed_by.clear();
             p.vitals.damage_marks.clear();
         }
     }
