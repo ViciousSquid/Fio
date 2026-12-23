@@ -1,6 +1,7 @@
 //! A reader with `json.loads` semantics.
 
 use crate::{Map, Value};
+use std::collections::HashMap;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +45,12 @@ pub fn parse(text: &str) -> Result<Value, ParseError> {
     Ok(v)
 }
 
-const MAX_DEPTH: usize = 4096;
+/// Lists and objects inside each other (Python stops near 1000). Whoever
+/// reads, copies, writes or drops a document goes in as deep, perhaps on a
+/// thread of 1 MB; Fio's own go to about 20.
+const MAX_DEPTH: usize = 200;
+/// An object of more keys than this finds a key given twice by a table.
+const FEW_KEYS: usize = 64;
 
 struct Parser<'a> {
     s: &'a [u8],
@@ -114,6 +120,7 @@ impl<'a> Parser<'a> {
         self.enter()?;
         self.i += 1;
         let mut m = Map::new();
+        let mut at: HashMap<crate::Key, usize> = HashMap::new();
         self.ws();
         if self.peek() == Some(b'}') {
             self.i += 1;
@@ -133,7 +140,21 @@ impl<'a> Parser<'a> {
             self.i += 1;
             self.ws();
             let v = self.value()?;
-            m.insert(k, v); // duplicate: first position, last value
+            // Duplicate: first position, last value.
+            if m.len() < FEW_KEYS {
+                m.insert(k, v);
+            } else {
+                if at.is_empty() {
+                    at = m.keys().cloned().enumerate().map(|(i, k)| (k, i)).collect();
+                }
+                match at.get(&k) {
+                    Some(&i) => *m.value_at_mut(i) = v,
+                    None => {
+                        at.insert(k.clone(), m.len());
+                        m.push_new(k, v);
+                    }
+                }
+            }
             self.ws();
             match self.peek() {
                 Some(b',') => {
@@ -234,7 +255,8 @@ impl<'a> Parser<'a> {
         if self.i + 4 > self.s.len() {
             return Err(self.err("Invalid \\uXXXX escape"));
         }
-        let h = &self.src[self.i..self.i + 4];
+        // (None: it is cut in the middle of a letter.)
+        let h = self.src.get(self.i..self.i + 4).unwrap_or("");
         let v = u32::from_str_radix(h, 16).map_err(|_| self.err("Invalid \\uXXXX escape"))?;
         if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(self.err("Invalid \\uXXXX escape"));
