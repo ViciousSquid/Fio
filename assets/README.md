@@ -46,7 +46,9 @@ everywhere a loose asset would, and are carried into exported game packages;
 nothing is extracted. Arrange it by category folder -- `textures/...`,
 `models/...`, `sounds/...`, `music/...`, `sprites/...` -- with or without a
 leading `assets/`, or zip one folder that contains them. Anything else in the
-pack (and archiver litter such as `__MACOSX/`) is ignored. Loose files and the
+pack (and archiver litter such as `__MACOSX/`) is ignored. For Fio 4.0, put a
+file `metadata.json` holding `{"fiopak_version": 4}` in it too, beside those
+folders: a pack without it is not used. Loose files and the
 built-in archives win over a pack with the same path; packs are searched in
 name order. A pack added, replaced or removed while the editor runs is picked
 up when `assets/` changes.
@@ -56,6 +58,16 @@ Rebuild all categories from the repository root:
 ```bash
 python tools/pack_assets.py
 ```
+
+Then mark each archive it packed as version 4, which it does not do itself:
+Fio 4.0 refuses an archive without the mark. Once for each category packed:
+
+```bash
+python -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], 'a'); z.comment = b'fiopak 4'; z.close()" assets/sprites.fiopak
+```
+
+(`echo "fiopak 4" | zip -z assets/sprites.fiopak` does the same where there is
+a `zip` command.)
 
 Or rebuild one category: `python tools/pack_assets.py sprites`. Sounds ship as
 the loose `assets/sounds/` folder, so a bare `pack_assets.py` skips them; name
