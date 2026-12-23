@@ -7,7 +7,7 @@
 
 use fio_format::ids::{is_official, official};
 use fio_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A UUID (version 8) made from `text`, the same every time: a map opened
 /// again, and a game saved on it, agree. `n` tells apart objects that had
@@ -44,6 +44,10 @@ pub fn mend(level: &mut Map) -> Mended {
     let mut seen: HashMap<String, u32> = HashMap::new();
     let mut new: HashMap<String, String> = HashMap::new();
     let mut count = 0;
+    // The UUIDs the file's objects carry, and those given here by place: an
+    // object with none is never given one of them (it may be the one an
+    // object now further down was given, when it stood at this place).
+    let mut taken = carried(level);
     for key in ["brushes", "things"] {
         let rows = level.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten().enumerate();
         for (row, o) in rows {
@@ -57,7 +61,10 @@ pub fn mend(level: &mut Map) -> Mended {
             }
             let Some(old) = o.get("id").filter(|v| v.truthy()).map(fio_entities::pyval::py_str) else {
                 // (By its place: the same until the map is saved with it.)
-                o.insert("id", Value::Str(uuid_of(&format!("{key} {row}"), 0)));
+                let place = format!("{key} {row}");
+                let id = (0..).map(|n| uuid_of(&place, n)).find(|id| !taken.contains(id)).unwrap();
+                taken.insert(id.clone());
+                o.insert("id", Value::Str(id));
                 continue;
             };
             let n = seen.entry(old.clone()).or_default();
@@ -94,6 +101,24 @@ pub fn mend(level: &mut Map) -> Mended {
         }
     }
     mended
+}
+
+/// Every id an object of `level` carries, as text.
+fn carried(level: &Map) -> HashSet<String> {
+    let mut ids = HashSet::new();
+    for key in ["brushes", "things"] {
+        for o in level.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object) {
+            let o = match o.get("properties") {
+                Some(Value::Object(p)) if key == "things" => p,
+                _ if key == "things" => continue,
+                _ => o,
+            };
+            if let Some(id) = o.get("id").filter(|v| v.truthy()) {
+                ids.insert(fio_entities::pyval::py_str(id));
+            }
+        }
+    }
+    ids
 }
 
 /// Every UUID of `level`, and every mention of one, in the official form
