@@ -147,6 +147,8 @@ pub struct PlayerSlot {
     pub(crate) prev_eye_pos: [f64; 3],
     /// The latest tick's input, as consumed (nothing, once dead).
     pub last: PlayerInput,
+    /// The keys the game was told are down.
+    pub(crate) keys_down: Vec<&'static str>,
     /// The use key went down in it, and no GUI screen took it.
     pub(crate) use_key: bool,
     /// Damage triggers dealt this tick (`_apply_player_damage`).
@@ -186,6 +188,7 @@ impl PlayerSlot {
             camera: Default::default(),
             dolly: Default::default(),
             last: PlayerInput::default(),
+            keys_down: Vec::new(),
             use_key: false,
             pending_damage: Vec::new(),
             teleported: false,

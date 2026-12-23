@@ -340,6 +340,9 @@ pub struct PlaySession {
     pub game: Option<Box<dyn fio_game::Game>>,
     /// What it is to be told at the end of this tick, in order.
     pub game_events: Vec<fio_game::Event>,
+    /// The UUID of the Player Start whose `game_keys` these are
+    /// (`crate::game_keys`): the primary one.
+    pub(crate) keys_from: String,
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
@@ -492,6 +495,7 @@ macro_rules! parts {
         }
     };
 }
+pub(crate) use parts;
 
 /// The session's fields the players' weapons borrow for one phase.
 macro_rules! combat_cx {
@@ -625,6 +629,7 @@ impl PlaySession {
             world_speed: 1.0,
             game: None,
             game_events: Vec::new(),
+            keys_from: crate::game_keys::giver(world),
             ticks: 0,
             clock: CLOCK_START,
             write_log,
@@ -1678,6 +1683,9 @@ impl PlaySession {
             let table = &self.gameplay.state.movers;
             crate::ride_spin::carry(spin, table, world, &self.solver, &mut p.body);
         }
+        // The keys the map gives its game, in every tick: what they set off
+        // is done with what follows.
+        self.tell_game_keys(world);
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.run_requests(world, now);
