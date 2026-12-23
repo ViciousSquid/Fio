@@ -309,6 +309,77 @@ impl fio_game::Game for Anything {
     }
 }
 
+/// Ends the test run, naming the command, when one takes longer than the
+/// time it has: an endless walk cannot be caught as a panic is.
+struct Watchdog(std::sync::Arc<std::sync::Mutex<Option<(std::time::Instant, String)>>>);
+
+impl Watchdog {
+    fn new() -> Self {
+        let now: std::sync::Arc<std::sync::Mutex<Option<(std::time::Instant, String)>>> = Default::default();
+        let (seen, secs) = (std::sync::Arc::downgrade(&now), env_or("FIO_FUZZ_SECONDS", 60));
+        std::thread::spawn(move || {
+            while let Some(now) = seen.upgrade() {
+                if let Some((_, line)) = now.lock().unwrap().as_ref().filter(|(at, _)| at.elapsed().as_secs() >= secs) {
+                    eprintln!("ENDLESS (over {secs} s): {line}");
+                    std::process::abort();
+                }
+                drop(now);
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        Self(now)
+    }
+    fn on(&self, line: String) {
+        *self.0.lock().unwrap() = Some((std::time::Instant::now(), line));
+    }
+    fn off(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+}
+
+fn env_or(key: &str, or: u64) -> u64 {
+    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(or)
+}
+
+/// One command and the frame after it. `false`: it panicked. `#n` in the
+/// line is the nth object of the map as it is then: what Play makes has a
+/// UUID that is another in every run.
+fn command_and_frame(a: &mut App, line: &str) -> bool {
+    let w = &a.ed.world;
+    let named = |word: &str| {
+        let n = word.strip_prefix('#')?.parse::<usize>().ok()? % (w.brushes.len() + w.things.len()).max(1);
+        Some(w.brushes.ids.get(n).or_else(|| w.things.ids.get(n - w.brushes.len()))?.to_string())
+    };
+    let line = &line.split(' ').map(|word| named(word).unwrap_or_else(|| word.into())).collect::<Vec<_>>().join(" ");
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        a.console_command(line, true);
+        a.play_frame(1.0 / 60.0);
+    }))
+    .is_ok()
+}
+
+/// The fewest of `lines` after which the same thing happens (`fails` runs
+/// them from a new start): halves, quarters, ... left out while it does.
+fn fewest(mut lines: Vec<String>, fails: impl Fn(&[String]) -> bool) -> Vec<String> {
+    if !fails(&lines) {
+        lines.insert(0, "(does not happen again from a new start)".into());
+        return lines;
+    }
+    let mut size = lines.len().div_ceil(2);
+    loop {
+        let mut at = 0;
+        while at < lines.len() {
+            let mut less = lines.clone();
+            less.drain(at..(at + size).min(lines.len()));
+            if fails(&less) { lines = less } else { at += size }
+        }
+        if size == 1 {
+            return lines;
+        }
+        size = size.div_ceil(2);
+    }
+}
+
 /// Every command, property and input a map may use, with values no map
 /// should have, on maps of every kind of thing: nothing panics.
 fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections::BTreeMap<String, String> {
@@ -326,6 +397,9 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
     let hook = std::panic::take_hook();
     let seen = at.clone();
     std::panic::set_hook(Box::new(move |i| *seen.lock().unwrap() = i.to_string().replace('\n', " ")));
+    let dog = Watchdog::new();
+    // (Slow: only when asked for, to find what led to a fault.)
+    let shorten = env_or("FIO_FUZZ_SHORTEN", 0) != 0;
     for name in maps {
         let doc = fio_json::parse_bytes(&std::fs::read(project.join("maps").join(name)).unwrap()).unwrap();
         let fresh = || {
@@ -343,12 +417,13 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
         if a.session.is_none() {
             continue;
         }
+        let mut lines: Vec<String> = Vec::new();
         let registry = crate::props_ui::io_registry();
         for _ in 0..rounds {
             let w = &a.ed.world;
             let (b, t) = (w.brushes.len(), w.things.len());
             let n = any(b + t);
-            let (record, id) = if n < b { (&w.brushes.records[n], w.brushes.ids[n].to_string()) } else { (&w.things.props[n - b], w.things.ids[n - b].to_string()) };
+            let (record, id) = (if n < b { &w.brushes.records[n] } else { &w.things.props[n - b] }, format!("#{n}"));
             let keys: Vec<String> = record.keys().map(|k| k.to_string()).collect();
             let kind = if n < b { "door".to_string() } else { w.things.kind[n - b].to_string() };
             let odd = ODD[any(ODD.len())];
@@ -371,18 +446,30 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
                     }
                 }
             };
-            let bad = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                a.console_command(&line, true);
-                a.play_frame(1.0 / 60.0);
-            }))
-            .is_err();
+            dog.on(format!("{name}, code {code}, seed {seed}, after {} others: {line}", lines.len()));
+            let bad = !command_and_frame(&mut a, &line);
+            dog.off();
+            lines.push(line.clone());
             let ended = a.session.is_none();
             if bad || ended {
                 let why = at.lock().unwrap().clone();
                 if !why.is_empty() {
-                    faults.entry(why.split(" at ").nth(1).unwrap_or(&why).chars().take(160).collect()).or_insert(format!("{name}: {line}"));
+                    faults.entry(why.split(" at ").nth(1).unwrap_or(&why).chars().take(160).collect()).or_insert_with(|| {
+                        let place = |why: &str| why.split(" at ").nth(1).and_then(|w| w.split(": ").next()).map(str::to_string);
+                        let kept = if shorten {
+                            fewest(std::mem::take(&mut lines), |some| {
+                                let mut b = fresh();
+                                at.lock().unwrap().clear();
+                                some.iter().any(|l| !command_and_frame(&mut b, l) || b.session.is_none()) && place(&at.lock().unwrap()) == place(&why)
+                            })
+                        } else {
+                            vec![line]
+                        };
+                        format!("{name}: {}", kept.join("\n      "))
+                    });
                 }
                 at.lock().unwrap().clear();
+                lines.clear();
                 a = fresh();
             }
         }
@@ -392,11 +479,12 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
 }
 
 #[test]
-#[ignore = "long: FIO_FUZZ=rounds"]
+#[ignore = "long: FIO_FUZZ=rounds, FIO_SEED, FIO_FUZZ_MAP, FIO_FUZZ_SHORTEN=1, FIO_FUZZ_SECONDS"]
 fn odd_values_on_shipped_maps_for_long() {
-    let rounds = std::env::var("FIO_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(2_000);
-    let seed = std::env::var("FIO_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
-    let maps = ["Simple_Map_Test.json", "Key_Test.json", "Glass_Test.json", "Spawner_Test.json", "Speaker_Test.json", "Portal_Test.json", "Elevator_Test.json", "Email_Terminals_Test.json", "Light_Test.json", "Fog_Test.json", "MonsterTest.json", "Terrain_Test_small.json"];
+    let (rounds, seed) = (env_or("FIO_FUZZ", 2_000) as usize, env_or("FIO_SEED", 1));
+    let only = std::env::var("FIO_FUZZ_MAP").ok();
+    let mut maps = vec!["Simple_Map_Test.json", "Key_Test.json", "Glass_Test.json", "Spawner_Test.json", "Speaker_Test.json", "Portal_Test.json", "Elevator_Test.json", "Email_Terminals_Test.json", "Light_Test.json", "Fog_Test.json", "MonsterTest.json", "Terrain_Test_small.json"];
+    maps.retain(|m| only.as_ref().is_none_or(|o| o == m));
     let mut faults = fuzz(&maps, rounds, seed, false);
     faults.extend(fuzz(&maps, rounds, seed, true));
     for (at, how) in &faults {
