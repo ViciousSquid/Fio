@@ -15,6 +15,10 @@ use fio_editor::Command;
 use fio_json::Value;
 use fio_logic::pystr::py_str;
 use fio_world::ObjectRef;
+use std::time::Duration;
+
+/// How long one frame runs what a map asked for before it shows itself.
+const MAP_COMMANDS_LAST: Duration = Duration::from_millis(100);
 
 
 /// Commands that read and write no object's record but through the session
@@ -75,7 +79,7 @@ impl App {
             self.saves.hold(line, from_map);
             return;
         }
-        if from_map && user_only(&cmd) {
+        if from_map && ACCEPTED.contains(&cmd.as_str()) && user_only(&cmd) {
             self.log("Error", format!("'{cmd}' cannot be run by map logic."));
             return;
         }
@@ -199,8 +203,8 @@ impl App {
             "pause" => self.cmd_pause(a),
             "each" => self.cmd_each(a, from_map),
             "r_renderer" => self.cmd_renderer(a),
-            "r_parallax" => self.cmd_parallax(a),
-            "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a),
+            "r_parallax" => self.cmd_parallax(a, from_map),
+            "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a, from_map),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
@@ -265,12 +269,33 @@ impl App {
         self.drain_load_notices();
         self.drain_missing();
         let Some(s) = self.session.as_mut() else { return };
-        let queued = std::mem::take(&mut s.gameplay.state.console_commands);
+        let mut queued = std::mem::take(&mut s.gameplay.state.console_commands).into_iter();
         self.map_command = true;
-        for line in queued {
-            self.console_command(&line, true);
+        let began = std::time::Instant::now();
+        // (Every one, however long: only a flood of them waits for the next
+        // frame, so that the user can still press Stop.)
+        while began.elapsed() < MAP_COMMANDS_LAST {
+            // One of them may have ended Play (`load`, `map`): the rest were
+            // for that Play, and would change the user's own map.
+            if self.session.is_none() {
+                break;
+            }
+            let Some(line) = queued.next() else { break };
+            // (What a map says may meet a fault nobody has met: it ends the
+            // Play, not Fio with the user's unsaved map.)
+            let run = std::panic::AssertUnwindSafe(|| self.console_command(&line, true));
+            if let Err(e) = std::panic::catch_unwind(run) {
+                self.each = None;
+                let shown: String = line.chars().take(60).collect();
+                self.play_failed(&format!("the map's command '{shown}'"), e.as_ref());
+                break;
+            }
         }
         self.map_command = false;
+        if let Some(s) = self.session.as_mut() {
+            let waiting = &mut s.gameplay.state.console_commands;
+            waiting.splice(0..0, queued);
+        }
         // A LevelChanger's ChangeLevel or Trigger input.
         let change = self.session.as_mut().and_then(|s| s.gameplay.state.level_change.take());
         if let Some(change) = change {
@@ -383,6 +408,12 @@ impl App {
         if !name.ends_with(".json") {
             name.push_str(".json");
         }
+        // A map or a game's code can ask, so the name is not trusted (a file
+        // outside maps/ would become the next Save's target), and nothing
+        // is looked for outside: `\\server\share` calls that server.
+        if !fio_format::user_files::inside(&name) {
+            return self.log("Error", format!("map: '{name}' is outside the maps folder"));
+        }
         let maps = self.root.join("maps");
         let maps_real = std::fs::canonicalize(&maps).unwrap_or(maps.clone());
         let path = maps.join(&name);
@@ -391,13 +422,9 @@ impl App {
             Source::File(p) if p == path => Source::File(path.clone()),
             other => return self.map_found(other),
         };
-        // Maps can queue console commands, so the name is not trusted: a
-        // file outside maps/ would become the next Save's target.
+        // (By a link in it, too.)
         let inside = std::fs::canonicalize(&path).map(|p| p.starts_with(&maps_real)).unwrap_or(false);
         if !inside {
-            if std::path::Path::new(&name).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-                return self.log("Error", format!("map: '{name}' is outside the maps folder"));
-            }
             return self.log("Error", format!("map: '{name}' not found"));
         }
         self.map_found(source);
@@ -1033,8 +1060,9 @@ impl App {
     /// `r_parallax [scale]` (owner addition; Python's scale is the fixed
     /// `HD_HIGH["parallax"]`): Advanced's global parallax scale, which
     /// multiplies each texture's own relief depth; 0 turns parallax off.
-    /// Live (one uniform write) and saved as `[Renderer] parallax`.
-    fn cmd_parallax(&mut self, a: &str) {
+    /// Live (one uniform write) and saved as `[Renderer] parallax`; asked by a
+    /// map, for its Play alone.
+    fn cmd_parallax(&mut self, a: &str, from_map: bool) {
         use fio_app::hd_material::{show, PARALLAX_MAX};
         let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced { "" } else { " (Advanced only; the renderer is Classic)" };
         let Some(word) = a.split_whitespace().next() else {
@@ -1051,11 +1079,13 @@ impl App {
             self.log("Warning", format!("Parallax scale clamped to {}.", show(PARALLAX_MAX)));
         }
         let v = v.min(PARALLAX_MAX);
-        self.ui.settings.parallax = v;
+        if !from_map {
+            self.ui.settings.parallax = v;
+        }
         if let Some(g) = self.gfx_home() {
             g.set_parallax(v);
         }
-        if let Err(e) = self.ui.settings.save_key("Renderer", "parallax", &show(v)) {
+        if let Some(e) = (!from_map).then(|| self.ui.settings.save_key("Renderer", "parallax", &show(v)).err()).flatten() {
             self.log("Warning", format!("Parallax scale not saved: {e}"));
         }
         let what = if v == 0.0 { "off".to_string() } else { show(v) };
@@ -1066,8 +1096,9 @@ impl App {
     /// `image_lodBias`): Advanced's texture LOD bias, negative sharper,
     /// positive blurrier; the surface shader scales its texture gradients
     /// by 2^bias (wgpu samplers have no bias), diffuse and maps alike.
-    /// Live and saved as `[Renderer] lodbias`.
-    fn cmd_lod_bias(&mut self, cmd: &str, a: &str) {
+    /// Live and saved as `[Renderer] lodbias`; asked by a map, for its Play
+    /// alone.
+    fn cmd_lod_bias(&mut self, cmd: &str, a: &str, from_map: bool) {
         use fio_app::hd_material::{show, LOD_BIAS_MAX};
         let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced { "" } else { " (Advanced only; the renderer is Classic)" };
         let Some(word) = a.split_whitespace().next() else {
@@ -1081,11 +1112,13 @@ impl App {
         if clamped != v {
             self.log("Warning", format!("Texture LOD bias clamped to {}.", show(clamped)));
         }
-        self.ui.settings.lod_bias = clamped;
+        if !from_map {
+            self.ui.settings.lod_bias = clamped;
+        }
         if let Some(g) = self.gfx_home() {
             g.set_lod_bias(clamped);
         }
-        if let Err(e) = self.ui.settings.save_key("Renderer", "lodbias", &show(clamped)) {
+        if let Some(e) = (!from_map).then(|| self.ui.settings.save_key("Renderer", "lodbias", &show(clamped)).err()).flatten() {
             self.log("Warning", format!("Texture LOD bias not saved: {e}"));
         }
         self.log("Info", format!("Texture LOD bias: {}{advanced}", show(clamped)));

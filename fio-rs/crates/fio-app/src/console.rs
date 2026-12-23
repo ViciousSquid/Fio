@@ -460,15 +460,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause"];
 
-/// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
-pub const USER_ONLY: [&str; 13] = [
-    "bind", "r_renderer", "phys_mode", "vsync", "r_vsync", "quit", "botdebug", "monsterdebug", "condump",
-    "r_nativekiosk", "play", "stop", "pick",
-];
-
-pub fn user_only(cmd: &str) -> bool {
-    USER_ONLY.contains(&cmd)
-}
+pub use fio_logic::commands::{user_only, USER_ONLY};
 
 /// Every command Python's console accepts (`ConsoleCommandHandler.commands`):
 /// one the app has not ported says so instead of "Unknown command".
@@ -764,6 +756,22 @@ mod tests {
         for c in ["r_renderer", "quit", "condump", "play", "stop"] {
             assert!(user_only(c) && ACCEPTED.contains(&c));
         }
+    }
+
+    /// A new command is the user's alone until somebody puts it in one of
+    /// `fio_logic::commands`' lists.
+    #[test]
+    fn whether_a_map_may_run_it_is_decided_for_every_command() {
+        use fio_logic::commands::MAP_MAY;
+        for c in ACCEPTED {
+            let (may, not) = (MAP_MAY.contains(c), USER_ONLY.contains(c));
+            assert!(may != not, "'{c}': may a map or a game's code run it? Say so in fio_logic::commands");
+            assert_eq!(user_only(c), not, "'{c}'");
+        }
+        for c in MAP_MAY.iter().chain(&USER_ONLY) {
+            assert!(ACCEPTED.contains(c), "'{c}' is no command");
+        }
+        assert!(user_only("a_new_one"));
     }
 
     #[test]

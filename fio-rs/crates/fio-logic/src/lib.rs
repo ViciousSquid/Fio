@@ -18,6 +18,7 @@
 //! The world is reached through [`IoHost`] (and [`TriggerHost`] for the
 //! trigger runtime), which the simulation implements.
 
+pub mod commands;
 pub mod connection;
 pub mod groups;
 pub mod handlers;

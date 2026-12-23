@@ -96,6 +96,8 @@ mod level_change;
 mod files_tests;
 #[cfg(test)]
 mod level_change_tests;
+#[cfg(test)]
+mod untrusted_tests;
 mod marks_gfx;
 mod marks_ui;
 mod kiosk;
@@ -607,7 +609,13 @@ impl App {
         self.feed_second(&mut s, run);
         let away = run && self.grabbed;
         if run && !away {
-            s.advance(&mut self.ed.world, dt, held);
+            // A fault in a tick ends Play, as on the simulation thread
+            // (`sim_home`): not Fio, with the user's unsaved map.
+            let ticks = std::panic::AssertUnwindSafe(|| s.advance(&mut self.ed.world, dt, held));
+            if let Err(e) = std::panic::catch_unwind(ticks) {
+                self.session = Some(s);
+                return self.play_failed("a simulation tick", e.as_ref());
+            }
         }
         // Where this frame is seen from.
         for place in 0..s.players.len() {
@@ -671,6 +679,18 @@ impl App {
         }
     }
 
+    /// Something of Play's (`what`) panicked: Play ends, restoring the
+    /// authored world.
+    pub(crate) fn play_failed(&mut self, what: &str, panic: &(dyn std::any::Any + Send)) {
+        let why = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+        let text = format!("Play stopped: {what} failed: {}", why.unwrap_or("no reason given"));
+        if self.session.is_some() {
+            self.toggle_play();
+        }
+        self.log("Error", text.clone());
+        self.ui.status = text;
+    }
+
     /// Fio as it opens: no map, and nothing made yet.
     pub(crate) fn nothing_open(&self) -> bool {
         let w = &self.ed.world;
@@ -713,6 +733,12 @@ impl App {
             }
             self.audio.stop_all(None);
             self.end_debug_draw();
+            // (A map may have changed them for its Play.)
+            let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
+            if let Some(g) = self.gfx_home() {
+                g.set_parallax(parallax);
+                g.set_lod_bias(lod_bias);
+            }
             self.drop_pause();
             self.ui.console_overlay = false;
             if let Some(t) = self.tab_before_play.take() {

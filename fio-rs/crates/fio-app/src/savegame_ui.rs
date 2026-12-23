@@ -28,6 +28,10 @@ pub(crate) const QUICKSAVE_NAME: &str = "quicksave";
 const SAVE_EXT: &str = ".fiosave";
 /// How many saves one map's logic may keep.
 const MAX_MAP_SAVES: usize = 16;
+/// Saves a map may have waiting to be written: each holds the whole Play.
+const MAX_MAP_WAITING: usize = 16;
+/// Commands of a map's that may wait for a load.
+const MAX_MAP_HELD: usize = 1024;
 /// The pause menu's slots (`MainWindow.SAVE_SLOTS`).
 const SAVE_SLOTS: u8 = 3;
 
@@ -120,10 +124,17 @@ impl Saves {
     pub(crate) fn loading(&self) -> bool {
         self.load.is_some()
     }
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.writing.len()
+    }
     pub(crate) fn busy(&self) -> bool {
         self.in_flight > 0
     }
     pub(crate) fn hold(&mut self, line: &str, from_map: bool) {
+        if from_map && self.held.len() >= MAX_MAP_HELD {
+            return;
+        }
         self.held.push_back((line.to_string(), from_map));
     }
 
@@ -381,6 +392,9 @@ impl App {
         let stem: String =
             stem.chars().map(|c| if c.is_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect();
         let prefix = format!("map-{stem}-");
+        // (`a:b` is no file of its own on Windows but a stream hidden in the
+        // file `a`, and what a map calls a slot may be anything.)
+        let name: String = name.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).take(100).collect();
         let slot = format!("{prefix}{name}");
         if !writing || self.save_exists(&dir.join(format!("{slot}{SAVE_EXT}"))) {
             return Some(slot);
@@ -425,6 +439,10 @@ impl App {
             return false;
         }
         let Some(path) = self.save_path(name, from_map, true) else { return false };
+        if from_map && self.saves.writing.len() >= MAX_MAP_WAITING {
+            self.log("Error", format!("save: {MAX_MAP_WAITING} saves are still being written; '{}' was not.", file_name(&path)));
+            return false;
+        }
         self.sim_home();
         let (map, mode) = (self.map_file_name(), self.save_mode());
         let saved_at = local_time::local(SystemTime::now()).iso();

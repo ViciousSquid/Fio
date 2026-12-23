@@ -1,0 +1,164 @@
+//! Maps and games from strangers: what they name and run reaches no file but
+//! the project's, changes nothing of the user's for good, and leaves the
+//! user able to stop them.
+
+use crate::loading::Source;
+use crate::{headless_app, App};
+use fio_editor::Editor;
+use fio_sim::io_host::LevelChange;
+use std::path::PathBuf;
+
+const MAP: &str = r#"{"brushes": [{"id": "floor", "name": "floor", "pos": [0, -32, 0], "size": [2048, 64, 2048]}],
+  "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"name": "start", "id": "s"}},
+             {"type": "light", "pos": [0, 100, 0], "properties": {"name": "lamp", "id": "t-lamp"}}]}"#;
+
+/// `<temp>/project` with a map open, and files of the user's beside it.
+fn app(tag: &str) -> (App, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("fio-untrusted-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = dir.join("project");
+    std::fs::create_dir_all(root.join("maps")).unwrap();
+    std::fs::create_dir_all(root.join("cutscenes")).unwrap();
+    std::fs::write(root.join("maps/one.json"), MAP).unwrap();
+    std::fs::write(dir.join("mine.json"), MAP).unwrap();
+    std::fs::write(dir.join("scene.json"), r#"{"camera": [], "name": "mine"}"#).unwrap();
+    image::RgbaImage::from_pixel(8, 4, image::Rgba([9, 9, 9, 255])).save(dir.join("mine.png")).unwrap();
+    let ed = Editor::open(root.join("maps/one.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    (headless_app(ed, root), dir)
+}
+
+fn said(a: &App) -> String {
+    a.ui.console.entries().iter().map(|e| e.plain()).collect::<Vec<_>>().join("\n")
+}
+
+/// What the map's logic, or a game's code, runs.
+fn from_map(a: &mut App, lines: impl IntoIterator<Item = String>) {
+    a.session.as_mut().unwrap().gameplay.state.console_commands.extend(lines);
+    a.run_map_commands();
+}
+
+#[test]
+fn a_level_changer_leads_to_no_file_outside_the_project() {
+    let (mut a, dir) = app("level");
+    let whole = dir.join("mine.json");
+    let whole = whole.to_str().unwrap();
+    a.toggle_play();
+    for map in ["../mine.json", "maps/../../mine.json", whole, "\\\\server\\share\\mine.json", "//server/share/mine.json"] {
+        let Source::File(p) = a.find_map(map) else { panic!("{map}") };
+        assert!(!p.is_file(), "{map}");
+        let change = LevelChange { target_map: Some(map.into()), destination_spawn: String::new(), generate: false, generator_params: None };
+        a.follow_level_change(change);
+        assert!(a.ed.path.as_ref().unwrap().ends_with("maps/one.json"), "{map}");
+        assert!(a.session.is_some());
+    }
+    for map in ["../mine", "../../mine.json", whole, "\\\\server\\share\\mine"] {
+        from_map(&mut a, [format!("map {map}")]);
+        assert!(a.ed.path.as_ref().unwrap().ends_with("maps/one.json"), "{map}");
+    }
+    assert!(said(&a).contains("is outside the maps folder"), "{}", said(&a));
+    // Naming one in the form does not read it either.
+    assert!(fio_app::forms::start_names(&a.root, "../../mine.json").is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn pictures_and_cutscenes_come_from_the_project_and_the_console_says_so() {
+    let (mut a, dir) = app("pictures");
+    for name in ["../mine.png", dir.join("mine.png").to_str().unwrap(), "assets/../../mine.png"] {
+        let mut assets = fio_sim::assets::Assets::new(&a.root);
+        assert!(assets.bytes(name).is_none() && assets.stamp(name).is_none() && !assets.exists(name), "{name}");
+        assert!(a.ui.assets.fresh_index(&a.root).bytes(name).is_none(), "{name}");
+        let mut skies = fio_app::sky::Panoramas::default();
+        skies.set_root(&a.root);
+        skies.want(&[name]);
+        while skies.loading() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            skies.want(&[name]);
+        }
+        assert!(skies.get(name).is_none(), "{name}");
+    }
+    a.drain_missing();
+    assert!(said(&a).contains("'../mine.png' was not opened: a map may only use the files of its project"), "{}", said(&a));
+    assert!(fio_sim::cutscene::cutscene_file_path(&a.root, "cutscenes/../../scene.json").is_none());
+    a.load_cutscene("../scene.json");
+    assert!(a.ui.cutscene.data.camera.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_maps_commands_leave_the_settings_as_they_are() {
+    let (mut a, dir) = app("settings");
+    a.toggle_play();
+    let before = a.ui.settings.read_text();
+    let numbers = |a: &App| (a.ui.settings.parallax, a.ui.settings.lod_bias);
+    let had = numbers(&a);
+    // Every command a map may run, with arguments that suit some of them.
+    let mut lines = Vec::new();
+    for c in fio_logic::commands::MAP_MAY {
+        if matches!(*c, "map" | "load" | "loadgame" | "quickload" | "ql" | "save" | "savegame" | "quicksave" | "qs") {
+            continue;
+        }
+        lines.extend(["", " 1", " 0.5", " off", " 3 3 3", " lamp", " lamp hidden true"].map(|v| format!("{c}{v}")));
+    }
+    for part in lines.chunks(20) {
+        from_map(&mut a, part.iter().cloned());
+        while !a.session.as_ref().unwrap().gameplay.state.console_commands.is_empty() {
+            a.run_map_commands();
+        }
+    }
+    assert_eq!(a.ui.settings.read_text(), before);
+    assert_eq!(numbers(&a), had);
+    // The user's own word is kept.
+    a.console_submit("r_parallax 0.5");
+    assert_ne!(a.ui.settings.read_text(), before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn what_a_map_queued_ends_with_its_play() {
+    let (mut a, dir) = app("ends");
+    let authored = fio_json::dumps_compact(&a.ed.level_data());
+    a.toggle_play();
+    a.session.as_mut().unwrap().gameplay.state.console_commands.extend(["delete lamp".to_string(), "setprop start name x".into()]);
+    a.toggle_play();
+    a.run_map_commands();
+    assert_eq!(fio_json::dumps_compact(&a.ed.level_data()), authored);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A flood of commands is run over several frames, in order, and none twice.
+#[test]
+fn a_flood_of_commands_leaves_the_user_their_frames() {
+    let (mut a, dir) = app("flood");
+    a.toggle_play();
+    let (mut frames, mut longest) = (0, 0.0f64);
+    a.session.as_mut().unwrap().gameplay.state.console_commands.extend((0..4000).map(|_| "clone lamp".to_string()));
+    while !a.session.as_ref().unwrap().gameplay.state.console_commands.is_empty() {
+        let t = std::time::Instant::now();
+        a.run_map_commands();
+        longest = longest.max(t.elapsed().as_secs_f64());
+        frames += 1;
+    }
+    assert_eq!(a.ed.world.things.len(), 4002);
+    assert!(frames > 1 && longest < 1.0, "{frames} frames, the longest {longest} s");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A map's slots are plain files of its own, few of them waiting.
+#[test]
+fn a_maps_saves_are_plain_files_and_do_not_pile_up() {
+    let (mut a, dir) = app("saves");
+    a.toggle_play();
+    from_map(&mut a, ["save a:b".to_string(), "save CON".into(), "save ../../x?y".into()]);
+    a.poll_saves(true);
+    let mut names: Vec<_> = std::fs::read_dir(a.root.join("saves")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["map-one-CON.fiosave", "map-one-a_b.fiosave", "map-one-x_y.fiosave"]);
+    for _ in 0..200 {
+        a.console_command("save again", true);
+    }
+    assert!(a.saves.waiting() <= 16);
+    a.poll_saves(true);
+    assert!(!dir.join("x").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
