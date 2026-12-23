@@ -86,6 +86,7 @@ git push
 | `Monster.md` | replaced: gore levels |
 | `Monster-AI-Thread.md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
 | `Native-Kiosk-Presentation.md` | replaced: rewritten: F1, one window, setting without effect |
+| `Navigation.md` | new: meshes, patrols and mover paths, showing them in Play |
 | `PathNodes.md` | replaced: inputs added |
 | `Physics.md` | replaced: carryable brushes, throw and mass rules; Python tools removed |
 | `Pickup.md` | replaced: coins |

@@ -77,6 +77,7 @@ pub mod combat;
 pub mod explosions;
 pub mod items;
 pub mod pickups;
+pub mod pictures;
 pub mod streaming;
 pub mod terrain;
 pub mod tidy;

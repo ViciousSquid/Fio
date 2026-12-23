@@ -33,6 +33,10 @@ use fio_json::Value;
 pub const MAX_GLB_FILE_BYTES: usize = 256 * 1024 * 1024;
 /// `MAX_DECODED_BYTES`: most bytes of accessor data one model may decode to.
 pub const MAX_DECODED_BYTES: usize = 1024 * 1024 * 1024;
+/// The most materials of a model, and the most primitives (Rust only): each
+/// is a draw of its own, and is looked for by name.
+pub const MAX_MATERIALS: usize = 10_000;
+const MAX_PRIMITIVES: usize = 65_536;
 
 const MAGIC: u32 = 0x4654_6C67; // "glTF"
 const CHUNK_JSON: u32 = 0x4E4F_534A; // "JSON"
@@ -274,6 +278,9 @@ pub fn load(data: &[u8], source: &str, external: &mut dyn External) -> Result<Gl
         budget,
     };
     p.resolve_buffers(blob, external)?;
+    if list(&doc, "materials").len() > MAX_MATERIALS {
+        return Err(format!("a model has more than {MAX_MATERIALS} materials"));
+    }
     let materials = p.parse_materials();
     let meshes = p.parse_meshes(&materials)?;
     let scale = scale_tag(&doc)?;
@@ -503,6 +510,11 @@ impl Parser<'_> {
                     None => Vec::new(),
                     Some(path) => {
                         if let Some(&(_, at)) = seen.iter().find(|(p, _)| *p == path) {
+                            // (Counted again: it is held again.)
+                            external_bytes += self.buffers[at].len();
+                            if external_bytes > MAX_GLB_FILE_BYTES {
+                                return Err("one model buffer is named too often".into());
+                            }
                             self.buffers[at].clone()
                         } else {
                             let data = external
@@ -611,6 +623,7 @@ impl Parser<'_> {
     /// `_parse_meshes` / `_parse_primitive`.
     fn parse_meshes(&mut self, materials: &[Material]) -> Result<Vec<Mesh>, String> {
         let mut out = Vec::new();
+        let mut count = 0;
         for (mesh_idx, mesh) in list(self.doc, "meshes").iter().enumerate() {
             if mesh.as_object().is_none() {
                 return Err("mesh is not an object".into());
@@ -624,6 +637,10 @@ impl Parser<'_> {
                 Some(Value::Array(a)) => a.as_slice(),
                 Some(_) => return Err("primitives is not a list".into()),
             };
+            count += prims.len();
+            if count > MAX_PRIMITIVES {
+                return Err(format!("a model has more than {MAX_PRIMITIVES} primitives"));
+            }
             let mut primitives = Vec::new();
             for prim in prims {
                 if let Some(p) = self.parse_primitive(prim, materials)? {
@@ -969,6 +986,52 @@ mod tests {
             "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"#;
         let g = load(&glb(json, &f32s(&[0.0; 9])), "x.glb", &mut NoExternal).unwrap();
         assert_eq!(g.meshes[0].primitives[0].positions.len(), 3);
+    }
+
+    #[test]
+    fn a_model_that_names_much_very_often_is_refused() {
+        struct Big;
+        impl External for Big {
+            fn resolve(&mut self, uri: &str) -> Option<String> {
+                Some(uri.into())
+            }
+            fn read(&mut self, _: &str) -> Option<Vec<u8>> {
+                Some(vec![0; 8 << 20])
+            }
+        }
+        let doc = |key: &str, each: &str, n: usize| format!("{{\"{key}\":[{}]}}", vec![each; n].join(","));
+        let open = |t: String| load(t.as_bytes(), "assets/models/t.gltf", &mut Big);
+        assert!(open(doc("buffers", r#"{"uri":"b.bin"}"#, 30)).is_ok());
+        assert!(open(doc("buffers", r#"{"uri":"b.bin"}"#, 300)).is_err());
+        assert!(open(doc("materials", "{}", 200_000)).is_err());
+        let prims = vec!["{}"; 200_000].join(",");
+        assert!(open(format!(r#"{{"meshes":[{{"primitives":[{prims}]}}]}}"#)).is_err());
+    }
+
+    /// Damaged at random, with a fixed seed: no panic, no vast memory.
+    #[test]
+    fn damaged_models_do_no_harm() {
+        let whole = triangle();
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut any = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        for _ in 0..60_000 {
+            let mut b = whole.clone();
+            for _ in 0..1 + any(4) {
+                let at = any(b.len());
+                b[at] = [b'0', b'9', b'-', b'e', 0, 0xFF, b'8', any(256) as u8][any(8)];
+            }
+            if any(5) == 0 {
+                b.truncate(any(b.len()));
+            }
+            if let Ok(g) = load(&b, "t.glb", &mut NoExternal) {
+                let _ = (g.vertex_array().len(), g.triangle_array().len());
+            }
+        }
     }
 
     #[test]

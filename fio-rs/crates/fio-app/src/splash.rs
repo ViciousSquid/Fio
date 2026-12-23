@@ -94,7 +94,7 @@ impl Splash {
     /// for its picture soon is not waited for.
     pub fn open(el: &mut EventLoop<()>, root: &std::path::Path) -> Option<Splash> {
         let mut assets = fio_sim::assets::Assets::new(root);
-        let image = image::load_from_memory(&assets.bytes("assets/splash.png")?).ok()?.to_rgba8();
+        let image = fio_sim::pictures::load(&assets.bytes("assets/splash.png")?).ok()?.to_rgba8();
         let font = assets.bytes("assets/fonts/editor/FioUI-Regular.ttf");
         let picture = Picture {
             size: [image.width(), image.height()],

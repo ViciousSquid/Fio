@@ -1219,7 +1219,7 @@ impl App {
     pub(crate) fn load_heightmap(&mut self, path: &str) {
         let full = self.root.join(path);
         let read = std::fs::read(&full).map_err(|e| e.to_string());
-        let image = read.and_then(|b| image::load_from_memory(&b).map_err(|e| e.to_string()));
+        let image = read.and_then(|b| fio_sim::pictures::load(&b).map_err(|e| e.to_string()));
         let image = match image {
             Ok(i) => i,
             Err(e) => {

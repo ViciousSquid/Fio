@@ -208,10 +208,10 @@ pub struct Maps {
 /// map's brightness put in its alpha when there is one (scaled to the
 /// normal map's size first), each brought to the normal map's size class.
 pub fn decode_maps(normal: &[u8], height: Option<&[u8]>, material: &[u8]) -> Option<Maps> {
-    let mut n = image::load_from_memory(normal).ok()?.into_rgba8();
+    let mut n = fio_sim::pictures::load(normal).ok()?.into_rgba8();
     let (w, h) = n.dimensions();
     if let Some(hb) = height {
-        let hm = image::load_from_memory(hb).ok()?.into_rgba8();
+        let hm = fio_sim::pictures::load(hb).ok()?.into_rgba8();
         let hm = if hm.dimensions() == (w, h) {
             hm
         } else {
@@ -221,7 +221,7 @@ pub fn decode_maps(normal: &[u8], height: Option<&[u8]>, material: &[u8]) -> Opt
             p.0[3] = luma(q.0[0], q.0[1], q.0[2]);
         }
     }
-    maps_from(n, image::load_from_memory(material).ok()?.into_rgba8())
+    maps_from(n, fio_sim::pictures::load(material).ok()?.into_rgba8())
 }
 
 /// The two maps `n` and `m` as they are uploaded: both in the normal
@@ -757,14 +757,14 @@ mod tests {
         assert_eq!(BUCKETS[maps.bucket], 512);
         assert_eq!(maps.normal.len(), 10);
         assert_eq!(maps.normal[0].len(), 512 * 512 * 4);
-        let raw = image::load_from_memory(&n).unwrap().into_rgba8();
+        let raw = fio_sim::pictures::load(&n).unwrap().into_rgba8();
         assert_eq!(&maps.normal[0][..4096], &raw.as_raw()[..4096]);
         // Relief: the alpha is not flat.
         let alphas: std::collections::BTreeSet<u8> = maps.normal[0].chunks(4).map(|p| p[3]).collect();
         assert!(alphas.len() > 32);
         // A separate height map (here the material map's picture).
         let with_h = decode_maps(&n, Some(&m), &m).unwrap();
-        let mraw = image::load_from_memory(&m).unwrap().into_rgba8();
+        let mraw = fio_sim::pictures::load(&m).unwrap().into_rgba8();
         for (p, q) in with_h.normal[0].chunks(4).zip(mraw.pixels()).step_by(997) {
             assert_eq!(p[3], luma(q.0[0], q.0[1], q.0[2]));
         }

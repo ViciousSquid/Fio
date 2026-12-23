@@ -41,9 +41,9 @@ fn decode(assets: &mut fio_sim::assets::Assets, path: &str) -> Option<Picture> {
     let bytes = assets.bytes(path)?;
     // A .tga says nothing of itself: only its name does.
     let image = if path.to_lowercase().ends_with(".tga") {
-        image::load_from_memory_with_format(&bytes, image::ImageFormat::Tga)
+        fio_sim::pictures::load_as(&bytes, image::ImageFormat::Tga)
     } else {
-        image::load_from_memory(&bytes)
+        fio_sim::pictures::load(&bytes)
     };
     let image = image.ok()?.into_rgba8();
     let (w, h) = image.dimensions();

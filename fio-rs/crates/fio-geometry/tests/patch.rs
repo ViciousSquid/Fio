@@ -153,3 +153,19 @@ fn flags_and_sanitise() {
     assert!(patch::is_uuid_text("{123E4567-E89B-12D3-A456-426614174000}"));
     assert!(!patch::is_uuid_text("123"));
 }
+
+/// A damaged block (sizes whose product runs over, or that are no curve's)
+/// describes no surface, whoever asks.
+#[test]
+fn a_block_of_wild_sizes_is_no_curve() {
+    for (w, h, n) in [(1 << 32, 1 << 32, 0), (i64::MAX, i64::MAX, 1), (1, 9, 9), (9, 1, 9), (1, 1, 1)] {
+        let mut b = curve(&bump(16.0), DVec3::ZERO);
+        let mut p = b.get("patch").unwrap().as_object().unwrap().clone();
+        p.insert("width", Value::Int(w));
+        p.insert("height", Value::Int(h));
+        p.insert("points", Value::Array(vec![fl3(v(1.0, 2.0, 3.0)); n]));
+        assert!(patch::surface_points(&p).is_none(), "{w} by {h}");
+        b.insert("patch", Value::Object(p));
+        assert!(patch::collision_triangles(&b).is_empty(), "{w} by {h}");
+    }
+}

@@ -119,17 +119,18 @@ fn decode_blood_images(textures: &mut crate::textures::Textures) -> Option<Blood
     })
 }
 
+/// What a fire's frames may take together.
+const GIF_BYTES: usize = 256 << 20;
+
 /// Decode a GIF as `_load_fire_gif` does: every frame composited (Pillow's
 /// `ImageSequence`), its delay at least 0.01 s, the cumulative timings
 /// summed in `float32`.
 pub fn decode_gif(bytes: &[u8]) -> Option<Anim> {
-    use image::AnimationDecoder;
-    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let mut frames = Vec::new();
     let mut cumulative = Vec::new();
     let mut size = (0, 0);
     let mut total = 0.0f32;
-    for frame in decoder.into_frames() {
+    for frame in fio_sim::pictures::gif_frames(bytes)? {
         let frame = frame.ok()?;
         let (num, den) = frame.delay().numer_denom_ms();
         let ms = if den == 0 {
@@ -143,6 +144,10 @@ pub fn decode_gif(bytes: &[u8]) -> Option<Anim> {
         let buffer = frame.into_buffer();
         size = buffer.dimensions();
         frames.push(buffer.into_raw());
+        // (All of them are held: one that is too long ends sooner.)
+        if frames.len() * frames[0].len() > GIF_BYTES {
+            break;
+        }
     }
     (!frames.is_empty()).then_some(Anim {
         size,
@@ -153,7 +158,7 @@ pub fn decode_gif(bytes: &[u8]) -> Option<Anim> {
 
 /// Decode a still image (PNG, JPEG, WebP) as RGBA8.
 pub fn decode_image(bytes: &[u8]) -> Option<Image> {
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let img = fio_sim::pictures::load(bytes).ok()?.to_rgba8();
     Some(Image {
         size: img.dimensions(),
         rgba: img.into_raw(),

@@ -471,17 +471,14 @@ Agreed 2026-12-22; nothing of it is built except where said.
   with NO map (owner: never an example).
 - **Plugins are not shown to users** (owner, 2026-12-22): no Plugins menu, the workings kept. Do not bring
   the word back into the interface. Big World has no switch but its entity (owner).
-- **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
-  tick box, once part of the brainstorm below, were approved and are built.)
-  - One navigation file per map in `navigation/`, holding several named, coloured meshes; every mesh, node
-    and link has its own UUID.
-  - A bar over the 3D view (Record, Select, Add node, Add link, Delete, Test route, mesh tabs, suggestion
-    counter) plus a Navigation tab docked beside Properties and Console. The owner chose this docked layout,
-    with an Expand button that widens the tab over the Asset Browser; Expand and the portal links as drawn: design approved
-    2026-12-22 (building still is not).
-  - Suggestions point at the actual problem in the 3D and 2D views (owner: "yes good").
-  - Nodes and links can be added, moved and deleted in either view, with undo.
-  - Portal links (design approved): follow the portal pair by UUID, its direction and on/off state.
+- **Navigation: approved and built** (owner, 2026-12-23), with monsters following it. What it is: PARITY.md,
+  "Navigation"; for users: `wiki/Navigation.md`. The owner's wishes that shaped it: patrols and mover paths in the same
+  tab, each kind its own colour; "Start here" on opening, with "Don't show this again"; expanded by default, and it
+  always remembers its size; N, [ and ] show it in Play.
+- **The Curves panel is a tab of the Properties dock** (owner, 2026-12-23): never over the 2D views, where curves are
+  worked on.
+- **LogicState holds 100 keys** by default (owner, 2026-12-23; Python 25). **Awake** heads a monster's General tab, and
+  what it hears, its team, patrol, supplies and inventory are its **AI** tab, compact, two to a line.
 * **Brainstorm only, NOT approved (owner, 2026-12-22): "Advanced AI", a tick
   box per monster, off by default.** (The inventory and the weapons were
   approved later that day and are done: `fio_ai::inventory`.) PathNodes as a

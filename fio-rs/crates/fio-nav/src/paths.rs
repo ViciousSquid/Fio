@@ -97,10 +97,12 @@ fn follow<'w>(world: &'w World, by_name: &HashMap<&str, usize>, first: usize) ->
         by_name.get(name).copied()
     };
     let mut rows = vec![first];
+    let mut places = HashMap::from([(first, 0)]);
     while let Some(r) = next(rows[rows.len() - 1]) {
-        if let Some(at) = rows.iter().position(|&x| x == r) {
+        if let Some(&at) = places.get(&r) {
             return (rows, Some(at));
         }
+        places.insert(r, rows.len());
         rows.push(r);
     }
     (rows, None)

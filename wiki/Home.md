@@ -30,7 +30,7 @@
 ## Entities
 
 - [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) · [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) · [Light](https://github.com/ViciousSquid/Fio/wiki/Light) · [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker)
-- [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) · [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) · [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)
+- [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) · [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation) · [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) · [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)
 - [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) · [Items](https://github.com/ViciousSquid/Fio/wiki/Items) · [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup) (legacy)
 - [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) · [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)
 - [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers) · [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes) · [Water](https://github.com/ViciousSquid/Fio/wiki/Water) · [Fog](https://github.com/ViciousSquid/Fio/wiki/Fog)

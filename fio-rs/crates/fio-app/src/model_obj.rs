@@ -16,12 +16,16 @@
 //! vertex carries its group's index, so one draw covers every group of a
 //! range and the shader reads the group's material by it.
 
+use std::collections::HashMap;
+
 /// `MAX_OBJ_FILE_BYTES`.
 pub const MAX_OBJ_FILE_BYTES: usize = 256 * 1024 * 1024;
 /// `MAX_OBJ_TRIANGLES`.
 pub const MAX_OBJ_TRIANGLES: usize = 4_000_000;
 /// `MAX_OBJ_VERTEX_RECORDS`.
 pub const MAX_OBJ_VERTEX_RECORDS: usize = 6_000_000;
+/// The most materials (Rust only): each is a draw of its own.
+pub const MAX_MATERIALS: usize = fio_format::gltf::MAX_MATERIALS;
 
 /// One vertex as the model pass reads it: position, normal, texture
 /// coordinate (OBJ's, v up) and the index of its draw group.
@@ -341,6 +345,8 @@ pub fn parse_texture_map(parts: &[&str]) -> Option<String> {
 /// earlier ones).
 pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMaterial)>) {
     let mut current: Option<usize> = None;
+    let named = materials.iter().enumerate();
+    let mut at: HashMap<String, usize> = named.map(|(i, (n, _))| (n.clone(), i)).collect();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -353,12 +359,14 @@ pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMate
         if keyword == "newmtl" && parts.len() > 1 {
             let name = parts[1..].join(" ");
             let fresh = MtlMaterial::default();
-            match materials.iter().position(|(n, _)| *n == name) {
+            match at.get(&name).copied() {
                 Some(i) => {
                     materials[i].1 = fresh;
                     current = Some(i);
                 }
+                None if materials.len() >= MAX_MATERIALS => current = None,
                 None => {
+                    at.insert(name.clone(), materials.len());
                     materials.push((name, fresh));
                     current = Some(materials.len() - 1);
                 }
@@ -461,6 +469,7 @@ pub fn parse_obj(text: &str) -> Option<ObjData> {
     let mut triangles = 0usize;
     let mut current: Option<String> = None;
     let mut material_id: Option<u32> = None;
+    let mut ids: HashMap<Option<String>, u32> = HashMap::new();
     let mut up_tag = None;
     let mut scale = None;
     // newline=None: \n, \r\n and \r alike.
@@ -528,14 +537,14 @@ pub fn parse_obj(text: &str) -> Option<ObjData> {
                 }
                 d.starts.push(d.corners.len());
                 let id = *material_id.get_or_insert_with(|| {
-                    match d.material_names.iter().position(|m| *m == current) {
-                        Some(i) => i as u32,
-                        None => {
-                            d.material_names.push(current.clone());
-                            (d.material_names.len() - 1) as u32
-                        }
-                    }
+                    *ids.entry(current.clone()).or_insert_with(|| {
+                        d.material_names.push(current.clone());
+                        (d.material_names.len() - 1) as u32
+                    })
                 });
+                if ids.len() > MAX_MATERIALS {
+                    return None;
+                }
                 d.face_material.push(id);
             }
             "usemtl" if parts.len() > 1 => {
@@ -896,6 +905,21 @@ mod tests {
         assert_eq!(resolve_index("-1", 4), 3);
         assert_eq!(resolve_index("5", 4), -1);
         assert_eq!(resolve_index("", 4), -1);
+    }
+
+    #[test]
+    fn a_model_of_very_many_materials_ends() {
+        let began = std::time::Instant::now();
+        let names = |n: usize, word: &str| (0..n).map(|i| format!("{word} m{i}\n")).collect::<String>();
+        let mut many = Vec::new();
+        parse_mtl(&names(300_000, "newmtl"), "", &mut many);
+        assert_eq!(many.len(), MAX_MATERIALS);
+        let faces = names(300_000, "usemtl").replace('\n', "\nf 1 1 1\n");
+        assert!(parse_obj(&format!("v 0 0 0\n{faces}")).is_none());
+        let few = names(9_000, "usemtl").replace('\n', "\nf 1 1 1\n");
+        let d = parse_obj(&format!("v 0 0 0\n{few}{few}")).unwrap();
+        assert_eq!((d.material_names.len(), d.face_material[9_001]), (9_000, 1));
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     }
 
     #[test]
