@@ -259,8 +259,11 @@ impl App {
         }
     }
 
-    /// The console commands map logic queued while Play ran (`RunCommand`
-    /// on a `logic_command`), run as Python's main thread does.
+    /// The console commands map logic and the game's code queued in Play
+    /// (`RunCommand` on a `logic_command`), run between the tick that asked
+    /// and the next. What they ask for themselves waits until that next one
+    /// is over, whether this comes again before it or not: so a play is the
+    /// same at any frame rate.
     pub(crate) fn run_map_commands(&mut self) {
         let Some(s) = self.session.as_mut() else { return };
         // The logic's `debug_log` lines first: they came before.
@@ -280,11 +283,19 @@ impl App {
         self.drain_load_notices();
         self.drain_missing();
         let Some(s) = self.session.as_mut() else { return };
-        let mut queued = std::mem::take(&mut s.gameplay.state.console_commands).into_iter();
+        let (ticks, state) = (s.ticks, &mut s.gameplay.state);
+        let mut queued = std::mem::take(&mut state.console_commands);
+        if state.commands_held.0 == ticks {
+            let from = std::mem::take(&mut state.commands_due).min(queued.len());
+            let to = (from + state.commands_held.1).min(queued.len());
+            state.console_commands = queued.drain(from..to).collect();
+        }
+        let mut queued = queued.into_iter();
         self.map_command = true;
         let began = std::time::Instant::now();
         // (Every one, however long: only a flood of them waits for the next
-        // frame, so that the user can still press Stop.)
+        // frame, and the next tick for it, so that the user can still press
+        // Stop.)
         while began.elapsed() < MAP_COMMANDS_LAST {
             // One of them may have ended Play (`load`, `map`): the rest were
             // for that Play, and would change the user's own map.
@@ -304,8 +315,10 @@ impl App {
         }
         self.map_command = false;
         if let Some(s) = self.session.as_mut() {
-            let waiting = &mut s.gameplay.state.console_commands;
-            waiting.splice(0..0, queued);
+            let state = &mut s.gameplay.state;
+            state.commands_held = (s.ticks, state.console_commands.len());
+            state.commands_due = queued.len();
+            state.console_commands.splice(0..0, queued);
         }
         // A LevelChanger's ChangeLevel or Trigger input.
         let change = self.session.as_mut().and_then(|s| s.gameplay.state.level_change.take());

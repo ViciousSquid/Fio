@@ -736,8 +736,9 @@ impl Portals {
             });
             let Some(b) = found else {
                 eprintln!(
-                    "[Portal] Warning: parent_mover '{parent}' not found for portal '{}'",
-                    world.things.names[r.row]
+                    "[Portal] Warning: parent_mover '{}' not found for portal '{}'",
+                    fio_format::user_files::said(&parent),
+                    fio_format::user_files::said(&world.things.names[r.row])
                 );
                 continue;
             };
@@ -884,11 +885,11 @@ impl Portals {
     ) {
         use crate::sounds::{is_water_transition_sound, Play, SoundRequest, TRANSIT_SOUND_RADIUS};
         let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else {
-            eprintln!("[Portal] transit sound '{name}' is not in assets/sounds or assets/music; not played");
+            eprintln!("[Portal] transit sound '{}' is not in assets/sounds or assets/music; not played", fio_format::user_files::said(name));
             return;
         };
         if is_water_transition_sound(name) {
-            eprintln!("[Portal] transit sound '{name}' is the water enter/exit sound, never a portal's; not played");
+            eprintln!("[Portal] transit sound '{}' is the water enter/exit sound, never a portal's; not played", fio_format::user_files::said(name));
             return;
         }
         for h in [from, to] {

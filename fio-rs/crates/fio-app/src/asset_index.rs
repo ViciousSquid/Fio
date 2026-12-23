@@ -104,7 +104,7 @@ impl std::fmt::Debug for AssetIndex {
 fn index_archive(path: &Path, kind: Kind, refused: &mut Vec<String>) -> Option<Archive> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut refuse = |why: &dyn std::fmt::Display| {
-        eprintln!("[Assets] Cannot read {name}: {why}");
+        eprintln!("[Assets] Cannot read {}: {why}", fio_format::user_files::said(&name));
         refused.push(format!("{name} is not used: {why}"));
     };
     let meta = std::fs::metadata(path).ok()?;
@@ -130,7 +130,7 @@ fn index_archive(path: &Path, kind: Kind, refused: &mut Vec<String>) -> Option<A
     let folded_dirs = dirs.iter().map(|d| crate::asset_browser::casefold(d)).collect();
     if kind == Kind::Pack {
         let others = if admitted.skipped > 0 { format!(" ({} other entries ignored)", admitted.skipped) } else { String::new() };
-        eprintln!("[Assets] User pack {name}: {} assets{others}", members.len());
+        eprintln!("[Assets] User pack {}: {} assets{others}", fio_format::user_files::said(&name), members.len());
     }
     Some(Archive {
         file_name: path.file_name()?.to_string_lossy().into_owned(),

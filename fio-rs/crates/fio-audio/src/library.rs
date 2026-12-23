@@ -34,6 +34,9 @@ use crate::decode::{decode, Pcm};
 pub const MISSING_SOUNDS_KEPT: usize = 1024;
 /// The largest audio member read (`audio_archives.MAX_AUDIO_BYTES`).
 const MAX_AUDIO_BYTES: u64 = 256 * 1024 * 1024;
+/// What a level's sounds may take together once they are decoded, in bytes
+/// (over an hour); one that does not fit is as one that does not decode.
+const MOST_BYTES: u64 = 3 << 29;
 
 /// A sound file not found: one line in the Debug Console's Missing list
 /// (`engine.missing_files.report_missing(rel, kind, wanted_by)`).
@@ -56,6 +59,8 @@ pub struct Library {
     missing: HashSet<String>,
     user_packs: Option<UserPacks>,
     preload: Option<Receiver<(Vec<String>, Arc<Pcm>)>>,
+    /// What a level's sounds may take ([`MOST_BYTES`]; less in a test).
+    most: u64,
     /// Misses reported since the last drain (`_report_missing_sound`).
     pub reports: Vec<Missing>,
     /// `"Sound skipped: NAME (file not found)"` toasts since the last drain.
@@ -76,6 +81,7 @@ impl Library {
             missing: HashSet::new(),
             user_packs: None,
             preload: None,
+            most: MOST_BYTES,
             reports: Vec::new(),
             toasts: Vec::new(),
             wanted_by: String::new(),
@@ -111,15 +117,21 @@ impl Library {
         let spawned = std::thread::Builder::new().name("audio preload".into()).spawn(move || {
             let jobs = preload_jobs(&root);
             let next = std::sync::atomic::AtomicUsize::new(0);
+            // (Those past what a level may have wait until they are asked for.)
+            let held = std::sync::atomic::AtomicU64::new(0);
             let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(jobs.len().max(1));
             std::thread::scope(|s| {
                 for _ in 0..workers {
                     let tx = tx.clone();
-                    let (jobs, next) = (&jobs, &next);
+                    let (jobs, next, held) = (&jobs, &next, &held);
                     s.spawn(move || loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((keys, bytes)) = jobs.get(i) else { break };
                         let Some(bytes) = bytes.read() else { continue };
+                        let size = crate::decode::size(&bytes);
+                        if held.fetch_add(size, std::sync::atomic::Ordering::Relaxed) + size > MOST_BYTES {
+                            continue;
+                        }
                         if let Ok(pcm) = decode(&bytes) {
                             if tx.send((keys.clone(), Arc::new(pcm))).is_err() {
                                 break;
@@ -169,6 +181,25 @@ impl Library {
         }
     }
 
+    /// What the level's sounds take, each once, however many its names.
+    fn level_bytes(&self) -> u64 {
+        let mut seen = HashSet::new();
+        let level = self.pool.iter().filter(|(k, p)| !self.core.contains(*k) && seen.insert(Arc::as_ptr(p)));
+        level.map(|(_, p)| p.samples.len() as u64 * 4).sum()
+    }
+
+    /// Whether `name`, the sound in `bytes`, still fits beside `held` bytes
+    /// of others, and is added to them; else the console is told.
+    fn fits(&mut self, name: &str, bytes: &[u8], held: &mut u64) -> bool {
+        let size = crate::decode::size(bytes);
+        if *held + size > self.most {
+            self.errors.push(format!("[Audio] {name} is left out: a level's sounds may take {} MB together, and it would take {} more", self.most >> 20, size.div_ceil(1 << 20)));
+            return false;
+        }
+        *held += size;
+        true
+    }
+
     /// `begin_level(things)`: the level's speaker sounds and music (their
     /// `sound_file`s) are decoded now, in parallel, as Play starts; what
     /// the last level loaded and this one does not use is let go (the
@@ -194,10 +225,16 @@ impl Library {
         names.sort();
         // Read the files here, decode them on all cores.
         let mut pending: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut held = self.level_bytes();
         for name in &names {
             if self.peek(name).is_none() {
                 if let Some((_, bytes)) = self.find_bytes(name) {
-                    pending.push((name.clone(), bytes));
+                    if self.fits(name, &bytes, &mut held) {
+                        pending.push((name.clone(), bytes));
+                    } else {
+                        // (Not to be tried again below.)
+                        self.missing.insert(name.clone());
+                    }
                 }
             }
         }
@@ -296,6 +333,10 @@ impl Library {
     /// `_lookup_sound_instance(name)` past the cache.
     fn lookup(&mut self, name: &str) -> Option<Arc<Pcm>> {
         let (keys, bytes) = self.find_bytes(name)?;
+        let mut held = self.level_bytes();
+        if !self.fits(name, &bytes, &mut held) {
+            return None;
+        }
         match decode(&bytes) {
             Ok(pcm) => {
                 let pcm = Arc::new(pcm);
@@ -476,7 +517,32 @@ fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>
 
 #[cfg(test)]
 mod tests {
-    use super::basename;
+    use super::{basename, Library};
+
+    /// Many sounds, each within the limits, do not take all the memory.
+    #[test]
+    fn a_levels_sounds_have_a_total() {
+        let root = std::env::temp_dir().join(format!("fio-sounds-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/sounds")).unwrap();
+        let second = crate::wav::write_stereo16(44_100, &vec![0.25; 88_200]);
+        let names: Vec<String> = (0..6).map(|i| format!("{i}.wav")).collect();
+        for n in &names {
+            std::fs::write(root.join("assets/sounds").join(n), &second).unwrap();
+        }
+        let mut lib = Library::new(&root);
+        // (A second is 352,800 bytes.)
+        lib.most = 352_800 * 4;
+        assert_eq!(lib.begin_level(names.iter().take(3).map(String::as_str)), 3);
+        assert!(lib.get("3.wav").is_some() && lib.errors.is_empty(), "the last that fits");
+        assert!(lib.get("4.wav").is_none() && lib.get("4.wav").is_none());
+        assert_eq!(lib.errors.len(), 1, "said once: {:?}", lib.errors);
+        assert!(lib.errors[0].contains("4.wav is left out"));
+        // The next level lets go of what it does not use.
+        assert_eq!(lib.begin_level(["4.wav", "5.wav"]), 2);
+        assert_eq!(lib.begin_level(names.iter().map(String::as_str)), 4);
+        assert_eq!(lib.errors.len(), 3);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     /// A map's sound is looked for by its last part, whatever system's path
     /// it is: none leads to another folder, drive or computer.

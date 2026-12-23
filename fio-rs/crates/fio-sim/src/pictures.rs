@@ -5,6 +5,7 @@
 use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
+use std::sync::{Mutex, MutexGuard};
 
 /// The most pixels: a sky of 16384 by 8192, 512 MB as RGBA.
 pub const MAX_PIXELS: u64 = 16_384 * 8_192;
@@ -15,6 +16,64 @@ const SMALL_FRAME: u64 = 1 << 16;
 
 fn pixels((w, h): (u32, u32)) -> u64 {
     u64::from(w) * u64::from(h)
+}
+
+/// What the pictures kept decoded may take together, in bytes: besides a
+/// map's textures, which have a limit of their own, those of screens,
+/// cutscenes, decals and fires. (One picture takes 512 MB at most.)
+pub const MOST_HELD: usize = 2 << 30;
+
+/// The bytes held, and the lines for the console nobody has taken yet.
+static HOLD: Mutex<(usize, Vec<String>)> = Mutex::new((0, Vec::new()));
+
+fn ledger() -> MutexGuard<'static, (usize, Vec<String>)> {
+    HOLD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Room for the pixels of a decoded picture, given back when this is dropped.
+#[derive(Debug)]
+pub struct Held(usize);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        ledger().0 -= self.0;
+    }
+}
+
+/// Room for a picture of `bytes` that is to be kept. `None`: there is none
+/// left, which the console is told, and the picture is to be let go.
+pub fn hold(bytes: usize) -> Option<Held> {
+    let mut l = ledger();
+    if l.0.saturating_add(bytes) > MOST_HELD {
+        l.1.push(format!("A picture of {} MB is left out: those of screens, cutscenes, decals and fires may take {} MB together", bytes.div_ceil(1 << 20), MOST_HELD >> 20));
+        return None;
+    }
+    l.0 += bytes;
+    Some(Held(bytes))
+}
+
+/// Have the console told `line` (once, however often it is said meanwhile).
+pub fn tell(line: String) {
+    let told = &mut ledger().1;
+    if !told.contains(&line) {
+        told.push(line);
+    }
+}
+
+/// The lines for the console since the last call.
+pub fn told() -> Vec<String> {
+    std::mem::take(&mut ledger().1)
+}
+
+/// Taken while the largest pictures are decoded and scaled (one of `files`
+/// has over 32 million pixels, 128 MB): one at a time, whatever the cores.
+pub fn one_at_a_time(files: &[&[u8]]) -> Option<MutexGuard<'static, ()>> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let large = |b: &&[u8]| {
+        let size = ImageReader::new(Cursor::new(*b)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
+        size.is_some_and(|s| pixels(s) > 1 << 25)
+    };
+    files.iter().any(large).then(|| ONE.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The picture in `bytes`; a GIF's first frame.
@@ -72,6 +131,18 @@ mod tests {
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let line = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
         line.and_then(|l| l.trim().trim_end_matches("kB").trim().parse::<usize>().ok()).unwrap_or(0) / 1024
+    }
+
+    #[test]
+    fn what_is_held_has_an_end_and_is_given_back() {
+        let half = hold(MOST_HELD / 2 + 1).unwrap();
+        assert!(hold(MOST_HELD / 2 + 1).is_none());
+        assert!(told().iter().any(|l| l.contains("1025 MB is left out")));
+        drop(half);
+        assert!(hold(MOST_HELD / 2 + 1).is_some());
+        tell("x".into());
+        tell("x".into());
+        assert_eq!(told(), ["x"]);
     }
 
     #[test]

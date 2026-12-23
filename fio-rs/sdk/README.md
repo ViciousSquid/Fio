@@ -2,7 +2,7 @@
 
 A game's own code is one file, `game/game.wasm`, in the project's folder. It goes into the `.fiopak` with the rest, and
 runs in a sandbox: it can do what is listed here, and nothing else on the player's computer. `fio-game-sdk` is the Rust
-side of it; `examples/hello` is a small game to start from.
+side of it; `examples/hello` is a small game to start from, and `examples/deathmatch` a whole one, with its map.
 
 ## Once
 
@@ -65,7 +65,7 @@ harder than that.
 | `set_property(who, key, value)` | Set one, as the console's `setprop` does. |
 | `value(who, key)` | A live value, as LogicState has them: `sees:!player`, `distance:<uuid>`, `ground`, `nearest:monster`. |
 | `input(who, input, parameter)` | Fire an input, as a wire does. |
-| `command(line)` | Run a console command, of those a map may run. |
+| `command(line)` | Run a console command, of those a map may run. It is done after this tick and before the next one, at any frame rate; what it asks of the console itself is done after the next. |
 | `walk(who, x, z, speed)` | Walk a monster this tick, the way `x`, `z`. |
 | `ray(from, to, ignore)` | What a line meets first. |
 | `near(from, to, radius, most, found)` | For each of many, those of many others within a radius, nearest first. |

@@ -53,6 +53,8 @@ You need [Rust](https://www.rust-lang.org/tools/install), and once:
 rustup target add wasm32-unknown-unknown
 ```
 
+The SDK has a whole small game too: [`examples/deathmatch`](https://github.com/ViciousSquid/Fio/tree/4.0-RUST-REWRITE/fio-rs/sdk/examples/deathmatch), an arena with bots, scores and matches.
+
 Copy the SDK's [`examples/hello`](https://github.com/ViciousSquid/Fio/tree/4.0-RUST-REWRITE/fio-rs/sdk/examples/hello) and set the path to `fio-game-sdk` in its `Cargo.toml`. A small game that counts kills:
 
 ```rust

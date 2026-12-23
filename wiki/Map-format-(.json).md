@@ -487,10 +487,19 @@ Any tool may write this format directly. The repository's own writers are `edito
 
 | File | Limit |
 |---|---|
-| Maps, saves and any other `.json` | 200 lists and objects inside one another |
+| Maps, saves and any other `.json` | 200 lists and objects inside one another; 384 MB of memory once read (the largest shipped map takes 56) |
 | Pictures | 16384 x 8192 pixels in all, whichever way round |
 | GIFs | A very long one stops early |
 | Sounds | 60 minutes; 768,000 samples a second |
 | Models | 10,000 materials; in a glTF, 65,536 primitives and 256 MB of buffers |
 | Navigation | 50,000 nodes, 100,000 links, 1,000 links on movers and 1,000 stops on a path; a body no wider or taller than 2,048 units |
 | Doors and movers | They stop at the edge of the world, 10,000,000 units out |
+
+What one world holds together has a limit too:
+
+| Together | Limit | Past it |
+|---|---|---|
+| Sounds, decoded | 1.5 GB | Left out |
+| Textures | 4 GB | Shown at 256 pixels at most |
+| Material maps | 4 GB | Drawn flat |
+| Pictures on screens, cutscenes, decals and fires | 2 GB | Left out |

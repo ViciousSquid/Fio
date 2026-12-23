@@ -72,10 +72,11 @@ A wire can **Enable**, **Disable** or **Toggle** a node or a link: give its UUID
 
 ## The file
 
-A map's navigation is in `navigation/<map name>.json`, beside `maps`. It is saved with the map, and an exported `.fiopak` includes it. The most it can hold is in [Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)#what-a-file-may-be).
+A map's navigation is in `navigation/<map name>.json`, beside the project's own `maps`. It is saved with the map, and an exported `.fiopak` includes it. The most it can hold is in [Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)#what-a-file-may-be).
 
 ## Limits
 
 - Under a gravity volume monsters go as they did before, without the mesh.
 - Monsters can't jump, so the recorder leaves a jump unlinked and says so. Give them another way: stairs, a lift or a portal.
 - Eight monsters at most look for a new way in one tick. The others wait a tick.
+- On a mesh of 2,000 nodes or more, monsters may take up to half a second to notice a door or link that was switched, and a little longer to find a long way.

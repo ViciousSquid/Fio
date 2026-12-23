@@ -1126,7 +1126,8 @@ plays as before.
 * One file per map, `navigation/<map>.json`: meshes, nodes and links, each with a UUID. Never written by Play. A map
   without one plays bit for bit as before.
 * Orders say where, a mesh how: a route is looked for only when the straight way is blocked; at most 8 monsters look
-  for one in a tick. A door or lift that is stuck is left alone for about 20 s, then tried again.
+  for one in a tick, over at most 20,000 nodes; a search not finished goes on in the next. From 2,000 nodes the graph
+  is rebuilt after a switch every nodes/2000 ticks at most (30). Counted in nodes and ticks, never in time. A door or lift that is stuck is left alone for about 20 s, then tried again.
 * Under a gravity volume monsters go as before. The recorder does not link jumps: monsters cannot.
 * No tests: paged worlds, flying by mesh, investigating by mesh, routes over terrain, portals that move.
 

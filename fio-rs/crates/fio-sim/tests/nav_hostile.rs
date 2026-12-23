@@ -67,36 +67,55 @@ fn grid(n: usize, more: &dyn Fn(usize) -> String) -> String {
     text("", &nodes, links.into_iter().enumerate().map(|(k, (a, b))| (a, b, more(k))))
 }
 
-/// The mean and the longest tick of the monsters, in ms, and the session.
-fn ticks(w: &mut World, nav: Option<Navigation>, n: usize) -> (f64, f64, PlaySession) {
+/// How long the monsters' ticks took, in ms, and the session. `switch`: a
+/// link is switched before every tick.
+fn timed(w: &mut World, nav: Option<Navigation>, n: usize, switch: bool) -> (Vec<f64>, PlaySession) {
     let mut s = PlaySession::start(w).unwrap();
     s.players.vitals.god_mode = true;
     s.set_navigation(w, nav.map(Arc::new));
-    let (mut all, mut most) = (0.0, 0.0f64);
+    let mut all = Vec::new();
     for _ in 0..n {
         s.step(w, &TickInput::default());
         let t = Instant::now();
+        if let Some(nav) = s.monsters.ai.nav.as_mut().filter(|_| switch) {
+            nav.switch(&[(id(1 << 40), fio_ai::nav::Switch::Toggle)]);
+        }
         s.step_monster_ai(w);
-        let ms = t.elapsed().as_secs_f64() * 1000.0;
-        all += ms;
-        most = most.max(ms);
+        all.push(t.elapsed().as_secs_f64() * 1000.0);
     }
-    (all / n as f64, most, s)
+    (all, s)
+}
+
+/// The mean and the longest tick of the monsters, in ms, and the session.
+fn ticks(w: &mut World, nav: Option<Navigation>, n: usize) -> (f64, f64, PlaySession) {
+    let (all, s) = timed(w, nav, n, false);
+    (all.iter().sum::<f64>() / n as f64, all.iter().fold(0.0, |a, b| b.max(a)), s)
 }
 
 #[test]
 #[ignore = "a measurement"]
 fn what_a_large_mesh_costs() {
-    let none = |_: usize| String::new();
-    for monsters in [20, 100, 200] {
-        let mut w = world(monsters, "");
-        let (mean, most, _) = ticks(&mut w, None, 120);
-        println!("{monsters} monsters, no mesh: {mean:.2} ms, longest {most:.2}");
-        for n in [20, 50, 100, 200] {
-            let nav = read(&grid(n, &none));
-            let mut w = world(monsters, "");
-            let (mean, most, _) = ticks(&mut w, Some(nav), 120);
-            println!("{monsters} monsters, {} nodes: {mean:.2} ms, longest {most:.2}", n * n);
+    for switch in [false, true] {
+        for n in [0, 50, 100, 200] {
+            for monsters in [20, 100, 200] {
+                let nav = (n > 0).then(|| read(&grid(n, &|_| String::new())));
+                let mut w = world(monsters, "");
+                let from: Vec<_> = w.things.pos.clone();
+                let (all, s) = timed(&mut w, nav, 900, switch);
+                let mut sorted = all.clone();
+                sorted.sort_by(f64::total_cmp);
+                let over = all.iter().filter(|t| **t > 8.0).count();
+                let at = all.iter().position(|t| *t == sorted[899]).unwrap();
+                let went: f64 = from.iter().zip(&w.things.pos).map(|(a, b)| (*a - *b).length() as f64).sum::<f64>() / monsters as f64;
+                let worked = s.monsters.ai.nav.as_ref().map_or(0, |n| n.worked_out);
+                println!(
+                    "switched {switch}, {} nodes, {monsters} monsters: mean {:.2} ms, 99 in 100 {:.2}, longest {:.2} (tick {at}), {over} of 900 over 8 ms; {worked} worked out, went {went:.0}",
+                    n * n,
+                    all.iter().sum::<f64>() / 900.0,
+                    sorted[891],
+                    sorted[899]
+                );
+            }
         }
     }
 }
@@ -182,6 +201,36 @@ fn a_flood_of_switches_ends_and_the_last_word_counts() {
     let flood: Vec<_> = (0..100_001).map(|i| (if i % 2 == 0 { "bridge".into() } else { id(i % 9000) }, Toggle)).collect();
     nav.switch(&flood);
     assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+}
+
+/// A wire that switches a link before every tick: what is looked at in a
+/// tick has an end, everybody still gets a way and goes it, and it is the
+/// same on any number of threads.
+#[test]
+fn a_mesh_switched_every_tick_is_not_worked_out_every_tick() {
+    let all = |threads| {
+        fio_par::with_threads(threads, || {
+            let mut w = world(30, "");
+            let from = w.things.pos.clone();
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.players.vitals.god_mode = true;
+            s.set_navigation(&w, Some(Arc::new(read(&grid(80, &|_| String::new())))));
+            let mut had = 0;
+            for _ in 0..400 {
+                s.step(&mut w, &TickInput::default());
+                let nav = s.monsters.ai.nav.as_mut().unwrap();
+                nav.switch(&[(id(1 << 40), fio_ai::nav::Switch::Toggle)]);
+                s.step_monster_ai(&mut w);
+                let nodes = s.monsters.ai.nav.as_ref().unwrap().nodes;
+                assert!(nodes - had <= 20_000, "{}", nodes - had);
+                had = nodes;
+            }
+            let went = from.iter().zip(&w.things.pos).filter(|(a, b)| (**a - **b).length() > 200.0).count();
+            assert!(went >= 25, "{went} of 30 went anywhere");
+            (w.things.pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), had)
+        })
+    };
+    assert_eq!(all(1), all(4));
 }
 
 /// A brush of the whole world is in the recorder's way as any other.

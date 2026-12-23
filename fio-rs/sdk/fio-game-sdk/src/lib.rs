@@ -487,6 +487,9 @@ mod tests {
         fn save(&mut self) -> Cow<'_, [u8]> {
             self.0.join("\n").into_bytes().into()
         }
+        fn load(&mut self, _: &Fio, state: &[u8]) {
+            self.0.push(String::from_utf8_lossy(state).into_owned());
+        }
     }
 
     /// Off WebAssembly an address does not fit what Fio is given, but the
@@ -503,6 +506,10 @@ mod tests {
         assert_eq!(entry.before_hit([1, 2, 2, 0], [1.0; 5]), 1.0);
         let len = entry.save() as u32 as usize;
         assert_eq!(len, "Object(5) OnUse 7 Object(6)\né false".len());
+        // A game that is on is a new one when it is given back what it saved.
+        entry::fill(b"saved");
+        entry.load(5);
+        assert_eq!(entry.save() as u32 as usize, "saved".len());
     }
 
     #[test]

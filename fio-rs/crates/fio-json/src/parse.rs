@@ -35,7 +35,7 @@ pub fn parse_bytes(data: &[u8]) -> Result<Value, ParseError> {
 
 /// Parse a complete JSON document (`json.loads`).
 pub fn parse(text: &str) -> Result<Value, ParseError> {
-    let mut p = Parser { s: text.as_bytes(), i: 0, src: text, depth: 0 };
+    let mut p = Parser { s: text.as_bytes(), i: 0, src: text, depth: 0, held: 0 };
     p.ws();
     let v = p.value()?;
     p.ws();
@@ -52,11 +52,20 @@ const MAX_DEPTH: usize = 200;
 /// An object of more keys than this finds a key given twice by a table.
 const FEW_KEYS: usize = 64;
 
+/// What a document may take in memory once it is read: small values take
+/// many times what their text does. The largest map Fio ships takes under a
+/// tenth of it.
+const MAX_HELD: usize = 384 << 20;
+/// What is given for a small thing, and the notes that go with it.
+const SMALL: usize = 16;
+
 struct Parser<'a> {
     s: &'a [u8],
     i: usize,
     src: &'a str,
     depth: usize,
+    /// The memory what was read takes, near enough.
+    held: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -93,7 +102,11 @@ impl<'a> Parser<'a> {
             None => Err(self.err("Expecting value")),
             Some(b'{') => self.object(),
             Some(b'[') => self.array(),
-            Some(b'"') => Ok(Value::Str(self.string()?)),
+            Some(b'"') => {
+                let s = self.string()?;
+                self.hold(s.capacity())?;
+                Ok(Value::Str(s))
+            }
             Some(b'n') if self.eat_lit("null") => Ok(Value::Null),
             Some(b't') if self.eat_lit("true") => Ok(Value::Bool(true)),
             Some(b'f') if self.eat_lit("false") => Ok(Value::Bool(false)),
@@ -106,6 +119,15 @@ impl<'a> Parser<'a> {
             Some(c) if c == b'-' || c.is_ascii_digit() => self.number(),
             _ => Err(self.err("Expecting value")),
         }
+    }
+
+    /// Count `more` bytes; an error when they are too many.
+    fn hold(&mut self, more: usize) -> Result<(), ParseError> {
+        self.held += more + SMALL;
+        if self.held > MAX_HELD {
+            return Err(self.err(&format!("It holds too many values: they would take more than {} MB of memory", MAX_HELD >> 20)));
+        }
+        Ok(())
     }
 
     fn enter(&mut self) -> Result<(), ParseError> {
@@ -133,6 +155,9 @@ impl<'a> Parser<'a> {
                 return Err(self.err("Expecting property name enclosed in double quotes"));
             }
             let k = self.key()?;
+            if !k.is_shared() {
+                self.hold(k.len())?;
+            }
             self.ws();
             if self.peek() != Some(b':') {
                 return Err(self.err("Expecting ':' delimiter"));
@@ -140,6 +165,10 @@ impl<'a> Parser<'a> {
             self.i += 1;
             self.ws();
             let v = self.value()?;
+            if m.len() == m.capacity() {
+                // (As it grows: to twice what it was.)
+                self.hold(m.len().max(4) * size_of::<(crate::Key, Value)>())?;
+            }
             // Duplicate: first position, last value.
             if m.len() < FEW_KEYS {
                 m.insert(k, v);
@@ -150,6 +179,7 @@ impl<'a> Parser<'a> {
                 match at.get(&k) {
                     Some(&i) => *m.value_at_mut(i) = v,
                     None => {
+                        self.hold(2 * size_of::<(crate::Key, usize)>())?;
                         at.insert(k.clone(), m.len());
                         m.push_new(k, v);
                     }
@@ -183,7 +213,11 @@ impl<'a> Parser<'a> {
         }
         loop {
             self.ws();
-            a.push(self.value()?);
+            let v = self.value()?;
+            if a.len() == a.capacity() {
+                self.hold(a.len().max(4) * size_of::<Value>())?;
+            }
+            a.push(v);
             self.ws();
             match self.peek() {
                 Some(b',') => self.i += 1,

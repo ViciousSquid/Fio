@@ -369,6 +369,36 @@ fn wires_switch_links() {
     assert_eq!(saved.get("switched").and_then(|m| m.get(&link)), Some(&Value::Bool(true)), "a save has what is");
 }
 
+/// What they do after a load is what they did after the save: on the same
+/// way, and looking for it again in the same tick.
+#[test]
+fn a_load_goes_on_by_the_same_ways() {
+    let nav = round_the_wall();
+    let people: Vec<String> = (0..12).map(|i| person(&format!("m{i}"), [-900.0 + 70.0 * f64::from(i % 6), 0.0, 90.0 * f64::from(i)], TO)).collect();
+    let begin = || {
+        let mut w = world(FAR, &wall(), &people);
+        (play(&mut w, Some(&nav)), w)
+    };
+    let tick = |s: &mut PlaySession, w: &mut World| {
+        run(s, w, 1.01 / 60.0);
+        w.things.pos.iter().map(|p| p.to_array().map(f64::to_bits)).collect::<Vec<_>>()
+    };
+    let (mut s, mut w) = begin();
+    let mut loaded = Vec::new();
+    for t in 0..900 {
+        if [1, 77, 250, 500].contains(&t) {
+            let saved = s.capture_save(&w, "maps/x.json", "now");
+            let (mut s, mut w) = begin();
+            s.restore_save(&mut w, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+            loaded.push((t, s, w));
+        }
+        let was = tick(&mut s, &mut w);
+        for (from, s, w) in &mut loaded {
+            assert!(tick(s, w) == was, "saved at {from}, another way at {t}");
+        }
+    }
+}
+
 #[test]
 fn where_it_sticks_is_counted() {
     // The gap is walled up; the mesh does not know.

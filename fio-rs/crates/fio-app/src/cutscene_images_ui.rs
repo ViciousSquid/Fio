@@ -12,13 +12,14 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use egui::{pos2, vec2, Color32, Painter, Rect, TextureHandle, TextureOptions};
 use fio_app::asset_thumbs::{shrink, Picture};
 use fio_sim::cutscene_images::image_rect;
+use fio_sim::pictures::Held;
 use fio_sim::session::PlaySession;
 
 enum Load {
-    Going(Receiver<Option<Picture>>),
+    Going(Receiver<Option<(Picture, Held)>>),
     /// The texture and the size of the file's picture (a texture may be
     /// smaller than that).
-    Done(Option<(TextureHandle, [u32; 2])>),
+    Done(Option<(TextureHandle, [u32; 2], Held)>),
 }
 
 struct Shown {
@@ -37,7 +38,7 @@ pub(crate) struct CutsceneImages {
 }
 
 /// The image at `path`, decoded.
-fn decode(assets: &mut fio_sim::assets::Assets, path: &str) -> Option<Picture> {
+fn decode(assets: &mut fio_sim::assets::Assets, path: &str) -> Option<(Picture, Held)> {
     let bytes = assets.bytes(path)?;
     // A .tga says nothing of itself: only its name does.
     let image = if path.to_lowercase().ends_with(".tga") {
@@ -47,11 +48,9 @@ fn decode(assets: &mut fio_sim::assets::Assets, path: &str) -> Option<Picture> {
     };
     let image = image.ok()?.into_rgba8();
     let (w, h) = image.dimensions();
-    Some(Picture {
-        w,
-        h,
-        rgba: image.into_raw(),
-    })
+    let held = fio_sim::pictures::hold(image.len())?;
+    let rgba = image.into_raw();
+    Some((Picture { w, h, rgba }, held))
 }
 
 impl CutsceneImages {
@@ -113,10 +112,11 @@ impl CutsceneImages {
             };
             if picture.is_none() {
                 println!(
-                    "[Cutscene] WARNING: image '{image}' refused at playback: it cannot be read"
+                    "[Cutscene] WARNING: image '{}' refused at playback: it cannot be read",
+                    fio_format::user_files::said(image)
                 );
             }
-            *load = Load::Done(picture.map(|p| {
+            *load = Load::Done(picture.map(|(p, held)| {
                 let size = [p.w, p.h];
                 let edge = painter.ctx().input(|i| i.max_texture_side) as u32;
                 let p = shrink(p, edge);
@@ -128,13 +128,14 @@ impl CutsceneImages {
                         .ctx()
                         .load_texture(name, pixels, TextureOptions::LINEAR),
                     size,
+                    held,
                 )
             }));
         }
         let view = [rect.width() as u32, rect.height() as u32];
         for s in &self.shown {
             let file = self.files.iter().find(|f| f.0 == s.image);
-            let Some((_, Load::Done(Some((texture, size))))) = file else {
+            let Some((_, Load::Done(Some((texture, size, _))))) = file else {
                 continue;
             };
             let alpha = (s.opacity * 255.0).round() as u8;

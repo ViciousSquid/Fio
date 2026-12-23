@@ -1,0 +1,1754 @@
+{
+ "version": 5,
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "7c637fa8-82db-5ec6-a31f-9d549397ec09",
+   "name": "Floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    2048,
+    32,
+    2048
+   ],
+   "textures": {
+    "north": "Tile_03-512x512.png",
+    "south": "Tile_03-512x512.png",
+    "east": "Tile_03-512x512.png",
+    "west": "Tile_03-512x512.png",
+    "top": "Tile_03-512x512.png",
+    "down": "Tile_03-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     16.0,
+     0.25
+    ],
+    "south": [
+     16.0,
+     0.25
+    ],
+    "east": [
+     16.0,
+     0.25
+    ],
+    "west": [
+     16.0,
+     0.25
+    ],
+    "top": [
+     16.0,
+     16.0
+    ],
+    "down": [
+     16.0,
+     16.0
+    ]
+   }
+  },
+  {
+   "id": "e2d82fa6-8365-5d92-8611-60cfd2089b38",
+   "name": "Outer north",
+   "pos": [
+    0.0,
+    128.0,
+    1040.0
+   ],
+   "size": [
+    2112,
+    256,
+    32
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     16.5,
+     2.0
+    ],
+    "south": [
+     16.5,
+     2.0
+    ],
+    "east": [
+     0.25,
+     2.0
+    ],
+    "west": [
+     0.25,
+     2.0
+    ],
+    "top": [
+     16.5,
+     0.25
+    ],
+    "down": [
+     16.5,
+     0.25
+    ]
+   }
+  },
+  {
+   "id": "732187db-5941-5b48-9443-412d9b0f6819",
+   "name": "Outer south",
+   "pos": [
+    0.0,
+    128.0,
+    -1040.0
+   ],
+   "size": [
+    2112,
+    256,
+    32
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     16.5,
+     2.0
+    ],
+    "south": [
+     16.5,
+     2.0
+    ],
+    "east": [
+     0.25,
+     2.0
+    ],
+    "west": [
+     0.25,
+     2.0
+    ],
+    "top": [
+     16.5,
+     0.25
+    ],
+    "down": [
+     16.5,
+     0.25
+    ]
+   }
+  },
+  {
+   "id": "2caed083-c7fc-5a9b-88ec-628816310172",
+   "name": "Outer east",
+   "pos": [
+    1040.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32,
+    256,
+    2048
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.25,
+     2.0
+    ],
+    "south": [
+     0.25,
+     2.0
+    ],
+    "east": [
+     16.0,
+     2.0
+    ],
+    "west": [
+     16.0,
+     2.0
+    ],
+    "top": [
+     0.25,
+     16.0
+    ],
+    "down": [
+     0.25,
+     16.0
+    ]
+   }
+  },
+  {
+   "id": "1888cb4c-479a-5455-bc6b-1b000b96572f",
+   "name": "Outer west",
+   "pos": [
+    -1040.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32,
+    256,
+    2048
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.25,
+     2.0
+    ],
+    "south": [
+     0.25,
+     2.0
+    ],
+    "east": [
+     16.0,
+     2.0
+    ],
+    "west": [
+     16.0,
+     2.0
+    ],
+    "top": [
+     0.25,
+     16.0
+    ],
+    "down": [
+     0.25,
+     16.0
+    ]
+   }
+  },
+  {
+   "id": "484b8896-56be-5da6-8211-05a99dec4fa2",
+   "name": "Inner 1",
+   "pos": [
+    -256.0,
+    96.0,
+    400.0
+   ],
+   "size": [
+    768,
+    192,
+    32
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     6.0,
+     1.5
+    ],
+    "south": [
+     6.0,
+     1.5
+    ],
+    "east": [
+     0.25,
+     1.5
+    ],
+    "west": [
+     0.25,
+     1.5
+    ],
+    "top": [
+     6.0,
+     0.25
+    ],
+    "down": [
+     6.0,
+     0.25
+    ]
+   }
+  },
+  {
+   "id": "ee8864e3-129a-57b7-bc8a-25f84af627f8",
+   "name": "Inner 2",
+   "pos": [
+    400.0,
+    96.0,
+    256.0
+   ],
+   "size": [
+    32,
+    192,
+    768
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.25,
+     1.5
+    ],
+    "south": [
+     0.25,
+     1.5
+    ],
+    "east": [
+     6.0,
+     1.5
+    ],
+    "west": [
+     6.0,
+     1.5
+    ],
+    "top": [
+     0.25,
+     6.0
+    ],
+    "down": [
+     0.25,
+     6.0
+    ]
+   }
+  },
+  {
+   "id": "59d45682-acd3-5ef9-8ca4-013501a83ce3",
+   "name": "Inner 3",
+   "pos": [
+    256.0,
+    96.0,
+    -400.0
+   ],
+   "size": [
+    768,
+    192,
+    32
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     6.0,
+     1.5
+    ],
+    "south": [
+     6.0,
+     1.5
+    ],
+    "east": [
+     0.25,
+     1.5
+    ],
+    "west": [
+     0.25,
+     1.5
+    ],
+    "top": [
+     6.0,
+     0.25
+    ],
+    "down": [
+     6.0,
+     0.25
+    ]
+   }
+  },
+  {
+   "id": "1f4d5749-bb46-58f3-b5a1-66843f36bb63",
+   "name": "Inner 4",
+   "pos": [
+    -400.0,
+    96.0,
+    -256.0
+   ],
+   "size": [
+    32,
+    192,
+    768
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.25,
+     1.5
+    ],
+    "south": [
+     0.25,
+     1.5
+    ],
+    "east": [
+     6.0,
+     1.5
+    ],
+    "west": [
+     6.0,
+     1.5
+    ],
+    "top": [
+     0.25,
+     6.0
+    ],
+    "down": [
+     0.25,
+     6.0
+    ]
+   }
+  },
+  {
+   "id": "58757c43-b7b5-50f1-9a3a-077da11b760c",
+   "name": "Step",
+   "pos": [
+    0.0,
+    8.0,
+    0.0
+   ],
+   "size": [
+    320,
+    16,
+    320
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     2.5,
+     0.125
+    ],
+    "south": [
+     2.5,
+     0.125
+    ],
+    "east": [
+     2.5,
+     0.125
+    ],
+    "west": [
+     2.5,
+     0.125
+    ],
+    "top": [
+     2.5,
+     2.5
+    ],
+    "down": [
+     2.5,
+     2.5
+    ]
+   }
+  },
+  {
+   "id": "db42c6fa-8b60-5958-9acd-b03dd4ce642f",
+   "name": "Dais",
+   "pos": [
+    0.0,
+    24.0,
+    0.0
+   ],
+   "size": [
+    224,
+    16,
+    224
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.75,
+     0.125
+    ],
+    "south": [
+     1.75,
+     0.125
+    ],
+    "east": [
+     1.75,
+     0.125
+    ],
+    "west": [
+     1.75,
+     0.125
+    ],
+    "top": [
+     1.75,
+     1.75
+    ],
+    "down": [
+     1.75,
+     1.75
+    ]
+   }
+  },
+  {
+   "id": "11004054-b63d-5466-a806-195a27e527dc",
+   "name": "Clock",
+   "pos": [
+    0.0,
+    -192.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      480,
+      84
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "clock",
+       "rect": [
+        0,
+        2,
+        480,
+        46
+       ],
+       "text": "{match.clock}",
+       "font": "Fio UI Bold",
+       "size": 38,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "leader",
+       "rect": [
+        0,
+        48,
+        480,
+        32
+       ],
+       "text": "{match.leader}",
+       "font": "Fio UI",
+       "size": 22,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "top",
+     "screen_size": 0.1,
+     "background_opacity": 0.55
+    }
+   }
+  },
+  {
+   "id": "0b3b86e8-a6e7-55da-809b-af62cf2b6e35",
+   "name": "Feed",
+   "pos": [
+    0.0,
+    -232.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      560,
+      160
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "feed",
+       "rect": [
+        8,
+        4,
+        544,
+        152
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      }
+     ],
+     "screen_anchor": "top_right",
+     "screen_size": 0.18,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "405709b1-bb08-5bff-b14b-d98bb95df124",
+   "name": "Board",
+   "pos": [
+    0.0,
+    -272.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      640,
+      520
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        0,
+        12,
+        640,
+        48
+       ],
+       "text": "SCORES",
+       "font": "Fio UI Bold",
+       "size": 36,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "heads1",
+       "rect": [
+        48,
+        74,
+        320,
+        30
+       ],
+       "text": "NAME",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "heads2",
+       "rect": [
+        368,
+        74,
+        100,
+        30
+       ],
+       "text": "FRAGS",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "heads3",
+       "rect": [
+        484,
+        74,
+        108,
+        30
+       ],
+       "text": "DEATHS",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "names",
+       "rect": [
+        48,
+        108,
+        320,
+        300
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 30,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "frags",
+       "rect": [
+        368,
+        108,
+        100,
+        300
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 30,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "deaths",
+       "rect": [
+        484,
+        108,
+        108,
+        300
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 30,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "foot",
+       "rect": [
+        0,
+        462,
+        640,
+        40
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 22,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "centre",
+     "screen_size": 0.62,
+     "background_opacity": 0.85,
+     "enabled": false,
+     "screen_order": 1
+    }
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0,
+    100,
+    832
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 1",
+    "id": "dad5bd5f-949a-5a8d-82d7-743e88a5f161",
+    "io_enabled": true,
+    "angle": 180,
+    "primary": true,
+    "creation_index": 0,
+    "game_keys": "Tab, R",
+    "sky_image": "assets/backgrounds/void-panorama-q80.webp",
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    832,
+    100,
+    832
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 2",
+    "id": "c57b0476-a9cc-5af3-bdee-de8eb9ca2955",
+    "io_enabled": true,
+    "angle": 225,
+    "primary": false,
+    "creation_index": 1
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    832,
+    100,
+    0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 3",
+    "id": "783ebc85-cbc9-5c54-a264-0668ef5d9a2b",
+    "io_enabled": true,
+    "angle": 270,
+    "primary": false,
+    "creation_index": 2
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    832,
+    100,
+    -832
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 4",
+    "id": "e992098e-d61a-539c-8c80-32b94a894220",
+    "io_enabled": true,
+    "angle": 315,
+    "primary": false,
+    "creation_index": 3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    0,
+    100,
+    -832
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 5",
+    "id": "7afb13d2-8baa-5863-b244-9e7475a524f1",
+    "io_enabled": true,
+    "angle": 0,
+    "primary": false,
+    "creation_index": 4
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -832,
+    100,
+    -832
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 6",
+    "id": "249f52ca-b3c9-5a0d-a23a-d3acc081e79f",
+    "io_enabled": true,
+    "angle": 45,
+    "primary": false,
+    "creation_index": 5
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -832,
+    100,
+    0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 7",
+    "id": "646c9f57-ed22-58d2-861b-b354dbf1e7ca",
+    "io_enabled": true,
+    "angle": 90,
+    "primary": false,
+    "creation_index": 6
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -832,
+    100,
+    832
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 8",
+    "id": "18a9333d-3294-5df1-a0a6-ba0e7a259bcb",
+    "io_enabled": true,
+    "angle": 135,
+    "primary": false,
+    "creation_index": 7
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    832,
+    96,
+    832
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Ash",
+    "id": "52567769-6cbf-5018-af68-ae9e502dfeab",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "tint": [
+     200,
+     60,
+     50
+    ],
+    "team": "Ash",
+    "awake": true,
+    "wake_on_sight": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    832,
+    96,
+    -832
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Birch",
+    "id": "072cd8db-d3a9-5d31-bb80-b18cbb49c7ce",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "tint": [
+     60,
+     120,
+     220
+    ],
+    "team": "Birch",
+    "awake": true,
+    "wake_on_sight": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -832,
+    96,
+    -832
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Cedar",
+    "id": "e4318adf-6dd3-5feb-a69e-73da1bf30b6e",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "tint": [
+     230,
+     180,
+     40
+    ],
+    "team": "Cedar",
+    "awake": true,
+    "wake_on_sight": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -832,
+    96,
+    832
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Dune",
+    "id": "79cedce8-4752-52c6-bb6a-069d15aeb5ff",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "tint": [
+     60,
+     170,
+     80
+    ],
+    "team": "Dune",
+    "awake": true,
+    "wake_on_sight": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0,
+    60,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Rockets",
+    "id": "7f00c58b-8fef-58cb-a614-c09e19eee9e2",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "item",
+    "collect_item": "gun3",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 30,
+    "sprite_path": "assets/sprites/gun3.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    704,
+    28,
+    256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Shotgun east",
+    "id": "596d7c23-728c-5ddd-a8ca-312b138ea083",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "item",
+    "collect_item": "gun2",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/gun2.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -704,
+    28,
+    -256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Shotgun west",
+    "id": "5b2c1788-04b8-56dd-b032-d14c92df56f2",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "item",
+    "collect_item": "gun2",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/gun2.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    256,
+    28,
+    256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health 1",
+    "id": "01e35357-69de-55cc-96f3-4ebe0b9d0b7b",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_item": "gun1",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    256,
+    28,
+    -256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health 2",
+    "id": "ef1ffc20-cbf7-5c4e-a03f-c6902572b5bf",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_item": "gun1",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -256,
+    28,
+    -256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health 3",
+    "id": "23bdd989-a208-512b-be68-3e9eb813b2b9",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_item": "gun1",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -256,
+    28,
+    256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health 4",
+    "id": "67c610f5-0a15-5273-81e9-1e1b375d6bbe",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_item": "gun1",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    256,
+    28,
+    832
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo 1",
+    "id": "4cd21bad-f2cb-50b9-8b59-da0990117711",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_item": "gun1",
+    "collect_value": 10,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    832,
+    28,
+    -256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo 2",
+    "id": "3ebbbb42-f605-5437-9d64-4ec45c799f9e",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_item": "gun1",
+    "collect_value": 10,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -256,
+    28,
+    -832
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo 3",
+    "id": "868b9563-1977-512e-b87e-fb7e66659ad3",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_item": "gun1",
+    "collect_value": 10,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -832,
+    28,
+    256
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo 4",
+    "id": "04285771-4fa6-51ee-94cb-d7bd6171abe6",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_item": "gun1",
+    "collect_value": 10,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 15,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    0,
+    -160,
+    64
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Match",
+    "id": "ad5b01d5-083b-5214-b52a-abb5695b8bf2",
+    "io_enabled": true,
+    "store_name": "match",
+    "initial_data": {
+     "clock": "0:00",
+     "leader": ""
+    }
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    0,
+    230,
+    0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Hall light",
+    "id": "4826c4e7-8226-54df-b1ea-4f1ec7468bdc",
+    "io_enabled": true,
+    "colour": [
+     255,
+     220,
+     180
+    ],
+    "intensity": 2.4,
+    "radius": 700,
+    "state": "on",
+    "casts_shadows": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    704,
+    210,
+    704
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Corner light 1",
+    "id": "76cff651-02cd-590a-9aad-f3493115c33c",
+    "io_enabled": true,
+    "colour": [
+     200,
+     220,
+     255
+    ],
+    "intensity": 2.4,
+    "radius": 900,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    704,
+    210,
+    -704
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Corner light 2",
+    "id": "c15305a5-0f36-5629-9f05-da9c74072153",
+    "io_enabled": true,
+    "colour": [
+     200,
+     220,
+     255
+    ],
+    "intensity": 2.4,
+    "radius": 900,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -704,
+    210,
+    -704
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Corner light 3",
+    "id": "5dcc7bc1-32b4-503c-bc19-3af54f95776b",
+    "io_enabled": true,
+    "colour": [
+     200,
+     220,
+     255
+    ],
+    "intensity": 2.4,
+    "radius": 900,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -704,
+    210,
+    704
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Corner light 4",
+    "id": "9ddc4e27-fa1f-5d06-9512-532b365ef213",
+    "io_enabled": true,
+    "colour": [
+     200,
+     220,
+     255
+    ],
+    "intensity": 2.4,
+    "radius": 900,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  }
+ ],
+ "created": "2026-12-23T12:00:00"
+}

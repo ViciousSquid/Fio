@@ -156,9 +156,10 @@ fn mover_of(world: &World, row: usize, what: &str) -> Option<Handle> {
     });
     if found.is_none() {
         eprintln!(
-            "[{what}] Warning: parent_mover '{parent}' not found for {} '{}'",
+            "[{what}] Warning: parent_mover '{}' not found for {} '{}'",
+            fio_format::user_files::said(&parent),
             what.to_lowercase(),
-            world.things.names[row]
+            fio_format::user_files::said(&world.things.names[row])
         );
     }
     found.map(|b| brushes.handle(b))
