@@ -47,6 +47,11 @@ pub(crate) fn eyes_of(world: &World, o: ObjectRef) -> f64 {
     }
 }
 
+/// Whether [`kind_word`] of `kind` is `word`.
+pub(crate) fn is_kind(kind: &str, word: &str) -> bool {
+    kind.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).eq(word.chars())
+}
+
 fn gone(p: &Map) -> bool {
     ["dead", "hidden", "disabled"].iter().any(|k| p.get(k).is_some_and(Value::truthy))
 }
@@ -111,7 +116,7 @@ impl Host<'_> {
                     let far = (t.pos[r] - at).length_squared();
                     // (The place first: few are nearer than all before.)
                     let nearer = near.is_none_or(|(least, _)| far.total_cmp(&least).is_lt());
-                    if nearer && kind_word(&t.kind[r]) == kind && *t.ids[r] != *who && !gone(&t.props[r]) {
+                    if nearer && is_kind(&t.kind[r], &kind) && *t.ids[r] != *who && !gone(&t.props[r]) {
                         near = Some((far, r));
                     }
                 }

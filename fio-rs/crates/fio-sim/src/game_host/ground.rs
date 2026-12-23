@@ -1,4 +1,4 @@
-//! The terrain as lines of sight see it: its height every [`STEP`] units,
+//! The terrain as rays and lines of sight see it: its height every [`STEP`] units,
 //! straight between, each worked out when first wanted and then kept.
 //! (Asking the terrain itself costs as much as a whole line does here.)
 //!
@@ -14,6 +14,8 @@ use fio_world::fasthash::FastMap;
 
 /// Between one height and the next.
 const STEP: f64 = 32.0;
+/// How far apart a ray looks at it.
+const LOOK: f64 = 16.0;
 /// Heights along a tile's side.
 const SIDE: i32 = 32;
 /// Tiles kept: 16 MB.
@@ -96,11 +98,13 @@ impl Reader<'_> {
         }
     }
 
-    /// The height at a place; not a number off the terrain.
+    /// The height at a place; not a number off the terrain. At its edges,
+    /// where one of the four is missing, the terrain's own.
     fn height(&mut self, x: f64, z: f64) -> f64 {
         if !(x.abs() < EDGE && z.abs() < EDGE) {
             return f64::NAN;
         }
+        let place = (x, z);
         let (x, z) = (x / STEP, z / STEP);
         let (cx, cz) = (x.floor(), z.floor());
         let (u, v) = (x - cx, z - cz);
@@ -108,7 +112,44 @@ impl Reader<'_> {
         let mut at = |i, k| self.read(cx + i, cz + k) as f64;
         let near = at(0, 0) * (1.0 - v) + at(0, 1) * v;
         let far = at(1, 0) * (1.0 - v) + at(1, 1) * v;
-        near * (1.0 - u) + far * u
+        let height = near * (1.0 - u) + far * u;
+        if height.is_nan() { self.terrain.height_in_batch(place.0, place.1) } else { height }
+    }
+
+    /// Where the unit ray goes down into the terrain: about, by the heights
+    /// kept, then exactly, by the terrain's own.
+    pub(super) fn met(&mut self, o: DVec3, d: DVec3, reach: f64) -> Option<f64> {
+        let mut above = |t: f64| {
+            let p = o + d * t;
+            p.y - self.height(p.x, p.z)
+        };
+        let steps = (reach / LOOK).ceil() as usize;
+        let mut last = (0.0, above(0.0));
+        for i in 1..=steps {
+            let t = (i as f64 * LOOK).min(reach);
+            let h = above(t);
+            if last.1 >= 0.0 && h < 0.0 {
+                let exactly = |t: f64| {
+                    let p = o + d * t;
+                    p.y - self.terrain.height_in_batch(p.x, p.z)
+                };
+                let (mut lo, mut hi) = (last.0, t);
+                // (The two may differ by a little, one step either way.)
+                for near in [(lo, hi), ((lo - LOOK).max(0.0), lo), (hi, (hi + LOOK).min(reach))] {
+                    if exactly(near.0) >= 0.0 && exactly(near.1) < 0.0 {
+                        (lo, hi) = near;
+                        break;
+                    }
+                }
+                for _ in 0..24 {
+                    let mid = (lo + hi) / 2.0;
+                    if exactly(mid) < 0.0 { hi = mid } else { lo = mid }
+                }
+                return Some(hi);
+            }
+            last = (t, h);
+        }
+        None
     }
 
     /// Whether the terrain's surface is between two places: a hill, or one

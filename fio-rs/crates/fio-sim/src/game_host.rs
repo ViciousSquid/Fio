@@ -35,7 +35,6 @@ use fio_logic::values::{format_value, load_json_value};
 use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_math::DVec3;
 use fio_physics::grid::scenery_index;
-use fio_physics::SpatialGrid;
 use fio_world::{Handle, ObjectRef, World};
 
 mod ground;
@@ -58,8 +57,6 @@ const MOST_LINES: usize = 1024;
 const LONGEST_LINE: usize = 4096;
 /// How far a ray goes.
 pub const LONGEST_RAY: f64 = 65_536.0;
-/// How far apart a ray looks at the terrain.
-const TERRAIN_STEP: f64 = 16.0;
 
 /// The outputs the game listens to, and what of them it has yet to hear.
 #[derive(Debug, Default)]
@@ -122,6 +119,29 @@ pub(crate) struct GameRun {
     /// rays asked for one after another. Forgotten when a size may change.
     widest: Option<f64>,
     lines: Vec<(&'static str, String)>,
+    /// A save is being captured whose [`KeptApart`] is this.
+    apart: Option<KeptApart>,
+}
+
+/// What a game's code has a save keep, which may be 16 MB, before it is
+/// text: making it that is the larger part of its cost, and can be done on
+/// the thread that writes the file ([`KeptApart::put_in`]).
+#[derive(Debug, Default)]
+#[must_use = "the save is not whole without it"]
+pub struct KeptApart(Option<Vec<u8>>);
+
+impl KeptApart {
+    /// Into the save it was captured with.
+    pub fn put_in(self, save: &mut Map) {
+        let Some(state) = self.0 else { return };
+        let mut at = Some(save);
+        for key in ["runtime", crate::savegame::RUST_KEY, GAME_KEY] {
+            at = at.and_then(|m| m.get_mut(key)?.as_object_mut());
+        }
+        if let Some(game) = at {
+            game.insert("state", Value::Str(crate::base64::encode(&state)));
+        }
+    }
 }
 
 impl GameRun {
@@ -181,29 +201,6 @@ fn list_for(now: &[Value], text: &str) -> Option<Value> {
 
 fn finite(v: [f64; 3]) -> bool {
     v.iter().all(|c| c.is_finite())
-}
-
-/// Where the unit ray goes down into the terrain.
-fn terrain_met(grid: &SpatialGrid, o: [f64; 3], d: [f64; 3], reach: f64) -> Option<f64> {
-    let ground = grid.terrain()?;
-    // How far above the ground at a distance; not a number off it.
-    let above = |t: f64| o[1] + d[1] * t - ground.height_in_batch(o[0] + d[0] * t, o[2] + d[2] * t);
-    let steps = (reach / TERRAIN_STEP).ceil() as usize;
-    let mut last = (0.0, above(0.0));
-    for i in 1..=steps {
-        let t = (i as f64 * TERRAIN_STEP).min(reach);
-        let h = above(t);
-        if last.1 >= 0.0 && h < 0.0 {
-            let (mut lo, mut hi) = (last.0, t);
-            for _ in 0..24 {
-                let mid = (lo + hi) / 2.0;
-                if above(mid) < 0.0 { hi = mid } else { lo = mid }
-            }
-            return Some(hi);
-        }
-        last = (t, h);
-    }
-    None
 }
 
 /// The word for the player at `place`.
@@ -296,6 +293,14 @@ impl PlaySession {
         self.game = Some(game);
     }
 
+    /// `capture` (`capture_save` or `capture_cells`), with what the game's
+    /// code has it keep apart from it, for [`KeptApart::put_in`].
+    pub fn capture_apart<T>(&mut self, capture: impl FnOnce(&mut Self) -> T) -> (T, KeptApart) {
+        self.game_run.apart = Some(KeptApart::default());
+        let save = capture(self);
+        (save, self.game_run.apart.take().unwrap_or_default())
+    }
+
     /// The game's part of a save; none without a game that runs.
     pub(crate) fn capture_game(&mut self) -> Option<Value> {
         let run = &mut self.game_run;
@@ -307,9 +312,6 @@ impl PlaySession {
         self.hear_outputs();
         let text = |s: &str| Value::Str(s.to_string());
         let mut out = Map::new();
-        if !state.is_empty() {
-            out.insert("state", Value::Str(crate::base64::encode(&state)));
-        }
         out.insert("ticks", Value::Int(self.game_run.ticks as i64));
         out.insert("random", Value::Int(self.game_run.random as i64));
         let listens = self.gameplay.state.heard.iter().flat_map(|h| &h.listens);
@@ -324,6 +326,13 @@ impl PlaySession {
             })
         });
         out.insert("events", Value::Array(events.collect()));
+        match self.game_run.apart.as_mut() {
+            _ if state.is_empty() => {}
+            Some(apart) => apart.0 = Some(state),
+            None => {
+                out.insert("state", Value::Str(crate::base64::encode(&state)));
+            }
+        }
         Some(Value::Object(out))
     }
 
@@ -417,6 +426,7 @@ impl PlaySession {
 
     /// What a unit ray meets first within `reach`.
     fn first_met(&mut self, world: &World, o: [f64; 3], d: [f64; 3], reach: f64, ignore: &str) -> Option<(f64, String)> {
+        self.game_run.ground.follow(&self.grid);
         let past = world.lookup_id(ignore);
         let id_of = |o: ObjectRef| match o {
             ObjectRef::Brush(h) => world.brushes.row(h).map(|r| world.brushes.ids[r].to_string()),
@@ -444,7 +454,7 @@ impl PlaySession {
                 (far, met) = (at, Some(object(m.source).and_then(id_of).unwrap_or_default()));
             }
         }
-        if let Some(at) = terrain_met(&self.grid, o, d, far) {
+        if let Some(at) = self.game_run.ground.reader().and_then(|mut g| g.met(DVec3::from_array(o), DVec3::from_array(d), far)) {
             (far, met) = (at, Some(String::new()));
         }
         let body = self.props.soma.first_body_row(o, d, far, |i| {

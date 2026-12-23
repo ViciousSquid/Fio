@@ -676,13 +676,18 @@ fn kept_whole(bytes: usize) {
         let t = std::time::Instant::now();
         let mut identity = None;
         let (full, changed) = if big {
-            let (full, base, id) = s.capture_cells(&w, "m.json", "2026-12-23T10:00:00");
+            let ((full, base, id), kept) = s.capture_apart(|s| s.capture_cells(&w, "m.json", "2026-12-23T10:00:00"));
             identity = Some(id);
-            (full, base)
+            ((full, kept), base)
         } else {
-            (save(&mut s, &w), Value::Null)
+            (s.capture_apart(|s| save(s, &w)), Value::Null)
         };
         let captured = ms(t);
+        let t = std::time::Instant::now();
+        let (mut full, kept) = full;
+        kept.put_in(&mut full);
+        let encoded = ms(t);
+        assert!(game_part(&full) == game_part(&save(&mut s, &w)), "as when it is not kept apart");
         let t = std::time::Instant::now();
         let made = match &identity {
             Some(id) => doc::bigworld_save(full, &changed, id.clone()),
@@ -703,7 +708,7 @@ fn kept_whole(bytes: usize) {
         let planned = ms(t);
         let t = std::time::Instant::now();
         s.restore_save(&mut w, plan);
-        println!("{mode}: captured {captured}, written {written}, read {planned}, restored {}", ms(t));
+        println!("{mode}: captured {captured}, made text {encoded}, written {written}, read {planned}, restored {}", ms(t));
         assert_eq!(told(&said), ["whole"], "{mode}");
         run(&mut s, &mut w, 1);
     }
@@ -737,4 +742,91 @@ fn a_damaged_part_of_a_save_is_said_and_the_world_goes_on() {
     run(&mut s, &mut w, 1);
     assert!(s.take_game_log()[0].1.contains("damaged"));
     assert!(told(&said).iter().all(|l| !l.starts_with("load")));
+}
+
+/// Asked about hits, and one that sets some off itself: the session lends it
+/// out for the one, and has it out for the other.
+struct Judge {
+    said: Said,
+    fault_at: usize,
+    asked: usize,
+    fault: Option<String>,
+}
+
+impl Game for Judge {
+    fn start(&mut self, h: &mut dyn Host) {
+        h.listen("", "OnExploded");
+        h.listen("m-awake", "");
+    }
+    fn tick(&mut self, h: &mut dyn Host, _: f64) {
+        if (h.time() / TICK_DT).round() == 3.0 {
+            say(&self.said, format!("own {}", h.input("p-own", "Explode", "")));
+            say(&self.said, format!("left {:?}", h.property("m-awake", "health")));
+        }
+    }
+    fn event(&mut self, _: &mut dyn Host, e: &Event) {
+        if let Event::Output { source, output, .. } = e {
+            say(&self.said, format!("{source}.{output}"));
+        }
+    }
+    fn before_hit(&mut self, hit: &Hit) -> f64 {
+        self.asked += 1;
+        if self.asked == self.fault_at {
+            self.fault = Some("out of fuel".into());
+        }
+        say(&self.said, format!("asked {} {}", hit.victim, hit.kind));
+        1.0
+    }
+    fn minds_hits(&self) -> bool {
+        true
+    }
+    fn save(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn load(&mut self, _: &mut dyn Host, _: &[u8]) {}
+    fn take_fault(&mut self) -> Option<String> {
+        self.fault.take()
+    }
+    fn running(&self) -> bool {
+        self.fault_at == 0 || self.asked < self.fault_at
+    }
+}
+
+#[test]
+fn it_is_asked_about_hits_but_not_about_those_of_its_own_calls() {
+    let barrel = |id: &str, x: i32| {
+        format!(
+            r#",{{"type":"prop_physics","pos":[{x},40,60],"properties":{{"type":"prop_physics","name":"{id}","id":"{id}","explosive":true,"explosion_damage":30,"explosion_radius":200.0,"explosion_force":0.0,"burn_time":0.0,"debris":0,"scorch":false}}}}"#
+        )
+    };
+    let more = barrel("p-own", 300) 
+        + r#",{"type":"monster","pos":[300,96,0],"properties":{"name":"awake","id":"m-awake","health":70,"wake_on_sight":false,"triggered":true}}"#;
+    for fault_at in [0, 1] {
+        let mut w = world(&more);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let said = Said::default();
+        s.game = Some(Box::new(Judge { said: said.clone(), fault_at, asked: 0, fault: None }));
+        run(&mut s, &mut w, 2);
+        told(&said);
+        run(&mut s, &mut w, 2);
+        let now = told(&said);
+        assert_eq!(now[0], "own true");
+        assert!(now[1].starts_with("left Some(") && now[1] != r#"left Some("70")"#, "it was hurt, {now:?}");
+        assert!(!now.iter().any(|l| l.starts_with("asked")), "in the middle of its own call: {now:?}");
+        assert!(s.game.is_some());
+        // Another's blow, between ticks, by the same way.
+        let near = w.things.handle(w.things.ids.iter().position(|i| &**i == "m-awake").unwrap());
+        s.hurt_monster(&mut w, near, 5, fio_ai::blow::Blow::new("command", fio_ai::blow::By::Nobody));
+        run(&mut s, &mut w, 2);
+        let now = told(&said);
+        assert_eq!(now.iter().filter(|l| *l == "asked m-awake command").count(), 1, "{now:?}");
+        let game = s.game.as_ref().expect("given back");
+        assert_eq!(game.running(), fault_at == 0);
+        let log = s.take_game_log();
+        assert_eq!(log.len(), fault_at, "told once: {log:?}");
+        s.hurt_monster(&mut w, near, 5, fio_ai::blow::Blow::new("command", fio_ai::blow::By::Nobody));
+        run(&mut s, &mut w, 2);
+        assert_eq!(told(&said).is_empty(), fault_at == 1, "one that stopped is not asked");
+        assert!(s.take_game_log().is_empty());
+    }
 }

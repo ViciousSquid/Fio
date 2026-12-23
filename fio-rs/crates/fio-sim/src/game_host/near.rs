@@ -28,7 +28,7 @@ const MOST_CELL: f64 = 1e9;
 const PIECE: usize = 16;
 const PIECES_WORTH_IT: usize = 3;
 /// A line longer than this counts as two, and so on: it costs as much.
-const LONG_LINE: f64 = 4096.0;
+const LONG_LINE: f64 = 1024.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Who {
