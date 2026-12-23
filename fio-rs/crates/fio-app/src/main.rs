@@ -72,6 +72,9 @@ mod file_dialog;
 mod files_ui;
 mod forms_ui;
 mod game_input;
+mod game_saves;
+#[cfg(test)]
+mod game_saves_tests;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;
