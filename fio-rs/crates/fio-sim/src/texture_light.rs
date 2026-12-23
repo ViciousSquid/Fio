@@ -429,7 +429,7 @@ impl TextureLights {
     /// `restore(saved)`: carry on from [`Self::snapshot`].
     pub fn restore(&mut self, world: &mut World, writes: &mut WriteLog, saved: Option<&Value>) {
         let Some(saved) = saved.and_then(Value::as_object) else { return };
-        if let Some(c) = saved.get("clock").and_then(number).filter(|c| !c.is_nan()) {
+        if let Some(c) = saved.get("clock").and_then(number).filter(|c| c.abs() <= crate::savegame::LARGEST) {
             self.clock = c.max(0.0);
         }
         if let Some(bases) = saved.get("lights").and_then(Value::as_object) {

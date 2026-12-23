@@ -106,7 +106,7 @@ fn fuzz(map: &str, rounds: usize, seconds: u64, seed: u64) {
         slowest = slowest.max(one.elapsed().as_secs_f64());
         assert!(slowest < 10.0, "{map}, round {n}: {slowest} s");
         // And what comes of it can be saved and read.
-        if n % 10 == 0 {
+        if n % 3 == 0 {
             let again = Value::Object(s.capture_save(&w, map, "2026-12-23T10:00:01"));
             let mut odd = Vec::new();
             not_finite(&again, String::new(), &mut odd);
@@ -122,6 +122,28 @@ fn damaged_saves_do_no_harm() {
     for (i, map) in ["Elevator_Test.json", "physics_test.json", "MonsterTest.json", "Spawner_Test.json", "gravity_test.json", "button_test.json", "Portal_Test.json"].iter().enumerate() {
         fuzz(map, 4000, 7, 0x9E37_79B9 + i as u64);
     }
+}
+
+/// A clock or a place past all sense is not taken: the play could never have
+/// been saved again.
+#[test]
+fn what_a_damaged_save_leaves_can_be_saved() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps/MonsterTest.json");
+    let mut w = World::from_level(&fio_json::parse_bytes(&std::fs::read(file).unwrap()).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    step(&mut s, &mut w, 5);
+    let mut save = s.capture_save(&w, "m.json", "2026-12-23T10:00:00");
+    let runtime = save.get_mut("runtime").unwrap().as_object_mut().unwrap();
+    let lights = runtime.get_mut("texture_lights").unwrap().as_object_mut().unwrap();
+    lights.insert("clock", Value::from("inf"));
+    let rust = runtime.get_mut("rust").unwrap().as_object_mut().unwrap();
+    rust.insert("clock", Value::Float(-1.7e308));
+    rust.insert("last_shot", Value::Float(1.7e308));
+    s.restore_save(&mut w, doc::plan(save, None, "m.json", true).unwrap());
+    step(&mut s, &mut w, 5);
+    let mut odd = Vec::new();
+    not_finite(&Value::Object(s.capture_save(&w, "m.json", "2026-12-23T10:00:01")), String::new(), &mut odd);
+    assert!(odd.is_empty(), "{odd:?}");
 }
 
 /// For a while longer, by hand.
