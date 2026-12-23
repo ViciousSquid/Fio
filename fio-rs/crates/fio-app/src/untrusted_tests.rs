@@ -279,7 +279,10 @@ impl fio_game::Game for Anything {
                 9 => {
                     let (from, to) = ([who, self.who()], self.ids.clone());
                     let (radius, sight) = (self.number(), self.any(2) == 0);
-                    host.near(&from, &to, radius, 64, sight);
+                    // (More than `NEAR_LINES` the sandbox refuses: it could not be paid for.)
+                    if !sight || to.len() as f64 * (1.0 + radius / 1024.0) <= fio_game::limits::NEAR_LINES as f64 {
+                        host.near(&from, &to, radius, 64, sight);
+                    }
                 }
                 10 => host.listen(&who, ["OnTick", "", "OnDeath", "OnTrigger"][self.any(4)]),
                 _ => {
@@ -535,7 +538,7 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
             if bad || ended {
                 let why = at.lock().unwrap().clone();
                 if !why.is_empty() {
-                    faults.entry(why.split(" at ").nth(1).unwrap_or(&why).chars().take(160).collect()).or_insert_with(|| {
+                    faults.entry(why.split(" at ").nth(1).unwrap_or(&why).chars().take(4000).collect()).or_insert_with(|| {
                         let place = |why: &str| why.split(" at ").nth(1).and_then(|w| w.split(": ").next()).map(str::to_string);
                         let kept = if shorten {
                             fewest(std::mem::take(&mut lines), |some| {
