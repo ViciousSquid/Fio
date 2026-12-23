@@ -3300,7 +3300,8 @@ screen with it pinned was looked at.
 
 **The Default human's pictures (owner, 2026-12-23):** in `human/custom`: the hood (`helmet_variant2`) redrawn as part of the suit,
 in the body's pixels; gloves to the forearm and clean arms, made again from the Brute's; no white rim on the muzzle flash; the
-player's back (`no_pack`) without the blotches. The overhead pictures are as they were. Brute and Hazmat still have the old hood.
+player's back (`no_pack`) without the blotches. The overhead pictures are as they were. The Brute (when he is given
+it) and Hazmat have the same hood in their own cloth, and Hazmat whole gloves.
 
 **Panels in windows of their own (owner, 2026-12-23):** `fio-app::panel_windows`. Each is a viewport of the one egui context and a
 surface of the one renderer, drawn after Fio's window with every frame, without waiting for its own screen. Each window takes its
