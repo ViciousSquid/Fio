@@ -199,3 +199,51 @@ fn a_crowd_asked_about_without_end_is_stopped() {
         assert!(began.elapsed().as_secs() < 20);
     }
 }
+
+/// The game's part of a save damaged, or another game's: the play goes on,
+/// and can be saved again.
+#[test]
+fn a_damaged_or_foreign_part_of_the_game_does_no_harm() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let wasm = game(HONEST);
+    let (mut w, mut s) = start(&wasm);
+    ticks(&mut w, &mut s, 5);
+    let save = s.capture_save(&w, "m.json", "2026-12-23T10:00:00");
+    let long = "A".repeat(4 << 20);
+    let vast = "A".repeat(24 << 20);
+    let mut many = String::from("[");
+    for i in 0..200_000 {
+        many += &format!("[\"s{i}\",\"o\"],");
+    }
+    many += "[]]";
+    let odd = ["null", "0", "-1.5", "1e308", "true", "\"\"", "\"!\"", "\"AAA\"", "\"AAAA=\"", "\"\u{e9}\"", "[]", "{}", "[[]]", "[[1,2],[\"a\",\"b\",\"c\"],[\"\",\"\"]]"];
+    let mut parts: Vec<(&str, String)> = Vec::new();
+    for key in ["state", "ticks", "random", "listens", "events"] {
+        parts.extend(odd.iter().map(|v| (key, v.to_string())));
+    }
+    parts.extend([("state", format!("\"{long}\"")), ("state", format!("\"{vast}\"")), ("listens", many.clone()), ("events", many)]);
+    let began = Instant::now();
+    for (key, value) in parts {
+        let mut hurt = save.clone();
+        let mut at = hurt.get_mut("runtime").unwrap().as_object_mut().unwrap();
+        for k in ["rust", "game"] {
+            at = at.get_mut(k).unwrap().as_object_mut().unwrap();
+        }
+        assert!(at.get("state").is_some());
+        at.insert(key, fio_json::parse(&value).unwrap());
+        let (mut w, mut s) = start(&wasm);
+        ticks(&mut w, &mut s, 3);
+        let one = Instant::now();
+        s.restore_save(&mut w, doc::plan(hurt, None, "m.json", true).unwrap());
+        ticks(&mut w, &mut s, 3);
+        let again = s.capture_save(&w, "m.json", "2026-12-23T10:00:01");
+        let _ = fio_json::dumps(&Value::Object(again), &doc::save_layout());
+        if one.elapsed().as_millis() > 500 {
+            println!("{key}, {} bytes: {:?}", value.len(), one.elapsed());
+        }
+    }
+    println!("{:?}", began.elapsed());
+    assert!(began.elapsed().as_secs() < 60);
+    drop((w, s));
+    assert!(none_left());
+}
