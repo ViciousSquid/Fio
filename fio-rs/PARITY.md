@@ -665,8 +665,13 @@ leaves the tool texture.
 
 Differences from Python:
 
-* The panel is a window beside the 3D view, not laid over Properties, so it
-  has no float button.
+* The panel is a tab of the Properties dock, not laid over it; Float puts it
+  in a window over the 3D view. A bend's fields are at its top, and Pipe
+  Bender (B) is among its Operations.
+* B with a curve seen end-on turns the 2D views' tab to one with the circle.
+* A right-click finds the selected brush under the pointer even where a later
+  brush (a floor) overlaps it; Python looks at the last brush alone. The 3D
+  view offers a selected brush the Cylinder / Bevel / Mesh row too.
 * The panel's button turns the control points on by themselves (Esc leaves
   them), without Python's component mode.
 * A drag box round control points can start over another brush (in Python it
