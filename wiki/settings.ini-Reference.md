@@ -23,7 +23,7 @@ The per-user folder is `~/Library/Application Support/Fio` on macOS, `%APPDATA%\
 - 4.0 changes the one line a setting is on, or adds the line to its section; comments, order and keys it does not know stay as they are.
 - Every save writes a temporary file and swaps it in, so a failed write never leaves the file truncated.
 
-Settings marked *restart* are read only at start-up; **Apply & Restart** in the Settings window saves and restarts Fio. Everything else takes effect when the Settings window is closed with **OK**, or at once when set from a menu, the bottom bar or the console.
+*In 4.0* nothing set in the Settings window needs a restart: it takes effect when the Settings window is closed with **OK**, or at once when set from a menu, the bottom bar or the console.
 
 In the tables, **Shipped** is the value in the repository's `settings.ini` (blank: the key is not in it), and **Default** is what Fio uses when the key is missing.
 
@@ -43,8 +43,8 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `show_fps` | bool | `True` | `False` | Settings > Display > **Show FPS Counter**; console `fps` | FPS counter in the 3D view |
 | `always_show_sysmon` | bool | `False` | `False` | Settings > Display > **Always Show System Monitor (F3)** | Opens the [System Monitor](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) expanded at start-up |
 | `always_show_io_debug` | bool | `True` | `False` | Settings > Display > **Always Show IO Debug Console** | Shows the Debug Console tab at start-up. *Not read in 4.0*: the console is always beside Properties |
-| `font_size` | int 8–24 | `11` | `11` | Settings > Display > **UI Font Size** | *Restart.* Editor font size in points |
-| `ui_scale` | `auto` or percent | | `auto` | Settings > Display > **UI Scale** | Size of everything in the editor. A percentage is clamped to 50–200. `auto` is 100%. *In 4.0* it needs no restart |
+| `font_size` | int 8–24 | `11` | `11` | Settings > Display > **UI Font Size** | Editor font size in points |
+| `ui_scale` | `auto` or percent | | `auto` | Settings > Display > **UI Scale** | Size of everything in the editor. A percentage is clamped to 50–200. `auto` is 100% |
 | `vsync` | bool | `True` | `True` | Settings > Advanced > **Enable V-Sync**; console `vsync` / `r_vsync` | Ties drawing to the display. The `vsync` command and the Settings box act at once |
 | `high_dpi_scaling` | bool | `True` | `True` | Settings > Display > **Enable High DPI Scaling** | High-DPI scaling (the editor follows the screen's scale). |
 | `macos_native_menu_bar` | bool | | `True` | By hand | macOS only: menus in the system menu bar at the top of the screen. `False` keeps a menu bar inside the window, as on Windows and Linux. *Not read in 4.0* |
@@ -69,6 +69,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `physics` | bool | `True` | — | Written with `physics_mode` | The older on/off switch, kept for older Fio builds. `False` means Off whatever `physics_mode` says; with no `physics_mode`, `True` means Soma. |
 | `gore` | int 0–3 | | `1` | Settings > Play Modes > **Gore** | Blood thrown when an actor is shot: 0 Off, 1 Normal, 2 Heavy, 3 Verhoeven ([Gore levels](https://github.com/ViciousSquid/Fio/wiki/Monster#gore)) |
 | `restore_world_on_stop` | bool | `True` | `True` | Settings > Play Modes > **Restore the world when leaving Play** | Stop puts every brush and entity back as it was when Play started. Off, what Play changed stays in the map. *New in 4.0:* on when the key is missing (3.6: off) |
+| `run_game_code` | bool | `True` | `True` | Settings > Play Modes > **Run games' own code** | A game's [own code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) runs in Play, in its sandbox. *New in 4.0* |
 | `save_mode` | `full` / `delta` / `both` | `full` | `full` | Settings > Play Modes > **Default save mode** | How save and quicksave write a play session. See [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games) |
 | `simplified_collision` | bool | `True` | `True` | By hand | Newly placed models collide as their simplified mesh. See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures) |
 

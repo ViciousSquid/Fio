@@ -28,7 +28,15 @@ The same right-click menu lists every button with a tick. Untick one to take it 
 
 ### The 2D views
 
-**File > Settings… > Editor > Layout** (*new in 4.0*) chooses between **Radiant-inspired**, one 2D Views panel with Top, Side and Front tabs, and **Hammer-inspired**, where Top, Side and Front are panels of their own.
+**File > Settings… > Editor > Layout** (*new in 4.0*) chooses between **Radiant-inspired**, one 2D Views panel with Top, Side and Front tabs, and **Hammer-inspired**, the four views at once in a square, as in Hammer: 3D and Top, with Front and Side beneath. It changes as soon as you press OK.
+
+In the Hammer-inspired layout:
+
+- Properties and the Console stand over the Asset Browser, to the right of the views.
+- The Scene Hierarchy starts folded to a thin strip on the left. Its arrow opens it.
+- Drag the lines between the views to resize them.
+
+Each layout keeps its own arrangement of panels, so you can switch between them without losing either.
 
 ### Tool windows
 

@@ -155,6 +155,28 @@ Tick **Zoom** in the screen settings (or beside **Edit GUI...**) and the player 
 
 *New in 4.0.* A screen that is off (`GuiOff`, `ToggleGui`), or too far away to be drawn, shows `assets/textures/gui_dark.png`. So does a `tools/gui` face with no GUI on it, in Play. (3.6 filled a blanked screen with one colour.)
 
+## A GUI on the player's screen
+
+*New in 4.0.* A GUI can be shown flat on the player's screen, over the view: a timer, a scoreboard, an inventory, a conversation. It is made in the GUI Editor like any other, on a brush's face or a Prop, and has the same elements, `{store.key}` values, inputs and outputs. Tick **On screen** for the face in the Property editor. Its face in the world is then dark in Play, so the brush can be anywhere, out of sight.
+
+| Setting | What it does | In the layout |
+| :--- | :--- | :--- |
+| **On screen** | On the player's screen, not in the world | `on_screen` |
+| **Place** | Top left, Top, Top right, Left, Centre, Right, Bottom left, Bottom, Bottom right, or Fill the view | `screen_anchor` |
+| **Height** | Its height, in percent of the view's: the same at any resolution, and in each half of a split screen | `screen_size` (0 to 1) |
+| **Background** | How much its background hides what is behind it: 0 is clear, 100 solid | `background_opacity` (0 to 1) |
+| **Order** | Of several, the one with the higher number is over the others | `screen_order` |
+| **Seen by** | **Every player**, or **Who showed it**: only the player who set off the wire that showed it | `seen_by` |
+| **Shown at the start** | Off: it waits for `GuiOn` | `enabled` |
+| **Takes the pointer** | The mouse moves a pointer over the GUI and presses its buttons. The player does not look, walk or shoot meanwhile, and Escape hides it | `takes_pointer` |
+
+`GuiOn`, `GuiOff` and `ToggleGui` show and hide it. `OnGuiShown` and `OnGuiHidden` fire as it comes and goes. Saved games keep which are shown.
+
+- The brush that carries it may be hidden.
+- With **Takes the pointer**, use **Seen by: Who showed it** for conversations and inventories. If every player sees it, one player's Escape hides it for all. In split screen each player has a pointer, and the second player closes theirs with crouch.
+- It is not drawn during a cutscene, over a finished world or behind the pause menu.
+- There is no bar element for health or progress yet: show a number, or a row of images with `ShowElement` and `HideElement`.
+
 ## Styles
 
 <img src="images/gui-editor/gui-editor-terminal.png" width="900" alt="The GUI Editor with a green terminal GUI">
@@ -211,6 +233,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `OnGuiPage` | The screen shows another page | The page's name |
 | `OnGuiPress` | Any button is pressed or row chosen | The element's name |
 | `OnCodeCorrect` / `OnCodeWrong` | The Enter key of a keypad is pressed with the right / a wrong code | What was typed |
+| `OnGuiShown` / `OnGuiHidden` | *New in 4.0.* A [GUI on the player's screen](#a-gui-on-the-players-screen) comes up / goes | — |
 | `OnUnlocked` / `OnLockedUse` | *New in 4.0.* A screen that needs a key is opened / used without the key | — |
 
 ### Inputs

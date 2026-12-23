@@ -18,7 +18,7 @@ This page walks you through the editor window, the toolbar and the right-click m
 | --- | --- |
 | **Scene** (left) | Every brush and thing in the map, grouped and searchable ([Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy)). |
 | **3D View** | The world as it looks, and as it plays. |
-| **2D Views** | Top (XZ), Side (YZ) and Front (XY) plans, where most building happens. **Ctrl+Tab** cycles between them. |
+| **2D Views** | Top (XZ), Side (YZ) and Front (XY) plans, where most building happens. **Ctrl+Tab** cycles between them. The grid is drawn coarser as you zoom out, and what you draw still snaps to the step shown in the corner. |
 | **Asset Browser** | Textures, models, maps and audio ([Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)). |
 | **Properties / Debug Console** | The selected object's settings ([Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor)), and the console ([Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)). |
 | **Menu bar** | File, Edit, Select, View, Filter, Curve, Tools, Debug and Help.  |
@@ -35,7 +35,7 @@ Every panel can be resized, closed, or floated in its own window. A floating pan
 | **Move** | **W A S D** while holding the right mouse button; **Space** and **C** go up and down, **Shift** is faster | — |
 | **Zoom** | Mouse wheel (moves forwards and back) | Mouse wheel (zooms at the cursor) |
 | **Freelook** | **Z** toggles it on and off (Esc releases the mouse) | — |
-| **Switch view** | — | **Ctrl+Tab** cycles the Top, Side and Front tabs |
+| **Switch view** | — | **Ctrl+Tab** cycles the Top, Side and Front tabs (in the Hammer-inspired layout all three are on show) |
 
 ## The toolbar
 
@@ -60,7 +60,7 @@ The picture is of version 3.6. In 4.0 the buttons are in coloured groups with a 
 | Build | **World generator** (the die) | Opens the world generator ([Procedural world generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
 | Windows | **Surface Inspector** (T) | Opens and closes the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). |
 | Windows | **Cutscenes** | Opens the cutscene wizard ([Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)). |
-| View | **Snap to grid** | Turns snapping to the grid on and off. |
+| View | **Snap to grid** (the magnet) | With something selected, moves it onto the grid at the present grid step, as **Ctrl+G** does. With nothing selected, or all of it on the grid already, turns snapping on and off. |
 | View | **Toggle 3D grid** (G) | Shows or hides the 3D view's ground grid. **[** and **]** halve and double the grid step. |
 | View | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
 | View | **Isolate** | Shows only what is selected. Press it again to bring everything back. The map itself is not changed. |
@@ -157,6 +157,7 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 | Ctrl+Z / Ctrl+Y | Undo / redo (Ctrl+Shift+Z redoes too) |
 | Ctrl+C / Ctrl+V | Copy / paste the selection (pasted one grid step away) |
 | Shift+Space | Clone the selection |
+| Ctrl+G | Snap the selection to the grid (**Edit > Snap to Grid**): each brush or curve moves to the nearest grid line, and keeps its size. What is grouped moves together |
 | Del / Backspace | Delete the selection |
 | Esc | Back out of rotate mode, Face Mode or a drag |
 | H / Shift+H | Hide the selection / unhide everything |
@@ -174,7 +175,7 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Tab | Cycle the 2D view between the Top, Side and Front tabs |
+| Ctrl+Tab | Cycle the 2D view between the Top, Side and Front tabs (Radiant-inspired layout) |
 | Z | Freelook in the 3D view (Esc releases the mouse) |
 | G, [ , ] | Show or hide the grid; halve / double its size |
 | P | Show or hide the Property editor |
