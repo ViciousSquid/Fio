@@ -387,7 +387,9 @@ impl App {
     pub(crate) fn nav_map_changed(&mut self) {
         let old = std::mem::take(&mut self.ui.nav);
         self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, show: old.show.kept(), ..Default::default() };
-        let Some(path) = self.ed.path.clone() else { return };
+        // (A package's map is no file: it goes by its name in there.)
+        let member = self.package.as_ref().and(self.saves.world.as_ref()).map(PathBuf::from);
+        let Some(path) = self.ed.path.clone().or(member) else { return };
         match fio_nav::load(&self.root, &path) {
             Ok(nav) => {
                 let nav = nav.map(Arc::new);
@@ -399,6 +401,16 @@ impl App {
                 self.ui.nav.broken = Some(e);
             }
         }
+    }
+
+    /// Its file does not hold it as it is: edited, or the file could not be
+    /// written when the map was saved.
+    pub(crate) fn nav_unsaved(&self) -> bool {
+        let same = match (&self.ed.navigation, &self.ui.nav.filed) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        !same && self.ui.nav.broken.is_none()
     }
 
     /// The map was saved as `path`: its navigation beside it. What went

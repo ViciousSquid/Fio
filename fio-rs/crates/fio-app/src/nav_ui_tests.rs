@@ -262,3 +262,104 @@ fn in_play_n_and_the_brackets_show_navigation_and_leave_the_grid_alone() {
     assert_eq!(state(a).1, 2);
     let _ = std::fs::remove_dir_all(&w.dir);
 }
+
+#[test]
+fn an_autosave_brings_the_navigation_back_and_leaves_the_users_own() {
+    let mut w = Window::new("autosave");
+    let ids = &mut fio_format::ids::OsUuids;
+    let mut add = |a: &mut App| assert!(a.nav_edit("Add a node", 0, |n| !n.meshes[0].add_node([7.0, 0.0, 9.0], ids).is_empty()));
+    add(&mut w.app);
+    w.app.edit_now(Command::Save);
+    assert!(!w.app.ed.is_modified() && !w.app.nav_unsaved());
+    let own = [w.dir.join("maps/way.json"), w.dir.join("navigation/way.json")];
+    let was = own.each_ref().map(|f| std::fs::read(f).unwrap());
+
+    // Only the navigation is changed: that is unsaved work. The timed one,
+    // on its thread; then the one written at once, over it.
+    add(&mut w.app);
+    assert!(w.app.ed.is_modified() && w.app.nav_unsaved());
+    w.app.autosave.every = Some(std::time::Duration::ZERO);
+    let ctx = w.ctx.clone();
+    w.app.autosave_frame(&ctx);
+    w.app.wait_for_autosave();
+    let kept = w.app.autosave.path(&w.app.root, w.app.ed.path.as_deref());
+    let doc = w.app.nav_doc();
+    assert_eq!(fio_nav::load(&w.dir, &kept).unwrap().as_ref(), Some(&*doc));
+    add(&mut w.app);
+    assert_eq!(w.app.autosave_now(), Some(kept.clone()));
+    let doc = w.app.nav_doc();
+    assert_eq!(doc.meshes[0].nodes.len(), 3);
+    assert_eq!(std::fs::read_dir(w.dir.join("navigation")).unwrap().count(), 2, "one autosave a map, and the user's own");
+    assert_eq!(own.each_ref().map(|f| std::fs::read(f).unwrap()), was);
+
+    // Fio anew: the autosave is a map to open like any other.
+    let mut w = w.restart();
+    assert_eq!(w.app.nav_doc().meshes[0].nodes.len(), 1);
+    w.app.load(crate::loading::Source::File(kept.clone()), crate::loading::Then::Open);
+    assert_eq!(w.app.ed.path.as_ref(), Some(&kept));
+    assert_eq!(w.app.nav_doc(), doc);
+    // One from before autosaves had navigation still opens.
+    std::fs::remove_file(w.dir.join(fio_nav::path_for(&kept).unwrap())).unwrap();
+    let mut w = w.restart();
+    w.app.load(crate::loading::Source::File(kept.clone()), crate::loading::Then::Open);
+    assert!(w.app.ed.path.as_ref() == Some(&kept) && w.app.ed.navigation.is_none() && w.app.ui.nav.broken.is_none());
+
+    // A folder where its file should be: said, once.
+    let mut w = w.restart();
+    add(&mut w.app);
+    std::fs::create_dir_all(w.dir.join(fio_nav::path_for(&kept).unwrap())).unwrap();
+    assert_eq!(w.app.autosave_now(), None);
+    let said = |a: &App| a.ui.console.entries().iter().filter(|e| e.plain().contains("Autosave failed")).count();
+    assert_eq!(said(&w.app), 1);
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+#[test]
+fn a_packages_player_never_sees_it_and_the_games_own_n_wins() {
+    use crate::game_input::Press;
+    use winit::keyboard::KeyCode::{BracketLeft, BracketRight, KeyN};
+    // As the window has them: the game first, then Fio.
+    let press = |a: &mut App, k| (a.game_press(Press::Key(k), false), a.app_key(k, false));
+    let mut w = Window::new("package");
+    let ids = &mut fio_format::ids::OsUuids;
+    assert!(w.app.nav_edit("Add a node", 0, |n| !n.meshes[0].add_node([0.0; 3], ids).is_empty()));
+    w.app.edit_now(Command::Save);
+    let file = w.dir.join("way.fiopak");
+    w.app.export_package(file.clone());
+    let since = std::time::Instant::now();
+    while w.app.ui.export.exporting() {
+        assert!(since.elapsed().as_secs() < 60);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        w.app.poll_export(&w.ctx);
+    }
+    w.app.play_package(&file);
+    assert!(w.app.package.is_some() && w.app.ed.navigation.is_some(), "{}", w.app.ui.status);
+    if !w.app.playing() {
+        w.app.toggle_play();
+    }
+    w.app.grabbed = true;
+    for k in [KeyN, BracketLeft, BracketRight] {
+        assert_eq!(press(&mut w.app, k), (false, false), "{k:?}");
+    }
+    w.app.cmd_nav_show("on");
+    w.app.nav_show_see();
+    assert!(!w.app.ui.nav.show.on);
+
+    // From the editor: N is the navigation's, unless the game lists it.
+    let mut w = w.restart();
+    w.app.toggle_play();
+    w.app.grabbed = true;
+    assert_eq!(press(&mut w.app, KeyN), (false, true));
+    assert!(w.app.ui.nav.show.on);
+    let map = MAP.replace("\"primary\": true", "\"primary\": true, \"game_keys\": \"N\"");
+    std::fs::write(w.dir.join("maps/way.json"), map).unwrap();
+    let mut w = w.restart();
+    w.app.toggle_play();
+    w.app.grabbed = true;
+    let mut s = w.app.session.take().unwrap();
+    w.app.feed_game_keys(&mut s, true);
+    w.app.session = Some(s);
+    assert!(w.app.game_press(Press::Key(KeyN), false), "the game's alone: Fio is not asked");
+    assert!(!w.app.ui.nav.show.on);
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
