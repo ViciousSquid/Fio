@@ -1084,3 +1084,6 @@ plays as before.
   the patrol's own steps, before a patrol and after a fight; arrival is within
   24 units of a spot or PathNode (which fires `OnMonsterArrived`), 96 of
   anything else. No pathfinding.
+* **Checked against Python**: every recorded session still agrees, but for the
+  value `OnSpawn` has now, which the comparisons allow for (`io_table.rs`,
+  `gui_screens.rs`), and two tooltips (`io_registry.rs`).
