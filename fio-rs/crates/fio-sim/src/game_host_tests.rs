@@ -150,6 +150,47 @@ fn game_part(save: &Map) -> Option<&Value> {
     save.get("runtime")?.get("rust")?.get("game")
 }
 
+/// The stores an earlier session left are there for the first output and as
+/// the game's code starts; what another LogicState held is that one's.
+#[test]
+fn stores_kept_from_another_session_are_there_from_the_start() {
+    let more = r#",{"type":"logic_state","pos":[0,0,0],"properties":{"type":"logic_state","name":"twin","id":"s-twin","store_name":"game_notes","initial_data":{"kills":9}}}"#;
+    let mut w = world(more);
+    let mut kept = crate::index::KeptStores::default();
+    let mut notes = fio_logic::values::StateMap::new();
+    notes.insert("kills", fio_logic::StateValue::Int(3));
+    kept.registry.set("game_notes", notes.clone());
+    kept.registry.set("elsewhere", notes);
+    let start = |w: &mut World, kept: &crate::index::KeptStores| {
+        PlaySession::start_with_stores(w, &crate::assets::default_project_root(), &mut Default::default(), None, kept).unwrap()
+    };
+    let mut s = start(&mut w, &kept);
+    let game = Script {
+        start: |h, said| {
+            for (who, key) in [("s-notes", "kills"), ("s-notes", "spawned"), ("s-twin", "kills")] {
+                say(said, format!("{:?}", h.property(who, key)));
+            }
+        },
+        ..script()
+    };
+    let said = game.said.clone();
+    s.game = Some(Box::new(game));
+    run(&mut s, &mut w, 1);
+    assert_eq!(told(&said), [r#"Some("3")"#, r#"Some("here")"#, r#"Some("3")"#]);
+    let left = s.kept_stores(&w);
+    assert!(left.registry.contains("elsewhere"), "one no LogicState of this world shows");
+    assert_eq!(left.own["s-notes"].len(), 2);
+    // (It took the store as Play began, before the start's output.)
+    assert_eq!(left.own["s-twin"].len(), 1);
+    s.stop(&mut w);
+    // In the same world each has what it had; in another, its store's.
+    let s = start(&mut w, &left);
+    assert_eq!(s.kept_stores(&w).own["s-twin"].len(), 1);
+    s.stop(&mut w);
+    let s = start(&mut w, &left.to_next_world());
+    assert_eq!(s.kept_stores(&w).own["s-twin"].len(), 2);
+}
+
 #[test]
 fn events_come_in_order_and_what_its_own_calls_raise_a_tick_later() {
     let mut w = world("");

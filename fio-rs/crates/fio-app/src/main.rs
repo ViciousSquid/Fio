@@ -231,6 +231,11 @@ pub(crate) struct App {
     /// The PlayerStart the next Play starts at (a level change's
     /// destination spawn; none: the map's primary).
     pub(crate) next_spawn: Option<String>,
+    /// The stores a level change takes along, for the Play that starts next.
+    pub(crate) next_stores: Option<fio_sim::index::KeptStores>,
+    /// The LogicState values as Stop left them, when it does not restore the
+    /// world: the open world's next Play has them.
+    pub(crate) stores: fio_sim::index::KeptStores,
     /// Whether the console command being run is the map's own.
     pub(crate) map_command: bool,
     /// The view as it was before the map's commands changed it.
@@ -796,6 +801,8 @@ impl App {
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
             let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            // `_reset_logic_state_stores()`, unless the world is kept too.
+            self.stores = if restore { Default::default() } else { s.kept_stores(&self.ed.world) };
             self.game_code.data = None;
             if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
@@ -848,8 +855,19 @@ impl App {
             self.ed.world.physics_off = !self.ui.settings.prefs.physics;
             // The logic's `debug_log` lines go to the console.
             self.ed.world.log_io = true;
-            self.session =
-                PlaySession::start_prepared_at(&mut self.ed.world, &self.root, &mut self.ed.grid_prep, self.next_spawn.take().as_deref());
+            // A Play the user starts is a new game, where Stop restores the
+            // world; one that goes on in another world never is.
+            if self.ui.settings.prefs.restore_world {
+                self.stores = Default::default();
+            }
+            let stores = self.next_stores.take();
+            self.session = PlaySession::start_with_stores(
+                &mut self.ed.world,
+                &self.root,
+                &mut self.ed.grid_prep,
+                self.next_spawn.take().as_deref(),
+                stores.as_ref().unwrap_or(&self.stores),
+            );
             self.nav_to_play();
             self.stream_play();
             self.plugins_to_play();
@@ -2021,6 +2039,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         ed,
         root,
         next_spawn: None,
+        next_stores: None,
+        stores: Default::default(),
         map_command: false,
         view_hold: None,
         each: None,
@@ -2517,6 +2537,8 @@ fn main() {
         ed,
         root,
         next_spawn: None,
+        next_stores: None,
+        stores: Default::default(),
         map_command: false,
         view_hold: None,
         each: None,
