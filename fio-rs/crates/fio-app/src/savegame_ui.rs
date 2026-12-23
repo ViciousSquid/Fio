@@ -418,16 +418,42 @@ impl App {
     }
 
     /// `_map_save_name`: the slot a map's own `save` writes and its `load`
-    /// reads, `map-<map>-<name>`; `None` when it would be one too many.
+    /// reads, `loose-<map>-<hash>-<name>`; `None` when it would be one too
+    /// many. The hash is of where the map is, so that two of one name do not
+    /// share a slot. They did (`map-<map>-<name>`), and what was saved then
+    /// is still loaded until there is a new one; it is never written to.
     fn map_save_name(&mut self, dir: &Path, name: &str, writing: bool) -> Option<String> {
         let prefix = self.map_prefix();
         // (`a:b` is no file of its own on Windows but a stream hidden in the
         // file `a`, and what a map calls a slot may be anything.)
         let name: String = name.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).take(100).collect();
-        self.slot_of(dir, &prefix, &name, writing.then_some(("map", MAX_MAP_SAVES)))
+        let slot = self.slot_of(dir, &prefix, &name, writing.then_some(("map", MAX_MAP_SAVES)))?;
+        Some(if writing { slot } else { self.or_older(dir, slot, &name) })
     }
 
-    fn map_prefix(&self) -> String {
+    /// `slot`, or when that is not there the open map's own `name`, by the
+    /// newer or the older of its names, when that is.
+    fn or_older(&self, dir: &Path, slot: String, name: &str) -> String {
+        let there = |slot: &String| self.save_exists(&dir.join(format!("{slot}{SAVE_EXT}")));
+        if there(&slot) {
+            return slot;
+        }
+        let mine = [self.map_prefix(), format!("map-{}-", self.map_stem())];
+        mine.into_iter().map(|p| format!("{p}{name}")).find(there).unwrap_or(slot)
+    }
+
+    pub(crate) fn map_prefix(&self) -> String {
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let path = self.ed.path.as_deref().map(real).unwrap_or_default();
+        // From the project's folder, when it is in it: that may be moved.
+        let place = path.strip_prefix(real(&self.root)).unwrap_or(&path);
+        let place: Vec<_> = place.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+        let hash = fio_sim::sha256::sha256_hex(place.join("/").as_bytes());
+        format!("loose-{}-{}-", self.map_stem(), &hash[..8])
+    }
+
+    /// The open map's name as part of a file's.
+    fn map_stem(&self) -> String {
         let map = self.ed.path.as_deref().map(file_name).unwrap_or_default();
         let stem = map.rsplit_once('.').map_or(map.as_str(), |(s, _)| s);
         let stem = if stem.is_empty() { "untitled" } else { stem };
@@ -440,9 +466,7 @@ impl App {
     /// before, when the game has none of that name.
     fn game_save_name(&mut self, game: &Game, dir: &Path, name: &str, writing: bool) -> Option<String> {
         let slot = self.slot_of(dir, &game.prefix(), &slot_name(name), writing.then_some(("game", MAX_GAME_SAVES)))?;
-        let there = |slot: &str| self.save_exists(&dir.join(format!("{slot}{SAVE_EXT}")));
-        let old = format!("{}{name}", self.map_prefix());
-        Some(if !writing && !there(&slot) && there(&old) { old } else { slot })
+        Some(if writing { slot } else { self.or_older(dir, slot, name) })
     }
 
     /// `<prefix><name>`; `None` when, to write it, `whose` would have more
@@ -534,8 +558,8 @@ impl App {
         let in_game = self.playing().then(|| {
             let whose = match from_map {
                 false => Whose::Mine,
-                true if file_name(&path).starts_with("map-") => Whose::Map,
-                true => Whose::Game,
+                true if file_name(&path).starts_with("game-") => Whose::Game,
+                true => Whose::Map,
             };
             (whose, origin)
         });

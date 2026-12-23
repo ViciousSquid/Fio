@@ -135,17 +135,20 @@ fn what_goes_wrong_is_said() {
 fn map_logic_keeps_to_its_own_slots() {
     let mut a = app("maplogic");
     a.toggle_play();
+    let own = a.map_prefix();
+    let hash = own.strip_prefix("loose-one-").and_then(|h| h.strip_suffix('-')).unwrap();
+    assert!(hash.len() == 8 && hash.chars().all(|c| c.is_ascii_hexdigit()), "{own}");
     run(&mut a, "qs");
     let mine = std::fs::read(file(&a, "quicksave.fiosave")).unwrap();
-    has(&from_map(&mut a, &["quicksave"]), "[Info] Saved play session to 'map-one-quicksave.fiosave' (full)");
+    has(&from_map(&mut a, &["quicksave"]), &format!("[Info] Saved play session to '{own}quicksave.fiosave' (full)"));
     assert_eq!(std::fs::read(file(&a, "quicksave.fiosave")).unwrap(), mine);
-    assert_eq!(from_map(&mut a, &["load mine"]), ["[Error] load: save not found: map-one-mine.fiosave"]);
+    assert_eq!(from_map(&mut a, &["load mine"]), [format!("[Error] load: save not found: {own}mine.fiosave")]);
     // All asked at once: those still being written count.
     let names: Vec<String> = (0..16).map(|i| format!("save s{i}")).collect();
     let lines = from_map(&mut a, &names.iter().map(String::as_str).collect::<Vec<_>>());
     has(&lines, "[Error] save: this map already keeps 16 saves; 's15' was not written.");
-    has(&from_map(&mut a, &["save s3.fiosave"]), "[Info] Saved play session to 'map-one-s3.fiosave' (full)");
-    assert!(!file(&a, "map-one-s15.fiosave").exists());
+    has(&from_map(&mut a, &["save s3.fiosave"]), &format!("[Info] Saved play session to '{own}s3.fiosave' (full)"));
+    assert!(!file(&a, &format!("{own}s15.fiosave")).exists());
 }
 
 /// Commands queued together run in order: the load waits for the save, and
@@ -160,7 +163,8 @@ fn commands_after_a_load_wait_for_it() {
     from_map(&mut a, &["load here", "set lamp intensity 9"]);
     assert_ne!(intensity(&mut a), was);
     // Stopping first drops the load.
-    a.console_submit("load map-one-here");
+    let here = format!("load {}here", a.map_prefix());
+    a.console_submit(&here);
     a.toggle_play();
     a.poll_saves(true);
     assert!(!a.playing() && !a.load_pending());
@@ -336,4 +340,59 @@ fn the_speeds_are_saved() {
     run(&mut a, "speed !player 1");
     run(&mut a, "ql");
     assert_eq!(speeds(&a), (2.0, 0.5));
+}
+
+/// Two maps of one name, in two folders, have each their own slots; what was
+/// saved when they shared them is still found, and stays as it was.
+#[test]
+fn maps_of_one_name_do_not_share_their_slots() {
+    let mut a = app("samename");
+    let other = a.root.join("maps/far/one.json");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::write(&other, MAP).unwrap();
+    let to = |a: &mut App, path: &std::path::Path| {
+        if a.playing() {
+            a.toggle_play();
+        }
+        a.ed = open(path);
+        a.after_load();
+        a.toggle_play();
+    };
+    let here = a.root.join("maps/one.json");
+    to(&mut a, &here);
+    let was = intensity(&mut a);
+    // From before: both read it.
+    run(&mut a, "set lamp intensity 7");
+    let seven = intensity(&mut a);
+    run(&mut a, "save map-one-x");
+    let old = std::fs::read(file(&a, "map-one-x.fiosave")).unwrap();
+    for path in [&other, &here] {
+        to(&mut a, path);
+        assert_eq!(intensity(&mut a), was);
+        has(&from_map(&mut a, &["load x"]), "[Info] Loaded play session from 'map-one-x.fiosave'");
+        assert_eq!(intensity(&mut a), seven);
+    }
+    // Each saves its own, and the old one stays.
+    from_map(&mut a, &["set lamp intensity 3", "save x"]);
+    let three = intensity(&mut a);
+    to(&mut a, &other);
+    has(&from_map(&mut a, &["load x"]), "[Info] Loaded play session from 'map-one-x.fiosave'");
+    from_map(&mut a, &["set lamp intensity 5", "save x"]);
+    let five = intensity(&mut a);
+    for (path, its) in [(&here, &three), (&other, &five)] {
+        to(&mut a, path);
+        from_map(&mut a, &["load x"]);
+        assert_eq!(&intensity(&mut a), its);
+    }
+    assert_eq!(std::fs::read(file(&a, "map-one-x.fiosave")).unwrap(), old);
+    assert_eq!(std::fs::read_dir(a.root.join("saves")).unwrap().count(), 3);
+    // The project's folder may move.
+    let moved = a.root.with_extension("moved");
+    let _ = std::fs::remove_dir_all(&moved);
+    a.toggle_play();
+    std::fs::rename(&a.root, &moved).unwrap();
+    let mut a = headless_app(open(&moved.join("maps/one.json")), moved);
+    a.toggle_play();
+    from_map(&mut a, &["load x"]);
+    assert_eq!(intensity(&mut a), three);
 }

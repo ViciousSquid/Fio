@@ -227,12 +227,18 @@ fn a_game_keeps_thirty_two_saves() {
 fn a_maps_old_slots_are_still_found() {
     let mut a = app("old", false);
     from_map(&mut a, &["set lamp1 intensity 7", "save x"]);
-    assert_eq!(files(&a), ["map-one-x.fiosave"]);
+    let slot = format!("{}x.fiosave", a.map_prefix());
+    assert_eq!(files(&a), [slot.clone()]);
     std::fs::create_dir_all(a.root.join("game")).unwrap();
     std::fs::write(a.root.join(fio_game::CODE_PATH), b"\0asm\x01\0\0\0").unwrap();
     from_map(&mut a, &["set lamp1 intensity 2"]);
     has(&from_map(&mut a, &["load x"]), "Loaded play session from 'map-one-x.fiosave'");
     assert_eq!(prop(&a, "lamp1", "intensity"), Some(7.0));
+    has(&from_map(&mut a, &["load x"]), &format!("Loaded play session from '{slot}'"));
+    assert_eq!(prop(&a, "lamp1", "intensity"), Some(7.0));
+    // By the name they had before that.
+    std::fs::rename(a.root.join("saves").join(&slot), a.root.join("saves/map-one-x.fiosave")).unwrap();
+    from_map(&mut a, &["set lamp1 intensity 2"]);
     // Another game's map of the same name.
     let old = a.root.join("saves/map-one-x.fiosave");
     let mine = std::fs::read_to_string(&old).unwrap();

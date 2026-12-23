@@ -153,7 +153,7 @@ fn a_maps_saves_are_plain_files_and_do_not_pile_up() {
     a.poll_saves(true);
     let mut names: Vec<_> = std::fs::read_dir(a.root.join("saves")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
-    assert_eq!(names, ["map-one-CON.fiosave", "map-one-a_b.fiosave", "map-one-x_y.fiosave"]);
+    assert_eq!(names, ["CON", "a_b", "x_y"].map(|n| format!("{}{n}.fiosave", a.map_prefix())));
     for _ in 0..200 {
         a.console_command("save again", true);
     }
