@@ -823,6 +823,11 @@ have Python's labels, ranges and help (`fio-app::plugins`).
   against Python). Bots, matches and LAN are the Multiplayer row's.
 * **Big World**: Enabled off makes the whole map active; the debug overlay
   (counts, cells round the player) when the map's settings ask for it.
+* **A cutscene has the 3D view** (`CutsceneState::eye`, `place_camera_of`;
+  until 2026-12-23 Play stayed at the player's eye). Its camera moves on
+  between ticks, and a cut goes there at once. **Deviation:** a camera on a
+  path, or with a "look at", looks where it is meant to; Python draws that
+  angle with X and Z changed over.
 * One Big World Settings and one Deathmatch Settings a map: a second is
   refused, and the one there is selected.
 
