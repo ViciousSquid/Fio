@@ -19,10 +19,10 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | `health` | | int | `100` | Hit points. |
 | `damage` | | int | `10` | Damage per attack. |
 | `sprite_width`, `sprite_height` | | int | `128`, `192` (human); `160`, `160` (flying) | Sprite size in world units. |
-| `sight` | **Hearing range** | int | `512` (set when the AI group is first shown) | How far the monster hears noises (further while it is alerted). Sight is the fixed `MONSTER_SIGHT_RANGE`, below. The eye button previews the radius in the viewports. |
-| `can_hear` | **Can hear gunfire** | bool | `false` | Lets the monster hear player noises (see below). |
+| `sight` | **Hearing** | int | `512` (set when the AI tab is first shown) | How far the monster hears noises (further while it is alerted). Sight is the fixed `MONSTER_SIGHT_RANGE`, below. The eye button previews the radius in the viewports. |
+| `can_hear` | **Hears gunfire** | bool | `false` | Lets the monster hear player noises (see below). |
 | `team` | **Team** | string | empty | Whose side the monster is on. **(none)**: attacks the player, and takes no side among monsters (it turns on one that hurts it). **1**, **2**, **3**: attacks monsters of every other team, and the player when none is near. **player** (*new in 4.0*): on the player's side. It never attacks the player and fights the monsters that do: those of other teams and those of none, but not **Non-hostile** ones. The player's shots pass it by and its own do the player no harm, though an explosion hurts it. With nobody to fight it patrols, or stays at its post and comes back to it after a fight; it does not follow the player. (In 3.x **player** is a team like 1, 2 and 3, and attacks the player too.) |
-| `wake_on_sight` | **Wake when sees enemy** | bool | `true` | Wakes when an enemy comes within sight range: the player, or a monster of an enemy team. For a monster of team **player** that is a hostile monster, not the player. (3.x calls it **Wake when sees player**.) |
+| `wake_on_sight` | **Wakes on sight** | bool | `true` | Wakes when an enemy comes within sight range: the player, or a monster of an enemy team. For a monster of team **player** that is a hostile monster, not the player. (3.x calls it **Wake when sees player**.) |
 | `awake` | | bool | `false` | Starts awake. |
 | `triggered` | **Trigger** | bool | `false` | Starts dormant and waits for a `Wake` input. |
 | `dead` | **Dead** | bool | `false` | Placed dead at world start. |
@@ -31,7 +31,7 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | `patrol_mode` | **Patrol Mode** | `loop` / `ping_pong` / `once` | `loop` | `loop` wraps back to the first node, `ping_pong` reverses at each end, `once` holds at the last node. |
 | `portal_aware` | **Portal awareness** | bool | `false` | A PathNode the monster sees only through an open [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) pair is walked to through that pair. |
 
-**Hearing range**, **Can hear gunfire**, **Team**, **Projectile Sprite** (flying monsters), **Patrol** and its rows are in the **AI** group. **Trigger**, **Wake when sees enemy**, **Dead**, **Non-hostile** and **Portal awareness** are in the **Behaviour Flags** group.
+*In 4.0* these are on the monster's **AI** tab, beside **General** in the Property Editor, in the groups **Senses**, **Side**, **Patrol**, **At Start**, **Supplies** and **Inventory**. **Projectile Sprite** (flying monsters) is on **General**, with how the monster looks.
 
 | Key | Label | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
@@ -50,7 +50,7 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | `ammo` | **Ammo** | int | `20` | The shots it begins with, and the most it can carry. Shown with **Limited ammo**. |
 | `takes_health` | **Collects health** | bool | `false` | Takes health pickups it walks over when it is hurt. |
 | `takes_ammo` | **Collects ammo** | bool | `false` | Takes ammo pickups it walks over when it has fired some. Shown with **Limited ammo**. |
-| `seeks_pickups` | **Looks for pickups when low** | bool | `false` | At half its health, or a quarter of its ammo, it breaks off and walks to the nearest pickup it can see and collect. |
+| `seeks_pickups` | **Seeks pickups** | bool | `false` | At half its health, or a quarter of its ammo, it breaks off and walks to the nearest pickup it can see and collect. |
 
 - A monster takes only what it needs, and never ends with more than it began with. It leaves pickups taken with the use key, and keys and weapons unless its inventory is set to take them.
 - It walks in a straight line to a pickup it can see. It does not find its way round walls, and gives up on one it cannot reach.
@@ -69,11 +69,11 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | `inventory` | the list | object | none | What it begins with: names and how many. **Add** offers the weapons and keys; **Other...** takes any name you like (`gold`, `old map`). |
 | `uses_weapons` | **Weapons** | bool | `false` | Picks up weapons it walks over, and chooses among those it carries. Walking monsters only. |
 | `takes_keys` | **Collects keys** | bool | `false` | Takes keys it walks over. |
-| `drops_items` | **Drops what it carries when it dies** | bool | `false` | Its weapons, keys and ammo are left as pickups. |
+| `drops_items` | **Drops items** | bool | `false` | When it dies, its weapons, keys and ammo are left as pickups. |
 
 - **Weapons.** For each shot it takes the best weapon for the distance and the ammo it has: the shotgun close to, rockets further off. It never fires a rocket where the blast would reach itself. The pistol needs no ammo, as for the player. With no weapon it attacks as any monster does.
 - **Damage.** A pistol does the monster's own **Damage**. A shotgun does 3 times that. A rocket does twice that where it strikes, and up to 4 times that in its blast.
-- With **Looks for pickups when low** on, a monster with no weapon goes for one it can see.
+- With **Seeks pickups** on, a monster with no weapon goes for one it can see.
 - **Keys.** A monster with a door's key opens that door, and keeps the key. A locked door stays shut to it. The names are `blue_key`, `red_key` and `yellow_key`.
 - **Ammo.** With **Limited ammo** on, its shots are the item `ammo`.
 - An item you named yourself has no pickup, so it stays with the body. `TakeItem` can take it from there.
@@ -105,7 +105,7 @@ An awake monster reacts to what it notices, and an icon over its head shows what
 
 Things that start an investigation:
 
-- a player noise (gunfire, a splash, a portal transit, an explosion), if **Can hear gunfire** is ticked and the noise is within its hearing range (the **Hearing range** value, scaled by how loud the noise is) along a clear line;
+- a player noise (gunfire, a splash, a portal transit, an explosion), if **Hears gunfire** is ticked and the noise is within its hearing range (the **Hearing range** value, scaled by how loud the noise is) along a clear line;
 - a shout from a monster that has just spotted the player (shouts do not chain);
 - a dead monster seen while patrolling or investigating (once per body; the look-around lasts longer);
 - another monster dying in view;
