@@ -162,3 +162,98 @@ fn a_maps_saves_are_plain_files_and_do_not_pile_up() {
     assert!(!dir.join("x").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Every command, property and input a map may use, with values no map
+/// should have, on maps of every kind of thing: nothing panics.
+fn fuzz(maps: &[&str], rounds: usize, seed: u64) -> std::collections::BTreeMap<String, String> {
+    use std::sync::{Arc, Mutex};
+    let mut rng = seed;
+    let mut any = move |n: usize| {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng % n as u64) as usize
+    };
+    let project = fio_sim::assets::default_project_root();
+    let mut faults = std::collections::BTreeMap::new();
+    let at = Arc::new(Mutex::new(String::new()));
+    let hook = std::panic::take_hook();
+    let seen = at.clone();
+    std::panic::set_hook(Box::new(move |i| *seen.lock().unwrap() = i.to_string().replace('\n', " ")));
+    const ODD: [&str; 36] = [
+        "", "0", "-1", "1", "nan", "inf", "-inf", "1e308", "-1e308", "1e-320", "9223372036854775807", "-9223372036854775808", "1e39",
+        "2147483648", "4294967296", "true", "false", "[]", "{}", "null", "[1]", "[1,2,3]", "[nan,nan,nan]", "[1e308,1e308,1e308]", "[-1,-1,-1]",
+        "0 0 0", "1e300 1e300 1e300", "nan nan nan", "\u{0}", "é漢🙂", "../../x.png", "\"", "x=y", "!player", "[[[[]]]]", "0.0000001",
+    ];
+    for name in maps {
+        let doc = fio_json::parse_bytes(&std::fs::read(project.join("maps").join(name)).unwrap()).unwrap();
+        let fresh = || {
+            let ed = Editor::load_doc(&doc, fio_editor::default_registry(Some(&project)), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
+            let mut a = headless_app(ed, project.clone());
+            a.toggle_play();
+            a
+        };
+        let mut a = fresh();
+        if a.session.is_none() {
+            continue;
+        }
+        let registry = crate::props_ui::io_registry();
+        for _ in 0..rounds {
+            let w = &a.ed.world;
+            let (b, t) = (w.brushes.len(), w.things.len());
+            let n = any(b + t);
+            let (record, id) = if n < b { (&w.brushes.records[n], w.brushes.ids[n].to_string()) } else { (&w.things.props[n - b], w.things.ids[n - b].to_string()) };
+            let keys: Vec<String> = record.keys().map(|k| k.to_string()).collect();
+            let kind = if n < b { "door".to_string() } else { w.things.kind[n - b].to_string() };
+            let odd = ODD[any(ODD.len())];
+            let line = match any(4) {
+                0 | 1 if !keys.is_empty() => format!("setprop {id} {} {odd}", keys[any(keys.len())]),
+                2 => {
+                    let inputs = registry.get_input_names(&kind);
+                    if inputs.is_empty() { continue }
+                    format!("fire {id} {} {odd}", inputs[any(inputs.len())])
+                }
+                _ => {
+                    let c = fio_logic::commands::MAP_MAY[any(fio_logic::commands::MAP_MAY.len())];
+                    if ["map", "load", "save", "quick", "q", "each"].iter().any(|p| c.starts_with(p)) {
+                        continue;
+                    }
+                    match any(3) {
+                        0 => format!("{c} {odd}"),
+                        1 => format!("{c} {id} {odd}"),
+                        _ => format!("{c} {id} {odd} {}", ODD[any(ODD.len())]),
+                    }
+                }
+            };
+            let bad = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                a.console_command(&line, true);
+                a.play_frame(1.0 / 60.0);
+            }))
+            .is_err();
+            let ended = a.session.is_none();
+            if bad || ended {
+                let why = at.lock().unwrap().clone();
+                if !why.is_empty() {
+                    faults.entry(why.split(" at ").nth(1).unwrap_or(&why).chars().take(160).collect()).or_insert(format!("{name}: {line}"));
+                }
+                at.lock().unwrap().clear();
+                a = fresh();
+            }
+        }
+    }
+    std::panic::set_hook(hook);
+    faults
+}
+
+#[test]
+#[ignore = "long: FIO_FUZZ=rounds"]
+fn odd_values_on_shipped_maps_for_long() {
+    let rounds = std::env::var("FIO_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(2_000);
+    let seed = std::env::var("FIO_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let maps = ["Simple_Map_Test.json", "Key_Test.json", "Glass_Test.json", "Spawner_Test.json", "Speaker_Test.json", "Portal_Test.json", "Elevator_Test.json", "Email_Terminals_Test.json", "Light_Test.json", "Fog_Test.json", "MonsterTest.json", "Terrain_Test_small.json"];
+    let faults = fuzz(&maps, rounds, seed);
+    for (at, how) in &faults {
+        println!("FAULT {at}\n   {how}");
+    }
+    assert!(faults.is_empty());
+}
