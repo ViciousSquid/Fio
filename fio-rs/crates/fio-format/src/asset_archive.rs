@@ -209,6 +209,8 @@ pub fn admit(entries: &[ZipEntry], kind: Kind) -> Result<Admitted, String> {
                     seen.insert(casefold(&name));
                     out.members.push((name, i));
                 }
+                // (`pack_maps` reads them.)
+                _ if crate::pack_maps::map_name(&e.name).is_some() => {}
                 _ => out.skipped += 1,
             },
             // Checked as a whole when it was opened (`crate::package`); only

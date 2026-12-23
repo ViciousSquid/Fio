@@ -90,9 +90,8 @@ fn compare(name: &str, dir: &Path) -> Option<String> {
 fn every_map_is_and_plays_the_same_from_a_package() {
     let dir = std::env::temp_dir().join(format!("fio-transfer-play-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut maps: Vec<String> = std::fs::read_dir(repo().join("maps")).unwrap().filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
-    maps.retain(|n| n.ends_with(".json"));
-    maps.sort();
+    let files = fio_format::pack_maps::files(&repo().join("maps"));
+    let maps: Vec<String> = files.iter().filter_map(|p| p.file_name()?.to_str().map(str::to_string)).collect();
     assert!(maps.len() > 30);
     let bad: Vec<String> = maps.iter().filter_map(|m| Some(format!("{m}: {}", compare(m, &dir)?))).collect();
     std::fs::remove_dir_all(&dir).unwrap();

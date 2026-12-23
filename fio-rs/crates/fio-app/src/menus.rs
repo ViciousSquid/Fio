@@ -564,7 +564,7 @@ impl App {
 
     fn recent_list(&self) -> Vec<String> {
         let text = fio_app::settings::read_ini(&self.ui.settings.path);
-        fio_app::settings::recent_files(&text).into_iter().filter(|p| std::path::Path::new(p).exists()).collect()
+        fio_app::settings::recent_files(&text).into_iter().filter(|p| fio_format::pack_maps::is_file(p.as_ref())).collect()
     }
 
     fn recent_menu(&mut self, ui: &mut egui::Ui) {

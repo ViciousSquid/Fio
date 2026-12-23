@@ -16,13 +16,8 @@ fn held() -> Held {
 
 fn maps() -> Vec<PathBuf> {
     let dir = fio_diff::workspace_root().join("../maps");
-    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
-        .unwrap()
-        .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() < 3_000_000))
-        .collect();
-    out.sort();
+    let mut out = fio_format::pack_maps::files(&dir);
+    out.retain(|p| fio_format::pack_maps::size_and_time(p).is_some_and(|(len, _)| len < 3_000_000));
     out
 }
 

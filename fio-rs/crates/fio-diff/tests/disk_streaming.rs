@@ -537,7 +537,7 @@ fn hard_map() -> Value {
     );
 
     // A tilted block's planes, as a map has them.
-    let office = std::fs::read(root().join("maps/Office_Floor.json")).unwrap();
+    let office = fio_format::pack_maps::read(&root().join("maps/Office_Floor.json")).unwrap();
     let office = fio_json::parse_bytes(&office).unwrap();
     let angled = office.get("brushes").unwrap().as_array().unwrap();
     let angled: Vec<&Value> = angled
@@ -809,7 +809,7 @@ fn damaged_in_play(tag: &str, open: impl Fn(&mut Value)) {
 #[test]
 fn the_shipped_streamed_maps_play_the_same_from_the_disk() {
     let load = |n: &str| {
-        fio_json::parse_bytes(&std::fs::read(root().join(format!("maps/{n}.json"))).unwrap())
+        fio_json::parse_bytes(&fio_format::pack_maps::read(&root().join(format!("maps/{n}.json"))).unwrap())
             .unwrap()
     };
     let path = vec![

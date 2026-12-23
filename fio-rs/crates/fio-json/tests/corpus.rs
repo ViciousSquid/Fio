@@ -23,18 +23,10 @@ fn layouts() -> Vec<DumpOptions> {
 #[test]
 fn shipped_maps_round_trip_byte_identical() {
     let dir = repo_root().join("maps");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        eprintln!("no maps directory at {}; skipping", dir.display());
-        return;
-    };
     let mut checked = 0;
     let mut failures = Vec::new();
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let bytes = std::fs::read(&path).unwrap();
+    for path in fio_format::pack_maps::files(&dir) {
+        let bytes = fio_format::pack_maps::read(&path).unwrap();
         let value = parse_bytes(&bytes).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         let text = String::from_utf8_lossy(&bytes);
         let text = text.trim_end_matches('\n');

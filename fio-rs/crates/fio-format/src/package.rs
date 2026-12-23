@@ -339,7 +339,7 @@ pub fn collect_map_dependencies(root: &Path, map_path: &Path, collected: &mut BT
 /// project; Rust-only).
 pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &mut BTreeSet<PathBuf>, errors: &mut Vec<String>) {
     let abs = std::path::absolute(map_path).unwrap_or_else(|_| map_path.to_path_buf());
-    if collected.contains(&abs) || !abs.is_file() {
+    if collected.contains(&abs) || !crate::pack_maps::is_file(&abs) {
         return;
     }
     // Each file once, however it is written: maps in folders that name each
@@ -351,7 +351,7 @@ pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &m
     }
     collected.insert(abs.clone());
     let shown = abs.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let doc = match std::fs::read(&abs).ok().and_then(|b| fio_json::parse_bytes(&b).ok()) {
+    let doc = match crate::pack_maps::read(&abs).ok().and_then(|b| fio_json::parse_bytes(&b).ok()) {
         Some(Value::Object(m)) => m,
         _ => {
             errors.push(format!("Could not read {}", abs.display()));
@@ -373,7 +373,7 @@ pub fn collect_with(root: &Path, own: &[PathBuf], map_path: &Path, collected: &m
         }
         let base_dir = abs.parent().unwrap_or(root);
         let candidates = [maps_root.join(&target), root.join(&target), base_dir.join(&target)];
-        match candidates.iter().find(|c| inside(c, &maps_root) && c.is_file()) {
+        match candidates.iter().find(|c| inside(c, &maps_root) && crate::pack_maps::is_file(c)) {
             Some(c) => collect_with(root, own, c, collected, errors),
             None if Path::new(&target).components().all(|c| matches!(c, std::path::Component::Normal(_)))
                 && own.iter().any(|d| file_in(d, &target).is_some()) =>

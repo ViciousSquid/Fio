@@ -557,9 +557,7 @@ fn a_build_overtaken_by_an_edit_is_dropped() {
 #[test]
 #[ignore = "timing"]
 fn build_times() {
-    let maps = std::fs::read_dir(workspace_root().join("../maps")).unwrap();
-    let mut maps: Vec<_> = maps.map(|m| m.unwrap().path()).collect();
-    maps.sort();
+    let maps = fio_format::pack_maps::files(&workspace_root().join("../maps"));
     for map in maps
         .iter()
         .filter(|m| m.extension().is_some_and(|e| e == "json"))

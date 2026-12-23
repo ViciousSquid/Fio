@@ -16,7 +16,7 @@ pub struct Mesh {
 }
 
 pub fn load_world(path: &str) -> Result<World, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let bytes = fio_format::pack_maps::read(path.as_ref()).map_err(|e| format!("{path}: {e}"))?;
     let doc = fio_json::parse_bytes(&bytes).map_err(|e| format!("{path}: {e:?}"))?;
     load_doc(&doc)
 }

@@ -22,6 +22,7 @@ The per-user folder is `~/Library/Application Support/Fio` on macOS, `%APPDATA%\
 - A value that cannot be read (`font_size = big`) counts as absent: the default is used.
 - 4.0 changes the one line a setting is on, or adds the line to its section; comments, order and keys it does not know stay as they are.
 - Every save writes a temporary file and swaps it in, so a failed write never leaves the file truncated.
+- *In 4.0* a damaged file, with no settings in it that can be read, is set aside as `settings.ini.corrupt` and the console says so. Fio starts with the defaults.
 
 *In 4.0* nothing set in the Settings window needs a restart: it takes effect when the Settings window is closed with **OK**, or at once when set from a menu, the bottom bar or the console.
 

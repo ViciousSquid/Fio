@@ -279,8 +279,7 @@ fn repo() -> PathBuf {
 fn parts() -> Parts {
     let mut p = Parts { brushes: Vec::new(), things: Vec::new() };
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    let mut names: Vec<_> = std::fs::read_dir(repo().join("maps")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
-    names.sort();
+    let names = fio_format::pack_maps::files(&repo().join("maps"));
     for path in names {
         let ed = Editor::open(path.to_str().unwrap(), fio_editor::default_registry(None), EntityContext::deterministic()).unwrap();
         let level = ed.level_data();

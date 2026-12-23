@@ -890,6 +890,9 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
     }
     let mut out = Vec::new();
     walk(root, &root.join(dir), exts, &mut out);
+    if dir == "maps" {
+        out.extend(fio_format::pack_maps::in_folder(&root.join(dir)).into_iter().map(|n| format!("maps/{n}")));
+    }
     // And the user's own, which a built Fio keeps elsewhere.
     if let Some(own) = fio_format::user_files::dir(root) {
         walk(&own, &own.join(dir), exts, &mut out);
@@ -3171,12 +3174,12 @@ pub fn start_names(root: &std::path::Path, target_map: &str) -> Vec<String> {
     type Kept = Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>;
     static KEPT: Mutex<Kept> = Mutex::new(None);
     let Some(path) = fio_sim::io_host::map_path(target_map).map(|p| fio_format::user_files::join(root, p)) else { return Vec::new() };
-    let Ok(when) = std::fs::metadata(&path).and_then(|m| m.modified()) else { return Vec::new() };
+    let Some((_, Some(when))) = fio_format::pack_maps::size_and_time(&path) else { return Vec::new() };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, names)) = kept.as_ref().filter(|(p, w, _)| *p == path && *w == when) {
         return names.clone();
     }
-    let names = std::fs::read(&path).ok().and_then(|b| fio_json::parse_bytes(&b).ok()).map(|doc| starts_in(&doc)).unwrap_or_default();
+    let names = fio_format::pack_maps::read(&path).ok().and_then(|b| fio_json::parse_bytes(&b).ok()).map(|doc| starts_in(&doc)).unwrap_or_default();
     *kept = Some((path, when, names.clone()));
     names
 }

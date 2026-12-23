@@ -28,6 +28,10 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Terrain on top of terrain.** Right-click a terrain in the Scene Hierarchy > **Add Terrain on Top** for a raised plateau with cliffs. `Terrain_Stacked_Test` shows one, with ramps and cut steps up to it. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#terrains-in-a-map)
 - **Vertex, Edge and Face tools work on terrain.** Select a terrain, press `3`, `4` or `5`, and drag a point, an edge or a square up or down. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#vertices-edges-and-faces)
 - **Export a heightmap** from the Terrain Editor: a 16-bit greyscale picture of the ground, black lowest and white highest. Loading one keeps all its shades. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#heightmap-overlay)
+- **The 1970s are one pack.** `assets/theme_1970s.fiopak` holds the 1970s maps with all their models, textures and sounds. Take the file away and they are gone; everything else works as before. [Packs](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive#theme-packs)
+- **Maps in packs.** A `.fiopak` in `assets/` can hold maps as well.
+- **Ogg sounds** with three to eight channels are mixed down to two. [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker)
+- **Your own fonts** can be used in GUI screens, as in text decals. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
 - **Strata walls are solid.** They stop the player, monsters, props and shots. You used to be lifted straight to the top.
 - **Terrain is see-through from below.** Its underside and the insides of its walls are not drawn.
 - **Panels on a second monitor.** Drag a panel by its title past the edge of the window and it gets a window of its own. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
@@ -60,7 +64,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Human monsters** come in a hazmat suit, or a suit of any colour you pick, and each can wear a helmet, a hazmat hood or neither. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Monsters and pickups.** A monster can have limited ammo, collect health and ammo, and go looking for them when it runs low. All off by default. A pickup that respawns comes back where it was placed. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Monsters carry things.** An inventory, off by default: weapons they pick up and switch between, keys that open doors, and anything else you name, given, taken and asked for by I/O. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
-- **Your character** is one of them, chosen in Settings > Appearance, for each player. It replaces the glasses. The Default character wears no backpack as a player; as a monster he does. [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window)
+- **Your character** is one of them, chosen in Settings > Appearance, for each player. It replaces the glasses. Marine wears no backpack as a player; as a monster he does. [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window)
 - **Loading:** the splash, and the panel shown while a map opens, say what is being loaded. A map's pictures and models are ready before it can be played. Turn that off in Settings > Editor > Cache to open very large maps at once.
 - **Hollow** is on a brush's right-click menu too.
 - **Tinted textures.** A brush's colour tints its textures. [Brushes](https://github.com/ViciousSquid/Fio/wiki/Basic-concept--Brushes)

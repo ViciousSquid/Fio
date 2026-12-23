@@ -20,7 +20,7 @@ fn maps_dir() -> PathBuf {
 fn load(name: &str) -> World {
     let mut r = Registry::core(EntityEnv::default());
     fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-    let doc = fio_json::parse_bytes(&std::fs::read(maps_dir().join(name)).unwrap()).unwrap();
+    let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&maps_dir().join(name)).unwrap()).unwrap();
     let mut cx = EntityContext::deterministic();
     let mut ids = SeqUuids { next: 0 };
     fio_world::load::load_map(&doc, &r, &mut cx, &mut ids, || "2026-01-01T00:00:00".into())

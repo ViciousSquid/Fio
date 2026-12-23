@@ -38,7 +38,8 @@ fn read(text: &str) -> (bool, usize) {
 #[test]
 fn no_document_takes_all_there_is() {
     let largest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps/Office_1970s.json");
-    if let Ok(one) = std::fs::read_to_string(largest) {
+    if let Ok(one) = fio_format::pack_maps::read(&largest) {
+        let one = String::from_utf8(one).unwrap();
         let (ok, mb) = read(&one);
         println!("the largest map: {mb} MB");
         assert!(ok);

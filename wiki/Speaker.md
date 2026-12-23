@@ -42,6 +42,8 @@ Fio tidies `sound_file` and refuses anything outside the two audio folders:
 
 Back-slashes are accepted. Sub-folders are allowed (`assets/sounds/ambience/wind.ogg`).
 
+**Sound files:** `.wav`, `.ogg` (Vorbis; not Opus) and `.mp3`. Three to eight channels are mixed down to two.
+
 Where the sound comes from: if `assets/sounds.fiopak` or `assets/music.fiopak` exists it is **authoritative** for its folder — the file is decoded from the archive in memory, nothing is extracted, and a loose file of the same name is not consulted. Loose files under `assets/sounds/` or `assets/music/` are used only when that folder's archive does not exist. Decoded sounds are cached for the life of the view (`sound_pool`). The contents of `assets/sounds.fiopak` (or the top level of `assets/sounds/`) are preloaded at start-up; music is loaded on first use.
 
 A sound file that cannot be found is recorded in the [Missing files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files) list, and its first report posts a warning toast to the Debug Console naming the file and who wanted it.

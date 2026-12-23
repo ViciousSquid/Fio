@@ -543,7 +543,7 @@ impl Wants {
                     }
                 }
                 Look::Map(path) => {
-                    if !maps.contains(path) && !index.is_loose_file(path) {
+                    if !maps.contains(path) && !index.is_loose_file(path) && !fio_format::pack_maps::is_file(&index.root().join(path)) {
                         miss(path, "map");
                     }
                 }

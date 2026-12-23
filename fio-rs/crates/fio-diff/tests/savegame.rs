@@ -406,12 +406,11 @@ fn daylight(save: &mut Map) {
 /// either engine: it is handed over here.)
 #[test]
 fn a_restored_session_plays_on_as_one_never_interrupted() {
-    let mut names: Vec<String> = std::fs::read_dir(root().join("maps"))
-        .expect("maps")
-        .flatten()
-        .filter_map(|e| {
+    let mut names: Vec<String> = fio_format::pack_maps::files(&root().join("maps"))
+        .iter()
+        .filter_map(|p| {
             Some(
-                e.file_name()
+                p.file_name()?
                     .to_string_lossy()
                     .strip_suffix(".json")?
                     .to_string(),

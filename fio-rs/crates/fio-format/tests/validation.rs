@@ -207,12 +207,9 @@ fn finite_number_over_the_stock_maps() {
         }
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
-    let Ok(rd) = std::fs::read_dir(&dir) else { return };
     let mut seen = 0;
-    for e in rd.flatten() {
-        if e.path().extension().is_some_and(|x| x == "json") {
-            walk(&fio_json::parse_bytes(&std::fs::read(e.path()).unwrap()).unwrap(), &mut seen);
-        }
+    for p in fio_format::pack_maps::files(&dir) {
+        walk(&fio_json::parse_bytes(&fio_format::pack_maps::read(&p).unwrap()).unwrap(), &mut seen);
     }
     assert!(seen > 10000);
 }
@@ -462,14 +459,11 @@ fn python_truthiness_and_type_rules() {
 #[test]
 fn every_shipped_map_passes() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
-    let Ok(rd) = std::fs::read_dir(&dir) else { return };
     let mut n = 0;
-    for e in rd.flatten() {
-        if e.path().extension().is_some_and(|x| x == "json") {
-            let v = fio_json::parse_bytes(&std::fs::read(e.path()).unwrap()).unwrap();
-            validate_map(&v).unwrap_or_else(|err| panic!("{}: {err}", e.path().display()));
-            n += 1;
-        }
+    for p in fio_format::pack_maps::files(&dir) {
+        let v = fio_json::parse_bytes(&fio_format::pack_maps::read(&p).unwrap()).unwrap();
+        validate_map(&v).unwrap_or_else(|err| panic!("{}: {err}", p.display()));
+        n += 1;
     }
     assert!(n > 30);
 }

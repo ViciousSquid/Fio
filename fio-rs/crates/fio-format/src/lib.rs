@@ -30,6 +30,7 @@ pub mod ids;
 pub mod level;
 pub mod npy;
 pub mod own_paths;
+pub mod pack_maps;
 pub mod package;
 pub mod package_assets;
 pub mod package_export;

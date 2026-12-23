@@ -67,7 +67,7 @@ fn step(s: &mut PlaySession, w: &mut World, ticks: usize) {
 
 fn fuzz(map: &str, rounds: usize, seed: u64) {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps").join(map);
-    let level = fio_json::parse_bytes(&std::fs::read(file).unwrap()).unwrap();
+    let level = fio_json::parse_bytes(&fio_format::pack_maps::read(&file).unwrap()).unwrap();
     let fresh = || {
         let mut w = World::from_level(&level).unwrap();
         let mut s = PlaySession::start(&mut w).unwrap();

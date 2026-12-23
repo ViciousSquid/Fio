@@ -198,7 +198,17 @@ fn tabs_list_as_python() {
             t.get("tree").unwrap(),
             name,
         );
+        // Python hides a theme's files in the home view as any pack's; Rust
+        // shows them with the loose ones.
+        let all = tabs.get("show_packs").unwrap().get(name).unwrap().get("views").unwrap().get("home").unwrap();
+        let home: Vec<Value> = arr(all)
+            .iter()
+            .filter(|i| index.archive_name(s(i.get("path").unwrap())).is_none_or(fio_app::asset_index::is_theme))
+            .cloned()
+            .collect();
+        let home = Value::from(home);
         for (key, want) in t.get("views").unwrap().as_object().unwrap().iter() {
+            let want = if key == "home" { &home } else { want };
             let items = if key == "home" {
                 ab::list(&index, &spec, &spec.root, None, false, Filters::default())
             } else {
@@ -307,8 +317,10 @@ fn audio_and_maps_as_python() {
     }
     let maps: Vec<&str> = arr(f.get("maps").unwrap()).iter().map(s).collect();
     let mut got = ab::maps_list(&root().join("maps"));
-    // Newer than the fixture.
-    got.retain(|m| m != "Terrain_Stacked_Test.json");
+    // Python takes no notice of the maps in packs.
+    let all = got.len();
+    got.retain(|m| fio_format::pack_maps::pack_of(&root().join("maps").join(m)).is_none());
+    assert_eq!(all - got.len(), 6, "the 1970s pack's");
     if got.is_empty() {
         got.push("No maps found".into());
     }

@@ -20,7 +20,7 @@ fn maps_dir() -> PathBuf {
 pub fn load(path: &Path) -> World {
     let mut r = Registry::core(EntityEnv::default());
     fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-    let doc = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(path).unwrap()).unwrap();
     let mut cx = EntityContext::deterministic();
     let mut ids = SeqUuids { next: 0 };
     fio_world::load::load_map(&doc, &r, &mut cx, &mut ids, || "2026-01-01T00:00:00".into()).unwrap().0
@@ -119,9 +119,7 @@ fn simple_map_test_walk_forward() {
 #[test]
 fn every_shipped_map_holds_the_player() {
     let dir = maps_dir();
-    let Ok(entries) = std::fs::read_dir(&dir) else { return };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
-    paths.sort();
+    let paths = fio_format::pack_maps::files(&dir);
     let mut ran = 0;
     for path in paths {
         let mut w = load(&path);

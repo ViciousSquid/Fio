@@ -1997,7 +1997,7 @@ mod tests {
     fn every_map_validates_as_in_python() {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
         let read =
-            |p: &str| fio_json::parse(&std::fs::read_to_string(root.join(p)).unwrap()).unwrap();
+            |p: &str| fio_json::parse_bytes(&fio_format::pack_maps::read(&root.join(p)).unwrap()).unwrap();
         let fixture = read("fio-rs/diff/fixtures/io_registry.json");
         let maps = fixture.get("maps").unwrap().as_object().unwrap();
         for (path, said) in maps.iter() {

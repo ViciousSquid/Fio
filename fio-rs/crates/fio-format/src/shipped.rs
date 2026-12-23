@@ -3,7 +3,8 @@
 //! Fio's, and goes in.
 //!
 //! `shipped.txt` lists them, a checksum and a path a line: the loose files
-//! under `assets/` and what the `assets/*.fiopak` hold. After adding or
+//! under `assets/` and what the `assets/*.fiopak` hold, but for themes
+//! (`assets/theme_*.fiopak`), which may be taken away. After adding or
 //! changing an asset, `FIO_WRITE_SHIPPED=1 cargo test -p fio-format --test
 //! shipped` writes it again; the same test fails until then.
 

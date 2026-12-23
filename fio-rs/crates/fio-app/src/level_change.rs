@@ -58,7 +58,7 @@ impl App {
             return Source::File(project);
         }
         let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
-        if project.is_file() || matches!(file, "" | "." | "..") {
+        if fio_format::pack_maps::is_file(&project) || matches!(file, "" | "." | "..") {
             return Source::File(project);
         }
         let beside = self.ed.path.as_deref().and_then(std::path::Path::parent).map(|d| d.join(file));

@@ -14,12 +14,7 @@ use std::time::Instant;
 #[ignore]
 fn tick_cost_per_map() {
     let dir = workspace_root().join("../maps");
-    let mut maps: Vec<_> = std::fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .collect();
-    maps.sort();
+    let maps = fio_format::pack_maps::files(&dir);
     println!(
         "{:<40} {:>7} {:>9} {:>9} {:>6} {:>7} {:>10}",
         "map", "things", "mean ms", "worst ms", "at", ">1 ms", "ai ms/tick"

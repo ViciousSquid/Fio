@@ -153,7 +153,8 @@ pub(crate) struct Browser {
     /// The Tint button's picker, open on this brush with this colour.
     tint: Option<(fio_world::Handle, [u8; 3])>,
     maps_packages: bool,
-    maps: Option<Vec<std::path::PathBuf>>,
+    /// The files, each with the pack it is in.
+    maps: Option<Vec<(std::path::PathBuf, Option<String>)>>,
     map_selected: Option<usize>,
     audio_mode: &'static str,
     lengths: HashMap<String, Option<f64>>,
@@ -318,6 +319,7 @@ impl Browser {
         tab.pack = pack;
         tab.loose = loose;
         tab.items = ab::list(&index, &tab.spec, &tab.folder, tab.pack.as_deref(), tab.loose, self.filters);
+        ab::mark_packs(&index, &mut tab.items);
         tab.rows.clear();
         for (i, it) in tab.items.iter().enumerate() {
             tab.rows.entry(it.path.clone()).or_default().push(i);
@@ -882,7 +884,10 @@ impl App {
                 Kind::Model => ab::ext_of(&it.path).trim_start_matches('.').to_uppercase(),
                 Kind::Audio => String::new(),
             };
-            let tip = format!("{}\n{}", it.path, info);
+            let tip = match &it.pack {
+                Some(pack) => format!("{}\n{info}\nIn {pack}", it.path),
+                None => format!("{}\n{info}", it.path),
+            };
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("asset-tip"), egui::PopupAnchor::Pointer)
                 .gap(12.0)
                 .show(|ui| ui.label(tip));
@@ -960,12 +965,15 @@ impl App {
                     };
                     let d = p.text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, dir, f.clone(), Color32::WHITE);
                     p.text(pos2(d.max.x, row.center().y), Align2::LEFT_CENTER, name, crate::qt::bold(ui), Color32::WHITE);
+                    if let Some(pack) = &it.pack {
+                        in_pack(p, pos2(row.max.x - play_w - len_w, row.center().y), pack, f.clone());
+                    }
                     let len = b.lengths.get(&it.path).copied().flatten();
                     p.text(pos2(row.max.x - play_w - 6.0, row.center().y), Align2::RIGHT_CENTER, ab::format_length(len), f.clone(), Color32::from_gray(0xdd));
                     let play = Rect::from_center_size(pos2(row.max.x - play_w * 0.5, row.center().y), vec2(LIST_ROW_H - 6.0, LIST_ROW_H - 6.0));
                     let playing = previewing.as_deref() == Some(it.path.as_str());
                     play_badge(p, play, playing);
-                    let resp = resp.on_hover_text(&it.path);
+                    let resp = resp.on_hover_text(it.pack.as_ref().map_or_else(|| it.path.clone(), |pack| format!("{}\nIn {pack}", it.path)));
                     if resp.double_clicked() {
                         act = Some((i, 2));
                     } else if resp.clicked() {
@@ -977,7 +985,6 @@ impl App {
                 }
             });
         });
-        let _ = len_w;
         if let Some((i, what)) = act {
             let b = &mut self.ui.assets;
             b.tabs[2].selected = Some(i);
@@ -1022,7 +1029,8 @@ impl App {
         let found = self.ui.assets.maps.is_none().then(|| ab::files_in(&folders(self.ui.assets.maps_packages), self.ui.assets.maps_packages));
         let b = &mut self.ui.assets;
         if let Some(found) = found {
-            b.maps = Some(found);
+            let pack = |f: &std::path::PathBuf| fio_format::pack_maps::pack_of(f).and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
+            b.maps = Some(found.into_iter().map(|f| (pack(&f), f)).map(|(p, f)| (f, p)).collect());
             b.map_selected = None;
         }
         let files = b.maps.clone().unwrap_or_default();
@@ -1044,13 +1052,19 @@ impl App {
                     } else if resp.hovered() {
                         ui.painter().rect_filled(row, 0.0, ROW_HOVER);
                     }
-                    ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, files[i].file_name().unwrap_or_default().to_string_lossy(), f.clone(), Color32::from_gray(0xdd));
-                    let resp = resp.on_hover_text(files[i].display().to_string());
+                    ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, files[i].0.file_name().unwrap_or_default().to_string_lossy(), f.clone(), Color32::from_gray(0xdd));
+                    let resp = match &files[i].1 {
+                        Some(pack) => {
+                            in_pack(ui.painter(), pos2(row.max.x - 10.0, row.center().y), pack, f.clone());
+                            resp.on_hover_text(format!("{}\nIn {pack}", files[i].0.file_name().unwrap_or_default().to_string_lossy()))
+                        }
+                        None => resp.on_hover_text(files[i].0.display().to_string()),
+                    };
                     if resp.clicked() {
                         b.map_selected = Some(i);
                     }
                     if resp.double_clicked() {
-                        open = Some(files[i].clone());
+                        open = Some(files[i].0.clone());
                     }
                 }
             });
@@ -1412,6 +1426,14 @@ fn pack_icon(p: &egui::Painter, c: egui::Pos2) {
     p.line_segment([pos2(c.x, r.min.y), pos2(c.x, r.max.y)], line);
 }
 
+/// A pack's name and parcel at the end of a list's row, ending at `right`:
+/// what is there is in that pack. A loose file has none.
+fn in_pack(p: &egui::Painter, right: egui::Pos2, pack: &str, font: FontId) {
+    let stem = pack.rsplit_once('.').map_or(pack, |(s, _)| s);
+    let r = p.text(right, Align2::RIGHT_CENTER, stem, font, Color32::from_gray(0x99));
+    pack_icon(p, pos2(r.min.x - 12.0, right.y));
+}
+
 /// One folder row and its open children.
 fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, clicked: &mut Option<(String, Option<String>)>) {
     let key = row_key(node);
@@ -1526,6 +1548,9 @@ fn draw_tile(ui: &egui::Ui, painter: &egui::Painter, b: &mut Browser, it: &Item,
     if it.animated == Some(true) && !previewing {
         let (x, y, side) = ab::preview_button_rect(cell.min.x as i32, cell.min.y as i32, cell.width() as i32, cell.height() as i32);
         play_badge(painter, Rect::from_min_size(pos2(x as f32, y as f32), vec2(side as f32, side as f32)), false);
+    }
+    if it.pack.is_some() {
+        pack_icon(painter, cell.right_top() + vec2(-11.0, 10.0));
     }
     // The name over the foot, on a shade.
     let lh = ab::LABEL_HEIGHT as f32;

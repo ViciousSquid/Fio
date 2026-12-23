@@ -151,3 +151,69 @@ fn play_with_no_map_asks_which_to_open() {
     assert!(a.ui.status.starts_with("No PlayerStart"), "{}", a.ui.status);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+fn to_next() -> LevelChange {
+    LevelChange { target_map: Some("maps/next.json".into()), destination_spawn: String::new(), generate: false, generator_params: None }
+}
+
+/// A pack with a map in it, as `assets/theme_1970s.fiopak` is: its map is
+/// one of the project's while the pack is there, and only then.
+#[test]
+fn a_theme_packs_maps_come_and_go_with_it() {
+    let (mut a, dir) = app("theme");
+    let maps = dir.join("maps");
+    // `next` is in the pack alone, with a texture `start` uses.
+    std::fs::remove_file(maps.join("next.json")).unwrap();
+    std::fs::remove_file(dir.join("assets/textures/only.png")).unwrap();
+    let pack = dir.join("assets/theme_test.fiopak");
+    let zip = fio_format::zip::build(&[("maps/next.json", NEXT.as_bytes(), 8), ("assets/textures/only.png", b"only", 0), ("assets/textures/old/wall.png", b"wall", 0)]).unwrap();
+    std::fs::write(&pack, zip).unwrap();
+    let listed = || fio_app::asset_browser::maps_list(&dir.join("maps"));
+    assert_eq!(listed(), ["next.json", "start.json"]);
+    assert_eq!(fio_app::asset_index::AssetIndex::scan(&dir).archive_name("assets/textures/only.png"), Some("theme_test.fiopak"));
+    assert_eq!(fio_app::forms::start_names(&dir, "next"), ["front"]);
+    // The folder panel has the pack, its folders under it; hiding packs
+    // leaves its files, as if they were loose.
+    use fio_app::asset_browser as ab;
+    let index = fio_app::asset_index::AssetIndex::scan(&dir);
+    let tree = ab::folder_tree(&index, "assets/textures", &[".png"], true);
+    assert_eq!(tree.iter().map(|n| (n.name.as_str(), n.held, n.children[0].name.as_str())).collect::<Vec<_>>(), [("theme_test", 2, "old")]);
+    let spec = ab::Spec::new(ab::TabKind::Textures);
+    let hide = ab::Filters { hide_pack_textures: true, ..Default::default() };
+    let mut marked = ab::list(&index, &spec, "assets/textures", None, false, hide);
+    ab::mark_packs(&index, &mut marked);
+    assert!(marked.iter().all(|i| i.pack.as_deref() == Some("theme_test.fiopak")));
+    let names = |folder: &str, pack| ab::list(&index, &spec, folder, pack, false, hide).into_iter().map(|i| i.name).collect::<Vec<_>>();
+    assert_eq!(names("assets/textures", None), ["only.png", "wall.png"]);
+    assert_eq!(names("assets/textures/old", Some("theme_test.fiopak")), ["wall.png"]);
+
+    // Opened by its name, and led to in Play.
+    a.console_submit("map next");
+    assert_eq!(a.ed.path, Some(maps.join("next.json")), "{:?}", a.ui.console.entries().back());
+    a.console_submit("map start");
+    a.toggle_play();
+    a.follow_level_change(to_next());
+    assert!(a.playing() && a.ed.path.as_ref().unwrap().ends_with("maps/next.json"));
+    a.toggle_play();
+
+    // Saved, it is a file, and the pack is as it was.
+    let was = std::fs::read(&pack).unwrap();
+    a.console_submit("spawn light");
+    a.save();
+    assert!(std::fs::read_to_string(maps.join("next.json")).unwrap().contains("light"));
+    assert!(was == std::fs::read(&pack).unwrap());
+    std::fs::remove_file(maps.join("next.json")).unwrap();
+
+    // Without the pack: not listed, not found, and nothing falls over.
+    std::fs::remove_file(&pack).unwrap();
+    assert_eq!(listed(), ["start.json"]);
+    assert!(fio_app::forms::start_names(&dir, "next").is_empty());
+    a.console_submit("map start");
+    a.console_submit("map next");
+    assert!(a.ed.path.as_ref().unwrap().ends_with("maps/start.json"), "it stays where it is");
+    a.toggle_play();
+    a.follow_level_change(to_next());
+    assert!(a.playing() && a.ed.path.as_ref().unwrap().ends_with("maps/start.json"));
+    a.toggle_play();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

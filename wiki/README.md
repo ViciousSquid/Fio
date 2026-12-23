@@ -112,7 +112,7 @@ git push
 | `Stable-UUIDs.md` | replaced: Python parts removed |
 | `Surface-Inspector-and-Texturing.md` | replaced: 4.0 tools, what is missing |
 | `System-Monitor-(SysMon).md` | replaced: 4.0's lines |
-| `Terrain.md` | replaced: undo, drag to sculpt, exact collision; resize handles not yet |
+| `Terrain.md` | replaced: the four tabs, strata and solid walls, terrains stacked on one another, the Vertex, Edge and Face tools, heightmap export |
 | `Testing-and-CI.md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
 | `Tidy-Plugin.md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
 | `Triggers-&-The-I-O-Logic-System.md` | replaced: inputs and outputs filled in, validation |

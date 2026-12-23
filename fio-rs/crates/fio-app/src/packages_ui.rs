@@ -183,7 +183,7 @@ impl App {
     /// The open map as a file: its own when that is what is open, else a
     /// copy made now, under the map's name.
     fn map_for_export(&mut self) -> Result<Snapshot, String> {
-        if let Some(path) = self.ed.path.clone().filter(|p| !self.ed.is_modified() && p.is_file()) {
+        if let Some(path) = self.ed.path.clone().filter(|p| !self.ed.is_modified() && fio_format::pack_maps::is_file(p)) {
             return Ok(Snapshot { map: path, folder: None });
         }
         self.write_view_filters();

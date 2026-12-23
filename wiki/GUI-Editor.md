@@ -202,7 +202,7 @@ The screen settings' **Style** chooses how the whole screen looks.
 
 ### Modern
 
-Colours, fonts and rounded buttons as set on each element.
+Colours, fonts and rounded buttons as set on each element. *In 4.0* the lists of fonts have yours too: any `.ttf` or `.otf` in `assets/fonts`. An exported package takes them along.
 
 | Screen setting | Meaning |
 | :--- | :--- |

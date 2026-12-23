@@ -2046,7 +2046,7 @@ mod tests {
     fn start_writes_all_at_once_what_python_writes_one_by_one() {
         let shipped = |name: &str| {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../maps/{name}.json"));
-            let doc = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
+            let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).unwrap()).unwrap();
             World::from_level_owned(doc).unwrap()
         };
         // Beside the shipped map: objects with `hidden` / `disabled`

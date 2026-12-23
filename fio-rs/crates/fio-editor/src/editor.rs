@@ -329,7 +329,7 @@ impl Editor {
 
     fn open_with(path: &Path, registry: Registry, cx: EntityContext, parsed: impl FnOnce(), mend: bool) -> Result<Self, EditorError> {
         let bytes =
-            std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
+            fio_format::pack_maps::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         let mut doc = fio_json::parse_bytes(&bytes)
             .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
         // `_is_minified_json`: all on one line.

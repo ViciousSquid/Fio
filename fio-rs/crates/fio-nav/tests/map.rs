@@ -297,7 +297,7 @@ fn a_package_has_its_maps_navigation() {
 /// can be taken.
 #[test]
 fn a_real_map() {
-    let text = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../maps/Office_Floor.json")).unwrap();
+    let text = fio_format::pack_maps::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../maps/Office_Floor.json").as_ref()).unwrap();
     let w = World::from_level(&fio_json::parse_bytes(&text).unwrap()).unwrap();
     let s = Scene::of(&w, None);
     // A node every 160 units where a person can stand.

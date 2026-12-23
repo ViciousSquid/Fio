@@ -30,7 +30,7 @@ pub(crate) enum Source {
 impl Source {
     pub(crate) fn there(&self) -> bool {
         match self {
-            Source::File(p) => p.is_file(),
+            Source::File(p) => fio_format::pack_maps::is_file(p),
             Source::Package(..) => true,
         }
     }
@@ -89,7 +89,7 @@ fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
     let registry = fio_editor::default_registry(Some(root));
     let cx = crate::new_context();
     let size = match source {
-        Source::File(p) => std::fs::metadata(p).map_or(String::new(), |m| format!(" ({} KB)", m.len().div_ceil(1024))),
+        Source::File(p) => fio_format::pack_maps::size_and_time(p).map_or(String::new(), |(len, _)| format!(" ({} KB)", len.div_ceil(1024))),
         Source::Package(..) => String::new(),
     };
     say(format!("Reading {}{size}", source.name()));

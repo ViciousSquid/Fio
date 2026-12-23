@@ -4,7 +4,9 @@
 
 The **Asset Browser** is the dock under the 3D view where textures, models, maps and sounds are picked. It has four tabs: **Textures**, **Models**, **Maps** and **Audio**. **View > Asset Browser** shows or hides it.
 
-*In 4.0* each tab's buttons stand in a narrow strip down the left edge of the dock, instead of a bar above the tiles; point at one for its name. Every tab except Maps has a **☰** button, left of the tabs, that opens a folder panel. It lists the tab's folders, then each `.fiopak` pack that holds files of the tab's kind, named after the pack, with its own folders under it. Packs are read in place, never extracted.
+*In 4.0* each tab's buttons stand in a narrow strip down the left edge of the dock, instead of a bar above the tiles; point at one for its name. Every tab except Maps has a **☰** button, left of the tabs, that opens a folder panel. It lists the tab's folders, then each `.fiopak` pack that holds files of the tab's kind, named after the pack, with its own folders under it. Fio's own [1970s pack](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive#theme-packs) is there as **theme_1970s**. Packs are read in place, never extracted.
+
+A small orange parcel marks everything that is in a pack: on a tile, and with the pack's name in the lists of maps and sounds. Point at it for the pack's file. What has no parcel is a file of its own.
 
 **Thumbnail size** is Medium, Small or Smallest (the default). Choose it from **View > Thumbnail Size**. The choice is saved as `[AssetBrowser] thumbnail_size`.
 
@@ -46,7 +48,7 @@ A Z-up OBJ is turned Y-up when it loads; `# fio:up=y` (or `=z`) in the file over
 
 ## Maps
 
-Lists the maps in `maps/`; double-click loads one. The strip switches the tab between **Maps** and **Packages**; 4.0 lists packages ([`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive)) but does not play them.
+Lists the maps in `maps/`, and *in 4.0* those in [packs](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive#theme-packs); double-click loads one. The strip switches the tab between **Maps** and **Packages**; 4.0 lists packages ([`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive)) but does not play them.
 
 ## Audio
 

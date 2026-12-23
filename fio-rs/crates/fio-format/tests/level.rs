@@ -20,11 +20,7 @@ fn obj(s: &str) -> Map {
 
 fn maps() -> Vec<PathBuf> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
-    let Ok(rd) = std::fs::read_dir(&dir) else { return Vec::new() };
-    let mut v: Vec<PathBuf> =
-        rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
-    v.sort();
-    v
+    fio_format::pack_maps::files(&dir)
 }
 
 /// The layouts Fio writes maps in: the editor's indent=4 / minified, and

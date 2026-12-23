@@ -188,9 +188,9 @@ impl FileDialog {
         }
         if !self.saving {
             // A name typed without its extension.
-            if !path.is_file() {
+            if !fio_format::pack_maps::is_file(&path) {
                 let full = self.kinds.get(self.kind).into_iter().flat_map(|k| k.extensions);
-                match full.map(|e| with_extension(&path, e)).find(|p| p.is_file()) {
+                match full.map(|e| with_extension(&path, e)).find(|p| fio_format::pack_maps::is_file(p)) {
                     Some(p) => path = p,
                     None => return Named::Refused(format!("There is no file {}", path.display())),
                 }
@@ -473,6 +473,7 @@ impl FileDialog {
     }
 }
 
+/// What `folder` holds, the maps packs have there among it.
 fn read_folder(folder: &Path) -> Result<Vec<Entry>, String> {
     let mut out: Vec<Entry> = std::fs::read_dir(folder)
         .map_err(|e| e.to_string())?
@@ -483,6 +484,10 @@ fn read_folder(folder: &Path) -> Result<Vec<Entry>, String> {
             Some(Entry { name: e.file_name().to_string_lossy().into(), folder: m.is_dir(), size: m.len(), changed: m.modified().ok() })
         })
         .collect();
+    out.extend(fio_format::pack_maps::in_folder(folder).into_iter().filter_map(|name| {
+        let (size, changed) = fio_format::pack_maps::size_and_time(&folder.join(&name))?;
+        Some(Entry { name, folder: false, size, changed })
+    }));
     out.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase(), e.name.clone()));
     Ok(out)
 }

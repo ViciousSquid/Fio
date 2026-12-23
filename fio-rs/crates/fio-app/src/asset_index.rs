@@ -298,6 +298,12 @@ impl AssetIndex {
     }
 }
 
+/// Whether a pack is a theme (`assets/theme_*.fiopak`): "hide packs" leaves
+/// its files, as if they were loose (Rust only, owner).
+pub fn is_theme(pack: &str) -> bool {
+    pack.to_lowercase().starts_with("theme_")
+}
+
 impl crate::model_obj::AssetSource for &AssetIndex {
     fn bytes(&mut self, rel: &str) -> Option<Vec<u8>> {
         AssetIndex::bytes(self, rel)

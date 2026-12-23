@@ -14,7 +14,9 @@ fn the_list_is_what_ships() {
     }
     let mut loose = BTreeMap::new();
     let mut packed = BTreeMap::new();
-    for name in tracked.split('\0').filter(|n| !n.is_empty()) {
+    // (A theme can be taken away: a package takes what it uses of one along.)
+    let theme = |n: &str| n.starts_with("assets/theme_") && n.ends_with(".fiopak");
+    for name in tracked.split('\0').filter(|n| !n.is_empty() && !theme(n)) {
         let data = std::fs::read(root.join(name)).unwrap();
         if name.ends_with(".fiopak") {
             let mut zip = ZipArchive::from_bytes(data).unwrap();

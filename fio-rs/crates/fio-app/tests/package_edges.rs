@@ -308,8 +308,7 @@ fn a_shipped_maps_package_is_only_its_worlds() {
     let root = repo().canonicalize().unwrap();
     let dir = std::env::temp_dir().join(format!("fio-stock-maps-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut maps: Vec<PathBuf> = std::fs::read_dir(root.join("maps")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
-    maps.sort();
+    let maps = fio_format::pack_maps::files(&root.join("maps"));
     assert!(maps.len() > 30);
     let fonts = fio_sim::decal_text::other_fonts(&root);
     let hooks = Hooks { own_maps: &[], font_file: &|n| fio_sim::decal_text::font_file(n, &fonts) };

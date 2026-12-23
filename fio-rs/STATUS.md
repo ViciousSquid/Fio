@@ -3327,3 +3327,12 @@ sculpt cell, 4097 a side at most; loaded again with Replace and the Strength tol
 
 Tests that compare play with Python (`rigid_world`, `savegame`) switch strata walls off (`terrain::stack::open_edges`), which
 Python has not: the player of `Topdown_example` walks off its edge and now slides down the leaning cliff.
+
+## The 1970s in one pack (owner, 2026-12-23)
+
+`assets/theme_1970s.fiopak`, made by `fio-rs/tools/make_theme_pack.py FOLDER OUT`. GitHub refuses a file of 100 MiB, so pictures
+are packed again without loss, relief maps rounded, and the rest deflated with zopfli. To change it, unzip it, edit, run the tool.
+Tests and tools that name `maps/Office_1970s.json` and the like read it through `fio_format::pack_maps`; do the same for new
+ones, never `std::fs`. Without the pack those tests fail, Fio does not (`files_tests.rs`, `a_theme_packs_maps_come_and_go_with_it`).
+Python's fixture emitters (`diff/python`) need the maps as files: unzip `maps/` first. The owner kept out of it: `models_plants`,
+the white and orange chairs, the filing cabinet, the desk and the rest of `models_office`.

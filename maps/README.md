@@ -3,6 +3,8 @@
 
 Demonstrates how to attach a light entity to a moving brush to create a moving light
 
+`Office_1970s`, `Office_Floor`, `Lift_1970s_Test`, `Email_Terminals_Test`, `Projector_Test` and `Reel_To_Reel_Test` are in `assets/theme_1970s.fiopak`, with all they use; Fio lists them with these.
+
 ### `Key_Test.json`
 
 The player must pick up the blue key to open the blue door - _demonstrates a collectible **Prop** and a **door brush**_
@@ -41,7 +43,7 @@ Example game: Top down shooter
 
 ### `Reel_To_Reel_Test.json`
 
-Two tape mainframes from the bundled office pack (`assets/models_office.fiopak`). The right one's reels run from the start; use the red button to start and stop the left one's, and the blue button to reverse the right one's - _demonstrates a model Prop's **Rotate** animation (the Animation tab) and its **StartRotate/StopRotate/ToggleRotate/ReverseRotate** inputs_. Rebuilt by `tools/make_reel_to_reel_test_map.py`
+Two tape mainframes from the 1970s theme pack (`assets/theme_1970s.fiopak`). The right one's reels run from the start; use the red button to start and stop the left one's, and the blue button to reverse the right one's - _demonstrates a model Prop's **Rotate** animation (the Animation tab) and its **StartRotate/StopRotate/ToggleRotate/ReverseRotate** inputs_. Rebuilt by `tools/make_reel_to_reel_test_map.py`
 
 
 ### `gravity_test.json`

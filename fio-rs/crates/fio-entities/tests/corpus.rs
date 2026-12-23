@@ -13,17 +13,12 @@ fn root() -> PathBuf {
 }
 
 fn maps() -> Vec<(String, Value)> {
-    let Ok(rd) = std::fs::read_dir(root().join("maps")) else {
-        return vec![];
-    };
-    let mut out: Vec<(String, Value)> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+    let mut out: Vec<(String, Value)> = fio_format::pack_maps::files(&root().join("maps"))
+        .iter()
         .map(|p| {
             (
                 p.file_name().unwrap().to_string_lossy().to_string(),
-                parse_bytes(&std::fs::read(&p).unwrap()).unwrap(),
+                parse_bytes(&fio_format::pack_maps::read(p).unwrap()).unwrap(),
             )
         })
         .collect();

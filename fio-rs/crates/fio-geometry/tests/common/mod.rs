@@ -210,14 +210,9 @@ pub fn repo_root() -> std::path::PathBuf {
 /// Every shipped map as `(file name, document)`.
 pub fn shipped_maps() -> Vec<(String, Map)> {
     let dir = repo_root().join("maps");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
     let mut out = Vec::new();
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let bytes = std::fs::read(&path).unwrap();
+    for path in fio_format::pack_maps::files(&dir) {
+        let bytes = fio_format::pack_maps::read(&path).unwrap();
         let value = fio_json::parse_bytes(&bytes).unwrap();
         if let Value::Object(m) = value {
             out.push((path.file_name().unwrap().to_string_lossy().to_string(), m));

@@ -53,4 +53,4 @@ Things that appear, move or go during Play are filed into cells like the rest of
 
 ## Different from 3.6
 
-The Overhead camera is not lowered to fit what is loaded.
+With split screen, what is live is fitted to each player's own overhead screen.

@@ -284,12 +284,10 @@ fn what_is_told_of_a_landing_is_how_hard_it_was() {
 #[test]
 fn no_shipped_maps_barrels_are_hurt_as_play_starts() {
     let root = fio_sim::assets::default_project_root();
-    let mut files: Vec<_> = std::fs::read_dir(root.join("maps")).unwrap().map(|f| f.unwrap().path()).collect();
-    files.retain(|f| f.extension().is_some_and(|e| e == "json"));
-    files.sort();
+    let files = fio_format::pack_maps::files(&root.join("maps"));
     let mut seen = 0;
     for file in files {
-        let doc = fio_json::parse_bytes(&std::fs::read(&file).unwrap()).unwrap();
+        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&file).unwrap()).unwrap();
         for woken in [false, true] {
             let Ok(mut w) = World::from_level(&doc) else { continue };
             let barrels: Vec<Handle> = (0..w.things.len())

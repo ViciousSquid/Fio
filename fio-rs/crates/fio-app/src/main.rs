@@ -2383,7 +2383,7 @@ fn main() {
     let empty = !map_given && !scripted && max_frames.is_none() && !play;
     let map_name = std::path::Path::new(&map).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let load_t = Instant::now();
-    let kb = std::fs::metadata(&map).map_or(0, |m| m.len().div_ceil(1024));
+    let kb = fio_format::pack_maps::size_and_time(map.as_ref()).map_or(0, |(len, _)| len.div_ceil(1024));
     stage(20, &if empty { "Making an empty map".to_string() } else { format!("Reading {map_name} ({kb} KB)") });
     let registry = fio_editor::default_registry(Some(&root));
     let opened = if empty { Editor::new_map(registry, new_context()) } else { Editor::open_staged(&map, registry, new_context(), || {}) };

@@ -21,7 +21,7 @@ fn main() {
     let path = root.join(&rel);
     let mut reg = Registry::core(EntityEnv::default());
     fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();
-    let doc = fio_json::parse_bytes(&std::fs::read(&path).expect("map")).unwrap();
+    let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).expect("map")).unwrap();
     let t0 = Instant::now();
     let mut cx = EntityContext::deterministic();
     let mut ids = SeqUuids { next: 0 };

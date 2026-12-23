@@ -74,7 +74,7 @@ impl Game {
         let name = member_name(name).filter(|n| n.to_lowercase().ends_with(".json"))?;
         [format!("maps/{name}"), name].into_iter().find_map(|rel| match self {
             Game::Package(p) => p.member(&rel).map(|m| Source::Package(p.clone(), m)),
-            Game::Project(dir) => Some(dir.join(rel)).filter(|f| f.is_file() && inside(f, dir)).map(Source::File),
+            Game::Project(dir) => Some(dir.join(rel)).filter(|f| fio_format::pack_maps::is_file(f) && inside(f, dir)).map(Source::File),
         })
     }
 }
@@ -113,7 +113,7 @@ impl App {
 
     /// Whether `source` is the open world.
     pub(crate) fn is_open_world(&self, source: &Source) -> bool {
-        let real = |p: &Path| std::fs::canonicalize(p).ok();
+        let real = |p: &Path| std::fs::canonicalize(p).or_else(|_| std::path::absolute(p)).ok();
         match source {
             Source::File(p) => self.ed.path.as_deref().is_some_and(|open| real(open) == real(p)),
             Source::Package(p, member) => {

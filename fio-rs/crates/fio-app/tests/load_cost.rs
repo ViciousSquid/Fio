@@ -15,12 +15,7 @@ fn ms(t: Instant) -> f64 {
 #[ignore]
 fn load_cost_per_map() {
     let root = format!("{}/../../..", env!("CARGO_MANIFEST_DIR"));
-    let mut maps: Vec<_> = std::fs::read_dir(format!("{root}/maps"))
-        .unwrap()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .collect();
-    maps.sort();
+    let maps = fio_format::pack_maps::files(format!("{root}/maps").as_ref());
     println!(
         "{:<32} {:>7} {:>7} {:>9} {:>9} {:>9} {:>9}",
         "map", "brushes", "things", "open ms", "scene ms", "ents ms", "F5 ms"

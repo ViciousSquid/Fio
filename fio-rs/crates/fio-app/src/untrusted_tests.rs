@@ -485,7 +485,7 @@ fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections
     // (Slow: only when asked for, to find what led to a fault.)
     let shorten = env_or("FIO_FUZZ_SHORTEN", 0) != 0;
     for name in maps {
-        let doc = fio_json::parse_bytes(&std::fs::read(project.join("maps").join(name)).unwrap()).unwrap();
+        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&project.join("maps").join(name)).unwrap()).unwrap();
         let fresh = || {
             let ed = Editor::load_doc(&doc, fio_editor::default_registry(Some(&project)), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
             let mut a = headless_app(ed, project.clone());

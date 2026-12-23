@@ -340,12 +340,21 @@ pub struct Item {
     pub span: (u32, u32),
     /// An animated GIF; None until known.
     pub animated: Option<bool>,
+    /// The `.fiopak` it is in; None for a loose file ([`mark_packs`]).
+    pub pack: Option<String>,
+}
+
+/// Say of each asset which pack it is in (Rust only, owner).
+pub fn mark_packs(index: &AssetIndex, items: &mut [Item]) {
+    for it in items {
+        it.pack = index.archive_name(&it.path).map(str::to_string);
+    }
 }
 
 impl Item {
     pub fn new(name: String, path: String, kind: Kind) -> Item {
         let gif = kind == Kind::Image && path.to_lowercase().ends_with(".gif");
-        Item { name, path, kind, span: (1, 1), animated: if gif { None } else { Some(false) } }
+        Item { name, path, kind, span: (1, 1), animated: if gif { None } else { Some(false) }, pack: None }
     }
 
     pub fn is_gif(&self) -> bool {
@@ -621,7 +630,7 @@ pub fn list(index: &AssetIndex, spec: &Spec, folder: &str, pack: Option<&str>, l
             _ => filters.hide_pack_textures,
         };
     if hide_packs {
-        rels.retain(|r| index.archive_name(&join(folder, r)).is_none());
+        rels.retain(|r| index.archive_name(&join(folder, r)).is_none_or(crate::asset_index::is_theme));
     }
     rels.into_iter()
         .filter(|r| has_ext(r, exts))
@@ -722,6 +731,7 @@ pub fn maps_list(folder: &std::path::Path) -> Vec<String> {
     let mut files: Vec<String> = std::fs::read_dir(folder)
         .map(|rd| rd.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).filter(|f| f.to_lowercase().ends_with(".json")).collect())
         .unwrap_or_default();
+    files.extend(fio_format::pack_maps::in_folder(folder));
     files.sort();
     if let Some(i) = files.iter().position(|f| f == "_SHOWCASE.json") {
         let s = files.remove(i);

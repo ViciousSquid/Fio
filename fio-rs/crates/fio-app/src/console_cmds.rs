@@ -447,7 +447,8 @@ impl App {
             other => return self.map_found(other),
         };
         // (By a link in it, too.)
-        let inside = std::fs::canonicalize(&path).map(|p| p.starts_with(&maps_real)).unwrap_or(false);
+        let packed = || fio_format::pack_maps::pack_of(&path).is_some();
+        let inside = std::fs::canonicalize(&path).map_or_else(|_| packed(), |p| p.starts_with(&maps_real));
         if !inside {
             return self.log("Error", format!("map: '{name}' not found"));
         }

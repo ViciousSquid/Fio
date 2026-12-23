@@ -57,7 +57,7 @@ fn peak() -> usize {
 
 fn fuzz(map: &str, rounds: usize, seed: u64) {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps").join(map);
-    let level = fio_json::parse_bytes(&std::fs::read(file).unwrap()).unwrap();
+    let level = fio_json::parse_bytes(&fio_format::pack_maps::read(&file).unwrap()).unwrap();
     let mut any = dice(seed);
     let (mut n, mut played, mut slowest) = (0, 0, 0.0f64);
     while n < rounds {

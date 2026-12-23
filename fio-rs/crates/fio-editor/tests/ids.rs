@@ -56,17 +56,12 @@ fn file_id(v: &Value, brush: bool) -> Option<String> {
 
 #[test]
 fn every_shipped_map_opens_with_unique_ids_and_keeps_its_own() {
-    let mut maps: Vec<_> = std::fs::read_dir(root().join("maps"))
-        .unwrap()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .collect();
-    maps.sort();
+    let maps = fio_format::pack_maps::files(&root().join("maps"));
     assert!(maps.len() > 30);
     let (mut kept, mut minted) = (0, 0);
     for map in maps {
         let name = map.file_name().unwrap().to_string_lossy().to_string();
-        let doc = fio_json::parse_bytes(&std::fs::read(&map).unwrap()).unwrap();
+        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&map).unwrap()).unwrap();
         let ed = open(&map);
         assert_unique(&ed, &name);
         let (b, t) = ids(&ed);

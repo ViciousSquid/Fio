@@ -19,6 +19,8 @@ cargo run --release -p fio-app -- --map ../maps/Simple_Map_Test.json
 | `--console "command"` | Runs a console command |
 | `--frames N --screenshot out.ppm` | Draws N frames, saves the last one and ends |
 
+When something goes wrong, Fio leaves `fio_crash.log`, or `fio_fault.log` when it was the graphics driver or another library that failed, on Windows too.
+
 The parts are listed in `fio-rs/ARCHITECTURE.md`. There are no release builds of 4.0 yet.
 
 ---

@@ -568,10 +568,7 @@ fn maps() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for p in given.split(':').map(PathBuf::from) {
         if p.is_dir() {
-            let all = std::fs::read_dir(&p)
-                .unwrap()
-                .filter_map(|e| Some(e.ok()?.path()));
-            out.extend(all.filter(|p| p.extension().is_some_and(|e| e == "json")));
+            out.extend(fio_format::pack_maps::files(&p));
         } else {
             out.push(p);
         }

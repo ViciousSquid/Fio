@@ -256,16 +256,9 @@ mod tests {
     #[test]
     fn shipped_maps_canonical_fixed_point() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return;
-        };
         let mut n = 0;
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.extension().and_then(|s| s.to_str()) != Some("json") {
-                continue;
-            }
-            let doc = fio_json::parse_bytes(&std::fs::read(&p).unwrap()).unwrap();
+        for p in fio_format::pack_maps::files(&dir) {
+            let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&p).unwrap()).unwrap();
             let src_brushes = doc
                 .get("brushes")
                 .and_then(Value::as_array)

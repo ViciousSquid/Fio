@@ -37,7 +37,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 RUST = os.path.join(ROOT, "fio-rs", "target", "release", "fio-app")
 
 DEFAULT_MAPS = ["MonsterTest.json", "_SHOWCASE.json", "conference_room.json",
-                "Office_Floor.json", "Office_1970s.json"]
+                "Office_Floor.json", "Office_1970s.json"]  # in assets/theme_1970s.fiopak: unzip its maps/ for Python
 
 # (label, what it tells, key in the suite results); lower is better.
 SUITE_ROWS = [

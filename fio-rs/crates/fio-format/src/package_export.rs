@@ -82,7 +82,7 @@ fn file_name(p: &Path) -> String {
 }
 
 fn read_doc(path: &Path, errors: &mut Vec<String>) -> Option<(Vec<u8>, Map)> {
-    let read = std::fs::read(path).map_err(|e| e.to_string());
+    let read = crate::pack_maps::read(path).map_err(|e| e.to_string());
     match read.and_then(|raw| fio_json::parse(&crate::fiopak::decode(&raw)).map(|v| (raw, v)).map_err(|e| e.to_string())) {
         Ok((raw, Value::Object(m))) => Some((raw, m)),
         Ok(_) => {
@@ -183,7 +183,7 @@ pub fn export_with(
         return Err(format!("Project root not found: {}", root.display()));
     }
     let current = std::path::absolute(current_map).map_err(|e| e.to_string())?;
-    if !current.is_file() {
+    if !crate::pack_maps::is_file(&current) {
         return Err(format!("Current map not found: {}", current.display()));
     }
     let mut errors = Vec::new();

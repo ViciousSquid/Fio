@@ -104,7 +104,7 @@ fn map_round_trips_match_python() {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        let map = parse_bytes(&std::fs::read(repo().join("maps").join(&name)).unwrap()).unwrap();
+        let map = parse_bytes(&fio_format::pack_maps::read(&repo().join("maps").join(&name)).unwrap()).unwrap();
         let things = map
             .get("things")
             .and_then(Value::as_array)
