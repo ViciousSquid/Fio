@@ -901,7 +901,8 @@ impl MonsterAi {
         let body = &nav.bodies[mesh][usize::from(flying)];
         let room = Room { live: Live { grid: cx.grid, world: cx.world }, body, on, half: half_height(cx, monster) };
         // One that stands in something gets out as a thinner one.
-        let wide = if room.free(self, cx, here, body.wide) { body.wide } else { body.wide * 0.5 };
+        // (Just off an edge, all of it but its middle is in the ledge.)
+        let wide = [body.wide, body.wide * 0.5].into_iter().find(|w| room.free(self, cx, here, *w)).unwrap_or(8.0);
         let goes = |to: Vec3| room.free(self, cx, to, wide) && !self.hill_stops(cx, monster, here, to);
         let step = direction * far;
         let mut moved = Some(here + step).filter(|p| goes(*p));

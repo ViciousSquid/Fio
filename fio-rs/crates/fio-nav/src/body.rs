@@ -213,6 +213,8 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
     let shifts = (mesh.wide * 0.5 / STRIDE).floor() as i64;
     let step = if flies { 0.0 } else { mesh.step_up };
     let mut y = a[1];
+    // How far it has gone over an edge, part of it still on the floor above.
+    let mut over = 0.0;
     for i in 0..=steps {
         let mut at = mix(a, b, i as f64 / steps as f64);
         if !flies {
@@ -222,8 +224,14 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
                 return way;
             };
             if y - ground > rise {
+                let off = [at[0], ground, at[2]];
+                if over <= mesh.wide * 0.75 && i < steps && !stands(walls, off, mesh.wide, mesh.tall, step) && stands(walls, at, mesh.wide, mesh.tall, step) {
+                    over += far / steps as f64;
+                    continue;
+                }
                 way.drop = way.drop.max(y - ground);
             }
+            over = 0.0;
             y = ground;
             at[1] = y;
         }

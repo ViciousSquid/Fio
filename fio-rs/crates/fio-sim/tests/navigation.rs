@@ -243,6 +243,31 @@ fn it_waits_for_a_lift_rides_and_gets_off() {
     assert!(s.take_nav().stuck.is_empty());
 }
 
+/// Saved while it rides, and put back into a new session: it goes on.
+#[test]
+fn a_save_keeps_a_ride() {
+    let nav = by_the_lift();
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&nav));
+    while !(40.0..160.0).contains(&feet(&w, "m")[1]) {
+        run(&mut s, &mut w, 0.1);
+        assert!(s.ticks < 3000, "it rides some time");
+    }
+    let (at_save, saved) = (feet(&w, "m"), s.capture_save(&w, "maps/x.json", "now"));
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&nav));
+    s.restore_save(&mut w, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+    assert_eq!(feet(&w, "m"), at_save);
+    let mut before = at_save[1];
+    for _ in 0..200 {
+        run(&mut s, &mut w, 0.1);
+        let y = feet(&w, "m")[1];
+        assert!(y > before - 60.0, "it does not fall: {before} {y}");
+        before = y;
+    }
+    assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
 #[test]
 fn a_stopped_lift_is_no_way() {
     let mut brushes = ledge();
@@ -278,6 +303,17 @@ fn it_is_carried_across() {
     }
     assert!(near(feet(&w, "m"), [700.0, 400.0, 0.0], 40.0), "{way:?}");
     assert!(way.iter().all(|p| p[1] > 390.0), "it never fell: {way:?}");
+}
+
+#[test]
+fn it_drops_from_a_ledge() {
+    let mut nav = mesh(&[[500.0, 200.0, 0.0], [160.0, 200.0, 0.0], [-100.0, 0.0, 0.0]], &[(0, 1, LinkKind::Walk, ""), (1, 2, LinkKind::Drop, "")]);
+    nav.meshes[0].links[1].one_way = true;
+    let down = r#","non_hostile":true,"walk_to":"-400 0 0""#;
+    let mut w = world(FAR, &ledge()[..1], &[person("m", [600.0, 200.0, 0.0], down)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 20.0);
+    assert!(near(feet(&w, "m"), [-400.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
 }
 
 #[test]
