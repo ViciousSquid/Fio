@@ -292,6 +292,28 @@ fn hits_kills_and_keys_go_by_its_rules() {
 }
 
 /// A match gone back to goes as it went, whatever the number of threads.
+/// Whoever is dead is told what Escape does there: there is no editor about a
+/// package that has the window to itself.
+#[test]
+fn the_death_screen_of_a_package_names_no_editor() {
+    let _one = one_package();
+    let dir = folder("death");
+    let file = package(&dir, &[]);
+    for alone in [false, true] {
+        let mut a = play(&dir, &file);
+        a.kiosk.on = alone;
+        run(&mut a, 3 * SECOND);
+        command(&mut a, "hurt !player 1000");
+        a.play_frame(1.0 / 60.0 + 1e-10);
+        a.play_frame(1.0 / 60.0);
+        assert!(a.play_hud.state.dead);
+        assert_eq!(a.play_hud.packaged, alone);
+        assert_eq!(crate::hud::death_line(a.play_hud.packaged).contains("editor"), !alone);
+        assert!(a.pause_key(KeyCode::Escape, false) && !a.playing(), "it leaves the game");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_saved_match_goes_on_the_same_with_one_worker_and_eight() {
     let _one = one_package();

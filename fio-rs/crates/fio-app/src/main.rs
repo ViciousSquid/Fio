@@ -676,6 +676,7 @@ impl App {
         self.gui_over.read(self.session.as_mut(), &self.ed.world);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
+        self.play_hud.packaged = self.package.is_some() && self.kiosk.on;
         let now = self.play_hud.now();
         for (line, text) in lines {
             let n = match line.as_str() {
