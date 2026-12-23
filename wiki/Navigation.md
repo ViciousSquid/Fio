@@ -43,7 +43,7 @@ A link can be:
 - a **drop** off a ledge, one way;
 - through a **door**. A locked one needs its key;
 - a ride on a **mover**: a lift, a platform or a train. The monster waits for it, rides, and gets off;
-- through a **portal**. It follows the pair of portals.
+- through a **portal**. It follows the pair of portals. Click its dashed bow in a 2D view to choose it.
 
 A monster uses the mesh its body fits. To choose another, or none, use **Navigation** on the monster's **AI** tab.
 
@@ -61,6 +61,8 @@ The tab also lists the map's patrols and mover paths, and the same tools edit th
 |---|---|
 | `N` | Shows or hides the navigation |
 | `[` and `]` | Steps through each mesh, the patrols, the mover paths, and all of them |
+
+While you record, `F9` pauses, `F10` takes back the last stretch and `F11` drops a node; split screen and changing the renderer wait until you finish.
 
 The console's `nav_show` does the same, and `nav_record` records as you walk ([Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)). They work in Play from the editor, not in a finished game.
 
