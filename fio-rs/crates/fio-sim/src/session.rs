@@ -2850,8 +2850,53 @@ impl PlaySession {
             live: &live,
             solver: &self.solver,
         };
+        if !self.gui.on_screen.is_empty() {
+            faces.retain(|(c, f)| {
+                let layout = crate::gui_runtime::GuiRuntime::record(world, *c).and_then(|r| crate::gui::layout_for(r, f));
+                !layout.is_some_and(crate::gui_on_screen::is_on_screen)
+            });
+        }
         self.gui_views.refresh(world, &faces, &lookup);
         &self.gui_views
+    }
+
+    /// The GUIs on the screen of the player at `place` now, the lowest
+    /// first, with that player's own values (`crate::gui_on_screen`); in a
+    /// cinematic none.
+    pub fn screen_guis(&mut self, world: &World, place: usize) -> &[crate::gui_on_screen::ScreenGui] {
+        self.gui.carriers(world);
+        let Some(me) = self.players.get(place) else { return &[] };
+        if self.gui.on_screen.is_empty() || self.cutscene.active() {
+            return &[];
+        }
+        let focus = me.gui.pointer.and_then(|_| me.gui.published_focus(self.clock));
+        let live = crate::gui_runtime::Live {
+            movers: &self.gameplay.state.movers,
+            portals: Some(&self.portals),
+            player: Some(me),
+        };
+        let lookup = crate::gui::WorldLookup {
+            world,
+            stores: Some(&self.index.registry),
+            names: Some(&self.index),
+            live: &live,
+            solver: &self.solver,
+        };
+        let mut screens = std::mem::take(&mut self.gui.on_screen);
+        screens.refresh(world, &self.players, place, &lookup);
+        for g in screens.shown_mut(place) {
+            let motion = |i: usize| Some((i as u32, self.gui.board(g.carrier, &g.face, i)?.clone()));
+            g.boards = (0..g.views.len()).filter_map(motion).collect();
+            g.focus = focus.clone().filter(|p| p.carrier == g.carrier && p.face == g.face);
+        }
+        self.gui.on_screen = screens;
+        self.gui.on_screen.shown(place)
+    }
+
+    /// Escape: hide the GUI that has the pointer of the player at `place`.
+    /// Whether there is one.
+    pub fn close_screen_gui(&mut self, place: usize) -> bool {
+        self.players.get_mut(place).is_some_and(|p| p.gui.request_close())
     }
 
     /// A split-flap board's motion ([`crate::gui_runtime::GuiRuntime::board`]),

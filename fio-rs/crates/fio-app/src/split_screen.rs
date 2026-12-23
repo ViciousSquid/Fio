@@ -51,6 +51,8 @@ pub(crate) struct Split {
     pad: Option<State>,
     /// Presses since the last hand-off.
     pressed: Actions,
+    /// Crouching as of the last hand-off: letting go of a GUI is a press.
+    crouched: bool,
     /// A turn at full tilt, in radians a second.
     turn: f64,
     pub(crate) hud: PlayHud,
@@ -181,9 +183,18 @@ impl App {
             input.actions.set(Action::Fire, false);
             s.click_of(1);
         }
+        // With no stick, the keys that walk move a GUI's pointer up and down.
+        if pad.is_none() && s.players[1].gui.holds_player() {
+            input.turn.1 = -input.move_z * self.split.turn;
+        }
         // Crouching lets go of a Zoom screen (the first player's Tab).
         if input.does(Action::Crouch) && s.players[1].gui.holds_player() {
             s.players[1].gui.request_leave();
+        }
+        // It hides a GUI on their screen that takes the pointer (Escape).
+        let crouched = std::mem::replace(&mut self.split.crouched, input.does(Action::Crouch));
+        if input.does(Action::Crouch) && !crouched {
+            s.close_screen_gui(1);
         }
         if let Some(size) = self.view_sizes[crate::gfx::SECOND_SLOT] {
             s.set_gui_view(1, crate::gui_zoom::shape(size, crate::PLAY_FOV));

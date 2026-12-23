@@ -347,7 +347,16 @@ pub fn shown_on(layout: &Map, view: Option<&str>) -> Map {
     if !page.is_empty() && page != gui::current_page(layout) {
         shown.insert("page", Value::Str(page));
     }
-    shown
+    to_work_on(shown)
+}
+
+/// `layout` as the editor shows it: one that comes up on the player's screen
+/// only when it is told to is there to be worked on.
+pub fn to_work_on(mut layout: Map) -> Map {
+    if crate::gui_on_screen::is_on_screen(&layout) {
+        layout.insert("enabled", Value::Bool(true));
+    }
+    layout
 }
 
 // ---------------------------------------------------------------------------

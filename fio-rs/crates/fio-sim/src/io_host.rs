@@ -726,7 +726,15 @@ impl<'a> IoHost for Host<'a> {
                 fired.extend(crate::gui::press_named(layout, parameter, &lookup));
             }
         } else {
+            use crate::gui_on_screen as flat;
+            let shows = matches!(input_lower, "guion" | "guioff" | "togglegui");
             for (_, layout) in layouts.iter_mut() {
+                if shows && flat::is_on_screen(layout) {
+                    let (me, all) = (self.players.acting_id(), flat::everyone(self.players));
+                    let output = flat::show_input(layout, input_lower, me, &all);
+                    fired.extend(output.map(|o| (o.to_string(), None)));
+                    continue;
+                }
                 crate::gui::apply_input(layout, input_lower, parameter);
             }
         }

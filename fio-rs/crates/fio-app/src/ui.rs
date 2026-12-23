@@ -1108,6 +1108,13 @@ impl App {
                     self.play_hud
                         .draw_second(&mut split.hud, &painter, one, half, &self.root, &two.cam, two.view, keys);
                 }
+                // The game's own GUIs over it (none over a finished level).
+                if self.play_hud.state.level_complete.is_none() {
+                    self.gui_over.draw(&painter, 0, one, &self.root);
+                    if let Some((_, half)) = two {
+                        self.gui_over.draw(&painter, 1, half, &self.root);
+                    }
+                }
                 if self.play_hud.animating() || (two.is_some() && self.split.hud.animating()) {
                     ui.ctx().request_repaint();
                 }
