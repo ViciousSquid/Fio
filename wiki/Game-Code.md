@@ -20,7 +20,7 @@ Game code has no way out but the calls [listed below](#what-code-can-ask-of-fio)
 
 **It cannot:**
 
-- read or write files, or see what is on the computer
+- read or write files, or see what is on the computer (it can read the [data files](#data-files) the game itself brought)
 - use the internet or the local network
 - run or see other programs
 - read Fio's memory
@@ -102,8 +102,10 @@ All are optional.
 | `output(fio, source, output, value, activator)` | An output fired that the game listens to |
 | `key(fio, player, key, down)` | One of Player Start's [game keys](https://github.com/ViciousSquid/Fio/wiki/Player-Start#game-keys) went down or up |
 | `before_hit(hit) -> f64` | A hit is about to land; see [Hits](#hits) |
-| `save() -> Vec<u8>` | The game is being saved, or the player is leaving for another world |
+| `save() -> Cow<[u8]>` | The game is being saved, or the player is leaving for another world. Give back what is to be kept |
 | `load(fio, state)` | What was saved is given back, in place of `start`. The game has to `listen` again here |
+| `help(job) -> Vec<u8>` | In a helper: do a job; see [Helpers](#helpers) |
+| `helped(fio, helper, answer)` | A helper's answer to a job of the last tick |
 
 ## What code can ask of Fio
 
@@ -120,6 +122,10 @@ Objects are known by their [UUID](https://github.com/ViciousSquid/Fio/wiki/Stabl
 | `command(line)` | Runs a console command, of those a map may run |
 | `walk(who, x, z, speed)` | Walks a monster for this tick: steps, slopes and collisions are seen to |
 | `ray(from, to, ignore)` | What a line meets first |
+| `near(from, to, radius, most, found)` | For each of many, the nearest of many others within a radius. Much cheaper than asking one at a time |
+| `sees(from, to, radius, most, found)` | The same, but only those with no wall, closed door or hill between |
+| `data_names()`, `data(name)`, `data_text(name)` | The game's own [data files](#data-files) |
+| `helpers(count)`, `give(helper, job)` | Start [helpers](#helpers), and give one a job |
 | `listen(who, output)` | Be told when an output fires |
 | `log(line)` | A line in the console |
 | `random()`, `time()` | Chance, and seconds of Play |
@@ -135,13 +141,28 @@ A game built with `game!(MyGame, before_hit)` is asked before every hit on a pla
 
 That is enough for friendly fire, armour classes, critical hits or a shield. Each pellet of a shotgun is a hit of its own. A `Kill` input and `monster_kill` are orders, not hits. Fio itself has no harm from falls or water: `fall` and `fluid` are for a game that adds it, with [`hurt`](https://github.com/ViciousSquid/Fio/wiki/Console-commands#give-and-hurt).
 
+## Data files
+
+Anything in the project's `game/data` folder goes into the `.fiopak`, and the game's code can read it: tables, conversations, levels. It is the only folder it can read, and it can't write to it. A name is the path inside `game/data`, such as `levels/one.txt`, right to the letter.
+
+## Helpers
+
+A game with a lot of thinking to do, such as a crowd, can have up to 8 **helpers** that think on other cores while Fio gets on with the tick. Each is a sandboxed copy of the game with 32 MB of its own. It can't touch the world: the game sends it a job, as bytes, and gets bytes back.
+
+The answer comes exactly one tick later on every machine, however many cores it has, so the game still plays the same everywhere. A game that asks for no helpers pays nothing for them.
+
+## The same everywhere
+
+The same world, keys and code play the same on every machine and at any frame rate. A command runs after the tick that asked for it and before the next one. Take chance from `random()`.
+
 ## Limits
 
 | | |
 | --- | --- |
 | Work | 20 million steps for a tick, 300 million for `start` and `load`, 100 million for `save` |
 | Calls to Fio | 50,000 a tick |
-| Memory | 64 MB |
+| Memory | 64 MB, and 32 MB for each helper |
+| Data files | 10,000, of 16 MB each |
 | Saved state | 16 MB |
 | The file | 12 MB |
 
