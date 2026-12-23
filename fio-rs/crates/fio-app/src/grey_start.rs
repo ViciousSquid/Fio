@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 /// How long it stays grey, and how long the colour takes to come in.
-pub const WAIT: Duration = Duration::from_secs(5);
+pub const WAIT: Duration = Duration::from_secs(3);
 pub const FADE: Duration = Duration::from_secs(3);
 
 /// How much grey is left.
@@ -176,21 +176,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_waits_five_seconds_then_fades_and_never_comes_back() {
+    fn it_waits_three_seconds_then_fades_and_never_comes_back() {
         let t0 = Instant::now();
         let at = |s: f32| t0 + Duration::from_secs_f32(s);
         let mut g = GreyStart::Asked;
-        assert_eq!((g.amount(t0), g.amount(at(4.9))), (1.0, 1.0));
+        assert_eq!((g.amount(t0), g.amount(at(2.9))), (1.0, 1.0));
         // Nothing is drawn meanwhile: one frame, when the colour starts.
-        assert_eq!(g.next(at(2.0)), Some(Duration::from_secs(3)));
+        assert_eq!(g.next(at(2.0)), Some(Duration::from_secs(1)));
         let mut last = 1.0;
         for i in 1..30 {
-            let a = g.amount(at(5.0 + i as f32 * 0.1));
+            let a = g.amount(at(3.0 + i as f32 * 0.1));
             assert!(a < last && a > 0.0, "{i}: {a}");
             last = a;
         }
-        assert_eq!(g.amount(at(8.0)), 0.0);
-        assert_eq!((g, g.next(at(8.0)), g.amount(t0)), (GreyStart::Over, None, 0.0));
+        assert_eq!(g.amount(at(6.0)), 0.0);
+        assert_eq!((g, g.next(at(6.0)), g.amount(t0)), (GreyStart::Over, None, 0.0));
         // A map opened: from there, and one under way is left alone.
         let mut g = GreyStart::Asked;
         g.amount(t0);

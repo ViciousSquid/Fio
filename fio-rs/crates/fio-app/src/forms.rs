@@ -2303,6 +2303,22 @@ pub const PLAYER_START: &[Field] = &[
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
     },
     // Only on the primary start (settled: the one with `primary` set).
+    Field::When {
+        cond: Cond::On("primary", false),
+        fields: &[Field::Text {
+            key: fio_sim::game_keys::GAME_KEYS,
+            label: "Game keys",
+            placeholder: "None  (e.g. Tab, R, I, Q)",
+            tip: "The keys this world gives its game, between commas: letters, digits, Tab, Enter, Space, Shift, Up, Down, \
+                  Left, Right, PageUp, PageDown, Home, End, Insert, Delete, Backspace, Mouse1 to Mouse5.\n\
+                  Each press fires OnKeyDown and the key's own output (OnKey_Tab), and letting go fires OnKeyUp.\n\
+                  The game is told of these keys and no others, and only while it is being played: never what is typed in \
+                  the console, a menu or the editor.\n\
+                  W, A, S, D, Space, C, Shift and the mouse's left and right buttons still do what they do in Fio. Any other \
+                  key here is the game's alone: 1 to 5 no longer choose weapons if they are listed.\n\
+                  Escape, F1 to F12, the console's key, and Ctrl, Alt and Cmd stay Fio's.",
+        }],
+    },
     Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle, Field::HdSky] },
 ];
 

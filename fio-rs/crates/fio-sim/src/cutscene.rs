@@ -46,6 +46,7 @@ use fio_world::{Handle, ObjectRef, World};
 
 use crate::cutscene_images::{filter_image_events, ImageEvent};
 use crate::index::EntityIndex;
+use crate::session::Eye;
 use crate::writes::WriteLog;
 
 mod fights;
@@ -443,8 +444,42 @@ pub struct CutsceneState {
     pub cam_angle: Option<f64>,
     pub cam_pitch: Option<f64>,
     pub fov: Option<f64>,
+    /// `cam_angle` is towards something (a path, a "look at"), measured from
+    /// Z as a player's is; a keyframe's own is measured from X.
+    aimed: bool,
+    /// [`CutsceneState::shot`] a tick ago.
+    was: Option<Eye>,
     io_events: Vec<IoEvent>,
     next_io_event: usize,
+}
+
+impl CutsceneState {
+    /// Where the camera is at the latest tick; `None` until it is anywhere.
+    ///
+    /// Deviation: Python draws both kinds of `cam_angle` as a keyframe's, so
+    /// a camera on a path looks along the path with X and Z changed over.
+    fn shot(&self) -> Option<Eye> {
+        let angle = self.cam_angle.unwrap_or(0.0);
+        Some(Eye {
+            pos: self.cam_pos?,
+            angle: if self.aimed { angle } else { PI / 2.0 - angle },
+            pitch: self.cam_pitch.unwrap_or(0.0),
+            basis: None,
+        })
+    }
+
+    /// Where it is `t` of the way (0 to 1) from the last tick to the next.
+    pub fn eye(&self, t: f64) -> Option<Eye> {
+        let mut now = self.shot()?;
+        // A cut goes there at once.
+        let near = |was: &Eye| (0..3).all(|i| (now.pos[i] - was.pos[i]).abs() < crate::session::PUT_THERE);
+        if let Some(was) = self.was.filter(near) {
+            now.pos = std::array::from_fn(|i| was.pos[i] + (now.pos[i] - was.pos[i]) * t);
+            now.angle = lerp_angle(was.angle, now.angle, t);
+            now.pitch = was.pitch + (now.pitch - was.pitch) * t;
+        }
+        Some(now)
+    }
 }
 
 /// Owns the cutscene state machine; the session stays the orchestrator.
@@ -847,6 +882,8 @@ impl CutsceneRuntime {
                 cam_angle: None,
                 cam_pitch: None,
                 fov: (fov > 0.0).then_some(fov),
+                aimed: true,
+                was: None,
                 io_events,
                 next_io_event: 0,
             });
@@ -996,6 +1033,8 @@ impl CutsceneRuntime {
             cam_angle: first.as_ref().map(|k| k.yaw),
             cam_pitch: first.as_ref().map(|k| k.pitch),
             fov: first.as_ref().map(|k| k.fov.min(179.0).max(1.0)),
+            aimed: false,
+            was: None,
             io_events: events
                 .iter()
                 .filter(|e| kind(e) == "io")
@@ -1147,6 +1186,9 @@ impl CutsceneRuntime {
 
     /// `_update_cinematic_camera(delta)`: one tick of the running cutscene.
     pub fn update(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, delta: f64) {
+        if let Some(cs) = &mut self.state {
+            cs.was = cs.shot();
+        }
         let Some(cs) = self.state.as_mut().filter(|s| !s.paused) else {
             return;
         };
@@ -1168,6 +1210,7 @@ impl CutsceneRuntime {
             let pos = frame.pos.unwrap_or([0.0; 3]);
             cs.cam_pos = Some(pos);
             cs.cam_angle = Some(frame.yaw);
+            cs.aimed = false;
             cs.cam_pitch = Some(frame.pitch);
             cs.fov = Some(frame.fov.min(179.0).max(1.0));
             if let Some(target_id) = frame.look_at {
@@ -1185,6 +1228,7 @@ impl CutsceneRuntime {
                     let dist = norm3(diff);
                     if dist > 0.01 {
                         cs.cam_angle = Some(det::atan2(diff[0], diff[2]));
+                        cs.aimed = true;
                         cs.cam_pitch = Some(det::asin((diff[1] / dist).clamp(-1.0, 1.0)));
                     }
                 }

@@ -12,7 +12,7 @@ This page walks you through the editor window, the toolbar and the right-click m
 
 <img src="images/getting-started/editor-default.png" width="900" alt="The Fio editor with its default layout">
 
-*New in 4.0:* Fio opens with no map, and in grey, with only the green **Play** button in colour. The colour fades in after five seconds, or as soon as you open a map or play. While there is no map, **Play** asks you to choose one.
+*New in 4.0:* Fio opens with no map, and in grey, with only the green **Play** button in colour. The colour fades in after three seconds, or as soon as you open a map or play. While there is no map, **Play** asks you to choose one.
 
 | Area | What it is for |
 | --- | --- |

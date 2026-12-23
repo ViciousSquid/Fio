@@ -672,11 +672,16 @@ impl<'a> IoHost for Host<'a> {
         self.players.act_as_id(id)
     }
 
-    /// `_gui_entity_io`'s outputs: one per button and list of the GUIs.
+    /// `_gui_entity_io`'s outputs: one per button and list of the GUIs. And
+    /// a Player Start's, one per key of its `game_keys`.
     fn entity_extra_outputs(&self, e: EntityRef) -> Vec<String> {
         let Some(rec) = self.props(e) else {
             return Vec::new();
         };
+        let keys = crate::game_keys::outputs_of(rec);
+        if !keys.is_empty() {
+            return keys;
+        }
         let faces = gui_layouts_of(self.index.object(e), rec);
         let held: Vec<&Map> = faces
             .iter()

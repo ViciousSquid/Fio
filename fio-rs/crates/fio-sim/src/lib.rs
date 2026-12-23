@@ -18,6 +18,7 @@ pub mod effect_render;
 pub mod entity_rows;
 pub mod entity_table;
 pub mod game_host;
+pub mod game_keys;
 pub mod gameplay;
 pub mod groups;
 pub mod gui;

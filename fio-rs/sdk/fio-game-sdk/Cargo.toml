@@ -1,0 +1,12 @@
+[package]
+name = "fio-game-sdk"
+description = "Write a game for Fio in Rust."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[dependencies]
+
+# Not part of Fio's workspace: this is built for WebAssembly.
+[workspace]

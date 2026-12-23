@@ -52,6 +52,8 @@ mod console_io;
 #[cfg(test)]
 mod console_tests;
 #[cfg(test)]
+mod game_input_tests;
+#[cfg(test)]
 mod page_tests;
 mod console_tools;
 mod console_ui;
@@ -69,6 +71,7 @@ mod customise_ui;
 mod file_dialog;
 mod files_ui;
 mod forms_ui;
+mod game_input;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;
@@ -235,6 +238,8 @@ pub(crate) struct App {
     shot: bool,
     /// A weapon slot key (1-5) to queue with the next ticks.
     slot: Option<u8>,
+    /// The keys the map gives its game, pressed and held.
+    game_input: game_input::GameInput,
     /// The views the last frame drew (the benchmark suite redraws them).
     last_views: Vec<ViewJob>,
     /// `--bench-suite` (run at the first frame) and `--play-audit`.
@@ -598,6 +603,7 @@ impl App {
             }
             self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
         }
+        self.feed_game_keys(&mut s, run);
         self.feed_second(&mut s, run);
         let away = run && self.grabbed;
         if run && !away {
@@ -658,7 +664,7 @@ impl App {
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
         let second = self.split.shown.as_ref().map(|two| two.ears);
-        self.audio_frame(if first { cam } else { ears }, second, true);
+        self.audio_frame(if first || !player { cam } else { ears }, second, true);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -690,6 +696,7 @@ impl App {
         self.key_hud.clear();
         self.play_hud.clear();
         self.slot = None;
+        self.game_input.clear();
         if let Some(mut s) = self.session.take() {
             self.drop_load();
             // Leaving Play stops every game sound, before the session goes
@@ -783,6 +790,7 @@ impl App {
         self.mouse = (0.0, 0.0);
         self.shot = false;
         self.slot = None;
+        self.game_input.forget();
         self.gui_play.clear();
         self.last = Instant::now();
     }
@@ -1475,10 +1483,24 @@ impl ApplicationHandler for App {
                 return;
             }
             if let PhysicalKey::Code(k) = event.physical_key {
+                let what = game_input::Press::Key(k);
+                if event.state == ElementState::Released {
+                    self.game_release(what);
+                } else if self.game_press(what, event.repeat) {
+                    window.request_redraw();
+                    return;
+                }
                 if event.state == ElementState::Pressed && self.app_key(k, event.repeat) {
                     window.request_redraw();
                     return;
                 }
+            }
+        }
+        if let WindowEvent::MouseInput { state, button, .. } = &ev {
+            let what = game_input::Press::Mouse(*button);
+            match state {
+                ElementState::Pressed => _ = self.game_press(what, false),
+                ElementState::Released => self.game_release(what),
             }
         }
         if let WindowEvent::ModifiersChanged(m) = &ev {
@@ -1549,6 +1571,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 // Released on any focus loss; Play takes it back on return.
                 self.keys.clear();
+                self.game_input.let_go();
                 if self.looking() {
                     self.stop_look();
                 } else {
@@ -1899,6 +1922,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         mouse: (0.0, 0.0),
         shot: false,
         slot: None,
+        game_input: Default::default(),
         last_views: Vec::new(),
         suite: None,
         audit: None,
@@ -2390,6 +2414,7 @@ fn main() {
         mouse: (0.0, 0.0),
         shot: false,
         slot: None,
+        game_input: Default::default(),
         last_views: Vec::new(),
         suite,
         audit,
