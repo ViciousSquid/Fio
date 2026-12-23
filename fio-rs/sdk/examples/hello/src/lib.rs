@@ -3,6 +3,7 @@
 //! list it in `game_keys`); the kills are counted, and kept in a saved game.
 
 use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Object};
+use std::borrow::Cow;
 
 const NEAR: f64 = 500.0;
 const SPEED: f64 = 120.0;
@@ -80,8 +81,8 @@ impl Game for Hello {
         }
     }
 
-    fn save(&mut self) -> Vec<u8> {
-        self.kills.to_le_bytes().to_vec()
+    fn save(&mut self) -> Cow<'_, [u8]> {
+        self.kills.to_le_bytes().to_vec().into()
     }
 
     fn load(&mut self, fio: &Fio, state: &[u8]) {

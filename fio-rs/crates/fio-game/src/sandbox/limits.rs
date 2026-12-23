@@ -11,7 +11,8 @@ pub const MODULE_BYTES: usize = 12 << 20;
 pub const CODE_BYTES: usize = 12 << 20;
 /// Functions, imports, and the other lists of a module. Each is held in
 /// tables by the interpreter, so a list must not be long for few bytes. The
-/// slowest module found within all of these takes 0.3 s.
+/// slowest module found within all of these takes 1 to 1.5 s and 280 MB,
+/// ordinary code of the full size 0.6 to 0.9 s and 50 MB (`measure_compiling`).
 pub const FUNCTIONS: u32 = 60_000;
 pub const TYPES: u32 = 2_000;
 pub const IMPORTS: u32 = 64;
@@ -52,7 +53,8 @@ pub const FUEL_EVENT: u64 = 5_000_000;
 pub const FUEL_HIT: u64 = 1_000_000;
 /// Start and load: once, while a person is waiting for the world anyway.
 pub const FUEL_START: u64 = 300_000_000;
-pub const FUEL_SAVE: u64 = 100_000_000;
+/// Saving: enough to write all of [`STATE_BYTES`] from its parts.
+pub const FUEL_SAVE: u64 = 300_000_000;
 /// Setting up, which is copying its data in and asking its version.
 pub const FUEL_SETUP: u64 = 10_000_000;
 /// Copying is charged by the byte (`memory.fill` and the like).
@@ -129,7 +131,7 @@ pub const DATA_FILE_BYTES: usize = 16 << 20;
 pub const DATA_NAME: usize = 1_024;
 
 /// What it would have a saved game keep.
-pub const STATE_BYTES: usize = 1 << 20;
+pub const STATE_BYTES: usize = 16 << 20;
 
 /// The largest number taken as a place or a speed, or as damage: far outside
 /// any world, and small enough that sums of them stay exact enough to end.

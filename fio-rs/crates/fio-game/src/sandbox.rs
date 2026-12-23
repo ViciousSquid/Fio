@@ -18,7 +18,7 @@
 //! | `fio_tick` | `(dt: f64)` | |
 //! | `fio_event` | `(kind, who, by, text, name_len, value_len)` | see below |
 //! | `fio_before_hit` | `(victim, attacker, kind, weapon, weapon_len, damage: f64, health: f64, x: f64, y: f64, z: f64) -> f64` | the damage to do; `kind` counts from 1 in [`HIT_KINDS`], 0 for one not there |
-//! | `fio_save` | `() -> i64` | `ptr << 32 \| len` of what to keep, 0 for nothing |
+//! | `fio_save` | `() -> i64` | `ptr << 32 \| len` of what to keep, up to 16 MB, 0 for nothing; it is copied from there as the call returns |
 //! | `fio_load` | `(ptr, len)` | |
 //!
 //! An event's `kind` is 1 for an output (`who` its source, `by` the

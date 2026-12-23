@@ -261,6 +261,10 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
         "too large",
         format!("(func {})", "nop ".repeat(limits::MODULE_BYTES)),
     );
+    let all = limits::ALL_LOCALS as usize / limits::LOCALS as usize;
+    let why = refused(&with_variables(all + 1, &[]));
+    assert!(why.contains("variables in all"), "{why}");
+    assert!(Sandbox::new(&with_variables(all, &[])).is_ok());
     assert!(refused(&vec![0; limits::MODULE_BYTES + 1]).contains("too large"));
     assert!(begun.elapsed().as_secs() < 60);
 }
@@ -586,7 +590,7 @@ fn a_bad_answer_of_its_own_functions_stops_it() {
 fn a_saved_state_has_a_limit() {
     let save = |bytes: usize| {
         let mut game = sandbox(&format!(
-            r#"(func (export "fio_start") (drop (memory.grow (i32.const 100))))
+            r#"(func (export "fio_start") (drop (memory.grow (i32.const 300))))
             (func (export "fio_save") (result i64) (i64.const {bytes}))
             (func (export "fio_load") (param i32 i32))"#
         ));
@@ -598,10 +602,10 @@ fn a_saved_state_has_a_limit() {
     game.load(&mut MockHost::default(), &vec![1; limits::STATE_BYTES]);
     assert!(game.running());
     game.load(&mut MockHost::default(), &vec![1; limits::STATE_BYTES + 1]);
-    stopped(&mut game, "over 1048576 bytes");
+    stopped(&mut game, "over 16777216 bytes");
     let (len, mut game) = save(limits::STATE_BYTES + 1);
     assert_eq!(len, 0);
-    stopped(&mut game, "over 1048576 bytes");
+    stopped(&mut game, "over 16777216 bytes");
 }
 
 // --- Floods ---
@@ -1828,6 +1832,57 @@ fn the_sdks_example_plays() {
     assert_eq!(game.take_fault().or(later.take_fault()), None);
 }
 
+/// All that may be kept, by compiled code: `sdk/tests/big_state`, built as
+/// the example is and named in `FIO_BIG_STATE`.
+#[test]
+#[ignore = "needs the game built"]
+fn the_most_that_may_be_kept_is_kept_and_given_back() {
+    let wasm = std::fs::read(std::env::var("FIO_BIG_STATE").unwrap()).unwrap();
+    let first = Sandbox::new(&wasm).unwrap();
+    let mut host = MockHost::default();
+    let mut states = Vec::new();
+    for (how, way) in [("ready", "R"), ("from its parts", "S")] {
+        let time = |what: &str, game: &mut Sandbox, f: &mut dyn FnMut(&mut Sandbox)| {
+            let begun = Instant::now();
+            f(game);
+            let took = begun.elapsed();
+            assert_eq!(game.take_fault(), None, "{how}, {what}");
+            took
+        };
+        // The fuel a call took, of what it was given.
+        let used =
+            |game: &Sandbox, of: u64| of - game.machine.as_ref().unwrap().store.get_fuel().unwrap();
+        let mut game = first.fresh().unwrap();
+        game.event(&mut host, &key(way));
+        time("start", &mut game, &mut |g| g.start(&mut host));
+        for _ in 0..10 {
+            time("tick", &mut game, &mut |g| g.tick(&mut host, 0.016));
+        }
+        let mut state = Vec::new();
+        for again in ["first", "second"] {
+            let took = time("save", &mut game, &mut |g| state = g.save());
+            let fuel = used(&game, limits::FUEL_SAVE);
+            println!("{how}: the {again} save {took:.2?}, {fuel} steps");
+        }
+        assert_eq!(state.len(), limits::STATE_BYTES);
+        let mut later = first.fresh().unwrap();
+        later.event(&mut host, &key(way));
+        let took = time("load", &mut later, &mut |g| g.load(&mut host, &state));
+        println!(
+            "{how}: load {took:.2?}, {} steps",
+            used(&later, limits::FUEL_START)
+        );
+        assert!(later.save() == state);
+        // It goes on as the one that was saved does.
+        for game in [&mut game, &mut later] {
+            game.tick(&mut host, 0.016);
+        }
+        assert!(later.save().len() == state.len() && later.running());
+        states.push(state);
+    }
+    assert!(states[0] == states[1], "both ways keep the same");
+}
+
 /// How long things take, for the figures in [`limits`]. The interpreter is
 /// optimised in every build; this crate is not in a test's.
 #[test]
@@ -1857,6 +1912,31 @@ fn measure() {
     }
     println!("a hit: {:?}", begun.elapsed() / 10_000);
     assert_eq!(game.take_fault(), None);
+
+    // 800 against 800, 10 found for each and 12 lines drawn for them.
+    let mut crowd = Crowd::new(800, |from, to, _| NearAnswer {
+        found: (0..from as u32 * 10)
+            .map(|i| Near {
+                from: i / 10,
+                to: i % to as u32,
+                distance: 1.0,
+            })
+            .collect(),
+        measured: from as u64 * 30,
+        lines: from as u64 * 12,
+    });
+    let mut game = near_tick(800, 800, 1);
+    game.start(&mut crowd);
+    let begun = Instant::now();
+    for _ in 0..100 {
+        game.tick(&mut crowd, 0.016);
+    }
+    let took = begun.elapsed() / 100;
+    let fuel = limits::FUEL_TICK - game.machine.as_ref().unwrap().store.get_fuel().unwrap();
+    println!(
+        "who can see whom, 800 and 800, without Fio's part: {took:?}, {fuel} steps, in {} parts",
+        crowd.asked.len() / 100
+    );
 
     // The time a whole tick's fuel can be made to last.
     for (what, body) in [
@@ -1918,7 +1998,6 @@ fn measure_compiling() {
     let drops = "drop ".repeat(490);
     let blocks =
         |n: usize, body: &str| format!("{} {body} {}", "block ".repeat(n), "end ".repeat(n));
-    let locals = |n: usize| format!("(local {})", "i32 ".repeat(n));
     let sum = "(local.set 1 (i32.add (local.get 0) (local.get 1)))";
     // As compilers write it: loads, sums, a branch, a call, a store.
     let ordinary = format!(
@@ -2011,6 +2090,25 @@ fn measure_compiling() {
             "constants",
             function(&fill("(drop (i64.const 1234567890123456789))", 11, 0)),
         ),
+        (
+            "ifs without an else",
+            function(&fill("(if (local.get 0) (then))", 5, 0)),
+        ),
+        ("loops", function(&fill("loop end ", 3, 0))),
+        ("branches", function(&fill("(br_if 0 (local.get 0))", 4, 0))),
+        (
+            "grows",
+            function(&fill("(drop (memory.grow (i32.const 0)))", 5, 0)),
+        ),
+        ("sizes", function(&fill("(drop (memory.size))", 3, 0))),
+        (
+            "calls of nothing",
+            format!("{} (func)", function(&fill("(call 2) ", 2, 100))),
+        ),
+        (
+            "stores",
+            function(&fill("(i64.store (i32.const 0) (i64.const 0))", 7, 0)),
+        ),
         ("calls", function(&fill("(drop (call 0))", 3, 0))),
     ];
     let cases = cases.map(|(what, body)| {
@@ -2027,9 +2125,8 @@ fn measure_compiling() {
         sets.extend([&[0x21][..], &leb(i)].concat());
     }
     let stack = [gets, sets].concat();
-    let functions = limits::FUNCTIONS as usize - 1;
     let of_variables = [
-        ("many variables", with_variables(functions, &[1; 190])),
+        ("many variables", with_variables(1_999, &[1; 5_000])),
         (
             "many variables and blocks",
             with_variables(2, &[2, 0x40, 0x0b].repeat(half / 3)),
@@ -2044,7 +2141,7 @@ fn measure_compiling() {
         ),
         (
             "many variables on the stack, often",
-            with_variables(functions / 10, &stack),
+            with_variables(1_999, &stack),
         ),
     ];
     for (what, wasm) in cases.into_iter().chain(of_variables) {

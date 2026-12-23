@@ -22,6 +22,8 @@
 //! game!(Greeter);
 //! ```
 
+use std::borrow::Cow;
+
 mod calls;
 #[doc(hidden)]
 pub mod entry;
@@ -122,10 +124,14 @@ pub trait Game: Default + 'static {
         hit.damage
     }
 
-    /// What a saved game is to keep, up to 1 MB. No [`Fio`] here either, so
+    /// What a saved game is to keep, up to 16 MB. No [`Fio`] here either, so
     /// keep the names of objects, not the [`Object`]s, as they are met.
-    fn save(&mut self) -> Vec<u8> {
-        Vec::new()
+    ///
+    /// Either bytes made now (`bytes.into()`, of a `Vec<u8>`), or, for a big
+    /// state, ones the game has ready (`Cow::Borrowed(&self.state)`): those
+    /// are not copied here, and cost nothing.
+    fn save(&mut self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(&[])
     }
 
     /// That given back, to a game newly made. Listen again here: `start` is
@@ -441,8 +447,8 @@ mod tests {
         fn before_hit(&mut self, hit: &Hit) -> f64 {
             hit.damage + hit.weapon.len() as f64
         }
-        fn save(&mut self) -> Vec<u8> {
-            self.0.join("\n").into_bytes()
+        fn save(&mut self) -> Cow<'_, [u8]> {
+            self.0.join("\n").into_bytes().into()
         }
     }
 
