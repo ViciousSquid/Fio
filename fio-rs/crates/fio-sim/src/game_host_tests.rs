@@ -412,6 +412,40 @@ fn a_flood_of_events_is_bounded() {
     assert!(s.take_game_log()[0].1.contains("10 events were lost"));
 }
 
+#[test]
+fn there_is_a_most_that_can_be_listened_to() {
+    let mut w = world("");
+    let start: fn(&mut dyn Host, &Said) = |h, _| {
+        for i in 0..=super::MOST_LISTENS {
+            h.listen("r-relay", &format!("o{i}"));
+            h.listen("r-relay", &format!("O{i}"));
+        }
+        h.listen("r-relay", "o1");
+    };
+    let (mut s, _) = play(&mut w, Script { start, ..script() });
+    run(&mut s, &mut w, 1);
+    let log = s.take_game_log();
+    assert_eq!(log.len(), 2, "the one too many, both times: {log:?}");
+    assert!(log[0].0 == "Error" && log[0].1.contains("o16384"));
+}
+
+#[test]
+fn it_is_called_while_the_level_is_over_too() {
+    let mut w = world("");
+    let (mut s, said) = play(&mut w, Script { tick: |_, said, n| say(said, n.to_string()), ..script() });
+    run(&mut s, &mut w, 1);
+    let change = crate::io_host::LevelChange {
+        target_map: None,
+        destination_spawn: String::new(),
+        generate: false,
+        generator_params: None,
+    };
+    let over = crate::interact::LevelCompleteUi { change, title: "", button_text: "" };
+    s.gameplay.state.level_complete_ui = Some(over);
+    run(&mut s, &mut w, 2);
+    assert_eq!(told(&said), ["1", "2", "3"]);
+}
+
 /// Walks through all it is given: random numbers, inputs, writes, rays.
 fn busy() -> Script {
     Script {

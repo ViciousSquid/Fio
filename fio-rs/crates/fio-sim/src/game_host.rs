@@ -61,6 +61,8 @@ const TERRAIN_STEP: f64 = 16.0;
 pub(crate) struct Heard {
     /// By source (`""`: any), the outputs in lower case (`""`: every one).
     listens: BTreeMap<String, BTreeSet<String>>,
+    /// How many pairs those are.
+    pairs: usize,
     events: Vec<Event>,
     lost: usize,
 }
@@ -85,10 +87,17 @@ impl Heard {
         });
     }
 
-    fn listen(&mut self, source: &str, output: &str) {
-        if self.listens.values().map(BTreeSet::len).sum::<usize>() < MOST_LISTENS {
-            self.listens.entry(source.to_string()).or_default().insert(output.to_lowercase());
+    /// False when there are too many.
+    fn listen(&mut self, source: &str, output: &str) -> bool {
+        let output = output.to_lowercase();
+        if self.listens.get(source).is_some_and(|outputs| outputs.contains(&output)) {
+            return true;
         }
+        if self.pairs >= MOST_LISTENS {
+            return false;
+        }
+        self.pairs += 1;
+        self.listens.entry(source.to_string()).or_default().insert(output)
     }
 }
 
@@ -249,6 +258,8 @@ impl PlaySession {
         if !game.running() {
             self.gameplay.state.heard = None;
         }
+        // What its own calls raised comes before all that is still to happen.
+        self.hear_outputs();
         self.game = Some(game);
     }
 
@@ -619,7 +630,10 @@ impl fio_game::Host for Host<'_> {
     }
 
     fn listen(&mut self, who: &str, output: &str) {
-        self.s.gameplay.state.heard.get_or_insert_default().listen(who, output);
+        if !self.s.gameplay.state.heard.get_or_insert_default().listen(who, output) {
+            let line = format!("A game listens to {MOST_LISTENS} outputs at most: not to {output} of {who}");
+            self.s.game_run.say("Error", line);
+        }
     }
 
     fn log(&mut self, line: &str) {
