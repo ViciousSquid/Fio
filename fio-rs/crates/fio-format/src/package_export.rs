@@ -272,7 +272,11 @@ pub fn export_with(
         // finds it; one that cannot be read does nothing in Play either.
         let name = |p: &Path| p.file_stem().map(|n| format!("navigation/{}.json", n.to_string_lossy()));
         if let (Some(from), Some(member)) = (name(file), name(Path::new(archive))) {
-            let from = crate::user_files::find(&root, &from);
+            // (Of a copy made to be packed, beside the map it is of.)
+            let theirs = std::iter::once(file.clone()).chain(hooks.own_maps.iter().map(|d| d.join(file_name(file))));
+            let theirs = theirs.filter(|_| !package::inside(file, &root));
+            let mut theirs = theirs.filter_map(|m| crate::user_files::other_project(&root, &m)).map(|p| crate::user_files::in_project(&p, &from));
+            let from = theirs.find(|f| f.is_file()).unwrap_or_else(|| crate::user_files::find(&root, &from));
             if from.is_file() {
                 navigation.extend(read_doc(&from, &mut errors).map(|(raw, _)| (member, raw)));
             }

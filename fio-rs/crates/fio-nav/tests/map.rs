@@ -273,6 +273,19 @@ fn a_package_has_its_maps_navigation() {
     assert_eq!(load(&play, "maps/a.json").unwrap(), Some(nav));
     assert_eq!(load(&play, "maps/b.json").unwrap(), None);
     asset_archive::set_package(&play, None);
+    // A map of another project, and a copy of it made to be packed.
+    let (fio, theirs) = (dir.join("Fio"), dir.join("theirs/maps"));
+    std::fs::create_dir_all(&fio).unwrap();
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::copy(dir.join("maps/a.json"), theirs.join("a.json")).unwrap();
+    save(&fio, theirs.join("a.json"), &mesh(&[[0.0; 3], [100.0, 0.0, 0.0]], &[(0, 1)])).unwrap();
+    for (map, own) in [(theirs.join("a.json"), vec![]), (play.join("a.json"), vec![theirs.clone()])] {
+        let _ = std::fs::copy(theirs.join("a.json"), play.join("a.json"));
+        let hooks = package_export::Hooks { own_maps: &own, font_file: &|_| String::new() };
+        let file = dir.join("theirs.fiopak");
+        package_export::export(&fio, &file, &Default::default(), &map, &hooks, &Default::default()).unwrap();
+        assert!(package_session::has_member(&file, "navigation/a.json"), "{map:?}");
+    }
     // A broken one is told, and left at home.
     let (file, done) = pack("b");
     assert!(done.warnings.iter().any(|w| w.contains("navigation")), "{:?}", done.warnings);

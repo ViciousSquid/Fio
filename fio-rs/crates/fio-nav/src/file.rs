@@ -1,6 +1,7 @@
 //! `navigation/<map name>.json`: found by the map's own name, in the package
 //! being played, else in the project (the user's own first,
-//! [`fio_format::user_files`]).
+//! [`fio_format::user_files`]). A map of another project than Fio's own
+//! folder has it there, beside its `maps`.
 
 use crate::doc::Navigation;
 use fio_format::{asset_archive, fileio, package_session, user_files};
@@ -39,7 +40,7 @@ pub fn load_file(file: &Path) -> Result<Navigation, String> {
 /// `None` when it has none. The error is a line for the console; whoever has
 /// it must not save over the file.
 pub fn load(root: &Path, map: impl AsRef<Path>) -> Result<Option<Navigation>, String> {
-    let Some(name) = path_for(map) else { return Ok(None) };
+    let Some(name) = path_for(&map) else { return Ok(None) };
     if let Some(package) = asset_archive::package_for(root) {
         // A package's maps have only its own.
         if !package_session::has_member(&package, &name) {
@@ -47,7 +48,8 @@ pub fn load(root: &Path, map: impl AsRef<Path>) -> Result<Option<Navigation>, St
         }
         return read(package_session::load_json(&package, &name), &name).map(Some);
     }
-    let file = user_files::find(root, &name);
+    let theirs = user_files::other_project(root, map.as_ref()).map(|p| user_files::in_project(&p, &name));
+    let file = theirs.filter(|f| f.is_file()).unwrap_or_else(|| user_files::find(root, &name));
     if !file.is_file() {
         return Ok(None);
     }
@@ -56,8 +58,11 @@ pub fn load(root: &Path, map: impl AsRef<Path>) -> Result<Option<Navigation>, St
 
 /// Write the navigation of `map`, whole or not at all: where it went.
 pub fn save(root: &Path, map: impl AsRef<Path>, nav: &Navigation) -> Result<PathBuf, String> {
-    let name = path_for(map).ok_or("The map has no name yet")?;
-    let file = user_files::to_write(root, &name);
+    let name = path_for(&map).ok_or("The map has no name yet")?;
+    let file = match user_files::other_project(root, map.as_ref()) {
+        Some(project) => user_files::in_project(&project, &name),
+        None => user_files::to_write(root, &name),
+    };
     let options = fio_json::DumpOptions { indent: Some(1), ..Default::default() };
     let written = file.parent().map_or(Ok(()), std::fs::create_dir_all);
     written.and_then(|()| fileio::write_json_atomic(&file, &nav.to_value(), &options)).map_err(|e| format!("Could not save {name}: {e}"))?;
@@ -104,6 +109,23 @@ mod tests {
         assert_eq!(file, root.join("navigation/a.json"));
         assert_eq!(load(&root, "maps/a.json"), Ok(Some(nav)));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// As its code and its data are: a map outside Fio's folder.
+    #[test]
+    fn a_map_of_another_project_has_it_in_that_project() {
+        let dir = folder("other");
+        let (root, map) = (dir.join("Fio"), dir.join("mine/maps/a.json"));
+        std::fs::create_dir_all(root.join("maps")).unwrap();
+        std::fs::create_dir_all(map.parent().unwrap()).unwrap();
+        let named = |name: &str| Navigation { ignored: vec![name.into()], ..Default::default() };
+        // One that is where Fio's own are is still read.
+        assert_eq!(save(&root, "a", &named("fio")), Ok(root.join("navigation/a.json")));
+        assert_eq!(load(&root, &map), Ok(Some(named("fio"))));
+        assert_eq!(save(&root, &map, &named("mine")), Ok(dir.join("mine/navigation/a.json")));
+        assert_eq!(load(&root, &map), Ok(Some(named("mine"))));
+        assert_eq!(load(&root, root.join("maps/a.json")), Ok(Some(named("fio"))));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
