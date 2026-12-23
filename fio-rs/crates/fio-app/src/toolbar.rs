@@ -269,7 +269,7 @@ static GROUPS: [(&str, Color32, &[Tile]); 6] = [
         "View",
         VIEW,
         &[
-            tile(Icon::Drawn(tool_icons::snap), "Snap to grid\nOff, what you drag goes anywhere (Ctrl turns it round while you drag in the 3D view)", T::Snap, true),
+            tile(Icon::Drawn(tool_icons::snap), "Snap to grid\nWith something selected: moves it onto the grid (Ctrl+G). Otherwise turns snapping on or off.\nOff, what you drag goes anywhere (Ctrl turns it round while you drag in the 3D view)", T::Snap, true),
             tile(Icon::File("assets/b_grid.png"), "3D grid (G)", T::Grid3D, true),
             tile(Icon::File("assets/eye.png"), "Visgroups & Cordon", T::Visgroups, true),
             tile(Icon::Drawn(tool_icons::isolate), "Isolate\nHides everything but what is selected, while you edit; click again to show it\nNothing in the map is changed", T::Isolate, true),
@@ -447,7 +447,7 @@ impl App {
             T::Generator => self.toggle_procedural(),
             T::Surface => self.toggle_surface_inspector(),
             T::Cutscenes => self.open_cutscene_wizard(),
-            T::Snap => self.edit(Command::ToggleSnap),
+            T::Snap => self.magnet(),
             T::Grid3D => self.ui.ground_grid = !self.ui.ground_grid,
             T::Visgroups => self.toggle_visgroups(),
             T::Isolate => self.toggle_isolate(),

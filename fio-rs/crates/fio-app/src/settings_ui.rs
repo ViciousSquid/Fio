@@ -420,6 +420,28 @@ impl App {
             form: &mut win.form,
         };
 
+        let g = rows.row(LAYOUT_GROUP_H);
+        group_frame(b.ui, g, "Layout", qt::p().border);
+        let [hammer, radiant] = halves(inner(g));
+        for (r, layout, title, detail) in [
+            (
+                hammer,
+                ViewLayout::Hammer,
+                "Hammer-inspired",
+                "Four views at once, in a square",
+            ),
+            (
+                radiant,
+                ViewLayout::Radiant,
+                "Radiant-inspired",
+                "One 2D view, with tabs",
+            ),
+        ] {
+            if layout_choice(b.ui, r, layout, b.form.layout == layout, title, detail) {
+                b.form.layout = layout;
+            }
+        }
+
         let g = rows.row(group_h(SPIN_H));
         group_frame(b.ui, g, "Autosave", qt::p().border);
         let c = columns(inner(g), &[None, None, None], 6.0);
@@ -462,28 +484,6 @@ impl App {
         let [a, c2] = halves(inner(g));
         b.check(a, "Display", "show_connections");
         b.check(c2, "Display", "locked_not_selectable_2d");
-
-        let g = rows.row(LAYOUT_GROUP_H);
-        group_frame(b.ui, g, "Layout", qt::p().border);
-        let [hammer, radiant] = halves(inner(g));
-        for (r, layout, title, detail) in [
-            (
-                hammer,
-                ViewLayout::Hammer,
-                "Hammer-inspired",
-                "Four views at once, in a square",
-            ),
-            (
-                radiant,
-                ViewLayout::Radiant,
-                "Radiant-inspired",
-                "One 2D view, with tabs",
-            ),
-        ] {
-            if layout_choice(b.ui, r, layout, b.form.layout == layout, title, detail) {
-                b.form.layout = layout;
-            }
-        }
 
         let g = rows.row(group_h(CHECK_H + 6.0 + COMBO_H));
         group_frame(b.ui, g, "Cache", CACHE_BORDER);
@@ -684,16 +684,14 @@ fn display_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     let g = rows.row(group_h(CHECK_H));
     group_frame(b.ui, g, "Connection Visualization", qt::p().border);
     b.check(inner(g), "Display", "animate_connections");
-    let adv = Rect::from_min_max(pos2(page.min.x, page.max.y - 29.0), page.max);
-    if qt::button(
-        b.ui,
-        adv,
-        sid("settings-advanced"),
-        "Advanced Graphics Settings...",
-        false,
-    )
-    .clicked()
-    {
+    let adv = Rect::from_min_max(pos2(page.min.x, page.max.y - 58.0), page.max);
+    let clicked = b.ui.scope(|ui| {
+        if let Some(f) = ui.style_mut().text_styles.get_mut(&egui::TextStyle::Body) {
+            f.size *= 1.2;
+        }
+        qt::button(ui, adv, sid("settings-advanced"), "Advanced Graphics Settings...", false).clicked()
+    });
+    if clicked.inner {
         win.tab = 5;
     }
 }

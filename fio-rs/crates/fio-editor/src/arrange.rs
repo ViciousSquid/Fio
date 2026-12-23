@@ -1,6 +1,8 @@
 //! The toolbar's Rotate 90°, Drop to Floor and Merge. All Rust-only: Python
 //! turns with its rotate tool, and has neither of the others.
 
+use std::collections::HashSet;
+
 use fio_geometry::brush::{self, box_face_planes, brush_has_geometry, clip_brush, is_curve, planes_mut, planes_of};
 use fio_geometry::convex::ConvexGeometry;
 use fio_geometry::planes::{plane_nd, plane_uv_axes, translate_planes};
@@ -361,6 +363,64 @@ impl Editor {
             self.translate_world(*o, &[Value::Float(0.0), Value::Float(-down), Value::Float(0.0)]);
         }
         self.commit();
+        by.len()
+    }
+
+    /// How far each selected object is from the grid, those that are off it:
+    /// along each axis, whichever of a brush's or curve's two sides is nearer
+    /// goes to the nearest line, so that nothing changes size; an entity goes
+    /// by its position. What is grouped goes as one, by its brushes if it has
+    /// any.
+    pub fn off_grid(&self) -> Vec<(ObjectRef, DVec3)> {
+        let g = self.grid.size as f64;
+        let mut done: HashSet<ObjectRef> = HashSet::new();
+        let mut out = Vec::new();
+        for o in self.selection.iter().filter(|o| !self.is_locked(**o)) {
+            if done.contains(o) {
+                continue;
+            }
+            let group = self.movable(&[*o]);
+            done.extend(&group);
+            let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for m in &group {
+                let ObjectRef::Brush(h) = m else { continue };
+                let Some(rec) = self.world.brushes.record(*h) else { continue };
+                let (a, b) = brush_bounds(rec);
+                for k in 0..3 {
+                    (lo[k], hi[k]) = (lo[k].min(a[k]), hi[k].max(b[k]));
+                }
+            }
+            if lo[0] > hi[0] {
+                let ObjectRef::Thing(h) = o else { continue };
+                let Some(row) = self.world.things.row(*h) else { continue };
+                lo = self.world.things.pos[row].to_array();
+                hi = lo;
+            }
+            let to = |v: f64| (v / g).round() * g - v;
+            let by = DVec3::from_array(std::array::from_fn(|k| {
+                let (a, b) = (to(lo[k]), to(hi[k]));
+                let by = tidy(if b.abs() < a.abs() { b } else { a });
+                if by.abs() < 1e-6 || !by.is_finite() { 0.0 } else { by }
+            }));
+            if by != DVec3::ZERO {
+                out.extend(group.into_iter().map(|o| (o, by)));
+            }
+        }
+        out
+    }
+
+    /// Move what is off the grid onto it ([`Editor::off_grid`]), as one
+    /// step, with snapping on. How many moved.
+    pub fn snap_selection(&mut self) -> usize {
+        let by = self.off_grid();
+        self.begin("Snap to Grid");
+        for (o, d) in &by {
+            // (Whole numbers stay whole in the map.)
+            let v = d.to_array().map(|v| if v.fract() == 0.0 { Value::Int(v as i64) } else { Value::Float(v) });
+            self.translate_world(*o, &v);
+        }
+        self.commit();
+        self.grid.snap = true;
         by.len()
     }
 

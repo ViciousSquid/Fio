@@ -54,7 +54,7 @@ pub(crate) struct Split {
     /// Crouching as of the last hand-off: letting go of a GUI is a press.
     crouched: bool,
     /// A turn at full tilt, in radians a second.
-    turn: f64,
+    pub(crate) turn: f64,
     pub(crate) hud: PlayHud,
     pub(crate) key_hud: KeyHud,
     /// The water on this lens.

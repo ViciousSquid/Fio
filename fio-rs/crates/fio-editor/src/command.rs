@@ -73,6 +73,8 @@ pub enum Command {
     },
     /// Drop to Floor, by [`Editor::drops`].
     Lower(Vec<(ObjectRef, f64)>),
+    /// Snap what is selected ([`Editor::snap_selection`]).
+    SnapSelection,
     /// The selected brushes into one ([`Editor::merge`]).
     Merge,
     /// The pointer moved over a 2D view with no button down
@@ -493,6 +495,11 @@ impl Editor {
                 self.grid.snap = !self.grid.snap;
                 self.clip_grid_changed();
                 Outcome::Done
+            }
+            C::SnapSelection => {
+                let n = self.snap_selection();
+                self.clip_grid_changed();
+                Outcome::Changed((n > 0).then(String::new))
             }
             C::QuarterTurn { view, back } => Outcome::Changed((self.quarter_turn(*view, *back) > 0).then(String::new)),
             C::Lower(by) => Outcome::Changed((self.lower(by) > 0).then(String::new)),

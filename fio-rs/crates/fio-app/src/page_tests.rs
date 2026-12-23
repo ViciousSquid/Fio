@@ -154,7 +154,7 @@ fn settings_are_in_force_as_soon_as_ok_is_pressed() {
 
 #[test]
 fn every_2d_view_has_a_grid_however_far_out() {
-    use fio_app::view2d::ViewKind;
+    use fio_editor::ViewKind;
     let a = app("grid2d");
     let mut v = fio_app::view2d::View2D::new(ViewKind::Top);
     let grid = |zoom: f64, v: &mut fio_app::view2d::View2D| {
@@ -165,4 +165,32 @@ fn every_2d_view_has_a_grid_however_far_out() {
     assert_eq!(grid(4.0 / size, &mut v), size);
     assert_eq!(grid(3.9 / size, &mut v), size * 2.0);
     assert_eq!(grid(0.6 / size, &mut v), size * 8.0);
+}
+
+#[test]
+fn the_magnet_and_ctrl_g_snap_what_is_selected() {
+    let mut a = app("magnet");
+    let size = a.ed.grid.size as f64;
+    let all: Vec<ObjectRef> = (0..a.ed.world.brushes.len()).map(|r| ObjectRef::Brush(a.ed.world.brushes.handle(r))).collect();
+    let things: Vec<ObjectRef> = (0..a.ed.world.things.len()).map(|r| ObjectRef::Thing(a.ed.world.things.handle(r))).collect();
+    a.edit_now(Command::Select([all, things.clone()].concat()));
+    assert!(!a.ed.off_grid().is_empty());
+    a.magnet();
+    a.sim_home();
+    assert!(a.ed.grid.snap && a.ed.off_grid().is_empty());
+    assert!(!things.is_empty() && a.ed.world.things.pos.iter().all(|p| p.to_array().iter().all(|v| v % size == 0.0)));
+    // On the grid already: Ctrl+G leaves it so, the magnet is a switch.
+    a.snap_to_grid();
+    a.sim_home();
+    assert!(a.ed.grid.snap);
+    a.magnet();
+    a.sim_home();
+    assert!(!a.ed.grid.snap);
+    a.edit_now(Command::Select(Vec::new()));
+    a.snap_to_grid();
+    a.sim_home();
+    assert!(!a.ed.grid.snap, "nothing to snap");
+    a.magnet();
+    a.sim_home();
+    assert!(a.ed.grid.snap);
 }
