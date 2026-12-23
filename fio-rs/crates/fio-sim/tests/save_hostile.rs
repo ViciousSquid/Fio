@@ -48,6 +48,16 @@ fn damage(v: &mut Value, any: &mut dyn FnMut(usize) -> usize, depth: usize) {
     }
 }
 
+/// Where a NaN or an infinity is: a save with one is not written.
+fn not_finite(v: &Value, at: String, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => m.iter().for_each(|(k, v)| not_finite(v, format!("{at}/{k}"), out)),
+        Value::Array(a) => a.iter().enumerate().for_each(|(i, v)| not_finite(v, format!("{at}/{i}"), out)),
+        Value::Float(f) if !f.is_finite() => out.push(format!("{at} = {f}")),
+        _ => {}
+    }
+}
+
 fn step(s: &mut PlaySession, w: &mut World, ticks: usize) {
     for _ in 0..ticks {
         s.step(w, &TickInput::default());
@@ -97,8 +107,11 @@ fn fuzz(map: &str, rounds: usize, seconds: u64, seed: u64) {
         assert!(slowest < 10.0, "{map}, round {n}: {slowest} s");
         // And what comes of it can be saved and read.
         if n % 10 == 0 {
-            let again = fio_json::dumps(&Value::Object(s.capture_save(&w, map, "2026-12-23T10:00:01")), &doc::save_layout());
-            assert!(doc::read_text("test.fiosave", &again).is_ok(), "{map}, round {n}");
+            let again = Value::Object(s.capture_save(&w, map, "2026-12-23T10:00:01"));
+            let mut odd = Vec::new();
+            not_finite(&again, String::new(), &mut odd);
+            assert!(odd.is_empty(), "{map}, round {n}: {odd:?}");
+            assert!(doc::read_text("test.fiosave", &fio_json::dumps(&again, &doc::save_layout())).is_ok(), "{map}, round {n}");
         }
     }
     println!("{map}: {n} saves, {taken} taken, the slowest {slowest:.2} s");
