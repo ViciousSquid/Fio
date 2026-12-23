@@ -1,14 +1,14 @@
 # For the audit: Fio 4.0, frozen 23 December 2026
 
-**The frozen build is `5fba0ff1`.** Later commits only change documents, unless said here. It takes the place of `a58bff66`; what
-came between, `git log a58bff66..5fba0ff1`, all asked for by the owner:
+**The frozen build is `fcc57162`.** Later commits only change documents, unless said here. It takes the place of `a58bff66`; what
+came between, `git log a58bff66..fcc57162`, all asked for by the owner:
 
 | | Where |
 |---|---|
 | **Terrains on top of others**, with solid strata walls; Blocks terrain has them too | `fio-sim/src/terrain/stack.rs`, `fio-diff/tests/terrain_stack.rs` |
 | **Terrain Editor** in four tabs; the Vertex, Edge and Face tools on terrain; heightmap export | `fio-app/src/terrain_parts.rs`, `fio-sim/src/terrain/parts.rs`, `export.rs` |
 | **Packs with maps in them**, and the 1970s as one pack. A map of a pack is a stranger's file, read as a loose one is; names in it cannot lead out of `maps/` | `fio-format/src/pack_maps.rs` |
-| The Asset Browser marks what is in a pack, and has a checkbox for each | `fio-app/src/asset_browser.rs`, `asset_browser_ui.rs` |
+| The Asset Browser marks what is in a pack, and each pack has a checkbox and a menu | `fio-app/src/asset_browser.rs`, `asset_browser_ui.rs` |
 | Panels in windows of their own; the console pinned in Play | `fio-app/src/panel_windows.rs`, `STATUS.md` |
 | Characters: Marine, Hazmat and Brute, chosen for each player | `fio-app/src/settings_ui.rs`, wiki `Player-Start` |
 | A map's own death screen, the player in cutscenes, a bar element for GUIs | `STATUS.md` |
