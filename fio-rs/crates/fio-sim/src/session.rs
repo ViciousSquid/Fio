@@ -1995,6 +1995,7 @@ impl PlaySession {
                 p.hud.set_message(&line);
             }
         }
+        self.fit_streaming();
         if let Some(streaming) = self.streaming.as_mut() {
             let (at, n) = self.players.positions();
             let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
@@ -2883,8 +2884,8 @@ impl PlaySession {
         }
     }
 
-    /// The window the Zoom pose of the player at `place` is fitted to and
-    /// their look is counted in (the app sets it as their view changes size).
+    /// The window the Zoom pose of the player at `place` is fitted to, their
+    /// look is counted in and Big World is fitted to from overhead (the app sets it as their view changes size).
     pub fn set_gui_view(&mut self, place: usize, shape: crate::gui_runtime::ViewShape) {
         if let Some(p) = self.players.get_mut(place) {
             p.gui.view = shape;
