@@ -231,11 +231,17 @@ impl Browser {
         self.hidden = ab::hidden_packs(text);
     }
 
-    /// A pack ticked or unticked in the folder panel: every tab shows or
-    /// leaves out what is in it, now and next time.
-    fn toggle_pack(&mut self, pack: &str, settings: &Settings) {
-        if !self.hidden.remove(pack) {
-            self.hidden.insert(pack.to_string());
+    /// Packs ticked or unticked in the folder panel: every tab shows or
+    /// leaves out what is in them, now and next time.
+    fn choose_packs(&mut self, act: PackAct, settings: &Settings) {
+        match act {
+            PackAct::Toggle(pack) => {
+                if !self.hidden.remove(&pack) {
+                    self.hidden.insert(pack);
+                }
+            }
+            PackAct::Only(pack) => self.hidden = ab::only_pack(&self.index(), &pack),
+            PackAct::All => self.hidden.clear(),
         }
         for tab in &mut self.tabs {
             tab.stale = true;
@@ -802,12 +808,12 @@ impl App {
         let list = Rect::from_min_max(pos2(r.min.x, home.max.y), r.max);
         let tree = b.tabs[t].tree.clone().unwrap_or_default();
         let mut clicked: Option<(String, Option<String>)> = None;
-        let mut ticked: Option<String> = None;
+        let mut act: Option<PackAct> = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
             egui::ScrollArea::vertical().id_salt(("asset-tree", t)).auto_shrink(false).show(ui, |ui| {
                 let Browser { tabs, hidden, .. } = &mut *b;
                 for node in &tree {
-                    tree_rows(ui, node, 0, &mut tabs[t], hidden, &mut clicked, &mut ticked);
+                    tree_rows(ui, node, 0, &mut tabs[t], hidden, &mut clicked, &mut act);
                 }
             });
         });
@@ -815,8 +821,8 @@ impl App {
             let loose = pack.is_none();
             b.load(t, path, pack, loose);
         }
-        if let Some(pack) = ticked {
-            b.toggle_pack(&pack, &self.ui.settings);
+        if let Some(act) = act {
+            b.choose_packs(act, &self.ui.settings);
         }
     }
 
@@ -977,7 +983,7 @@ impl App {
                     let d = p.text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, dir, f.clone(), Color32::WHITE);
                     p.text(pos2(d.max.x, row.center().y), Align2::LEFT_CENTER, name, crate::qt::bold(ui), Color32::WHITE);
                     if let Some(pack) = &it.pack {
-                        in_pack(p, pos2(row.max.x - play_w - len_w, row.center().y), pack, f.clone());
+                        in_pack(p, pos2(row.max.x - play_w - len_w, row.center().y), pack, f.size);
                     }
                     let len = b.lengths.get(&it.path).copied().flatten();
                     p.text(pos2(row.max.x - play_w - 6.0, row.center().y), Align2::RIGHT_CENTER, ab::format_length(len), f.clone(), Color32::from_gray(0xdd));
@@ -1066,7 +1072,7 @@ impl App {
                     ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, files[i].0.file_name().unwrap_or_default().to_string_lossy(), f.clone(), Color32::from_gray(0xdd));
                     let resp = match &files[i].1 {
                         Some(pack) => {
-                            in_pack(ui.painter(), pos2(row.max.x - 10.0, row.center().y), pack, f.clone());
+                            in_pack(ui.painter(), pos2(row.max.x - 10.0, row.center().y), pack, f.size);
                             resp.on_hover_text(format!("{}\nIn {pack}", files[i].0.file_name().unwrap_or_default().to_string_lossy()))
                         }
                         None => resp.on_hover_text(files[i].0.display().to_string()),
@@ -1417,7 +1423,7 @@ fn shown_name(node: &FolderNode) -> &str {
 /// How wide a row and its open children are.
 fn row_width(ui: &egui::Ui, node: &FolderNode, depth: usize, open: &std::collections::HashSet<String>) -> f32 {
     let before = 6.0 + depth as f32 * 14.0 + if is_pack_entry(node) { PACK_TEXT_X } else { 14.0 };
-    let own = before + crate::qt::text_width(ui, shown_name(node), &crate::qt::font(ui));
+    let own = before + crate::qt::text_width(ui, shown_name(node), &if is_pack_entry(node) { crate::qt::bold(ui) } else { crate::qt::font(ui) });
     if node.children.is_empty() || !open.contains(&row_key(node)) {
         return own;
     }
@@ -1428,8 +1434,8 @@ fn row_key(node: &FolderNode) -> String {
     format!("{}|{}", node.pack.as_deref().unwrap_or(""), node.path)
 }
 
-/// Where a pack row's name starts, after its arrow, checkbox and parcel.
-const PACK_TEXT_X: f32 = 50.0;
+/// Where a pack row's name starts, after its arrow and checkbox.
+const PACK_TEXT_X: f32 = 32.0;
 
 /// A pack's checkbox: Qt's, smaller.
 fn tick_box(p: &egui::Painter, c: egui::Pos2, on: bool) {
@@ -1442,21 +1448,30 @@ fn tick_box(p: &egui::Painter, c: egui::Pos2, on: bool) {
     }
 }
 
-/// `pack_entry_icon()`: a small orange parcel.
-fn pack_icon(p: &egui::Painter, c: egui::Pos2) {
-    let r = Rect::from_center_size(c, vec2(13.0, 11.0));
-    let line = Stroke::new(1.0, Color32::from_rgb(0x7a, 0x41, 0x00));
-    p.rect(r, 1.5, ORANGE, line, StrokeKind::Inside);
-    p.line_segment([pos2(r.min.x, r.min.y + 3.5), pos2(r.max.x, r.min.y + 3.5)], line);
-    p.line_segment([pos2(c.x, r.min.y), pos2(c.x, r.max.y)], line);
+/// Words in bold italic: how the browser writes a pack's name, and what is
+/// in one (owner). Where they were drawn.
+fn pack_words(p: &egui::Painter, at: egui::Pos2, align: Align2, text: &str, size: f32, colour: Color32) -> Rect {
+    let format = egui::TextFormat { italics: true, ..egui::TextFormat::simple(FontId::new(size, egui::FontFamily::Name("bold".into())), colour) };
+    let galley = p.layout_job(egui::text::LayoutJob::single_section(text.to_string(), format));
+    let r = align.anchor_size(at, galley.size());
+    p.galley(r.min, galley, colour);
+    r
 }
 
-/// A pack's name and parcel at the end of a list's row, ending at `right`:
-/// what is there is in that pack. A loose file has none.
-fn in_pack(p: &egui::Painter, right: egui::Pos2, pack: &str, font: FontId) {
+/// A pack's name at the end of a list's row, ending at `right`: what is
+/// there is in that pack. A loose file has none.
+fn in_pack(p: &egui::Painter, right: egui::Pos2, pack: &str, size: f32) {
     let stem = pack.rsplit_once('.').map_or(pack, |(s, _)| s);
-    let r = p.text(right, Align2::RIGHT_CENTER, stem, font, Color32::from_gray(0x99));
-    pack_icon(p, pos2(r.min.x - 12.0, right.y));
+    pack_words(p, right, Align2::RIGHT_CENTER, stem, size, Color32::from_gray(0x99));
+}
+
+/// What a pack's row was asked for.
+enum PackAct {
+    /// Its checkbox.
+    Toggle(String),
+    /// Its menu: every other pack unticked, or all of them ticked.
+    Only(String),
+    All,
 }
 
 /// One folder row and its open children.
@@ -1467,7 +1482,7 @@ fn tree_rows(
     tab: &mut Tab,
     hidden: &ab::HiddenPacks,
     clicked: &mut Option<(String, Option<String>)>,
-    ticked: &mut Option<String>,
+    act: &mut Option<PackAct>,
 ) {
     let key = row_key(node);
     let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TREE_ROW_H), Sense::click());
@@ -1493,23 +1508,40 @@ fn tree_rows(
     let off = node.pack.as_ref().is_some_and(|p| hidden.contains(p));
     if parcel {
         tick_box(p, pos2(x + 20.0, row.center().y), !off);
-        pack_icon(p, pos2(x + 38.0, row.center().y));
     }
     let colour = match (off, current) {
         (true, _) => Color32::from_gray(0x77),
         (false, true) => Color32::WHITE,
         (false, false) => Color32::from_gray(0xdd),
     };
-    p.text(pos2(x + if parcel { PACK_TEXT_X } else { 14.0 }, row.center().y), Align2::LEFT_CENTER, shown_name(node), crate::qt::font(ui), colour);
+    let font = crate::qt::font(ui);
+    if parcel {
+        pack_words(p, pos2(x + PACK_TEXT_X, row.center().y), Align2::LEFT_CENTER, shown_name(node), font.size, colour);
+    } else {
+        p.text(pos2(x + 14.0, row.center().y), Align2::LEFT_CENTER, shown_name(node), font, colour);
+    }
     let resp = match &node.pack {
         Some(pack) if parcel => resp.on_hover_text(format!("{pack}: {} files\n{}", node.held, if off { "Not shown: tick to show them" } else { "Untick to leave them out of the Asset Browser" })),
         _ => resp,
     };
+    if let Some(pack) = node.pack.as_ref().filter(|_| parcel) {
+        resp.context_menu(|ui| {
+            crate::qt::menu(ui);
+            if ui.button("Show only this").clicked() {
+                *act = Some(PackAct::Only(pack.clone()));
+                ui.close();
+            }
+            if ui.add_enabled(!hidden.is_empty(), egui::Button::new("Show all packs")).clicked() {
+                *act = Some(PackAct::All);
+                ui.close();
+            }
+        });
+    }
     if resp.clicked() {
         let at = resp.interact_pointer_pos().map_or(f32::MAX, |q| q.x);
         let on_arrow = at < x + 12.0;
         if parcel && !on_arrow && at < x + 29.0 {
-            *ticked = node.pack.clone();
+            *act = node.pack.clone().map(PackAct::Toggle);
             return;
         }
         if !node.children.is_empty() && (on_arrow || !open) {
@@ -1525,7 +1557,7 @@ fn tree_rows(
     }
     if tab.open.contains(&key) {
         for c in &node.children {
-            tree_rows(ui, c, depth + 1, tab, hidden, clicked, ticked);
+            tree_rows(ui, c, depth + 1, tab, hidden, clicked, act);
         }
     }
 }
@@ -1594,9 +1626,6 @@ fn draw_tile(ui: &egui::Ui, painter: &egui::Painter, b: &mut Browser, it: &Item,
         let (x, y, side) = ab::preview_button_rect(cell.min.x as i32, cell.min.y as i32, cell.width() as i32, cell.height() as i32);
         play_badge(painter, Rect::from_min_size(pos2(x as f32, y as f32), vec2(side as f32, side as f32)), false);
     }
-    if it.pack.is_some() {
-        pack_icon(painter, cell.right_top() + vec2(-11.0, 10.0));
-    }
     // The name over the foot, on a shade.
     let lh = ab::LABEL_HEIGHT as f32;
     let strip = Rect::from_min_max(pos2(cell.min.x, cell.max.y - lh), cell.max);
@@ -1610,22 +1639,30 @@ fn draw_tile(ui: &egui::Ui, painter: &egui::Painter, b: &mut Browser, it: &Item,
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(mesh);
-    let font = FontId::proportional(10.0);
+    let font = match it.pack {
+        Some(_) => FontId::new(10.0, egui::FontFamily::Name("bold".into())),
+        None => FontId::proportional(10.0),
+    };
     let text_w = strip.width() - 7.0;
     let name = elide(ui, &it.name, &font, text_w);
-    painter.with_clip_rect(strip.intersect(painter.clip_rect())).text(
-        pos2(strip.min.x + 4.0, strip.center().y),
-        Align2::LEFT_CENTER,
-        name,
-        font,
-        if selected { accent } else { Color32::from_gray(0xee) },
-    );
+    let over = painter.with_clip_rect(strip.intersect(painter.clip_rect()));
+    let (at, colour) = (pos2(strip.min.x + 4.0, strip.center().y), if selected { accent } else { Color32::from_gray(0xee) });
+    if it.pack.is_some() {
+        pack_words(&over, at, Align2::LEFT_CENTER, &name, 10.0, colour);
+    } else {
+        over.text(at, Align2::LEFT_CENTER, name, font, colour);
+    }
     let mut inset = 0.0;
     if it.kind == Kind::Model {
         if let Some(c) = ab::model_border_colour(&it.path) {
             inset = ab::model_border_width(thumb) as f32;
             painter.rect_stroke(cell, 0.0, Stroke::new(inset, rgb(c)), StrokeKind::Inside);
         }
+    }
+    if it.kind == Kind::Image && it.pack.is_some() {
+        // A texture in a pack (owner).
+        inset = 1.0;
+        painter.rect_stroke(cell, 0.0, Stroke::new(inset, ORANGE), StrokeKind::Inside);
     }
     if selected {
         let frame = if inset > 0.0 { Color32::WHITE } else { accent };

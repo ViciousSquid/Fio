@@ -194,6 +194,11 @@ fn a_theme_packs_maps_come_and_go_with_it() {
     let unticked = "[AssetBrowser]\nhidden_packs = a.fiopak|theme_test.fiopak\n";
     assert_eq!(names("assets/textures", None, unticked), [item("loose.png", false)]);
     assert!(names("assets/textures/old", pack_name, unticked).is_empty());
+    let other = dir.join("assets/other.fiopak");
+    std::fs::copy(&pack, &other).unwrap();
+    let two = fio_app::asset_index::AssetIndex::scan(&dir);
+    assert_eq!(ab::only_pack(&two, "theme_test.fiopak").into_iter().collect::<Vec<_>>(), ["other.fiopak"]);
+    std::fs::remove_file(&other).unwrap();
 
     // Opened by its name, and led to in Play.
     a.console_submit("map next");

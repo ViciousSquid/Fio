@@ -431,6 +431,11 @@ pub fn hidden_packs(text: &str) -> HiddenPacks {
     list.split('|').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
 }
 
+/// "Show only this": every other pack unticked. Loose files are in none.
+pub fn only_pack(index: &AssetIndex, pack: &str) -> HiddenPacks {
+    index.user_packs().into_iter().filter(|p| p != pack).collect()
+}
+
 /// Leave out what is in an unticked pack. `pack`: the one whose files are
 /// listed, if they are one pack's.
 pub fn without_packs(items: &mut Vec<Item>, pack: Option<&str>, hidden: &HiddenPacks) {

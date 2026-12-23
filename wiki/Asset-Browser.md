@@ -6,9 +6,9 @@ The **Asset Browser** is the dock under the 3D view where textures, models, maps
 
 *In 4.0* each tab's buttons stand in a narrow strip down the left edge of the dock, instead of a bar above the tiles; point at one for its name. Every tab except Maps has a **☰** button, left of the tabs, that opens a folder panel. It lists the tab's folders, then each `.fiopak` pack that holds files of the tab's kind, named after the pack, with its own folders under it. Fio's own [1970s pack](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive#theme-packs) is there as **theme_1970s**. Packs are read in place, never extracted.
 
-A small orange parcel marks everything that is in a pack: on a tile, and with the pack's name in the lists of maps and sounds. Point at it for the pack's file. What has no parcel is a file of its own.
+***Bold italics*** mark what is in a pack: the pack's own name in the folder panel and in the lists of maps and sounds, and a tile's name. A texture in a pack has a thin orange border as well. Point at a tile or a row for the pack's file. Anything in plain letters is a file of its own.
 
-**Each pack has a checkbox** in the folder panel, ticked to begin with. Untick it, and nothing in that pack is shown in the Asset Browser: not its textures, models or sounds, nor its maps in the Maps tab. Tick it to have them back. Fio remembers the choice. Only the browser is affected: what is in the world already stays as it is.
+**Each pack has a checkbox** in the folder panel, ticked to begin with. Untick it, and nothing in that pack is shown in the Asset Browser: not its textures, models or sounds, nor its maps in the Maps tab. Tick it to have them back. Right-click a pack for **Show only this**, which unticks every other pack (files of their own stay), and **Show all packs**. Fio remembers the choice. Only the browser is affected: what is in the world already stays as it is.
 
 **Thumbnail size** is Medium, Small or Smallest (the default). Choose it from **View > Thumbnail Size**. The choice is saved as `[AssetBrowser] thumbnail_size`.
 

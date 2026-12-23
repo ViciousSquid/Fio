@@ -271,7 +271,7 @@ looked at in both. Closed then:
   all of the 1970s: six maps and what were six packs, the IBM 1052, reels, CRT and swivel chair of `models_office` and a
   loose texture. Python 3.6 on this branch sees its assets but not its maps. `theme_*.fiopak` is not counted as shipped
   (`shipped.rs`), so an exported package takes what it uses of one. In the Asset
-  Browser a parcel marks what is in a pack (`mark_packs`), and each pack has a checkbox (`[AssetBrowser] hidden_packs`,
+  Browser bold italics mark what is in a pack (`mark_packs`), and each pack has a checkbox (`[AssetBrowser] hidden_packs`,
   `without_packs`): this replaces Python's `HideFiopakTextures` and `HideFiopakModels`, which Rust no longer reads. Relief maps in it are rounded by up to 4 of 255.
 * **Files:** a `settings.ini` with a byte-order mark; a damaged one set aside as `.corrupt`; a native crash on Windows
   written to `fio_fault.log` (one stack, not every thread's).
