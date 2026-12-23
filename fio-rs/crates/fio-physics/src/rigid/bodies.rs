@@ -218,6 +218,13 @@ impl Contacts {
         self.depth.extend_from_slice(&from.depth[range]);
     }
 
+    /// Those of `from` that closed (as solved), appended in order.
+    pub fn extend_closing(&mut self, from: &Contacts) {
+        for k in (0..from.len()).filter(|&k| from.speed[k] < 0.0) {
+            self.extend_from(from, k..k + 1);
+        }
+    }
+
     /// One contact; its speed is filled in by the solve.
     pub fn push(&mut self, body: usize, other: i64, point: [f64; 3], normal: [f64; 3], depth: f64) {
         self.body.push(body as u32);

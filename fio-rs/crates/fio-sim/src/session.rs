@@ -13,7 +13,7 @@
 //!   collision brush minus `KILL_MARGIN` (1024), respawn at the start;
 //! * fixed tick — the logic thread steps at 60 Hz.
 
-use fio_ai::blow::{Blow, By};
+use fio_ai::blow::Blow;
 use fio_math::det;
 use std::f64::consts::PI;
 
@@ -1848,16 +1848,11 @@ impl PlaySession {
         );
         drop(_span);
         // `ExplosionRuntime._impact`: a barrel knocked hard is hurt by it.
-        for (barrel, speed) in self.props.take_impacts() {
+        for knock in self.props.take_impacts() {
             let now = self.clock;
-            let by = self.props.row_of(barrel).map(|row| self.props.by(row));
-            let thrower = by.and_then(|by| match by {
-                By::Player(id) => Some(id),
-                _ => None,
-            });
             judged!(self, {
                 let hits = &mut self.gameplay.state.hits;
-                self.explosions.impact(world, &self.players, hits, barrel, speed, now, thrower);
+                self.explosions.impact(world, &self.players, hits, knock, now);
                 self.explosions
                     .light_fires(&mut blast_cx!(self, world, now));
             });
