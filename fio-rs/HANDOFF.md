@@ -263,6 +263,20 @@ Agreed 2026-12-22; nothing of it is built except where said.
   filled from a store; `{store.key}` and `{value}` in wire parameters, one
   inside another; rounding; a hit whose damage the wires decide; more than
   two custom items a game.
+* **MiniWind on Fio, the minimum: studied 2026-12-23 (all of its code against
+  Fio 4's), NOT approved to build.** Its rules cannot be wires (836 people and
+  creatures with days, routes and memories), so it needs the first item, which
+  reverses "no game code" below: the owner's decision. (1) A game's own code in
+  its `.fiopak`, sandboxed: start, each tick, stop, and wires in and out.
+  (2) Objects, by UUID: find, read, change, move, make, remove, fire an input;
+  LogicStates with them. (3) Questions of the world: the ground's height, what
+  a line hits, whether a body fits. (4) A GUI on the screen, clear or opaque,
+  that can hold the world still. (5) Keys, buttons and pointer to the game.
+  Properties on what exists: Monster (moved by the game; standing on terrain,
+  which the AI does not do now); Player Start (speed, jump, top health).
+  Plainer without: overhead height and turn, own overhead pictures, biomes,
+  weather. The map loads now, but 1,467 of its 1,916 things are types Fio does
+  not know: converted to Fio's own, their extra properties kept.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
   gathering, manifest and layout, plus the game's title screen, icon and the
