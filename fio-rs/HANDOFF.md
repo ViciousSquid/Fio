@@ -73,7 +73,8 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1529 tests, all passing at handoff.
+Portable maths: 2,418 tests in 237 test programs, all passing (2026-12-23;
+57 more are `#[ignore]`: the long fuzzing runs and the timing harnesses).
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases --test savegame -- --include-ignored
@@ -90,7 +91,7 @@ fails under platform-libm by design.
   `apt-get install libasound2-dev`; the headless app needs `xvfb`.
 * **F5 profile:**
   ```bash
-  FIO_PROF=1 FIO_PRESSES=14 cargo test -p fio-app --test load_cost play_big_map -- --nocapture
+  FIO_PROF=1 FIO_PRESSES=14 cargo test --release -p fio-app --test load_cost play_big_map -- --ignored --nocapture
   ```
   Also takes `FIO_PROF_DEPTH`, `FIO_PREWARM`, `FIO_MAP` and
   `RAYON_NUM_THREADS`.
