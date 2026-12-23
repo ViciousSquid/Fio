@@ -10,10 +10,15 @@ grep -n -i "not in 4.0 yet" *.md .fiopak-archive.md
 
 ## Uploading
 
+In the Terminal, on a Mac or Linux:
+
 ```bash
+cd ~/Desktop
+git clone --depth 1 --filter=blob:none --sparse -b 4.0-RUST-REWRITE https://github.com/ViciousSquid/Fio.git fio-pages
+git -C fio-pages sparse-checkout set wiki
 git clone https://github.com/ViciousSquid/Fio.wiki.git
 cd Fio.wiki
-cp /path/to/Fio/wiki/*.md /path/to/Fio/wiki/.fiopak-archive.md .
+cp -R ../fio-pages/wiki/. .
 rm README.md
 mv Basic-concept--Brushes.md 'Basic-concept:--Brushes.md'
 git add -A
