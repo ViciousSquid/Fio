@@ -1577,11 +1577,30 @@ pub const APPEARANCE: &[Field] = &[Field::BrushColour { label: "Brush Colour", r
 
 const PATROL_MODES: &[(&str, &str)] = &[("loop", "loop"), ("ping_pong", "ping_pong"), ("once", "once")];
 
-/// `_build_monster_groups`: AI and Behaviour Flags; and what it carries and
-/// collects (Rust only).
+/// Under a monster's Properties rows: how it looks.
 pub const MONSTER: &[Field] = &[
+    Field::When {
+        cond: Cond::Is("monster_type", "flying", "human"),
+        fields: &[Field::Asset {
+            key: "projectile_sprite",
+            label: "Projectile Sprite",
+            dir: "assets/sprites/monsters",
+            fallback: "assets/sprites",
+            exts: &["png", "jpg", "jpeg", "bmp", "tga"],
+            strip: "",
+            placeholder: "Default: assets/sprites/projectile.png",
+            tip: "The picture this monster's projectiles are drawn with",
+        }],
+    },
+    Field::CustomiseSprites,
+];
+
+/// A monster's AI tab: `_build_monster_groups`' AI and Behaviour Flags
+/// (Python has them under its Properties rows), and what it carries and
+/// collects (Rust only).
+pub const MONSTER_AI: &[Field] = &[
     Field::Group {
-        title: "AI",
+        title: "Senses",
         colour: ORANGE,
         fields: &[
             Field::Eye {
@@ -1601,25 +1620,31 @@ pub const MONSTER: &[Field] = &[
                 tip: "",
             },
             Field::Check { key: "can_hear", label: "Can hear gunfire", default: false, invert: false, tip: "" },
+        ],
+    },
+    Field::Group {
+        title: "Side",
+        colour: ORANGE,
+        fields: &[
             Field::Pick {
                 key: "team",
                 label: "Team",
                 items: &["(none)", "1", "2", "3", "player"],
                 tip: "(none): attacks the player and takes no side among monsters.\n1, 2, 3: attacks monsters of every other team, else the player.\nplayer: on the player's side; attacks the monsters that hunt the player.",
             },
-            Field::When {
-                cond: Cond::Is("monster_type", "flying", "human"),
-                fields: &[Field::Asset {
-                    key: "projectile_sprite",
-                    label: "Projectile Sprite",
-                    dir: "assets/sprites/monsters",
-                    fallback: "assets/sprites",
-                    exts: &["png", "jpg", "jpeg", "bmp", "tga"],
-                    strip: "",
-                    placeholder: "Default: assets/sprites/projectile.png",
-                    tip: "The picture this monster's projectiles are drawn with",
-                }],
+            Field::Check {
+                key: "non_hostile",
+                label: "Non-hostile",
+                default: false,
+                invert: false,
+                tip: "A neutral NPC: never attacks anyone, even when hurt.\nIt patrols and looks into noises. Leave Team at (none)\nand no monster attacks it either.",
             },
+        ],
+    },
+    Field::Group {
+        title: "Patrol",
+        colour: ORANGE,
+        fields: &[
             Field::Check {
                 key: "patrol",
                 label: "Patrol",
@@ -1634,10 +1659,17 @@ pub const MONSTER: &[Field] = &[
                     Field::Choice { key: "patrol_mode", label: "Patrol Mode", items: PATROL_MODES, default: "loop", tip: "" },
                 ],
             },
+            Field::Check {
+                key: "portal_aware",
+                label: "Portal awareness",
+                default: false,
+                invert: false,
+                tip: "Follows path nodes it sees through portals",
+            },
         ],
     },
     Field::Group {
-        title: "Behaviour Flags",
+        title: "At Start",
         colour: ORANGE,
         fields: &[
             Field::Check {
@@ -1655,20 +1687,6 @@ pub const MONSTER: &[Field] = &[
                 tip: "Wakes when an enemy comes within sight range: the player,\nor a monster of an enemy team",
             },
             Field::Check { key: "dead", label: "Dead", default: false, invert: false, tip: "Placed in dead/inactive state at world start" },
-            Field::Check {
-                key: "non_hostile",
-                label: "Non-hostile",
-                default: false,
-                invert: false,
-                tip: "A neutral NPC: never attacks anyone, even when hurt.\nIt patrols and looks into noises. Leave Team at (none)\nand no monster attacks it either.",
-            },
-            Field::Check {
-                key: "portal_aware",
-                label: "Portal awareness",
-                default: false,
-                invert: false,
-                tip: "Follows path nodes it sees through portals",
-            },
         ],
     },
     Field::Group {
@@ -1766,7 +1784,6 @@ pub const MONSTER: &[Field] = &[
             },
         ],
     },
-    Field::CustomiseSprites,
 ];
 
 /// What Fio knows a monster can carry, by the names of its items and keys.
@@ -3505,7 +3522,7 @@ pub const ANIMATION: &[Field] = &[Field::Section {
     ],
 }];
 
-/// An entity's tabs after General, with their fields (a Prop's Collision,
+/// An entity's tabs after General, with their fields (a monster's AI, a Prop's Collision,
 /// a prop_physics's Physics and, showing a model, Animation).
 pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> {
     use crate::props::{class_of, Class};
@@ -3514,6 +3531,7 @@ pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> 
         Class::Prop => tabs.push(("Collision", PROP_COLLISION)),
         // Only a prop_physics has physics, so only it has a Physics tab.
         Class::PropPhysics => tabs.push(("Physics", PROP_PHYSICS_TAB)),
+        Class::Monster => return vec![("AI", MONSTER_AI)],
         _ => return tabs,
     }
     if shows_animation_tab(p) {
