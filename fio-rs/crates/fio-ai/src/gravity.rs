@@ -44,6 +44,7 @@ use fio_physics::num::{floor_i, py_floordiv};
 use fio_physics::portal_holes::HOLE_FRONT;
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::FastSet as HashSet;
+use fio_world::spatial::filed_in;
 use fio_world::{Handle, World};
 
 use crate::ai::{glen, pop_prop, pos32, pos64, props, set_pos, v3, Cx, MonsterAi};
@@ -172,22 +173,20 @@ pub(crate) fn each_box(
     let mut seen: HashSet<u32> = HashSet::default();
     let passes = |row: u32| grid.row_passes(row) & PASS_MONSTERS != 0;
     let cells = grid.cells();
-    for cx in cx0..=cx1 {
-        for cz in cz0..=cz1 {
-            let Some(bucket) = cells.get(&(cx, cz)) else {
-                continue;
-            };
-            for moving in [false, true] {
-                for &row in bucket {
-                    if (grid.row_kind(row) & kind::MOVING != 0) != moving || passes(row) {
-                        continue;
-                    }
-                    if !one && !seen.insert(row) {
-                        continue;
-                    }
-                    if f(grid.row_bounds(row), moving) {
-                        return true;
-                    }
+    for (cx, cz) in filed_in((cx0, cz0, cx1, cz1), cells) {
+        let Some(bucket) = cells.get(&(cx, cz)) else {
+            continue;
+        };
+        for moving in [false, true] {
+            for &row in bucket {
+                if (grid.row_kind(row) & kind::MOVING != 0) != moving || passes(row) {
+                    continue;
+                }
+                if !one && !seen.insert(row) {
+                    continue;
+                }
+                if f(grid.row_bounds(row), moving) {
+                    return true;
                 }
             }
         }

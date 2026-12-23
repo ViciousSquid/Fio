@@ -162,8 +162,12 @@ fn nothing_odd_does_harm() {
     let (mut w, ids) = walled(20, 500.0, 250.0);
     let r = w.things.ids.iter().position(|i| &**i == "c4").unwrap();
     let mut s = PlaySession::start(&mut w).unwrap();
-    let h = w.things.handle(r);
-    s.write_log.set_thing_pos(&mut w, h, fio_math::DVec3::new(1e300, 0.0, 0.0), false);
+    // (By hand: no write puts one there.)
+    let (h, far) = (w.things.handle(r), fio_math::DVec3::new(1e300, 0.0, 0.0));
+    let before = w.things.pos[r];
+    s.write_log.set_thing_pos(&mut w, h, far, false);
+    assert_eq!(w.things.pos[r], before);
+    w.things.pos[r] = far;
     let mut h = Host { s: &mut s, world: &mut w };
     let none = NearAnswer::default();
     for radius in [f64::NAN, f64::INFINITY, -1.0, f64::NEG_INFINITY] {

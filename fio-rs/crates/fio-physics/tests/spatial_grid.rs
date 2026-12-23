@@ -644,6 +644,108 @@ fn walk(g: &SpatialGrid, a: [f64; 3], b: [f64; 3]) -> Vec<(i64, i64)> {
     g.cells_along_ray([s.x as f64, s.y as f64, s.z as f64], [dir.x as f64, dir.y as f64, dir.z as f64], len as f64)
 }
 
+/// The walk as it was before it had an end of its own (d126a890).
+fn walk_before(cs: f64, start: [f64; 3], ray_dir: [f64; 3], ray_len: f64) -> Vec<(i64, i64)> {
+    let floor_i = |v: f64| v.floor() as i64;
+    let (x0, z0) = (start[0], start[2]);
+    let (dx, dz) = (ray_dir[0] * ray_len, ray_dir[2] * ray_len);
+    let (mut cx, mut cz) = (floor_i(x0 / cs), floor_i(z0 / cs));
+    let mut cells = vec![(cx, cz)];
+    let mut remaining = (floor_i((x0 + dx) / cs) - cx).abs() + (floor_i((z0 + dz) / cs) - cz).abs();
+    let axis = |d: f64, c: i64, o: f64| match d {
+        d if d > 0.0 => (1, ((c + 1) as f64 * cs - o) / d, cs / d),
+        d if d < 0.0 => (-1, (c as f64 * cs - o) / d, -cs / d),
+        _ => (0, f64::INFINITY, f64::INFINITY),
+    };
+    let ((step_x, mut tx, ax), (step_z, mut tz, az)) = (axis(dx, cx, x0), axis(dz, cz, z0));
+    while remaining > 0 {
+        if remaining > 1 && (tx - tz).abs() <= 1e-9 {
+            cells.extend([(cx + step_x, cz), (cx, cz + step_z)]);
+            (cx, cz, tx, tz, remaining) = (cx + step_x, cz + step_z, tx + ax, tz + az, remaining - 2);
+        } else if tx < tz {
+            (cx, tx, remaining) = (cx + step_x, tx + ax, remaining - 1);
+        } else {
+            (cz, tz, remaining) = (cz + step_z, tz + az, remaining - 1);
+        }
+        cells.push((cx, cz));
+    }
+    cells
+}
+
+/// Rays from anywhere to anywhere in a world, and ten times as far.
+#[test]
+fn a_ray_in_a_world_walks_the_cells_it_always_did() {
+    let g = SpatialGrid::new();
+    let mut n = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut any = |most: f64| {
+        n ^= n << 13;
+        n ^= n >> 7;
+        n ^= n << 17;
+        (n as f64 / u64::MAX as f64 * 2.0 - 1.0) * most
+    };
+    for i in 0..3000 {
+        let most = [600.0, 5000.0, 200_000.0, 1e7][if i % 100 == 0 { 3 } else { i % 3 }];
+        let mut a = [any(most), any(most), any(most)];
+        if i % 5 == 0 {
+            a = a.map(|v| (v / 512.0).round() * 512.0);
+        }
+        let d = match i % 7 {
+            0 => [1.0, 0.0, 0.0],
+            1 => [0.0, 0.0, -1.0],
+            2 => [std::f64::consts::FRAC_1_SQRT_2, 0.0, std::f64::consts::FRAC_1_SQRT_2],
+            _ => [any(1.0), any(1.0), any(1.0)],
+        };
+        let len = any(most * 10.0).abs();
+        assert!(g.cells_along_ray(a, d, len) == walk_before(g.cell_size, a, d, len), "{a:?} {d:?} {len}");
+    }
+}
+
+/// From, towards and at places no world has: it ends, and soon.
+#[test]
+fn a_ray_out_of_any_world_ends() {
+    let g = SpatialGrid::new();
+    let odd = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, 9e18, -9.3e18, 1e10, 0.0];
+    let mut longest = 0;
+    for a in odd {
+        for b in odd {
+            for len in [f64::NAN, f64::INFINITY, 1e300, 1.0] {
+                longest = longest.max(g.cells_along_ray([a, 0.0, b], [b, 0.0, a], len).len());
+                longest = longest.max(g.cells_along_ray([a, a, a], [0.5, 0.0, 0.5], len).len());
+            }
+        }
+        let far = Vec3::new(a as f32, 0.0, a as f32);
+        g.has_line_of_sight(Vec3::ZERO, far, true);
+        g.has_line_of_sight(far, Vec3::ZERO, true);
+        g.nearby_rows(a, a, 1e300);
+        g.get_potential_colliders(Vec3::new(-1e30, 0.0, -1e30), Vec3::new(1e30, 0.0, 1e30));
+        g.overlaps_wall(a, a, a, 1e300, 0);
+        g.doors_near(-1e300, -1e300, 1e300, 1e300);
+    }
+    assert!(longest <= 2 * fio_world::spatial::MOST_CELLS, "{longest}");
+}
+
+/// `cargo test --release ... -- --ignored --nocapture the_time_a_walk_takes`
+#[test]
+#[ignore = "a measurement"]
+fn the_time_a_walk_takes() {
+    let g = SpatialGrid::new();
+    let rays: Vec<_> = (0..4000)
+        .map(|i| (f64::from(i) * 0.37, f64::from(i % 13) * 300.0 + 40.0))
+        .map(|(a, len)| ([a * 10.0, 0.0, -a * 7.0], [a.cos(), 0.0, a.sin()], len))
+        .collect();
+    for _ in 0..3 {
+        for (what, old) in [("before", true), ("now", false)] {
+            let (t, mut n) = (std::time::Instant::now(), 0);
+            for _ in 0..200 {
+                for &(a, d, len) in &rays {
+                    n += if old { walk_before(g.cell_size, a, d, len) } else { g.cells_along_ray(a, d, len) }.len();
+                }
+            }
+            println!("{what}: {:.1} ns a ray ({n} cells)", t.elapsed().as_nanos() as f64 / (200 * rays.len()) as f64);
+        }
+    }
+}
+
 #[test]
 fn traversal_shape() {
     let g = SpatialGrid::new();

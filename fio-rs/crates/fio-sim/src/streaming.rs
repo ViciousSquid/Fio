@@ -430,17 +430,15 @@ impl Cells {
         let ranges = fio_par::map(&world.brushes.records, INDEX_PARALLEL_MIN, |rec| {
             brush_cell_range(rec, solver, cs)
         });
-        for (r, (cx0, cz0, cx1, cz1)) in ranges.into_iter().enumerate() {
+        for (r, range) in ranges.into_iter().enumerate() {
             let h = world.brushes.handle(r);
             let slot = h.slot as usize;
             grow(&mut self.brush_handles, slot, None);
             grow(&mut self.brush_ref, slot, 0);
             self.brush_handles[slot] = Some(h);
-            for cx in cx0..=cx1 {
-                for cz in cz0..=cz1 {
-                    let id = self.cell((cx, cz)) as usize;
-                    self.cell_brushes[id].push(h.slot);
-                }
+            for c in fio_world::spatial::cells_in(range) {
+                let id = self.cell(c) as usize;
+                self.cell_brushes[id].push(h.slot);
             }
         }
         let filed = fio_par::map_range(world.things.len(), INDEX_PARALLEL_MIN, |r| {

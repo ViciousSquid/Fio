@@ -144,6 +144,8 @@ pub struct PlayerSlot {
     pub camera: crate::play_camera::PlayCamera,
     /// The dolly zoom triggers' view (`trigger_runtime.dolly`).
     pub dolly: crate::dolly_zoom::DollyZoom,
+    /// Where it last was in the world ([`PlayerSlot::keep_in_world`]).
+    kept: fio_math::Vec3,
     /// Eye before the latest tick, for render interpolation.
     pub(crate) prev_eye_pos: [f64; 3],
     /// The latest tick's input, as consumed (nothing, once dead).
@@ -182,6 +184,7 @@ impl PlayerSlot {
         PlayerSlot {
             id: 0,
             prev_eye_pos: crate::session::eye_of(&body).pos,
+            kept: body.pos,
             body,
             start,
             input: InputState::default(),
@@ -215,6 +218,19 @@ impl PlayerSlot {
     /// The body's middle, in doubles.
     pub fn pos(&self) -> [f64; 3] {
         crate::sounds::player_at(&self.body)
+    }
+
+    /// Whatever moved the player (its own speed, a push, a mover, a wire, a
+    /// game, the console): out of the world, or where no number says, it is
+    /// back where it last was, and still.
+    pub(crate) fn keep_in_world(&mut self) {
+        if fio_world::reach::in_world(self.pos()) {
+            self.kept = self.body.pos;
+            return;
+        }
+        self.body.pos = self.kept;
+        self.body.velocity = fio_math::Vec3::ZERO;
+        self.prev_eye_pos = crate::session::eye_of(&self.body).pos;
     }
 
     /// The brush the player stands on, if it is one.

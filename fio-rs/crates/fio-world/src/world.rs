@@ -426,7 +426,7 @@ impl World {
         let (kind, pos, props, io, shape) = split_thing_record(rec);
         let t = &mut self.things;
         t.kind[r] = crate::store::type_token(kind).into();
-        t.pos[r] = pos;
+        t.pos[r] = DVec3::from_array(crate::reach::into_world(pos.to_array()));
         t.props[r] = props;
         t.io[r] = io;
         t.shape[r] = shape;
@@ -552,6 +552,8 @@ impl World {
         self.things.remove(h, key, &mut self.thing_journal)
     }
 
+    /// False, and it stays where it is: gone, or `pos` is no number or out of
+    /// the world ([`crate::reach`]).
     pub fn set_thing_pos(&mut self, h: Handle, pos: DVec3) -> bool {
         self.things.set_pos(h, pos, &mut self.thing_journal)
     }
@@ -567,6 +569,15 @@ impl World {
             "a write to a brush whose record is away"
         );
         Some(&mut self.brushes.records[r])
+    }
+
+    /// A place or size out of the world, just written in brush `h`'s record,
+    /// made what it was ([`crate::reach`]): for who notes the record's keys
+    /// before it calls [`World::commit_brush`], which does it too.
+    pub fn hold_brush(&mut self, h: Handle) {
+        if let Some(r) = self.brushes.row(h).filter(|&r| !self.brushes.away[r]) {
+            self.brushes.hold_place(r);
+        }
     }
 
     /// Re-derive a brush's columns after an in-place mutation of its record

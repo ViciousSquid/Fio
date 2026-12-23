@@ -7,6 +7,7 @@
 //! step by [`BrushStore::set`] / [`ThingStore::set`], the only write paths.
 
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
+use crate::reach::{hold, in_world, into_world};
 use crate::slots::{Handle, Slots};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
@@ -25,13 +26,6 @@ pub mod brush_flags {
 
 fn flag(rec: &Map, key: &str) -> bool {
     rec.get(key).map(Value::truthy).unwrap_or(false)
-}
-
-fn vec3_of(rec: &Map, key: &str) -> DVec3 {
-    rec.get(key)
-        .and_then(Value::as_vec3)
-        .map(DVec3::from_array)
-        .unwrap_or(DVec3::ZERO)
 }
 
 /// [`BrushStore::flags`] of a record.
@@ -121,7 +115,7 @@ impl BrushStore {
         self.slots.row_of_slot(slot)
     }
 
-    pub(crate) fn push(&mut self, record: Map, journal: &mut Journal) -> Handle {
+    pub(crate) fn push(&mut self, mut record: Map, journal: &mut Journal) -> Handle {
         let h = self.slots.alloc();
         self.ids.push(
             record
@@ -130,8 +124,8 @@ impl BrushStore {
                 .unwrap_or("")
                 .into(),
         );
-        self.pos.push(vec3_of(&record, "pos"));
-        self.size.push(vec3_of(&record, "size"));
+        self.pos.push(hold(&mut record, "pos", None));
+        self.size.push(hold(&mut record, "size", None));
         self.flags.push(brush_flags_of(&record));
         self.revision.push(0);
         self.away.push(false);
@@ -231,10 +225,16 @@ impl BrushStore {
     fn refresh_row(&mut self, r: usize) {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         hold_id(&mut self.ids[r], &mut self.records[r]);
-        let rec = &self.records[r];
-        self.pos[r] = vec3_of(rec, "pos");
-        self.size[r] = vec3_of(rec, "size");
-        self.flags[r] = brush_flags_of(rec);
+        self.hold_place(r);
+        self.flags[r] = brush_flags_of(&self.records[r]);
+    }
+
+    /// Where the record puts row `r`; put out of the world, it stays where
+    /// it was ([`crate::reach`]).
+    pub(crate) fn hold_place(&mut self, r: usize) {
+        let rec = &mut self.records[r];
+        self.pos[r] = hold(rec, "pos", Some(self.pos[r]));
+        self.size[r] = hold(rec, "size", Some(self.size[r]));
     }
 }
 
@@ -347,7 +347,7 @@ impl ThingStore {
         self.shape.push(shape);
         self.away.push(false);
         self.kind.push(type_token(kind).into());
-        self.pos.push(pos);
+        self.pos.push(DVec3::from_array(into_world(pos.to_array())));
         self.ids
             .push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
         self.names.push(
@@ -425,8 +425,9 @@ impl ThingStore {
         true
     }
 
+    /// False, and it stays where it is: gone, or `pos` is out of the world.
     pub(crate) fn set_pos(&mut self, h: Handle, pos: DVec3, journal: &mut Journal) -> bool {
-        let Some(r) = self.slots.row(h) else {
+        let Some(r) = self.slots.row(h).filter(|_| in_world(pos.to_array())) else {
             return false;
         };
         self.pos[r] = pos;

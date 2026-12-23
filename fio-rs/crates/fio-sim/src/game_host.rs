@@ -37,6 +37,7 @@ use fio_logic::values::{format_value, load_json_value};
 use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_math::DVec3;
 use fio_physics::grid::scenery_index;
+use fio_world::reach::in_world;
 use fio_world::{Handle, ObjectRef, World};
 
 mod ground;
@@ -238,10 +239,6 @@ fn list_for(now: &[Value], text: &str) -> Option<Value> {
     };
     let good = v.as_array().is_some_and(|a| a.len() == now.len() && a.iter().all(sane));
     good.then_some(v)
-}
-
-fn finite(v: [f64; 3]) -> bool {
-    v.iter().all(|c| c.is_finite())
 }
 
 /// The word for the player at `place`.
@@ -611,6 +608,9 @@ impl fio_game::Host for Host<'_> {
         let brushes = b.ids.iter().filter(|_| wanted.is_empty() || wanted == "brush");
         let things = t.ids.iter().zip(&t.kind);
         let things = things.filter(|(_, k)| wanted.is_empty() || crate::live_values::kind_word(k) == wanted);
+        brushes.chain(things.map(|(id, _)| id)).take(fio_game::limits::FOUND).map(|id| id.to_string()).collect()
+    }
+
     fn count(&mut self, kind: &str) -> usize {
         let wanted = crate::live_values::kind_word(kind);
         let (brushes, things) = (self.world.brushes.len(), &self.world.things.kind);
@@ -622,9 +622,6 @@ impl fio_game::Host for Host<'_> {
                 things + if w == "brush" { brushes } else { 0 }
             }
         }
-    }
-
-        brushes.chain(things.map(|(id, _)| id)).take(fio_game::limits::FOUND).map(|id| id.to_string()).collect()
     }
 
     fn position(&mut self, who: &str) -> Option<[f64; 3]> {
@@ -710,7 +707,7 @@ impl fio_game::Host for Host<'_> {
     }
 
     fn walk(&mut self, who: &str, x: f64, z: f64, speed: f64) -> bool {
-        if !(x.is_finite() && z.is_finite() && speed.is_finite() && speed >= 0.0) {
+        if !(in_world([x, 0.0, z]) && speed.is_finite() && speed >= 0.0) {
             return false;
         }
         let Some(ObjectRef::Thing(h)) = self.s.here(self.world, who) else { return false };
@@ -719,8 +716,7 @@ impl fio_game::Host for Host<'_> {
     }
 
     fn ray(&mut self, from: [f64; 3], to: [f64; 3], ignore: &str) -> Option<RayHit> {
-        let near = |v: [f64; 3]| finite(v) && v.iter().all(|c| c.abs() <= WORLD_COORDINATE_LIMIT);
-        if !near(from) || !near(to) {
+        if !in_world(from) || !in_world(to) {
             return None;
         }
         let way: [f64; 3] = std::array::from_fn(|k| to[k] - from[k]);

@@ -380,6 +380,87 @@ fn fewest(mut lines: Vec<String>, fails: impl Fn(&[String]) -> bool) -> Vec<Stri
     }
 }
 
+/// Places that are no place, by every way in: the command, a list a game
+/// writes and a brush's property. Refused, or at the world's edge, and Play goes on.
+#[test]
+fn nothing_is_put_out_of_the_world() {
+    use fio_world::reach::in_world;
+    let (mut a, dir) = app("reach");
+    a.toggle_play();
+    a.play_frame(1.0 / 60.0);
+    let ends = |a: &App| {
+        let s = a.session.as_ref().expect("Play goes on");
+        assert!(s.players.iter().all(|p| in_world(p.pos())), "{:?}", s.players.body.pos);
+        let w = &a.ed.world;
+        assert!(w.things.pos.iter().chain(&w.brushes.pos).all(|p| in_world(p.to_array())));
+        assert!(w.brushes.records.iter().all(|r| r.get("pos").and_then(|p| p.as_vec3()).is_none_or(in_world)));
+    };
+    let things = a.ed.world.things.len();
+    for far in ["1e300 1e300 1e300", "0 -1e8 0", "0 0 10000001"] {
+        for c in ["setpos", "teleport lamp", "setpos lamp", "setpos !player", "clone lamp", "respawn !player", "push !player", "push lamp"] {
+            let before = a.session.as_ref().unwrap().players.body.pos;
+            a.console_command(&format!("{c} {far}"), true);
+            if !c.starts_with("push") {
+                assert_eq!(a.session.as_ref().unwrap().players.body.pos, before, "{c} {far}");
+            }
+            for _ in 0..3 {
+                a.play_frame(1.0 / 60.0);
+            }
+            ends(&a);
+        }
+    }
+    assert_eq!(a.ed.world.things.len(), things, "no clone was made there");
+    // Moved behind every command's back, a player is back where it was.
+    for v in [f32::NAN, f32::INFINITY, 2e7] {
+        let was = a.session.as_ref().unwrap().players.body.pos;
+        a.session.as_mut().unwrap().players.body.pos.x = v;
+        a.play_frame(1.0 / 60.0);
+        ends(&a);
+        assert!((a.session.as_ref().unwrap().players.body.pos - was).length() < 100.0);
+        a.session.as_mut().unwrap().players.body.velocity.x = v * 1e30;
+        a.play_frame(1.0 / 60.0);
+        ends(&a);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// (`portal_views::rows_of`: the partner's row was counted as if the
+/// deleted one's were there.)
+#[test]
+fn a_portal_deleted_while_paused_leaves_the_others_drawn() {
+    let project = fio_sim::assets::default_project_root();
+    let doc = fio_json::parse_bytes(&std::fs::read(project.join("maps/Portal_Test.json")).unwrap()).unwrap();
+    for first in [false, true] {
+        let ed = Editor::load_doc(&doc, fio_editor::default_registry(Some(&project)), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
+        let mut a = headless_app(ed, project.clone());
+        a.ui.settings.path = std::env::temp_dir().join(format!("fio-untrusted-portal-{}.ini", std::process::id()));
+        a.toggle_play();
+        a.play_frame(1.0 / 60.0);
+        a.console_command("pause", true);
+        let partners = |a: &App| {
+            let (w, portals) = (&a.ed.world, &a.session.as_ref().expect("Play goes on").portals);
+            let mut rows = Vec::new();
+            fio_app::portal_views::rows_of(w, portals, &mut rows);
+            for r in &rows {
+                fio_app::portal_views::eyes(&rows, r.pos);
+            }
+            let there: Vec<_> = portals.rows.iter().filter(|r| w.things.row(r.handle).is_some()).map(|r| r.handle).collect();
+            assert_eq!(there.len(), rows.len());
+            there.iter().zip(&rows).map(|(h, r)| (*h, r.target.map(|t| there[t]))).collect::<Vec<_>>()
+        };
+        let before = partners(&a);
+        assert!(before.iter().any(|p| p.1.is_some()));
+        let gone = if first { before[0].0 } else { before.iter().rev().find(|p| p.1.is_some()).unwrap().0 };
+        let id = a.ed.world.things.ids[a.ed.world.things.row(gone).unwrap()].to_string();
+        a.console_command(&format!("delete {id}"), true);
+        let mut left: Vec<_> = before.into_iter().filter(|p| p.0 != gone).collect();
+        left.iter_mut().filter(|p| p.1 == Some(gone)).for_each(|p| p.1 = None);
+        assert_eq!(partners(&a), left);
+        a.play_frame(1.0 / 60.0);
+        partners(&a);
+    }
+}
+
 /// Every command, property and input a map may use, with values no map
 /// should have, on maps of every kind of thing: nothing panics.
 fn fuzz(maps: &[&str], rounds: usize, seed: u64, code: bool) -> std::collections::BTreeMap<String, String> {

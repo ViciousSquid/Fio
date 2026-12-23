@@ -310,12 +310,12 @@ impl Soma {
     }
 
     /// `_stop_lost(moving)`: `moving` without the bodies whose state is not
-    /// a number; those stop where they are, asleep (an orientation lost is
+    /// a number, or (Rust only) that are out of the world; those stop where they are, asleep (an orientation lost is
     /// made unturned), until something puts them somewhere.
     pub fn stop_lost(&mut self, moving: &mut Vec<usize>) {
         moving.retain(|&i| {
             let b = &self.rows;
-            let ok = finite3(b.position[i])
+            let ok = fio_world::reach::in_world(b.position[i])
                 && finite3(b.velocity[i])
                 && finite3(b.spin[i])
                 && b.orientation[i].iter().all(|v| v.is_finite());

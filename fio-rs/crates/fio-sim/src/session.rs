@@ -1648,10 +1648,12 @@ impl PlaySession {
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
         self.game_begins(world);
+        self.keep_players_in_world();
         self.play_tick(world);
         // The game's own code, last: all that the tick did is there to be
         // told, in a cinematic too, and what it asks for is in the frame.
         self.game_turn(world);
+        self.keep_players_in_world();
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
         // What the streaming has parked far away goes to the disk.
@@ -1671,6 +1673,12 @@ impl PlaySession {
             );
             self.monsters.paged(paging.take_monsters());
         }
+    }
+
+    /// [`PlayerSlot::keep_in_world`] of each: where a tick begins, after the
+    /// players have moved, and where it ends.
+    fn keep_players_in_world(&mut self) {
+        self.players.iter_mut().for_each(|p| p.keep_in_world());
     }
 
     fn play_tick(&mut self, world: &mut World) {
@@ -1785,6 +1793,7 @@ impl PlaySession {
             }
         }
         self.players.act_as(0);
+        self.keep_players_in_world();
         self.ticks += 1;
         self.clock += TICK_DT;
         for p in self.players.iter_mut().filter(|p| !p.vitals.dead) {
@@ -2511,6 +2520,7 @@ impl PlaySession {
             )
         );
         self.nav_after_monsters();
+        self.keep_players_in_world();
         for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
             self.plugin_events
                 .emit(crate::plugin_events::PluginEvent::PortalMonsterTransit {

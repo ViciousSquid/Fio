@@ -30,11 +30,12 @@ pub const WALK_TO: &str = "walk_to";
 const WALKED_THERE: f64 = 24.0;
 const WALKED_UP_TO: f64 = 96.0;
 
-/// `x y z`, as [`WALK_TO`] and the console write a spot.
+/// `x y z`, as [`WALK_TO`] and the console write a spot. Not one out of the
+/// world.
 pub fn place_of(text: &str) -> Option<[f64; 3]> {
     let mut n = text.split_whitespace().map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite()));
     let at = [n.next()??, n.next()??, n.next()??];
-    n.next().is_none().then_some(at)
+    (n.next().is_none() && fio_world::reach::in_world(at)).then_some(at)
 }
 
 /// `PathNode.get_radius()`.

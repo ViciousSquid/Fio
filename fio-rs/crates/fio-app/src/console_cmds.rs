@@ -797,6 +797,9 @@ impl App {
         if a.split_whitespace().count() != 3 || xyz.len() != 3 || !xyz.iter().all(|c| c.is_finite()) {
             return self.log("Error", "Usage: setpos x y z   (example: setpos 0 50 100)");
         }
+        if !fio_world::reach::in_world([xyz[0], xyz[1], xyz[2]]) {
+            return self.log("Error", format!("setpos: '{a}' is out of the world"));
+        }
         let s = self.session.as_mut().unwrap();
         s.players.body.pos = fio_math::Vec3::new(xyz[0] as f32, xyz[1] as f32, xyz[2] as f32);
         s.players.body.velocity = fio_math::Vec3::ZERO;
@@ -816,7 +819,7 @@ impl App {
             }),
         };
         if found.is_none() {
-            self.log("Error", format!("'{word}' is no place: an object, !player or x y z"));
+            self.log("Error", format!("'{word}' is no place in the world: an object, !player or x y z"));
         }
         found
     }

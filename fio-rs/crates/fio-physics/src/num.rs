@@ -95,11 +95,11 @@ pub fn py_floordiv(vx: f64, wx: f64) -> f64 {
     }
 }
 
-/// Python's `int(math.floor(x))`, saturating (validation keeps coordinates
-/// far inside `i64`).
+/// Python's `int(math.floor(x))`, saturating far beyond any coordinate, but
+/// where the cells beside it, and their difference, are still numbers.
 #[inline]
 pub fn floor_i(x: f64) -> i64 {
-    x.floor() as i64
+    fio_world::spatial::floor_i(x)
 }
 
 /// `math.hypot(x, y)` as CPython 3.10+ computes it: correctly rounded in

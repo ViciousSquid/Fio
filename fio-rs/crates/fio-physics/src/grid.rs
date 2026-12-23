@@ -65,7 +65,7 @@ use fio_geometry::placement::{
 use fio_json::{Map, Value};
 use fio_math::{DVec3, Vec3};
 use fio_world::journal::{Cursor, Drained, MOVED, SHAPE};
-use fio_world::spatial::{cell_of_point, cell_range, Cell, CellIndex, CELL_SIZE};
+use fio_world::spatial::{self, cell_of_point, cell_range, filed_in, Cell, CellIndex, CELL_SIZE};
 use fio_world::{Handle, World};
 
 use crate::classify::{self, Filing};
@@ -1608,12 +1608,10 @@ impl SpatialGrid {
         } else {
             out = Vec::new();
             seen = HashSet::default();
-            for x in min_x..=max_x {
-                for z in min_z..=max_z {
-                    for &row in self.index.cell((x, z)) {
-                        if seen.insert(row) {
-                            out.push(row);
-                        }
+            for c in filed_in((min_x, min_z, max_x, max_z), &self.index.cells) {
+                for &row in self.index.cell(c) {
+                    if seen.insert(row) {
+                        out.push(row);
                     }
                 }
             }
@@ -1644,12 +1642,10 @@ impl SpatialGrid {
         }
         let mut out = Vec::new();
         let mut seen = HashSet::default();
-        for cx in min_cx..=max_cx {
-            for cz in min_cz..=max_cz {
-                for &row in self.index.cell((cx, cz)) {
-                    if seen.insert(row) {
-                        out.push(row);
-                    }
+        for (cx, cz) in filed_in((min_cx, min_cz, max_cx, max_cz), &self.index.cells) {
+            for &row in self.index.cell((cx, cz)) {
+                if seen.insert(row) {
+                    out.push(row);
                 }
             }
         }
@@ -1707,22 +1703,20 @@ impl SpatialGrid {
             return self.off_range.iter().any(|&row| self.box_hits(row, &m));
         }
         let mut seen = HashSet::default();
-        for cx in min_cx..=max_cx {
-            for cz in min_cz..=max_cz {
-                for &row in self.index.cell((cx, cz)) {
-                    if !seen.insert(row) {
-                        continue;
-                    }
-                    let r = row as usize;
-                    if self.kinds[r] & kind::MOVING == 0
-                        && skip != 0
-                        && self.passes[r] as u32 & skip != 0
-                    {
-                        continue;
-                    }
-                    if self.box_hits(row, &m) {
-                        return true;
-                    }
+        for (cx, cz) in filed_in((min_cx, min_cz, max_cx, max_cz), &self.index.cells) {
+            for &row in self.index.cell((cx, cz)) {
+                if !seen.insert(row) {
+                    continue;
+                }
+                let r = row as usize;
+                if self.kinds[r] & kind::MOVING == 0
+                    && skip != 0
+                    && self.passes[r] as u32 & skip != 0
+                {
+                    continue;
+                }
+                if self.box_hits(row, &m) {
+                    return true;
                 }
             }
         }
@@ -2048,8 +2042,9 @@ impl SpatialGrid {
         let mut cx = floor_i(x0 / cs);
         let mut cz = floor_i(z0 / cs);
         let mut cells = vec![(cx, cz)];
-        let mut remaining =
-            (floor_i((x0 + dx) / cs) - cx).abs() + (floor_i((z0 + dz) / cs) - cz).abs();
+        // (`MOST_CELLS` of them: a walk no ray in a world is as long as.)
+        let mut remaining = ((floor_i((x0 + dx) / cs) - cx).abs() + (floor_i((z0 + dz) / cs) - cz).abs())
+            .min(spatial::MOST_CELLS as i64);
         if remaining == 0 {
             return cells;
         }
@@ -2242,13 +2237,11 @@ impl SpatialGrid {
         let (z0, z1) = (floor_i(lo_z / cs), floor_i(hi_z / cs));
         let mut found = Vec::new();
         let mut seen = HashSet::default();
-        for cx in x0..=x1 {
-            for cz in z0..=z1 {
-                if let Some(cell) = self.los.get(&(cx, cz)) {
-                    for &row in &cell.doors {
-                        if seen.insert(row) {
-                            found.push(row);
-                        }
+        for (cx, cz) in filed_in((x0, z0, x1, z1), &self.los) {
+            if let Some(cell) = self.los.get(&(cx, cz)) {
+                for &row in &cell.doors {
+                    if seen.insert(row) {
+                        found.push(row);
                     }
                 }
             }

@@ -22,12 +22,43 @@ pub const SIM_TIER_KEY: &str = "_sim_tier";
 
 pub type Cell = (i64, i64);
 
-/// Python's `int(math.floor(v))`, saturating instead of raising on huge values
-/// (validation keeps coordinates within 1e7, so saturation is never reached
-/// for a valid map).
+/// The furthest cell there is: far past any world, and near enough that the
+/// cells beside it, and how far two are apart, are still numbers.
+pub(crate) const FURTHEST_CELL: f64 = (1u64 << 40) as f64;
+/// The most cells one box is filed in or walked in: four times what a
+/// brush may cover (`fio_format::validation::MAX_FOOTPRINT_CELLS`).
+pub const MOST_CELLS: usize = 1 << 20;
+
+/// Python's `int(math.floor(v))`, saturating (at [`FURTHEST_CELL`]) instead of
+/// raising on huge values: validation keeps coordinates within 1e7, so
+/// saturation is never reached for a valid map.
 #[inline]
-fn floor_i(v: f64) -> i64 {
-    v.floor() as i64
+pub fn floor_i(v: f64) -> i64 {
+    v.floor().clamp(-FURTHEST_CELL, FURTHEST_CELL) as i64
+}
+
+/// An inclusive cell range (`cell_range`).
+pub type Range = (i64, i64, i64, i64);
+
+/// The cells of a range, x-major: [`MOST_CELLS`] of them at most.
+pub fn cells_in((cx0, cz0, cx1, cz1): Range) -> impl Iterator<Item = Cell> {
+    // (No column to walk where one is empty.)
+    let cx1 = if cz0 <= cz1 { cx1 } else { cx0 - 1 };
+    (cx0..=cx1).flat_map(move |cx| (cz0..=cz1).map(move |cz| (cx, cz))).take(MOST_CELLS)
+}
+
+/// The cells of a range that may be in `filed`, x-major: all of the range,
+/// or, where that is more than there are filed, those of them in it.
+pub fn filed_in<V>((cx0, cz0, cx1, cz1): Range, filed: &HashMap<Cell, V>) -> impl Iterator<Item = Cell> {
+    let many = |a: i64, b: i64| b.saturating_sub(a).saturating_add(1).max(0);
+    let vast = many(cx0, cx1).saturating_mul(many(cz0, cz1)) > filed.len().max(64) as i64;
+    let mut some: Vec<Cell> = Vec::new();
+    if vast {
+        some.extend(filed.keys().filter(|c| (cx0..=cx1).contains(&c.0) && (cz0..=cz1).contains(&c.1)));
+        some.sort_unstable();
+    }
+    let all = if vast { (0, 0, -1, -1) } else { (cx0, cz0, cx1, cz1) };
+    cells_in(all).chain(some)
 }
 
 /// The cell containing world point `(x, z)`.
@@ -44,16 +75,10 @@ pub fn cell_range(min_x: f64, min_z: f64, max_x: f64, max_z: f64, cell_size: f64
     (floor_i(min_x * inv), floor_i(min_z * inv), floor_i(max_x * inv), floor_i(max_z * inv))
 }
 
-/// Every cell an XZ box overlaps, both edges inclusive, x-major order.
+/// Every cell an XZ box overlaps, both edges inclusive, x-major order
+/// ([`MOST_CELLS`] at most).
 pub fn cells_for_aabb(min_x: f64, min_z: f64, max_x: f64, max_z: f64, cell_size: f64) -> Vec<Cell> {
-    let (cx0, cz0, cx1, cz1) = cell_range(min_x, min_z, max_x, max_z, cell_size);
-    let mut out = Vec::new();
-    for cx in cx0..=cx1 {
-        for cz in cz0..=cz1 {
-            out.push((cx, cz));
-        }
-    }
-    out
+    cells_in(cell_range(min_x, min_z, max_x, max_z, cell_size)).collect()
 }
 
 /// World-space XZ bounds of a cell.
@@ -136,13 +161,11 @@ impl<T: Copy + PartialEq> CellIndex<T> {
     pub fn clear(&mut self) {
         self.cells.clear();
     }
-    /// File `obj` under every cell its XZ footprint overlaps.
+    /// File `obj` under every cell its XZ footprint overlaps
+    /// ([`MOST_CELLS`] at most).
     pub fn insert(&mut self, obj: T, min_x: f64, min_z: f64, max_x: f64, max_z: f64) {
-        let (cx0, cz0, cx1, cz1) = cell_range(min_x, min_z, max_x, max_z, self.cell_size);
-        for cx in cx0..=cx1 {
-            for cz in cz0..=cz1 {
-                self.cells.entry((cx, cz)).or_default().push(obj);
-            }
+        for c in cells_in(cell_range(min_x, min_z, max_x, max_z, self.cell_size)) {
+            self.cells.entry(c).or_default().push(obj);
         }
     }
     pub fn insert_point(&mut self, obj: T, x: f64, z: f64) -> Cell {
@@ -183,6 +206,43 @@ mod tests {
     fn aabb_cells_inclusive_edges() {
         let c = cells_for_aabb(-1.0, 0.0, 512.0, 10.0, CELL_SIZE);
         assert_eq!(c, vec![(-1, 0), (0, 0), (1, 0)]);
+    }
+
+    #[test]
+    fn a_place_out_of_any_world_is_in_a_cell_and_a_box_there_ends() {
+        for v in [1e300, -1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, i64::MAX as f64] {
+            let c = cell_of_point(v, v, CELL_SIZE);
+            assert!(cell_distance_sq(c.0, c.1, v, 0.0, CELL_SIZE) >= 0.0 || v.is_nan());
+            let mut idx: CellIndex<u32> = CellIndex::default();
+            idx.insert(1, -v.abs(), 0.0, v.abs(), 0.0);
+            assert!(!idx.cells.is_empty() && idx.cells.len() <= MOST_CELLS);
+            idx.cells_within(v, v, 1e300);
+            idx.cells_within(1e300, 1e300, 1.0);
+        }
+        assert_eq!(cells_for_aabb(-1e300, -1e300, 1e300, 1e300, CELL_SIZE).len(), MOST_CELLS);
+        assert!(cells_for_aabb(-1e300, 1e300, 1e300, -1e300, CELL_SIZE).is_empty());
+        // Where every coordinate a map may have is, nothing is another.
+        for v in [-1e7, -512.0, -0.0, 511.9, 1e7] {
+            assert_eq!(floor_i(v / CELL_SIZE), (v / CELL_SIZE).floor() as i64);
+        }
+    }
+
+    #[test]
+    fn a_vast_range_gives_the_filed_cells_in_its_own_order() {
+        let mut idx: CellIndex<u32> = CellIndex::default();
+        for i in 0..300i32 {
+            idx.insert_point(i as u32, f64::from(i * 7919 % 1000 - 500) * 512.0, f64::from(i * 104_729 % 1000 - 500) * 512.0);
+        }
+        for range in [(-600, -600, 600, 600), (-100, -300, 90, 40), (3, 3, 9, 9), (5, 5, 4, 4), (-(1 << 40), 0, 1 << 40, 400)] {
+            let near = (range.0.max(-600), range.1.max(-600), range.2.min(600), range.3.min(600));
+            let brute: Vec<Cell> = cells_for_range(near).filter(|c| idx.cells.contains_key(c)).collect();
+            let got: Vec<Cell> = filed_in(range, &idx.cells).filter(|c| idx.cells.contains_key(c)).collect();
+            assert_eq!(got, brute, "{range:?}");
+        }
+    }
+
+    fn cells_for_range((cx0, cz0, cx1, cz1): Range) -> impl Iterator<Item = Cell> {
+        (cx0..=cx1).flat_map(move |x| (cz0..=cz1).map(move |z| (x, z)))
     }
 
     #[test]

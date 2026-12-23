@@ -216,6 +216,7 @@ impl WriteLog {
         let pending = std::mem::take(&mut self.pending);
         let mut changed = Vec::new();
         for (o, before, internal) in pending {
+            hold(world, o);
             let Some(after) = props_of(world, o) else {
                 continue;
             };
@@ -300,6 +301,7 @@ impl WriteLog {
             return false;
         };
         let (o, before, internal) = self.pending.remove(i);
+        hold(world, o);
         let Some(after) = props_of(world, o) else {
             return false;
         };
@@ -368,7 +370,8 @@ impl WriteLog {
         };
         let Some(rec) = rec else { return false };
         f(rec);
-        let rec = &*rec;
+        hold(world, o);
+        let Some(rec) = props_of(world, o) else { return false };
         #[cfg(debug_assertions)]
         for (k, v) in whole.iter().chain(rec.iter()) {
             // (A NaN, which an input may have left, is not equal to itself.)
@@ -563,7 +566,7 @@ impl WriteLog {
     pub fn set_thing_pos(&mut self, world: &mut World, h: Handle, pos: DVec3, internal: bool) {
         let Some(r) = world.things.row(h) else { return };
         let old = world.things.pos[r];
-        if old == pos {
+        if old == pos || !fio_world::reach::in_world(pos.to_array()) {
             return;
         }
         match self.positions.get_mut(&h) {
@@ -643,6 +646,13 @@ impl WriteLog {
             }
         }
         self.positions.clear();
+    }
+}
+
+/// Before what was written is noted: `World::hold_brush`.
+fn hold(world: &mut World, o: ObjectRef) {
+    if let ObjectRef::Brush(h) = o {
+        world.hold_brush(h);
     }
 }
 
@@ -832,6 +842,37 @@ mod record_against_tests {
                 assert_eq!(r, after != before, "round {round} step {step}");
                 assert_eq!(format!("{general:?}"), format!("{fast:?}"), "round {round} step {step}");
             }
+        }
+    }
+
+    /// Moved, then put out of the world by any of the ways to write (which
+    /// leaves it where it was), an object is back at Stop where it began.
+    #[test]
+    fn what_was_put_out_of_the_world_is_back_at_stop() {
+        let doc = r#"{"brushes":[{"id":"b","pos":[1,2,3],"size":[64,64,64]}],"things":[{"type":"light","pos":[4,5,6],"properties":{"id":"t"}}]}"#;
+        for way in 0..3 {
+            let mut w = World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
+            let (b, t) = (w.brushes.handle(0), w.things.handle(0));
+            let mut log = WriteLog::default();
+            for x in [100.0, 1e300, f64::NAN] {
+                let v = Value::vec3([x, 0.0, 0.0]);
+                let o = ObjectRef::Brush(b);
+                if way == 0 {
+                    log.write_keys(&mut w, o, &["pos"], false, |r| {
+                        r.insert("pos", v);
+                    });
+                } else {
+                    log.begin(&w, o, false);
+                    w.brush_record_mut(b).unwrap().insert("pos", v);
+                    if way == 1 { log.flush(&mut w); } else { log.flush_one(&mut w, o); }
+                }
+                log.set_thing_pos(&mut w, t, DVec3::new(x, 0.0, 0.0), false);
+            }
+            assert_eq!(w.brushes.records[0].get("pos").unwrap().as_vec3(), Some([100.0, 0.0, 0.0]), "{way}");
+            assert_eq!(w.things.pos[0].to_array(), [100.0, 0.0, 0.0]);
+            log.restore(&mut w, StopPolicy::RestoreAuthored);
+            assert_eq!(w.brushes.records[0].get("pos").unwrap().as_vec3(), Some([1.0, 2.0, 3.0]), "{way}");
+            assert_eq!(w.things.pos[0].to_array(), [4.0, 5.0, 6.0]);
         }
     }
 
