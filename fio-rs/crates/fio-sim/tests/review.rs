@@ -53,3 +53,29 @@ fn a_monster_spawned_as_another_thing_leaves_is_a_monster() {
     }
 }
 
+/// The Player Start the session began at fires `OnPlayerDeath`, also after a
+/// thing stored before it has left the world (its row is then another).
+#[test]
+fn the_start_reports_a_death_after_an_earlier_thing_is_removed() {
+    let start = r#"{"type":"playerstart","pos":[0,40,0],"properties":{"name":"Start","id":"s","primary":true},"io_connections":[{"output":"OnPlayerDeath","target":"relay","input":"Trigger","parameter":"","delay":0.0,"fire_once":false}]}"#;
+    let relay = r#"{"type":"logicrelay","pos":[0,100,0],"properties":{"name":"relay","id":"r"}}"#;
+    for with_removal in [false, true] {
+        // The lamp is stored before the start.
+        let mut w = world(&format!("{LAMP},{start},{relay}"));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.gameplay.state.outputs = Some(Vec::new());
+        ticks(&mut s, &mut w, 4);
+        if with_removal {
+            let lamp = named(&w, "lamp");
+            assert_eq!(s.remove_objects(&mut w, &[ObjectRef::Thing(lamp)]), 1);
+        }
+        s.players.vitals.health = 0.0;
+        ticks(&mut s, &mut w, 4);
+        let fired = s.gameplay.state.outputs.take().unwrap();
+        assert!(
+            fired.iter().any(|(name, output, _)| name == "Start" && output == "OnPlayerDeath"),
+            "no OnPlayerDeath from the start (a thing removed first: {with_removal}): {fired:?}"
+        );
+    }
+}
+
