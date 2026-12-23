@@ -72,7 +72,7 @@ A wire can **Enable**, **Disable** or **Toggle** a node or a link: give its UUID
 
 ## The file
 
-A map's navigation is in `navigation/<map name>.json`, beside `maps`. It is saved with the map, and an exported `.fiopak` includes it. The most it can hold is in [Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)#what-a-file-may-be).
+A map's navigation is in `navigation/<map name>.json`, beside the project's own `maps`. It is saved with the map, and an exported `.fiopak` includes it. The most it can hold is in [Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)#what-a-file-may-be).
 
 ## Limits
 
