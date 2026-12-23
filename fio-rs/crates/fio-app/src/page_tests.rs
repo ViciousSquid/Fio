@@ -100,9 +100,9 @@ fn what_play_changed_stays_when_the_world_is_not_restored() {
         a.toggle_play();
         run(&mut a, "set lamp intensity 9");
         let now = |a: &crate::App| fio_entities::pyval::py_str(props(a, "lamp").get("intensity").unwrap());
-        assert_eq!(now(&a), "9");
+        assert_eq!(now(&a), "9.0", "a number stays one");
         a.toggle_play();
-        assert_eq!(now(&a), if restore { "1.0" } else { "9" });
+        assert_eq!(now(&a), if restore { "1.0" } else { "9.0" });
     }
 }
 

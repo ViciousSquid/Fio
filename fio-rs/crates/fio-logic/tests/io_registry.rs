@@ -67,6 +67,15 @@ fn every_types_inputs_and_outputs_are_pythons() {
         let british = |d: Vec<IoDef>| -> Vec<IoDef> {
             d.into_iter()
                 .map(|d| IoDef { description: d.description.replace("color", "colour").replace("level change", "world change"), ..d })
+                // What a Spawner does more here, its tooltips say.
+                .map(|d| match (name, d.name.as_str()) {
+                    ("logic_spawner", "SetTargetNode") => IoDef {
+                        description: "Change spawn location: a PathNode, any other object by name or UUID, or !activator".into(),
+                        ..d
+                    },
+                    ("logic_spawner", "OnSpawn") => IoDef { description: format!("{}; {{value}} in the parameter is its UUID", d.description), ..d },
+                    _ => d,
+                })
                 .collect()
         };
         for (what, mut ours, theirs) in [

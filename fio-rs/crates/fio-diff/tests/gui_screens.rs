@@ -120,7 +120,14 @@ fn gui_fixtures_replay() {
             pressed += usize::from(focus.as_ref().is_some_and(|p| p.pressed));
 
             let got: Vec<(String, String, Option<String>)> =
-                std::mem::take(session.gameplay.state.outputs.as_mut().unwrap());
+                std::mem::take(session.gameplay.state.outputs.as_mut().unwrap())
+                    .into_iter()
+                    // Rust only: a spawner's `OnSpawn` tells the new object's UUID.
+                    .map(|(n, o, v)| {
+                        let v = v.filter(|v| o != "OnSpawn" || !fio_logic::values::is_uuid(v));
+                        (n, o, v)
+                    })
+                    .collect();
             let want: Vec<(String, String, Option<String>)> = frame
                 .get("outputs")
                 .and_then(Value::as_array)

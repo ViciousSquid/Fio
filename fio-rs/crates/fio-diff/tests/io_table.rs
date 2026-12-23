@@ -299,7 +299,11 @@ fn beside_the_record(key: &str) -> bool {
 
 /// Every difference of one case up to the end of its first differing step.
 fn play(case: &Value) -> Vec<String> {
-    let mut world = load_world_doc(get(case, "level")).unwrap();
+    // Rust only: a spawner's `OnSpawn` has the new object's UUID as its
+    // value; Python's has none, so its wires here are written as Python
+    // passes them on.
+    let level = fio_json::dumps_compact(get(case, "level")).replace("OnSpawn:{value}", "OnSpawn:");
+    let mut world = load_world_doc(&fio_json::parse(&level).unwrap()).unwrap();
     let root = workspace_root().join("..");
     let mut session = PlaySession::start_in(&mut world, &root).expect("a PlayerStart");
     session.gameplay.state.outputs = Some(Vec::new());
@@ -336,6 +340,8 @@ fn play(case: &Value) -> Vec<String> {
                 } else {
                     "*".into()
                 };
+                let who = |v: &String| output == "OnSpawn" && fio_logic::values::is_uuid(v);
+                let value = value.filter(|v| !who(v));
                 fired.push(Value::Array(vec![
                     Value::Int(t as i64),
                     s(&name),
