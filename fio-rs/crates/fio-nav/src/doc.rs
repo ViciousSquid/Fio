@@ -7,6 +7,17 @@ use fio_json::{Map, Value};
 /// The file's version.
 pub const VERSION: i64 = 1;
 
+/// The largest body a mesh is for; one said to be larger is this large.
+pub const LARGEST: f64 = 2048.0;
+/// No node is further out than the world is.
+pub const FURTHEST: f64 = fio_format::validation::WORLD_COORDINATE_LIMIT;
+/// The most nodes and links of a file: one of more is not used, for looking
+/// for a way over it would hold the game up.
+pub const MOST_NODES: usize = 50_000;
+pub const MOST_LINKS: usize = 100_000;
+/// The most links that ride movers: what is past them is left out.
+pub const MOST_RIDES: usize = 1_000;
+
 /// Which monsters a mesh is for (Automatic asks; a monster that names the
 /// mesh uses it whatever it is).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -387,7 +398,14 @@ impl Navigation {
         }
         let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_string();
         let flag = |v: &Value, key: &str| v.get(key).is_some_and(Value::truthy);
-        let number = |v: &Value, key: &str, or: f64, lo: f64| v.get(key).and_then(Value::as_f64).filter(|f| f.is_finite() && *f >= lo).unwrap_or(or);
+        let number = |v: &Value, key: &str, or: f64, lo: f64| v.get(key).and_then(Value::as_f64).filter(|f| f.is_finite() && *f >= lo).unwrap_or(or).min(LARGEST);
+        let count = |key: &str| rows.iter().filter_map(|m| m.get(key)?.as_array()).map(Vec::len).sum::<usize>();
+        for (key, most) in [("nodes", MOST_NODES), ("links", MOST_LINKS)] {
+            if count(key) > most {
+                return Err(format!("it has more than {most} {key}"));
+            }
+        }
+        let mut rides = 0;
         let mut used = std::collections::HashSet::new();
         // Its UUID, in the official form, if nothing before it has it.
         let mut id_of = |v: &Value| fio_format::ids::official(&text(v, "id")).filter(|id| used.insert(id.clone()));
@@ -403,7 +421,7 @@ impl Navigation {
             mesh.visible = row.get("visible").is_none_or(Value::truthy);
             mesh.used_by = Users::from_key(&text(row, "used_by")).unwrap_or_default();
             for n in list(row, "nodes") {
-                let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.is_finite()));
+                let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.abs() <= FURTHEST));
                 match pos.and_then(|pos| Some((pos, id_of(&n)?))) {
                     Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off") }),
                     None => *left_out += 1,
@@ -414,6 +432,12 @@ impl Navigation {
             for l in list(row, "links") {
                 match (end(&l, "a"), end(&l, "b")) {
                     (Some(a), Some(b)) if a != b => {
+                        let kind = LinkKind::from_key(&text(&l, "kind")).unwrap_or_default();
+                        rides += usize::from(kind == LinkKind::Mover);
+                        if kind == LinkKind::Mover && rides > MOST_RIDES {
+                            *left_out += 1;
+                            continue;
+                        }
                         let Some(id) = id_of(&l) else {
                             *left_out += 1;
                             continue;
@@ -423,7 +447,7 @@ impl Navigation {
                             a,
                             b,
                             one_way: flag(&l, "one_way"),
-                            kind: LinkKind::from_key(&text(&l, "kind")).unwrap_or_default(),
+                            kind,
                             on: !flag(&l, "off"),
                             needs: text(&l, "needs"),
                             object: text(&l, "object"),

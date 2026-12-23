@@ -105,6 +105,10 @@ impl Map {
         self.entries.push((key, value));
         None
     }
+    /// [`Map::insert`] of a key that is known not to be there.
+    pub(crate) fn push_new(&mut self, key: Key, value: Value) {
+        self.entries.push((key, value));
+    }
     /// Python `d.pop(key)`: removes preserving the order of the rest.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let i = self.entries.iter().position(|(k, _)| k == key)?;

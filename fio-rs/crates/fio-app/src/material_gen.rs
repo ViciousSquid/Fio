@@ -237,7 +237,7 @@ pub fn maps_of(image: &[u8], folder: &Path) -> Option<crate::hd_material::Maps> 
             return Some(maps);
         }
     }
-    let rgba = image::load_from_memory(image).ok()?.into_rgba8();
+    let rgba = fio_sim::pictures::load(image).ok()?.into_rgba8();
     let (w, h) = rgba.dimensions();
     let (normal, material) = generate(rgba.as_raw(), w as usize, h as usize);
     drop(rgba);

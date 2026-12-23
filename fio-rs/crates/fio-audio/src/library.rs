@@ -201,13 +201,21 @@ impl Library {
                 }
             }
         }
-        let decoded: Vec<(String, Result<Pcm, String>)> = std::thread::scope(|s| {
-            let handles: Vec<_> = pending
-                .iter()
-                .map(|(name, bytes)| s.spawn(move || (name.clone(), decode(bytes))))
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        // (As many at once as there are cores: a map may name thousands.)
+        let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(pending.len());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut done: Vec<(String, Result<Pcm, String>)> = Vec::new();
+            while let Some((name, bytes)) = pending.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                done.push((name.clone(), decode(bytes)));
+            }
+            done
+        };
+        let mut decoded: Vec<_> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..workers).map(|_| s.spawn(work)).collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).flatten().collect()
         });
+        decoded.sort_by(|a, b| a.0.cmp(&b.0));
         let mut ready: HashMap<String, Pcm> = HashMap::new();
         for (name, r) in decoded {
             match r {

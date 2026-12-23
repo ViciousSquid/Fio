@@ -13,7 +13,7 @@
 //! [`LOOKS`] monsters look for their way in one tick. The routes are shared,
 //! and worked out again only when a door, mover, portal or link changes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use fio_math::Vec3;
@@ -230,26 +230,42 @@ impl Nav {
         }))
     }
 
-    /// Turn a node or link on or off by its UUID (a node by its name too).
-    /// False: there is no such one.
-    pub fn switch(&mut self, id: &str, how: Switch) -> bool {
-        let set = |on: &mut bool| *on = if how == Switch::Toggle { !*on } else { how == Switch::On };
-        let doc = Arc::make_mut(&mut self.doc);
-        let mut found = false;
-        for mesh in &mut doc.meshes {
-            for n in mesh.nodes.iter_mut().filter(|n| n.id == id || (!n.name.is_empty() && n.name == id)) {
-                set(&mut n.on);
-                found = true;
+    /// Turn nodes and links on or off by their UUIDs (a node by its name
+    /// too), one after another: once over the meshes, however many there are.
+    pub fn switch(&mut self, asked: &[(String, Switch)]) {
+        /// What was asked of one name: the last that says which, and the
+        /// places of the toggles.
+        #[derive(Default)]
+        struct Asks(Option<(usize, bool)>, Vec<usize>);
+        let mut by_name: HashMap<&str, Asks> = HashMap::new();
+        for (i, (id, how)) in asked.iter().enumerate() {
+            let a = by_name.entry(id).or_default();
+            match how {
+                Switch::Toggle => a.1.push(i),
+                _ => a.0 = Some((i, *how == Switch::On)),
             }
-            for l in mesh.links.iter_mut().filter(|l| l.id == id) {
-                set(&mut l.on);
-                found = true;
+        }
+        let mut found = false;
+        let mut set = |on: &mut bool, asks: [Option<&Asks>; 2]| {
+            let asks = || asks.iter().flatten();
+            let last = asks().filter_map(|a| a.0).max();
+            let toggles: usize = asks().map(|a| a.1.len() - a.1.partition_point(|&i| last.is_some_and(|l| i < l.0))).sum();
+            *on = last.map_or(*on, |l| l.1) ^ (toggles % 2 == 1);
+            found |= asks().next().is_some();
+        };
+        let doc = Arc::make_mut(&mut self.doc);
+        for mesh in &mut doc.meshes {
+            for n in &mut mesh.nodes {
+                let named = Some(&n.name).filter(|m| !m.is_empty() && **m != n.id);
+                set(&mut n.on, [by_name.get(n.id.as_str()), named.and_then(|m| by_name.get(m.as_str()))]);
+            }
+            for l in &mut mesh.links {
+                set(&mut l.on, [by_name.get(l.id.as_str()), None]);
             }
         }
         if found {
             self.changed([true, true]);
         }
-        found
     }
 
     fn changed(&mut self, which: [bool; 2]) {
@@ -276,6 +292,7 @@ impl Nav {
             }
             self.portals = all;
         }
+        let mut lines = HashMap::new();
         for (m, mesh) in doc.meshes.iter().enumerate() {
             for (i, link) in mesh.links.iter().enumerate() {
                 let now = match link.kind {
@@ -288,7 +305,7 @@ impl Nav {
                     }
                     LinkKind::Mover => {
                         let Some(h) = brush(cx.world, &link.object) else { continue };
-                        self.trips[m][i].get_or_insert_with(|| Self::read_trips(cx, mesh, link, h));
+                        self.trips[m][i].get_or_insert_with(|| Self::read_trips(cx, mesh, link, h, &mut lines));
                         if cx.host.mover(cx.world, h).is_some_and(|v| v.running) { Now::Open } else { Now::Shut }
                     }
                     _ => continue,
@@ -313,10 +330,11 @@ impl Nav {
         self.changed(changed);
     }
 
-    /// The trips of a mover's link, by the line it was made to go.
-    fn read_trips(cx: &Cx, mesh: &Mesh, link: &fio_nav::Link, mover: Handle) -> Trips {
+    /// The trips of a mover's link, by the line it was made to go (`lines`:
+    /// those read already).
+    fn read_trips(cx: &Cx, mesh: &Mesh, link: &fio_nav::Link, mover: Handle, lines: &mut HashMap<Handle, Line>) -> Trips {
         let (Some(view), Some(rec), Some((a, b))) = (cx.host.mover(cx.world, mover), cx.world.brushes.record(mover), mesh.ends(link)) else { return [None, None] };
-        let line = Line::of(cx.world, rec, view.original);
+        let line = lines.entry(mover).or_insert_with(|| Line::of(cx.world, rec, view.original));
         let near = |p: P3| move |stop: P3| beside(view.half, stop, p, reach(mesh.wide), mesh.step_up);
         [line.between(near(a), near(b)), line.between(near(b), near(a))]
     }
@@ -371,8 +389,12 @@ impl Nav {
 /// `back`), nearest first; else the nearest one, if it is near.
 fn nodes_near(live: &Live, cx: &Cx, graph: &Graph, body: &Mesh, who: Who, at: P3, back: bool) -> Vec<(f64, u32)> {
     let mut all: Vec<(f64, u32)> = (0..graph.places.len()).filter(|&i| graph.node_on[i]).map(|i| (distance(graph.places[i], at), i as u32)).collect();
-    all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    all.truncate(TRIED);
+    let nearer = |a: &(f64, u32), b: &(f64, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    if all.len() > TRIED {
+        all.select_nth_unstable_by(TRIED, nearer);
+        all.truncate(TRIED);
+    }
+    all.sort_unstable_by(nearer);
     let clear = |i: u32| {
         let p = graph.places[i as usize];
         let (a, b) = if back { (p, at) } else { (at, p) };
@@ -996,18 +1018,28 @@ impl MonsterAi {
         nav.follows.clear();
         nav.riders.clear();
         nav.closed.clear();
-        for (id, on) in object("switched").iter() {
-            nav.switch(id, if on.truthy() { Switch::On } else { Switch::Off });
-        }
+        let switched = object("switched");
+        let switched: Vec<(String, Switch)> = switched.iter().map(|(id, on)| (id.to_string(), if on.truthy() { Switch::On } else { Switch::Off })).collect();
+        nav.switch(&switched);
         nav.changed([true, true]);
         let (tick, versions) = (nav.tick, nav.versions);
-        for (id, o) in object("on_the_way").iter() {
+        let on_the_way = object("on_the_way");
+        // Where each node and link is, by UUID.
+        let mut places: HashMap<&str, (usize, u32)> = HashMap::new();
+        let doc = nav.doc.clone();
+        for (at, m) in doc.meshes.iter().enumerate().filter(|_| !on_the_way.is_empty()) {
+            places.extend(m.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), (at, i as u32))));
+            places.extend(m.links.iter().enumerate().map(|(i, l)| (l.id.as_str(), (at, m.nodes.len() as u32 + i as u32))));
+        }
+        for (id, o) in on_the_way.iter() {
             let Some(ObjectRef::Thing(h)) = world.lookup_id(id) else { continue };
             let text = |key: &str| o.get(key).and_then(Value::as_str).unwrap_or("");
             let Some(mesh) = nav.doc.meshes.iter().position(|m| m.id == text("mesh")) else { continue };
             let m = &nav.doc.meshes[mesh];
-            let node = |key: &str| m.nodes.iter().position(|n| n.id == text(key)).map(|i| i as u32);
-            let link = m.links.iter().position(|l| l.id == text("link")).map(|i| i as u32);
+            let nodes = m.nodes.len() as u32;
+            let place = |key: &str| places.get(text(key)).filter(|p| p.0 == mesh).map(|p| p.1);
+            let node = |key: &str| place(key).filter(|&i| i < nodes);
+            let link = place("link").and_then(|i| i.checked_sub(nodes));
             let phase = PHASES.iter().find(|p| p.1 == text("phase")).map(|p| p.0);
             let (Some(link), Some(from), Some(to), Some(last), Some(phase)) = (link, node("from"), node("to"), node("last"), phase) else { continue };
             let waited = o.get("waited").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);

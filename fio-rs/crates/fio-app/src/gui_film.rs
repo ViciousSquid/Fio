@@ -46,11 +46,9 @@ pub fn decode(bytes: &[u8]) -> Option<Film> {
 }
 
 fn decode_within(bytes: &[u8], most: usize) -> Option<Film> {
-    use image::AnimationDecoder;
-    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let (mut frames, mut ends) = (Vec::<Arc<Picture>>::new(), Vec::new());
     let (mut total, mut held, mut side) = (0.0, 0, SIDE);
-    for frame in decoder.into_frames() {
+    for frame in fio_sim::pictures::gif_frames(bytes)? {
         // A file cut short plays as far as it goes.
         let Ok(frame) = frame else { break };
         let (n, d) = frame.delay().numer_denom_ms();

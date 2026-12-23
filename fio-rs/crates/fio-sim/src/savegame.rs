@@ -74,19 +74,24 @@ fn whole(v: f64) -> Value {
     }
 }
 
+/// The largest number a save is believed to hold: past it, sums of two would
+/// in the end be no numbers, and what holds one cannot be saved again.
+pub(crate) const LARGEST: f64 = 1e15;
+
 fn number(m: &Map, key: &str) -> Option<f64> {
-    match m.get(key)? {
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        Value::Int(i) => Some(*i as f64),
-        Value::Float(f) if f.is_finite() => Some(*f),
-        _ => None,
-    }
+    let n = match m.get(key)? {
+        Value::Bool(b) => f64::from(u8::from(*b)),
+        Value::Int(i) => *i as f64,
+        Value::Float(f) => *f,
+        _ => return None,
+    };
+    (n.abs() <= LARGEST).then_some(n)
 }
 
 fn point(m: &Map, key: &str) -> Option<[f64; 3]> {
     m.get(key)?
         .as_vec3()
-        .filter(|v| v.iter().all(|c| c.is_finite()))
+        .filter(|v| v.iter().all(|c| c.abs() <= LARGEST))
 }
 
 fn truthy(m: &Map, key: &str) -> bool {

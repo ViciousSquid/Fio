@@ -8,6 +8,9 @@ use fio_world::World;
 /// riding counts for in a route.
 pub const WALKS: f64 = 90.0;
 
+/// A mover whose path has more stops than this is not ridden.
+const MOST_STOPS: usize = 1_000;
+
 /// Where a mover goes, and when.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
@@ -35,6 +38,9 @@ impl Line {
         }
         if !text("path_target").is_empty() {
             let (stops, back) = paths::stops_from(world, text("path_target"));
+            if stops.len() > MOST_STOPS {
+                return Line { stops: vec![centre], secs: vec![0.0], back_to: None };
+            }
             let mut line = Line { stops: vec![centre], secs: Vec::new(), back_to: back.map(|b| b + 1) };
             // The speed on a leg is the node's it goes to.
             let secs = |from: P3, to: &paths::Stop| distance(from, to.pos) / (speed * to.speed.max(0.01)) + to.wait;
@@ -56,22 +62,32 @@ impl Line {
         Line { stops: vec![centre, end], secs: vec![far / speed; 2], back_to: Some(0) }
     }
 
-    /// The seconds from being at stop `i` to being at stop `j`; `None`: it
-    /// does not go that way (again).
-    fn trip(&self, i: usize, j: usize) -> Option<f64> {
+    /// From being at stop `i` to being at the first stop after it that is
+    /// one of `to` (of several at one moment, the first of the line): the
+    /// seconds, and which. `None`: it does not go that way (again), or not
+    /// in less than `most`.
+    fn trip(&self, i: usize, to: &[bool], most: f64) -> Option<(f64, usize)> {
         // One that starts off its ring is there once, before anybody is.
-        if i == j || self.back_to.is_some_and(|b| i < b) {
+        if self.back_to.is_some_and(|b| i < b) {
             return None;
         }
         let (mut at, mut secs) = (i, 0.0);
+        let mut found: Option<(f64, usize)> = None;
         for _ in 0..self.stops.len() {
             secs += self.secs[at];
-            at = if at + 1 < self.stops.len() { at + 1 } else { self.back_to? };
-            if at == j {
-                return Some(secs);
+            if secs >= most || found.is_some_and(|f| secs > f.0) {
+                break;
+            }
+            at = match (at + 1 < self.stops.len(), self.back_to) {
+                (true, _) => at + 1,
+                (false, Some(b)) => b,
+                (false, None) => break,
+            };
+            if at != i && to[at] && found.is_none_or(|f| at < f.1) {
+                found = Some((secs, at));
             }
         }
-        None
+        found
     }
 
     /// The seconds until it is where it was again.
@@ -84,11 +100,13 @@ impl Line {
     /// for it (half its round) included.
     pub fn between(&self, from: impl Fn(P3) -> bool, to: impl Fn(P3) -> bool) -> Option<(P3, P3, f64)> {
         let mut best: Option<(f64, P3, P3)> = None;
+        let to: Vec<bool> = self.stops.iter().map(|p| to(*p)).collect();
+        if !to.contains(&true) {
+            return None;
+        }
         for (i, &a) in self.stops.iter().enumerate().filter(|(_, p)| from(**p)) {
-            for (j, &b) in self.stops.iter().enumerate().filter(|(_, p)| to(**p)) {
-                if let Some(secs) = self.trip(i, j).filter(|s| best.is_none_or(|b| *s < b.0)) {
-                    best = Some((secs, a, b));
-                }
+            if let Some((secs, j)) = self.trip(i, &to, best.map_or(f64::INFINITY, |b| b.0)) {
+                best = Some((secs, a, self.stops[j]));
             }
         }
         best.map(|(secs, a, b)| (a, b, (secs + self.round() * 0.5) * WALKS))
