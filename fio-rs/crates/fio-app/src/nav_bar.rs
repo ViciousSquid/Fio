@@ -6,7 +6,7 @@ use fio_editor::paths::PathKind;
 use fio_nav::Tone;
 
 use crate::nav_draw::{tip, tone, Space};
-use crate::nav_ui::{rgb, On, Record, Tool, OFFER, PORTAL};
+use crate::nav_ui::{rgb, On, Record, Shape as Mark, Tool, OFFER, PORTAL};
 use crate::{qt, App};
 
 const GROUND: Color32 = Color32::from_rgb(0x1B, 0x21, 0x2B);
@@ -95,6 +95,8 @@ pub(crate) struct Button<'a> {
     pub icon: Option<Icon>,
     /// A square of colour before the words.
     pub swatch: Option<Color32>,
+    /// The swatch's sign: a mesh's, a patrol's, a mover path's.
+    pub shape: Mark,
     pub text: &'a str,
     /// Dimmer, after the words: the key it is.
     pub key: &'a str,
@@ -107,7 +109,7 @@ pub(crate) struct Button<'a> {
 
 impl Default for Button<'_> {
     fn default() -> Self {
-        Button { icon: None, swatch: None, text: "", key: "", fill: BUTTON, ink: qt::p().text, high: 28.0, on: false }
+        Button { icon: None, swatch: None, shape: Mark::Round, text: "", key: "", fill: BUTTON, ink: qt::p().text, high: 28.0, on: false }
     }
 }
 
@@ -146,7 +148,7 @@ impl Button<'_> {
             x += 24.0;
         }
         if let Some(c) = self.swatch {
-            p.rect_filled(Rect::from_center_size(pos2(x + 8.0, r.center().y), vec2(16.0, 16.0)), 2.0, c);
+            crate::nav_panel::sign(p, pos2(x + 8.0, r.center().y), self.shape, c);
             x += 22.0;
         }
         x = p.text(pos2(x, r.center().y), Align2::LEFT_CENTER, self.text, f.clone(), self.ink).right();
@@ -308,7 +310,12 @@ impl App {
         let mut row = Along { x: r.min.x + 8.0, y };
         for (o, name, c) in &tabs {
             let mine = on.as_ref() == Some(o);
-            let b = Button { text: if words || mine { name } else { "" }, ..tab(*c, mine) };
+            let shape = match o {
+                On::Mesh(_) => Mark::Round,
+                On::Path(PathKind::Patrol, _) => Mark::Diamond,
+                On::Path(..) => Mark::Square,
+            };
+            let b = Button { text: if words || mine { name } else { "" }, shape, ..tab(*c, mine) };
             if row.x + b.wide(ui) > room - 30.0 {
                 break;
             }

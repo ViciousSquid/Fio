@@ -666,13 +666,28 @@ impl App {
             }
             self.ui.framed[i] = true;
         }
-        let far = back.max((hi[0] - lo[0]).max(hi[2] - lo[2]) * 0.9);
-        let eye = self.nav_eye(mid, far);
+        // One place, or several: then along the longest leg, from behind it,
+        // as whoever walks it sees it. (From far enough off to see them all
+        // there is mostly only a roof.)
+        let long = places.windows(2).max_by(|a, b| fio_nav::distance(a[0], a[1]).total_cmp(&fio_nav::distance(b[0], b[1])));
+        let (eye, mid) = match long.map(|w| (w[0], w[1])).filter(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) > 16.0) {
+            Some((a, b)) => (self.nav_behind(a, b), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * 0.5)),
+            None => (self.nav_eye(mid, back), mid),
+        };
         let to = fio_math::DVec3::from_array(mid) - eye;
         self.cam.pos = [eye.x as f32, eye.y as f32, eye.z as f32];
         self.cam.yaw = to.z.atan2(to.x) as f32;
         self.cam.pitch = to.y.atan2((to.x * to.x + to.z * to.z).sqrt()) as f32;
         self.request_redraw();
+    }
+
+    /// Over and behind `a`, for a look towards `b`.
+    fn nav_behind(&mut self, a: P3, b: P3) -> fio_math::DVec3 {
+        let from = fio_math::DVec3::new(a[0], a[1] + 50.0, a[2]);
+        let d = fio_math::DVec3::new(a[0] - b[0], 0.0, a[2] - b[2]).normalize_or_zero();
+        let d = (d + fio_math::DVec3::Y * 0.2).normalize_or_zero();
+        let clear = self.surface_at(from, d).map_or(150.0, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, 150.0));
+        from + d * clear
     }
 
     /// Where to look at `mid` from, `far` away: of eight ways round and a

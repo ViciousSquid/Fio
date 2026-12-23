@@ -457,7 +457,8 @@ pub fn look(k: Kind) -> ([f32; 4], f32, u32) {
         Kind::Io => (c8(0, 255, 255, 180), 2.0, DOT),
         Kind::Next => (c8(128, 128, 0, 200), 2.0, DASH),
         Kind::Nav => (c8(38, 166, 154, 230), 2.0, 0),
-        Kind::Patrol => (c8(38, 166, 154, 120), 1.0, DOT),
+        // (Navigation's own amber: a patrol is told from a mover's path.)
+        Kind::Patrol => (c8(255, 176, 32, 150), 1.0, DOT),
         Kind::Path => (c8(38, 166, 154, 200), 1.0, DASH),
         Kind::Teleport => (c8(200, 100, 255, 200), 2.0, DASH),
         Kind::Pair => (c8(0, 200, 255, 140), 1.0, DASH),
@@ -479,7 +480,8 @@ fn colour_3d(k: Kind) -> [f32; 4] {
         Kind::Logic => [1.0, 1.0, 0.0, 1.0],
         Kind::Io => [0.0, 1.0, 1.0, 1.0],
         Kind::Next => [0.502, 0.502, 0.0, 1.0],
-        Kind::Nav | Kind::Patrol | Kind::Path => [0.15, 0.65, 0.60, 1.0],
+        Kind::Nav | Kind::Path => [0.15, 0.65, 0.60, 1.0],
+        Kind::Patrol => [1.0, 0.69, 0.125, 1.0],
         Kind::Teleport => [0.78, 0.39, 1.0, 1.0],
         Kind::Pair => [0.0, 0.78, 1.0, 1.0],
     }

@@ -258,7 +258,7 @@ impl App {
         let has = count(m.nodes.len(), one);
         let plain = |text| Button { text, ..Default::default() };
         let rec = Button { icon: Some(Icon::Record), fill: if shown.paused { BUTTON } else { RED }, ink: Color32::WHITE, ..plain(if shown.paused { "Paused" } else { "Recording" }) };
-        let into = Button { swatch: Some(c), key: &has, fill: Color32::TRANSPARENT, ..plain(name) };
+        let into = Button { swatch: Some(c), shape: if shown.patrol { Shape::Diamond } else { Shape::Round }, key: &has, fill: Color32::TRANSPARENT, ..plain(name) };
         let small = view.width() < 720.0;
         let word = |t: &'static str, s: &'static str| if small { s } else { t };
         let does = [

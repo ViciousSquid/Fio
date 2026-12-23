@@ -46,7 +46,7 @@ fn row(ui: &mut Ui, chosen: bool, sense: Sense) -> (Rect, egui::Response) {
 
 /// The sign of a net: a square of a mesh's colour, a patrol's diamond, a
 /// mover path's square with a line either side.
-fn sign(p: &egui::Painter, at: egui::Pos2, shape: Shape, c: Color32) {
+pub(crate) fn sign(p: &egui::Painter, at: egui::Pos2, shape: Shape, c: Color32) {
     match shape {
         Shape::Round => {
             p.rect_filled(Rect::from_center_size(at, vec2(16.0, 16.0)), 2.0, c);
@@ -295,6 +295,8 @@ impl App {
             let was = mine;
             self.nav_edit_on(net.on.clone());
             self.ui.nav.picked.clear();
+            // The note would be over it.
+            self.ui.nav.quiet |= matches!(net.on, On::Path(..));
             // A patrol or path is somewhere: go there. (A mesh is all over.)
             if matches!(net.on, On::Path(..)) && !was || resp.double_clicked() {
                 let places: Vec<_> = net.dots.iter().map(|d| d.pos).collect();
