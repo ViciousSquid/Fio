@@ -346,7 +346,7 @@ impl MonsterAi {
                 None => return, // the node is directly overhead
             }
         }
-        let factors = [MONSTER_MOVE_SPEED, speed_mult, delta];
+        let factors = [MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster)), speed_mult, delta];
         if self.step_towards(cx, monster, flying, m_pos, direction, dist_to_node as f64, &factors, delta) {
             self.states.get_mut(&monster).expect("state").patrol_blocked_count = 0;
             return;
@@ -478,7 +478,8 @@ impl MonsterAi {
             }
             return true;
         };
-        self.step_towards(cx, monster, flying, here, direction, dist as f64, &[MONSTER_MOVE_SPEED, delta], delta);
+        let speed = MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster));
+        self.step_towards(cx, monster, flying, here, direction, dist as f64, &[speed, delta], delta);
         true
     }
 

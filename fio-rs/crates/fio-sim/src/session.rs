@@ -110,6 +110,60 @@ pub enum Turn {
     Toward([f64; 3]),
 }
 
+/// What the console's `push` goes by: a way of its own, a way from where
+/// the pushed one faces (radians to the left), or a spot.
+#[derive(Clone, Copy, Debug)]
+pub enum Way {
+    Up(f64),
+    Facing(f64),
+    Toward([f64; 3]),
+}
+
+impl Way {
+    /// The unit vector, for one at `from` facing `faces` (radians from +Z
+    /// towards +X). None when it faces nowhere, or is at the spot.
+    fn vector(self, from: [f64; 3], faces: Option<f64>) -> Option<[f64; 3]> {
+        match self {
+            Way::Up(s) => Some([0.0, s, 0.0]),
+            Way::Facing(left) => faces.map(|a| [det::sin(a + left), 0.0, det::cos(a + left)]),
+            Way::Toward(to) => {
+                let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+                let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                (n > 1e-6).then(|| d.map(|v| v / n))
+            }
+        }
+    }
+}
+
+/// Where a thing keeps the way it faces: an axis of its `rotation` (a
+/// portal's is yaw, pitch, roll; a model's is about x, y, z), or `angle`
+/// (`None`). Nothing for one that faces nowhere.
+fn faces_by(kind: &str, p: &fio_json::Map) -> Option<Option<usize>> {
+    let model = p.contains_key("model_path") || matches!(kind, crate::pickups::PROP_PHYSICS_KIND | "prop");
+    if kind == "portal" {
+        Some(Some(0))
+    } else if kind != "monster" && (p.contains_key("rotation") || model) {
+        Some(Some(1))
+    } else {
+        (p.contains_key("angle") || matches!(kind, "monster" | "playerstart")).then_some(None)
+    }
+}
+
+fn number(v: Option<&Value>) -> f64 {
+    v.and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0)
+}
+
+/// The way the thing in `row` faces, in radians from +Z towards +X.
+fn facing_of(world: &World, row: usize) -> Option<f64> {
+    let (kind, p) = (&*world.things.kind[row], &world.things.props[row]);
+    let turn = p.get("rotation").and_then(Value::as_array);
+    let degrees = match (faces_by(kind, p)?, turn) {
+        (Some(axis), Some(r)) => number(r.get(axis)),
+        _ => number(p.get("angle")),
+    };
+    Some(if kind == "playerstart" { game_angle(degrees) } else { degrees.to_radians() })
+}
+
 /// The way from `from` to `to` along the ground, in radians from +Z towards
 /// +X; `None` for one straight above the other.
 fn heading(from: [f64; 3], to: [f64; 3]) -> Option<f64> {
@@ -279,6 +333,9 @@ pub struct PlaySession {
     /// Session-local entity references, I/O connections and LogicState data.
     pub(crate) index: EntityIndex,
     pub(crate) accumulator: f64,
+    /// How fast the world goes by (Rust only: the console's `speed world`):
+    /// the ticks are the same, and come sooner or later.
+    pub world_speed: f64,
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
@@ -561,6 +618,7 @@ impl PlaySession {
             kill_height,
             index,
             accumulator: 0.0,
+            world_speed: 1.0,
             ticks: 0,
             clock: CLOCK_START,
             write_log,
@@ -2114,7 +2172,6 @@ impl PlaySession {
     pub fn turn_thing(&mut self, world: &mut World, h: Handle, turn: Turn) -> bool {
         let Some(row) = world.things.row(h) else { return false };
         let (kind, p) = (&*world.things.kind[row], &world.things.props[row]);
-        let number = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);
         // A PlayerStart's Angle grows to the right, every other to the left
         // from +Z.
         let start = kind == "playerstart";
@@ -2127,12 +2184,10 @@ impl PlaySession {
         };
         // What it goes back to after a search is where it was turned.
         let home = self.monsters.ai.states.get(&h).map(|st| turned(st.home_angle));
-        let model = p.contains_key("model_path") || matches!(kind, "prop_physics" | "prop");
         let portal = kind == "portal";
         let mut now: Vec<(&'static str, Value)> = Vec::new();
-        if portal || (kind != "monster" && (p.contains_key("rotation") || model)) {
-            // A portal's is yaw, pitch, roll; a model's is about x, y, z.
-            let y = if portal { 0 } else { 1 };
+        let Some(by) = faces_by(kind, p) else { return false };
+        if let Some(y) = by {
             let mut r = [0.0; 3];
             match p.get("rotation").and_then(Value::as_array) {
                 Some(a) => r.iter_mut().zip(a).for_each(|(r, v)| *r = number(Some(v))),
@@ -2145,10 +2200,8 @@ impl PlaySession {
                 now.push(("angle", out[y].clone()));
             }
             now.push(("rotation", Value::Array(out)));
-        } else if p.contains_key("angle") || matches!(kind, "monster" | "playerstart") {
-            now.push(("angle", Value::Float(turned(number(p.get("angle"))))));
         } else {
-            return false;
+            now.push(("angle", Value::Float(turned(number(p.get("angle"))))));
         }
         let keys: Vec<&str> = now.iter().map(|(k, _)| *k).collect();
         self.write_log.write_keys(world, ObjectRef::Thing(h), &keys, false, |r| {
@@ -2161,6 +2214,128 @@ impl PlaySession {
         }
         self.gameplay.state.bodies_moved.push(h);
         true
+    }
+
+    /// The console's `push`, to player `id` (0: the first): `speed` more
+    /// along `way`. One pushed up is not still falling.
+    pub fn push_player(&mut self, id: u32, way: Way, speed: f64) -> Result<(), &'static str> {
+        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot.filter(|(_, p)| !p.vitals.dead) else { return Err("is nobody alive") };
+        let Some(u) = way.vector(p.pos(), Some(p.body.angle)) else { return Err("is there already") };
+        let v = &mut p.body.velocity;
+        let up = u[1] * speed;
+        v.x = (v.x as f64 + u[0] * speed) as f32;
+        v.z = (v.z as f64 + u[2] * speed) as f32;
+        if up > 0.0 {
+            v.y = (f64::from(v.y).max(0.0) + up) as f32;
+            p.body.on_ground = false;
+        } else {
+            v.y = (v.y as f64 + up) as f32;
+        }
+        Ok(())
+    }
+
+    /// The same for a Monster, which is knocked along the ground, or for a
+    /// Prop with a body in Soma, whatever it weighs.
+    pub fn push_thing(&mut self, world: &mut World, h: Handle, way: Way, speed: f64) -> Result<(), &'static str> {
+        use crate::explosions::BlastPush;
+        let Some(row) = world.things.row(h) else { return Err("is gone") };
+        let monster = &*world.things.kind[row] == fio_ai::host::MONSTER_KIND;
+        let body = self.props.body(h);
+        if !monster && body.is_none() {
+            return Err("is neither a Monster nor a Prop with physics");
+        }
+        let faces = facing_of(world, row);
+        let Some(u) = way.vector(world.things.pos[row].to_array(), faces) else {
+            return Err(if matches!(way, Way::Toward(_)) { "is there already" } else { "does not face any way" });
+        };
+        if monster {
+            let p = &world.things.props[row];
+            if ["dead", "hidden", "disabled"].iter().any(|k| p.get(k).is_some_and(Value::truthy)) {
+                return Err("is dead, hidden or disabled");
+            }
+            let (x, z) = (u[0] * speed, u[2] * speed);
+            let along = (x * x + z * z).sqrt();
+            if along < 1e-6 {
+                return Err("is a Monster: it is only pushed along the ground");
+            }
+            self.monsters.ai.knock_back(h, x, z, along);
+            return Ok(());
+        }
+        let mass = body.map_or(0.0, |b| b.mass);
+        match self.props.impulse(h, u.map(|v| v * speed * mass), None) {
+            true => Ok(()),
+            false => Err("is held, frozen or has its physics off"),
+        }
+    }
+
+    /// The console's `respawn`, of player `id` (0: the first): alive, at
+    /// full health and without armour, at `at`, else where it began. What
+    /// it carries it keeps. A PlayerStart turns it its own way.
+    pub fn respawn_player(&mut self, world: &World, id: u32, at: Option<([f64; 3], Option<Handle>)>) -> bool {
+        let first = (self.start.pos, self.start.angle);
+        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot else { return false };
+        let (pos, angle) = match at {
+            Some((pos, start)) => {
+                let row = start.and_then(|h| world.things.row(h)).filter(|&r| &*world.things.kind[r] == "playerstart");
+                (pos, row.and_then(|r| facing_of(world, r)))
+            }
+            None => (p.start, (p.start == first.0).then(|| game_angle(first.1))),
+        };
+        p.vitals.dead = false;
+        p.vitals.health = p.vitals.max_health;
+        p.vitals.armor = 0.0;
+        p.vitals.damage_marks.clear();
+        p.pending_damage.clear();
+        p.crushed = false;
+        p.body.pos = fio_math::Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
+        p.body.velocity = fio_math::Vec3::ZERO;
+        p.body.on_ground = false;
+        p.body.ground_object = None;
+        if let Some(angle) = angle {
+            (p.body.angle, p.body.pitch) = (angle, 0.0);
+        }
+        p.prev_eye_pos = eye_of(&p.body).pos;
+        p.teleported = true;
+        true
+    }
+
+    /// After a Monster's or a Prop's `Respawn` input: at `at`, else where it
+    /// began, still, and thinking of nothing it knew.
+    pub fn respawn_thing_at(&mut self, world: &mut World, h: Handle, at: Option<[f64; 3]>) {
+        let began = || self.write_log.authored_pos(world, h).map(|p| p.to_array());
+        let Some(at) = at.or_else(began) else { return };
+        self.monsters.ai.states.remove(&h);
+        if let Some(row) = self.props.row_of(h).filter(|&r| self.props.soma.pushable(r)) {
+            self.props.soma.wake(row, Some([0.0; 3]));
+            self.props.soma.rows.spin[row] = [0.0; 3];
+        }
+        self.place_thing(world, h, at);
+    }
+
+    /// The console's `speed`, of player `id` (0: the first).
+    pub fn set_player_speed(&mut self, id: u32, times: f64) -> bool {
+        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        slot.map(|(_, p)| p.body.speed_scale = times).is_some()
+    }
+
+    /// The console's `sound`: played once, at `at` or everywhere, by the
+    /// audio that plays the Speakers.
+    pub fn play_sound(&mut self, path: String, at: Option<[f64; 3]>) {
+        let play = crate::sounds::Play::new(path, 1.0);
+        let play = match at {
+            Some(at) => play.at(at, Some(crate::sounds::SPEAKER_RADIUS)),
+            None => play,
+        };
+        self.gameplay.state.sounds.push(crate::sounds::SoundRequest::Play(play));
+    }
+
+    /// The console's `take`, from player `id` (0: the first).
+    pub fn take_from_player(&mut self, id: u32, what: &str, amount: Option<i64>) -> Result<(), String> {
+        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot else { return Err("there is no such player".into()) };
+        crate::pickups::take(p, what, amount)
     }
 
     /// The console's `give`, to player `id` (0: the first).
@@ -2333,7 +2508,7 @@ impl PlaySession {
     /// [`Self::advance`] on what the players' inputs hold
     /// ([`Self::set_input`]).
     pub fn run(&mut self, world: &mut World, elapsed: f64) -> u32 {
-        self.accumulator += elapsed.max(0.0);
+        self.accumulator += elapsed.max(0.0) * self.world_speed;
         let mut n = 0;
         while self.accumulator >= TICK_DT {
             if n == MAX_TICKS_PER_FRAME {
@@ -2410,7 +2585,31 @@ impl PlaySession {
         let row = world.things.row(h)?;
         let mut pos = world.things.pos[row];
         pos.x += offset;
-        let mut props = world.things.props[row].clone();
+        let props = world.things.props[row].clone();
+        self.copy_thing(world, row, pos, props)
+    }
+
+    /// The console's `clone`: another `h` as `h` began this Play, and shown,
+    /// at `at`. Its name and id.
+    pub fn clone_as_began(&mut self, world: &mut World, h: Handle, at: [f64; 3]) -> Option<(String, String)> {
+        self.write_log.flush(world);
+        let row = world.things.row(h)?;
+        let mut props = self.write_log.authored(world, ObjectRef::Thing(h))?;
+        props.remove("hidden");
+        self.copy_thing(world, row, fio_math::DVec3::from_array(at), props)
+    }
+
+    fn copy_thing(
+        &mut self,
+        world: &mut World,
+        row: usize,
+        pos: fio_math::DVec3,
+        mut props: fio_json::Map,
+    ) -> Option<(String, String)> {
+        let health = {
+            let state = &mut self.gameplay.state;
+            state.monster_spawn_health.get(&*world.things.ids[row]).copied()
+        };
         let id = self.spawn_factory().new_id();
         props.insert("id", Value::Str(id.clone()));
         let base = props
@@ -2434,6 +2633,10 @@ impl PlaySession {
         }
         let rec = world.thing_record_with(row, pos, props);
         self.add_session_body(world, &rec);
+        // What its Respawn gives it back is what the original's does.
+        if let Some(health) = health {
+            self.gameplay.state.monster_spawn_health.insert(id.clone(), health);
+        }
         Some((name, id))
     }
 

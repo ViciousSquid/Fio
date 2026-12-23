@@ -2121,6 +2121,48 @@ pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), Strin
     Ok(())
 }
 
+/// What the console's `take` takes from a player (Rust only): `ammo` and
+/// `armour` by the amount (`None`: all of it), `key <name>`, a weapon by its
+/// id, or `all` there is. It takes nothing when there is too little.
+pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> Result<(), String> {
+    let has = |has: i64| match amount {
+        Some(n) if n > has => Err(format!("the player has {has} {what}, not {n}")),
+        n => Ok(n.unwrap_or(has)),
+    };
+    match what {
+        "all" => {
+            player.arms.ammo = 0;
+            player.vitals.armor = 0.0;
+            player.keys.clear();
+            for slot in 0..player.arms.weapons.len() {
+                player.arms.take_weapon(slot);
+            }
+        }
+        "ammo" => {
+            let ammo = player.arms.ammo.max(0);
+            player.arms.ammo = ammo - has(ammo)?;
+        }
+        "armour" | "armor" => {
+            let n = has(player.vitals.armor.floor() as i64)?;
+            player.vitals.armor = if amount.is_none() { 0.0 } else { player.vitals.armor - n as f64 };
+        }
+        _ => {
+            if let Some(name) = what.strip_prefix("key ").map(str::trim) {
+                if !player.keys.remove(name) {
+                    return Err(format!("the player has no key '{name}'"));
+                }
+            } else {
+                match crate::items::slot_of(what) {
+                    Some(slot) if player.arms.take_weapon(slot) => {}
+                    Some(_) => return Err(format!("the player does not have '{what}'")),
+                    None => return Err(format!("'{what}' is not ammo, armour, key <name>, a weapon ({}) or all", crate::items::ITEM_IDS.join(", "))),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `_give_ammo(amount)`.
 fn give_ammo(arms: &mut Arms, amount: i64) {
     arms.ammo = arms.ammo.max(0).saturating_add(amount.max(0));

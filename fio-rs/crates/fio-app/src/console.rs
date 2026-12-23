@@ -406,7 +406,7 @@ pub const ACCEPTED: &[&str] = &[
     "help", "clear", "condump", "play", "stop", "quit", "map", "list", "ents", "ls", "entities", "ent", "info",
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
-    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "give", "hurt", "each", "angle", "r_renderer", "r_list", "r_info",
+    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "r_renderer", "r_list", "r_info",
     "skycycle", "r_skycycle", "tip",
     // The HUD and Play's messages (`hud.rs`, `view_messages.rs`).
     "hudstyle", "hudtext", "hudopacity", "hudfade", "fps", "message", "message2", "message3",
@@ -458,7 +458,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
 /// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
 /// sending a monster somewhere.
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle"];
+pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -548,14 +548,22 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["monsterdebug"], "[on|off] - Floating Monster Debug window: overview, inspector, perception, combat, patrol (F7 in play)"),
         (&["debugsounds"], "[on|off] - Play: draw each noise as a fading disc on the floor, as far as monsters can hear it and cut by walls; no argument switches it"),
         (&["monster_kill", "kill_monster"], "<name> - Instantly kill a named monster"),
-        (&["monster_revive"], "<name> - Restore a named monster to full health"),
-        (&["monster_revive_all"], "- Restore every monster in the world"),
         (&["walkto"], "<monster> <place> - Play: walk to an object, !player or x y z; no place: stop"),
-        (&["give"], "<who> <what> [amount] - Play: a monster or !player gets health, ammo, armour, key <name> or an item"),
-        (&["hurt"], "<who> <amount> - Play: damage a monster, !player or an explosive Prop; below 0 heals"),
-        (&["angle"], "[who] <degrees or entity> - Play: turn the player, or an entity, that far to the right (below 0: left), or to face an entity"),
-        (&["each"], "<type or tag colour> <command> - Run a command on every one: each monster setprop team 2"),
         (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill, debug; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
+    ]),
+    (Some("Game"), Some("For the console and for a LogicCommand. <who> is a name, a UUID, !player or !activator; a <place> is any of those, or x y z."), &[
+        (&["give"], "<who> <what> [amount] - Play: a monster or !player gets health, ammo, armour, key <name> or an item"),
+        (&["take"], "<who> <what> [amount or all] - Play: take ammo, armour, key <name>, an item or all from a monster or !player"),
+        (&["hurt"], "<who> <amount> - Play: damage a monster, !player or an explosive Prop; below 0 heals"),
+        (&["push"], "<who> <way> <speed> - Play: push a monster, !player or physics Prop up, down, forward, back, left, right or toward a place (below 0: away)"),
+        (&["angle"], "[who] <degrees or entity> - Play: turn the player, or an entity, that far to the right (below 0: left), or to face an entity"),
+        (&["respawn", "monster_revive"], "<who> [place] - Bring a monster, !player or Prop back, there or where it began (the old name monster_revive: where it fell). In the editor: a monster alive again"),
+        (&["monster_revive_all"], "- Every monster alive again where it fell (each monster respawn: where it began)"),
+        (&["clone"], "<entity> [place] - Another one with a UUID of its own, there or beside it; in Play for that Play alone, as the original began it"),
+        (&["speed"], "<world, sky, !player or monster> <times> - Play: how fast it goes, 1 as usual: all of the world, day and night alone, or one of them"),
+        (&["sound"], "<file> [place] - Play: play a sound of assets/sounds or assets/music once, there or everywhere"),
+        (&["pause"], "[on|off] - Play: open or close the pause menu; no argument switches it"),
+        (&["each"], "<type or tag colour> <command> - Run a command on every one: each monster setprop team 2"),
     ]),
     (Some("Visibility & Tint"), None, &[
         (&["hide"], "<name> - Hide a brush or entity"),
@@ -736,6 +744,14 @@ mod tests {
                 PYTHON_COMMANDS.contains(c) || RUST_COMMANDS.contains(c),
                 "'{c}' is neither a Python console command nor one of Rust Fio's own"
             );
+        }
+        // Every one is in `help`, in a section of its own words, and on the
+        // wiki's page.
+        assert!(!help.contains("Other Commands"), "{help}");
+        let wiki = include_str!("../../../../wiki/Console-commands.md");
+        for c in ACCEPTED {
+            let told = |after: char| wiki.contains(&format!("`{c}{after}"));
+            assert!(told('`') || told(' '), "the wiki does not tell of '{c}'");
         }
         for c in RUST_COMMANDS {
             assert!(ACCEPTED.contains(c) && !PYTHON_COMMANDS.contains(c), "'{c}'");

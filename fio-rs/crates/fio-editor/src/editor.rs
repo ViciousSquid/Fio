@@ -1653,6 +1653,31 @@ impl Editor {
         clones
     }
 
+    /// The console's `clone`: a copy of `o`, as Shift+Space makes one, at
+    /// `at`. None when the map may have only the one.
+    pub fn clone_object(&mut self, o: ObjectRef, at: [f64; 3]) -> Option<ObjectRef> {
+        let from = self.position_of(o)?;
+        self.set_selection(vec![o]);
+        self.begin("Clone");
+        let made = self.clone_selection(None).first().copied();
+        if let Some(copy) = made {
+            self.translate_world(copy, &std::array::from_fn(|k| Value::Float(at[k] - from[k])));
+        }
+        self.commit();
+        made
+    }
+
+    /// Where `o` stands: a thing's place, a brush's middle.
+    pub fn position_of(&self, o: ObjectRef) -> Option<[f64; 3]> {
+        match o {
+            ObjectRef::Thing(h) => Some(self.world.things.pos[self.world.things.row(h)?].to_array()),
+            ObjectRef::Brush(h) => {
+                let pos = self.world.brushes.record(h)?.get("pos")?.as_array()?;
+                Some([pos.first()?.as_f64()?, pos.get(1)?.as_f64()?, pos.get(2)?.as_f64()?])
+            }
+        }
+    }
+
     /// Ctrl+C (`copy_selection`).
     pub fn copy_selection(&mut self) -> usize {
         self.clipboard.clear();

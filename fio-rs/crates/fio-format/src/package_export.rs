@@ -187,6 +187,7 @@ pub fn export(
         terrain |= doc.get("terrain_data").is_some_and(Value::truthy);
         let whole = Value::Object(doc.clone());
         wanted.extend(map_assets(&whole, hooks.font_file));
+        wanted.extend(package::command_sounds(&doc));
         note(&mut others, &whole);
         for name in package::cutscene_references(&doc) {
             let Some(path) = resolve_cutscene(&root, &name, file, &mut errors) else { continue };

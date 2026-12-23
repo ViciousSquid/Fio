@@ -1,4 +1,5 @@
-//! The console's `give`, `hurt`, `angle` and `each` (Rust only).
+//! The console's `give`, `take`, `hurt`, `angle`, `push`, `respawn`,
+//! `clone`, `speed`, `sound`, `pause` and `each` (Rust only).
 
 use crate::App;
 use fio_app::console::{find_object, parse};
@@ -9,11 +10,14 @@ use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_world::ObjectRef;
 
 /// The commands `each` runs: those whose first word is whom they act on.
-const EACH: [&str; 25] = [
+const EACH: [&str; 30] = [
     "setprop", "set", "getprop", "get", "hide", "show", "tint", "fire", "ent_fire", "send", "trigger", "toggle",
     "connect", "disconnect", "monster_kill", "kill_monster", "monster_revive", "setpos", "teleport", "walkto", "give",
-    "hurt", "angle", "ent", "info",
+    "hurt", "angle", "take", "push", "respawn", "clone", "speed", "ent", "info",
 ];
+
+/// The most `push` pushes at, in units a second.
+const PUSH_MOST: f64 = 5000.0;
 
 /// An `each` that is running: its commands' edits are one undo step, and of
 /// what they say only the first fault is told, unless they were asked.
@@ -185,6 +189,307 @@ impl App {
         }
     }
 
+    /// `take <who> <what> [amount, or all]`: `give`'s other way about.
+    pub(crate) fn cmd_take(&mut self, a: &str) {
+        if !self.require_play("take") {
+            return;
+        }
+        let (who, rest) = a.split_once(char::is_whitespace).unwrap_or((a, ""));
+        let rest = rest.trim();
+        if rest.is_empty() {
+            return self.log("Error", "Usage: take <monster or !player> <ammo, armour, key <name>, an item or all> [amount, or all]");
+        }
+        // `None`: all there is.
+        let (word, n) = match rest.rsplit_once(char::is_whitespace) {
+            Some((what, "all")) => (what.trim_end(), None),
+            _ => {
+                let (what, n) = amount_of(rest, 0);
+                (what, Some(if what == rest { 1 } else { n }))
+            }
+        };
+        let lower = word.to_lowercase();
+        if lower == "health" {
+            return self.log("Error", "take: 'hurt' takes health");
+        }
+        let stock = matches!(&*lower, "ammo" | "armour" | "armor" | "all");
+        let what = if stock { &*lower } else { word };
+        let n = if stock && word == rest { Some(25) } else { n };
+        if n.is_some_and(|n| n <= 0) {
+            return self.log("Error", "take: the amount is to be above 0");
+        }
+        let said = match n {
+            _ if what == "all" => "all it carried".to_string(),
+            Some(n) => format!("{what} {n}"),
+            None => format!("all its {what}"),
+        };
+        if let Some(id) = player_word(who) {
+            let Some(s) = self.session.as_mut() else { return };
+            return match s.take_from_player(id, what, n) {
+                Ok(()) => self.log("Info", format!("Took {said} from {who}")),
+                Err(why) => self.log("Error", format!("take: {why}")),
+            };
+        }
+        let Some((name, h)) = self.monster(who, "") else { return };
+        let o = ObjectRef::Thing(h);
+        let Some(rec) = self.record_of(o) else { return };
+        let item = what.strip_prefix("key ").unwrap_or(what).trim();
+        let carries = fio_ai::inventory::on(rec);
+        let shots = fio_ai::supplies::limited(rec).then(|| fio_ai::supplies::ammo(rec));
+        // Its shots are its own, with or without an inventory.
+        let mut takes: Vec<(String, i64)> = Vec::new();
+        let mut missing = false;
+        if item == "all" {
+            takes.extend(shots.filter(|n| *n > 0).map(|n| ("ammo".to_string(), n)));
+            takes.extend(fio_ai::inventory::contents(rec));
+        } else {
+            let has = match shots {
+                Some(n) if item == "ammo" => n,
+                _ if carries => fio_ai::inventory::count(rec, item),
+                _ => return self.log("Error", format!("take: '{name}' carries nothing: its Inventory is off")),
+            };
+            let n = n.unwrap_or(has.max(1));
+            missing = has < n;
+            takes.push((item.to_string(), n));
+        }
+        let id = self.uuid_of(o);
+        for (item, n) in &takes {
+            if carries {
+                // (One with too few fires its OnItemMissing.)
+                self.input_to(&id, "TakeItem", &format!("{item} {n}"));
+            } else if !missing {
+                self.write_prop(o, "ammo", Value::Int(shots.unwrap_or(0) - n));
+            }
+        }
+        match missing {
+            true => self.log("Error", format!("take: '{name}' does not have {}", said.trim_start_matches("all its "))),
+            false => self.log("Info", format!("Took {said} from '{name}'")),
+        }
+    }
+
+    /// `push <who> <up, down, forward, back, left, right or a place> <speed>`.
+    pub(crate) fn cmd_push(&mut self, a: &str) {
+        use fio_sim::session::Way;
+        use std::f64::consts::{FRAC_PI_2, PI};
+        if !self.require_play("push") {
+            return;
+        }
+        let parts = a.trim().split_once(char::is_whitespace).and_then(|(who, rest)| {
+            let (way, speed) = rest.trim().rsplit_once(char::is_whitespace)?;
+            Some((who, way.trim(), speed.parse::<f64>().ok().filter(|v| v.is_finite())?))
+        });
+        let Some((who, to, speed)) = parts else {
+            return self.log("Error", "Usage: push <monster, !player or Prop> <up, down, forward, back, left, right or a place> <speed>   (example: push !player up 600)");
+        };
+        let speed = speed.clamp(-PUSH_MOST, PUSH_MOST);
+        let way = match &*to.to_lowercase() {
+            "up" => Way::Up(1.0),
+            "down" => Way::Up(-1.0),
+            "forward" => Way::Facing(0.0),
+            "back" => Way::Facing(PI),
+            "left" => Way::Facing(FRAC_PI_2),
+            "right" => Way::Facing(-FRAC_PI_2),
+            _ => match self.place(to) {
+                Some(at) => Way::Toward(at),
+                None => return,
+            },
+        };
+        let object = find_object(&self.ed.world, who);
+        let Some(s) = self.session.as_mut() else { return };
+        let done = match (player_word(who), object) {
+            (Some(id), _) => s.push_player(id, way, speed),
+            (_, None) => return self.log("Error", format!("Entity '{who}' not found")),
+            (_, Some(ObjectRef::Thing(h))) => s.push_thing(&mut self.ed.world, h, way, speed),
+            (_, Some(ObjectRef::Brush(_))) => Err("is a brush"),
+        };
+        match done {
+            Ok(()) => self.log("Info", format!("Pushed {who} {to} at {speed}")),
+            Err(why) => self.log("Error", format!("push: '{who}' {why}")),
+        }
+    }
+
+    /// `respawn <who> [place]`.
+    pub(crate) fn cmd_respawn(&mut self, a: &str) {
+        let (who, to) = a.trim().split_once(char::is_whitespace).unwrap_or((a.trim(), ""));
+        let to = to.trim();
+        if who.is_empty() {
+            return self.log("Error", "Usage: respawn <monster, !player or Prop> [place]   (example: respawn !player Temple)");
+        }
+        let at = match to {
+            "" => None,
+            _ => match self.place(to) {
+                Some(at) => Some(at),
+                None => return,
+            },
+        };
+        if let Some(id) = player_word(who) {
+            if !self.require_play("respawn") {
+                return;
+            }
+            let start = match find_object(&self.ed.world, to) {
+                Some(ObjectRef::Thing(h)) => Some(h),
+                _ => None,
+            };
+            let done = self.session.as_mut().is_some_and(|s| s.respawn_player(&self.ed.world, id, at.map(|p| (p, start))));
+            return match done {
+                true => self.log("Info", format!("Respawned {who}")),
+                false => self.log("Error", format!("There is no player '{who}'")),
+            };
+        }
+        let w = &self.ed.world;
+        let h = match find_object(w, who) {
+            None => return self.log("Error", format!("Entity '{who}' not found")),
+            Some(ObjectRef::Thing(h)) if w.things.row(h).is_some_and(|r| matches!(&*w.things.kind[r], "monster" | "prop" | fio_sim::pickups::PROP_PHYSICS_KIND)) => h,
+            Some(_) => return self.log("Error", format!("respawn: '{who}' is neither a Monster nor a Prop")),
+        };
+        let o = ObjectRef::Thing(h);
+        let monster = self.record_of(o).is_some_and(|r| r.get("type").and_then(Value::as_str) == Some("monster"));
+        if !self.playing() {
+            // In the editor: alive again, where it is.
+            return match monster {
+                true => {
+                    self.revive(h);
+                    self.log("Info", format!("Respawned '{who}'"));
+                }
+                false => self.log("Error", format!("respawn: '{who}' is a Prop, which has gone nowhere outside Play")),
+            };
+        }
+        let id = self.uuid_of(o);
+        self.input_to(&id, "Respawn", "");
+        if monster {
+            self.write_prop(o, "hidden", Value::Bool(false));
+            // (One that was dead to begin with began with none.)
+            if self.record_of(o).and_then(|r| r.get("health")?.as_f64()).is_some_and(|n| n <= 0.0) {
+                self.write_prop(o, "health", Value::Int(100));
+            }
+        }
+        if let Some(s) = self.session.as_mut() {
+            s.respawn_thing_at(&mut self.ed.world, h, at);
+        }
+        self.log("Info", format!("Respawned '{who}'"));
+    }
+
+    /// `clone <name> [place]`.
+    pub(crate) fn cmd_clone(&mut self, a: &str) {
+        let (who, to) = a.trim().split_once(char::is_whitespace).unwrap_or((a.trim(), ""));
+        let to = to.trim();
+        if who.is_empty() {
+            return self.log("Error", "Usage: clone <entity> [place]   (example: clone Goblin !player)");
+        }
+        let Some(o) = find_object(&self.ed.world, who) else {
+            return self.log("Error", format!("Entity '{who}' not found"));
+        };
+        // (Beside it, as `pick`'s `clone` puts one.)
+        let at = if to.is_empty() {
+            self.place(who).map(|[x, y, z]| [x + crate::console_tools::PICK_CLONE_OFFSET, y, z])
+        } else {
+            self.place(to)
+        };
+        let Some(at) = at else { return };
+        let Some(s) = self.session.as_mut() else {
+            // In the editor: what Clone makes, for good, and one undo step.
+            return match self.ed.clone_object(o, at) {
+                Some(copy) => {
+                    let name = self.record_of(copy).and_then(|r| r.get("name")?.as_str()).unwrap_or("").to_string();
+                    let id = self.uuid_of(copy);
+                    self.log("Info", format!("Cloned '{who}' as '{name}' (UUID {id})"));
+                }
+                None => self.log("Error", format!("clone: this map may have only one '{who}'")),
+            };
+        };
+        let ObjectRef::Thing(h) = o else {
+            return self.log("Error", format!("clone: '{who}' is a brush, which is cloned in the editor only"));
+        };
+        match s.clone_as_began(&mut self.ed.world, h, at) {
+            Some((copy, id)) => self.log("Info", format!("Cloned '{who}' as '{copy}' (UUID {id})")),
+            None => self.log("Error", format!("clone: '{who}' is gone")),
+        }
+    }
+
+    /// `speed <world, sky or who> <times>`: 1 is as usual.
+    pub(crate) fn cmd_speed(&mut self, a: &str) {
+        use fio_ai::props::{MOST_SPEED, SPEED_SCALE};
+        use fio_sim::savegame::SLOWEST_WORLD;
+        if !self.require_play("speed") {
+            return;
+        }
+        let parts = a.trim().rsplit_once(char::is_whitespace);
+        let Some((who, n)) = parts.and_then(|(who, n)| Some((who.trim_end(), n.parse::<f64>().ok().filter(|n| *n >= 0.0 && n.is_finite())?))) else {
+            return self.log("Error", "Usage: speed <world, sky, !player or monster> <times>   (example: speed !player 1.5; 1 is as usual)");
+        };
+        let times = n.min(MOST_SPEED);
+        match (who, player_word(who)) {
+            ("sky", _) => {
+                let Some(s) = self.session.as_mut().filter(|s| s.sky_cycle.active()) else {
+                    return self.log("Error", "speed: this map has no sky cycle");
+                };
+                let n = n.min(10000.0);
+                s.sky_cycle_mut().0.speed = n;
+                return self.log("Info", format!("Speed of sky: {n}"));
+            }
+            ("world", _) => {
+                let times = times.max(SLOWEST_WORLD);
+                if let Some(s) = self.session.as_mut() {
+                    s.world_speed = times;
+                }
+                return self.log("Info", format!("Speed of world: {times}"));
+            }
+            (_, Some(id)) => {
+                if !self.session.as_mut().is_some_and(|s| s.set_player_speed(id, times)) {
+                    return self.log("Error", format!("There is no player '{who}'"));
+                }
+            }
+            _ => {
+                let Some((_, h)) = self.monster(who, "") else { return };
+                self.write_prop(ObjectRef::Thing(h), SPEED_SCALE, Value::Float(times));
+            }
+        }
+        self.log("Info", format!("Speed of {who}: {times}"));
+    }
+
+    /// `sound <file> [place]`: a Speaker's sound, once, with no Speaker.
+    pub(crate) fn cmd_sound(&mut self, a: &str) {
+        if !self.require_play("sound") {
+            return;
+        }
+        let (file, to) = fio_format::package::sound_and_place(a);
+        if file.is_empty() {
+            return self.log("Error", "Usage: sound <file> [place]   (example: sound hit.mp3 !player)");
+        }
+        let Some(path) = fio_format::audio_paths::speaker_sound_path(file) else {
+            return self.log("Error", format!("sound: '{file}' is not a sound in assets/sounds or assets/music"));
+        };
+        let at = match to {
+            "" => None,
+            _ => match self.place(to) {
+                Some(at) => Some(at),
+                None => return,
+            },
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.play_sound(path, at);
+        }
+        self.log("Info", format!("Played {file}"));
+    }
+
+    /// `pause [on|off]`: the pause menu.
+    pub(crate) fn cmd_pause(&mut self, a: &str) {
+        if !self.require_play("pause") {
+            return;
+        }
+        let on = match a.trim() {
+            "" => self.pause.is_none(),
+            word => match fio_app::console::switch(word) {
+                Some(on) => on,
+                None => return self.log("Error", "Usage: pause [on|off]"),
+            },
+        };
+        match on {
+            true => self.open_pause(),
+            false => self.close_pause(),
+        }
+        self.log("Info", if on { "Paused" } else { "Playing on" });
+    }
+
     /// Whom `each`'s first word means: every object with that tag colour or
     /// of that type, or every player.
     fn each_of(&self, kind: &str) -> Vec<String> {
@@ -220,8 +525,16 @@ impl App {
         }
         let asked = matches!(cmd.as_str(), "get" | "getprop" | "ent" | "info");
         self.each = Some(Each { asked, ..Each::default() });
+        // (The copies are made as they are asked for, in the one step.)
+        let step = cmd == "clone" && !self.playing();
+        if step {
+            self.ed.begin(&format!("Each {kind}: {cmd}"));
+        }
         for id in &targets {
             self.console_command(format!("{cmd} {id} {args}").trim_end(), from_map);
+        }
+        if step {
+            self.ed.commit();
         }
         let Each { edits, faults, .. } = self.each.take().unwrap_or_default();
         if !edits.is_empty() {

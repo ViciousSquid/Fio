@@ -1167,8 +1167,11 @@ impl MonsterAi {
                     };
                 }
             }
-            let speed = MONSTER_MOVE_SPEED as f32;
             let d32 = delta as f32;
+            let paces: Vec<f64> = m
+                .iter()
+                .map(|&i| crate::props::pace(props(cx.world, self.table.monsters[rows[i]])))
+                .collect();
             let s = &mut self.scratch;
             s.x.clear();
             s.y.clear();
@@ -1176,6 +1179,7 @@ impl MonsterAi {
             let mut cand: Vec<[[f32; 3]; 3]> = Vec::with_capacity(km);
             for (j, &i) in m.iter().enumerate() {
                 let d = direction[j];
+                let speed = (MONSTER_MOVE_SPEED * paces[j]) as f32;
                 let step = [d[0] * speed * d32, d[1] * speed * d32, d[2] * speed * d32];
                 let start = p32[i];
                 let full = [start[0] + step[0], start[1] + step[1], start[2] + step[2]];
@@ -1246,7 +1250,7 @@ impl MonsterAi {
                 let progress =
                     (disp[0] * way[0] as f64 + disp[1] * way[1] as f64) + disp[2] * way[2] as f64;
                 progressed[j] =
-                    moved && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * delta;
+                    moved && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * paces[j] * delta;
                 // Held on a portal, or pressed against a mouth that refuses
                 // it: it holds there, never stuck.
                 progressed[j] |= through(i);
@@ -1832,12 +1836,13 @@ impl MonsterAi {
                     let d = to / dir_len as f32;
                     direction = if flying { Some(d) } else { self.flatten(d) };
                 }
+                let pace = crate::props::pace(props(cx.world, thing));
                 match direction {
                     // Through an open portal pair: it holds its line on the
                     // aperture, and is never stuck.
                     Some(direction) if dir_len > 0.001 && via >= 0 => {
                         self.chase_stuck_pop(thing);
-                        let step = direction * MONSTER_MOVE_SPEED as f32 * delta as f32;
+                        let step = direction * (MONSTER_MOVE_SPEED * pace) as f32 * delta as f32;
                         if let Some(mut moved) = self.try_step(cx, thing_pos, step) {
                             if flying && moved.y < thing_pos.y {
                                 moved = self.floor_clamp(cx, thing, moved);
@@ -1852,7 +1857,7 @@ impl MonsterAi {
                             rec,
                             thing_pos,
                             direction,
-                            &[MONSTER_MOVE_SPEED, delta],
+                            &[MONSTER_MOVE_SPEED * pace, delta],
                             flying,
                             distance_sq.sqrt(),
                         );

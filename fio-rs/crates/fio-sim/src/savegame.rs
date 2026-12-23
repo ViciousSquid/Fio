@@ -44,6 +44,8 @@ use crate::writes::WriteLog;
 
 /// `runtime["rust"]`: what a Rust session keeps besides Python's state.
 pub const RUST_KEY: &str = "rust";
+/// The least `speed world` slows it to: at 0 nothing could start it again.
+pub const SLOWEST_WORLD: f64 = 0.05;
 
 /// From this many records the level is copied on every core.
 const PARALLEL_MIN: usize = 512;
@@ -206,6 +208,9 @@ fn capture_player(p: &fio_physics::Player) -> Value {
     if let Some(frame) = &p.gravity_frame {
         m.insert("gravity_down", floats(frame.down));
     }
+    if p.speed_scale != 1.0 {
+        m.insert("speed_scale", Value::Float(p.speed_scale));
+    }
     Value::Object(m)
 }
 
@@ -303,6 +308,7 @@ fn apply_player(p: &mut fio_physics::Player, data: &Map) {
     }
     p.angle = number(data, "angle").unwrap_or(p.angle);
     p.pitch = number(data, "pitch").unwrap_or(p.pitch);
+    p.speed_scale = number(data, "speed_scale").map_or(1.0, |v| v.clamp(0.0, fio_ai::props::MOST_SPEED));
     // The saved position is the centre of whichever hull was in use; a
     // saved standing eye height becomes the one ducking scales from.
     let ducked = truthy(data, "ducked");
@@ -699,6 +705,9 @@ impl PlaySession {
         let mut out = Map::new();
         out.insert("clock", Value::Float(self.clock));
         out.insert("ticks", Value::Int(self.ticks as i64));
+        if self.world_speed != 1.0 {
+            out.insert("world_speed", Value::Float(self.world_speed));
+        }
         // When each queued event is due, to the bit (`remaining` is a
         // difference, rounded, which can put one off by a tick).
         if !io.pending_events().is_empty() {
@@ -1147,6 +1156,7 @@ impl PlaySession {
             .restore(world, &mut self.write_log, runtime.get("texture_lights"));
         self.sky_cycle
             .restore(world, &mut self.write_log, runtime.get("sky_cycle"));
+        self.world_speed = number(rust, "world_speed").map_or(1.0, |v| v.clamp(SLOWEST_WORLD, fio_ai::props::MOST_SPEED));
         if let Some(saved) = object(runtime, "light_paths") {
             self.gameplay.state.light_paths.restore(world, saved);
         }

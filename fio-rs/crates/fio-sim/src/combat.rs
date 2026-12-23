@@ -523,6 +523,22 @@ impl Arms {
         }
     }
 
+    /// The weapon in `slot` taken away (Rust only: the console's `take`): the
+    /// next one it has comes to hand. False when it had none there.
+    pub fn take_weapon(&mut self, slot: usize) -> bool {
+        if !std::mem::take(&mut self.weapons[slot]) {
+            return false;
+        }
+        if self.active == Some(slot) {
+            self.step_slot(1);
+            if self.active == Some(slot) {
+                (self.active, self.switch, self.hud_weapon) = (None, None, None);
+                self.weapon_offset = 0.0;
+            }
+        }
+        true
+    }
+
     /// The switches' sounds started since the last call, onto `sounds`.
     pub fn take_switch_sounds(&mut self, sounds: &mut Vec<crate::sounds::SoundRequest>) {
         for _ in 0..std::mem::take(&mut self.switch_sounds) {

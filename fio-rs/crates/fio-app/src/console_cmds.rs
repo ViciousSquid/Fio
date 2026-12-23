@@ -181,14 +181,22 @@ impl App {
             "r_fogcolor" | "r_fogcolour" | "fogcolor" | "fogcolour" | "r_clearcolor" => self.cmd_fog_color(a),
             "r_ambient" | "ambient" => self.cmd_ambient(a),
             "monster_kill" | "kill_monster" => self.cmd_monster_kill(a),
-            "monster_revive" => self.cmd_monster_revive(a),
-            "monster_revive_all" => self.cmd_monster_revive_all(),
+            // Their old names, and where they brought one back: where it lay.
+            "monster_revive" => self.cmd_respawn(&if a.is_empty() { String::new() } else { format!("{a} {a}") }),
+            "monster_revive_all" => self.cmd_each("monster monster_revive", from_map),
             "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
             "setpos" | "teleport" => self.cmd_setpos(a),
             "walkto" => self.cmd_walkto(a),
             "give" => self.cmd_give(a),
             "hurt" => self.cmd_hurt(a),
             "angle" => self.cmd_angle(a),
+            "take" => self.cmd_take(a),
+            "push" => self.cmd_push(a),
+            "respawn" => self.cmd_respawn(a),
+            "clone" => self.cmd_clone(a),
+            "speed" => self.cmd_speed(a),
+            "sound" => self.cmd_sound(a),
+            "pause" => self.cmd_pause(a),
             "each" => self.cmd_each(a, from_map),
             "r_renderer" => self.cmd_renderer(a),
             "r_parallax" => self.cmd_parallax(a),
@@ -714,24 +722,6 @@ impl App {
         }
     }
 
-    fn cmd_monster_revive(&mut self, a: &str) {
-        let Some((name, h)) = self.monster(a, "Usage: monster_revive <monster_name>") else { return };
-        self.revive(h);
-        self.log("Info", format!("Monster '{name}' revived"));
-    }
-
-    fn cmd_monster_revive_all(&mut self) {
-        let w = &self.ed.world;
-        let monsters: Vec<_> = (0..w.things.len()).filter(|&r| &*w.things.kind[r] == "monster").map(|r| w.things.handle(r)).collect();
-        if monsters.is_empty() {
-            return self.log("Info", "No monsters found in the world");
-        }
-        for &h in &monsters {
-            self.revive(h);
-        }
-        self.log("Info", format!("Revived {} monster(s)", monsters.len()));
-    }
-
     fn cmd_cheat(&mut self, cmd: &str) {
         if !self.require_play(cmd) {
             return;
@@ -789,11 +779,14 @@ impl App {
 
     /// Where `word` is now: `x y z`, a player or an object.
     pub(crate) fn place(&mut self, word: &str) -> Option<[f64; 3]> {
-        let s = self.session.as_ref()?;
+        let s = self.session.as_ref();
         let found = match (fio_ai::patrol::place_of(word), fio_logic::player_word(word)) {
             (Some(at), _) => Some(at),
-            (_, Some(id)) => s.players.named(id).map(|p| p.pos()),
-            _ => find_object(&self.ed.world, word).and_then(|o| s.position_now(&self.ed.world, o)),
+            (_, Some(id)) => s.and_then(|s| s.players.named(id).map(|p| p.pos())),
+            _ => find_object(&self.ed.world, word).and_then(|o| match s {
+                Some(s) => s.position_now(&self.ed.world, o),
+                None => self.ed.position_of(o),
+            }),
         };
         if found.is_none() {
             self.log("Error", format!("'{word}' is no place: an object, !player or x y z"));

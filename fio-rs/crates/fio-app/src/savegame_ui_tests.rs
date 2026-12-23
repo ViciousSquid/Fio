@@ -320,3 +320,20 @@ fn the_pieces_of_a_cut_brush_stay_in_its_visgroup() {
     a.write_view_filters();
     assert_eq!(members(&a), 1);
 }
+
+#[test]
+fn the_speeds_are_saved() {
+    let mut a = app("speeds");
+    a.toggle_play();
+    let speeds = |a: &App| {
+        let s = a.session.as_ref().unwrap();
+        (s.world_speed, s.players.body.speed_scale)
+    };
+    run(&mut a, "speed world 2");
+    run(&mut a, "speed !player 0.5");
+    run(&mut a, "qs");
+    run(&mut a, "speed world 1");
+    run(&mut a, "speed !player 1");
+    run(&mut a, "ql");
+    assert_eq!(speeds(&a), (2.0, 0.5));
+}

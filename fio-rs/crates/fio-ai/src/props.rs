@@ -180,6 +180,17 @@ pub fn floor_i(x: f64) -> i64 {
     x.floor() as i64
 }
 
+/// How much faster than usual a monster walks and flies: the console's
+/// `speed` (Rust only), 1 unless it has been set.
+pub const SPEED_SCALE: &str = "speed_scale";
+/// The most `speed` multiplies by.
+pub const MOST_SPEED: f64 = 4.0;
+
+pub fn pace(p: &Map) -> f64 {
+    let v = p.get(SPEED_SCALE).and_then(Value::as_f64).filter(|v| v.is_finite());
+    v.map_or(1.0, |v| v.clamp(0.0, MOST_SPEED))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,3 +240,4 @@ mod tests {
         assert!(!py_eq(None, &Value::Bool(false)));
     }
 }
+

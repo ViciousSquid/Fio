@@ -204,11 +204,56 @@ pub fn wire_maps(doc: &Map) -> Vec<String> {
             out.push(if json { name.to_string() } else { format!("{name}.json") });
         }
     };
-    let commands = |line: &str, add: &mut dyn FnMut(&str)| {
-        for c in line.split([';', '\n']) {
-            if let Some(("map", name)) = pycompat::py_strip(c).split_once(' ') {
+    each_told(doc, &mut |told| match told {
+        Told::Map(name) => add(name),
+        Told::Command(line) => {
+            // (`each player map x` is no command.)
+            if let Some(("map", name)) = line.split_once(' ') {
                 add(name);
             }
+        }
+    });
+    out
+}
+
+/// The sounds only a console command plays: `sound <file>` (Rust only), as
+/// paths in the project.
+pub fn command_sounds(doc: &Map) -> Vec<String> {
+    let mut out = Vec::new();
+    each_told(doc, &mut |told| {
+        if let Told::Command(line) = told {
+            if let Some((word, rest)) = line.split_once(char::is_whitespace) {
+                if word.eq_ignore_ascii_case("sound") {
+                    out.extend(crate::audio_paths::speaker_sound_path(sound_and_place(rest).0));
+                }
+            }
+        }
+    });
+    out
+}
+
+/// What follows `sound`: the file (in quotes, if there are blanks in its
+/// name), and the place.
+pub fn sound_and_place(rest: &str) -> (&str, &str) {
+    let rest = rest.trim();
+    let quoted = rest.strip_prefix('"').and_then(|r| r.split_once('"'));
+    let (file, place) = quoted.or_else(|| rest.split_once(char::is_whitespace)).unwrap_or((rest, ""));
+    (file.trim(), place.trim())
+}
+
+enum Told<'a> {
+    /// A map's name, given to a level changer.
+    Map(&'a str),
+    /// A console command.
+    Command(&'a str),
+}
+
+/// Everything `doc`'s wires and logic commands say to the console and to
+/// level changers.
+fn each_told(doc: &Map, tell: &mut dyn FnMut(Told<'_>)) {
+    let commands = |line: &str, tell: &mut dyn FnMut(Told<'_>)| {
+        for c in line.split([';', '\n']) {
+            tell(Told::Command(pycompat::py_strip(c)));
         }
     };
     // What the level changers are called: `Trigger` with a name goes there too.
@@ -224,22 +269,21 @@ pub fn wire_maps(doc: &Map) -> Vec<String> {
         let props = e.get("properties").and_then(Value::as_object);
         for rec in [Some(e), props].into_iter().flatten() {
             if let Some(line) = rec.get("command").and_then(Value::as_str) {
-                commands(line, &mut add);
+                commands(line, tell);
             }
             let wires = ["io_connections", "_io_connections"].into_iter().filter_map(|k| rec.get(k)?.as_array());
             for wire in wires.flatten() {
                 let text = |k| wire.get(k).and_then(Value::as_str).unwrap_or("");
                 let leads = ["target_id", "target"].iter().any(|k| changers.contains(&pycompat::lower(text(k))));
                 match pycompat::lower(text("input")).as_str() {
-                    "changelevel" => add(text("parameter")),
-                    "trigger" if leads => add(text("parameter")),
-                    "runcommand" | "setcommand" | "trigger" => commands(text("parameter"), &mut add),
+                    "changelevel" => tell(Told::Map(text("parameter"))),
+                    "trigger" if leads => tell(Told::Map(text("parameter"))),
+                    "runcommand" | "setcommand" | "trigger" => commands(text("parameter"), tell),
                     _ => {}
                 }
             }
         }
     }
-    out
 }
 
 fn real(p: &Path) -> PathBuf {
@@ -383,6 +427,16 @@ mod tests {
         let mut maps = wire_maps(doc.as_object().unwrap());
         maps.sort();
         assert_eq!(maps, ["by wire.json", "by_brush.json", "by_command.json", "by_run.json", "by_trigger.json"]);
+        let doc = fio_json::parse(
+            r#"{"things": [{"type": "logic_command", "properties": {"id": "k", "command": "sound hit.mp3 !player"}},
+                {"type": "logic_relay", "properties": {"id": "r"}, "io_connections": [
+                    {"input": "RunCommand", "target_id": "k", "parameter": "sound \"music/my song.ogg\" lamp"},
+                    {"input": "RunCommand", "target_id": "k", "parameter": "sound ../../secret.wav"},
+                    {"input": "RunCommand", "target_id": "k", "parameter": "soundless x.wav"}]}]}"#,
+        )
+        .unwrap();
+        let sounds = command_sounds(doc.as_object().unwrap());
+        assert_eq!(sounds, ["assets/sounds/hit.mp3", "assets/music/my song.ogg"]);
     }
 
     #[test]

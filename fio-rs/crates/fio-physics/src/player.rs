@@ -244,6 +244,9 @@ pub struct Player {
     pub respawn_point: Option<[f64; 3]>,
     /// What the player meant to move at this tick, before collision.
     pub push_velocity: Vec3,
+    /// How much faster than usual it walks and swims (Rust only: the
+    /// console's `speed`).
+    pub speed_scale: f64,
     /// The gravity frame the player stands in (`None`: the world's).
     pub gravity_frame: Option<GravityFrame>,
     /// The up its view shows while it rolls round to a new one (`None`:
@@ -313,6 +316,7 @@ impl Player {
             kill_height: KILL_HEIGHT_DEFAULT,
             respawn_point: None,
             push_velocity: Vec3::ZERO,
+            speed_scale: 1.0,
             gravity_frame: None,
             view_up: None,
             aim_level: false,
@@ -637,7 +641,7 @@ impl Player {
         let mut model_ids: Vec<u32> = Vec::new();
         let mut colliders: Vec<Collider> = match scene.grid {
             Some(grid) => {
-                let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT);
+                let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT) * self.speed_scale.max(1.0);
                 let horizontal_accel = py_max(PM_ACCELERATE, PM_AIRACCELERATE) * max_wish_speed;
                 let pad_x =
                     rd(self.velocity.x).abs() * delta + horizontal_accel * delta * delta + 32.0;
@@ -831,14 +835,14 @@ impl Player {
             } else {
                 PM_MAXSPEED
             },
-        );
+        ) * self.speed_scale;
 
         let swimming = self.swimming && self.physics_enabled;
 
         if !self.physics_enabled {
             self.jump_held = input.jump;
             let mut target_speed = if input.crouch {
-                py_min(wish_speed, PM_DUCKSPEED)
+                py_min(wish_speed, PM_DUCKSPEED * self.speed_scale)
             } else {
                 wish_speed
             };
@@ -1108,7 +1112,7 @@ impl Player {
         if rd(glm_length(wish)) > 0.1 {
             wish = glm_normalize(wish);
         }
-        let swim_speed = self.speed * WATER_SWIM_SPEED_MULT;
+        let swim_speed = self.speed * WATER_SWIM_SPEED_MULT * self.speed_scale;
         let mut target = vmul(wish, swim_speed);
         let vertical_speed = swim_speed * WATER_VERTICAL_SPEED_MULT;
         if input.jump {

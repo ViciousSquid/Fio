@@ -61,7 +61,7 @@ impl Tools {
 }
 
 /// How far from the original a `clone` is put (`PICK_CLONE_OFFSET`).
-const PICK_CLONE_OFFSET: f64 = 32.0;
+pub(crate) const PICK_CLONE_OFFSET: f64 = 32.0;
 
 /// What each kind of picked object takes (`PICK_COMMANDS`, without what
 /// this Fio cannot do: `console::PICK_UNAVAILABLE`).

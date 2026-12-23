@@ -3,7 +3,7 @@
 //! that each change while editing is one undo step.
 
 use crate::{headless_app, App};
-use fio_app::console::Entry;
+use fio_app::console::{find_object, Entry};
 use fio_editor::{Command, Editor};
 use fio_json::Value;
 use fio_world::ObjectRef;
@@ -1076,4 +1076,302 @@ fn each_runs_a_command_on_every_one() {
     run(&mut a, "each monster setpos 1 2 3");
     let ObjectRef::Thing(h) = thing(&a, "m2") else { panic!() };
     assert_eq!(a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()].to_array(), [1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn take_never_takes_more_than_there_is() {
+    let mut a = app_with("take", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    for c in ["give !player ammo 30", "give !player armour 40", "give !player key Red Door", "give !player gun1", "give !player gun2"] {
+        run(&mut a, c);
+    }
+    let ammo = a.session.as_ref().unwrap().players.arms.ammo;
+    assert_eq!(run(&mut a, "take !player ammo 10"), ["[Info] Took ammo 10 from !player"]);
+    run(&mut a, "take !player armour");
+    run(&mut a, "take !player key Red Door");
+    run(&mut a, "take !player gun2");
+    {
+        let p = &a.session.as_ref().unwrap().players;
+        assert_eq!((p.arms.ammo, p.vitals.armor), (ammo - 10, 15.0));
+        assert!(p.keys.is_empty() && !p.arms.weapons[1]);
+        assert_eq!(p.arms.active, Some(0), "the next one comes to hand");
+    }
+    for bad in ["take !player ammo 9999", "take !player gun2", "take !player key Red Door", "take !player health", "take !player ammo 0", "take !player sword", "take !player2 ammo", "take m2 gold", "take m2 ammo", "take lamp gold", "take !player"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    assert_eq!(a.session.as_ref().unwrap().players.arms.ammo, ammo - 10);
+    run(&mut a, "give !player armour 5");
+    run(&mut a, "take !player ammo all");
+    assert_eq!(a.session.as_ref().unwrap().players.arms.ammo, 0);
+    run(&mut a, "take !player all");
+    let p = &a.session.as_ref().unwrap().players;
+    assert_eq!((p.arms.active, p.arms.weapons, p.vitals.armor), (None, [false; 5], 0.0));
+    let carried = |a: &App, n: &str| fio_ai::inventory::count(props(a, "m1"), n);
+    run(&mut a, "give m1 gold 5");
+    run(&mut a, "take m1 gold 2");
+    assert!(run(&mut a, "take m1 gold 4")[0].starts_with("[Error]"));
+    assert_eq!((carried(&a, "gold"), carried(&a, "ammo")), (3, 5));
+    run(&mut a, "take m1 ammo 2");
+    assert_eq!(carried(&a, "ammo"), 3);
+    run(&mut a, "take m1 all");
+    assert_eq!((carried(&a, "gold"), carried(&a, "ammo")), (0, 0));
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn push_adds_speed() {
+    let mut a = app_with("push", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    let speed = |a: &App| {
+        let v = a.session.as_ref().unwrap().players.body.velocity;
+        [v.x as f64, v.y as f64, v.z as f64]
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-3);
+    let still = |a: &mut App| a.session.as_mut().unwrap().players.body.velocity = fio_math::Vec3::ZERO;
+    run(&mut a, "setpos 900 96 -100");
+    run(&mut a, "angle m1");
+    // Facing +Z, the right hand is towards -X.
+    for (way, v) in [("up", [0.0, 300.0, 0.0]), ("down", [0.0, -300.0, 0.0]), ("forward", [0.0, 0.0, 300.0]), ("back", [0.0, 0.0, -300.0]), ("left", [300.0, 0.0, 0.0]), ("right", [-300.0, 0.0, 0.0]), ("t-m2", [0.0, 0.0, 300.0]), ("900 96 -200", [0.0, 0.0, -300.0])] {
+        still(&mut a);
+        run(&mut a, &format!("push !player {way} 300"));
+        assert!(near(speed(&a), v), "{way}: {:?}", speed(&a));
+    }
+    still(&mut a);
+    run(&mut a, "push !player m2 -300");
+    assert!(near(speed(&a), [0.0, 0.0, -300.0]), "away");
+    run(&mut a, "push !player down 200");
+    run(&mut a, "push !player up 1e9");
+    assert_eq!(speed(&a)[1], 5000.0, "not still falling, and at most so much");
+    still(&mut a);
+    let step = |a: &mut App| {
+        let s = a.session.as_mut().unwrap();
+        s.step(&mut a.ed.world, &Default::default());
+        s.step_monster_ai(&mut a.ed.world);
+    };
+    let at = |a: &App, n: &str| match find_object(&a.ed.world, n) {
+        Some(ObjectRef::Thing(h)) => a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()].to_array(),
+        _ => panic!("{n}"),
+    };
+    let (m, b) = (at(&a, "m1"), at(&a, "box"));
+    assert!(run(&mut a, "push m1 up 300")[0].starts_with("[Error]"));
+    run(&mut a, "push m1 m2 -300");
+    run(&mut a, "push box 900 20 600 400");
+    for _ in 0..12 {
+        step(&mut a);
+    }
+    assert!(at(&a, "m1")[2] < m[2] - 5.0, "{:?}", at(&a, "m1"));
+    assert!(at(&a, "box")[0] > b[0] + 5.0, "{:?}", at(&a, "box"));
+    run(&mut a, "monster_kill m3");
+    for bad in ["push", "push m1", "push m1 up", "push m1 300", "push m1 sideways 300", "push lamp up 300", "push m3 forward 300", "push wall up 300", "push nobody up 300", "push m1 m1 300", "push !player up nan"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn respawn_brings_back() {
+    let mut a = app_with("respawn", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    let began = a.session.as_ref().unwrap().players.pos();
+    run(&mut a, "give !player gun2");
+    run(&mut a, "setpos 900 96 -100");
+    run(&mut a, "hurt !player 500");
+    for _ in 0..4 {
+        let s = a.session.as_mut().unwrap();
+        s.step(&mut a.ed.world, &Default::default());
+        s.step_monster_ai(&mut a.ed.world);
+    }
+    assert!(a.session.as_ref().unwrap().players.dead());
+    assert_eq!(run(&mut a, "respawn !player"), ["[Info] Respawned !player"]);
+    {
+        let p = &a.session.as_ref().unwrap().players;
+        assert!(!p.dead() && p.vitals.health == 100.0 && p.arms.weapons[1]);
+        assert_eq!(p.pos(), began);
+    }
+    for _ in 0..4 {
+        let s = a.session.as_mut().unwrap();
+        s.step(&mut a.ed.world, &Default::default());
+        s.step_monster_ai(&mut a.ed.world);
+    }
+    assert!(!a.session.as_ref().unwrap().players.dead(), "it stays alive");
+    run(&mut a, "angle start 90");
+    let start = fio_sim::session::game_angle(number(&a, "start", "angle"));
+    run(&mut a, "respawn !player start");
+    let now = a.session.as_ref().unwrap().players.body.angle;
+    assert!((now.sin() - start.sin()).abs() < 1e-9 && (now.cos() - start.cos()).abs() < 1e-9);
+    let at = |a: &App, n: &str| match find_object(&a.ed.world, n) {
+        Some(ObjectRef::Thing(h)) => a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()].to_array(),
+        _ => panic!("{n}"),
+    };
+    let was = at(&a, "m1");
+    run(&mut a, "take m1 ammo 5");
+    run(&mut a, "setpos m1 m2");
+    run(&mut a, "hurt m1 500");
+    run(&mut a, "respawn m1");
+    assert!(!props(&a, "m1").get("dead").is_some_and(Value::truthy));
+    assert_eq!((number(&a, "m1", "health"), number(&a, "m1", "ammo")), (60.0, 5.0));
+    assert_eq!(at(&a, "m1"), was);
+    run(&mut a, "setpos box m2");
+    assert_eq!(run(&mut a, "respawn box"), ["[Info] Respawned 'box'"]);
+    assert_eq!(at(&a, "box"), [600.0, 20.0, 600.0]);
+    run(&mut a, "respawn box 600 50 500");
+    assert_eq!(at(&a, "box"), [600.0, 50.0, 500.0]);
+    for bad in ["respawn", "respawn lamp", "respawn wall", "respawn nobody", "respawn !player2", "respawn m1 nowhere"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn clone_makes_another_as_it_began() {
+    let mut a = app_with("clone", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    run(&mut a, "hide m1");
+    run(&mut a, "hurt m1 20");
+    let said = run(&mut a, "clone m1 900 96 -300");
+    assert!(said[0].starts_with("[Info] Cloned 'm1' as 'm1 (copy)' (UUID "), "{said:?}");
+    let copy = props(&a, "m1 (copy)").clone();
+    assert_eq!(copy.get("health").and_then(Value::as_f64), Some(60.0));
+    assert!(!copy.get("hidden").is_some_and(Value::truthy));
+    let id = copy.get("id").and_then(Value::as_str).unwrap().to_string();
+    assert_ne!(id, "t-m1");
+    // It is a monster like any other, wires and all.
+    let off = |a: &App| props(a, "lamp").get("state").is_some_and(|v| v.as_str() == Some("off"));
+    run(&mut a, &format!("hurt {id} 500"));
+    assert!(off(&a), "its own OnDeath");
+    run(&mut a, &format!("respawn {id}"));
+    assert_eq!(number(&a, "m1 (copy)", "health"), 60.0);
+    assert!(run(&mut a, "clone wall")[0].contains("editor"));
+    run(&mut a, "clone box");
+    let s = a.session.as_mut().unwrap();
+    s.step(&mut a.ed.world, &Default::default());
+    assert!(run(&mut a, "push t-box up 100")[0].starts_with("[Info]"));
+    let id = props(&a, "box (copy)").get("id").and_then(Value::as_str).unwrap().to_string();
+    assert!(run(&mut a, &format!("push {id} up 100"))[0].starts_with("[Info]"), "it has a body");
+    for bad in ["clone", "clone wall", "clone nobody", "clone m1 nowhere"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn clone_in_the_editor_is_its_own_clone() {
+    let mut a = app_with("clone-ed", CROWD);
+    let before = level(&a);
+    let said = run(&mut a, "clone wall 640 32 -640");
+    assert!(said[0].starts_with("[Info] Cloned 'wall' as 'wall (copy)' (UUID "), "{said:?}");
+    let o = find_object(&a.ed.world, "wall (copy)").unwrap();
+    assert_eq!(a.ed.position_of(o), Some([640.0, 32.0, -640.0]));
+    undo(&mut a);
+    assert_eq!(level(&a), before, "one step");
+    run(&mut a, "each monster clone");
+    assert_ne!(props(&a, "m2 (copy)").get("id"), props(&a, "m2").get("id"));
+    undo(&mut a);
+    assert_eq!(level(&a), before, "one step");
+    run(&mut a, "respawn m3");
+    assert_eq!(number(&a, "m3", "health"), 100.0);
+    assert!(!props(&a, "m3").get("dead").is_some_and(Value::truthy));
+    assert!(run(&mut a, "respawn !player")[0].contains("Play"));
+}
+
+#[test]
+fn the_old_names_of_respawn_leave_it_where_it_fell() {
+    let mut a = app_with("revive", CROWD);
+    a.toggle_play();
+    let at = |a: &App| a.ed.position_of(find_object(&a.ed.world, "m1").unwrap()).unwrap();
+    run(&mut a, "setpos m1 900 96 77");
+    run(&mut a, "hurt m1 500");
+    run(&mut a, "monster_revive m1");
+    assert_eq!((number(&a, "m1", "health"), at(&a)), (60.0, [900.0, 96.0, 77.0]));
+    run(&mut a, "monster_kill m2");
+    run(&mut a, "monster_revive_all");
+    for m in ["m1", "m2", "m3"] {
+        assert!(!props(&a, m).get("dead").is_some_and(Value::truthy) && number(&a, m, "health") > 0.0, "{m}");
+    }
+    assert_eq!(at(&a), [900.0, 96.0, 77.0]);
+}
+
+#[test]
+fn speed_multiplies() {
+    let mut a = app_with("speed", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    let ticks = |a: &mut App| {
+        let s = a.session.as_mut().unwrap();
+        (0..12).map(|_| s.run(&mut a.ed.world, 1.0 / 60.0 + 1e-9)).sum::<u32>()
+    };
+    assert_eq!(ticks(&mut a), 12);
+    run(&mut a, "speed world 0.5");
+    assert_eq!(ticks(&mut a), 6);
+    run(&mut a, "speed world 2");
+    assert_eq!(ticks(&mut a), 24);
+    assert_eq!(run(&mut a, "speed world 0"), ["[Info] Speed of world: 0.05"]);
+    run(&mut a, "speed world 1");
+    // How far a monster walks to a place, and the player ahead, in a time.
+    let walked = |a: &mut App, times: &str| {
+        run(a, &format!("speed m1 {times}"));
+        run(a, &format!("speed !player {times}"));
+        run(a, "setpos m1 900 96 0");
+        run(a, "respawn !player");
+        run(a, "walkto m1 900 96 900");
+        let s = a.session.as_mut().unwrap();
+        let from = s.players.pos();
+        let ahead = fio_sim::session::Held { forward: true, ..Default::default() };
+        for _ in 0..30 {
+            s.advance(&mut a.ed.world, 1.0 / 60.0 + 1e-9, ahead);
+        }
+        let to = s.players.pos();
+        let m = a.ed.position_of(find_object(&a.ed.world, "m1").unwrap()).unwrap();
+        (m[2], (to[0] - from[0]).hypot(to[2] - from[2]))
+    };
+    let (m, p) = walked(&mut a, "1");
+    let (fast_m, fast_p) = walked(&mut a, "2");
+    let (no_m, no_p) = walked(&mut a, "0");
+    assert!(m > 5.0 && (fast_m / m - 2.0).abs() < 0.1, "{m} {fast_m}");
+    assert!(p > 20.0 && (fast_p / p - 2.0).abs() < 0.2, "{p} {fast_p}");
+    assert!(no_m.abs() < 1e-6 && no_p < 1e-3, "{no_m} {no_p}");
+    for bad in ["speed", "speed world", "speed 2", "speed m1 -1", "speed m1 fast", "speed lamp 2", "speed nobody 2", "speed sky 2", "speed !player2 2", "speed world nan"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn sound_and_pause_are_the_games_own() {
+    let mut a = app_with("sound", CROWD);
+    assert!(run(&mut a, "sound hit.mp3")[0].contains("Play"));
+    a.toggle_play();
+    let mut heard = Vec::new();
+    a.session.as_mut().unwrap().drain_sounds(&mut heard);
+    heard.clear();
+    run(&mut a, "sound hit.mp3");
+    run(&mut a, "sound \"hit.mp3\" m1");
+    a.session.as_mut().unwrap().drain_sounds(&mut heard);
+    let heard: Vec<_> = heard
+        .iter()
+        .map(|r| match r {
+            fio_sim::sounds::SoundRequest::Play(p) => (p.file.to_string(), p.position, p.radius),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let file = "assets/sounds/hit.mp3".to_string();
+    assert_eq!(heard, [(file.clone(), None, None), (file, Some([900.0, 96.0, 0.0]), Some(512.0))]);
+    for bad in ["sound", "sound ../x.wav", "sound hit", "sound hit.mp3 nowhere", "pause maybe"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    run(&mut a, "pause");
+    assert!(a.pause.is_some() && a.world_paused());
+    run(&mut a, "pause on");
+    assert!(a.pause.is_some());
+    run(&mut a, "pause");
+    assert!(a.pause.is_none());
 }
