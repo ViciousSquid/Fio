@@ -76,6 +76,14 @@ fn from_map(a: &mut App, lines: &[&str]) -> Vec<String> {
     said(a, |a| {
         a.session.as_mut().unwrap().gameplay.state.console_commands.extend(lines);
         a.run_map_commands();
+        // (On a slow disk a frame's time is over before all of them.)
+        for _ in 0..200 {
+            if a.session.as_ref().is_none_or(|s| s.gameplay.state.console_commands.is_empty()) {
+                break;
+            }
+            a.poll_saves(true);
+            a.run_map_commands();
+        }
     })
 }
 
@@ -168,6 +176,50 @@ fn commands_after_a_load_wait_for_it() {
     a.toggle_play();
     a.poll_saves(true);
     assert!(!a.playing() && !a.load_pending());
+}
+
+/// The same when a frame's time is over between the two, as on a slow disk:
+/// what follows the load is still there, and acts on what it brought back.
+#[test]
+fn commands_left_for_the_next_frame_outlive_a_load() {
+    let mut a = app("order_slow");
+    a.toggle_play();
+    let was = intensity(&mut a);
+    from_map(&mut a, &["save here"]);
+    let state = &mut a.session.as_mut().unwrap().gameplay.state;
+    state.console_commands.push("load here".into());
+    a.run_map_commands();
+    // (As `run_map_commands` leaves them when its time is over.)
+    let s = a.session.as_mut().unwrap();
+    s.gameplay.state.console_commands.push("set lamp intensity 9".into());
+    s.gameplay.state.commands_due = 1;
+    s.gameplay.state.commands_held = (s.ticks, 0);
+    a.poll_saves(true);
+    a.run_map_commands();
+    a.poll_saves(true);
+    assert_ne!(intensity(&mut a), was);
+}
+
+/// A flood of a map's commands that a frame has no time for: no tick goes
+/// before those still to be run.
+#[test]
+fn no_tick_goes_before_commands_still_to_be_run() {
+    let mut a = app("flood");
+    a.toggle_play();
+    for many in [5_000, 50_000, 500_000] {
+        let s = a.session.as_mut().unwrap();
+        s.gameplay.state.console_commands = vec!["help".into(); many];
+        s.advance_to_commands(&mut a.ed.world, 3.0 / 60.0 + 1e-6, Default::default());
+        assert!(s.unfinished(), "it stopped for the commands");
+        let was = s.ticks;
+        a.finish_ticks();
+        let s = a.session.as_ref().unwrap();
+        if s.gameplay.state.commands_due > 0 {
+            assert_eq!(s.ticks, was);
+            return;
+        }
+    }
+    panic!("no flood was enough");
 }
 
 /// From the editor: the save's map is opened (after the unsaved changes are

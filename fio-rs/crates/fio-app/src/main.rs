@@ -726,7 +726,7 @@ impl App {
             if paused {
                 return s.leave_rest();
             }
-            if !s.gameplay.state.commands_due == 0 {
+            if s.gameplay.state.commands_due != 0 {
                 return;
             }
             let ticks = std::panic::AssertUnwindSafe(|| s.go_on(&mut self.ed.world));
