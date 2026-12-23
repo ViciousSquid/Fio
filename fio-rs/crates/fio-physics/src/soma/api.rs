@@ -18,13 +18,13 @@
 //! a finite input gives Python's result: `topple`'s direction (Python's
 //! infinite one spun the body NaN).
 //!
-//! Not ported here (they belong to the step and the player): `_placed`
+//! Not here (they belong to the step and the player): `_placed`
 //! (the interpolation's previous pose), `_recover_rows` (bodies that may
 //! be inside another), `_publish` (the player's colliders) -- save in
 //! `teleport_body`, which does all three as Python's does -- gravity
 //! volumes' `_gravity_known` (`wake_all`, `_unstow`). A body's own gravity
-//! is asked through `own_up`; the restricted wake of floating bodies takes
-//! the world's way only, as `wake_floating_near_bodies` does.
+//! is asked through `own_up`; the wake of floating bodies that knows it is
+//! `Soma::wake_floating` (`after.rs`).
 
 use super::control::capped;
 use super::query::{ddot, gemv3, norm_ddot, np_maximum, np_minimum};

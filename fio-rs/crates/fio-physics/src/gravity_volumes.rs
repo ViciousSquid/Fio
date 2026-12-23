@@ -34,7 +34,7 @@
 //!   `Soma._wake_in_volumes`): [`GravityVolumes::changed`] with each
 //!   volume's bounds from [`GravityVolumes::volume`].
 //!
-//! Not ported: `start_session` / `end_session` (the session's write log
+//! Not needed here: `start_session` / `end_session` (the session's write log
 //! restores the authored settings at Stop, and a world cannot enter Play
 //! twice), `reload` (savegames), and the NumPy crossover of
 //! `gravity_boxes` (`VECTORISE_FROM`): both Python paths give the same

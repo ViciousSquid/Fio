@@ -3,6 +3,9 @@
 A subsystem is **done** only when it compiles and has meaningful tests,
 including parity evidence against the Python reference.
 
+**This file is a diary, newest first in each part. An older line saying something is missing or not ported may have been
+overtaken since: PARITY.md has where each part stands.**
+
 **Frozen for the owner's audit (2026-12-23):** `AUDIT.md` says what is new since the build frozen before, how older maps
 were shown to play the same, what was attacked and mended, and what is not tested. Navigation (`fio-nav`), a game's own
 code (`fio-game`, `sdk/`) and the example Deathmatch are built; PARITY.md has a section on each.

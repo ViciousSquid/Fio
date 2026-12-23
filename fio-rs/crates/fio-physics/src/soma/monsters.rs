@@ -7,9 +7,9 @@
 //!
 //! Soma knows nothing of monsters: the monster side brings their boxes and
 //! asks these. A body moved here hands its new pose back through
-//! [`Soma::sync`] (`writes`, with the caller's `intact`). Not ported:
+//! [`Soma::sync`] (`writes`, with the caller's `intact`). Not here:
 //! `_publish` (the player's colliders of the moved bodies, and brushes
-//! made `prop_physics`).
+//! made `prop_physics`: the session's).
 
 use super::query::ddot;
 use super::{Soma, SyncWrite};

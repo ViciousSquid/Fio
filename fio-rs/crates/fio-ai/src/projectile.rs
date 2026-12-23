@@ -2,7 +2,7 @@
 //! monster projectiles (`f32` columns, as NumPy stores them).
 //!
 //! Armed rows (rockets: `blast`, `light`) belong to the player's weapons and
-//! are not ported here. The per-tick advance of the store
+//! are kept by the session (`fio_sim::combat::Armed`). The per-tick advance of the store
 //! (`LogicCombat._update_monster_projectiles`) is
 //! [`crate::MonsterAI::update_projectiles`].
 

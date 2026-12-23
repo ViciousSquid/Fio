@@ -1,6 +1,7 @@
 //! The plugins shipped with Fio (`plugins/tidy`, `plugins/deathmatch`) as
 //! native plugins: their entity classes (`fio_entities::plugins`) and their
-//! editor menu actions. Their play-time runtimes are not ported yet.
+//! editor menu actions. Tidy's Play side is `fio_sim::tidy`; Deathmatch's
+//! matches are a game's own code (the example game), not Fio's.
 //! `plugins/bigworld` is core in this engine (`fio_entities::core_types`).
 
 use crate::{ActionCx, ActionResult, EditorApi, FioPlugin, PluginInfo};

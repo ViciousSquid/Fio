@@ -1824,7 +1824,8 @@ fn flag(rec: &Map, k: &str) -> bool {
 }
 
 /// The Python 2D view's pen and fill for a brush (`_BRUSH_STYLE_COLOURS`
-/// and the precedence in `View2D.draw_brushes`; flashing is not modelled).
+/// and the precedence in `View2D.draw_brushes`; the flash of a paste is drawn over it,
+/// `view2d_tools::flash_2d`).
 pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
     let look = |pen: [u8; 4], fill: [u8; 4]| (rgba(pen), rgba(fill));
     if flag(rec, "lock") {

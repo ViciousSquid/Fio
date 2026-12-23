@@ -630,8 +630,7 @@ impl Soma {
     /// `prepare()`: the first step's one-off work at Play entry: wake the
     /// near bodies placed in the air.
     ///
-    /// Partial: `_recover` (parting bodies placed inside each other) is not
-    /// ported (module docs).
+    /// `_recover` (parting bodies placed inside each other) is the step's.
     pub fn prepare(&mut self, grid: &SpatialGrid) {
         if self.is_empty() {
             return;
@@ -644,8 +643,8 @@ impl Soma {
 
     /// `_wake_floating_near_bodies()`: wake every near body with nothing
     /// under it -- neither the world within two units of its contact points
-    /// nor another body's box. Under the world's gravity (a body with its
-    /// own is not ported).
+    /// nor another body's box. Under the world's gravity: Play goes by
+    /// [`Soma::prepare_play`], which knows each body's own.
     fn wake_floating_near_bodies(&mut self, grid: &SpatialGrid) {
         let n = self.len();
         self.found.clear();

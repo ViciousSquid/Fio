@@ -50,9 +50,9 @@
 //! (an impact listener before any rest), so one that changed the bodies
 //! would be seen there; none of the ported listeners does.
 //!
-//! `_standing_meshes` is [`Soma::stand_meshes`] (`soma.rs`). Not ported:
+//! `_standing_meshes` is [`Soma::stand_meshes`] (`soma.rs`). Not here:
 //! `_publish` (the
-//! player's colliders: the glue's), the NumPy path of `_sync` (from
+//! player's colliders: the glue's) and the NumPy path of `_sync` (from
 //! `SYNC_VECTOR_FROM` = 56 rows, in `soma.rs`).
 
 use super::{Soma, SyncWrite};

@@ -61,6 +61,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Colours** are picked the same way everywhere: a wide button of the colour, which opens the picker.
 - **The console** shows each output's value, who set it off, and why an input did nothing. [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)
 - **macOS** has its menus along the top of the screen.
+- **The window** says which map is open, with a `*` when it has unsaved changes, and comes back at the size and place you left it. [Docking, layouts and menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus)
+- **Help > Keys** has a search box.
 - **Procedural sky:** its clouds drift in Play, and so do their shadows. [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)
 
 ## CHANGED
