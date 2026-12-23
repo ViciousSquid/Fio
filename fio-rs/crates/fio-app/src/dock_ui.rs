@@ -61,7 +61,21 @@ impl App {
         if self.playing() {
             // Play takes the whole window (the 3D view), as before docks.
             self.ui.scene_visible = true;
-            self.view3d(ui, full);
+            let Some((game, console)) = self.ui.docks.play_split(full) else {
+                self.view3d(ui, full);
+                return;
+            };
+            self.view3d(ui, game);
+            let between = Rect::from_min_max(pos2(full.min.x, game.max.y), pos2(full.max.x, console.min.y));
+            let resp = ui.interact(between.expand(2.0), sid("play-console-separator"), Sense::drag());
+            if resp.hovered() || resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                ui.painter().rect_filled(between, 0.0, crate::qt::p().accent.gamma_multiply(0.6));
+            }
+            if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.dragged()) {
+                self.ui.docks.console_frac = ((full.max.y - p.y) / full.height()).clamp(0.1, 0.9);
+            }
+            self.pinned_console(ui, console);
             return;
         }
         self.ui.scene_visible = self.ui.docks.is_showing(DockId::View3D);

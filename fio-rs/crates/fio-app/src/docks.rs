@@ -138,6 +138,10 @@ pub struct Docks {
     pub expanded: bool,
     /// What the user chose for it, and the sizes dragged to there.
     pub navigation: Wide,
+    /// The Debug Console stays in view in Play, under the game.
+    pub console_pinned: bool,
+    /// Its share of the height there.
+    pub console_frac: f32,
 }
 
 /// The Navigation tab's size, kept with the arrangement: expanded or shrunk
@@ -286,11 +290,28 @@ impl Docks {
             cross: [0.5; 2],
             expanded: false,
             navigation: Wide::default(),
+            console_pinned: false,
+            console_frac: 0.3,
         };
         for a in AREAS {
             d.current[a as usize] = d.tabs(a).first().copied();
         }
         d
+    }
+
+    /// Play's window split for the pinned console: the game's part, and the
+    /// console's under it. None when it is not pinned.
+    pub fn play_split(&self, full: Rect) -> Option<(Rect, Rect)> {
+        if !self.console_pinned {
+            return None;
+        }
+        let least = MIN_AREA.min(full.height() * 0.5);
+        let h = (full.height() * self.console_frac).clamp(least, full.height() - least).round();
+        let y = full.max.y - h;
+        Some((
+            Rect::from_min_max(full.min, pos2(full.max.x, y - SEPARATOR)),
+            Rect::from_min_max(pos2(full.min.x, y), full.max),
+        ))
     }
 
     pub fn get(&self, id: DockId) -> Option<&Dock> {
@@ -652,6 +673,8 @@ impl Docks {
 pub const LAYOUT_SECTION: &str = "Layout";
 pub const SCENE_COLLAPSED_KEY: &str = "scene_hierarchy_collapsed";
 pub const SCENE_WIDTH_KEY: &str = "scene_hierarchy_width";
+const CONSOLE_PINNED_KEY: &str = "console_pinned";
+const CONSOLE_HEIGHT_KEY: &str = "console_height";
 pub const DOCKS_KEY: &str = "docks";
 /// The Hammer-inspired layout's own arrangement: as `docks`, and with where
 /// the cross is and whether Scene is folded (1) after its fractions.
@@ -787,6 +810,12 @@ impl Docks {
         if let Some(t) = get_ini(text, LAYOUT_SECTION, TOOLBAR_KEY).and_then(|v| ToolbarPlace::parse(&v)) {
             self.toolbar = t;
         }
+        if let Some(b) = get_ini(text, LAYOUT_SECTION, CONSOLE_PINNED_KEY).and_then(|v| parse_bool(&v)) {
+            self.console_pinned = b;
+        }
+        if let Some(f) = get_ini(text, LAYOUT_SECTION, CONSOLE_HEIGHT_KEY).and_then(|v| v.trim().parse::<f32>().ok()).filter(|f| f.is_finite()) {
+            self.console_frac = f.clamp(0.1, 0.9);
+        }
         let folded = get_ini(text, LAYOUT_SECTION, SCENE_COLLAPSED_KEY).and_then(|v| parse_bool(&v));
         if let Some(b) = folded.filter(|_| self.layout == ViewLayout::Radiant) {
             self.scene_collapsed = b;
@@ -806,6 +835,8 @@ impl Docks {
         };
         let t = set_ini(&t, LAYOUT_SECTION, SCENE_WIDTH_KEY, &format!("{}", self.scene_w.round() as i64));
         let t = set_ini(&t, LAYOUT_SECTION, TOOLBAR_KEY, &self.toolbar.to_value());
+        let t = set_ini(&t, LAYOUT_SECTION, CONSOLE_PINNED_KEY, if self.console_pinned { "True" } else { "False" });
+        let t = set_ini(&t, LAYOUT_SECTION, CONSOLE_HEIGHT_KEY, &format!("{:.3}", self.console_frac));
         let t = set_ini(&t, LAYOUT_SECTION, self.navigation_key(), &self.navigation.to_value());
         set_ini(&t, LAYOUT_SECTION, self.docks_key(), &self.to_value())
     }
@@ -814,6 +845,27 @@ impl Docks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pinned_console_shares_plays_window_and_is_remembered() {
+        let full = Rect::from_min_max(pos2(3.0, 40.0), pos2(1233.0, 756.0));
+        let mut d = Docks::new(ViewLayout::Radiant);
+        assert_eq!(d.play_split(full), None);
+        d.console_pinned = true;
+        for frac in [0.1, 0.3, 0.9] {
+            d.console_frac = frac;
+            let (game, console) = d.play_split(full).unwrap();
+            assert_eq!((game.min, console.max), (full.min, full.max));
+            assert_eq!(console.min.y - game.max.y, SEPARATOR);
+            assert!(game.height() >= MIN_AREA - SEPARATOR && console.height() >= MIN_AREA, "{frac}");
+        }
+        d.console_frac = 0.45;
+        let mut e = Docks::new(ViewLayout::Hammer);
+        e.load_ini(&d.store_ini("; mine\n"));
+        assert!(e.console_pinned && e.console_frac == 0.45);
+        e.load_ini("[Layout]\nconsole_pinned = no\nconsole_height = nan\n");
+        assert!(!e.console_pinned && e.console_frac == 0.45);
+    }
 
     #[test]
     fn toolbar_place_drops_and_round_trips() {

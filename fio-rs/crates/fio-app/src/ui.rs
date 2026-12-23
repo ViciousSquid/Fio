@@ -1164,6 +1164,8 @@ impl App {
                 } else if !self.ui.console_overlay {
                     // The mouse was freed (focus went elsewhere): take it back.
                     self.want_grab = true;
+                } else if self.console_held() {
+                    self.close_console_overlay();
                 }
             }
             self.nav_play_view(ui, one);

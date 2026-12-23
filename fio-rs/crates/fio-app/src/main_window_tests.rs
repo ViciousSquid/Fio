@@ -9,7 +9,8 @@ use fio_world::ObjectRef;
 
 const MAP: &str = r#"{"version": 5, "brushes": [
   {"id": "near", "name": "near", "pos": [0, 0, 200], "size": [64, 64, 64]},
-  {"id": "far", "name": "far", "pos": [0, 0, 600], "size": [64, 64, 64]}], "things": []}"#;
+  {"id": "far", "name": "far", "pos": [0, 0, 600], "size": [64, 64, 64]}], "things": [
+  {"type": "playerstart", "pos": [900, 0, 900], "properties": {"type": "playerstart", "name": "start", "primary": true}}]}"#;
 
 struct Window {
     app: App,
@@ -29,6 +30,7 @@ impl Window {
         let ctx = egui::Context::default();
         crate::qt::install_fonts(&ctx, &root, 9.0);
         let mut w = Window { app: headless_app(ed, dir), ctx, time: 0.0 };
+        w.app.egui_ctx = w.ctx.clone();
         w.frame(vec![]);
         w.frame(vec![]);
         w
@@ -153,4 +155,122 @@ fn the_layout_keys_are_the_settings_own() {
     let rows = crate::ui::menus::key_rows(&w.app.ui.settings.prefs);
     let key = |what: &str| rows.iter().find(|r| r.2 == what).map(|r| r.1.as_str());
     assert_eq!((key("Restore Layout"), key("Save Layout")), (Some("Ctrl+Alt+L"), Some("Ctrl+Shift+S")));
+}
+
+/// The console pinned: under the game in Play, which has less room; it is
+/// typed in once it is asked for, and the game goes on after.
+#[test]
+fn a_pinned_console_stays_in_view_in_play() {
+    let mut w = Window::new("pin");
+    let click = |w: &mut Window, p: egui::Pos2| {
+        w.frame(vec![Event::PointerMoved(p)]);
+        for pressed in [true, false] {
+            w.frame(vec![Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+        }
+    };
+    w.app.ui.console_tab = true;
+    w.frame(vec![]);
+    let place = |w: &Window, what: &str| w.app.console_log.places[what];
+    let docked = place(&w, "pin");
+    let docked_line = place(&w, "line");
+    click(&mut w, docked.center());
+    assert!(w.app.ui.docks.console_pinned);
+
+    w.app.toggle_play();
+    assert!(w.app.playing(), "{:?}", w.app.ui.console.entries().back().map(|e| e.plain()));
+    w.frame(vec![]);
+    let (pin, line) = (place(&w, "pin"), place(&w, "line"));
+    assert!(pin != docked && line.min.y > 700.0 && line.width() > 1200.0, "{pin:?} {line:?}");
+    assert!(!w.app.ui.console_overlay, "the game has the keys");
+    // The console key: it is typed in, line after line.
+    w.app.toggle_console();
+    w.frame(vec![]);
+    for (text, cheap) in [("r_waterquality cheap", true), ("r_waterquality expensive", false)] {
+        w.frame(vec![Event::Text(text.into())]);
+        w.key(Key::Enter, Modifiers::NONE, false);
+        assert_eq!((w.app.scene.water_cheap, w.app.ui.console_overlay), (cheap, true), "{text}");
+    }
+    // A click in the game gives it back; one in the line asks for it.
+    click(&mut w, pos2(600.0, 300.0));
+    assert!(!w.app.ui.console_overlay);
+    click(&mut w, line.center());
+    assert!(w.app.ui.console_overlay);
+    w.app.close_console_overlay();
+    w.frame(vec![]);
+    assert!(!w.app.ui.console_overlay, "let go of");
+    // Paused, its tabs are there to choose from, and the console to type in.
+    w.app.open_pause();
+    w.frame(vec![]);
+    let tab = |y: f32| pos2(16.0, y);
+    click(&mut w, tab(pin.min.y + 20.0));
+    assert!(!w.app.ui.console_tab && w.app.pause.is_some(), "Properties");
+    w.app.toggle_console();
+    w.frame(vec![]);
+    assert!(w.app.ui.console_tab && w.app.ui.console_overlay, "the key brings the console");
+    w.app.close_pause();
+    w.frame(vec![]);
+    assert!(!w.app.ui.console_overlay);
+    // The edge between is dragged.
+    let was = w.app.ui.docks.console_frac;
+    let sep = pos2(600.0, pin.min.y - 32.0);
+    w.frame(vec![Event::PointerMoved(sep)]);
+    w.frame(vec![Event::PointerButton { pos: sep, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for y in [sep.y - 50.0, sep.y - 100.0] {
+        w.frame(vec![Event::PointerMoved(pos2(600.0, y))]);
+    }
+    w.frame(vec![Event::PointerButton { pos: pos2(600.0, sep.y - 100.0), button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert!(w.app.ui.docks.console_frac > was + 0.08);
+    // Kiosk mode has the whole window for the game.
+    w.app.kiosk.on = true;
+    assert!(!w.app.console_held());
+    w.app.kiosk.on = false;
+    // Play over, the console is back in its dock, its own size again; and
+    // Play once more has it long.
+    w.app.toggle_play();
+    w.frame(vec![]);
+    w.frame(vec![]);
+    assert!(!w.app.playing() && w.app.ui.docks.console_pinned);
+    assert_eq!((place(&w, "pin"), place(&w, "line")), (docked, docked_line));
+    w.app.toggle_play();
+    w.frame(vec![]);
+    assert!(place(&w, "line").width() > 1200.0);
+    // Unpinned, Play is as it was.
+    let pin = {
+        w.frame(vec![]);
+        place(&w, "pin")
+    };
+    click(&mut w, pin.center());
+    assert!(!w.app.ui.docks.console_pinned);
+}
+
+/// What the page says of a LogicState in Play is what it holds now, and
+/// nothing on it can be changed.
+#[test]
+fn the_pinned_panel_shows_a_logicstates_live_values() {
+    let mut w = Window::new("pin-live");
+    let state = r#"{"type":"logic_state","pos":[0,40,0],"properties":{"type":"logic_state","name":"store","initial_data":{"score":0}}}"#;
+    let map = MAP.replace("\"things\": [", &format!("\"things\": [{state}, "));
+    let path = w.app.root.join("maps/live.json");
+    std::fs::write(&path, map).unwrap();
+    let project = fio_sim::assets::default_project_root();
+    w.app.ed = Editor::open(&path, fio_editor::default_registry(Some(&project)), fio_entities::EntityContext::deterministic()).unwrap();
+    let store = ObjectRef::Thing(w.app.ed.world.things.handle(0));
+    w.app.ed.selection = vec![store];
+    w.app.ui.docks.console_pinned = true;
+    w.app.toggle_play();
+    w.app.ui.console_tab = false;
+    w.frame(vec![]);
+    let score = |w: &Window| w.app.page.form.live.as_ref().and_then(|l| l.iter().find(|(k, _)| *k == "score").map(|(_, v)| fio_logic::values::format_value(v)));
+    assert_eq!(score(&w).as_deref(), Some("0"));
+    w.app.session.as_mut().unwrap().fire_input(&mut w.app.ed.world, "store", "SetValue", "score=5");
+    w.frame(vec![]);
+    assert_eq!(score(&w).as_deref(), Some("5"));
+    let before = w.app.ed.world.to_level();
+    for y in (700..990).step_by(24) {
+        for pressed in [true, false] {
+            w.frame(vec![Event::PointerMoved(pos2(400.0, y as f32)), Event::PointerButton { pos: pos2(400.0, y as f32), button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+        }
+    }
+    w.app.sim_home();
+    assert_eq!(w.app.ed.world.to_level(), before);
 }

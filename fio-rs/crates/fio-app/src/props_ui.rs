@@ -55,7 +55,7 @@ pub(crate) struct Page {
     base: Option<Map>,
     /// The brush's kind tabs, beside their titles in `tabs`.
     kinds: Vec<BrushTab>,
-    form: crate::forms_ui::FormState,
+    pub(crate) form: crate::forms_ui::FormState,
     curve: bool,
     /// "Light volume" was ticked: the brush is to be replaced by one.
     to_light_volume: bool,
@@ -116,19 +116,35 @@ impl App {
             ui.label(if self.ed.selection.is_empty() { "Nothing selected" } else { "?" });
             return;
         };
+        // In Play the page only shows, live values and all.
+        let playing = self.playing();
+        if playing {
+            let live = self.live_state(o);
+            if live != self.page.form.live {
+                self.page.form.live = live;
+                self.page.form.bufs.retain(|k, _| !k.starts_with("kv:"));
+            }
+        }
         let mut edits = Vec::new();
-        self.page_header(ui, &mut edits);
+        if playing {
+            ui.add_enabled_ui(false, |ui| self.page_header(ui, &mut edits));
+        } else {
+            self.page_header(ui, &mut edits);
+        }
         // A clip / nodraw brush or a collision piece: its section above the
         // tabs (`_add_solid_tool_section`).
         let mut solid = None;
         if matches!(o, ObjectRef::Brush(_)) {
             if let Some(b) = self.page.brush.take() {
-                solid = self.solid_tool_section(ui, &b);
+                solid = if playing { None } else { self.solid_tool_section(ui, &b) };
                 self.page.brush = Some(b);
             }
         }
         ui.add_space(4.0);
         self.page_tabs(ui);
+        if playing {
+            ui.disable();
+        }
         ui.add_space(6.0);
         let tab = self.page.tab;
         // A Prop's Collision rows, as its working copy has it now.
@@ -351,7 +367,7 @@ impl App {
         };
         let target = self.ed.primary().and_then(|o| Some((o, rev_of(self, o)?)));
         let new_object = target.map(|t| t.0) != self.page.target.map(|t| t.0);
-        if new_object && target.is_some() {
+        if new_object && target.is_some() && !self.playing() {
             // Python's panel fills an entity's defaults when it shows it.
             self.edit_now(Command::ShowInPanel);
         }

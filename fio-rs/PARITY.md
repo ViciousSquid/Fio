@@ -271,8 +271,9 @@ looked at in both. Closed then:
 
 **Different, and known:**
 
-* **Play has the whole window.** Python keeps its panels beside the view, in all but kiosk mode. So a LogicState's live
-  values, which the property page can show, are out of sight. The owner's to decide.
+* **Play has the whole window**, or with the console pinned (owner, 2026-12-23) all but a strip under the game with the
+  Properties and Console tabs (`Docks::play_split`, `App::pinned_console`). Properties only shows there, live values and
+  all. Python keeps all its panels beside the view, in all but kiosk mode.
 * **Panels and tool windows stay inside the main window**; Python's can be dragged out, to a second monitor.
 * **Python's command-line tools** have no Rust version: `fio_to_map.py`, `export_legacy_map.py`, `make_material_maps.py`,
   `procedural_map_gen.py`, `pack_assets.py`, `inside_outside*.py`, `nodraw_outside.py`.

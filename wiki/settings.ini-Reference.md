@@ -174,6 +174,8 @@ Written when the layout is saved (**View > Save Layout**, or closing Fio). See [
 | `docks` | | — | *New in 4.0.* Where each panel is, whether it shows, and the sizes between them |
 | `toolbar` | | right | *New in 4.0.* Where the toolbar is: right, top, bottom, or floating at a place |
 | `window` | | maximised | *New in 4.0.* The window's width, height, left and top in pixels, then `max` (maximised) or `own` |
+| `console_pinned` | | `False` | *New in 4.0.* The console stays in view in Play ([Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)) |
+| `console_height` | | `0.3` | *New in 4.0.* Its share of the height there, `0.1` to `0.9` |
 | `navigation`, `navigation_hammer` | | expanded | *New in 4.0.* The Navigation tab's size in the Radiant and the Hammer layout: `expanded` or `shrunk`, then the three sizes dragged to (`-` where none was) |
 | `scene_hierarchy_collapsed` | `False` | `False` | Whether the [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy) dock is collapsed |
 | `scene_hierarchy_width` | `150` | `200` | Its width in pixels |

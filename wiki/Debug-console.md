@@ -17,6 +17,15 @@ The Debug Console is Fio's log viewer and command line. It shows every message o
 
 Entering Play switches the dock to the Console tab, and leaving it goes back to the tab you were on. The console is always there: 3.6's **Always Show IO Debug Console** setting is gone.
 
+### Pinning it in Play
+
+*New in 4.0.* The pin at the left of the console's top row keeps the console in view while you play. The game's picture is made shorter, and the console sits under it, with its **Properties** and **Console** tabs. Drag the edge between them to choose the height. The pin and the height are remembered. The pin is upright on orange when it is on, and a leaning outline when it is off.
+
+* **To type**, press the console key. The mouse is freed, and the console keeps the keyboard from one command to the next. Esc, the console key or a click in the game goes back to playing.
+* **To change tab**, pause the game (Esc) or press the console key, then click the tab.
+* **Properties** shows the object that was selected when you pressed Play, as it is now: a [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)'s values change as the game changes them. Nothing on it can be edited in Play.
+* [Kiosk mode](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation) gives the game the whole window, pinned or not.
+
 ### The console key
 
 The console key is the physical key below Escape, whatever character the keyboard layout prints on it. It toggles the console even while a text field or the pause menu has focus, and never types a character.

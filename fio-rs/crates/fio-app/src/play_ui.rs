@@ -119,6 +119,9 @@ impl App {
         if self.pause.take().is_none() {
             return;
         }
+        if self.ui.console_overlay && self.console_held() {
+            self.close_console_overlay();
+        }
         if std::mem::take(&mut self.pause_fx.asked) {
             self.pause_fx.no = Some((Instant::now(), false));
         }

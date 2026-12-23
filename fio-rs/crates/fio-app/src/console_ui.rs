@@ -290,6 +290,27 @@ fn paint_copy(p: &egui::Painter, r: Rect, faint: f32) {
     p.circle_filled(at + vec2(8.0, 4.6), 1.0, c);
 }
 
+/// A drawing pin: solid and upright when it holds, a leaning outline when
+/// it does not.
+fn paint_pin(p: &egui::Painter, c: egui::Pos2, held: bool, colour: Color32) {
+    let turn = egui::emath::Rot2::from_angle(if held { 0.0 } else { std::f32::consts::FRAC_PI_4 });
+    let at = |x: f32, y: f32| c + turn * vec2(x, y);
+    if !held {
+        let line = Stroke::new(1.5, colour);
+        p.add(egui::Shape::closed_line(
+            vec![at(-4.0, -8.0), at(4.0, -8.0), at(2.6, -5.0), at(2.6, -1.0), at(5.5, 2.5), at(-5.5, 2.5), at(-2.6, -1.0), at(-2.6, -5.0)],
+            line,
+        ));
+        p.line_segment([at(0.0, 2.5), at(0.0, 9.0)], line);
+        return;
+    }
+    let shape = |v: Vec<egui::Pos2>| egui::Shape::convex_polygon(v, colour, Stroke::NONE);
+    p.add(shape(vec![at(-4.5, -8.0), at(4.5, -8.0), at(4.5, -5.5), at(-4.5, -5.5)]));
+    p.add(shape(vec![at(-2.8, -5.5), at(2.8, -5.5), at(2.8, -0.5), at(-2.8, -0.5)]));
+    p.add(shape(vec![at(-2.8, -0.5), at(2.8, -0.5), at(6.0, 2.5), at(-6.0, 2.5)]));
+    p.line_segment([at(0.0, 2.5), at(0.0, 9.0)], Stroke::new(1.6, colour));
+}
+
 /// What a click in the log asked for.
 enum Click {
     Link(Link),
@@ -379,11 +400,13 @@ impl App {
         let empty_w = qt::text_width(ui, "Filter Empty", &font) + 32.0;
         let button_w = 52.0f32.max(qt::text_width(ui, "Clear", &font) + 16.0);
         let rest_w = empty_w + 8.0 + 2.0 * button_w + 8.0;
-        let combo_room = r.width() - label_w - 8.0;
+        // (The pin comes first, at the left.)
+        let lead = row_h + 8.0;
+        let combo_room = r.width() - lead - label_w - 8.0;
         let two = combo_room - rest_w - 8.0 < 90.0;
         let combo_w = 200.0f32.min(if two { combo_room } else { combo_room - rest_w - 8.0 }).max(40.0);
         let bar = Rect::from_min_size(r.min, vec2(r.width(), if two { row_h * 2.0 + 4.0 } else { row_h }));
-        ui.painter().text(pos2(bar.min.x, bar.min.y + row_h * 0.5), Align2::LEFT_CENTER, "Filter:", qt::bold(ui), Color32::from_gray(0x88));
+        ui.painter().text(pos2(bar.min.x + lead, bar.min.y + row_h * 0.5), Align2::LEFT_CENTER, "Filter:", qt::bold(ui), Color32::from_gray(0x88));
         let mut labels: Vec<&str> = CATEGORY_COLORS.iter().map(|(c, _)| *c).collect();
         labels.sort_unstable();
         labels.insert(0, "All");
@@ -395,7 +418,7 @@ impl App {
             (None, Some(f)) => labels.iter().position(|l| l == f).unwrap_or(0),
             (None, None) => 0,
         };
-        let combo = Rect::from_min_size(pos2(bar.min.x + label_w + 8.0, bar.min.y), vec2(combo_w, row_h));
+        let combo = Rect::from_min_size(pos2(bar.min.x + lead + label_w + 8.0, bar.min.y), vec2(combo_w, row_h));
         if qt::combo(ui, combo, ui.scope_id().with("console-filter"), &mut current, &labels) {
             self.ui.console.filter = (current > 0).then(|| labels[current].to_string());
             self.ui.console.entity = None;
@@ -423,6 +446,9 @@ impl App {
             self.ui.console.clear();
         }
         let burger = place(button_w);
+        let pin = Rect::from_min_size(bar.min, vec2(row_h, row_h));
+        #[cfg(test)]
+        self.console_log.places.insert("pin", pin);
         #[cfg(test)]
         self.console_log.places.insert("filter", burger);
         let open = self.ui.console.hide_open;
@@ -437,11 +463,22 @@ impl App {
         if resp.clicked() {
             self.ui.console.hide_open = !open;
         }
+        let pinned = self.ui.docks.console_pinned;
+        let resp = ui.interact(pin, ui.scope_id().with("console-pin"), Sense::click()).on_hover_text(if pinned { "Pinned: the console stays in view in Play. Click to unpin." } else { "Not pinned. Click to keep the console in view in Play." });
+        let p = ui.painter();
+        p.rect_filled(pin, 0.0, if pinned { q.accent } else if resp.hovered() { q.sub_button_hover } else { q.field });
+        paint_pin(p, pin.center(), pinned, if pinned { Color32::BLACK } else { q.text });
+        if resp.clicked() {
+            self.ui.docks.console_pinned = !pinned;
+            self.request_redraw();
+        }
         // The command line, at the foot, after its "]".
         let foot = Rect::from_min_max(pos2(r.min.x, r.max.y - row_h), r.max);
         let prompt = FontId::new(14.0, FontFamily::Name("mono-bold".into()));
         ui.painter().text(pos2(foot.min.x + 1.0, foot.center().y), Align2::LEFT_CENTER, "]", prompt, rgb(ECHO_COLOR));
         let input = Rect::from_min_max(pos2(foot.min.x + 14.0, foot.min.y), foot.max);
+        #[cfg(test)]
+        self.console_log.places.insert("line", input);
         // The log between, and the filter column at its right.
         let mut log = Rect::from_min_max(pos2(r.min.x, bar.max.y + 4.0), pos2(r.max.x, foot.min.y - 4.0));
         if open && log.height() > 8.0 {
@@ -455,13 +492,65 @@ impl App {
             ui.painter().rect_stroke(log, 0.0, Stroke::new(1.0, LOG_BORDER), egui::StrokeKind::Inside);
             self.console_log_view(ui, log);
         }
-        let id = ui.scope_id().with("console-input");
+        let id = if self.playing() { play_console_id() } else { ui.scope_id().with("console-input") };
         if self.console_line(ui, input, id, INPUT_HINT, Some(q.field)) {
             ui.memory_mut(|m| m.request_focus(id));
         }
         if std::mem::take(&mut self.console_focus) {
             ui.memory_mut(|m| m.request_focus(id));
         }
+    }
+
+    /// Play's pinned panel, under the game: the dock's Properties and Console
+    /// tabs, to choose between while the pointer is free (the game is
+    /// paused, or the console asked for). Properties only shows: what Play
+    /// has now of the object selected. The console has the keyboard once it
+    /// is asked for (its key, or a click in its line) and keeps it from one
+    /// line to the next; Esc, the key again or a click in the game give it
+    /// back.
+    pub(crate) fn pinned_console(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let q = qt::p();
+        ui.painter().rect_filled(r, 0.0, q.window);
+        let title = Rect::from_min_size(r.min, vec2(r.width(), 24.0));
+        ui.painter().rect_filled(title, 0.0, q.card);
+        let paused = self.pause.is_some();
+        let hint = match (self.ui.console_overlay, paused) {
+            (true, true) => "Esc goes back to the menu",
+            (true, false) => "Esc goes back to the game",
+            (false, true) => "Click a tab, or in the console",
+            _ => "Esc pauses · the console key types here",
+        };
+        ui.painter().text(title.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, hint, qt::font(ui), q.dim);
+        let body = Rect::from_min_max(pos2(r.min.x, title.max.y), r.max).shrink(6.0);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            ui.set_clip_rect(body);
+            let mut tab = usize::from(self.ui.console_tab);
+            let was = tab;
+            let w = qt::vertical_tab_bar_in(ui, body.min, ui.scope_id().with("play-tabs"), &["Properties", "Console"], &mut tab, body.height());
+            if tab != was {
+                self.ui.console_tab = tab == 1;
+                self.ui.console.scroll_to_end = true;
+                self.request_redraw();
+            }
+            let page = Rect::from_min_max(pos2(body.min.x + w + 6.0, body.min.y), body.max);
+            if self.ui.console_tab {
+                return self.console_panel(ui, page);
+            }
+            // (A tick may have the world: the page reads it.)
+            self.sim_home();
+            ui.scope_builder(egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))), |ui| {
+                egui::ScrollArea::vertical().id_salt("play-props").auto_shrink(false).show(ui, |ui| self.property_page(ui));
+            });
+        });
+        if !self.ui.console_overlay && ui.memory(|m| m.has_focus(play_console_id())) {
+            self.ui.console_overlay = true;
+            self.keys.clear();
+        }
+    }
+
+    /// Whether Play's console is the pinned one, not the line over the view.
+    pub(crate) fn console_held(&self) -> bool {
+        self.ui.docks.console_pinned && !self.kiosk.on
     }
 
     /// "Hide:": the boxes that hide some lines from the log.
@@ -668,7 +757,7 @@ impl App {
     /// (`_open_console_overlay`); Enter runs the line and closes it, Esc
     /// closes it.
     pub(crate) fn console_overlay(&mut self, ui: &mut egui::Ui, view: Rect) {
-        if !self.ui.console_overlay {
+        if !self.ui.console_overlay || self.console_held() {
             return;
         }
         let r = Rect::from_min_max(pos2(view.min.x, view.max.y - OVERLAY_H), view.max);
@@ -738,6 +827,7 @@ impl App {
 
     pub(crate) fn open_console_overlay(&mut self) {
         self.ui.console_overlay = true;
+        self.ui.console_tab |= self.console_held();
         self.ui.console.input.clear();
         self.ui.console.reset_history_position();
         self.console_focus = true;
