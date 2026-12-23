@@ -140,6 +140,9 @@ pub enum Field {
     /// A monster's patrol node: the path nodes it may use, the others
     /// greyed with what they want.
     PatrolNode,
+    /// A monster's navigation mesh: the one its body fits, one of the map's,
+    /// or none.
+    Navigation,
     /// A path node's Next Node: the others, not itself.
     NextNode,
     /// A camera's cutscene file (`cutscenes/*.json`).
@@ -697,6 +700,8 @@ pub fn monster_variants(kind: &str) -> &'static [&'static str] {
 pub struct Lists {
     pub nodes: Vec<(String, String)>,
     pub cutscenes: Vec<String>,
+    /// The map's navigation meshes, by UUID and name (a monster's page).
+    pub meshes: Vec<(String, String)>,
     /// What else a Spawner may spawn at: whoever set it off, the player,
     /// and every named entity ([`Lists::places`]).
     pub places: Vec<String>,
@@ -739,7 +744,7 @@ impl Lists {
             }
         }
         let items = Items::of(world.level_value("items"));
-        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items, places: Vec::new() }
+        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items, places: Vec::new(), meshes: Vec::new() }
     }
 
     pub fn places(world: &fio_world::World) -> Vec<String> {
@@ -1659,6 +1664,7 @@ pub const MONSTER_AI: &[Field] = &[
                     Field::Choice { key: "patrol_mode", label: "Patrol Mode", items: PATROL_MODES, default: "loop", tip: "" },
                 ],
             },
+            Field::Navigation,
             Field::Check {
                 key: "portal_aware",
                 label: "Portal awareness",
@@ -2037,6 +2043,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::Inventory => out.push("inventory"),
             Field::MonsterType => out.extend(["monster_type", "variant", "helmet", "tint"]),
             Field::PatrolNode => out.push("patrol_target"),
+            Field::Navigation => out.push(fio_nav::MONSTER_KEY),
             Field::NextNode => out.push("next_node"),
             Field::Cutscene => out.push("cutscene_file"),
             Field::Mass => out.push("physics_density"),

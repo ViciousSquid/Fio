@@ -1,0 +1,763 @@
+//! Navigation in the editor: what its bar over the 3D view (`nav_bar.rs`),
+//! its tab beside Properties and Console (`nav_panel.rs`), and its drawing
+//! and tools in the views (`nav_draw.rs`, `nav_edit.rs`) share.
+//!
+//! A map's meshes are its navigation file's (`fio_nav`), held by the editor
+//! and saved with the map. Patrols and mover paths are the map's own
+//! PathNodes (`fio_editor::paths`), shown and edited the same way: for the
+//! views, a mesh, a patrol and a mover path are each one [`Net`] of dots and
+//! lines.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::Arc;
+
+use egui::Color32;
+use fio_editor::paths::{Path, PathEdit, PathKind};
+use fio_editor::{Command, Outcome, ViewKind};
+use fio_format::ids::OsUuids;
+use fio_nav::{Fix, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
+use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::ObjectRef;
+
+use crate::App;
+
+/// Each kind has a colour of its own; a mesh has its own.
+pub(crate) const PATROL: Color32 = Color32::from_rgb(0xFF, 0xB0, 0x20);
+pub(crate) const MOVER: Color32 = Color32::from_rgb(0x26, 0xC6, 0xB0);
+pub(crate) const PORTAL: Color32 = Color32::from_rgb(0xC5, 0x8B, 0xFF);
+pub(crate) const OFFER: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x3A);
+pub(crate) const TROUBLE: Color32 = Color32::from_rgb(0xFF, 0x4B, 0x3A);
+pub(crate) const NOTE: Color32 = Color32::from_rgb(0x8D, 0x95, 0xA3);
+/// What a new mesh is given, in turn: none of the colours above.
+const NEW_MESH: [[u8; 3]; 6] = [[92, 124, 250], [120, 220, 255], [240, 240, 240], [255, 150, 170], [60, 180, 75], [185, 150, 120]];
+
+/// How long the map is left alone before it is looked over again (seconds).
+const SETTLE: f64 = 0.4;
+/// How far above the floor a patrol's stop is put.
+pub(crate) const STOP_UP: f64 = 40.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tool {
+    #[default]
+    Select,
+    AddNode,
+    AddLink,
+    TestRoute,
+}
+
+/// What is being edited.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum On {
+    /// A mesh, by UUID.
+    Mesh(String),
+    /// A patrol or a mover path, by the UUID of one of its stops; empty: one
+    /// that has none yet.
+    Path(PathKind, String),
+}
+
+/// A node or stop, or a link; a leg goes by the stop it leaves.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Pick {
+    Dot(String),
+    Line(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Dot {
+    pub id: String,
+    pub pos: P3,
+    pub on: bool,
+    /// A portal link starts or ends here.
+    pub portal: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Line {
+    pub id: String,
+    /// Its ends, by their place in [`Net::dots`].
+    pub a: usize,
+    pub b: usize,
+    /// It has an arrow: only from `a` to `b`.
+    pub one_way: bool,
+    pub kind: LinkKind,
+    pub on: bool,
+}
+
+/// How a net's dots are drawn: told apart without their colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shape {
+    Round,
+    Diamond,
+    Square,
+}
+
+/// A mesh, a patrol or a mover path as the views show it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Net {
+    pub on: On,
+    pub name: String,
+    pub colour: Color32,
+    pub shape: Shape,
+    pub visible: bool,
+    /// Its links are ways through the air.
+    pub flies: bool,
+    pub dots: Vec<Dot>,
+    pub lines: Vec<Line>,
+}
+
+impl Net {
+    pub fn dot(&self, id: &str) -> Option<&Dot> {
+        self.dots.iter().find(|d| d.id == id)
+    }
+
+    pub fn line(&self, id: &str) -> Option<&Line> {
+        self.lines.iter().find(|l| l.id == id)
+    }
+
+    pub fn ends(&self, l: &Line) -> (P3, P3) {
+        (self.dots[l.a].pos, self.dots[l.b].pos)
+    }
+}
+
+/// What the views are drawn from: the navigation held, and how often the
+/// map's brushes and things were seen to change.
+type Seen = (Option<usize>, u64);
+
+/// The left button is down on it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Drag {
+    /// Dots by their UUIDs and where they were; the one in hand first.
+    Dots { was: Vec<(String, P3)>, moved: bool },
+    /// A link's middle, not pulled yet.
+    Middle { line: String },
+    /// A new link from a dot to where the pointer is, or the dot it is over.
+    Link { from: String, to: P3, over: Option<String> },
+    /// A box over what is to be selected.
+    Box { from: egui::Pos2, add: bool },
+}
+
+/// A press being held: in which view (0: 3D, else 1 + the 2D view).
+#[derive(Clone, Debug)]
+pub(crate) struct Hold {
+    pub view: usize,
+    pub from: egui::Pos2,
+    /// The steps of one drag are one undo step.
+    pub run: u64,
+    pub drag: Drag,
+}
+
+/// Deleting a node in the middle of a way asks whether to join its
+/// neighbours.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Join {
+    pub mesh: String,
+    pub a: String,
+    pub b: String,
+    pub at: P3,
+}
+
+/// A right click's menu.
+#[derive(Clone, Debug)]
+pub(crate) struct Menu {
+    pub at: egui::Pos2,
+    pub pick: Pick,
+    pub place: P3,
+    pub fresh: bool,
+}
+
+/// What Play records, and what it is to be written into.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Record {
+    Mesh(String),
+    Patrol,
+}
+
+#[derive(Default)]
+pub(crate) struct NavUi {
+    /// The bar is up, and the views show navigation.
+    pub open: bool,
+    /// The Properties dock shows the Navigation tab.
+    pub tab: bool,
+    pub tool: Tool,
+    pub on: Option<On>,
+    pub picked: Vec<Pick>,
+    pub nets: Vec<Net>,
+    pub paths: Vec<Path>,
+    seen: Option<Seen>,
+    /// Hears of changed brushes and things while the bar is up.
+    cursors: Option<(Cursor, Cursor)>,
+    map_changes: u64,
+    /// Patrols and paths not shown, by their [`Path::id`].
+    pub hidden: HashSet<String>,
+    /// Stops of new mover paths that no mover takes yet: nothing in the map
+    /// says that they are for one.
+    pub for_movers: HashSet<String>,
+    pub hold: Option<Hold>,
+    pub runs: u64,
+    pub menu: Option<Menu>,
+    pub join: Option<Join>,
+    /// Test route: its ends, and the way found once both are set.
+    pub ends: Vec<P3>,
+    pub route: Option<Option<fio_nav::Route>>,
+    /// The name or number being typed in the tab, and whose.
+    pub typing: Option<(String, String)>,
+    /// The map's walls and portals, as of the brushes and things they were
+    /// read from.
+    scene: Option<(u64, Arc<Scene>)>,
+    /// What could be better, and the one pointed at.
+    pub advice: Vec<Suggestion>,
+    pub at: usize,
+    /// The note is put away until the next one is asked for.
+    pub quiet: bool,
+    work: Option<Receiver<Vec<Suggestion>>>,
+    /// What `advice` was worked out from, and since when that has changed.
+    advised: Option<Seen>,
+    changed: Option<(Seen, f64)>,
+    /// Where monsters got stuck in the last Play.
+    pub stuck: Vec<StuckSpot>,
+    /// The bar and note in the 3D view, as last drawn: presses on them are
+    /// not the view's.
+    pub covered: Vec<egui::Rect>,
+    /// The file that would not be read, which is not to be written over.
+    pub broken: Option<String>,
+    /// The navigation as the map's file has it.
+    pub filed: Option<Arc<Navigation>>,
+    /// Record as soon as Play starts.
+    pub record_next: Option<Record>,
+    /// Whether what is recorded was asked for from the bar, for the way back.
+    pub play: Option<crate::nav_play::Shown>,
+    /// Dots of the 3D view behind something, and the eye they were looked at
+    /// from.
+    pub unseen: HashMap<String, (bool, [f32; 3])>,
+    /// Where things are, as last drawn, for the tests.
+    #[cfg(test)]
+    pub places: HashMap<String, egui::Rect>,
+}
+
+pub(crate) fn rgb(c: [u8; 3]) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+pub(crate) fn path_colour(kind: PathKind) -> Color32 {
+    match kind {
+        PathKind::Patrol => PATROL,
+        PathKind::Mover => MOVER,
+    }
+}
+
+/// "1 node", "27 nodes".
+pub(crate) fn count(n: usize, one: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {one}s")
+    }
+}
+
+pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
+    let row: HashMap<&str, usize> = m.nodes.iter().enumerate().map(|(i, n)| (&*n.id, i)).collect();
+    let mut dots: Vec<Dot> = m.nodes.iter().map(|n| Dot { id: n.id.clone(), pos: n.pos, on: n.on, portal: false }).collect();
+    let mut lines = Vec::with_capacity(m.links.len());
+    for l in &m.links {
+        let (Some(&a), Some(&b)) = (row.get(&*l.a), row.get(&*l.b)) else { continue };
+        if l.kind == LinkKind::Portal {
+            (dots[a].portal, dots[b].portal) = (true, true);
+        }
+        lines.push(Line { id: l.id.clone(), a, b, one_way: l.one_way, kind: l.kind, on: l.on });
+    }
+    Net {
+        on: On::Mesh(m.id.clone()),
+        name: m.name.clone(),
+        colour: rgb(m.colour),
+        shape: Shape::Round,
+        visible: m.visible,
+        flies: m.flies(),
+        dots,
+        lines,
+    }
+}
+
+impl App {
+    /// The map's navigation; the three meshes to start with, if it has none.
+    pub(crate) fn nav_doc(&self) -> Arc<Navigation> {
+        self.ed.navigation.clone().unwrap_or_default()
+    }
+
+    /// Change it as `f` says, as one undo step (edits of one `run` are one).
+    /// Whether anything changed.
+    pub(crate) fn nav_edit(&mut self, label: &str, run: u64, f: impl FnOnce(&mut Navigation) -> bool) -> bool {
+        if let Some(why) = &self.ui.nav.broken {
+            // What cannot be read is not to be written over.
+            self.ui.status = format!("Navigation is not changed: {why}");
+            return false;
+        }
+        let mut doc = (*self.nav_doc()).clone();
+        if !f(&mut doc) {
+            return false;
+        }
+        let c = Command::Navigation { label: label.into(), to: Some(Arc::new(doc)), run };
+        matches!(self.edit_now(c), Outcome::Changed(Some(_)))
+    }
+
+    /// The same of the mesh being edited.
+    pub(crate) fn mesh_edit<T>(&mut self, label: &str, run: u64, f: impl FnOnce(&mut fio_nav::Mesh) -> Option<T>) -> Option<T> {
+        let Some(On::Mesh(id)) = self.ui.nav.on.clone() else { return None };
+        let mut out = None;
+        self.nav_edit(label, run, |nav| {
+            out = nav.mesh_mut(&id).and_then(f);
+            out.is_some()
+        });
+        out
+    }
+
+    /// Change a patrol or a mover path: the stops made.
+    pub(crate) fn path_edit(&mut self, e: PathEdit) -> Vec<String> {
+        let Outcome::Made(made) = self.edit_now(Command::Path(e)) else { return Vec::new() };
+        let t = &self.ed.world.things;
+        made.iter().filter_map(|o| if let ObjectRef::Thing(h) = o { t.row(*h).map(|r| t.ids[r].to_string()) } else { None }).collect()
+    }
+
+    pub(crate) fn nav_run(&mut self) -> u64 {
+        self.ui.nav.runs += 1;
+        // (Not 0, nor a run of another's: they count from 1.)
+        0x4e41_0000_0000 + self.ui.nav.runs
+    }
+
+    /// Tools > Navigation: the bar and the tab.
+    pub(crate) fn toggle_navigation(&mut self) {
+        let open = !self.ui.nav.open;
+        self.open_navigation(open);
+    }
+
+    pub(crate) fn open_navigation(&mut self, open: bool) {
+        let nav = &mut self.ui.nav;
+        (nav.open, nav.tab) = (open, open);
+        nav.tool = Tool::Select;
+        nav.quiet = false;
+        (nav.hold, nav.menu, nav.join, nav.route) = (None, None, None, None);
+        nav.ends.clear();
+        self.ui.docks.expanded &= open;
+        if open {
+            self.ui.docks.set_visible(fio_app::docks::DockId::Properties, true);
+            self.ui.docks.select(fio_app::docks::DockId::Properties);
+        }
+    }
+
+    /// Another tab is wanted (`by`): Navigation's makes way.
+    pub(crate) fn nav_put_by(&mut self, by: bool) {
+        if by && self.ui.nav.tab {
+            self.ui.nav.tab = false;
+            self.ui.docks.expanded = false;
+        }
+    }
+
+    /// Navigation in one view, over what the view shows.
+    pub(crate) fn nav_view(&mut self, ui: &egui::Ui, space: crate::nav_draw::Space) {
+        let now = ui.input(|i| i.time);
+        self.nav_refresh(now, ui.ctx());
+        self.nav_look(&space, ui.ctx());
+        self.nav_draw(&ui.painter_at(space.rect()), space);
+    }
+
+    /// Another map is open: read its navigation.
+    pub(crate) fn nav_map_changed(&mut self) {
+        let old = std::mem::take(&mut self.ui.nav);
+        self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, ..Default::default() };
+        let Some(path) = self.ed.path.clone() else { return };
+        match fio_nav::load(&self.root, &path) {
+            Ok(nav) => {
+                let nav = nav.map(Arc::new);
+                self.ui.nav.filed = nav.clone();
+                self.ed.navigation = nav;
+            }
+            Err(e) => {
+                self.ui.console.toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
+                self.ui.nav.broken = Some(e);
+            }
+        }
+    }
+
+    /// The map was saved as `path`: its navigation beside it. What went
+    /// wrong.
+    pub(crate) fn nav_save(&mut self, path: &std::path::Path, copied: bool) -> Option<String> {
+        if self.ui.nav.broken.is_some() && !copied {
+            return None;
+        }
+        let now = self.ed.navigation.clone();
+        if now == self.ui.nav.filed && !(copied && now.is_some()) {
+            return None;
+        }
+        // Undone to before it had any, the file says that there is none.
+        let doc = now.clone().unwrap_or_default();
+        match fio_nav::save(&self.root, path, &doc) {
+            Ok(_) => {
+                self.ui.nav.filed = now;
+                self.ui.nav.broken = None;
+                None
+            }
+            Err(e) => {
+                self.ui.console.toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
+                Some(e)
+            }
+        }
+    }
+
+    /// The navigation file's project path, as the tab's title shows it.
+    pub(crate) fn nav_file(&self) -> String {
+        let named = self.ed.path.as_ref().and_then(|p: &PathBuf| fio_nav::path_for(p));
+        named.unwrap_or_else(|| "saved with the map".into())
+    }
+
+    fn nav_seen(&mut self) -> Seen {
+        let nav = &mut self.ui.nav;
+        if !self.owner.away() {
+            let w = &mut self.ed.world;
+            let (b, t) = *nav.cursors.get_or_insert_with(|| (w.subscribe_brushes(ALL), w.subscribe_things(ALL)));
+            let still = |d: &Drained| matches!(d, Drained::Rows(r) if r.is_empty());
+            let (b, t) = (w.drain_brushes(b), w.drain_things(t));
+            nav.map_changes += u64::from(!still(&b) || !still(&t));
+        }
+        (self.ed.navigation.as_ref().map(|n| Arc::as_ptr(n) as usize), nav.map_changes)
+    }
+
+    /// The nets as the map has them now, and the suggestions for it once it
+    /// has been left alone for a moment.
+    pub(crate) fn nav_refresh(&mut self, now: f64, ctx: &egui::Context) {
+        if self.owner.away() {
+            return;
+        }
+        let seen = self.nav_seen();
+        if self.ui.nav.seen != Some(seen) {
+            self.read_nets();
+            self.ui.nav.seen = Some(seen);
+        }
+        self.advise(seen, now, ctx);
+    }
+
+    pub(crate) fn read_nets(&mut self) {
+        let doc = self.nav_doc();
+        let mut nets: Vec<Net> = doc.meshes.iter().map(mesh_net).collect();
+        let mut paths = fio_editor::paths::paths(&self.ed.world);
+        // One of a single stop with nobody on it is a path while it is made.
+        if let Some(On::Path(kind, id)) = &self.ui.nav.on {
+            if !id.is_empty() && !paths.iter().any(|p| p.stop(id).is_some()) {
+                paths.extend(self.lone_stop(*kind, id));
+            }
+        }
+        let nav = &mut self.ui.nav;
+        for p in &mut paths {
+            if p.users.is_empty() && p.stops.iter().any(|s| nav.for_movers.contains(&s.id)) {
+                p.kind = PathKind::Mover;
+            }
+        }
+        paths.sort_by_key(|p| p.kind == PathKind::Mover);
+        for p in &paths {
+            let dots = p.stops.iter().map(|s| Dot { id: s.id.clone(), pos: s.pos, on: true, portal: false }).collect();
+            let line = |(a, b): (usize, usize)| Line { id: p.stops[a].id.clone(), a, b, one_way: true, kind: LinkKind::Walk, on: true };
+            nets.push(Net {
+                on: On::Path(p.kind, p.id().into()),
+                name: String::new(),
+                colour: path_colour(p.kind),
+                shape: if p.kind == PathKind::Patrol { Shape::Diamond } else { Shape::Square },
+                visible: !nav.hidden.contains(p.id()),
+                flies: true,
+                dots,
+                lines: p.legs().map(line).collect(),
+            });
+        }
+        nav.paths = paths;
+        for net in &mut nets {
+            if let On::Path(_, id) = &net.on {
+                let p = self.ui.nav.paths.iter().find(|p| p.id() == id);
+                net.name = p.map_or(String::new(), |p| self.path_name(p));
+            }
+        }
+        let nav = &mut self.ui.nav;
+        // What is edited, by whatever stop it was known, goes on being it.
+        nav.on = match nav.on.take() {
+            Some(On::Mesh(id)) if doc.mesh(&id).is_some() => Some(On::Mesh(id)),
+            Some(On::Path(k, id)) if id.is_empty() => Some(On::Path(k, id)),
+            Some(On::Path(_, id)) => nav.paths.iter().find(|p| p.stop(&id).is_some()).map(|p| On::Path(p.kind, p.id().into())),
+            _ => None,
+        };
+        if nav.on.is_none() {
+            nav.on = doc.meshes.first().map(|m| On::Mesh(m.id.clone()));
+        }
+        nav.nets = nets;
+        let known: HashSet<Pick> = (nav.net().into_iter())
+            .flat_map(|n| n.dots.iter().map(|d| Pick::Dot(d.id.clone())).chain(n.lines.iter().map(|l| Pick::Line(l.id.clone()))))
+            .collect();
+        nav.picked.retain(|p| known.contains(p));
+    }
+
+    fn lone_stop(&self, kind: PathKind, id: &str) -> Option<Path> {
+        let t = &self.ed.world.things;
+        let r = (0..t.len()).find(|&r| &*t.ids[r] == id && &*t.kind[r] == "pathnode")?;
+        let name = t.names[r].to_string();
+        let stop = fio_editor::paths::Stop { id: id.into(), name, thing: t.handle(r), pos: t.pos[r].to_array() };
+        Some(Path { kind, stops: vec![stop], back_to: None, users: Vec::new() })
+    }
+
+    /// Who takes a path; else its first stop.
+    pub(crate) fn path_name(&self, p: &Path) -> String {
+        let name = |o: &ObjectRef| {
+            let n = fio_editor::link::fields(&self.ed.world, *o).and_then(|p| p.get("name")?.as_str().map(str::to_string));
+            n.filter(|n| !n.is_empty()).unwrap_or_else(|| "Unnamed".into())
+        };
+        match &p.users[..] {
+            [] => p.stops.first().map_or(String::new(), |s| s.name.clone()),
+            [one] => name(one),
+            [one, rest @ ..] => format!("{} and {} more", name(one), rest.len()),
+        }
+    }
+
+    /// The map's walls, doors and portals, read again when it changed.
+    pub(crate) fn nav_scene(&mut self) -> Arc<Scene> {
+        let seen = self.nav_seen();
+        // (Not when only the navigation did.)
+        let key = seen.1;
+        if let Some((k, s)) = &self.ui.nav.scene {
+            if *k == key || self.owner.away() {
+                return s.clone();
+            }
+        }
+        let ground = self.scene.terrain.ground.source().filter(|_| !self.scene.terrain.hidden);
+        let terrain = ground.map(|s| s.set.clone() as Arc<dyn fio_physics::Terrain>);
+        let s = Arc::new(Scene::of(&self.ed.world, terrain));
+        self.ui.nav.scene = Some((key, s.clone()));
+        s
+    }
+
+    fn advise(&mut self, seen: Seen, now: f64, ctx: &egui::Context) {
+        let nav = &mut self.ui.nav;
+        if let Some(work) = &nav.work {
+            match work.try_recv() {
+                Ok(found) => {
+                    let old = nav.advice.get(nav.at).map(|s| s.key.clone());
+                    nav.at = old.and_then(|k| found.iter().position(|s| s.key == k)).unwrap_or(nav.at.min(found.len().saturating_sub(1)));
+                    nav.advice = found;
+                    nav.work = None;
+                }
+                Err(TryRecvError::Empty) => ctx.request_repaint_after_secs(0.05),
+                Err(TryRecvError::Disconnected) => nav.work = None,
+            }
+        }
+        if nav.advised == Some(seen) || nav.hold.is_some() {
+            return;
+        }
+        let first = nav.advised.is_none();
+        match nav.changed {
+            Some((was, since)) if was == seen && (now - since >= SETTLE || first) && nav.work.is_none() => {
+                (nav.advised, nav.changed) = (Some(seen), None);
+                let doc = self.nav_doc();
+                let scene = self.nav_scene();
+                let chains = fio_nav::patrols(&self.ed.world);
+                let stuck = self.ui.nav.stuck.clone();
+                let (say, hear) = std::sync::mpsc::channel();
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = say.send(fio_nav::suggest(&doc, &scene, &chains, &stuck));
+                    ctx.request_repaint();
+                });
+                self.ui.nav.work = Some(hear);
+            }
+            Some((was, _)) if was == seen => {}
+            _ => nav.changed = Some((seen, now)),
+        }
+        ctx.request_repaint_after_secs(SETTLE as f32 / 4.0);
+    }
+
+    /// The suggestion pointed at.
+    pub(crate) fn nav_told(&self) -> Option<&Suggestion> {
+        let nav = &self.ui.nav;
+        nav.advice.get(nav.at).filter(|_| nav.open && !nav.quiet && nav.picked.is_empty() && nav.tool == Tool::Select && nav.join.is_none())
+    }
+
+    /// Point at a suggestion, and show the place in every view.
+    pub(crate) fn nav_tell(&mut self, i: usize) {
+        let Some(s) = self.ui.nav.advice.get(i).cloned() else { return };
+        let on = if s.chain.is_empty() { On::Mesh(s.mesh.clone()) } else { On::Path(PathKind::Patrol, s.chain.clone()) };
+        self.nav_edit_on(on);
+        let nav = &mut self.ui.nav;
+        (nav.at, nav.quiet, nav.tool) = (i, false, Tool::Select);
+        self.nav_frame(&[s.at], 420.0);
+    }
+
+    pub(crate) fn nav_step(&mut self, by: isize) {
+        let n = self.ui.nav.advice.len();
+        if n > 0 {
+            let from = if self.nav_told().is_some() { self.ui.nav.at as isize + by } else { self.ui.nav.at as isize };
+            self.nav_tell(from.rem_euclid(n as isize) as usize);
+        }
+    }
+
+    /// Have `on` be what is edited.
+    pub(crate) fn nav_edit_on(&mut self, on: On) {
+        let nav = &mut self.ui.nav;
+        if nav.on.as_ref() != Some(&on) {
+            nav.picked.clear();
+            nav.on = Some(on);
+            nav.seen = None;
+            (nav.route, nav.join) = (None, None);
+        }
+    }
+
+    /// Carry out the suggestion pointed at.
+    pub(crate) fn nav_take(&mut self, i: usize) {
+        let Some(s) = self.ui.nav.advice.get(i).cloned() else { return };
+        let done = match &s.fix {
+            Fix::MoveStop { stop, to } => {
+                self.path_edit(PathEdit::Move { stops: vec![(stop.clone(), *to)], run: 0 });
+                true
+            }
+            Fix::AddStops { after, at } => {
+                self.path_edit(PathEdit::Add { after: after.clone(), at: at.clone() });
+                true
+            }
+            _ => self.nav_edit(s.button, 0, |nav| fio_nav::apply(nav, &s, &mut OsUuids)),
+        };
+        if done {
+            self.ui.status = format!("Navigation: {}", s.title);
+            self.nav_forget(i);
+        }
+    }
+
+    /// Not to be told again, for this map.
+    pub(crate) fn nav_ignore(&mut self, i: usize) {
+        let Some(key) = self.ui.nav.advice.get(i).map(|s| s.key.clone()) else { return };
+        let done = self.nav_edit("Ignore suggestion", 0, |nav| {
+            nav.ignored.push(key);
+            true
+        });
+        if done {
+            self.nav_forget(i);
+        }
+    }
+
+    /// Gone from the list at once; the map is looked over again after.
+    fn nav_forget(&mut self, i: usize) {
+        let nav = &mut self.ui.nav;
+        nav.advice.remove(i);
+        nav.at = nav.at.min(nav.advice.len().saturating_sub(1));
+    }
+
+    /// Bring places into the middle of every view; the 3D view looks at them
+    /// from where nothing is in the way, if there is such a place.
+    pub(crate) fn nav_frame(&mut self, places: &[P3], back: f64) {
+        let Some(first) = places.first() else { return };
+        let (mut lo, mut hi) = (*first, *first);
+        for p in places {
+            for k in 0..3 {
+                (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]));
+            }
+        }
+        let mid: P3 = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+        for (i, kind) in ViewKind::ALL.iter().enumerate() {
+            let (a1, a2) = kind.axes();
+            let least = f64::from(self.ui.view2d_least[i]);
+            let v = &mut self.ui.views[i];
+            v.center = [mid[a1], mid[a2]];
+            let wide = (hi[a1] - lo[a1]).max(hi[a2] - lo[a2]).max(1.0);
+            if least > 0.0 {
+                // As near as it is, unless that is too near or too far off.
+                v.zoom = v.zoom.clamp(0.25f64.min(least * 0.8 / wide), least * 0.8 / wide.max(80.0));
+            }
+            self.ui.framed[i] = true;
+        }
+        let far = back.max((hi[0] - lo[0]).max(hi[2] - lo[2]) * 0.9);
+        let eye = self.nav_eye(mid, far);
+        let to = fio_math::DVec3::from_array(mid) - eye;
+        self.cam.pos = [eye.x as f32, eye.y as f32, eye.z as f32];
+        self.cam.yaw = to.z.atan2(to.x) as f32;
+        self.cam.pitch = to.y.atan2((to.x * to.x + to.z * to.z).sqrt()) as f32;
+        self.request_redraw();
+    }
+
+    /// Where to look at `mid` from, `far` away: of eight ways round and a
+    /// little up, the clearest, the one nearest to how the view is turned
+    /// before the rest.
+    fn nav_eye(&mut self, mid: P3, far: f64) -> fio_math::DVec3 {
+        let f = self.cam.forward();
+        let now = f64::from(f[2]).atan2(f64::from(f[0])) + std::f64::consts::PI;
+        let from = fio_math::DVec3::new(mid[0], mid[1] + 24.0, mid[2]);
+        let mut best = (0.0, from);
+        for i in 0..8 {
+            let turn = f64::from([0, 1, -1, 2, -2, 3, -3, 4][i]) * std::f64::consts::FRAC_PI_4;
+            let a = now + turn;
+            let d = fio_math::DVec3::new(a.cos(), 0.42, a.sin()).normalize_or_zero();
+            let clear = self.surface_at(from, d).map_or(far, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, far));
+            if clear > best.0 + 40.0 || i == 0 {
+                best = (clear, from + d * clear);
+            }
+        }
+        best.1
+    }
+
+    /// A new mesh, in a colour not used yet.
+    pub(crate) fn nav_new_mesh(&mut self) {
+        let doc = self.nav_doc();
+        let colour = NEW_MESH.into_iter().find(|c| doc.meshes.iter().all(|m| m.colour != *c)).unwrap_or(NEW_MESH[doc.meshes.len() % NEW_MESH.len()]);
+        let name = (1..).map(|n| if n == 1 { "New mesh".to_string() } else { format!("New mesh {n}") });
+        let name = name.into_iter().find(|n| doc.meshes.iter().all(|m| m.name != *n)).unwrap_or_default();
+        let id = fio_format::ids::UuidSource::uuid4(&mut OsUuids);
+        let made = self.nav_edit("New mesh", 0, |nav| {
+            nav.meshes.push(fio_nav::Mesh::new(id.clone(), &name, colour, 64.0, 96.0, 18.0));
+            true
+        });
+        if made {
+            self.nav_edit_on(On::Mesh(id));
+        }
+    }
+
+    /// A new patrol or mover path: the next presses add its stops.
+    pub(crate) fn nav_new_path(&mut self, kind: PathKind) {
+        self.nav_edit_on(On::Path(kind, String::new()));
+        self.ui.nav.tool = Tool::AddNode;
+        let to = self.nav_takers(kind).len();
+        self.ui.status = match (kind, to) {
+            (PathKind::Patrol, 0) => "New patrol: press where its stops go (select a monster first to give it the patrol)".into(),
+            (PathKind::Mover, 0) => "New mover path: press where its stops go (select a mover first to give it the path)".into(),
+            _ => "Press where its stops go: what is selected takes it".into(),
+        };
+    }
+
+    /// What is selected in the map that could take a path of `kind`.
+    pub(crate) fn nav_takers(&self, kind: PathKind) -> Vec<ObjectRef> {
+        let takes = |o: &ObjectRef| fio_editor::paths::start_key(&self.ed.world, *o).is_some_and(|(k, _)| k == kind);
+        self.ed.selection.iter().copied().filter(takes).collect()
+    }
+}
+
+impl NavUi {
+    pub fn net(&self) -> Option<&Net> {
+        let on = self.on.as_ref()?;
+        self.nets.iter().find(|n| n.on == *on)
+    }
+
+    /// The patrol or mover path being edited.
+    pub fn path(&self) -> Option<&Path> {
+        match &self.on {
+            Some(On::Path(_, id)) => self.paths.iter().find(|p| p.id() == id),
+            _ => None,
+        }
+    }
+
+    pub fn dots(&self) -> Vec<String> {
+        self.picked.iter().filter_map(|p| if let Pick::Dot(id) = p { Some(id.clone()) } else { None }).collect()
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.picked.iter().filter_map(|p| if let Pick::Line(id) = p { Some(id.clone()) } else { None }).collect()
+    }
+
+    /// The map as it was last read, if it was.
+    pub fn scene_now(&self) -> Option<&Scene> {
+        self.scene.as_ref().map(|s| &*s.1)
+    }
+
+    pub fn stale(&mut self) {
+        self.seen = None;
+    }
+}

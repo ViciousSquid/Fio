@@ -854,6 +854,7 @@ dependencies = [
  "fio-json",
  "fio-logic",
  "fio-math",
+ "fio-nav",
  "fio-par",
  "fio-physics",
  "fio-prof",
@@ -915,6 +916,7 @@ dependencies = [
  "fio-json",
  "fio-logic",
  "fio-math",
+ "fio-nav",
  "fio-physics",
  "fio-world",
 ]

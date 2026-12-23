@@ -140,8 +140,13 @@ impl App {
 
     /// Where the strip is in the 3D view `view`, while it has anything to show.
     pub(crate) fn strip_rect(&self, view: Rect) -> Option<Rect> {
-        self.strip_shown()?;
-        Some(Rect::from_min_size(view.min, vec2(view.width(), HEIGHT.min(view.height()))))
+        let high = if self.nav_on() {
+            crate::nav_bar::HEIGHT
+        } else {
+            self.strip_shown()?;
+            HEIGHT
+        };
+        Some(Rect::from_min_size(view.min, vec2(view.width(), high.min(view.height()))))
     }
 
     /// The strip along `r`, and what is clicked on it.

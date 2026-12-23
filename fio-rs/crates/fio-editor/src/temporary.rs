@@ -76,7 +76,7 @@ impl Rows<'_> {
         let comes = match &c {
             Change::Insert { rec, .. } => forward.then(|| self.goes(rec)),
             Change::Remove { rec, .. } => (!forward).then(|| self.goes(rec)),
-            Change::Edit { .. } | Change::Level { .. } => None,
+            Change::Edit { .. } | Change::Level { .. } | Change::Navigation { .. } => None,
         };
         let edit = matches!(c, Change::Edit { .. });
         let (Change::Insert { row, .. } | Change::Remove { row, .. } | Change::Edit { row, .. }) =

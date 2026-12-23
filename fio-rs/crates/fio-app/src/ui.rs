@@ -218,6 +218,8 @@ pub(crate) struct UiState {
     /// The Properties dock's shown tab: the properties, else the console
     /// (the console at launch: owner, 2026-12-16; Python opens on Properties).
     pub console_tab: bool,
+    /// Navigation's bar, tab and tools (`nav_ui.rs`).
+    pub(crate) nav: crate::nav_ui::NavUi,
     /// Play's console overlay (the key below Esc) is open.
     pub console_overlay: bool,
     /// The thread that holds the disk caches under their limit, and what it
@@ -328,6 +330,7 @@ impl UiState {
             filtered_seen: None,
             console: Default::default(),
             console_tab: true,
+            nav: Default::default(),
             console_overlay: false,
             pruning: None,
             pruned: None,
@@ -615,6 +618,7 @@ impl App {
         if ui.input(|i| i.key_pressed(Key::Escape)) && egui::Popup::is_any_open(ui.ctx()) {
             return;
         }
+        self.nav_keys_pressed(ui);
         // The Decal tool's keys and the Surface Inspector's face come first.
         self.decal_keys(ui);
         self.surface_keys(ui);
@@ -843,6 +847,7 @@ impl App {
         self.ui.outline = Outline::default();
         self.logic_graph_map_changed();
         self.cutscene_map_changed();
+        self.nav_map_changed();
         self.scan_missing_files();
         // The map's model collision, read ahead in the background
         // (`warm_level_collision`): F5 finds it read.
@@ -873,6 +878,7 @@ impl App {
                 self.ui.console_mark = self.ui.console.mark();
             }
             self.ui.console_tab |= failure;
+            self.nav_put_by(failure);
         }
         self.ui.last_status = said;
     }
@@ -1137,6 +1143,7 @@ impl App {
                     self.want_grab = true;
                 }
             }
+            self.nav_play_view(ui, one);
             self.pick_wires(ui, one);
             self.draw_sysmon(ui, rect);
             self.console_overlay(ui, rect);
@@ -1169,8 +1176,15 @@ impl App {
             },
             |app, p| app.ed.nearest_3d(&crate::view3d_tools::camera(&cam, rect), [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64]).map(|n| n.0),
         );
-        self.view3d_edit(ui, rect, &resp, linking);
-        if let Some(strip) = strip {
+        let space = crate::nav_draw::Space::Deep { cam: crate::view3d_tools::camera(&cam, rect), rect };
+        let nav = self.nav_input(ui, space, &resp);
+        self.view3d_edit(ui, rect, &resp, linking || nav);
+        if nav {
+            self.nav_view(ui, space);
+            self.nav_bar(ui, Rect::from_min_size(rect.min, vec2(rect.width(), crate::nav_bar::HEIGHT.min(rect.height()))));
+            self.nav_notes(ui, space);
+            self.nav_menu(ui.ctx());
+        } else if let Some(strip) = strip {
             self.view_strip(ui, strip);
         }
     }
@@ -1301,6 +1315,9 @@ impl App {
         }
         // The tags last: over every brush, entity and handle.
         tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
+        if self.nav_on() {
+            self.nav_view(ui, crate::nav_draw::Space::Flat { view: v, kind, rect });
+        }
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
         // angle turned so far.
         if self.ed.rotate_mode {
@@ -1402,7 +1419,9 @@ impl App {
         }
         let zoom = self.ui.views[idx].zoom;
         let (a1, a2) = kind.axes();
-        let linking = self.link_over(
+        let nav = crate::nav_draw::Space::Flat { view: self.ui.views[idx], kind, rect };
+        let nav = self.nav_input(ui, nav, &resp);
+        let linking = nav || self.link_over(
             ui,
             rect,
             hovered,
@@ -1509,6 +1528,9 @@ impl App {
                 ui.close();
             }
         };
+        if self.nav_has_menu() {
+            return;
+        }
         if self.ui.menu_skip {
             // That right click put carried copies away.
             self.ui.menu_skip = ui.input(|i| i.pointer.secondary_down());

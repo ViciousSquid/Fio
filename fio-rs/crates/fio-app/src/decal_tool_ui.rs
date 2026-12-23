@@ -142,7 +142,7 @@ impl App {
 
     /// `surface_at`: the point of the brush, terrain or model a world ray
     /// meets first, and the way it faces. (Python reads its depth buffer.)
-    fn surface_at(&mut self, o: DVec3, d: DVec3) -> Option<(DVec3, DVec3)> {
+    pub(crate) fn surface_at(&mut self, o: DVec3, d: DVec3) -> Option<(DVec3, DVec3)> {
         let scene = &self.scene;
         let mut best = de::brush_surface(&self.ed.world, o, d, |r| scene.filtered.contains(&r));
         let mut take = |hit: Option<(f64, DVec3)>| {

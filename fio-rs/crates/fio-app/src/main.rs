@@ -120,6 +120,12 @@ mod logic_graph_ui;
 #[cfg(test)]
 mod logic_wizard_tests;
 mod logic_wizard_ui;
+mod nav_bar;
+mod nav_draw;
+mod nav_edit;
+mod nav_panel;
+mod nav_play;
+mod nav_ui;
 mod owner;
 mod packages_ui;
 mod page_wants;
