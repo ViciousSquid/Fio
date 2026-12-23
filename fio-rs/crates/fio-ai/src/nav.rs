@@ -60,6 +60,8 @@ const CLOSED_TICKS: u64 = 600;
 /// A mover is at its stop this near it.
 const AT_STOP: f64 = 24.0;
 const NONE: u32 = u32::MAX;
+/// No [`Nav::versions`]: the gates have changed since.
+const STALE: u64 = u64::MAX;
 
 /// What a wire does to a node or link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +191,8 @@ pub struct Nav {
     closed: Vec<(usize, u32, u64)>,
     tick: u64,
     looks: u32,
+    /// Put back from a save, and the gates not looked at since.
+    put_back: bool,
     missing: Vec<String>,
     /// Where monsters got stuck.
     pub stuck: Vec<StuckSpot>,
@@ -523,6 +527,12 @@ impl MonsterAi {
         nav.looks = LOOKS;
         // (The generation of a table that was never made is 0.)
         nav.look_at_gates(cx, self.portal_sight.generation);
+        if std::mem::take(&mut nav.put_back) {
+            // They were seen before the save: nobody looks again for them.
+            for (h, f) in nav.follows.iter_mut().filter(|(_, f)| f.version != STALE) {
+                f.version = nav.versions[usize::from(!monster_opens_doors(props(cx.world, *h)))];
+            }
+        }
         if nav.tick % 600 == 0 {
             nav.follows.retain(|h, _| cx.world.things.row(*h).is_some());
         }
@@ -1065,6 +1075,116 @@ impl MonsterAi {
             if matches!(phase, Phase::Ride | Phase::GetOff) {
                 nav.riders.push(h);
             }
+        }
+    }
+
+    /// The way of everyone who has one, as it stands, for the play to go on
+    /// after a load as it would have. ([`Self::save_navigation`] has the legs
+    /// that take more than walking.)
+    pub fn save_ways(&self, world: &World) -> Map {
+        let mut out = Map::new();
+        let Some(nav) = self.nav.as_ref().filter(|n| !n.follows.is_empty()) else { return out };
+        let t = &world.things;
+        let mut ways = Map::new();
+        for r in 0..t.len() {
+            let h = t.handle(r);
+            let Some(f) = nav.follows.get(&h).filter(|_| !t.ids[r].is_empty()) else { continue };
+            let m = &nav.doc.meshes[f.mesh];
+            let mut o = Map::new();
+            o.insert("mesh", Value::from(m.id.as_str()));
+            match &f.going {
+                Going::AsEver => {}
+                Going::Straight => drop(o.insert("straight", Value::Bool(true))),
+                Going::Route { to, by, last, .. } => {
+                    let node = |i: u32| m.nodes.get(i as usize).map_or("", |n| &n.id);
+                    let link = m.links.get(*by as usize).map_or("", |l| &l.id);
+                    for (key, id) in [("to", node(*to)), ("by", link), ("last", node(*last))] {
+                        o.insert(key, Value::from(id));
+                    }
+                }
+            }
+            for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor)] {
+                o.insert(key, Value::vec3(at));
+            }
+            if !f.asked[0].is_nan() {
+                o.insert("asked", Value::vec3(f.asked));
+            }
+            o.insert("held", Value::Float(f.held));
+            for (key, tick) in [("look", f.look), ("looked", f.looked)] {
+                o.insert(key, Value::Int(tick as i64));
+            }
+            let stale = f.version != nav.versions[usize::from(!monster_opens_doors(&t.props[r]))];
+            for (key, _) in [("counted", f.counted), ("stale", stale)].into_iter().filter(|(_, is)| *is) {
+                o.insert(key, Value::Bool(true));
+            }
+            ways.insert(&*t.ids[r], Value::Object(o));
+        }
+        out.insert("tick", Value::Int(nav.tick as i64));
+        out.insert("ways", Value::Object(ways));
+        let closed = nav.closed.iter().map(|c| Value::Array(vec![Value::from(nav.doc.meshes[c.0].links[c.1 as usize].id.as_str()), Value::Int(c.2 as i64)]));
+        if !nav.closed.is_empty() {
+            out.insert("closed", Value::Array(closed.collect()));
+        }
+        out
+    }
+
+    /// Put back what [`Self::save_ways`] gave, after
+    /// [`Self::restore_navigation`].
+    pub fn restore_ways(&mut self, world: &World, saved: &Map) {
+        let Some(nav) = self.nav.as_mut() else { return };
+        let int = |m: &Map, key: &str| m.get(key).and_then(Value::as_i64).unwrap_or(0).clamp(0, 1 << 52) as u64;
+        nav.tick = int(saved, "tick");
+        nav.put_back = true;
+        let doc = nav.doc.clone();
+        for c in saved.get("closed").and_then(Value::as_array).into_iter().flatten() {
+            let Some([Value::Str(id), Value::Int(until)]) = c.as_array().map(|c| &c[..]) else { continue };
+            let link = |m: &Mesh| m.links.iter().position(|l| *l.id == **id);
+            if let Some((mesh, link)) = doc.meshes.iter().enumerate().find_map(|(at, m)| Some((at, link(m)?))) {
+                nav.closed.push((mesh, link as u32, (*until).max(0) as u64));
+            }
+        }
+        // Where each node and link is, by UUID.
+        let places: Vec<HashMap<&str, u32>> = doc
+            .meshes
+            .iter()
+            .map(|m| m.nodes.iter().map(|n| &n.id).enumerate().chain(m.links.iter().map(|l| &l.id).enumerate()).map(|(i, id)| (id.as_str(), i as u32)).collect())
+            .collect();
+        for (id, o) in saved.get("ways").and_then(Value::as_object).into_iter().flat_map(|w| w.iter()) {
+            let (Some(ObjectRef::Thing(h)), Some(o)) = (world.lookup_id(id), o.as_object()) else { continue };
+            let text = |key: &str| o.get(key).and_then(Value::as_str).unwrap_or("");
+            let Some(mesh) = doc.meshes.iter().position(|m| m.id == text("mesh")) else { continue };
+            let place = |key: &str, most: usize| places[mesh].get(text(key)).copied().filter(|i| (*i as usize) < most);
+            let node = |key: &str| place(key, doc.meshes[mesh].nodes.len());
+            let by = place("by", doc.meshes[mesh].links.len()).unwrap_or(NONE);
+            let at = |key: &str| o.get(key).and_then(Value::as_vec3).filter(|v| v.iter().all(|c| c.is_finite()));
+            let is = |key: &str| o.get(key).is_some_and(Value::truthy);
+            let going = match nav.follows.remove(&h).map(|f| f.going) {
+                Some(leg) => leg,
+                None if is("straight") => Going::Straight,
+                None => match node("last") {
+                    // (To a node that is not there any more: it looks again.)
+                    Some(last) if text("to").is_empty() || node("to").is_some() => Going::Route { to: node("to").unwrap_or(NONE), by, last, leg: None },
+                    _ => Going::AsEver,
+                },
+            };
+            let here = pos64(world, h);
+            let look = int(o, "look").min(nav.tick + CLOSED_TICKS);
+            let held = o.get("held").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);
+            let version = if is("stale") { STALE } else { 0 };
+            let follow = Follow {
+                goal: at("goal").unwrap_or(here),
+                asked: at("asked").unwrap_or([f64::NAN; 3]),
+                seen: at("seen").unwrap_or(here),
+                mesh,
+                going,
+                look,
+                looked: int(o, "looked").min(nav.tick),
+                version,
+                anchor: at("anchor").unwrap_or(here),
+                held,
+                counted: is("counted"),
+            };
+            nav.follows.insert(h, follow);
         }
     }
 }
