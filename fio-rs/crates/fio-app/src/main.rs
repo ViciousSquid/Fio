@@ -2327,6 +2327,7 @@ fn main() {
             eprintln!("fio-app: --ticks needs a map with a PlayerStart");
             std::process::exit(1)
         };
+        s.set_navigation(&ed.world, fio_nav::load(&root, &map).ok().flatten().map(Arc::new));
         report(&s, "spawn");
         let held = Held {
             forward: walk,
