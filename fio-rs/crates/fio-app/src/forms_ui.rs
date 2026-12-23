@@ -418,23 +418,6 @@ fn inventory(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
     let shown = |name: &str| forms::CARRIED.iter().find(|k| k.0 == name).map_or(name.to_string(), |k| k.1.to_string());
     let held = b.get("inventory").and_then(Value::as_object).cloned().unwrap_or_default();
     let mut now = held.clone();
-    for (name, n) in held.iter() {
-        ui.horizontal(|ui| {
-            tick(ui);
-            label_cell(ui, &shown(name.as_str()), enabled);
-        });
-        ui.horizontal(|ui| {
-            let mut count = fio_ai::props::py_int(n).unwrap_or(1).max(1);
-            let r = ui.add_enabled(enabled, egui::DragValue::new(&mut count).range(1..=99999).speed(0.25));
-            if tip(r, "How many it begins with").changed() {
-                now.insert(name.as_str(), Value::Int(count));
-            }
-            if tip(ui.add_enabled(enabled, egui::Button::new("Remove")), "Take it out").clicked() {
-                now.remove(name.as_str());
-            }
-        });
-        ui.end_row();
-    }
     // One more: a kind Fio knows, or a name.
     label_cell(ui, "Add", enabled);
     let mut labels: Vec<&str> = forms::CARRIED.iter().map(|k| k.1).collect();
@@ -455,10 +438,29 @@ fn inventory(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, 
         ui.end_row();
         label_cell(ui, "Item name", enabled);
         ui.horizontal(|ui| {
+            let w = (room(ui) - 64.0).clamp(90.0, 150.0);
             let buf = st.bufs.entry("inventory#name".into()).or_default();
-            let r = ui.add_enabled(enabled, egui::TextEdit::singleline(buf).desired_width(150.0).hint_text("gold"));
+            let r = ui.add_enabled(enabled, egui::TextEdit::singleline(buf).desired_width(w).hint_text("gold"));
             let entered = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             add = tip(ui.add_enabled(enabled, egui::Button::new("Add")), "Put it in").clicked() || entered;
+        });
+    }
+    // What it has, under that: Add stays where it is as the list grows.
+    for (name, n) in held.iter() {
+        ui.end_row();
+        ui.horizontal(|ui| {
+            tick(ui);
+            label_cell(ui, &shown(name.as_str()), enabled);
+        });
+        ui.horizontal(|ui| {
+            let mut count = fio_ai::props::py_int(n).unwrap_or(1).max(1);
+            let r = ui.add_enabled(enabled, egui::DragValue::new(&mut count).range(1..=99999).speed(0.25));
+            if tip(r, "How many it begins with").changed() {
+                now.insert(name.as_str(), Value::Int(count));
+            }
+            if tip(ui.add_enabled(enabled, egui::Button::new("Remove")), "Take it out").clicked() {
+                now.remove(name.as_str());
+            }
         });
     }
     if add {

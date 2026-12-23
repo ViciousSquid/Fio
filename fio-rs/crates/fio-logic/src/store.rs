@@ -23,8 +23,9 @@ use crate::values::{
     save_store, toggled, type_of, Num, StateMap, StateValue,
 };
 
-/// `LogicState.MAX_PAIRS`.
-pub const MAX_PAIRS: usize = 25;
+/// The most keys a store holds unless its `capacity` says. Rust-only (owner,
+/// 23 Dec): `LogicState.MAX_PAIRS` is 25.
+pub const MAX_PAIRS: usize = 100;
 /// `LogicState.OBJECT_KEY_PREFIX`.
 pub const OBJECT_KEY_PREFIX: &str = "@";
 /// `LogicState.MISSING`: the sentinel string a missing key reads as.

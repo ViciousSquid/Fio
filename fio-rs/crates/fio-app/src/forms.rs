@@ -2111,8 +2111,8 @@ pub use fio_sim::decal_text::{font_name, font_names, font_names_cached, FONTS};
 /// The LogicState editor, in a teal box with no title.
 pub const LOGIC_STATE: &[Field] = &[Field::Group { title: "", colour: [0x26, 0xA6, 0x9A], fields: &[Field::KeyValue] }];
 
-/// `LogicState.MAX_PAIRS`: a store's capacity unless it says.
-pub const MAX_PAIRS: i64 = 25;
+/// A store's capacity unless it says.
+pub const MAX_PAIRS: i64 = fio_logic::store::MAX_PAIRS as i64;
 
 /// `LogicState.capacity`.
 pub fn capacity(p: &Map) -> i64 {

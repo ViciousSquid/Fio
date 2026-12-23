@@ -386,9 +386,8 @@ fn replay_state_io(doc: &Value) -> Result<Tally, String> {
         let mut io = IoManager::new();
         register_all_input_handlers(&mut io);
         let mut extra = vec![("store_name", s("world"))];
-        if let Some(n) = capacity {
-            extra.push(("capacity", Value::Int(n)));
-        }
+        // Python's own capacity unless the case says; ours is 100.
+        extra.push(("capacity", Value::Int(capacity.unwrap_or(25))));
         let e = host.logic_state("world", &extra);
 
         let mut problems = Vec::new();
