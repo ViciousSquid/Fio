@@ -8,6 +8,7 @@ use std::path::Path;
 
 /// The folders `doc`'s full paths may start with: the project's and the
 /// user's own for it, as given and with links followed.
+#[derive(Debug)]
 pub struct OwnPaths(Vec<String>);
 
 impl OwnPaths {

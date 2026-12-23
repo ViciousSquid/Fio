@@ -420,8 +420,8 @@ fn has_ext(name: &str, exts: &[&str]) -> bool {
 
 /// The loose names in a folder (`os.listdir`).
 fn loose_listdir(index: &AssetIndex, folder: &str) -> Vec<String> {
-    std::fs::read_dir(index.root().join(folder))
-        .map(|rd| rd.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).collect())
+    std::fs::read_dir(fio_format::user_files::in_project(index.root(), folder))
+        .map(|rd| rd.flatten().filter(|e| fio_format::user_files::listed(folder, e)).filter_map(|e| e.file_name().to_str().map(str::to_string)).collect())
         .unwrap_or_default()
 }
 
@@ -439,7 +439,7 @@ pub fn files_under(index: &AssetIndex, folder: &str, exts: &[&str], loose: bool)
     let (mut files, mut folders) = (Vec::new(), Vec::new());
     for name in names {
         let full = join(folder, &name);
-        let dir = if loose { index.root().join(&full).is_dir() } else { index.is_dir(&full) };
+        let dir = if loose { fio_format::user_files::in_project(index.root(), &full).is_dir() } else { index.is_dir(&full) };
         if dir {
             folders.push(name);
         } else if has_ext(&name, exts) {
@@ -499,7 +499,7 @@ impl Spec {
         }
         let mode = basename(&self.root);
         let rel = format!("assets/{mode}.fiopak");
-        index.root().join(&rel).is_file().then_some(rel)
+        fio_format::user_files::in_project(index.root(), &rel).is_file().then_some(rel)
     }
 }
 
@@ -534,7 +534,7 @@ fn archive_audio(index: &AssetIndex, archive: &str, folder: &str) -> Vec<String>
             && AUDIO_EXTENSIONS.iter().any(|e| m.to_lowercase().ends_with(e))
     };
     let mut found: Vec<String> = Vec::new();
-    if let Ok(bytes) = std::fs::File::open(index.root().join(archive)) {
+    if let Ok(bytes) = std::fs::File::open(fio_format::user_files::in_project(index.root(), archive)) {
         let zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(bytes)).ok();
         if let Some(zip) = zip.and_then(|mut z| fio_format::asset_archive::readable(&mut z).ok().map(|_| z)) {
             let set: std::collections::BTreeSet<String> = zip.entries().iter().filter(|e| !e.name.ends_with('/')).map(|e| e.name.clone()).filter(|m| valid(m)).collect();
@@ -597,7 +597,7 @@ pub fn list(index: &AssetIndex, spec: &Spec, folder: &str, pack: Option<&str>, l
     } else if at_root && !loose {
         files_under(index, folder, exts, false)
     } else if loose {
-        let mut r: Vec<String> = loose_listdir(index, folder).into_iter().filter(|n| index.root().join(folder).join(n).is_file()).collect();
+        let mut r: Vec<String> = loose_listdir(index, folder).into_iter().filter(|n| fio_format::user_files::in_project(index.root(), format!("{folder}/{n}")).is_file()).collect();
         r.sort();
         sort_browser(&mut r);
         r
@@ -650,7 +650,7 @@ fn scan_folders(index: &AssetIndex, folder: &str, out: &mut Vec<String>) {
     names.sort();
     for name in names {
         let path = join(folder, &name);
-        if index.root().join(&path).is_dir() && !never_listed(&path) {
+        if fio_format::user_files::in_project(index.root(), &path).is_dir() && !never_listed(&path) {
             out.push(path.clone());
             scan_folders(index, &path, out);
         }

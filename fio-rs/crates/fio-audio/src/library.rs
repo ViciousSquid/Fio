@@ -325,7 +325,7 @@ impl Library {
                     return Some((vec![rel], d));
                 }
             }
-            let path = self.root.join(&rel);
+            let path = fio_format::user_files::in_project(&self.root, &rel);
             if path.is_file() {
                 return std::fs::read(&path).ok().map(|d| (vec![rel], d));
             }
@@ -346,7 +346,7 @@ impl Library {
                 return Some((vec![clean, member], d));
             }
         }
-        let path = self.root.join("assets").join("sounds").join(&clean);
+        let path = fio_format::user_files::in_project(&self.root, format!("assets/sounds/{clean}"));
         if path.is_file() {
             return std::fs::read(&path).ok().map(|d| (vec![clean, member], d));
         }
@@ -443,9 +443,8 @@ fn preload_jobs(root: &Path) -> Vec<(Vec<String>, Source)> {
     let Ok(entries) = std::fs::read_dir(&dir) else { return jobs };
     let mut names: Vec<String> = entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
         .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter(|n| is_audio_name(n))
+        .filter(|n| is_audio_name(n) && fio_format::user_files::in_project(root, format!("assets/sounds/{n}")).is_file())
         .collect();
     names.sort();
     for n in names {

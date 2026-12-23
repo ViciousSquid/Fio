@@ -66,6 +66,24 @@ impl App {
         written.then_some(path)
     }
 
+    /// Before Play of a map whose game has code of its own: that may be a
+    /// stranger's, and one that hangs or brings Fio down is not to take the
+    /// user's unsaved work with it. So it is in the autosave file first,
+    /// also when the periodic autosave is off.
+    pub(crate) fn keep_work_from_code(&mut self) {
+        let runs = self.ui.settings.prefs.run_game_code && self.ed.is_modified();
+        // (A scripted run leaves no files behind.)
+        if !runs || self.untouched_generated() || self.opts.max_frames.is_some() {
+            return;
+        }
+        if self.game_home().is_none_or(|h| h.size().is_none()) {
+            return;
+        }
+        if let Some(path) = self.autosave_now() {
+            self.log("Info", format!("This game runs code of its own: your unsaved changes are kept in {}", path.display()));
+        }
+    }
+
     /// Before a level change in Play (a LevelChanger, the console's `map`):
     /// there is no moment to ask, so the author's unsaved edits are kept in
     /// the autosave file (`_keep_unsaved_work_on_level_change`). Play is

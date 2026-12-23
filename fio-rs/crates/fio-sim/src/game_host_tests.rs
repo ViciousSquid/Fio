@@ -852,3 +852,116 @@ fn it_is_asked_about_hits_but_not_about_those_of_its_own_calls() {
         assert!(s.take_game_log().is_empty());
     }
 }
+
+/// Long values are counted as well as many: what waits for the game to be
+/// told stays small.
+#[test]
+fn events_with_long_values_are_bounded_too() {
+    let mut game = script();
+    game.start = |host, _| host.listen("", "OnLong");
+    let mut w = world("");
+    let (mut s, _) = play(&mut w, game);
+    run(&mut s, &mut w, 1);
+    let long = "x".repeat(60_000);
+    let size = |s: &PlaySession| {
+        let of = |e: &Event| match e {
+            Event::Output { value, .. } => value.len(),
+            Event::Key { .. } => 0,
+        };
+        s.game_events.iter().map(of).sum::<usize>()
+    };
+    // Over many tellings within the tick, as its own calls raise them.
+    for _ in 0..4 {
+        let heard = s.gameplay.state.heard.as_mut().unwrap();
+        (0..500).for_each(|_| heard.push("notes", "onlong", Some(&long), String::new()));
+        s.hear_outputs();
+    }
+    assert!(size(&s) > 1_000_000 && size(&s) <= 4 << 20, "{}", size(&s));
+    let lost: String = s.take_game_log().into_iter().map(|(_, l)| l).collect();
+    assert!(lost.contains("events were lost"), "{lost}");
+    // Nor by a save made by hand.
+    let save = save(&mut s, &w);
+    let mut save = fio_json::dumps_compact(&Value::Object(save));
+    let one = format!(r#"["notes","onlong","{long}",""]"#);
+    assert!(save.contains(&one));
+    save = save.replacen(&one, &vec![one.as_str(); 200].join(","), 1);
+    load(&mut s, &mut w, fio_json::parse(&save).unwrap().as_object().unwrap());
+    assert!(size(&s) > 1_000_000 && size(&s) <= 4 << 20, "{}", size(&s));
+    // And they are told of again once those have been.
+    run(&mut s, &mut w, 1);
+    run(&mut s, &mut w, 1);
+    s.gameplay.state.heard.as_mut().unwrap().push("notes", "onlong", Some("short"), String::new());
+    s.hear_outputs();
+    assert_eq!(s.game_events.len(), 1);
+}
+
+/// A clock written by hand stops nothing.
+#[test]
+fn a_clock_from_a_spoilt_save_goes_on() {
+    let mut game = script();
+    game.tick = |host, said, _| say(said, format!("{}", host.time() >= 0.0));
+    let mut w = world("");
+    let (mut s, said) = play(&mut w, game);
+    run(&mut s, &mut w, 1);
+    let save = fio_json::dumps_compact(&Value::Object(save(&mut s, &w)));
+    let clock = r#""game":{"ticks":1,"#;
+    assert!(save.contains(clock));
+    for ticks in ["-1", "-9223372036854775808", "9223372036854775807", "1e300", "\"x\""] {
+        let spoilt = save.replacen(clock, &format!(r#""game":{{"ticks":{ticks},"#), 1);
+        load(&mut s, &mut w, fio_json::parse(&spoilt).unwrap().as_object().unwrap());
+        told(&said);
+        run(&mut s, &mut w, 1);
+        run(&mut s, &mut w, 1);
+        assert_eq!(told(&said), ["true", "true"], "{ticks}");
+    }
+}
+
+/// No more objects are named than the game is given.
+#[test]
+fn a_list_of_everything_is_no_longer_than_it_may_be() {
+    let mut w = world("");
+    let extra = fio_game::limits::FOUND + 50;
+    let one = w.things.ids[1].clone();
+    let kind = w.things.kind[1].clone();
+    w.things.ids.extend((0..extra).map(|_| one.clone()));
+    w.things.kind.extend((0..extra).map(|_| kind.clone()));
+    let (mut s, _) = play(&mut w, script());
+    let mut host = crate::game_host::Host { s: &mut s, world: &mut w };
+    assert_eq!(host.find("").len(), fio_game::limits::FOUND);
+    assert_eq!(host.find("monster").len(), fio_game::limits::FOUND);
+}
+
+/// What the engine keeps for itself, and where the project lies on this
+/// computer, are not told.
+#[test]
+fn a_game_reads_neither_the_engines_own_keys_nor_the_projects_path() {
+    let root = std::env::temp_dir().join(format!("fio-game-path-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let at = root.to_str().unwrap().replace('\\', "/");
+    let more = format!(
+        r#",{{"type":"light","pos":[0,0,0],"properties":{{"type":"light","name":"lamp","id":"l-lamp","_kept":"mine","icon":"{at}/assets/a.png","words":"see {at}/b","many":["{at}/c"],"plain":"assets/d.png"}}}}"#
+    );
+    let mut w = world(&more);
+    let mut game = script();
+    game.start = |host, said| {
+        host.listen("notes", "OnTold");
+        for key in ["_kept", "icon", "words", "many", "plain"] {
+            say(said, format!("{key}: {:?}", host.property("l-lamp", key)));
+            say(said, format!("{key}: {:?}", host.value("l-lamp", &format!("prop:{key}"))));
+        }
+    };
+    game.event = tell;
+    let (mut s, said) = play(&mut w, game);
+    s.root = root.clone();
+    run(&mut s, &mut w, 1);
+    let expected = [
+        "_kept: None", "_kept: None", "icon: Some(\"assets/a.png\")", "icon: Some(\"assets/a.png\")", "words: Some(\"see b\")",
+        "words: Some(\"see b\")", "many: Some(\"[\\\"c\\\"]\")", "many: None", "plain: Some(\"assets/d.png\")", "plain: Some(\"assets/d.png\")",
+    ];
+    assert_eq!(told(&said), expected);
+    // Nor with what a wire brings.
+    s.gameplay.state.heard.as_mut().unwrap().push("notes", "ontold", Some(&format!("{at}/e.png")), String::new());
+    run(&mut s, &mut w, 1);
+    assert_eq!(told(&said), ["2 notes.ontold(e.png) by "]);
+    std::fs::remove_dir_all(&root).unwrap();
+}

@@ -24,8 +24,10 @@
 //! those of a world that is all in memory.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use fio_ai::host::MONSTER_KIND;
+use fio_format::own_paths::OwnPaths;
 use fio_format::validation::WORLD_COORDINATE_LIMIT;
 use fio_game::{Event, Game, NearAnswer, RayHit};
 use fio_json::{Map, Value};
@@ -48,6 +50,11 @@ pub(crate) const GAME_KEY: &str = "game";
 
 /// Events kept for one telling: past them the newest are lost, and said so.
 const MOST_EVENTS: usize = 4096;
+/// And what they hold, in bytes: a value may be long.
+const MOST_EVENT_BYTES: usize = 4 << 20;
+/// The latest a game's clock can be, whatever a save says: some millions of
+/// years.
+const LATEST: u64 = 1 << 53;
 /// Pairs of a source and an output that can be listened to.
 const MOST_LISTENS: usize = 16_384;
 /// Commands waiting for the console, and lines for it.
@@ -66,7 +73,17 @@ pub(crate) struct Heard {
     /// How many pairs those are.
     pairs: usize,
     events: Vec<Event>,
+    /// What those hold.
+    bytes: usize,
     lost: usize,
+}
+
+/// The bytes of text `e` holds.
+fn held(e: &Event) -> usize {
+    match e {
+        Event::Output { source, output, value, activator } => source.len() + output.len() + value.len() + activator.len(),
+        Event::Key { player, key, .. } => player.len() + key.len(),
+    }
 }
 
 impl Heard {
@@ -77,10 +94,12 @@ impl Heard {
     }
 
     pub(crate) fn push(&mut self, source: &str, output: &str, value: Option<&str>, activator: String) {
-        if self.events.len() >= MOST_EVENTS {
+        let bytes = source.len() + output.len() + value.map_or(0, str::len) + activator.len();
+        if self.events.len() >= MOST_EVENTS || self.bytes + bytes > MOST_EVENT_BYTES {
             self.lost += 1;
             return;
         }
+        self.bytes += bytes;
         self.events.push(Event::Output {
             source: source.to_string(),
             output: output.to_string(),
@@ -119,6 +138,10 @@ pub(crate) struct GameRun {
     /// rays asked for one after another. Forgotten when a size may change.
     widest: Option<f64>,
     lines: Vec<(&'static str, String)>,
+    /// What the session's `game_events` hold (but for the keys since).
+    event_bytes: usize,
+    /// How the paths of the project begin that the game is not told.
+    own_paths: Option<(PathBuf, OwnPaths)>,
     /// A save is being captured whose [`KeptApart`] is this.
     apart: Option<KeptApart>,
 }
@@ -145,6 +168,24 @@ impl KeptApart {
 }
 
 impl GameRun {
+    /// `text` without where the project at `root` lies on this computer.
+    fn untold(&mut self, root: &Path, text: String) -> String {
+        if !text.contains(['/', '\\']) {
+            return text;
+        }
+        if self.own_paths.as_ref().is_none_or(|(of, _)| of != root) {
+            self.own_paths = Some((root.to_path_buf(), OwnPaths::new(root)));
+        }
+        let mut text = Value::Str(text);
+        if let Some((_, own)) = &self.own_paths {
+            own.inside(&mut text);
+        }
+        match text {
+            Value::Str(text) => text,
+            _ => String::new(),
+        }
+    }
+
     fn say(&mut self, category: &'static str, mut line: String) {
         if self.lines.len() >= MOST_LINES {
             return;
@@ -184,7 +225,7 @@ pub fn as_stored(current: Option<&Value>, value: &str) -> Value {
 
 /// Keys that are not the game's to write: what an object is and is wired
 /// to, and what the engine keeps for itself.
-fn protected(key: &str) -> bool {
+pub fn protected(key: &str) -> bool {
     key.is_empty() || key.starts_with('_') || matches!(key, "id" | "type" | "io_connections" | "bw_active")
 }
 
@@ -221,10 +262,18 @@ impl PlaySession {
     /// The outputs heard so far put with the other events, in their place.
     pub(crate) fn hear_outputs(&mut self) {
         let Some(h) = self.gameplay.state.heard.as_mut() else { return };
-        self.game_events.append(&mut h.events);
-        if self.game_events.len() > MOST_EVENTS {
-            h.lost += self.game_events.len() - MOST_EVENTS;
-            self.game_events.truncate(MOST_EVENTS);
+        h.bytes = 0;
+        for mut e in std::mem::take(&mut h.events) {
+            if let Event::Output { value, .. } = &mut e {
+                *value = self.game_run.untold(&self.root, std::mem::take(value));
+            }
+            let bytes = self.game_run.event_bytes + held(&e);
+            if self.game_events.len() >= MOST_EVENTS || bytes > MOST_EVENT_BYTES {
+                h.lost += 1;
+            } else {
+                self.game_run.event_bytes = bytes;
+                self.game_events.push(e);
+            }
         }
         if h.lost > 0 {
             let lost = std::mem::take(&mut h.lost);
@@ -256,11 +305,13 @@ impl PlaySession {
     pub(crate) fn game_turn(&mut self, world: &mut World) {
         if self.game.is_none() {
             self.game_events.clear();
+            self.game_run.event_bytes = 0;
             return;
         }
         self.hear_outputs();
-        self.game_run.ticks += 1;
+        self.game_run.ticks = (self.game_run.ticks + 1).min(LATEST);
         let events = std::mem::take(&mut self.game_events);
+        self.game_run.event_bytes = 0;
         self.with_game(world, |game, host| {
             for event in &events {
                 game.event(host, event);
@@ -340,8 +391,9 @@ impl PlaySession {
     /// one. A save without it leaves the game as it is.
     pub(crate) fn restore_game(&mut self, world: &mut World, saved: Option<&Value>) {
         self.game_events.clear();
+        self.game_run.event_bytes = 0;
         if let Some(h) = self.gameplay.state.heard.as_mut() {
-            (h.events.clear(), h.lost = 0);
+            (h.events.clear(), h.lost = 0, h.bytes = 0);
         }
         self.game_run.kept = None;
         match saved.filter(|v| v.as_object().is_some()) {
@@ -355,7 +407,7 @@ impl PlaySession {
     fn give_back_game(&mut self, world: &mut World, saved: &Value) {
         let Some(saved) = saved.as_object() else { return };
         let int = |k: &str| saved.get(k).and_then(Value::as_i64).unwrap_or(0);
-        self.game_run.ticks = int("ticks") as u64;
+        self.game_run.ticks = (int("ticks").max(0) as u64).min(LATEST);
         self.game_run.random = int("random") as u64;
         let list = |k: &str| saved.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array);
         let mut heard = Heard::default();
@@ -379,7 +431,12 @@ impl PlaySession {
                 _ => return None,
             })
         });
-        self.game_events = events.take(MOST_EVENTS).collect();
+        let mut bytes = 0;
+        self.game_events = events.take(MOST_EVENTS).take_while(|e| {
+            bytes += held(e);
+            bytes <= MOST_EVENT_BYTES
+        }).collect();
+        self.game_run.event_bytes = self.game_events.iter().map(held).sum();
         let Some(state) = saved.get("state") else { return };
         self.game_run.started = true;
         match state.as_str().and_then(crate::base64::decode) {
@@ -519,6 +576,31 @@ struct Host<'a> {
     world: &'a mut World,
 }
 
+impl Host<'_> {
+    /// A property as the map has it.
+    fn property_text(&mut self, who: &str, key: &str) -> Option<String> {
+        let o = self.s.here(self.world, who)?;
+        // A LogicState's keys are those it keeps (`GetValue`).
+        let e = self.s.index.lookup(o)?;
+        if let Some(v) = self.s.index.logic_data(e).and_then(|d| d.get(key)) {
+            return Some(format_value(v));
+        }
+        // What the engine keeps for itself.
+        if key.starts_with('_') {
+            return None;
+        }
+        let p = self.s.index.props(self.world, e)?;
+        if matches!(key, "hidden" | "disabled") && p.contains_key(key) {
+            // As the map has it, not as streaming parks it.
+            return Some(authored_flag(Some(p), key, false).to_string());
+        }
+        match p.get(key)? {
+            v @ (Value::Array(_) | Value::Object(_)) => Some(fio_json::dumps_compact(v)),
+            v => Some(format_value(&load_json_value(v))),
+        }
+    }
+}
+
 impl fio_game::Host for Host<'_> {
     fn find(&mut self, kind: &str) -> Vec<String> {
         let wanted = crate::live_values::kind_word(kind);
@@ -529,7 +611,7 @@ impl fio_game::Host for Host<'_> {
         let brushes = b.ids.iter().filter(|_| wanted.is_empty() || wanted == "brush");
         let things = t.ids.iter().zip(&t.kind);
         let things = things.filter(|(_, k)| wanted.is_empty() || crate::live_values::kind_word(k) == wanted);
-        brushes.chain(things.map(|(id, _)| id)).map(|id| id.to_string()).collect()
+        brushes.chain(things.map(|(id, _)| id)).take(fio_game::limits::FOUND).map(|id| id.to_string()).collect()
     }
 
     fn position(&mut self, who: &str) -> Option<[f64; 3]> {
@@ -544,21 +626,8 @@ impl fio_game::Host for Host<'_> {
         if player_word(who).is_some() {
             return self.value(who, &format!("prop:{key}"));
         }
-        let o = self.s.here(self.world, who)?;
-        // A LogicState's keys are those it keeps (`GetValue`).
-        let e = self.s.index.lookup(o)?;
-        if let Some(v) = self.s.index.logic_data(e).and_then(|d| d.get(key)) {
-            return Some(format_value(v));
-        }
-        let p = self.s.index.props(self.world, e)?;
-        if matches!(key, "hidden" | "disabled") && p.contains_key(key) {
-            // As the map has it, not as streaming parks it.
-            return Some(authored_flag(Some(p), key, false).to_string());
-        }
-        match p.get(key)? {
-            v @ (Value::Array(_) | Value::Object(_)) => Some(fio_json::dumps_compact(v)),
-            v => Some(format_value(&load_json_value(v))),
-        }
+        let text = self.property_text(who, key)?;
+        Some(self.s.game_run.untold(&self.s.root, text))
     }
 
     fn set_property(&mut self, who: &str, key: &str, value: &str) -> bool {
@@ -597,7 +666,7 @@ impl fio_game::Host for Host<'_> {
             self.s.here(self.world, of);
         }
         let v = self.s.logic(self.world).0.live_value(who, key)?;
-        Some(format_value(&v))
+        Some(self.s.game_run.untold(&self.s.root, format_value(&v)))
     }
 
     fn input(&mut self, who: &str, input: &str, parameter: &str) -> bool {

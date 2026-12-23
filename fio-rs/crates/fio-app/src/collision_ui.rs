@@ -37,6 +37,13 @@ pub(crate) struct CollisionState {
     files: u64,
 }
 
+impl CollisionState {
+    /// The console's overlay is to be made anew, or taken away.
+    pub(crate) fn forget_overlay(&mut self) {
+        self.overlay_key = None;
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct RowsKey {
     revision: u64,
