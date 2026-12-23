@@ -1084,6 +1084,17 @@ plays as before.
   a hurt trigger or a shot would do, to the player or a monster (`hurt` blames
   nobody); a turn to the right by so many degrees, or to face an entity; and a command on every
   object of a type or tag colour, one undo step in the editor.
+* **`take`, `push`, `respawn`, `clone`** (the same file): `give` undone, never
+  more than there is; a speed added to a player, to a monster along the ground
+  (its knockback) or to a Soma body, whatever its mass; back to life and place,
+  keeping what a player carries; and a copy as the original began this Play
+  (in the editor: its own Clone). `respawn` takes the place of
+  `monster_revive`, whose name still runs it, where the monster fell.
+* **`speed`, `sound`, `pause`** (the same file): `world_speed` makes the ticks
+  come sooner or later and changes none of them; `Player::speed_scale` and a
+  monster's `speed_scale` multiply the walking speed (1: Python's, bit for
+  bit); a Speaker's request with no Speaker, whose file a `.fiopak` takes
+  (`package::command_sounds`); and the pause menu.
 * **`walk_to`** (a monster's property, `fio-ai::patrol`): a straight line with
   the patrol's own steps, before a patrol and after a fight; arrival is within
   24 units of a spot or PathNode (which fires `OnMonsterArrived`), 96 of

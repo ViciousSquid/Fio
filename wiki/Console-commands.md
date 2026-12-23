@@ -88,7 +88,7 @@ each red hide
 each player give ammo 50
 ```
 
-It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give` and `hurt`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
+It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone` and `speed`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
 
 ## I/O
 
@@ -109,8 +109,8 @@ It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `tr
 | Command | Aliases | Arguments | Effect |
 | --- | --- | --- | --- |
 | `monster_kill` | `kill_monster` | `<name>` | Sets `health = 0` and `dead = True` on a Monster and, in Play, fires its `OnDeath` output. |
-| `monster_revive` | | `<name>` | Restores a Monster: health to its current value if positive, otherwise `100`; clears `dead`, `hidden`, `awake` and `is_shooting`; in Play its AI starts afresh. |
-| `monster_revive_all` | | none | The same for every Monster in the world. |
+| `monster_revive` | | `<name>` | The old name of [`respawn`](#game-commands): brings a Monster back where it fell. |
+| `monster_revive_all` | | none | The same for every Monster in the world. `each monster respawn` brings them back where they began. |
 | `debugsounds` | | `[on\|off]` | Draws each noise in Play (gunfire, explosion, splash, portal) as a fading disc on the floor, as far as monsters can hear it and cut by walls. No argument toggles. |
 | `pick` | | none | Play only. See [pick](#pick). User-only. |
 | `notarget` | | none | Play only. Monsters ignore the player. |
@@ -141,9 +141,6 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
 | `setpos` | `teleport` | `<name> <place>` | *New in 4.0.* Play only. Moves any entity but a brush, to another entity (name or UUID), `!player` or `<x> <y> <z>`. `!player` as the name is the player. Stop puts everything back. |
-| `angle` | | `[who] <degrees>`, or `[who] <entity>` | *New in 4.0.* Play only. Turns the player that far to the right (a negative number: left), or to face an entity, given by name, UUID or `!player`. With `<who>` (name or UUID) it turns that entity: a Monster, PlayerStart, Prop, model or Portal. To set a Monster's heading outright, use `setprop <name> angle <degrees>`. |
-| `give` | | `<who> <what> [amount]` | *New in 4.0.* Play only. See [give and hurt](#give-and-hurt). |
-| `hurt` | | `<who> <amount>` | *New in 4.0.* Play only. See [give and hurt](#give-and-hurt). |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
 | `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
@@ -152,6 +149,28 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `message2` | | `"text"` | Play only. The same on the second line. |
 | `message3` | | `"text"` | Play only. The same on the third line, drawn in the Rushford font. |
 | `tip` | | `"[KEY] words"` | Play only. Shows a key tip: the key's cap with the words beside it. |
+
+`message`, `message2` and `message3` strip one pair of matching outer quotes, truncate the text to 50 characters, and show it for 7 seconds with a 1-second fade at each end. Each line has its own FIFO queue: a message that arrives while that line is busy is shown after the current one finishes.
+
+## Game commands
+
+*New in 4.0.* Made for map logic: a [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) runs them as well as the console does.
+
+`<who>` is an entity's name or UUID, `!player` (`!player2` for the second) or, from a wire, `!activator`. A `<place>` is any of those or `<x> <y> <z>`. All but `respawn`, `clone` and `each` are Play only, and Stop puts everything back.
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `give` | | `<who> <what> [amount]` | See [give and hurt](#give-and-hurt). |
+| `take` | | `<who> <what> [amount]` | See [take](#take). |
+| `hurt` | | `<who> <amount>` | See [give and hurt](#give-and-hurt). |
+| `push` | | `<who> <way> <speed>` | See [push](#push). |
+| `angle` | | `[who] <degrees>`, or `[who] <entity>` | Turns the player that far to the right (a negative number: left), or to face an entity, given by name, UUID or `!player`. With `<who>` (name or UUID) it turns that entity: a Monster, PlayerStart, Prop, model or Portal. To set a Monster's heading outright, use `setprop <name> angle <degrees>`. |
+| `respawn` | `monster_revive` | `<who> [place]` | Brings back the player, a Monster or a Prop, at the place or, with none, where it began. The player comes back with full health, no armour and everything carried, and faces the way a PlayerStart does. A Monster gets back the health, ammo and items it began with, is shown, and fires `OnRespawn`. In the editor it makes a dead Monster alive again where it is. |
+| `clone` | | `<name> [place]` | Makes another of an entity, at the place or 32 units beside the original, with a name (`Goblin (copy)`) and always a UUID of its own. In the editor it is the editor's own Clone, for brushes too, and one undo step. In Play the copy is as the original began this Play, wires included, is shown even when the original is hidden, and is gone at Stop; brushes are not cloned in Play. For a wire that tells you the new UUID, use a Spawner. |
+| `speed` | | `<world\|sky\|who> <times>` | See [speed](#speed). |
+| `sound` | | `<file> [place]` | Plays a sound once, as a Speaker would, with no Speaker: at the place, heard up to 512 units away, or everywhere. The file is one in `assets/sounds` (`hit.mp3`) or `assets/music` (`music/theme.ogg`); put it in quotes if its name has blanks. For a loop, or a sound to be stopped again, use a [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker). A `.fiopak` takes the sounds its commands name. |
+| `pause` | | `[on\|off]` | Opens or closes the pause menu, as **Esc** does. The world stands still behind it, so no timer or wire can close it again. |
+| `each` | | `<type or tag> <command>` | See [each](#each). |
 
 ### give and hurt
 
@@ -174,7 +193,48 @@ Shop.OnGuiPress      → Cmd.RunCommand   (parameter: "give !player key Vault")
 PoisonPool.OnTrigger → Cmd.RunCommand   (parameter: "hurt !activator 10")
 ```
 
-`message`, `message2` and `message3` strip one pair of matching outer quotes, truncate the text to 50 characters, and show it for 7 seconds with a 1-second fade at each end. Each line has its own FIFO queue: a message that arrives while that line is busy is shown after the current one finishes.
+### take
+
+`take <who> <what> [amount]` is `give` the other way round. The amount may be `all`; without one it is 25 `ammo` or `armour`, or one item.
+
+- From the player: `ammo`, `armour`, `key <name>`, a weapon (`gun1`…) or `all`, which is every weapon, key, shot and armour. The next weapon comes to hand. Health is `hurt`'s.
+- From a Monster: any item it carries, `ammo` with its **Limited ammo**, or `all`. It fires `OnItemTaken`.
+- When there is too little, nothing is taken and a Monster fires `OnItemMissing`.
+
+### push
+
+`<who>` is `!player`, a Monster or a Prop with physics. `<way>` is `up`, `down`, `forward`, `back`, `left` or `right` (the last four go by the way it faces), or a place to be pushed towards: a name, a UUID, `!player` or `<x> <y> <z>`. The speed is in units a second, at most 5000, and is added to its own; below 0 it is pushed away.
+
+A Prop takes the same speed whatever it weighs, and tumbles on by Soma's rules. A Monster is only pushed along the ground.
+
+```text
+JumpPad.OnTrigger   → Cmd.RunCommand   (parameter: "push !activator up 600")
+BoostPad.OnTrigger  → Cmd.RunCommand   (parameter: "push !activator forward 800")
+Bumper.OnTrigger    → Cmd.RunCommand   (parameter: "push !activator Bumper -500")
+Shrine.OnGuiPress   → Cmd.RunCommand   (parameter: "take !player key Vault")
+Start.OnPlayerDeath → Cmd.RunCommand   (parameter: "respawn !player Temple")
+```
+
+### speed
+
+`1` is as usual, `0.5` half as fast, `2` twice.
+
+| `<what>` | Range | Effect |
+| --- | --- | --- |
+| `world` | 0.05..4 | Everything: players, monsters, bodies, doors, timers, day and night |
+| `sky` | 0..10000 | Day and night alone (the map's sky cycle), as `skycycle speed` |
+| `!player` | 0..4 | How fast that player walks and swims; `0` roots them to the spot |
+| a Monster | 0..4 | How fast it walks or flies; it shoots as often as ever |
+
+Movers and doors have a speed of their own: `setprop <name> speed <units a second>`. Save games keep all of them.
+
+```text
+Haste.OnCollected  → Cmd.RunCommand   (parameter: "speed !activator 1.5")
+Haste.OnCollected  → Cmd.RunCommand   (parameter: "speed !activator 1", delay 10)
+Bed.OnGuiPress     → Cmd.RunCommand   (parameter: "speed sky 100")
+Slow.OnTrigger     → Cmd.RunCommand   (parameter: "each monster speed 0.5")
+Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
+```
 
 ## Physics (dynamic bodies)
 
@@ -239,6 +299,7 @@ They change what is drawn, not what is loaded or simulated. None of them is save
 | `r_fogstart` | `fogstart` | `<units>` \| `auto` | Pins or un-pins the fog start. |
 | `r_fogend` | `fogend` | `<units>` \| `auto` | Pins or un-pins the fog end. |
 | `r_fogdensity` | `fogdensity` | `[value]` | `0` (default) is a linear ramp from start to end; a positive value adds an exponential-squared curve, `1 - exp(-(density * (dist - start))²)`, and the larger of the two is used. |
+| `skycycle` | `r_skycycle` | `[speed <x> \| stage <n> \| seek <seconds> \| hold \| go \| restart]` | Play only. The map's [sky cycle](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight), its day and night: how fast it runs (0..10000), a jump to a stage or a time, stand still, go on, or from the start at the usual speed. No argument prints where it is. |
 | `r_wireframe` | `wireframe` | `[on\|off]` | toggles | Sets **View > Display** to Wireframe (a box on the bottom bar in 3.6), and back to what it was. |
 | `r_fogcolor` | `fogcolor`, `r_fogcolour`, `fogcolour` | `[<r> <g> <b>]` | Fog colour, which is also the background past the far plane. Default `(0.10, 0.10, 0.15)`. |
 | `ambient` | `r_ambient` | `<level>` \| `<r> <g> <b>` \| `off` | World-wide omnidirectional light added on top of each shader's own ambient; no entity is created. A single number is a grey level (a value above 1 is read as 0-255). `off` or `none` sets it to zero. No argument prints it. |
@@ -270,9 +331,9 @@ All portal commands address a [Portal](https://github.com/ViciousSquid/Fio/wiki/
 | `portal_disable` | `<name>` | Deactivates the portal and its linked group. |
 | `portal_delete` | `<name> [and_pair]` | Removes the portal; with the literal word `and_pair` also removes the portal named by its `portal_target`. |
 
-## Plugin commands
+## Commands of 3.6 that are gone
 
-There are no plugin commands in 4.0: `addbot`, `removebot`, `fraglimit`, `dflaglight` and `spectate` belong to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6.
+`addbot`, `removebot`, `fraglimit`, `dflaglight` and `spectate` belonged to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6.
 
 ## Names that are not commands
 
@@ -281,5 +342,6 @@ There are no plugin commands in 4.0: `addbot`, `removebot`, `fraglimit`, `dflagl
 ## Extending and testing
 
 * The list of commands is `ACCEPTED`, and the words of `help` are `HELP_SECTIONS`, both in `fio-rs/crates/fio-app/src/console.rs`. What map logic must not run goes in `USER_ONLY`.
-* The commands themselves are in `console_cmds.rs`, `console_io.rs`, `console_view.rs`, `console_tools.rs` and `savegame_ui.rs` in the same folder.
+* The commands themselves are in `console_cmds.rs`, `console_each.rs` (the game commands), `console_io.rs`, `console_view.rs`, `console_tools.rs` and `savegame_ui.rs` in the same folder.
+* A test fails when a command is missing from `help` or from this page.
 * Tests: `console_tests.rs`, `console_ui_tests.rs`, and those in `console.rs`.

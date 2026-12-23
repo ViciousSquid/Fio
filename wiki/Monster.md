@@ -197,4 +197,4 @@ How much blood an actor throws when it is shot is one setting, **Settings > Play
 | `OnHasItem` | When `CheckItem` finds it has the item. *New in 4.0.* |
 | `OnItemMissing` | When `TakeItem` or `CheckItem` finds too few. *New in 4.0.* |
 
-Console: `monster_kill <name>`, `monster_revive <name>`, `monster_revive_all`. Example: `maps/MonsterTest.json`.
+Console: `monster_kill <name>`, `respawn <name>`, `each monster respawn`. Example: `maps/MonsterTest.json`.

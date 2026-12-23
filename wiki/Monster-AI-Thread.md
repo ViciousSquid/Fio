@@ -439,7 +439,7 @@ In first person `_view_rect()` returns `None` and every monster ticks at 30 Hz.
 
 `F7` in Play toggles `monster_ai.monster_debug_active` (reset to off when Play stops). While on, the tick uses the per-monster path, each awake monster's eye-to-target ray is published in `RenderState.monster_debug_rays` (`green` = clear, `red` = blocked, `orange` = a clear line through a portal pair), and wake, engage, attack, crossfire, infighting and death lines are logged under `MonsterAI`. Patrol events are always logged under `Pathfinding`.
 
-Console commands that act on monsters: `monster_kill <name>` (alias `kill_monster`), `monster_revive <name>`, `monster_revive_all`, `notarget`; `debugsounds [on|off]` draws how far each player noise can be heard.
+Console commands that act on monsters: `monster_kill <name>` (alias `kill_monster`), `respawn <name>`, `each monster respawn`, `notarget`; `debugsounds [on|off]` draws how far each player noise can be heard.
 
 ## Tests
 

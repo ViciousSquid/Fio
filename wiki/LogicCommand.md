@@ -4,7 +4,7 @@
 
 # LogicCommand
 
-`LogicCommand` is a [logic entity](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) that runs a [console command](https://github.com/ViciousSquid/Fio/wiki/Console-commands) when one of its inputs fires. It is the bridge from the [I/O system](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) to everything the console can do: camera modes (`cam 2`), HUD (`hudstyle 3`, `message …`), fog and ambient (`r_fogcolor 40 30 60`), saves (`quicksave`), and level changes (`map …`).
+`LogicCommand` is a [logic entity](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) that runs a [console command](https://github.com/ViciousSquid/Fio/wiki/Console-commands) when one of its inputs fires. It is the bridge from the [I/O system](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) to everything the console can do: camera modes (`cam 2`), HUD (`hudstyle 3`, `message …`), fog and ambient (`r_fogcolor 40 30 60`), saves (`quicksave`), level changes (`map …`), and the [game commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands#game-commands): give, take, hurt, push, respawn, clone, speed, sound and more.
 
 | | |
 | :--- | :--- |
@@ -55,7 +55,7 @@ Consequences:
 The word `!activator` in a command line is replaced, when the line is queued, by whoever began the chain: an entity's UUID, or `!player` when it was the player. So one LogicCommand serves every monster, door or button wired to it:
 
 ```text
-Monster.OnHurt          → Cmd.RunCommand   (parameter: "setprop !activator team 2")
+Monster.OnDamaged       → Cmd.RunCommand   (parameter: "setprop !activator team 2")
 TriggerBrush.OnTrigger  → Cmd.RunCommand   (parameter: "setpos !activator arrivals")
 Spawner.OnSpawn         → Cmd.RunCommand   (parameter: "walkto {value} gate")
 ```
