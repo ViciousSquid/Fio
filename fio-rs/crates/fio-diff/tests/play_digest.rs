@@ -17,7 +17,8 @@
 //! * `PLAY_DISK`: the far cells of a Big World are kept on the disk;
 //! * `PLAY_MISS_TERRAIN`: monsters do not stand on terrain (they did not before
 //!   December 2026), so that what else there is can be compared;
-//! * `PLAY_TIME`: times only: the median and the mean of the ticks.
+//! * `PLAY_TIME`: times only: the median, the mean, the 99th percentile and the
+//!   worst of the ticks.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -533,9 +534,10 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
         let mean = cost.iter().sum::<f64>() / cost.len() as f64;
         cost.sort_by(f64::total_cmp);
         return format!(
-            "median {:.4} mean {mean:.4} p99 {:.4} ms",
+            "median {:.4} mean {mean:.4} p99 {:.4} worst {:.4} ms",
             cost[cost.len() / 2],
-            cost[cost.len() * 99 / 100]
+            cost[cost.len() * 99 / 100],
+            cost[cost.len() - 1]
         );
     }
     let mut left = ed.level_data();
