@@ -278,18 +278,25 @@ impl App {
     }
 
     /// The user's keys while the panels have the keyboard: what is left of
-    /// this frame's presses once Fio's own shortcuts took theirs, with no
-    /// text field typed in and no dialog up.
+    /// this frame's presses once the menus' shortcuts took theirs, with no
+    /// text field typed in and no dialog up. They are taken.
     pub(crate) fn bound_keys(&mut self, ctx: &egui::Context) {
         if self.tools.binds.is_empty() || ctx.egui_wants_keyboard_input() || self.gui_editor_active() || !matches!(self.ui.dialog, Dialog::None) {
             return;
         }
-        let presses: Vec<Vec<String>> = ctx.input(|i| {
-            let presses = i.events.iter().filter_map(|e| match e {
-                egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } => Some(egui_press(*key, *modifiers)),
-                _ => None,
+        let mut presses: Vec<Vec<String>> = Vec::new();
+        ctx.input_mut(|i| {
+            i.events.retain(|e| {
+                let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = e else { return true };
+                let names = egui_press(*key, *modifiers);
+                if !names.iter().any(|n| self.tools.binds.iter().any(|(k, _)| k == n)) {
+                    return true;
+                }
+                if !repeat {
+                    presses.push(names);
+                }
+                false
             });
-            presses.collect()
         });
         for names in presses {
             self.run_binding(&names);

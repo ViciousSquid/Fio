@@ -124,7 +124,11 @@ pub fn tool_opacity(text: &str) -> f32 {
 
 /// `config.getboolean('Display', key, fallback=False)`.
 pub fn display_bool(text: &str, key: &str) -> bool {
-    get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(false)
+    display_bool_or(text, key, false)
+}
+
+pub fn display_bool_or(text: &str, key: &str, otherwise: bool) -> bool {
+    get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(otherwise)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).

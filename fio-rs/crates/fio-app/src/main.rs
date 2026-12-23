@@ -54,6 +54,8 @@ mod console_tests;
 #[cfg(test)]
 mod game_input_tests;
 #[cfg(test)]
+mod main_window_tests;
+#[cfg(test)]
 mod page_tests;
 mod console_tools;
 mod console_ui;
@@ -165,6 +167,7 @@ mod view_messages;
 mod view_overlay_ui;
 mod view_tip;
 mod visgroups_ui;
+mod main_window;
 mod windows_ui;
 
 use fio_app::console::ToastLevel;
@@ -1060,6 +1063,7 @@ impl App {
         self.scene
             .sync_marks(&mut self.ed.world, &selection, self.ui.view_filters.level_version);
         let links = self.ui.settings.prefs.show_connections;
+        let faces = self.face_marks();
         self.scene.sync_aids(
             &self.ed.world,
             &fio_app::view_aids::Want {
@@ -1069,6 +1073,7 @@ impl App {
                 grid: (self.ui.ground_grid && self.opts.view_shot.is_none()).then_some((self.ed.grid.size, self.ui.world_size)),
                 selection: &selection,
                 objects_version: self.scene.objects_version,
+                faces,
             },
         );
         let travel = self.links_travel();
@@ -1272,6 +1277,7 @@ impl App {
             self.loading_panel(ui.ctx());
         });
         drop(ui_span);
+        self.update_title(&window);
         if self.opts.max_frames.is_none() && self.opts.bench.is_none() && self.suite.is_none() {
             self.keep_strip_room(&window, &ctx);
         }
@@ -1506,6 +1512,9 @@ impl ApplicationHandler for App {
             .with_theme(Some(Theme::Dark))
             .with_window_icon(window_icon(&self.root))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
+        // Where it was left; at first the whole screen (`showMaximized`).
+        let scripted = self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some();
+        let attrs = if scripted { attrs } else { crate::main_window::apply(attrs, el, &self.ui.settings.read_text()) };
         let window = Arc::new(el.create_window(attrs).expect("create window"));
         #[cfg(target_os = "macos")]
         self.install_native_menus(window.clone());

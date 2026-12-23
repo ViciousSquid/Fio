@@ -16,7 +16,7 @@ use crate::grid::ViewKind;
 use crate::marks::Shapes;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
 use fio_geometry::patch::FACE_KEY;
-use fio_geometry::patch_mesh::{wire_grid, world_hit};
+use fio_geometry::patch_mesh::{mesh_of, wire_grid, world_hit};
 use fio_geometry::convex::ray_convex_face;
 use fio_geometry::placement::{ray_box_entry, world_bounds, world_box};
 use fio_json::Value;
@@ -66,8 +66,9 @@ pub fn ray_sphere(o: DVec3, d: DVec3, c: DVec3, r: f64) -> Option<f64> {
     (t > 0.0).then_some(t)
 }
 
-/// The nearest object along a world ray (`d` need not be unit length).
-pub fn pick_ray(world: &World, o: DVec3, d: DVec3) -> Option<(ObjectRef, f64)> {
+/// The nearest object along a world ray (`d` need not be unit length);
+/// those `skip` names (the view filters) are passed over.
+pub fn pick_ray(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<(ObjectRef, f64)> {
     let mut best: Option<(ObjectRef, f64)> = None;
     let mut consider = |obj: ObjectRef, t: f64| {
         if best.is_none_or(|(_, bt)| t < bt) {
@@ -75,7 +76,7 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3) -> Option<(ObjectRef, f64)> {
         }
     };
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if hidden_brush(rec) {
+        if hidden_brush(rec) || skip(ObjectRef::Brush(world.brushes.handle(r))) {
             continue;
         }
         if let Some(t) = brush_ray_entry(rec, o, d) {
@@ -83,7 +84,7 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3) -> Option<(ObjectRef, f64)> {
         }
     }
     for r in 0..world.things.len() {
-        if hidden_thing(world, r) {
+        if hidden_thing(world, r) || skip(ObjectRef::Thing(world.things.handle(r))) {
             continue;
         }
         if let Some(t) = crate::marks::hit_3d(world, r, o, d, None) {
@@ -146,6 +147,18 @@ pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> 
         }
     }
     best.map(|(_, h, k)| (h, k))
+}
+
+/// The triangles' corners of a brush's face `key` in the world
+/// (`face_highlight_triangles`): a curve's drawn surface, else a fan.
+pub fn face_triangles(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
+    if is_curve(rec) {
+        let Some(m) = mesh_of(rec) else { return Vec::new() };
+        let at = fio_geometry::py::pos_of(rec);
+        return m.triangles().flatten().map(|i| m.positions[i as usize] + at).collect();
+    }
+    let ring = face_outline(rec, key);
+    (2..ring.len()).flat_map(|i| [ring[0], ring[i - 1], ring[i]]).collect()
 }
 
 /// The corners of a brush's face `key` in the world (Face Mode's outline):

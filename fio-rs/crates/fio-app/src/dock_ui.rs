@@ -414,7 +414,7 @@ impl App {
     /// it). Other keys and sections are kept.
     pub(crate) fn save_layout(&mut self) {
         let text = self.ui.settings.read_text();
-        let out = self.ui.docks.store_ini(&text);
+        let out = self.store_window(&self.ui.docks.store_ini(&text));
         if out != text {
             if let Err(e) = self.ui.settings.write_text(&out) {
                 eprintln!("fio-app: layout not saved: {e}");

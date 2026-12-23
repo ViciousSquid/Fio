@@ -26,6 +26,20 @@ pub(crate) struct Previews {
     pub eye: Option<Handle>,
 }
 
+impl App {
+    /// A previewed mover or door in a 2D view, where the preview carries it
+    /// (its own outline stays where it was made).
+    pub(crate) fn preview_2d(&self, painter: &egui::Painter, i1: usize, i2: usize, to_s: &dyn Fn([f64; 2]) -> egui::Pos2) {
+        use fio_physics::MoverRuntime;
+        let Some(p) = self.ui.previews.brush() else { return };
+        let (Some(rec), Some(now)) = (self.ed.world.brushes.record(p.brush), p.runtime(p.brush)) else { return };
+        let pen = egui::Stroke::new(2.0, crate::qt::p().accent);
+        for (a, b) in fio_app::preview::carried_edges(rec, &now) {
+            painter.line_segment([to_s([a[i1], a[i2]]), to_s([b[i1], b[i2]])], pen);
+        }
+    }
+}
+
 impl Previews {
     /// Whether the picture moves.
     pub(crate) fn running(&self) -> bool {

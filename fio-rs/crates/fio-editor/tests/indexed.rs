@@ -70,7 +70,7 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
         let t = DVec3::new(at(rng, 0), at(rng, 1), at(rng, 2));
         let d = t - o;
         assert_eq!(
-            pick::pick_ray(&ed.world, o, d),
+            pick::pick_ray(&ed.world, o, d, |_| false),
             pick::pick_ray_indexed(&ed.world, &ed.bounds, o, d, |_| false),
             "ray {o:?} {d:?}"
         );

@@ -673,6 +673,8 @@ pub(crate) struct Dialog {
     matches: Vec<String>,
     matches_for: String,
     completer_open: bool,
+    /// The row the arrow keys are on.
+    completer_at: Option<usize>,
     completer_rect: Option<Rect>,
     menu: Vec<MenuLine>,
     /// A "Validation Error" message on show.
@@ -741,6 +743,7 @@ impl Dialog {
             matches: Vec::new(),
             matches_for: String::new(),
             completer_open: false,
+            completer_at: None,
             completer_rect: None,
             menu: target_menu(w),
             warning: None,
@@ -1539,6 +1542,7 @@ pub(crate) fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<
                     );
                     if te.changed() {
                         d.completer_open = true;
+                        d.completer_at = None;
                     }
                     let (br, b) =
                         ui.allocate_exact_size(vec2(28.0, te.rect.height()), Sense::click());
@@ -1786,7 +1790,8 @@ fn target_dropdown(button: &egui::Response, d: &mut Dialog, w: &World) {
 }
 
 /// The Target field's `QCompleter`: the names that start with what was
-/// typed, under the field while it is being typed in.
+/// typed, under the field while it is being typed in. Up and Down walk
+/// them, Enter takes the one they are on.
 fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
     if !d.completer_open {
         return;
@@ -1795,6 +1800,12 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
         .completer_rect
         .is_some_and(|r| ui.rect_contains_pointer(r));
     let key = |k| ui.input(|i| i.key_pressed(k));
+    if key(egui::Key::Enter) && d.completer_at.is_some_and(|i| i < d.matches.len()) {
+        d.target = d.matches[d.completer_at.unwrap()].clone();
+        d.completer_open = false;
+        d.completer_rect = None;
+        return;
+    }
     if (!field.has_focus() && !over_list) || key(egui::Key::Escape) || key(egui::Key::Enter) {
         d.completer_open = false;
         d.completer_rect = None;
@@ -1804,6 +1815,10 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
     if d.matches.is_empty() {
         d.completer_rect = None;
         return;
+    }
+    let (n, step) = (d.matches.len(), key(egui::Key::ArrowDown) as usize + (d.matches.len() - 1) * key(egui::Key::ArrowUp) as usize);
+    if step > 0 {
+        d.completer_at = Some(d.completer_at.map_or(if step == 1 { 0 } else { n - 1 }, |i| (i + step) % n));
     }
     let q = crate::qt::p();
     let width = field.rect.width();
@@ -1820,10 +1835,14 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
                     egui::ScrollArea::vertical()
                         .max_height(220.0)
                         .show(ui, |ui| {
-                            for m in &d.matches {
+                            for (i, m) in d.matches.iter().enumerate() {
                                 let (row, rr) =
                                     ui.allocate_exact_size(vec2(width - 4.0, 22.0), Sense::click());
-                                if rr.hovered() {
+                                let on = d.completer_at == Some(i);
+                                if on && step > 0 {
+                                    rr.scroll_to_me(None);
+                                }
+                                if rr.hovered() || on {
                                     ui.painter().rect_filled(row, 0.0, q.select);
                                 }
                                 ui.painter().text(

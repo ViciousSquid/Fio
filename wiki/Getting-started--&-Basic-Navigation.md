@@ -148,7 +148,7 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 
 ## Shortcuts
 
-**Help > Keys...** lists every shortcut that works, and the keys you have bound with the console's `bind`.
+**Help > Keys...** lists every shortcut that works, and the keys you have bound with the console's `bind`. Type in its box to find one.
 
 ### Editing
 
@@ -161,7 +161,7 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 | Del / Backspace | Delete the selection |
 | Esc | Back out of rotate mode, Face Mode or a drag |
 | H / Shift+H | Hide the selection / unhide everything |
-| Arrow keys (Shift: further) | Nudge the selection in the 2D view under the pointer |
+| Arrow keys (Shift: further) | Nudge the selection in the 2D view under the pointer, or else the one in front |
 | Shift+R | Rotate mode on / off |
 | Ctrl+T / Ctrl+I | Select touching / inside |
 | Ctrl+Shift+T / Ctrl+Shift+I | Select partial tall / complete tall |

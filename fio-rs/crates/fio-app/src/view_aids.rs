@@ -14,6 +14,8 @@ pub struct Aids {
     /// Lines the scene hides, then lines over everything.
     pub hidden: Vec<Line3>,
     pub over: Vec<Line3>,
+    /// The faces shown as selected or under the cursor.
+    pub faces: Vec<Face>,
     /// The floor grid's spacing (0: none), and how far it reaches each way.
     pub grid: [f32; 2],
     /// Moves when a line changes, and when the grid does.
@@ -21,6 +23,21 @@ pub struct Aids {
     pub version: u64,
     seen: Option<Key>,
 }
+
+/// A face held up in the 3D view (`draw_face_highlight`,
+/// `draw_face_hover`): filled and outlined, and hidden by what is before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Face {
+    /// Its triangles' corners.
+    pub corners: Vec<[f32; 3]>,
+    /// The ring about it.
+    pub edge: Vec<[f32; 3]>,
+    pub fill: [f32; 4],
+    pub line: [f32; 4],
+}
+
+/// `HIGHLIGHT_BIAS`: how far off its face a highlight is, towards the eye.
+pub const FACE_LIFT: f32 = 0.5;
 
 #[derive(Clone, PartialEq)]
 struct Key {
@@ -30,6 +47,7 @@ struct Key {
     selection: Vec<ObjectRef>,
     /// `Scene::objects_version`, while a brush is selected.
     objects: u64,
+    faces: Vec<Face>,
 }
 
 /// What the aids are made from this frame.
@@ -40,6 +58,7 @@ pub struct Want<'a> {
     pub grid: Option<(i64, i64)>,
     pub selection: &'a [ObjectRef],
     pub objects_version: u64,
+    pub faces: Vec<Face>,
 }
 
 fn flag(p: &Map, k: &str) -> bool {
@@ -80,6 +99,7 @@ impl Aids {
             lines: if w.playing { 0 } else { marks.lines_version },
             objects: if brushes.is_empty() || w.playing { 0 } else { w.objects_version },
             selection: brushes,
+            faces: if w.playing { Vec::new() } else { w.faces.clone() },
         };
         let changed = self.seen.as_ref() != Some(&key);
         if !changed && grid == self.grid {
@@ -93,8 +113,16 @@ impl Aids {
         self.lines_version += 1;
         self.hidden.clear();
         self.over.clear();
+        self.faces.clone_from(&key.faces);
+        for f in &key.faces {
+            let next = f.edge.iter().cycle().skip(1);
+            let on = Line3 { width: 2.0, colour: f.line, lift: FACE_LIFT, ..Line3::default() };
+            self.hidden.extend(f.edge.iter().zip(next).map(|(&a, &b)| Line3 { a, b, ..on }));
+        }
         if !w.playing {
-            (self.hidden, self.over) = marks.lines();
+            let (hidden, over) = marks.lines();
+            self.hidden.extend(hidden);
+            self.over = over;
             if w.links {
                 self.hidden.extend(marks.link_lines());
             }

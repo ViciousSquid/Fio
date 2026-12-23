@@ -120,7 +120,8 @@ pub struct Line3 {
     pub dash: [f32; 2],
     /// 1: a disc of `width` px radius at `a` instead.
     pub disc: f32,
-    pub _pad: f32,
+    /// World units it is drawn nearer the eye than it is (a line on a face).
+    pub lift: f32,
 }
 
 #[derive(Default)]

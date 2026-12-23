@@ -1277,14 +1277,13 @@ impl App {
             let (o, dir) = self.ray_3d(r3, p);
             match d.kind {
                 Kind::Image if d.path.starts_with("assets/textures/") => {
-                    let skip = |_| false;
-                    match fio_editor::pick::pick_face(&self.ed.world, o, dir, skip) {
+                    match self.face_along(o, dir) {
                         Some((h, face)) => self.apply_texture_to_face(h, &face, Some(d.path.clone())),
                         None => self.ui.status = "Drop a texture on a face".into(),
                     }
                 }
                 Kind::Model => {
-                    let at = fio_editor::pick::pick_ray(&self.ed.world, o, dir).map(|(_, t)| o + dir * t);
+                    let at = fio_editor::pick::pick_ray(&self.ed.world, o, dir, |o| self.ed.view_hidden.contains(&o)).map(|(_, t)| o + dir * t);
                     self.add_model(&d.path, at.map(|v| [v.x, v.y, v.z]));
                 }
                 _ => {}
@@ -1313,25 +1312,30 @@ impl App {
     /// orange (its press is `view3d_tools`'). A middle click (any mode)
     /// picks the face the next texture clicked goes on. The Surface
     /// Inspector's face stays outlined whatever the cursor is over.
-    pub(super) fn view3d_faces(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response) {
+    pub(super) fn view3d_faces(&mut self, rect: Rect, resp: &egui::Response) {
         self.ui.assets.view3d_rect = rect;
         if resp.clicked_by(PointerButton::Middle) {
             if let Some(p) = resp.interact_pointer_pos() {
                 let (o, d) = self.ray_3d(rect, p);
-                let hit = fio_editor::pick::pick_face(&self.ed.world, o, d, |_| false);
+                let hit = self.face_along(o, d);
                 self.pick_face_for_texture(hit);
             }
         }
-        if !self.ui.assets.face_mode {
-            self.draw_face_highlights(&ui.painter_at(rect), rect, None);
-            return;
+        if self.ui.assets.face_mode {
+            self.ui.assets.hover_face = resp.hover_pos().and_then(|p| {
+                let (o, d) = self.ray_3d(rect, p);
+                self.face_along(o, d)
+            });
         }
-        let hover = resp.hover_pos().and_then(|p| {
-            let (o, d) = self.ray_3d(rect, p);
-            fio_editor::pick::pick_face(&self.ed.world, o, d, |_| false)
-        });
-        self.draw_face_highlights(&ui.painter_at(rect), rect, hover.as_ref());
-        self.ui.assets.hover_face = hover;
+        // (The scene draws them: `Aids::faces`, from the next frame on.)
+        if !self.playing() && self.face_marks() != self.scene.aids.faces {
+            self.request_redraw();
+        }
+    }
+
+    /// The face a ray meets first, of what the 3D view shows.
+    pub(crate) fn face_along(&self, o: fio_math::DVec3, d: fio_math::DVec3) -> Option<(fio_world::Handle, String)> {
+        fio_editor::pick::pick_face(&self.ed.world, o, d, |o| self.ed.view_hidden.contains(&o))
     }
 
     /// A world point on the 3D view at `rect`, or None behind the camera.

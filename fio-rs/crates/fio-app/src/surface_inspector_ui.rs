@@ -13,7 +13,9 @@
 use super::*;
 use crate::qt::{self, Rows};
 use egui::{Id, Response, Ui};
+use fio_app::view_aids::Face;
 use fio_editor::face_texture::{self as ft, Set, Steps};
+use fio_editor::pick;
 use fio_geometry::faces;
 use fio_json::Map;
 use fio_world::Handle;
@@ -22,7 +24,6 @@ use std::time::{Duration, Instant};
 
 const W: f32 = 404.0;
 const ROW: f32 = 28.0;
-const ORANGE: Color32 = Color32::from_rgb(0xF0, 0x80, 0x00);
 
 /// Edits that follow each other closely enough to be one undo step.
 #[derive(Default)]
@@ -842,94 +843,20 @@ impl App {
     }
 
     /// The orange faces of the 3D view: the panel's, and in Face Mode the
-    /// one under the cursor (`hovered`), faint and white while another is
-    /// selected.
-    pub(super) fn draw_face_highlights(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        hovered: Option<&(Handle, String)>,
-    ) {
+    /// one under the cursor, faint and white while another is selected.
+    pub(crate) fn face_marks(&self) -> Vec<Face> {
         let selected = self.selected_face();
-        let draw = |h: Handle, key: &str, strong: bool| {
-            let Some(r) = self.ed.world.brushes.row(h) else {
-                return;
-            };
-            let ring = fio_editor::pick::face_outline(&self.ed.world.brushes.records[r], key);
-            let pts = self.project_ring(rect, &ring);
-            if pts.len() >= 3 {
-                // `draw_face_highlight`; `draw_face_hover`: white, faint.
-                let (colour, fill, line) = if strong {
-                    (ORANGE, 0.25, 1.0)
-                } else {
-                    (Color32::WHITE, 0.15, 0.6)
-                };
-                painter.add(egui::Shape::convex_polygon(
-                    pts.clone(),
-                    colour.gamma_multiply(fill),
-                    Stroke::NONE,
-                ));
-                let edge = Stroke::new(2.0, colour.gamma_multiply(line));
-                painter.add(egui::Shape::closed_line(pts, edge));
-            }
+        let mark = |h: Handle, key: &str, strong: bool| {
+            let rec = self.ed.world.brushes.record(h)?;
+            let points = |v: Vec<fio_math::DVec3>| -> Vec<[f32; 3]> { v.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect() };
+            let (corners, edge) = (points(pick::face_triangles(rec, key)), points(pick::face_outline(rec, key)));
+            let (fill, line) = if strong { ([0.94, 0.5, 0.0, 0.25], [0.94, 0.5, 0.0, 1.0]) } else { ([1.0, 1.0, 1.0, 0.15], [1.0, 1.0, 1.0, 0.6]) };
+            (!corners.is_empty()).then_some(Face { corners, edge, fill, line })
         };
-        if let Some(t) = &selected {
-            draw(t.brush, &t.face, true);
-        }
-        if let Some((h, key)) = hovered {
-            if !selected
-                .as_ref()
-                .is_some_and(|t| t.brush == *h && t.face == *key)
-            {
-                draw(*h, key, selected.is_none());
-            }
-        }
-    }
-
-    /// A flat ring of world points as it shows in the 3D view at `rect`, cut
-    /// at the near plane.
-    pub(super) fn project_ring(&self, rect: Rect, ring: &[fio_math::DVec3]) -> Vec<egui::Pos2> {
-        let (f, s, u) = self.cam.basis();
-        let near = self.cam.near.max(0.5);
-        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let eye = self.cam.pos;
-        // Right, up and forward of the camera.
-        let view: Vec<[f32; 3]> = ring
-            .iter()
-            .map(|v| {
-                let rel = [
-                    v.x as f32 - eye[0],
-                    v.y as f32 - eye[1],
-                    v.z as f32 - eye[2],
-                ];
-                [dot(rel, s), dot(rel, u), dot(rel, f)]
-            })
-            .collect();
-        let t = (self.cam.fov_y.to_radians() / 2.0).tan();
-        let aspect = rect.width() / rect.height();
-        let at = |p: [f32; 3]| {
-            let (x, y) = (p[0] / (p[2] * t * aspect), p[1] / (p[2] * t));
-            pos2(
-                rect.min.x + (x + 1.0) * 0.5 * rect.width(),
-                rect.min.y + (1.0 - y) * 0.5 * rect.height(),
-            )
-        };
-        let mut out = Vec::new();
-        for (i, &a) in view.iter().enumerate() {
-            let b = view[(i + 1) % view.len()];
-            if a[2] >= near {
-                out.push(at(a));
-            }
-            if (a[2] >= near) != (b[2] >= near) {
-                let k = (near - a[2]) / (b[2] - a[2]);
-                out.push(at([
-                    a[0] + (b[0] - a[0]) * k,
-                    a[1] + (b[1] - a[1]) * k,
-                    near,
-                ]));
-            }
-        }
-        out
+        let hovered = self.ui.assets.hover_face.as_ref().filter(|_| self.ui.assets.face_mode && !self.playing());
+        let hovered = hovered.filter(|(h, key)| !selected.as_ref().is_some_and(|t| t.brush == *h && t.face == *key));
+        let of = selected.as_ref().and_then(|t| mark(t.brush, &t.face, true));
+        of.into_iter().chain(hovered.and_then(|(h, key)| mark(*h, key, selected.is_none()))).collect()
     }
 }
 

@@ -47,7 +47,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `ui_scale` | `auto` or percent | | `auto` | Settings > Display > **UI Scale** | Size of everything in the editor. A percentage is clamped to 50–200. `auto` is 100% |
 | `vsync` | bool | `True` | `True` | Settings > Advanced > **Enable V-Sync**; console `vsync` / `r_vsync` | Ties drawing to the display. The `vsync` command and the Settings box act at once |
 | `high_dpi_scaling` | bool | `True` | `True` | Settings > Display > **Enable High DPI Scaling** | High-DPI scaling (the editor follows the screen's scale). |
-| `macos_native_menu_bar` | bool | | `True` | By hand | macOS only: menus in the system menu bar at the top of the screen. `False` keeps a menu bar inside the window, as on Windows and Linux. *Not read in 4.0* |
+| `macos_native_menu_bar` | bool | | `True` | By hand | macOS only: menus in the system menu bar at the top of the screen. `False` keeps a menu bar inside the window, as on Windows and Linux. |
 | `big_toolbar_buttons` | bool | `False` | `False` | Settings > Display > **Large Toolbar Buttons** | Larger toolbar icons |
 | `toolbar_hidden` | text | (none) | | Right-click the toolbar | *New in 4.0.* The buttons taken off the toolbar, separated by commas: `select`, `brush`, `clone`, `rotate90`, `drop`, `merge`, `subtract`, `clip`, `curves`, `terrain`, `generator`, `surface`, `cutscenes`, `snap`, `grid3d`, `visgroups`, `isolate` |
 | `ToolbarZoom` | bool | `True` | `False` | Settings > Display > **Toolbar Zoom**; console `ToolbarZoom [on\|off]` | Toolbar icons swell under the cursor, like the macOS Dock. *Not read in 4.0*: there is no Toolbar Zoom |
@@ -80,9 +80,9 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `middle_click_drag` | bool | `True` | value of `MiddleClickDrag`, else `True` | Settings > Mouse > **Middle Click to Drag in 2D Views** | Middle mouse button pans the 2D views. `MiddleClickDrag` (written `middleclickdrag` in the shipped file) is the older name, used only when `middle_click_drag` is missing |
 | `invert_mouse` | bool | `False` | `False` | Settings > Mouse > **Invert Mouse Look** | Moving the mouse forward looks down, in Play and in the editor's right-mouse look |
 | `p2_turn_sensitivity` | int, °/s | `30` | `10` | Settings > Split Screen > **Turn Sensitivity** (30–500) | How fast player 2 turns with the arrow keys or the right stick. *In 4.0* 30 and below, or no value, counts as 150 |
-| `save_layout` | key sequence | | `Ctrl+Shift+S` | By hand | Shortcut of **View > Save Layout**. *Not read in 4.0* |
-| `restore_layout` | key sequence | | `Ctrl+Shift+L` | By hand | Shortcut of **View > Restore Layout**. *Not read in 4.0* |
-| `reset_layout` | key sequence | | `Ctrl+Shift+R` | By hand | Shortcut of **View > Reset Layout**. *Not read in 4.0* |
+| `save_layout` | key sequence | | `Ctrl+Shift+S` | By hand | Shortcut of **View > Save Layout**. |
+| `restore_layout` | key sequence | | `Ctrl+Shift+L` | By hand | Shortcut of **View > Restore Layout**. |
+| `reset_layout` | key sequence | | `Ctrl+Shift+R` | By hand | Shortcut of **View > Reset Layout**. |
 
 ## [Shortcuts]
 
@@ -173,6 +173,7 @@ Written when the layout is saved (**View > Save Layout**, or closing Fio). See [
 | :--- | :--- | :--- | :--- |
 | `docks` | | — | *New in 4.0.* Where each panel is, whether it shows, and the sizes between them |
 | `toolbar` | | right | *New in 4.0.* Where the toolbar is: right, top, bottom, or floating at a place |
+| `window` | | maximised | *New in 4.0.* The window's width, height, left and top in pixels, then `max` (maximised) or `own` |
 | `navigation`, `navigation_hammer` | | expanded | *New in 4.0.* The Navigation tab's size in the Radiant and the Hammer layout: `expanded` or `shrunk`, then the three sizes dragged to (`-` where none was) |
 | `scene_hierarchy_collapsed` | `False` | `False` | Whether the [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy) dock is collapsed |
 | `scene_hierarchy_width` | `150` | `200` | Its width in pixels |

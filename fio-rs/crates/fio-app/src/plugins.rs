@@ -246,15 +246,16 @@ const FLAG: &[Field] = &[Field::Choice { key: "team", label: "Team", items: TEAM
 
 const RADIUS: (f64, f64) = (256.0, 65536.0);
 
-/// `plugins/bigworld/config.py` `FIELDS`. (`disk_streaming` is Python's
+/// `plugins/bigworld/config.py` `FIELDS`. (`editor_streaming` and
+/// `disk_streaming` are Python's
 /// alone: its row, and Rust's `keep_in_memory`, are `props::row_for`'s.)
 const WORLD: &[Field] = &[
     check("enabled", "Streaming enabled", true, "Turn cell streaming on for this map."),
     check(
         "editor_streaming",
-        "Stream around editor camera",
+        "Stream around editor camera (Python's Fio only)",
         true,
-        "Load nearby cells while editing. Unloaded cells remain in the map and are preserved by saving and undo.",
+        "This editor always holds the whole map.",
     ),
     number("activation_radius", "Activation radius", 2048.0, RADIUS, 128.0, "Cells within this distance of the player become active."),
     number(

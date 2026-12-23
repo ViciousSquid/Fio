@@ -1,5 +1,5 @@
 //! The editor's aids in the 3D view (`fio_app::view_aids`): the floor grid,
-//! lines the scene hides (portals, links), then lines over everything (the
+//! the faces held up, lines the scene hides (portals, links), then lines over everything (the
 //! selected brushes' outlines, light volumes). Uploaded when they change;
 //! nothing while there are none.
 
@@ -13,8 +13,12 @@ pub struct Aids {
     line: Pair,
     over: Pair,
     grid: Pair,
+    face: Pair,
     lines: wgpu::Buffer,
     counts: [u32; 2],
+    /// The faces' corners, and how many.
+    faces: wgpu::Buffer,
+    corners: u32,
     grid_at: [f32; 2],
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -44,11 +48,13 @@ impl Aids {
         });
         let layout = b.layout("aids", &[&own]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
-        let pipe = |vs: &str, fs: [&str; 2], lines: bool, compare: wgpu::CompareFunction| -> Pair {
+        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
+        let line_rows = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs })];
+        let corner_rows = [Some(wgpu::VertexBufferLayout { array_stride: 28, step_mode: wgpu::VertexStepMode::Vertex, attributes: &corner })];
+        let pipe = |vs: &str, fs: [&str; 2], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], compare: wgpu::CompareFunction| -> Pair {
             [(b.scene_format, fs[0]), (b.hdr_format, fs[1])].map(|(format, entry)| {
                 let mut depth = b.depth(false);
                 depth.depth_compare = Some(compare);
-                let buffers = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs })];
                 b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("aids"),
                     layout: Some(&layout),
@@ -56,7 +62,7 @@ impl Aids {
                         module: &module,
                         entry_point: Some(vs),
                         compilation_options: Default::default(),
-                        buffers: if lines { &buffers } else { &[] },
+                        buffers,
                     },
                     fragment: Some(wgpu::FragmentState {
                         module: &module,
@@ -85,9 +91,12 @@ impl Aids {
         });
         let fs = ["aid_fs", "aid_fs_hd"];
         Aids {
-            line: pipe("aid_vs", fs, true, wgpu::CompareFunction::LessEqual),
-            over: pipe("aid_vs", fs, true, wgpu::CompareFunction::Always),
-            grid: pipe("aid_grid_vs", ["aid_grid_fs", "aid_grid_fs_hd"], false, wgpu::CompareFunction::LessEqual),
+            line: pipe("aid_vs", fs, &line_rows, wgpu::CompareFunction::LessEqual),
+            over: pipe("aid_vs", fs, &line_rows, wgpu::CompareFunction::Always),
+            grid: pipe("aid_grid_vs", ["aid_grid_fs", "aid_grid_fs_hd"], &[], wgpu::CompareFunction::LessEqual),
+            face: pipe("aid_face_vs", fs, &corner_rows, wgpu::CompareFunction::LessEqual),
+            faces: vertices(b.device, 28),
+            corners: 0,
             lines: vertices(b.device, 64),
             counts: [0; 2],
             grid_at: [0.0; 2],
@@ -120,6 +129,16 @@ impl ScenePass for Aids {
                 s.queue.write_buffer(&self.lines, 0, data);
             }
             s.uploaded += data.len();
+            let corners: Vec<[f32; 7]> = a.faces.iter().flat_map(|f| f.corners.iter().map(|&[x, y, z]| [x, y, z, f.fill[0], f.fill[1], f.fill[2], f.fill[3]])).collect();
+            self.corners = corners.len() as u32;
+            let data: &[u8] = bytemuck::cast_slice(&corners);
+            if data.len() as u64 > self.faces.size() {
+                self.faces = vertices(s.device, (data.len() as u64).next_power_of_two());
+            }
+            if !data.is_empty() {
+                s.queue.write_buffer(&self.faces, 0, data);
+            }
+            s.uploaded += data.len();
         }
         self.seen = (a.version, a.lines_version);
     }
@@ -139,7 +158,7 @@ impl ScenePass for Aids {
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let [hidden, over] = self.counts;
-        if view.seen_from.is_some() || (self.grid_at[0] == 0.0 && hidden + over == 0) {
+        if view.seen_from.is_some() || (self.grid_at[0] == 0.0 && hidden + over + self.corners == 0) {
             return;
         }
         let hd = usize::from(view.hd);
@@ -147,6 +166,11 @@ impl ScenePass for Aids {
         if self.grid_at[0] > 0.0 {
             pass.set_pipeline(&self.grid[hd]);
             pass.draw(0..6, 0..1);
+        }
+        if self.corners > 0 {
+            pass.set_pipeline(&self.face[hd]);
+            pass.set_vertex_buffer(0, self.faces.slice(..));
+            pass.draw(0..self.corners, 0..1);
         }
         pass.set_vertex_buffer(0, self.lines.slice(..));
         for (pipe, rows) in [(&self.line, 0..hidden), (&self.over, hidden..hidden + over)] {
@@ -172,6 +196,17 @@ struct AO {
     @location(4) @interpolate(linear) at: vec2<f32>,
     @location(5) @interpolate(flat) r: f32,
 };
+// `p` as it is seen, `by` units nearer the eye.
+fn lifted(p: vec3<f32>, by: f32) -> vec3<f32> {
+    let d = u.cam.xyz - p;
+    return p + d * min(by / max(length(d), 1e-3), 0.5);
+}
+@vertex fn aid_face_vs(@location(0) p: vec3<f32>, @location(1) c: vec4<f32>) -> AO {
+    var o: AO;
+    o.c = c;
+    o.pos = clip_of(lifted(p, 0.5));
+    return o;
+}
 // A line as a quad `a.w` pixels wide (vertices 0 to 5) with an arrowhead
 // `b.w` pixels long at its end (6 to 8); or a disc.
 @vertex fn aid_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec4<f32>, @location(1) b: vec4<f32>,
@@ -179,8 +214,8 @@ struct AO {
     var o: AO;
     o.c = c;
     o.dash = d4.xy;
-    var pa = clip_of(a.xyz);
-    var pb = clip_of(b.xyz);
+    var pa = clip_of(lifted(a.xyz, d4.w));
+    var pb = clip_of(lifted(b.xyz, d4.w));
     let half_px = aid.size_px * 0.5;
     let near = 1e-4;
     let ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);

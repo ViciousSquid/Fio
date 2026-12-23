@@ -990,7 +990,6 @@ impl App {
                     browse = w.image.rows(ui);
                 });
                 let add = button(ui, "Add image", false).clicked();
-                note(ui, "Rust Fio's Play does not show images yet; the time one takes counts.");
                 if browse {
                     self.pick_cutscene_image();
                 }

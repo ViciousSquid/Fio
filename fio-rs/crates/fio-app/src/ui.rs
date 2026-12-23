@@ -27,7 +27,7 @@ mod hierarchy_ui;
 mod hierarchy_tree_ui;
 use hierarchy_tree_ui::Outline;
 #[path = "menus.rs"]
-mod menus;
+pub(crate) mod menus;
 pub(crate) use menus::Pending;
 #[path = "surface_inspector_ui.rs"]
 pub(crate) mod surface_inspector_ui;
@@ -110,7 +110,7 @@ pub(crate) struct UiState {
     pub scene_visible: bool,
     /// Where the 3D view was drawn last.
     pub view3d: Option<Rect>,
-    pointer_world: Option<(ViewKind, [f64; 2])>,
+    pub(crate) pointer_world: Option<(ViewKind, [f64; 2])>,
     /// The 2D views shown this frame (rendered after the UI pass).
     pub jobs: Vec<ViewJob>,
     /// The shown 2D tab (tabbed layout), into `TAB_VIEWS`.
@@ -218,6 +218,15 @@ pub(crate) struct UiState {
     /// The Properties dock's shown tab: the properties, else the console
     /// (the console at launch: owner, 2026-12-16; Python opens on Properties).
     pub console_tab: bool,
+    /// What was selected when a 2D view was pressed: a new selection made
+    /// there brings the properties up (`_focus_properties_tab`).
+    pub(crate) props_after: Option<Vec<fio_world::ObjectRef>>,
+    /// The arrow keys' run of nudges, one undo step.
+    nudges: surface_inspector_ui::Run,
+    /// The window's title, as last set.
+    pub title: String,
+    /// Help > Keys' search.
+    keys_find: String,
     /// Navigation's bar, tab and tools (`nav_ui.rs`).
     pub(crate) nav: crate::nav_ui::NavUi,
     /// Play's console overlay (the key below Esc) is open.
@@ -330,6 +339,10 @@ impl UiState {
             filtered_seen: None,
             console: Default::default(),
             console_tab: true,
+            props_after: None,
+            nudges: Default::default(),
+            title: String::new(),
+            keys_find: String::new(),
             nav: Default::default(),
             console_overlay: false,
             pruning: None,
@@ -611,6 +624,9 @@ impl App {
         if self.playing() {
             return;
         }
+        // A key the user bound wins over the editor's own that no menu has
+        // (`_has_user_binding`).
+        self.bound_keys(ui.ctx());
         if links {
             self.toggle_connection_links();
         }
@@ -690,8 +706,9 @@ impl App {
         if !self.playing() && k(Modifiers::NONE, Key::CloseBracket) {
             self.edit(Command::GridDouble);
         }
-        if let Some(v) = self.ui.hovered_view {
-            let view = ViewKind::ALL[v];
+        {
+            // The view under the pointer, else the one in front.
+            let view = self.ui.hovered_view.map_or_else(|| self.active_2d_view(), |v| ViewKind::ALL[v]);
             for (key, arrow) in [
                 (Key::ArrowUp, Arrow::Up),
                 (Key::ArrowDown, Arrow::Down),
@@ -705,7 +722,9 @@ impl App {
                         Modifiers::NONE
                     };
                     if k(m, key) {
-                        self.edit(Command::Nudge { view, arrow, shift });
+                        // A key held, or tapped quickly, is one undo step.
+                        let run = self.ui.nudges.now(std::time::Duration::from_millis(500));
+                        self.edit(Command::Burst { run, label: "Nudge".into(), commands: vec![Command::Nudge { view, arrow, shift }] });
                     }
                 }
             }
@@ -1199,7 +1218,7 @@ impl App {
             return;
         }
         let decals = self.view3d_decals(ui, rect, resp);
-        self.view3d_faces(ui, rect, resp);
+        self.view3d_faces(rect, resp);
         let sculpting = !decals && self.view3d_terrain(ui, rect, resp);
         self.view3d_tools(ui, rect, resp, !(linking || decals || sculpting));
     }
@@ -1313,6 +1332,7 @@ impl App {
         );
         self.draw_decal_handles(&painter, kind, to_s);
         self.tools_2d(ui, &painter, kind, rect);
+        self.preview_2d(&painter, i1, i2, &to_s);
         if let Some((from, to, hits)) = self.marquee_2d(kind, ui.input(|i| i.modifiers.alt)) {
             over.marquee(&self.ed.world, &hits, from, to);
         }
@@ -1452,6 +1472,7 @@ impl App {
             if let Some(p) = from {
                 let (tool, at) = (self.ui.tool, to_w(p));
                 if !self.press_terrain_2d(kind, at, mods.shift, zoom) {
+                    self.ui.props_after = Some(self.ed.selection.clone());
                     self.edit(Command::Press2d { view: kind, tool, at, mods, zoom });
                     self.ui.pressing = Some(idx);
                 }
@@ -1750,43 +1771,32 @@ impl App {
                 egui::Window::new("Keys")
                     .open(&mut open_)
                     .collapsible(false)
-                    .default_size([420.0, 480.0])
+                    .default_size([460.0, 520.0])
                     .show_dialog(ctx, |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            egui::Grid::new("keys")
-                                .striped(true)
-                                .num_columns(2)
-                                .show(ui, |ui| {
-                                    for (label, key, _) in menus::bound() {
-                                        ui.monospace(key);
-                                        ui.label(label);
-                                        ui.end_row();
-                                    }
-                                    for (key, command) in &self.tools.binds {
-                                        ui.monospace(key);
-                                        ui.label(format!("Console command: {command}"));
-                                        ui.end_row();
-                                    }
-                                    let keys = &self.ui.settings.prefs.keys;
-                                    let set = [
-                                        (&keys.play_mode, "Play / Stop"),
-                                        (&keys.cycle_renderer, "Next renderer"),
-                                        (&keys.sysmon, "System Monitor"),
-                                        (&keys.toggle_wireframe, "Wireframe display"),
-                                        (&keys.show_connections, "Connection links in the 2D views"),
-                                        (&keys.console, "Console"),
-                                    ];
-                                    for (key, what) in set {
-                                        ui.monospace(key);
+                        let mut rows = menus::key_rows(&self.ui.settings.prefs);
+                        rows.extend(self.tools.binds.iter().map(|(key, command)| ("Your own", key.clone(), format!("Console command: {command}"))));
+                        ui.add(egui::TextEdit::singleline(&mut self.ui.keys_find).hint_text("Filter by key or description").desired_width(f32::INFINITY));
+                        let all = rows.len();
+                        let find = self.ui.keys_find.trim().to_lowercase();
+                        rows.retain(|(_, key, what)| [key.as_str(), what, &fio_app::platform::shown_keys(key)].iter().any(|s| s.to_lowercase().contains(&find)));
+                        let count = if rows.len() == all { format!("{all} shortcuts") } else { format!("{} of {all} shortcuts", rows.len()) };
+                        ui.weak(count);
+                        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                            let mut from = 0;
+                            while from < rows.len() {
+                                let group = rows[from].0;
+                                let to = rows[from..].iter().position(|r| r.0 != group).map_or(rows.len(), |n| from + n);
+                                ui.add_space(4.0);
+                                ui.colored_label(crate::qt::p().accent, egui::RichText::new(group.to_uppercase()).strong());
+                                egui::Grid::new(("keys", group)).striped(true).num_columns(2).show(ui, |ui| {
+                                    for (_, key, what) in &rows[from..to] {
+                                        ui.monospace(fio_app::platform::shown_keys(key));
                                         ui.label(what);
                                         ui.end_row();
                                     }
-                                    for (key, what) in menus::OTHER_KEYS {
-                                        ui.monospace(fio_app::platform::shown_keys(key));
-                                        ui.label(*what);
-                                        ui.end_row();
-                                    }
                                 });
+                                from = to;
+                            }
                         });
                     });
                 close = !open_;

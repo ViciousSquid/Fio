@@ -1,5 +1,5 @@
 //! The property editor's previews: a mover, a door, or a model's Rotate
-//! played in the 3D view while editing (`MainWindow.start_mover_preview`,
+//! played in the views while editing (`MainWindow.start_mover_preview`,
 //! `_advance_mover_preview`, `editor/rotate_preview.py`). Only where the
 //! object is drawn moves; the map is never written, so stopping puts it
 //! back as it was made. GPU-free: `preview_ui.rs` runs it.
@@ -45,6 +45,18 @@ pub struct BrushPreview {
     generation: u64,
     /// Time not yet stepped.
     owed: f64,
+}
+
+/// A brush's edges in the world where `now` carries and turns it.
+pub fn carried_edges(rec: &Map, now: &Runtime) -> Vec<([f64; 3], [f64; 3])> {
+    let b = authored_box(rec, &Solve);
+    let home = fio_math::DVec3::new(b[0], b[1], b[2]);
+    let axis = fio_math::DVec3::new(now.axis[0], now.axis[1], now.axis[2]);
+    let place = |p: [f32; 3]| {
+        let p = fio_geometry::planes::rotate_point(fio_math::DVec3::new(p[0].into(), p[1].into(), p[2].into()), now.angle, axis, home) - home;
+        [p.x + now.centre[0], p.y + now.centre[1], p.z + now.centre[2]]
+    };
+    crate::view_aids::brush_edges(rec).into_iter().map(|(a, b)| (place(a), place(b))).collect()
 }
 
 fn num(m: &Map, key: &str) -> Option<f64> {

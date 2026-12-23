@@ -302,6 +302,15 @@ impl App {
     /// works in Play too; the properties do not.
     pub(crate) fn properties_dock(&mut self, ui: &mut egui::Ui, body: Rect, playing: bool) {
         let inner = body.shrink(6.0);
+        if let Some(was) = &self.ui.props_after {
+            if !self.ed.selection.is_empty() && self.ed.selection != *was {
+                self.ui.console_tab = false;
+                self.ui.props_after = None;
+            } else if !ui.input(|i| i.pointer.any_down()) {
+                // (Its edits are applied after the frame of the press.)
+                self.ui.props_after = None;
+            }
+        }
         let curves = self.curves_docked();
         let names = ["Properties", "Console", "Navigation", "Curves"];
         let mut tab = if curves && self.ui.curves.tab && !playing { 3 } else if self.ui.nav.tab && !playing { 2 } else { self.ui.console_tab as usize };

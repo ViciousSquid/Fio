@@ -212,7 +212,7 @@ const VIEW: &[Item] = &[
     check("Show whole world", "", A::WholeWorld, "Always on: this editor keeps every cell of a Big World map loaded and drawn."),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
-    act("Restore Layout", "", A::RestoreLayout, ""),
+    act("Restore Layout", "Ctrl+Shift+L", A::RestoreLayout, ""),
     act("Reset Layout", "Ctrl+Shift+R", A::ResetLayout, ""),
     Item::Sep,
     check("Opaque Triggers", "", A::OpaqueTriggers, "Trigger and gravity volumes filled; off: their edges"),
@@ -410,6 +410,39 @@ pub(super) fn bound() -> Vec<(&'static str, &'static str, A)> {
     out
 }
 
+/// The key of a menu's item: Save, Restore and Reset Layout's may be moved
+/// (`[Controls]`, `update_shortcuts`).
+fn key_of(prefs: &fio_app::prefs::Prefs, a: A, key: &'static str) -> &'static str {
+    let [save, restore, reset] = prefs.layout_keys;
+    match a {
+        A::SaveLayout => save,
+        A::RestoreLayout => restore,
+        A::ResetLayout => reset,
+        _ => key,
+    }
+}
+
+/// Help > Keys: (group, key, what it does), a group's rows together.
+pub(crate) fn key_rows(prefs: &fio_app::prefs::Prefs) -> Vec<(&'static str, String, String)> {
+    fn walk(title: &'static str, items: &[Item], prefs: &fio_app::prefs::Prefs, out: &mut Vec<(&'static str, String, String)>) {
+        for it in items {
+            match it {
+                Item::Act { label, key, act, .. } if !key.is_empty() && *act != A::Todo => out.push((title, key_of(prefs, *act, key).into(), (*label).into())),
+                Item::Sub(_, sub) => walk(title, sub, prefs, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (title, items) in MENUS {
+        walk(title, items, prefs, &mut out);
+    }
+    let moved = fio_app::prefs::SHORTCUTS.iter().zip(prefs.keys.list());
+    out.extend(moved.map(|((_, what, _), key)| ("Moved in Settings", key.into(), (*what).into())));
+    out.extend(OTHER_KEYS.iter().map(|(key, what)| ("Views and Play", (*key).into(), (*what).into())));
+    out
+}
+
 impl App {
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
@@ -445,6 +478,7 @@ impl App {
                     ui.menu_button("Recent", |ui| self.recent_menu(ui));
                 }
                 Item::Act { label, key, act, tip, check } => {
+                    let key = key_of(&self.ui.settings.prefs, *act, key);
                     let label = self.dynamic_label(*act, label);
                     let enabled = self.enabled(*act);
                     if *check {
@@ -598,6 +632,7 @@ impl App {
                     d.load_ini(&text);
                     self.ui.docks = d;
                     self.ui.framed = [false; 3];
+                    self.restore_window(&text);
                     self.ui.status = "Layout restored.".into();
                 }
             }
@@ -734,7 +769,7 @@ impl App {
     /// The table's shortcuts (working items only).
     pub(super) fn menu_shortcuts(&mut self, ui: &mut egui::Ui) {
         for (_, key, a) in bound() {
-            if let Some((m, k)) = parse_key(key) {
+            if let Some((m, k)) = parse_key(key_of(&self.ui.settings.prefs, a, key)) {
                 if ui.input_mut(|i| i.consume_key(m, k)) {
                     self.run(a);
                 }
@@ -776,6 +811,10 @@ impl App {
     #[cfg(target_os = "macos")]
     pub(crate) fn install_native_menus(&mut self, window: std::sync::Arc<winit::window::Window>) {
         use fio_app::native_menu::{install, AppTags};
+        // `[Display] macos_native_menu_bar = False`: a bar in the window.
+        if !fio_app::settings::display_bool_or(&self.ui.settings.read_text(), "macos_native_menu_bar", true) {
+            return;
+        }
         let titles: Vec<&str> = MENUS.iter().map(|(t, _)| *t).collect();
         let wake = Box::new(move || window.request_redraw());
         self.ui.native.up = install(&titles, AppTags { about: 0, settings: 1, quit: 2 }, wake);
@@ -833,6 +872,7 @@ impl App {
                 Item::Sub(title, sub) => out.push(Node::Sub(title.to_string(), self.native_items(sub, lines))),
                 Item::Act { act, .. } if APP_MENU.contains(act) => {}
                 Item::Act { label, key, act, tip, check } => {
+                    let key = key_of(&self.ui.settings.prefs, *act, key);
                     let label = self.dynamic_label(*act, label);
                     // "Position (Ctrl+P)": the system writes the key itself.
                     let label = label.strip_suffix(&format!(" ({key})")).map(str::to_string).unwrap_or(label);
@@ -928,7 +968,7 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("Esc", "Back out of a drag, a tool, a mode, then the selection"),
     ("Shift+Click, Alt+Shift+Click in 3D", "Select, or what is behind"),
     ("Shift / Ctrl + wheel in 2D", "The selected light's radius / intensity"),
-    ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
+    ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer, else the one in front"),
     ("Shift+S", "Surface Inspector (as T)"),
     ("F", "Face Mode: click a face to texture it"),
     ("Page Up / Page Down", "Rotate the face's or the brush's textures"),

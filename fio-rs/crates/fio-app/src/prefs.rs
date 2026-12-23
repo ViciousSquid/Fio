@@ -41,6 +41,27 @@ pub const SHORTCUTS: [(&str, &str, &str); 6] = [
     ("key_console", "Console, in Play", "`"),
 ];
 
+/// `update_shortcuts`: the keys of View's three Layout items.
+fn layout_keys(text: &str) -> [&'static str; 3] {
+    [("save_layout", "Ctrl+Shift+S"), ("restore_layout", "Ctrl+Shift+L"), ("reset_layout", "Ctrl+Shift+R")].map(|(name, default)| {
+        match get_ini(text, "Controls", name).and_then(|k| normalise(&k)) {
+            Some(k) if k != default => kept(k),
+            _ => default,
+        }
+    })
+}
+
+/// `k` for as long as Fio runs (the menus hold their keys so), once each.
+fn kept(k: String) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut all = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(same) = all.iter().find(|s| ***s == *k) {
+        return same;
+    }
+    all.push(Box::leak(k.into_boxed_str()));
+    all[all.len() - 1]
+}
+
 impl Keys {
     fn load(text: &str) -> Keys {
         // `configured_keys`: F1, once Show connections' default, is read as
@@ -140,6 +161,8 @@ pub struct Prefs {
     /// less: however far.
     pub gui_draw_distance: f64,
     pub keys: Keys,
+    /// `[Controls]`: Save, Restore and Reset Layout's keys.
+    pub layout_keys: [&'static str; 3],
 }
 
 impl Prefs {
@@ -169,6 +192,7 @@ impl Prefs {
             cache_limit: (mb.clamp(32.0, 65536.0) as u64) << 20,
             gui_draw_distance: if distance > 0.0 { distance } else { f64::INFINITY },
             keys: Keys::load(text),
+            layout_keys: layout_keys(text),
         }
     }
 
