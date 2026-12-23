@@ -387,7 +387,9 @@ impl App {
     pub(crate) fn nav_map_changed(&mut self) {
         let old = std::mem::take(&mut self.ui.nav);
         self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, show: old.show.kept(), ..Default::default() };
-        let Some(path) = self.ed.path.clone() else { return };
+        // (A package's map has no path: its name in there.)
+        let packed = || self.saves.world.as_ref().filter(|_| self.package.is_some()).map(Into::into);
+        let Some(path) = self.ed.path.clone().or_else(packed) else { return };
         match fio_nav::load(&self.root, &path) {
             Ok(nav) => {
                 let nav = nav.map(Arc::new);

@@ -62,6 +62,9 @@ fn a_package_is_exported_and_played_without_the_project() {
     let (mut a, dir) = app("package");
     // The map as it is now, not as it was saved.
     a.console_submit("spawn light");
+    for map in ["start", "next"] {
+        fio_nav::save(&dir, map, &fio_nav::Navigation { ignored: vec![map.into()], ..Default::default() }).unwrap();
+    }
     let file = dir.join("game.fiopak");
     a.export_package(file.clone());
     let ctx = egui::Context::default();
@@ -81,6 +84,9 @@ fn a_package_is_exported_and_played_without_the_project() {
     b.play_package(&file);
     let count = |a: &App| a.ed.world.things.len();
     assert_eq!((b.ed.path.is_none(), count(&b)), (true, 3), "{}", b.ui.status);
+    // Its maps have no path, and their navigation all the same.
+    let goes_by = |a: &App| a.ed.navigation.as_ref().map(|n| n.ignored[0].clone());
+    assert_eq!(goes_by(&b).as_deref(), Some("start"));
     let bytes = |rel: &str| fio_sim::assets::Assets::new(&away).bytes(rel);
     assert_eq!(bytes("assets/textures/only.png").as_deref(), Some(&b"only"[..]));
 
@@ -93,11 +99,13 @@ fn a_package_is_exported_and_played_without_the_project() {
         generator_params: None,
     });
     assert!(b.session.is_some() && count(&b) == 1, "{}", b.ui.status);
+    assert_eq!(goes_by(&b).as_deref(), Some("next"));
     b.toggle_play();
     // A map of one's own ends it.
     std::fs::write(away.join("maps/own.json"), NEXT).unwrap();
     b.file_chosen(away.join("maps/own.json"), 0, FileFor::OpenMap);
     assert!(b.package.is_none() && bytes("assets/textures/only.png").is_none());
+    assert_eq!(goes_by(&b), None);
 
     // Tools > Play Game Package and the asset browser's list end the same.
     let mut opened = Vec::new();
