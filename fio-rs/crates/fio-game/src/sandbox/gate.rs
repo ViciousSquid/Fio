@@ -9,7 +9,7 @@ use wasmparser::{
     Validator, WasmFeatures,
 };
 
-const EXPORTS: [&str; 8] = [
+const EXPORTS: [&str; 10] = [
     "fio_api",
     "fio_alloc",
     "fio_start",
@@ -18,6 +18,8 @@ const EXPORTS: [&str; 8] = [
     "fio_before_hit",
     "fio_save",
     "fio_load",
+    "fio_help",
+    "fio_helped",
 ];
 
 fn features() -> WasmFeatures {
