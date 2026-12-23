@@ -97,6 +97,26 @@ const MAY_BE_A_LINK: [&str; 4] = ["assets", "maps", "cutscenes", "navigation"];
 /// Links followed one after another: more are a ring.
 const MOST_LINKS: usize = 40;
 
+/// A folder's path as people write it: `\\?\C:\x` is `C:\x` on Windows, and
+/// macOS's own links are always there (`/private/var/x` is `/var/x`).
+fn plain(p: PathBuf) -> PathBuf {
+    if cfg!(windows) { plain_windows(p) } else if cfg!(target_os = "macos") { plain_mac(p) } else { p }
+}
+
+fn plain_windows(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(s) if !s.starts_with("UNC") => PathBuf::from(s),
+        _ => p,
+    }
+}
+
+fn plain_mac(p: PathBuf) -> PathBuf {
+    match p.strip_prefix("/private") {
+        Ok(rest) if ["var", "tmp", "etc"].iter().any(|d| rest.starts_with(d)) => Path::new("/").join(rest),
+        _ => p,
+    }
+}
+
 /// Whether a link (or a Windows junction) on the way leads the project path
 /// `rel` out of the project at `root`. The project's own folder may be a
 /// link, and so may [`MAY_BE_A_LINK`]: then what is in the folder it leads
@@ -110,11 +130,6 @@ fn leads_out(root: &Path, rel: &Path) -> bool {
         let text = p.to_string_lossy();
         // (A map's `\` parts folders on every system; see `inside`.)
         text.split(if cfg!(windows) { &['/', '\\'][..] } else { &['/'][..] }).filter(|s| !s.is_empty() && *s != ".").map(OsString::from).collect()
-    };
-    // `\\?\C:\x` is `C:\x`.
-    let plain = |p: PathBuf| match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
-        Some(s) if cfg!(windows) && !s.starts_with("UNC") => PathBuf::from(s),
-        _ => p,
     };
     let real = |p: &Path| p.canonicalize().map(plain).ok();
     let at = |way: &[OsString]| way.iter().fold(root.to_path_buf(), |p, s| p.join(s));
@@ -149,7 +164,7 @@ fn leads_out(root: &Path, rel: &Path) -> bool {
         }
         let mut next = if target.is_absolute() {
             let folder = linked.then(|| at(&way[..1])).and_then(|p| real(&p));
-            let bases = [Some(root.to_path_buf()), real(root)].into_iter().flatten();
+            let bases = [Some(plain(root.to_path_buf())), real(root)].into_iter().flatten();
             if let Some(rest) = folder.and_then(|f| target.strip_prefix(f).ok().map(parts)) {
                 way.truncate(1);
                 rest
@@ -371,6 +386,15 @@ mod tests {
             assert_eq!(inside_on(path, true), windows, "{path:?} on Windows");
             assert_eq!(inside_on(path, false), unix, "{path:?} elsewhere");
         }
+    }
+
+    #[test]
+    fn a_folder_has_one_name() {
+        for (is, plain) in [("/private/var/x", "/var/x"), ("/private/tmp", "/tmp"), ("/private/variety/x", "/private/variety/x"), ("/private/x", "/private/x"), ("/var/x", "/var/x")] {
+            assert_eq!(plain_mac(is.into()), Path::new(plain));
+        }
+        assert_eq!(plain_windows(r"\\?\C:\x".into()), Path::new(r"C:\x"));
+        assert_eq!(plain_windows(r"\\?\UNC\a\b".into()), Path::new(r"\\?\UNC\a\b"));
     }
 
     /// A project a stranger packed with links, and one whose owner keeps the

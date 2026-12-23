@@ -669,7 +669,9 @@ struct Big;
 #[rustfmt::skip]
 impl Host for Big {
     fn find(&mut self, _: &str) -> Vec<String> {
-        std::thread::sleep(Duration::from_millis(5));
+        // (Not a sleep: macOS sleeps several times as long as it is asked.)
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_millis(5) { std::hint::spin_loop() }
         Vec::new()
     }
     fn count(&mut self, _: &str) -> usize { 0 }
@@ -759,7 +761,7 @@ fn what_costs_fio_more_than_fuel_says_is_stopped_by_the_clock() {
         assert!(game.take_fault().unwrap().contains(TOO_SLOW));
     }
     // Every tick slow, none very: not for ever.
-    let mut game = looks("fio_tick", 150);
+    let mut game = looks("fio_tick", 100);
     let ticks = (0..100)
         .take_while(|_| {
             game.tick(&mut Big, 0.016);

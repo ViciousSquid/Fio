@@ -171,9 +171,11 @@ jobs:
         # (PowerShell goes on past a command that failed.)
         shell: bash
         run: |
-          cargo test --no-fail-fast -p fio-game -p fio-format -p fio-nav -p fio-json
-          cargo test --no-fail-fast -p fio-sim --test navigation --test save_hostile --test map_hostile --test nav_hostile
-          cargo test --no-fail-fast -p fio-app --bins --lib
+          bad=0
+          cargo test --no-fail-fast -p fio-game -p fio-format -p fio-nav -p fio-json || bad=1
+          cargo test --no-fail-fast -p fio-sim --test navigation --test save_hostile --test map_hostile --test nav_hostile || bad=1
+          cargo test --no-fail-fast -p fio-app --bins --lib || bad=1
+          exit $bad
 
       # The system's menu bar, driven on the main thread (native_menu.rs).
       - name: Test the macOS menu bar
