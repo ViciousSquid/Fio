@@ -1,7 +1,7 @@
 //! What a map says about its navigation: ways, routes, suggestions, patrols
 //! and recording, on small made maps and one of Fio's own.
 
-use fio_format::ids::SeqUuids;
+use fio_format::ids::{OsUuids, SeqUuids};
 use fio_nav::suggest::{Fix, Kind};
 use fio_nav::*;
 use fio_world::World;
@@ -68,7 +68,7 @@ fn a_route_goes_round_and_through_the_door() {
     // It offers to say which key.
     let all = suggest(&nav, &s, &[], &[]);
     let key = all.iter().find(|x| x.kind == Kind::Key).expect("the key");
-    assert!(apply(&mut nav, key, &mut SeqUuids::default()));
+    assert!(apply(&mut nav, key, &mut OsUuids));
     let r = route(&nav, &id, [-300.0, 0.0, -100.0], [300.0, 0.0, 0.0], &s).expect("a way");
     assert_eq!(r.links.len(), 1, "{r:?}");
     assert_eq!(r.needs, ["red"]);
@@ -83,7 +83,7 @@ fn it_offers_the_link_through_the_gap_and_what_it_makes_works() {
     let offered = suggest(&nav, &s, &[], &[]);
     let one = offered.iter().find(|x| x.kind == Kind::Link).expect("a link");
     assert!(one.short.contains("gap") && one.gap.is_some(), "{one:?}");
-    assert!(apply(&mut nav, one, &mut SeqUuids::default()));
+    assert!(apply(&mut nav, one, &mut OsUuids));
     assert!(suggest(&nav, &s, &[], &[]).iter().all(|x| x.key != one.key), "and is done");
     let m = &nav.meshes[0];
     assert!(!m.links[0].id.is_empty() && s.link_works(m, &m.links[0]));
@@ -101,7 +101,7 @@ fn a_wall_built_since_breaks_a_link_and_it_is_mended() {
     let all = suggest(&nav, &s, &[], &[]);
     let broken = all.iter().find(|x| x.kind == Kind::Broken).unwrap_or_else(|| panic!("{all:?}"));
     assert_eq!(broken.object, "w1");
-    assert!(apply(&mut nav, broken, &mut SeqUuids::default()));
+    assert!(apply(&mut nav, broken, &mut OsUuids));
     let m = &nav.meshes[0];
     assert!(m.links.iter().all(|l| s.link_works(m, l)), "{m:?}");
     assert!(route(&nav, &m.id, [-200.0, 0.0, 60.0], [200.0, 0.0, 60.0], &s).is_some(), "round by the gap: {:?}", m.nodes);
@@ -133,7 +133,7 @@ fn a_lift_is_a_link_with_its_wait_in_the_route() {
     let all = suggest(&nav, &s, &[], &[]);
     let lift = all.iter().find(|x| x.kind == Kind::Mover).unwrap_or_else(|| panic!("{all:?}"));
     assert!(matches!(&lift.fix, Fix::Link(l) if l.kind == LinkKind::Mover && l.object == "lift"));
-    assert!(apply(&mut nav, lift, &mut SeqUuids::default()));
+    assert!(apply(&mut nav, lift, &mut OsUuids));
     assert!(route(&nav, &id, from, to, &s).is_some_and(|r| r.links.len() == 1));
     let m = &nav.meshes[0];
     let cost = s.ride(m, s.solid("lift").unwrap(), m.nodes[0].pos, m.nodes[1].pos).unwrap();

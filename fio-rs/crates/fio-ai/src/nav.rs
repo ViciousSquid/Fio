@@ -173,7 +173,8 @@ pub struct Nav {
     bodies: Vec<[Mesh; 2]>,
     /// Per mesh and link.
     now: Vec<Vec<Now>>,
-    trips: Vec<Vec<Trips>>,
+    /// (`None`: not read yet, for its mover has not been in the world.)
+    trips: Vec<Vec<Option<Trips>>>,
     portals: Vec<Portal>,
     /// The portal table `portals` was read at.
     sight: Option<u64>,
@@ -188,7 +189,6 @@ pub struct Nav {
     closed: Vec<(usize, u32, u64)>,
     tick: u64,
     looks: u32,
-    started: bool,
     missing: Vec<String>,
     /// Where monsters got stuck.
     pub stuck: Vec<StuckSpot>,
@@ -224,7 +224,7 @@ impl Nav {
             bodies: doc.meshes.iter().map(|m| [body(m, Users::Human), body(m, Users::Flying)]).collect(),
             // (Unknown until they are looked at: doors open, the rest shut.)
             now: doc.meshes.iter().map(|m| m.links.iter().map(|l| if matches!(l.kind, LinkKind::Mover) { Now::Shut } else { Now::Open }).collect()).collect(),
-            trips: doc.meshes.iter().map(|m| vec![[None, None]; m.links.len()]).collect(),
+            trips: doc.meshes.iter().map(|m| vec![None; m.links.len()]).collect(),
             doc,
             ..Default::default()
         }))
@@ -288,6 +288,7 @@ impl Nav {
                     }
                     LinkKind::Mover => {
                         let Some(h) = brush(cx.world, &link.object) else { continue };
+                        self.trips[m][i].get_or_insert_with(|| Self::read_trips(cx, mesh, link, h));
                         if cx.host.mover(cx.world, h).is_some_and(|v| v.running) { Now::Open } else { Now::Shut }
                     }
                     _ => continue,
@@ -312,18 +313,12 @@ impl Nav {
         self.changed(changed);
     }
 
-    /// The trips of the movers' links, from the map as it starts.
-    fn read_trips(&mut self, cx: &Cx) {
-        let doc = self.doc.clone();
-        for (m, mesh) in doc.meshes.iter().enumerate() {
-            for (i, link) in mesh.links.iter().enumerate().filter(|(_, l)| l.kind == LinkKind::Mover) {
-                let Some(h) = brush(cx.world, &link.object) else { continue };
-                let (Some(view), Some(rec), Some((a, b))) = (cx.host.mover(cx.world, h), cx.world.brushes.record(h), mesh.ends(link)) else { continue };
-                let line = Line::of(cx.world, rec, view.original);
-                let near = |p: P3| move |stop: P3| beside(view.half, stop, p, reach(mesh.wide), mesh.step_up);
-                self.trips[m][i] = [line.between(near(a), near(b)), line.between(near(b), near(a))];
-            }
-        }
+    /// The trips of a mover's link, by the line it was made to go.
+    fn read_trips(cx: &Cx, mesh: &Mesh, link: &fio_nav::Link, mover: Handle) -> Trips {
+        let (Some(view), Some(rec), Some((a, b))) = (cx.host.mover(cx.world, mover), cx.world.brushes.record(mover), mesh.ends(link)) else { return [None, None] };
+        let line = Line::of(cx.world, rec, view.original);
+        let near = |p: P3| move |stop: P3| beside(view.half, stop, p, reach(mesh.wide), mesh.step_up);
+        [line.between(near(a), near(b)), line.between(near(b), near(a))]
     }
 
     fn ready(&mut self, mesh: usize, opens: bool) -> &mut Ready {
@@ -346,7 +341,7 @@ impl Nav {
                     Now::Door { opens: o, open, .. } => if if opens { *o } else { *open } { Gate::Open } else { Gate::Shut },
                     Now::Open if m.links[i].kind == LinkKind::Mover => {
                         let cost = |t: &Option<(P3, P3, f64)>| t.map_or(f64::INFINITY, |t| t.2);
-                        let [there, back] = &trips[mesh][i];
+                        let [there, back] = &trips[mesh][i].unwrap_or_default();
                         Gate::Ride { there: cost(there), back: cost(back) }
                     }
                     Now::Open => Gate::Open,
@@ -504,9 +499,6 @@ impl MonsterAi {
         let Some(mut nav) = self.nav.take() else { return };
         nav.tick += 1;
         nav.looks = LOOKS;
-        if !std::mem::replace(&mut nav.started, true) {
-            nav.read_trips(cx);
-        }
         // (The generation of a table that was never made is 0.)
         nav.look_at_gates(cx, self.portal_sight.generation);
         if nav.tick % 600 == 0 {
@@ -790,7 +782,7 @@ impl MonsterAi {
         let Going::Route { to, leg: Some(leg), .. } = &mut f.going else { return None };
         let handle = brush(cx.world, object);
         let view = handle.and_then(|h| cx.host.mover(cx.world, h));
-        let trip = nav.trips[mesh][leg.link as usize][usize::from(!there)];
+        let trip = nav.trips[mesh][leg.link as usize].and_then(|t| t[usize::from(!there)]);
         let (Some(handle), Some(view), Some((from_stop, to_stop, cost))) = (handle, view, trip) else {
             f.look = nav.tick;
             f.going = Going::AsEver;
