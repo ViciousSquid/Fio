@@ -3,7 +3,6 @@
 use super::*;
 use crate::testing::{MockFiles, MockHost};
 use crate::{Near, NearAnswer, RayHit};
-use std::time::Instant;
 
 /// Every import, by the name it has in Fio.
 const IMPORTS: &str = r#"
@@ -267,6 +266,19 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
 }
 
 /// A list of types that no other number gives.
+/// Neither the gate nor the interpreter refuses what the limits allow.
+#[test]
+fn a_module_as_large_as_the_limits_is_taken() {
+    let more = limits::FUNCTIONS as usize - 1;
+    let wasm = wat::parse_str(format!(
+        r#"(module (memory (export "memory") 1) (func (export "fio_api") (result i32) (i32.const 1)) {} {})"#,
+        "(func)".repeat(more),
+        "(global i32 (i32.const 0))".repeat(limits::GLOBALS as usize),
+    ))
+    .unwrap();
+    assert_eq!(Sandbox::new(&wasm).err(), None);
+}
+
 fn bits(n: u32) -> String {
     (0..12)
         .map(|i| if n >> i & 1 == 1 { "i32 " } else { "i64 " })
@@ -610,7 +622,7 @@ fn a_saved_state_has_a_limit() {
 /// A tick that makes `call` over and over.
 fn flood(call: &str) -> String {
     format!(
-        r#"(data (i32.const 0) "monsterx") (func (export "fio_tick") (param f64) (loop $l (drop (call {call})) (br $l)))"#
+        r#"(data (i32.const 0) "monsterx") (data (i32.const 40000) "Nearest:monster") (func (export "fio_tick") (param f64) (loop $l (drop (call {call})) (br $l)))"#
     )
 }
 
@@ -625,6 +637,7 @@ fn a_flood_of_calls_stops() {
         "$log (i32.const 0) (i32.const 4096)",
         "$listen (i32.const 0) (i32.const 0) (i32.const 7)",
         "$positions (i32.const 0) (i32.const 2000) (i32.const 8192)",
+        "$value (i32.const 1) (i32.const 40000) (i32.const 15) (i32.const 0) (i32.const 0)",
     ] {
         let mut game = sandbox(&flood(call));
         let mut host = MockHost::with_monsters(2);
@@ -633,6 +646,81 @@ fn a_flood_of_calls_stops() {
         assert!(asked < 5_000, "{call}: {asked}");
         stopped(&mut game, "more work");
     }
+}
+
+/// A world so big that looking through it takes 5 ms.
+struct Big;
+
+#[rustfmt::skip]
+impl Host for Big {
+    fn find(&mut self, _: &str) -> Vec<String> {
+        std::thread::sleep(Duration::from_millis(5));
+        Vec::new()
+    }
+    fn position(&mut self, _: &str) -> Option<[f64; 3]> { None }
+    fn property(&mut self, _: &str, _: &str) -> Option<String> { None }
+    fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool { false }
+    fn value(&mut self, _: &str, _: &str) -> Option<String> { None }
+    fn input(&mut self, _: &str, _: &str, _: &str) -> bool { false }
+    fn command(&mut self, _: &str) -> bool { false }
+    fn walk(&mut self, _: &str, _: f64, _: f64, _: f64) -> bool { false }
+    fn ray(&mut self, _: [f64; 3], _: [f64; 3], _: &str) -> Option<RayHit> { None }
+    fn near(&mut self, _: &[String], _: &[String], _: f64, _: u32, _: bool) -> NearAnswer { NearAnswer::default() }
+    fn listen(&mut self, _: &str, _: &str) {}
+    fn log(&mut self, _: &str) {}
+    fn random(&mut self) -> f64 { 0.0 }
+    fn time(&mut self) -> f64 { 0.0 }
+}
+
+/// `n` looks through the world, which fuel alone allows 2,000 of in a tick.
+fn looks(export: &str, n: u32) -> Sandbox {
+    sandbox(&format!(
+        r#"(func (export "{export}") {} (local $i i32)
+            (loop $l
+                (drop (call $find (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 0)))
+                (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                (br_if $l (i32.lt_u (local.get $i) (i32.const {n})))))"#,
+        if export == "fio_tick" {
+            "(param f64)"
+        } else {
+            ""
+        }
+    ))
+}
+
+#[test]
+fn what_costs_fio_more_than_fuel_says_is_stopped_by_the_clock() {
+    // One tick that would take 9 s, and a start that would take 60.
+    for (export, n, most) in [("fio_tick", 1_900, 4), ("fio_start", 12_000, 9)] {
+        let mut game = looks(export, n);
+        let t = Instant::now();
+        game.start(&mut Big);
+        game.tick(&mut Big, 0.016);
+        assert!(
+            !game.running() && t.elapsed() < Duration::from_secs(most),
+            "{export} {:?}",
+            t.elapsed()
+        );
+        assert!(game.take_fault().unwrap().contains(TOO_SLOW));
+    }
+    // Every tick slow, none very: not for ever.
+    let mut game = looks("fio_tick", 150);
+    let ticks = (0..100)
+        .take_while(|_| {
+            game.tick(&mut Big, 0.016);
+            game.running()
+        })
+        .count();
+    assert!((2..12).contains(&ticks), "{ticks}");
+    assert!(game.take_fault().unwrap().contains(TOO_SLOW));
+    // A machine busy now and then ends nothing.
+    let (mut now_and_then, mut quick) = (looks("fio_tick", 80), 0);
+    for _ in 0..4 {
+        now_and_then.tick(&mut Big, 0.016);
+        now_and_then.refill();
+        quick += u32::from(now_and_then.running());
+    }
+    assert_eq!(quick, 4);
 }
 
 #[test]
@@ -1504,6 +1592,10 @@ fn near_refuses_what_cannot_be() {
     for [from, to, most] in [[4_097, 3, 8], [3, 4_097, 8], [3, 3, 65], [3, 3, -1]] {
         assert_eq!(ask(&near_call(from, to, "50", most, 0, 10)), -1);
     }
+    // Too many long lines for one; as many without them are not.
+    assert_eq!(ask(&near_call(3, 4_096, "10000", 8, 1, 10)), -1);
+    assert_eq!(ask(&near_call(3, 4_096, "8000", 8, 1, 10)), 6);
+    assert_eq!(ask(&near_call(3, 4_096, "10000", 8, 0, 10)), 6);
     assert_eq!(ask(&near_call(0, 3, "50", 8, 0, 10)), 0);
     assert_eq!(ask(&near_call(3, 0, "50", 8, 0, 10)), 0);
     assert_eq!(ask(&near_call(3, 3, "50", 0, 0, 10)), 0);
@@ -1805,8 +1897,8 @@ fn the_sdks_example_plays() {
     );
     assert_eq!(
         host.calls.len(),
-        51,
-        "a listen, and a walk for each of the 50 within 500 units"
+        52,
+        "a listen, and a walk for each of the 51 within 500 units"
     );
     let died = Event::Output {
         source: host.objects[3].id.clone(),
@@ -2135,27 +2227,30 @@ fn measure_compiling() {
         ),
     ];
     for (what, wasm) in cases.chain(of_variables) {
-        // Each in a program of its own, so that one's memory is not another's.
-        let file = std::env::temp_dir().join(format!("fio-game-{}.wasm", std::process::id()));
-        std::fs::write(&file, &wasm).unwrap();
-        let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--ignored",
-                "--nocapture",
-                "--exact",
-                "sandbox::tests::measure_module",
-            ])
-            .env("FIO_MODULE", &file)
-            .output()
-            .unwrap();
-        std::fs::remove_file(&file).unwrap();
-        let said = String::from_utf8_lossy(&run.stdout);
+        let said = by_itself("measure_module", &wasm);
         let line = said
             .lines()
             .find(|l| l.contains(" in all"))
             .unwrap_or(&said);
         println!("{what}: {}", line.rsplit("... ").next().unwrap());
     }
+}
+
+/// What a test of this file says, run in a program of its own with a module
+/// in `FIO_MODULE`: the memory it takes is then its own, and not what the
+/// making of the module left behind.
+fn by_itself(test: &str, wasm: &[u8]) -> String {
+    let file = std::env::temp_dir().join(format!("fio-game-{}.wasm", std::process::id()));
+    std::fs::write(&file, wasm).unwrap();
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--nocapture", "--exact"])
+        .arg(format!("sandbox::tests::{test}"))
+        .env("FIO_MODULE", &file)
+        .output()
+        .unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(run.status.success(), "{run:?}");
+    String::from_utf8_lossy(&run.stdout).into_owned()
 }
 
 fn leb(mut n: usize) -> Vec<u8> {
@@ -2198,13 +2293,10 @@ fn with_variables(count: usize, code: &[u8]) -> Vec<u8> {
 #[test]
 #[ignore = "measures"]
 fn measure_one_at_every_limit() {
-    let names = (0..limits::DATA_FILES).map(|i| format!("{i:0>width$}", width = limits::DATA_NAME));
-    let files = Odd::new(names.collect(), |_| {
-        Some(vec![1; limits::DATA_FILE_BYTES].into())
-    });
-    let ifs = "(if (local.get 0) (then) (else))".repeat(1_000_000);
-    let wasm = module(&format!(
-        r#"(func (param i32) {ifs}) (func (param i32) {ifs})
+    let Ok(file) = std::env::var("FIO_MODULE") else {
+        let ifs = "(if (local.get 0) (then) (else))".repeat(1_000_000);
+        let wasm = module(&format!(
+            r#"(func (param i32) {ifs}) (func (param i32) {ifs})
         (table 20000 funcref) (global $n (mut i32) (i32.const 0))
         (func $next (global.set $n (i32.add (global.get $n) (i32.const 1)))
             (i32.store (i32.const 200) (i32.and (global.get $n) (i32.const 0x7f7f)))
@@ -2220,10 +2312,17 @@ fn measure_one_at_every_limit() {
                         (drop (call $set_property (i32.const 1) (i32.const 200) (i32.const 256) (i32.const 200) (i32.const 0)))))
                 (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 5000)))))
         (func (export "fio_save") (result i64) (i64.const {}))"#,
-        limits::STATE_BYTES
-    ));
-    println!("{:.1} MB of module", wasm.len() as f64 / 1_048_576.0);
-    drop(ifs);
+            limits::STATE_BYTES
+        ));
+        println!("{:.1} MB of module", wasm.len() as f64 / 1_048_576.0);
+        println!("{}", by_itself("measure_one_at_every_limit", &wasm));
+        return;
+    };
+    let wasm = std::fs::read(file).unwrap();
+    let names = (0..limits::DATA_FILES).map(|i| format!("{i:0>width$}", width = limits::DATA_NAME));
+    let files = Odd::new(names.collect(), |_| {
+        Some(vec![1; limits::DATA_FILE_BYTES].into())
+    });
     let mut host = Still(Vec::new());
     let (before, _) = (
         memory_now("VmRSS"),

@@ -2,6 +2,12 @@
 //! WebAssembly instruction, 2 to 4 ns on a desktop (the `measure` test), and
 //! up to 20 ns for the slowest that can be found: reads all over its memory.
 //! A call to Fio is charged what it costs Fio, by the same measure.
+//!
+//! A module at all of these at once has Fio hold under 500 MB, its own 64 MB
+//! and the 280 MB of the worst code there is among them
+//! (`measure_one_at_every_limit`).
+
+use std::time::Duration;
 
 /// A module's bytes: what a big Rust game is, several times over. Compiling
 /// is done for the whole module at once, so this bounds that too.
@@ -70,9 +76,11 @@ pub mod cost {
     pub const INPUT: u64 = 2_000;
     pub const LOG: u64 = 1_000;
     pub const LISTEN: u64 = 1_000;
+    pub const VALUE: u64 = 1_000;
     /// These look at every object of the world, or at its walls.
     pub const FIND: u64 = 10_000;
-    pub const VALUE: u64 = 5_000;
+    /// `nearest:` looks at every object; the other live values at a few.
+    pub const NEAREST: u64 = 50_000;
     pub const WALK: u64 = 5_000;
     pub const RAY: u64 = 5_000;
     pub const COMMAND: u64 = 20_000;
@@ -85,13 +93,26 @@ pub mod cost {
     /// sight drawn, and each one found.
     pub const NEAR_NAME: u64 = 30;
     pub const NEAR_PAIR: u64 = 2;
-    pub const NEAR_LINE: u64 = 500;
+    pub const NEAR_LINE: u64 = 300;
     pub const NEAR_FOUND: u64 = 10;
     /// For each object found.
     pub const FOUND: u64 = 50;
     /// A ray, for each unit of its length.
     pub const RAY_UNIT: u64 = 1;
 }
+
+/// Time by the clock. Fuel bounds what the code does itself; a call that
+/// looks through the world costs Fio more the bigger the world is, and a
+/// game that asks for the most of them at every tick would hold Fio, and the
+/// user's Stop, for ever. One call into the code may last this long:
+pub const LONGEST: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+/// and start and load this long, while a person waits for a world anyway.
+pub const LONGEST_START: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 60 });
+/// A tick with its events that takes longer than this is slow (nobody plays
+/// at four ticks a second), and the time over it is counted until there is
+/// [`LONGEST`] of it. A tick that is not slow takes as much off the count,
+/// so a machine that was busy for a while ends no game.
+pub const SLOW_TICK: Duration = Duration::from_millis(250);
 
 /// Calls to Fio between two ticks. Fuel stops a flood first; this is for the
 /// cheapest ones.
@@ -116,6 +137,10 @@ pub const NEAR_MOST: u32 = 64;
 /// pair were measured and every line drawn: more is asked in parts, each paid
 /// for before the next, so that none takes over some 20 ms on one core.
 pub const NEAR_RUN: u64 = 6_000_000;
+/// The lines, as [`crate::NearAnswer`] counts them, that one object may need:
+/// how many are looked for, times 1 and the thousands of units of the radius.
+/// It cannot be asked in parts, so more is refused.
+pub const NEAR_LINES: u64 = 40_000;
 
 /// Objects it has handles of, over its whole life: some 20 MB of ours when
 /// they are UUIDs, 70 MB for the longest names there may be.

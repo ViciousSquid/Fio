@@ -9,6 +9,7 @@ use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use wasmi::{Caller, Error, Linker, Memory, StoreLimits, StoreLimitsBuilder, TrapCode};
 
 /// The one module a game's code imports from.
@@ -100,6 +101,8 @@ pub struct State {
     /// Since the last tick.
     calls: u32,
     lines: u32,
+    /// When the call into the module that is running has lasted too long.
+    until: Instant,
 }
 
 impl State {
@@ -127,11 +130,13 @@ impl State {
             written_bytes: 0,
             calls: 0,
             lines: 0,
+            until: Instant::now() + limits::LONGEST_START,
         }
     }
 
-    pub fn begin(&mut self, here: bool) {
+    pub fn begin(&mut self, here: bool, longest: Duration) {
         self.here = here;
+        self.until = Instant::now() + longest;
     }
 
     pub fn take_panic(&mut self) -> Option<Box<dyn Any + Send>> {
@@ -263,6 +268,7 @@ fn ask<R>(c: &mut Asker, f: impl FnOnce(&mut dyn Host) -> R) -> Result<R, Error>
 /// Run code of Fio's whose panic is to wait.
 fn caught<R>(c: &mut Asker, f: impl FnOnce() -> R) -> Result<R, Error> {
     match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(_) if Instant::now() > c.data().until => Err(Error::new(super::TOO_SLOW)),
         Ok(answer) => Ok(answer),
         Err(panic) => {
             c.data_mut().panic = Some(panic);
@@ -426,6 +432,9 @@ fn read(
     let (Some(who), Some(key)) = (c.data().name(who), key) else {
         return Ok(NONE);
     };
+    if fuel == cost::VALUE && key.to_ascii_lowercase().contains("nearest") {
+        spend(&mut c, cost::NEAREST)?;
+    }
     let found = ask(&mut c, |host| f(host, &who, &key))?;
     give_text(&mut c, found, out, room)
 }
@@ -613,8 +622,15 @@ fn near(
     }
     let sight = sight != 0;
     // What one of `from` could cost at the worst.
-    let pair = cost::NEAR_PAIR + if sight { cost::NEAR_LINE } else { 0 };
-    let worst = to_count as u64 * pair;
+    let lines = if sight {
+        to_count as u64 * (1 + (radius / 1024.0) as u64)
+    } else {
+        0
+    };
+    if lines > limits::NEAR_LINES {
+        return Ok(NONE);
+    }
+    let worst = to_count as u64 * cost::NEAR_PAIR + lines * cost::NEAR_LINE;
     let mut found = Vec::new();
     let mut done = 0;
     while done < from.len() {

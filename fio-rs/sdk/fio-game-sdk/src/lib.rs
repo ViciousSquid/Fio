@@ -245,7 +245,8 @@ impl Fio {
     }
 
     /// [`Fio::near`], but only those with nothing between that hides them,
-    /// whichever way they face.
+    /// whichever way they face. Also false when `to` and `radius` together
+    /// are too much: `to`'s length times (1 + `radius` / 1,024) may be 40,000.
     pub fn sees(
         &self,
         from: &[Object],

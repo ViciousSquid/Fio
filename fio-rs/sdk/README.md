@@ -114,12 +114,12 @@ five stops the game for good.
 | | |
 |---|---|
 | Work | 20 million steps for a tick with its events and hits; 300 million each for `start`, `load` and `save`. |
-| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 5,000 for a walk, a ray or a live value, 10,000 for a `find`, 20,000 for a command. |
+| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 1,000 for a live value (50,000 for `nearest:`, which looks at every object: `near` is far cheaper for many), 5,000 for a walk or a ray, 10,000 for a `find`, 20,000 for a command. |
 | Memory | 64 MB, and functions 1,000 deep. |
 | Saved state | 16 MB. |
 | Objects and properties | 200,000 different objects met, and 32 MB of properties set, in one Play. |
 | The file | 12 MB, and no piece of data over 1 MB. |
-| `near`, `sees` | 4,096 in each list, and 64 found for one. Steps: 30 for each in the lists, 2 for each pair measured, 500 for each line of sight. |
+| `near`, `sees` | 4,096 in each list, and 64 found for one. For `sees` a wide radius allows fewer in `to`: 4,096 up to 9,000 units, 800 up to 50,000. Steps: 30 for each in the lists, 2 for each pair measured, 300 for each line of sight and for each 1,024 units of it. |
 | Data files | 10,000, of 16 MB each. Reading takes 20,000 steps for a file and 1 for each 2 bytes of all of it, so `start` can read some 500 MB and a tick 30 MB. |
 | Text | 4,096 bytes to Fio, 256 for a name; longer is refused. 65,536 from Fio; longer is cut. |
 | Lines, listens | 100 lines a tick, 1,000 listens; more are ignored. |

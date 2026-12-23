@@ -150,7 +150,9 @@ impl Host for MockHost {
                 if found == most {
                     break;
                 }
-                answer.lines += u64::from(sight);
+                if sight {
+                    answer.lines += 1 + (distance / 1024.0) as u64;
+                }
                 if sight && self.wall.is_some_and(|w| (at[0] < w) != (x < w)) {
                     continue;
                 }

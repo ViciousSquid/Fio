@@ -52,7 +52,7 @@
 //! | `command(line, len)` | 1 or 0 |
 //! | `walk(who, x: f64, z: f64, speed: f64)` | 1 or 0 |
 //! | `ray(line, ignore, out)` | `line` is six `f64`, from and to; 1 and `x y z distance` as `f64` and what was hit as a handle (36 bytes), or 0 |
-//! | `near(from, from_count, to, to_count, radius: f64, most, sight, out, room)` | how many pairs; for each the places in `from` and in `to`, and the distance as an `f32` (12 bytes): for each of `from` those of `to` within `radius`, nearest first; with `sight` not 0, only those it could see, whichever way it faces. -1 past [`limits::NEAR`] or [`limits::NEAR_MOST`], or for a radius that is none |
+//! | `near(from, from_count, to, to_count, radius: f64, most, sight, out, room)` | how many pairs; for each the places in `from` and in `to`, and the distance as an `f32` (12 bytes): for each of `from` those of `to` within `radius`, nearest first; with `sight` not 0, only those it could see, whichever way it faces. -1 past [`limits::NEAR`], [`limits::NEAR_MOST`] or [`limits::NEAR_LINES`], or for a radius that is none |
 //! | `listen(who, output, output_len)` | 1, or 0 past [`limits::LISTENS`] |
 //! | `log(line, len)` | 1, or 0 past [`limits::LOG_LINES`] |
 //! | `random() -> f64`, `time() -> f64` | |
@@ -95,10 +95,11 @@ use crate::{Event, Files, Game, Hit, Host, API_VERSION};
 use calls::{Data, State};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use wasmi::errors::ErrorKind;
 use wasmi::{
-    CompilationMode, Config, CustomFuelCosts, Engine, Error, Linker, Memory, Module, Store,
-    TrapCode, TypedFunc,
+    CompilationMode, Config, CustomFuelCosts, EnforcedLimits, Engine, Error, Linker, Memory,
+    Module, Store, TrapCode, TypedFunc,
 };
 
 /// The kinds of [`Hit`], by the numbers a module has them by, from 1.
@@ -147,8 +148,14 @@ pub struct Sandbox {
     minds_hits: bool,
     /// Fuel left until the tick is over.
     left: u64,
+    /// How long it has run since the last tick, and how much too long over
+    /// the ticks before ([`limits::SLOW_TICK`]).
+    ran: Duration,
+    slow: Duration,
     fault: Option<String>,
 }
+
+const TOO_SLOW: &str = "it kept Fio waiting too long";
 
 fn engine() -> Engine {
     let mut config = Config::default();
@@ -158,8 +165,10 @@ fn engine() -> Engine {
         .compilation_mode(CompilationMode::Eager)
         .ignore_custom_sections(true)
         .allow_start_fn(false)
-        // (Its own limits are not turned on: they are fixed, at 10,000
-        // functions, and the gate has counted all that they count.)
+        // (Every one of the interpreter's own set, `strict`, is the gate's to
+        // hold, by `limits`: that set cannot be changed, and allows no more
+        // than 10,000 functions whatever ours says.)
+        .enforced_limits(EnforcedLimits::default())
         .fuel_cost(CustomFuelCosts {
             bytes_copied_per_fuel: limits::BYTES_COPIED_A_FUEL,
             fuel_per_bytes_translated: 0,
@@ -279,6 +288,8 @@ impl Sandbox {
             machine,
             minds_hits,
             left: limits::FUEL_TICK,
+            ran: Duration::ZERO,
+            slow: Duration::ZERO,
             fault: None,
         })
     }
@@ -286,6 +297,11 @@ impl Sandbox {
     /// The tick is over: a new one's budget.
     fn refill(&mut self) {
         self.left = limits::FUEL_TICK;
+        let ran = std::mem::take(&mut self.ran);
+        self.slow = (self.slow + ran).saturating_sub(limits::SLOW_TICK);
+        if self.slow > limits::LONGEST {
+            self.stop("tick", TOO_SLOW);
+        }
         if let Some(machine) = &mut self.machine {
             machine.store.data_mut().new_tick();
         }
@@ -301,7 +317,14 @@ impl Sandbox {
         f: impl FnOnce(&mut Machine) -> Result<R, Error>,
     ) -> Option<R> {
         let mut machine = self.machine.take()?;
-        machine.store.data_mut().begin(host.is_some());
+        let once = matches!(what, "start" | "load");
+        let longest = if once {
+            limits::LONGEST_START
+        } else {
+            limits::LONGEST
+        };
+        machine.store.data_mut().begin(host.is_some(), longest);
+        let began = Instant::now();
         let result = catch_unwind(AssertUnwindSafe(|| {
             machine.store.set_fuel(fuel)?;
             match host {
@@ -309,6 +332,9 @@ impl Sandbox {
                 None => f(&mut machine),
             }
         }));
+        if !once {
+            self.ran += began.elapsed();
+        }
         let why = match result {
             Ok(Ok(answer)) => {
                 self.machine = Some(machine);
@@ -321,11 +347,18 @@ impl Sandbox {
             },
             Err(_) => "it broke the interpreter".to_owned(),
         };
+        self.machine = Some(machine);
+        self.stop(what, &why);
+        None
+    }
+
+    /// Stop it for good.
+    fn stop(&mut self, what: &str, why: &str) {
         self.fault = Some(format!("The game's code was stopped in its {what}: {why}."));
         // Its memory is freed. (Guarded, since a panic may have left it in
         // any state.)
+        let machine = self.machine.take();
         let _ = catch_unwind(AssertUnwindSafe(|| drop(machine)));
-        None
     }
 
     /// [`Sandbox::run`] on what is left of the tick's fuel.
