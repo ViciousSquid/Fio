@@ -50,6 +50,18 @@ Consequences:
 * Because a blank connection parameter inherits the value of the output that fired it (parameter pass-through), wiring a value-carrying output such as `LogicState.OnValueRead` into `RunCommand` or `Trigger` runs that value as the command line. Give the connection an explicit parameter, or leave it blank on purpose to run a stored command.
 * An unknown command logs `Unknown command: <cmd>` and is otherwise harmless.
 
+### Who set it off: `!activator`
+
+The word `!activator` in a command line is replaced, when the line is queued, by whoever began the chain: an entity's UUID, or `!player` when it was the player. So one LogicCommand serves every monster, door or button wired to it:
+
+```text
+Monster.OnHurt          → Cmd.RunCommand   (parameter: "setprop !activator team 2")
+TriggerBrush.OnTrigger  → Cmd.RunCommand   (parameter: "setpos !activator arrivals")
+Spawner.OnSpawn         → Cmd.RunCommand   (parameter: "walkto {value} gate")
+```
+
+`OnSpawn` gives the new entity's UUID as `{value}` ([Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)).
+
 ### Commands a map may not run
 
 `bind`, `r_renderer`, `phys_mode`, `vsync`, `r_vsync`, `quit`, `botdebug`, `monsterdebug`, `condump`, `r_nativekiosk`, `play`, `stop` and `pick` are refused when they come from map logic (`'<cmd>' cannot be run by map logic.`). Commands that normally write `settings.ini` (`hudstyle`, `hudopacity`, `hudfade`, `fps`) apply for the session without saving the preference when a map runs them. The `map` command issued by a map is treated like a LevelChanger's level change.

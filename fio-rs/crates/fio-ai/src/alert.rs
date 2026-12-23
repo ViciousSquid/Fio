@@ -259,7 +259,7 @@ impl MonsterAi {
         let st = self.states.get_mut(&monster).expect("state");
         let patrol = match &st.investigation {
             Some(inv) if !matches!(inv.phase, Phase::Return | Phase::Hunt) => inv.patrol,
-            _ => truthy(p, "patrol") && truthy(p, "patrol_target"),
+            _ => (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO),
         };
         if st.home.is_none() {
             record_home(cx.world, monster, st);
@@ -679,7 +679,7 @@ impl MonsterAi {
     /// has a patrol to take up again (Rust only).
     pub(crate) fn back_to_post(&mut self, cx: &mut Cx, monster: Handle) {
         let p = props(cx.world, monster);
-        if truthy(p, "patrol") && truthy(p, "patrol_target") {
+        if (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO) {
             return;
         }
         let st = self.state_for(cx.world, monster);

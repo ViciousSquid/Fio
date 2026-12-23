@@ -111,6 +111,29 @@ The expected side is typed with the same rules as a stored value.
 
 The parameter is scanned for operators in the order `>=`, `<=`, `==`, `!=`, `>`, `<`, splitting at the first one found; a single `=` is not an operator.
 
+## Live values
+
+*New in 4.0.* These keys are never stored. `Compare`, `TestValue` and `GetValue` work them out at the moment they are asked, about the chain's **activator** (the player, when the player began it):
+
+| Key | Value |
+| :--- | :--- |
+| `sees:<who>` | `true` when nothing solid is between the two pairs of eyes. It does not look at which way anyone faces, or how far |
+| `distance:<who>` | How far apart they are, in units |
+| `ground` | The height of the floor or terrain below |
+| `fits:<who>` | `true` when a body of the activator's height has room at that place |
+| `nearest:<kind>` | The UUID of the nearest entity of that kind (`monster`, `light`, `path_node`…), leaving out itself and any that are dead, hidden or disabled |
+| `prop:<key>` | One of the activator's own properties; for the player, `health` or `armour` |
+
+`<who>` is `player`, an entity's name or its UUID.
+
+```text
+Monster.OnHurt → State.Compare   (parameter: "distance:player < 200")
+Monster.OnHurt → State.Compare   (parameter: "prop:health <= 25")
+Monster.OnHurt → State.GetValue  (parameter: "nearest:path_node")
+```
+
+A stored key of the same name wins, so no existing map changes. If there is no answer (nobody of that name, no such property), `OnKeyNotFound` fires. `Exists` and `Missing` look at stored keys only.
+
 ## Object-local state
 
 `SetObjectValue`, `GetObjectValue` and `ClearObjectState` address keys namespaced by an entity's UUID: `@<uuid>/<key>`. The UUID is the chain's **activator**, falling back to the immediate source — so a monster's `OnDeath` routed through a LogicRelay still records against the monster. These are ordinary keys in the same store: they count towards capacity, appear in the editor table, and are read by `GetValue` with the full key.

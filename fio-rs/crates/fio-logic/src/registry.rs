@@ -690,7 +690,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("Spawn", "Spawn one entity at the target PathNode", ""),
         ("Enable", "Allow spawning", ""),
         ("Disable", "Prevent spawning", ""),
-        ("SetTargetNode", "Change spawn location to a different PathNode", "string"),
+        ("SetTargetNode", "Change spawn location: a PathNode, any other object by name or UUID, or !activator", "string"),
         ("Toggle", "Allow spawning if prevented, prevent it if allowed", ""),
         ("SetSpawnType", "Spawn this kind of entity from now on (param: an entity class, e.g. Monster, Prop; a GUI list row passes its text)", "string"),
         ("SetSpawnCount", "Entities made by each Spawn (param: a number)", "int"),
@@ -698,7 +698,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("ResetCount", "Forget how many it has made, so max_spawn counts from 0 again", ""),
      ],
      &[
-        ("OnSpawn", "Fired each time an entity is spawned", ""),
+        ("OnSpawn", "Fired each time an entity is spawned; {value} in the parameter is its UUID", ""),
         ("OnMaxReached", "Fired when max_spawn limit is hit", ""),
      ]),
     ("shake",

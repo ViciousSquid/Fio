@@ -919,6 +919,7 @@ impl Gunfire {
             solver: cx.parts.solver,
             cutscene: &mut *cx.parts.cutscene,
             root: cx.parts.root,
+            grid: cx.parts.grid,
         };
         let barrels_hit = &mut *cx.explosions;
         let physics = &mut *cx.physics;
@@ -1238,6 +1239,7 @@ impl Gunfire {
                     solver: cx.parts.solver,
                     cutscene: &mut *cx.parts.cutscene,
                     root: cx.parts.root,
+                    grid: cx.parts.grid,
                 };
                 cx.monsters
                     .with_ai(parts, cx.gameplay, cx.grid, cx.now, |ai, ax| {

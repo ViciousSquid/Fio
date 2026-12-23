@@ -114,6 +114,16 @@ Things that start an investigation:
 
 While it investigates, a monster also glances along its facing: the player within 2048 units, within 50° of its facing and in clear line of sight, is spotted even beyond sight range. An investigation never lasts longer than 20 s. Afterwards a patrolling monster resumes its route; any other walks back to where it started and faces the way it faced. For 30 s after giving up it is more alert: it hears 1.5 times as far and its yellow "!" phase is shorter.
 
+## Walking to a place
+
+*New in 4.0.* The console command `walkto <monster> <place>` ([Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)) wakes a monster and sends it to an entity, `!player` or `x y z`. A map gives the order through a [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand).
+
+- It walks in a straight line, as a patrol does: it steps round small obstacles and uses doors, but does not find its way through a maze. For a longer route, send it from one PathNode to the next.
+- It fights an enemy first and goes on afterwards. It comes before a patrol.
+- An entity that moves is followed until it is reached.
+- A PathNode it reaches fires `OnMonsterArrived`.
+- The order is kept on the monster as `walk_to`, so it is in savegames, and it is removed on arrival or by `walkto <monster>` alone.
+
 ## Movement and physics
 
 - A monster chasing something that makes no progress for 5 ticks sidesteps for 20 ticks, trying another side if that gets nowhere. A monster too big for an open portal's mouth waits at the portal instead.

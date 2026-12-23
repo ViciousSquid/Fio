@@ -893,6 +893,13 @@ fn command_run(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str)
         host.log("IO", &format!("LogicCommand '{}': no command to run.", n));
         return Ok(());
     }
+    let cmd = match cmd.contains(crate::ACTIVATOR_TOKEN) {
+        true => {
+            let who = io.activator_word(host);
+            cmd.split(' ').map(|w| if w == crate::ACTIVATOR_TOKEN && !who.is_empty() { &who } else { w }).collect::<Vec<_>>().join(" ")
+        }
+        false => cmd,
+    };
     host.queue_console_command(&cmd);
     host.log("IO", &format!("LogicCommand '{}': queued '{}'", n, cmd));
     io.fire_output(host, e, "OnCommand", Some(&cmd), None);
@@ -1030,7 +1037,7 @@ fn state_getvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &s
     }
     let key = py_strip(p).to_string();
     let v = host.logic_state(e).ok_or_else(no_store)?.get_value(&key).cloned();
-    match v {
+    match v.or_else(|| host.live_value(&io.activator_word(host), &key)) {
         None => io.fire_output(host, e, "OnKeyNotFound", Some(&key), None),
         Some(v) => io.fire_output(host, e, "OnValueRead", Some(&format_value(&v)), None),
     }
@@ -1046,8 +1053,14 @@ fn state_compare(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &st
     };
     let (found, result, value) = {
         let s = host.logic_state(e).ok_or_else(no_store)?;
-        let (found, result) = s.compare(&key, op, &StateValue::Str(expected));
-        (found, result, s.get_value(&key).cloned())
+        let expected = StateValue::Str(expected);
+        let (found, result) = s.compare(&key, op, &expected);
+        let value = s.get_value(&key).cloned();
+        let live = if found { None } else { host.live_value(&io.activator_word(host), &key) };
+        match live {
+            Some(live) => (true, crate::values::compare(&live, &crate::values::parse(&expected), op), Some(live)),
+            None => (found, result, value),
+        }
     };
     if !found {
         io.fire_output(host, e, "OnKeyNotFound", Some(&key), None);

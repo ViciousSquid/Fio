@@ -175,6 +175,13 @@ pub trait IoHost {
         None
     }
 
+    /// A LogicState key worked out when it is asked, never stored
+    /// (`distance:player`, `ground`...; Rust only), about `who`: a player's
+    /// word or an object's UUID. `None`: there is no such key, or no answer.
+    fn live_value(&self, _who: &str, _key: &str) -> Option<StateValue> {
+        None
+    }
+
     // -- inputs the host implements -----------------------------------------
 
     /// Run an input registered as [`Handler::Host`]. An `Err` is logged as a
@@ -537,6 +544,25 @@ impl IoManager {
     pub fn current_activator(&self) -> Option<EntityRef> {
         self.activator_entity
     }
+    /// [`ACTIVATOR_TOKEN`](crate::ACTIVATOR_TOKEN) in the input being
+    /// delivered, as a word a command understands: the activator's UUID, or
+    /// the player's word. A player has no UUID: a chain they begin is the
+    /// trigger's or the Player Start's own, where a Prop or a Monster that
+    /// begins one is always named.
+    pub fn activator_word(&self, host: &dyn IoHost) -> String {
+        let of_the_player = self.activator_entity.is_some_and(|e| {
+            let is = |k: &str| host.props(e).and_then(|p| p.get(k)).is_some_and(Value::truthy);
+            match host.kind(e) {
+                Some(EntityKind::Brush) => is("is_trigger"),
+                _ => Self::entity_type(host, e) == "playerstart",
+            }
+        });
+        match (of_the_player, self.player) {
+            (false, _) => self.activator_id.clone(),
+            (true, 0) => crate::PLAYER_TOKEN.to_string(),
+            (true, n) => format!("{}{n}", crate::PLAYER_TOKEN),
+        }
+    }
     pub fn current_activator_id(&self) -> &str {
         &self.activator_id
     }
@@ -892,7 +918,10 @@ impl IoManager {
                 }
             }
             let mut effective = conn.parameter.clone();
-            if let (true, Some(v)) = (effective.is_empty(), value) {
+            // (What a spawner made is told only to a wire that asks for it by
+            // `{value}`: a blank one runs its target's own command, as ever.)
+            let told = value.filter(|_| lower != "onspawn");
+            if let (true, Some(v)) = (effective.is_empty(), told) {
                 effective = v.to_string();
             } else if effective.contains(VALUE_TOKEN) {
                 effective = effective.replace(VALUE_TOKEN, value.unwrap_or(""));

@@ -652,7 +652,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, "");
             let mut names: Vec<&str> = if st.thing {
-                std::iter::once("(none)").chain(st.lists.nodes.iter().map(|(n, _)| n.as_str())).collect()
+                std::iter::once("(none)").chain(st.lists.nodes.iter().map(|(n, _)| n.as_str())).chain(st.lists.places.iter().map(String::as_str)).collect()
             } else {
                 st.path_nodes.iter().map(String::as_str).collect()
             };

@@ -3258,3 +3258,15 @@ Six coloured groups, with Rotate 90°, Drop to Floor, Merge, Snap and Isolate
 `fio-editor/tests/arrange.rs`); the tool's own buttons along the top of the 3D
 view (`view_strip.rs`); Play fills the bottom bar. What is hidden no longer
 leaves its icon in the 3D view (`tests/scene.rs`).
+
+## Wires that reach any object (Rust-only, 2026-12-23)
+
+`fio-sim::live_values` answers LogicState's live keys; the collision grid is in
+`io_host::{Host, Parts}` for it. `fio-ai::patrol::walk_as_told` walks a monster
+to its `walk_to`. The words `!activator` and `!player` are
+`fio_logic::{ACTIVATOR_TOKEN, PLAYER_TOKEN, player_word}`. What each does:
+PARITY.md, the section of the same name. Tests: `live_values.rs` and
+`fio-app/src/console_tests.rs` (`setprop_takes_a_uuid_and_keeps_numbers`,
+`setpos_moves_any_entity`, `walkto_sends_a_monster`,
+`a_maps_command_knows_who_set_it_off`). A hand-written test map must give each
+object's `type` in its `properties` too: I/O goes by that one.

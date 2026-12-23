@@ -310,6 +310,12 @@ impl Players {
         self.list.iter().position(|p| p.id == id)
     }
 
+    /// The player of that id, or the first for 0
+    /// ([`fio_logic::player_word`]).
+    pub fn named(&self, id: u32) -> Option<&PlayerSlot> {
+        if id == 0 { self.list.first() } else { self.by_id(id) }
+    }
+
     pub fn by_id(&self, id: u32) -> Option<&PlayerSlot> {
         self.list.iter().find(|p| p.id == id)
     }

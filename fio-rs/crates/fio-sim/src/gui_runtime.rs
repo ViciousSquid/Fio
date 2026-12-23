@@ -289,6 +289,7 @@ impl Cx<'_> {
             solver: self.solver,
             cutscene: &mut *self.cutscene,
             root: self.root,
+            grid: self.grid,
         };
         let mut host = Host::new(parts, state);
         let e = match carrier {

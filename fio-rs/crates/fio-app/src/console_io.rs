@@ -8,7 +8,7 @@
 //! I/O link names its target's UUID), so a later rename breaks nothing.
 
 use crate::App;
-use fio_app::console::find_by_name;
+use fio_app::console::find_object;
 use fio_editor::{Command, NewEntity, Outcome};
 use fio_json::{py_float_repr, Map, Value};
 use fio_logic::pystr::{py_float_parse, py_int_parse, py_str, PyInt};
@@ -116,7 +116,7 @@ impl App {
         if a.is_empty() {
             return self.log("Error", format!("Usage: {word} <entity>"));
         }
-        let Some(o) = find_by_name(&self.ed.world, a) else {
+        let Some(o) = find_object(&self.ed.world, a) else {
             return self.log("Error", format!("Entity '{a}' not found"));
         };
         let typ = self.io_type_of(o);
@@ -169,10 +169,10 @@ impl App {
             }
         }
         let param = if parts.len() > 5 { parts[5..].join(" ") } else { String::new() };
-        let Some(source) = find_by_name(&self.ed.world, src) else {
+        let Some(source) = find_object(&self.ed.world, src) else {
             return self.log("Error", format!("Source '{src}' not found"));
         };
-        let target = find_by_name(&self.ed.world, tgt);
+        let target = find_object(&self.ed.world, tgt);
         if target.is_none() {
             self.log("Warning", format!("Target '{tgt}' not found (connection will still be created)"));
         }
@@ -212,7 +212,7 @@ impl App {
         let src = parts[0];
         let filter = |i: usize| parts.get(i).map(|s| s.to_lowercase());
         let (f_out, f_tgt, f_inp) = (filter(1), filter(2), filter(3));
-        let Some(source) = find_by_name(&self.ed.world, src) else {
+        let Some(source) = find_object(&self.ed.world, src) else {
             return self.log("Error", format!("Source '{src}' not found"));
         };
         let conns = self.connection_records(source);
@@ -449,7 +449,7 @@ impl App {
             return;
         }
         let name = a.trim();
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         if self.remove_objects(vec![o]) > 0 {
@@ -513,7 +513,7 @@ impl App {
             return self.log("Error", usage);
         }
         let name = parts[0];
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         if parts[1].to_lowercase() == "clear" {

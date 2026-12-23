@@ -16,7 +16,7 @@ const MAP: &str = r#"{
     {"id": "b-trig", "name": "pad", "pos": [400, 0, 0], "size": [64, 64, 64], "is_trigger": true}
   ],
   "things": [
-    {"type": "playerstart", "pos": [0, 100, 300], "properties": {"name": "start", "id": "t-start"}},
+    {"type": "playerstart", "pos": [0, 100, 300], "properties": {"type": "playerstart", "name": "start", "id": "t-start"}},
     {"type": "light", "pos": [0, 100, 0], "properties": {"name": "lamp", "id": "t-lamp", "intensity": 1.0}},
     {"type": "light", "pos": [0, 100, 50], "properties": {"name": "lamp2", "id": "t-lamp2"}},
     {"type": "portal", "pos": [10, 20, 30], "properties": {"name": "A", "id": "t-a", "portal_target": "B", "active": true, "color": [1, 2, 3]}},
@@ -813,4 +813,109 @@ fn what_was_done_is_told_by_the_console() {
     let mark = a.ui.console.mark();
     a.report_status();
     assert_eq!(a.ui.console.mark(), mark);
+}
+
+const GUARD: &str = r#",
+    {"type": "monster", "pos": [900, 96, 0], "properties": {"name": "guard", "id": "t-guard", "health": 100, "team": "1", "wake_on_sight": false, "triggered": true, "non_hostile": true}},
+    {"type": "logic_command", "pos": [0, 0, 0], "properties": {"type": "logic_command", "name": "cmd", "id": "t-cmd"}},
+    {"type": "path_node", "pos": [1200, 96, 0], "properties": {"name": "post", "id": "t-post"}, "io_connections": [{"output": "OnMonsterArrived", "target": "lamp", "input": "TurnOff", "parameter": "", "delay": 0.0, "fire_once": false}]}"#;
+
+/// An object by its UUID as by its name, and a number stays one.
+#[test]
+fn setprop_takes_a_uuid_and_keeps_numbers() {
+    let mut a = app_with("setprop-uuid", GUARD);
+    assert_eq!(run(&mut a, "setprop t-guard health 40"), ["[Info] Set t-guard.health = 40"]);
+    assert_eq!(props(&a, "guard").get("health"), Some(&Value::Int(40)));
+    run(&mut a, "setprop lamp intensity 2");
+    assert_eq!(props(&a, "lamp").get("intensity").and_then(Value::as_f64), Some(2.0));
+    // Text that looks like a number stays text, and so does a new property.
+    run(&mut a, "setprop guard team 2");
+    assert_eq!(props(&a, "guard").get("team"), Some(&Value::Str("2".into())));
+    assert_eq!(run(&mut a, "getprop t-guard health"), ["[Info] t-guard.health = 40"]);
+    undo(&mut a);
+    undo(&mut a);
+    undo(&mut a);
+    assert_eq!(props(&a, "guard").get("health"), Some(&Value::Int(100)));
+}
+
+/// `setpos` moves anything there is, to a spot or to where something is;
+/// Stop puts it back.
+#[test]
+fn setpos_moves_any_entity() {
+    let mut a = app_with("setpos-any", GUARD);
+    let before = level(&a);
+    a.toggle_play();
+    let at = |a: &App, n: &str| {
+        let ObjectRef::Thing(h) = thing(a, n) else { panic!() };
+        a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()].to_array()
+    };
+    run(&mut a, "setpos guard 10 200 30");
+    assert_eq!(at(&a, "guard"), [10.0, 200.0, 30.0]);
+    run(&mut a, "setpos t-guard post");
+    assert_eq!(at(&a, "guard"), [1200.0, 96.0, 0.0]);
+    assert_eq!(run(&mut a, "setpos !player lamp2"), ["[Info] Player teleported to [0.0, 100.0, 50.0]"]);
+    assert_eq!(a.session.as_ref().unwrap().players.body.pos.to_array(), [0.0, 100.0, 50.0]);
+    run(&mut a, "setpos 1 2 3");
+    assert_eq!(a.session.as_ref().unwrap().players.body.pos.to_array(), [1.0, 2.0, 3.0]);
+    assert!(run(&mut a, "setpos guard nowhere")[0].contains("is no place"));
+    assert!(run(&mut a, "setpos wall 1 2 3")[0].contains("is a brush"));
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+/// `walkto` wakes a monster and walks it there; it tells the PathNode.
+#[test]
+fn walkto_sends_a_monster() {
+    let mut a = app_with("walkto", GUARD);
+    a.ed.world.brushes.len();
+    let before = level(&a);
+    a.toggle_play();
+    let at = |a: &App| {
+        let ObjectRef::Thing(h) = thing(a, "guard") else { panic!() };
+        a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()].to_array()
+    };
+    let ticks = |a: &mut App, n: usize| {
+        for _ in 0..n {
+            let s = a.session.as_mut().unwrap();
+            s.step(&mut a.ed.world, &Default::default());
+            s.step_monster_ai(&mut a.ed.world);
+        }
+    };
+    let off = |a: &App| props(a, "lamp").get("state").is_some_and(|v| v.as_str() == Some("off"));
+    ticks(&mut a, 60);
+    assert_eq!(at(&a)[0], 900.0, "nobody told it to go");
+    assert_eq!(run(&mut a, "walkto guard post"), ["[Info] 'guard' walks to post"]);
+    ticks(&mut a, 30);
+    let part = at(&a)[0];
+    assert!(part > 910.0 && part < 1170.0, "{part}");
+    run(&mut a, "walkto guard");
+    ticks(&mut a, 30);
+    assert_eq!(at(&a)[0], part, "told to stay");
+    assert!(!off(&a));
+    run(&mut a, "walkto t-guard t-post");
+    ticks(&mut a, 600);
+    assert!((at(&a)[0] - 1200.0).abs() <= 24.0, "{:?}", at(&a));
+    assert!(props(&a, "guard").get("walk_to").is_none(), "there");
+    assert!(off(&a), "OnMonsterArrived");
+    run(&mut a, "walkto guard 1000 96 200");
+    ticks(&mut a, 600);
+    assert!((at(&a)[0] - 1000.0).hypot(at(&a)[2] - 200.0) <= 24.0, "{:?}", at(&a));
+    assert!(run(&mut a, "walkto lamp post")[0].contains("not a Monster"));
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+/// `!activator` in a LogicCommand's command is whoever began the chain.
+#[test]
+fn a_maps_command_knows_who_set_it_off() {
+    let mut a = app_with("activator", GUARD);
+    run(&mut a, "connect guard OnHurt cmd RunCommand 0 setprop !activator team 3");
+    run(&mut a, "connect start OnPlayerSpawn cmd RunCommand 0 setpos !activator post");
+    a.toggle_play();
+    a.run_map_commands();
+    assert_eq!(a.session.as_ref().unwrap().players.body.pos.x, 1200.0);
+    let ObjectRef::Thing(h) = thing(&a, "guard") else { panic!() };
+    a.session.as_mut().unwrap().fire_thing_output(&mut a.ed.world, h, "OnHurt");
+    a.run_map_commands();
+    assert_eq!(props(&a, "guard").get("team"), Some(&Value::Str("3".into())));
 }

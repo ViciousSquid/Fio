@@ -287,16 +287,17 @@ Agreed 2026-12-22; nothing of it is built except where said.
   on terrain. Fail, so out: holding the world still, the pointer on the ground,
   Player Start speed and jump. With game code, neither game needs the LogicState
   additions below or a native bot brain; those stand or fall by themselves.
-* **Questions of the world belong to LogicState** (owner, 2026-12-23: agreed for
-  the plan, NOT approved to build), so (3) above is no system of its own and
-  the minimum is five: game code; objects by UUID with LogicState; a GUI on the
-  screen; keys to the game; asked before a hit lands. Live keys, worked out
+* **Questions of the world belong to LogicState** (owner, 2026-12-23), so (3) above is no system of its own, and
+  (2) is what Fio had with a little more. **Approved and built** the same day
+  (PARITY.md, "Wires that reach any object"): live keys; `setprop` by UUID;
+  `!activator`; `OnSpawn` with the UUID; a Spawner at any object; `setpos` for
+  any entity; `walkto`. The minimum left, NOT approved to build, is four: game
+  code; a GUI on the screen; keys to the game; asked before a hit lands. Live keys, worked out
   when asked and never stored: `Compare` and `GetValue` on, say,
   `sees:player`, `distance:player`, `ground`, `fits:<name>`, about whoever set
   off the wire, as object-local values are. Game code asks the same questions
   by the same names and gets numbers, not text. LogicState answers; it does
-  not loop. To settle on paper: the names, that a stored key of the same name
-  keeps its meaning, and that a map without live keys plays bit for bit as now.
+  not loop. A stored key of the same name keeps its meaning.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
   gathering, manifest and layout, plus the game's title screen, icon and the

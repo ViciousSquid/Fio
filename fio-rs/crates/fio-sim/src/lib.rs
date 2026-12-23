@@ -29,6 +29,7 @@ pub mod index;
 pub mod input;
 pub mod interact;
 pub mod io_host;
+mod live_values;
 mod io_sounds;
 pub mod io_world_inputs;
 pub mod light_paths;

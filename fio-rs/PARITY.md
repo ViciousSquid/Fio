@@ -1061,3 +1061,26 @@ of them Python does the worse thing or has the fault too, unless it says so.
   where Python loses it.
 * **Rust only**: an OBJ's coordinate that is no finite number is 0;
   simplifying the model for collision stopped at one.
+
+## Wires that reach any object (Rust-only; owner, 2026-12-23)
+
+All approved by the owner as generic additions. A map that uses none of them
+plays as before.
+
+* **Console**: every command that takes an entity's name takes its UUID.
+  `setprop` keeps a number a number when the value there is one (Python writes
+  text). `setpos <entity> <place>` moves any entity but a brush; `walkto
+  <monster> <place>` is new. A place is an entity, `!player` or `x y z`.
+* **LogicCommand**: the word `!activator` in a command is whoever began the
+  chain: a UUID, or `!player` (`!player2`), put in when the line is queued.
+* **`OnSpawn`** has the new entity's UUID as its value, through `{value}` only:
+  a blank parameter stays blank, so old wires do as they did.
+* **Spawner**: `target_node` may be any named entity, a UUID, `!activator` or
+  `!player`; a PathNode of the name comes first, as before.
+* **LogicState**: live keys (`fio-sim::live_values`): `sees:`, `distance:`,
+  `ground`, `fits:`, `nearest:`, `prop:`, for `Compare`, `TestValue` and
+  `GetValue`, only when no such key is stored.
+* **`walk_to`** (a monster's property, `fio-ai::patrol`): a straight line with
+  the patrol's own steps, before a patrol and after a fight; arrival is within
+  24 units of a spot or PathNode (which fires `OnMonsterArrived`), 96 of
+  anything else. No pathfinding.

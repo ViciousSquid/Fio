@@ -412,6 +412,7 @@ macro_rules! parts {
             solver: &$s.solver,
             cutscene: &mut $s.cutscene,
             root: &$s.root,
+            grid: &$s.grid,
         }
     };
 }
@@ -693,6 +694,7 @@ impl PlaySession {
                 solver: &s.solver,
                 cutscene: &mut s.cutscene,
                 root: &s.root,
+                grid: &s.grid,
             };
             s.gameplay.spawn(parts, Some(start));
         }
@@ -1624,6 +1626,7 @@ impl PlaySession {
                 players: &mut self.players,
                 state: &mut self.gameplay.state,
                 solver: &self.solver,
+                grid: &self.grid,
             };
             self.cutscene.update(&mut cx, &mut io, TICK_DT);
         }
@@ -2068,6 +2071,13 @@ impl PlaySession {
         self.run_requests(world, now);
     }
 
+    /// Put a thing at `pos`, its body with it (the console's `setpos`), as a
+    /// teleport trigger does; Stop puts it back.
+    pub fn place_thing(&mut self, world: &mut World, h: Handle, pos: [f64; 3]) {
+        self.write_log.set_thing_pos(world, h, fio_math::DVec3::from_array(pos), false);
+        self.gameplay.state.bodies_moved.push(h);
+    }
+
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
     /// console's `monster_kill`).
     pub fn fire_thing_output(&mut self, world: &mut World, source: Handle, output: &str) {
@@ -2107,6 +2117,7 @@ impl PlaySession {
             solver: &self.solver,
             cutscene: &mut self.cutscene,
             root: &self.root,
+            grid: &self.grid,
         };
         self.monsters.step(
             parts,

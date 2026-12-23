@@ -11,7 +11,7 @@
 //! (`fio_physics::gravity_volumes`): they blend, answer what to fire, and
 //! their state is written back onto the brush through the write log.
 
-use fio_math::det;
+use fio_math::{det, DVec3};
 use std::fmt;
 
 use fio_ai::rng::PyRandom;
@@ -560,6 +560,18 @@ impl Host<'_> {
             .get_or_insert_with(|| Box::new(SpawnFactory::new(root)))
     }
 
+    /// Where a spawner's target is: the PathNode of that name, else (Rust
+    /// only) any object by name or UUID, `!activator` or the player.
+    fn spawn_place(&self, io: &IoManager, target: &str) -> Option<DVec3> {
+        if let Some(n) = self.index.find_path_node(self.world, target) {
+            return Some(self.world.things.pos[self.world.things.row(n)?]);
+        }
+        let target = target.trim();
+        let who = (target == fio_logic::ACTIVATOR_TOKEN).then(|| io.activator_word(self));
+        let word = who.as_deref().unwrap_or(target);
+        self.whereabouts(word)
+    }
+
     /// `spawner_spawn`: spawn_count things (scattered within spawn_radius)
     /// at the target PathNode or the spawner, up to max_spawn.
     fn spawner_spawn(
@@ -583,7 +595,7 @@ impl Host<'_> {
             );
             None
         } else {
-            let n = self.index.find_path_node(self.world, &node_name);
+            let n = self.spawn_place(io, &node_name);
             if n.is_none() {
                 let line = format!(
                     "LogicSpawner '{name}': target_node '{node_name}' not found. Falling back to spawner position."
@@ -592,10 +604,7 @@ impl Host<'_> {
             }
             n
         };
-        let spawn_pos = match node.and_then(|n| self.world.things.row(n)) {
-            Some(r) => self.world.things.pos[r],
-            None => self.world.things.pos[row],
-        };
+        let spawn_pos = node.unwrap_or(self.world.things.pos[row]);
         let max_spawn = props.get("max_spawn").map_or(Some(0), py_int).unwrap_or(0);
         let mut spawn_count = props.get("_spawn_count").and_then(py_int).unwrap_or(0);
         if max_spawn > 0 && spawn_count >= max_spawn {
@@ -693,7 +702,8 @@ impl Host<'_> {
             self.edit_object(ObjectRef::Thing(h), |p| {
                 p.insert("_spawn_count", Value::Int(spawn_count));
             });
-            io.fire_output(self, target, "OnSpawn", None, None);
+            let id = self.world.things.row(added).map(|r| self.world.things.ids[r].to_string());
+            io.fire_output(self, target, "OnSpawn", id.as_deref(), None);
             let line = format!(
                 "LogicSpawner '{name}' spawned '{spawn_type}' at [{}, {}, {}]",
                 pos.x, pos.y, pos.z

@@ -71,8 +71,10 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 | `show` | | `<name>` | Clears `hidden`, same path as `hide`. |
 | `tint` | | `<name> <R> <G> <B>` | Sets `tint` to `[R, G, B]` (0-255 integers) on a brush or a thing's properties. |
 | `tint` | | `<name> clear` | Removes `tint`. |
-| `setprop` | `set` | `<name> <key> <value...>` | Writes a property (brush dict key or thing property). The value is stored as text, except that `true`/`false` become booleans when the current value is a boolean or absent. Changing `active`, `portal_target` or `name` on a Portal brings its linked group into step. |
+| `setprop` | `set` | `<name> <key> <value...>` | Writes a property (brush dict key or thing property). The value is stored as text, except that `true`/`false` become booleans when the current value is a boolean or absent, and a number stays a number when the current value is one. Changing `active`, `portal_target` or `name` on a Portal brings its linked group into step. |
 | `getprop` | `get` | `<name> <key>` | Prints the value, or `<not found>`. Takes exactly two words. |
+
+An entity's UUID is accepted wherever a command takes an entity's `<name>`. When two share a name, the UUID says which.
 
 `spawn`, `delete`, `setprop`, `connect`, `disconnect` and the `portal_*` editing commands are undo steps in the editor.
 
@@ -100,6 +102,7 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 | `debugsounds` | | `[on\|off]` | Draws each noise in Play (gunfire, explosion, splash, portal) as a fading disc on the floor, as far as monsters can hear it and cut by walls. No argument toggles. |
 | `pick` | | none | Play only. See [pick](#pick). User-only. |
 | `notarget` | | none | Play only. Monsters ignore the player. |
+| `walkto` | | `<monster> <place>` | *New in 4.0.* Play only. Wakes a Monster and walks it to a place: an entity (name or UUID), `!player`, or `<x> <y> <z>`. With no place it stays where it is. See [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster#walking-to-a-place). |
 
 ### pick
 
@@ -125,6 +128,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the world. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
+| `setpos` | `teleport` | `<name> <place>` | *New in 4.0.* Play only. Moves any entity but a brush, to another entity (name or UUID), `!player` or `<x> <y> <z>`. `!player` as the name is the player. Stop puts everything back. |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
 | `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |

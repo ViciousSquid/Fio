@@ -30,6 +30,7 @@ pub mod timing;
 pub mod triggers;
 pub mod values;
 
+pub use connection::{player_word, ACTIVATOR_TOKEN, PLAYER_TOKEN};
 pub use connection::{bump_io_revision, io_revision, AuthoredFields, ConnectionError, OutputConnection, VALUE_TOKEN};
 pub use handlers::{register_all_input_handlers, register_plugin_input_handlers, report_state_write};
 pub use manager::{

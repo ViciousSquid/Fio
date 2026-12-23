@@ -154,6 +154,8 @@ pub struct Host<'a> {
     pub cutscene: &'a mut CutsceneRuntime,
     /// The project folder (`cutscenes/`).
     pub root: &'a Path,
+    /// What is solid (LogicState's live values ask it).
+    pub grid: &'a fio_physics::SpatialGrid,
 }
 
 /// The session's own fields a [`Host`] borrows (everything but the
@@ -166,6 +168,7 @@ pub struct Parts<'a> {
     pub solver: &'a GeoCache,
     pub cutscene: &'a mut CutsceneRuntime,
     pub root: &'a Path,
+    pub grid: &'a fio_physics::SpatialGrid,
 }
 
 impl Parts<'_> {
@@ -179,6 +182,7 @@ impl Parts<'_> {
             solver: self.solver,
             cutscene: &mut *self.cutscene,
             root: self.root,
+            grid: self.grid,
         }
     }
 }
@@ -191,6 +195,7 @@ pub struct CutsceneBridge<'b> {
     pub players: &'b mut Players,
     pub state: &'b mut GameState,
     pub solver: &'b GeoCache,
+    pub grid: &'b fio_physics::SpatialGrid,
 }
 
 impl CutsceneIo for CutsceneBridge<'_> {
@@ -265,6 +270,7 @@ impl CutsceneIo for CutsceneBridge<'_> {
             solver: self.solver,
             cutscene,
             root: cx.root,
+            grid: self.grid,
         };
         let e = host.thing_ref(source);
         let value = parameter.map(py_str);
@@ -289,6 +295,7 @@ impl CutsceneIo for CutsceneBridge<'_> {
             solver: self.solver,
             cutscene,
             root: cx.root,
+            grid: self.grid,
         };
         let value = parameter.map(py_str);
         self.io
@@ -313,6 +320,7 @@ impl CutsceneIo for CutsceneBridge<'_> {
             solver: self.solver,
             cutscene,
             root: cx.root,
+            grid: self.grid,
         };
         let value = parameter.map(py_str).unwrap_or_default();
         self.io.execute_input(
@@ -358,6 +366,7 @@ impl<'a> Host<'a> {
             solver: parts.solver,
             cutscene: parts.cutscene,
             root: parts.root,
+            grid: parts.grid,
         }
     }
     pub fn brush_ref(&mut self, h: Handle) -> EntityRef {
@@ -642,6 +651,9 @@ impl<'a> IoHost for Host<'a> {
             b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5]
         }))
     }
+    fn live_value(&self, who: &str, key: &str) -> Option<fio_logic::values::StateValue> {
+        self.live(who, key)
+    }
     fn acting_player(&self) -> u32 {
         self.players.acting_id()
     }
@@ -799,6 +811,7 @@ impl<'a> IoHost for Host<'a> {
                     players: &mut *self.players,
                     state: &mut *self.state,
                     solver: self.solver,
+                    grid: self.grid,
                 };
                 if !self
                     .cutscene

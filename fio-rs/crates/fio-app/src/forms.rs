@@ -697,6 +697,9 @@ pub fn monster_variants(kind: &str) -> &'static [&'static str] {
 pub struct Lists {
     pub nodes: Vec<(String, String)>,
     pub cutscenes: Vec<String>,
+    /// What else a Spawner may spawn at: whoever set it off, the player,
+    /// and every named entity ([`Lists::places`]).
+    pub places: Vec<String>,
     /// The named movers and where each is (`is_mover` brushes).
     pub movers: Vec<(String, [f64; 3])>,
     /// A decal page's fonts (`font_names`).
@@ -736,7 +739,16 @@ impl Lists {
             }
         }
         let items = Items::of(world.level_value("items"));
-        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items }
+        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items, places: Vec::new() }
+    }
+
+    pub fn places(world: &fio_world::World) -> Vec<String> {
+        let t = &world.things;
+        let named = (0..t.len()).filter(|&r| crate::props::token(&t.kind[r]) != "pathnode").map(|r| t.names[r].to_string());
+        let mut names: Vec<String> = named.filter(|n| !n.is_empty()).collect();
+        names.sort();
+        names.dedup();
+        [fio_logic::ACTIVATOR_TOKEN, fio_logic::PLAYER_TOKEN].into_iter().map(String::from).chain(names).collect()
     }
 
     /// The path node names a light may start along: sorted, once each.

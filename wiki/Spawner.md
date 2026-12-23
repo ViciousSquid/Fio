@@ -4,7 +4,7 @@
 
 # Spawner
 
-A **LogicSpawner** (`type: "logic_spawner"`) creates entities when it receives `Spawn`: at its `target_node` PathNode, or at its own position when it has none. Place one with 2D view right-click on empty space → **Spawner**. Example: `maps/Spawner_Test.json`.
+A **LogicSpawner** (`type: "logic_spawner"`) creates entities when it receives `Spawn`: at its `target_node`, or at its own position when it has none. Place one with 2D view right-click on empty space → **Spawner**. Example: `maps/Spawner_Test.json`.
 
 ## Properties
 
@@ -12,7 +12,7 @@ A **LogicSpawner** (`type: "logic_spawner"`) creates entities when it receives `
 | --- | --- | --- | --- |
 | `spawn_type` | string | `Monster` | Entity class to create (case-insensitive). An unknown type logs an error and spawns nothing. |
 | `spawn_properties` | object | `{}` | Properties given to each new entity. For a Monster, `"random": true` picks a random `monster_type` (human or flying) and `variant`. |
-| `target_node` | string | `""` | PathNode that is the spawn point. Empty, or a name that is not found, uses the spawner's own position. |
+| `target_node` | string | `""` | Where to spawn: a PathNode, any other named entity, a UUID, `!activator` (whoever set the spawner off, such as the monster that died) or `!player`. A PathNode comes first when names are shared. Empty, or a name that is not found, uses the spawner's own position. |
 | `spawn_count` | int | `1` | Entities made by one `Spawn`. |
 | `spawn_radius` | float | `0.0` | How far around the spawn point a batch is scattered, across the floor at the same height (0: all on it). The batch is spread evenly round the circle, each at a random distance. |
 | `max_spawn` | int | `0` | Limit on entities spawned in total; `0` is unlimited. A batch is cut short at the limit. |
@@ -25,7 +25,7 @@ In the Property editor a spawner of Monsters has a **Monster Spawn Settings** gr
 | --- | --- |
 | `Spawn` | Create `spawn_count` entities (unless the limit is reached). A disabled spawner does nothing. |
 | `Enable` / `Disable` | Allow / refuse spawning. |
-| `SetTargetNode` (string) | Change `target_node`. |
+| `SetTargetNode` (string) | Change `target_node`; it takes the same words. |
 | `Toggle` | Allow spawning if refused, refuse it if allowed. |
 | `SetSpawnType` (string) | Spawn this kind from now on: an entity class such as `Monster` or `Prop`. A GUI list row passes its text. |
 | `SetSpawnCount` (int) | Entities made by each `Spawn`. |
@@ -34,7 +34,7 @@ In the Property editor a spawner of Monsters has a **Monster Spawn Settings** gr
 
 | Output | Fired |
 | --- | --- |
-| `OnSpawn` | Once for each entity created. |
+| `OnSpawn` | Once for each entity created. `{value}` in the wire's parameter is the new entity's UUID; a blank parameter stays blank. |
 | `OnMaxReached` | A `Spawn` arrived with `max_spawn` already reached. |
 
 Spawned entities are session things: they exist for the play session and are removed when Play stops. The count is kept in the runtime property `_spawn_count`.

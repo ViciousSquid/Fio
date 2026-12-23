@@ -125,6 +125,7 @@ struct Host<'a> {
     solver: &'a GeoCache,
     cutscene: &'a mut CutsceneRuntime,
     root: &'a Path,
+    grid: &'a SpatialGrid,
     /// `lt.explosion_runtime` (`None` where explosions call the AI).
     barrels: Option<&'a mut Explosions>,
     portal_transits: &'a mut Vec<(Handle, Handle, Handle)>,
@@ -168,6 +169,7 @@ impl MonsterHost for Host<'_> {
             solver: self.solver,
             cutscene: &mut *self.cutscene,
             root: self.root,
+            grid: self.grid,
         };
         self.gameplay.fire_thing_output(parts, source, output);
     }
@@ -514,6 +516,7 @@ impl Monsters {
             solver,
             cutscene,
             root,
+            grid: _,
         } = parts;
         self.refresh(world);
         if self.handles.is_empty() {
@@ -537,6 +540,7 @@ impl Monsters {
             solver,
             cutscene,
             root,
+            grid,
             barrels,
             portal_transits: &mut self.portal_transits,
             pickups,
@@ -572,6 +576,7 @@ impl Monsters {
             solver,
             cutscene,
             root,
+            grid: _,
         } = parts;
         self.refresh(world);
         let view = view_of(players);
@@ -586,6 +591,7 @@ impl Monsters {
             solver,
             cutscene,
             root,
+            grid,
             barrels: None,
             portal_transits: &mut self.portal_transits,
             pickups: None,

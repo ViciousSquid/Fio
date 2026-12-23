@@ -10,7 +10,7 @@
 use crate::loading::Source;
 use crate::savegame_ui::{Origin, QUICKSAVE_NAME};
 use crate::App;
-use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED};
+use fio_app::console::{self, find_object, help_text, parse, user_only, ACCEPTED};
 use fio_editor::Command;
 use fio_json::Value;
 use fio_logic::pystr::py_str;
@@ -90,7 +90,8 @@ impl App {
         }
         // The World is read or changed below: bring it home, queued edits
         // applied; and all of it, for a command that may name anything.
-        if leaves_objects_alone(&cmd) {
+        let moves_the_player = args.split_whitespace().count() == 3;
+        if leaves_objects_alone(&cmd) && (moves_the_player || !matches!(cmd.as_str(), "setpos" | "teleport")) {
             self.sim_home();
         } else {
             self.whole_world();
@@ -181,6 +182,7 @@ impl App {
             "monster_revive_all" => self.cmd_monster_revive_all(),
             "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
             "setpos" | "teleport" => self.cmd_setpos(a),
+            "walkto" => self.cmd_walkto(a),
             "r_renderer" => self.cmd_renderer(a),
             "r_parallax" => self.cmd_parallax(a),
             "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a),
@@ -452,7 +454,7 @@ impl App {
         if a.is_empty() {
             return self.log("Error", "Usage: ent <n>");
         }
-        let Some(o) = find_by_name(&self.ed.world, a) else {
+        let Some(o) = find_object(&self.ed.world, a) else {
             return self.log("Error", format!("Entity '{a}' not found"));
         };
         let mut lines = vec![format!("─── INFO: {a} ───")];
@@ -488,7 +490,7 @@ impl App {
         let [name, key] = parts[..] else {
             return self.log("Error", "Usage: getprop <entity> <key>");
         };
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         let val = self.record_of(o).and_then(|r| r.get(key)).map(py_str).unwrap_or_else(|| "<not found>".into());
@@ -519,22 +521,28 @@ impl App {
             return self.log("Error", "Usage: setprop <entity> <key> <value>");
         };
         let value = value.trim();
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         if key == "id" {
             return self.log("Error", "An object's UUID never changes: connections go by it");
         }
         // The console hands over text; a flag (absent or a bool) takes
-        // true/false as a bool, else `bool("false")` would hide it.
+        // true/false as a bool, else `bool("false")` would hide it. A number
+        // stays one (Rust only: Python leaves its text).
         let current = self.record_of(o).and_then(|r| r.get(key)).cloned();
         let lower = value.to_lowercase();
         let v = if matches!(current, None | Some(Value::Bool(_))) && (lower == "true" || lower == "false") {
             Value::Bool(lower == "true")
         } else {
-            Value::Str(value.to_string())
+            let number = value.parse::<f64>().ok().filter(|v| v.is_finite());
+            match (&current, value.parse::<i64>(), number) {
+                (Some(Value::Int(_)), Ok(n), _) => Value::Int(n),
+                (Some(Value::Int(_) | Value::Float(_)), _, Some(v)) => Value::Float(v),
+                _ => Value::Str(value.to_string()),
+            }
         };
-        let shown = py_str(&v);
+        let shown = if matches!(v, Value::Bool(_)) { py_str(&v) } else { value.to_string() };
         self.write_prop(o, key, v);
         self.log("Info", format!("Set {name}.{key} = {shown}"));
     }
@@ -545,7 +553,7 @@ impl App {
         if name.is_empty() {
             return self.log("Error", usage);
         }
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         self.write_prop(o, "hidden", Value::Bool(hidden));
@@ -559,7 +567,7 @@ impl App {
             return self.log("Error", "Usage: ent_fire <entity_name> <input_name> [parameter]");
         }
         let (name, input, param) = (parts[0], parts[1], parts[2..].join(" "));
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found."));
         };
         self.log("Info", format!("[ent_fire] {name}.{input}({param})"));
@@ -587,18 +595,26 @@ impl App {
         .unwrap_or_default()
     }
 
+    /// An input to what `word` names, or to the one object whose UUID it is.
+    fn input_to(&mut self, word: &str, input: &str, param: &str) {
+        let named = console::find_by_name(&self.ed.world, word).is_some();
+        let Some(s) = self.session.as_mut() else { return };
+        match named {
+            true => s.fire_input(&mut self.ed.world, word, input, param),
+            false => s.fire_input_to(&mut self.ed.world, word, word, input, param),
+        }
+    }
+
     fn cmd_send(&mut self, a: &str) {
         let parts: Vec<&str> = a.split_whitespace().collect();
         if parts.len() < 2 {
             return self.log("Error", "Usage: send <entity> <input> [param]");
         }
         let (name, input, param) = (parts[0], parts[1], parts[2..].join(" "));
-        if find_by_name(&self.ed.world, name).is_none() {
+        if find_object(&self.ed.world, name).is_none() {
             return self.log("Error", format!("Entity '{name}' not found"));
         }
-        if let Some(s) = self.session.as_mut() {
-            s.fire_input(&mut self.ed.world, name, input, &param);
-        }
+        self.input_to(name, input, &param);
         self.log("Info", format!("Sent input '{input}' to {name}"));
     }
 
@@ -607,7 +623,7 @@ impl App {
         if name.is_empty() {
             return self.log("Error", "Usage: trigger <entity>");
         }
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         let door_or_mover = matches!(o, ObjectRef::Brush(_))
@@ -616,9 +632,7 @@ impl App {
             });
         if door_or_mover {
             self.log("Info", format!("🔄 Toggling {name}"));
-            if let Some(s) = self.session.as_mut() {
-                s.fire_input(&mut self.ed.world, name, "Toggle", "");
-            }
+            self.input_to(name, "Toggle", "");
             return;
         }
         self.log("Info", format!("Triggering {name}"));
@@ -632,7 +646,7 @@ impl App {
             self.log("Error", usage.to_string());
             return None;
         }
-        let Some(o) = find_by_name(&self.ed.world, name) else {
+        let Some(o) = find_object(&self.ed.world, name) else {
             self.log("Error", format!("Entity '{name}' not found"));
             return None;
         };
@@ -752,6 +766,10 @@ impl App {
         if !self.require_play("setpos") {
             return;
         }
+        // (Rust only: `<entity> <place>` moves that.)
+        if let Some((who, place)) = a.split_once(char::is_whitespace).filter(|_| a.split_whitespace().count() != 3) {
+            return self.put_at(who, place.trim());
+        }
         let xyz: Vec<f64> = a.split_whitespace().filter_map(|s| s.parse().ok()).collect();
         if a.split_whitespace().count() != 3 || xyz.len() != 3 || !xyz.iter().all(|c| c.is_finite()) {
             return self.log("Error", "Usage: setpos x y z   (example: setpos 0 50 100)");
@@ -761,6 +779,76 @@ impl App {
         s.players.body.velocity = fio_math::Vec3::ZERO;
         self.log("Info", format!("Player teleported to [{:.1}, {:.1}, {:.1}]", xyz[0], xyz[1], xyz[2]));
         self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
+    }
+
+    /// Where `word` is now: `x y z`, a player or an object.
+    fn place(&mut self, word: &str) -> Option<[f64; 3]> {
+        let s = self.session.as_ref()?;
+        let found = match (fio_ai::patrol::place_of(word), fio_logic::player_word(word)) {
+            (Some(at), _) => Some(at),
+            (_, Some(id)) => s.players.named(id).map(|p| p.pos()),
+            _ => find_object(&self.ed.world, word).and_then(|o| s.position_now(&self.ed.world, o)),
+        };
+        if found.is_none() {
+            self.log("Error", format!("'{word}' is no place: an object, !player or x y z"));
+        }
+        found
+    }
+
+    fn put_at(&mut self, who: &str, place: &str) {
+        let Some(at) = self.place(place) else { return };
+        let [x, y, z] = at;
+        if let Some(id) = fio_logic::player_word(who) {
+            let slot = self.session.as_mut().and_then(|s| {
+                let n = if id == 0 { 0 } else { s.players.place(id)? };
+                s.players.get_mut(n)
+            });
+            let Some(p) = slot else { return self.log("Error", format!("There is no player '{who}'")) };
+            p.body.pos = fio_math::Vec3::new(x as f32, y as f32, z as f32);
+            p.body.velocity = fio_math::Vec3::ZERO;
+            return self.log("Info", format!("Player teleported to [{x:.1}, {y:.1}, {z:.1}]"));
+        }
+        match find_object(&self.ed.world, who) {
+            Some(ObjectRef::Thing(h)) => {
+                self.session.as_mut().unwrap().place_thing(&mut self.ed.world, h, at);
+                self.log("Info", format!("'{who}' is now at [{x:.1}, {y:.1}, {z:.1}]"));
+            }
+            Some(ObjectRef::Brush(_)) => self.log("Error", format!("'{who}' is a brush: make it a mover to move it")),
+            None => self.log("Error", format!("Entity '{who}' not found")),
+        }
+    }
+
+    /// `walkto <monster> <place>` (Rust only): where it is to walk, kept on
+    /// it as [`WALK_TO`](fio_ai::patrol::WALK_TO); with no place, stay.
+    fn cmd_walkto(&mut self, a: &str) {
+        use fio_ai::patrol::WALK_TO;
+        const USAGE: &str = "Usage: walkto <monster> <object, !player or x y z>";
+        if !self.require_play("walkto") {
+            return;
+        }
+        let (who, place) = a.split_once(char::is_whitespace).unwrap_or((a, ""));
+        let place = place.trim();
+        let Some((name, h)) = self.monster(who, USAGE) else { return };
+        let o = ObjectRef::Thing(h);
+        if place.is_empty() {
+            self.session.as_mut().unwrap().write_log_mut().write_keys(&mut self.ed.world, o, &[WALK_TO], false, |r| {
+                r.remove(WALK_TO);
+            });
+            return self.log("Info", format!("'{name}' stays where it is"));
+        }
+        let Some([x, y, z]) = self.place(place) else { return };
+        let to = match find_object(&self.ed.world, place) {
+            // (Another player than the first: where they are now.)
+            _ if fio_logic::player_word(place) == Some(0) => fio_logic::PLAYER_TOKEN.to_string(),
+            Some(o @ ObjectRef::Thing(_)) => self.uuid_of(o),
+            _ => format!("{x} {y} {z}"),
+        };
+        self.write_prop(o, WALK_TO, Value::Str(to));
+        // Sent somewhere, it is awake.
+        if !self.record_of(o).is_some_and(|r| r.get("awake").is_some_and(Value::truthy)) {
+            self.write_prop(o, "awake", Value::Bool(true));
+        }
+        self.log("Info", format!("'{name}' walks to {place}"));
     }
 
     /// `cmd_render_wireframe`: View > Display to Wireframe, and back to

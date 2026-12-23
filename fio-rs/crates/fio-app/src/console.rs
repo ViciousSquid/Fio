@@ -406,7 +406,7 @@ pub const ACCEPTED: &[&str] = &[
     "help", "clear", "condump", "play", "stop", "quit", "map", "list", "ents", "ls", "entities", "ent", "info",
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
-    "god", "buddha", "notarget", "setpos", "teleport", "r_renderer", "r_list", "r_info",
+    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "r_renderer", "r_list", "r_info",
     "skycycle", "r_skycycle", "tip",
     // The HUD and Play's messages (`hud.rs`, `view_messages.rs`).
     "hudstyle", "hudtext", "hudopacity", "hudfade", "fps", "message", "message2", "message3",
@@ -456,8 +456,9 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// Commands this console has that Python's does not: features of Rust Fio
 /// alone, added at the owner's request (each in [`ACCEPTED`] and worded in
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
-/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter).
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias"];
+/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
+/// sending a monster somewhere.
+pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -549,6 +550,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["monster_kill", "kill_monster"], "<name> - Instantly kill a named monster"),
         (&["monster_revive"], "<name> - Restore a named monster to full health"),
         (&["monster_revive_all"], "- Restore every monster in the world"),
+        (&["walkto"], "<monster> <place> - Play: walk to an object, !player or x y z; no place: stop"),
         (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill, debug; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
     ]),
     (Some("Visibility & Tint"), None, &[
@@ -593,7 +595,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["phys_info", "phys"], "- Show global physics controls"),
         (&["phys_reset"], "- Restore physics defaults"),
         (&["phys_mode"], "[off|soma] - The Physics setting (saved): Off or Soma, from the next Play"),
-        (&["setpos", "teleport"], "x y z"),
+        (&["setpos", "teleport"], "x y z, or <ent> <place>: an object, !player or x y z"),
         (&["cam", "camera"], "[1|2|3] [seconds] - Play's camera: 1 first person, 2 third person, 3 overhead; alone, the next one"),
     ]),
     (Some("Portals"), None, &[
@@ -702,6 +704,11 @@ pub fn find_by_name(world: &World, name: &str) -> Option<ObjectRef> {
         }
     }
     None
+}
+
+/// The object `word` means: by its name, else by its UUID (Rust only).
+pub fn find_object(world: &World, word: &str) -> Option<ObjectRef> {
+    find_by_name(world, word).or_else(|| world.lookup_id(word))
 }
 
 /// `on`/`off`-style switch words (`_parse_switch`): `Some(true)` for on.

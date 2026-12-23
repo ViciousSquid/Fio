@@ -12,6 +12,21 @@ use crate::pystr::{py_float_of, py_str};
 
 /// `VALUE_TOKEN`: replaced in a parameter by the value its output fired with.
 pub const VALUE_TOKEN: &str = "{value}";
+/// In a LogicCommand's command, and as a LogicSpawner's target: whoever
+/// began the chain (Rust only).
+pub const ACTIVATOR_TOKEN: &str = "!activator";
+/// The player, there and in the console: the first, and `!player2` the
+/// second (Rust only).
+pub const PLAYER_TOKEN: &str = "!player";
+
+/// The id of the player `word` names: 0, the first, for `!player`, and 2
+/// for `!player2`.
+pub fn player_word(word: &str) -> Option<u32> {
+    match word.strip_prefix(PLAYER_TOKEN)? {
+        "" => Some(0),
+        n => n.parse::<u32>().ok().filter(|n| *n > 0),
+    }
+}
 
 /// Why `OutputConnection.from_dict` raised.
 #[derive(Clone, Debug, PartialEq)]

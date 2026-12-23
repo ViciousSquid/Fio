@@ -419,6 +419,9 @@ impl App {
                 }
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
+                    if class == props::Class::LogicSpawner {
+                        page.form.lists.places = fio_app::forms::Lists::places(w);
+                    }
                 }
                 page.form.flames = self.ed.fire_spawner(h).and_then(|s| w.things.row(s)).map(|r| {
                     let p = &w.things.props[r];

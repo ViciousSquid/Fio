@@ -513,6 +513,7 @@ impl Cx<'_> {
             solver: self.parts.solver,
             cutscene: &mut *self.parts.cutscene,
             root: self.parts.root,
+            grid: self.parts.grid,
         };
         self.gameplay.fire_thing_output_by(parts, h, output, value, by);
     }

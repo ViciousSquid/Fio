@@ -11,7 +11,7 @@ use fio_json::Map;
 use fio_math::Vec3;
 use fio_world::Handle;
 
-use crate::ai::{glen, pos32, props, set_pos_v, Cx, MonsterAi};
+use crate::ai::{glen, pop_prop, pos32, props, record_home, set_pos_v, Cx, MonsterAi};
 use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
 use crate::facing::face_direction;
 use crate::host::PATH_NODE_KIND;
@@ -20,6 +20,21 @@ use crate::props::{floor_i, get_f64_or, get_str, truthy};
 /// `DETOUR_RETRY_TICKS`, `DETOUR_MEMO_CELL`.
 pub const DETOUR_RETRY_TICKS: i64 = 30;
 pub const DETOUR_MEMO_CELL: f64 = 32.0;
+
+/// Where a monster has been told to walk (the console's `walkto`; Rust
+/// only): an object's UUID, `!player`, or `x y z`. It goes when it has nobody
+/// to fight and nothing to look into, and is taken away when it gets there.
+pub const WALK_TO: &str = "walk_to";
+/// How near is there: to a spot, and to something that has a body.
+const WALKED_THERE: f64 = 24.0;
+const WALKED_UP_TO: f64 = 96.0;
+
+/// `x y z`, as [`WALK_TO`] and the console write a spot.
+pub fn place_of(text: &str) -> Option<[f64; 3]> {
+    let mut n = text.split_whitespace().map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite()));
+    let at = [n.next()??, n.next()??, n.next()??];
+    n.next().is_none().then_some(at)
+}
 
 /// `PathNode.get_radius()`.
 pub fn node_radius(p: &Map) -> f64 {
@@ -120,6 +135,9 @@ impl MonsterAi {
         delta: f64,
     ) {
         self.state_for(cx.world, monster);
+        if self.walk_as_told(cx, monster, flying, delta) {
+            return;
+        }
         let p = props(cx.world, monster);
         if !truthy(p, "patrol") {
             let st = self.states.get_mut(&monster).expect("state");
@@ -328,51 +346,9 @@ impl MonsterAi {
                 None => return, // the node is directly overhead
             }
         }
-        face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self
-            .doors
-            .wanted(cx, monster, self.gravity.current.is_some());
-        if door_work {
-            let st = self.states.get_mut(&monster).expect("state");
-            if self.doors.before_step(
-                cx,
-                monster,
-                st,
-                m_pos,
-                direction,
-                dist_to_node as f64,
-                delta,
-            ) {
-                st.patrol_blocked_count = 0;
-                return;
-            }
-        }
-        let rec = self.states[&monster].sidestep;
-        let stepped = self.stuck_step(
-            cx,
-            rec,
-            m_pos,
-            direction,
-            &[MONSTER_MOVE_SPEED, speed_mult, delta],
-            flying,
-            dist_to_node as f64,
-        );
-        self.states.get_mut(&monster).expect("state").sidestep = stepped.rec;
-        if let Some(mut moved) = stepped.moved {
-            if flying && moved.y < m_pos.y {
-                moved = self.floor_clamp(cx, monster, moved);
-            }
-            set_pos_v(cx.world, monster, moved);
-            if door_work {
-                let st = self.states.get_mut(&monster).expect("state");
-                self.doors.after_step(cx, monster, st, m_pos, moved);
-            }
-        }
-        if stepped.free {
-            self.states
-                .get_mut(&monster)
-                .expect("state")
-                .patrol_blocked_count = 0;
+        let factors = [MONSTER_MOVE_SPEED, speed_mult, delta];
+        if self.step_towards(cx, monster, flying, m_pos, direction, dist_to_node as f64, &factors, delta) {
+            self.states.get_mut(&monster).expect("state").patrol_blocked_count = 0;
             return;
         }
         let blocked_count = {
@@ -414,6 +390,96 @@ impl MonsterAi {
                 }
             }
         }
+    }
+
+    /// A step in `direction`, round what it is stuck on and through doors:
+    /// false when it is held up.
+    #[allow(clippy::too_many_arguments)]
+    fn step_towards(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        m_pos: Vec3,
+        direction: Vec3,
+        dist: f64,
+        factors: &[f64],
+        delta: f64,
+    ) -> bool {
+        face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
+        let door_work = self.doors.wanted(cx, monster, self.gravity.current.is_some());
+        if door_work {
+            let st = self.states.get_mut(&monster).expect("state");
+            if self.doors.before_step(cx, monster, st, m_pos, direction, dist, delta) {
+                return true; // waiting for it to open
+            }
+        }
+        let rec = self.states[&monster].sidestep;
+        let stepped = self.stuck_step(cx, rec, m_pos, direction, factors, flying, dist);
+        self.states.get_mut(&monster).expect("state").sidestep = stepped.rec;
+        if let Some(mut moved) = stepped.moved {
+            if flying && moved.y < m_pos.y {
+                moved = self.floor_clamp(cx, monster, moved);
+            }
+            set_pos_v(cx.world, monster, moved);
+            if door_work {
+                let st = self.states.get_mut(&monster).expect("state");
+                self.doors.after_step(cx, monster, st, m_pos, moved);
+            }
+        }
+        stepped.free
+    }
+
+    /// Where [`WALK_TO`] says, and the PathNode it is.
+    fn walk_place(cx: &Cx, to: &str) -> Option<(Vec3, Option<Handle>)> {
+        if to == "!player" {
+            return Some((cx.player.pos, None));
+        }
+        if let Some(at) = place_of(to) {
+            return Some((Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32), None));
+        }
+        let fio_world::ObjectRef::Thing(h) = cx.world.lookup_id(to)? else { return None };
+        let node = &*cx.world.things.kind[cx.world.things.row(h)?] == PATH_NODE_KIND;
+        Some((pos32(cx.world, h), node.then_some(h)))
+    }
+
+    /// The tick of a monster told where to walk, instead of its patrol: true
+    /// if it is. There, the order is done with, and that is its post.
+    fn walk_as_told(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64) -> bool {
+        let to = get_str(props(cx.world, monster), WALK_TO);
+        if to.is_empty() {
+            return false;
+        }
+        let spot = place_of(to).is_some();
+        let Some((target, node)) = Self::walk_place(cx, to) else {
+            pop_prop(cx.world, monster, WALK_TO); // gone, or never a place
+            return false;
+        };
+        let here = pos32(cx.world, monster);
+        let way = if flying { target - here } else { self.ground_vec(target, here) };
+        let dist = glen(way);
+        let near = match node {
+            Some(n) => node_radius(props(cx.world, n)).clamp(1.0, WALKED_THERE),
+            None if spot => WALKED_THERE,
+            None => WALKED_UP_TO,
+        };
+        let direction = match dist as f64 > near {
+            true if flying => Some(way / dist),
+            true => self.flatten(way / dist),
+            false => None,
+        };
+        let Some(direction) = direction else {
+            pop_prop(cx.world, monster, WALK_TO);
+            let st = self.states.get_mut(&monster).expect("state");
+            st.sidestep = None;
+            record_home(cx.world, monster, st);
+            if let Some(n) = node {
+                cx.host.fire_output(cx.world, n, "OnMonsterArrived");
+            }
+            return true;
+        };
+        self.step_towards(cx, monster, flying, here, direction, dist as f64, &[MONSTER_MOVE_SPEED, delta], delta);
+        true
     }
 
     /// The index and node the patrol is on after `_advance_patrol_index`,
