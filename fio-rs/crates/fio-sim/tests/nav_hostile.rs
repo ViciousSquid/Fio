@@ -152,7 +152,8 @@ fn a_long_path_and_many_rides_end() {
     };
     for n in [900, 20_000] {
         let lift = r#"{"id":"lift","name":"lift","pos":[0,-8,0],"size":[128,16,128],"is_mover":true,"path_target":"p0","start_on":true,"speed":100}"#;
-        let start = r#"{"type":"playerstart","pos":[3900,96,3900],"properties":{"id":"Start","name":"Start","primary":true}}"#;
+        let start = r#"{"type":"playerstart","pos":[3900,96,3900],"properties":{"id":"Start","name":"Start","primary":true}},
+            {"type":"monster","pos":[-100,96,0],"properties":{"id":"m","name":"m","monster_type":"human","non_hostile":true,"walk_to":"900 0 0"}}"#;
         let mut w = World::from_level(&fio_json::parse(&format!(r#"{{"version":5,"brushes":[{lift}],"things":[{start}{}]}}"#, stops(n))).unwrap()).unwrap();
         let ride = r#","kind":"mover","object":"lift""#;
         let nav = read(&text("", &[[-100.0, 0.0, 0.0], [100.0, 0.0, 0.0]], (0..5000).map(|_| (0, 1, ride.into()))));
