@@ -719,3 +719,66 @@ fn explained_lines_say_the_value_who_and_why_not() {
     n.io.deliver_input(&mut n.host, d, "door", "Opne", "", None, "", "");
     assert_eq!(said(&mut n), ["door.Opne: nothing done, a door has no such input"]);
 }
+
+// --- What one map may ask of the machine (Rust only) ---------------------------------------------
+
+/// Two wires from each of thirty to the next: 2^30 deliveries, and never
+/// deep enough for the loop guard.
+#[test]
+fn a_chain_that_branches_at_every_step_comes_to_an_end() {
+    let (mut n, calls) = loop_net();
+    let named: Vec<String> = (0..30).map(|i| format!("n{i}")).collect();
+    for name in &named {
+        n.add(name, Some("is_door"));
+    }
+    for w in named.windows(2) {
+        n.connect(&w[0], "OnFired", &w[1], id_conn);
+        n.connect(&w[0], "OnFired", &w[1], id_conn);
+    }
+    fire_input(&mut n, "n0");
+    assert_eq!(calls.lock().unwrap().len(), fio_logic::manager::MAX_DELIVERIES);
+    let told = |n: &Net| n.host.errors().iter().filter(|m| m.contains("in one tick")).count();
+    assert_eq!((told(&n), n.io.chain_depth()), (1, 0));
+    // The next tick is another matter.
+    n.io.update(&mut n.host, 0.1);
+    calls.lock().unwrap().clear();
+    fire_input(&mut n, "n29");
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert_eq!(told(&n), 1);
+}
+
+/// A value sent back doubled, tick after tick, is gigabytes within a second.
+#[test]
+fn a_value_that_doubles_round_a_loop_stops_growing() {
+    let mut n = Net::new();
+    n.add("a", Some("is_door"));
+    n.connect("a", "OnFired", "a", |c| c.with_delay(0.1).with_parameter("{value}{value}"));
+    let longest = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = longest.clone();
+    n.io.register_custom("door", "Fire", move |io, host, e, p| {
+        seen.fetch_max(p.len(), std::sync::atomic::Ordering::Relaxed);
+        io.fire_output(host, e, "OnFired", Some(p), None);
+        Ok(())
+    });
+    let e = n.by("a");
+    send(&mut n.io, &mut n.host, e, "Fire", "é");
+    for _ in 0..26 {
+        n.io.update(&mut n.host, 0.1);
+    }
+    assert_eq!(longest.load(std::sync::atomic::Ordering::Relaxed), fio_logic::manager::MAX_VALUE);
+}
+
+/// Each delayed wire waits twice for each that came: too many are not kept.
+#[test]
+fn delayed_inputs_that_multiply_stop_multiplying() {
+    let (mut n, _calls) = loop_net();
+    n.add("a", Some("is_door"));
+    for _ in 0..8 {
+        n.connect("a", "OnFired", "a", |c| c.with_delay(0.1));
+    }
+    fire_input(&mut n, "a");
+    for _ in 0..7 {
+        n.io.update(&mut n.host, 0.11);
+    }
+    assert!(n.io.pending_events().len() <= fio_logic::manager::MAX_PENDING);
+}

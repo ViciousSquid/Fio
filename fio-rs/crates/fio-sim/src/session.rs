@@ -1074,7 +1074,8 @@ impl PlaySession {
         self.write_log.restore(world, policy);
         let made = self.map_edits.made_records(world);
         // `remove_session_things()`: a spawner's things go with the session.
-        for h in std::mem::take(&mut self.gameplay.state.session_things) {
+        // (The last first: taking one out moves every row after it.)
+        for h in std::mem::take(&mut self.gameplay.state.session_things).into_iter().rev() {
             world.remove_thing(h);
         }
         let keep = policy == StopPolicy::KeepPlayChanges;
@@ -2546,6 +2547,9 @@ impl PlaySession {
         pos: [f64; 3],
         mut props: fio_json::Map,
     ) -> Result<Handle, String> {
+        if !self.gameplay.state.room_for_another() {
+            return Err(crate::io_host::NO_ROOM.into());
+        }
         // (It is given a UUID of its own.)
         props.remove("id");
         match self.spawn_factory().build(class, pos, props)? {
@@ -2620,6 +2624,9 @@ impl PlaySession {
         pos: fio_math::DVec3,
         mut props: fio_json::Map,
     ) -> Option<(String, String)> {
+        if !self.gameplay.state.room_for_another() {
+            return None;
+        }
         let health = {
             let state = &mut self.gameplay.state;
             state.monster_spawn_health.get(&*world.things.ids[row]).copied()

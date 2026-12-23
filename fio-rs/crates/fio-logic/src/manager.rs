@@ -310,6 +310,26 @@ struct Firing {
 /// `IOManager.MAX_CHAIN_DEPTH`.
 pub const MAX_CHAIN_DEPTH: usize = 64;
 
+// Rust only: what one map may ask of the machine, far above what any needs.
+// A chain that fans out reaches no great depth and never ends (two wires on
+// each of forty relays are 2^40 deliveries), and a value sent round a loop as
+// `{value}{value}` doubles until the memory is gone.
+
+/// Inputs delivered in one tick.
+pub const MAX_DELIVERIES: usize = 100_000;
+/// Delayed deliveries waiting.
+pub const MAX_PENDING: usize = 100_000;
+/// Bytes of one value sent along a wire.
+pub const MAX_VALUE: usize = 64 * 1024;
+
+/// `text` with at most `most` bytes kept, cut between two characters.
+fn cut(text: &mut String, most: usize) {
+    if text.len() > most {
+        let at = (0..=most).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+        text.truncate(at);
+    }
+}
+
 /// `PARKED_HIDDEN_KEY` / `PARKED_DISABLED_KEY` (engine/spatial.py).
 pub const PARKED_HIDDEN_KEY: &str = "_bw_parked_hidden";
 pub const PARKED_DISABLED_KEY: &str = "_bw_parked_disabled";
@@ -451,6 +471,10 @@ pub struct IoManager {
     pub gate_inputs: HashMap<String, BTreeSet<String>>,
     chain_depth: usize,
     chain_aborted: bool,
+    /// Inputs delivered since the last [`IoManager::update`] began.
+    deliveries: usize,
+    /// What went over a limit is told of once in a tick.
+    told_of_limit: bool,
     chain_trail: Vec<String>,
     /// [`IoHost::acting_player`] as the last delivery found it (what
     /// [`ChainContext`] takes, which is made without the host).
@@ -497,6 +521,8 @@ impl IoManager {
             gate_inputs: HashMap::new(),
             chain_depth: 0,
             chain_aborted: false,
+            deliveries: 0,
+            told_of_limit: false,
             chain_trail: Vec::new(),
             player: 0,
             interrupted: false,
@@ -729,6 +755,8 @@ impl IoManager {
         self.activator_id.clear();
         self.chain_depth = 0;
         self.chain_aborted = false;
+        self.deliveries = 0;
+        self.told_of_limit = false;
         self.chain_trail.clear();
         self.player = 0;
     }
@@ -795,6 +823,12 @@ impl IoManager {
                 seen.join(" -> ")
             ),
         );
+    }
+
+    fn over_limit(&mut self, host: &mut dyn IoHost, what: &str) {
+        if !std::mem::replace(&mut self.told_of_limit, true) {
+            host.log("Error", &format!("I/O: {what}: is there a loop, or a chain that branches at every step?"));
+        }
     }
 
     /// Queue an output fired from another thread; it is delivered, in
@@ -924,7 +958,14 @@ impl IoManager {
             if let (true, Some(v)) = (effective.is_empty(), told) {
                 effective = v.to_string();
             } else if effective.contains(VALUE_TOKEN) {
-                effective = effective.replace(VALUE_TOKEN, value.unwrap_or(""));
+                // (Room is made for the value a bounded number of times.)
+                let v = value.unwrap_or("");
+                let times = MAX_VALUE.checked_div(v.len()).unwrap_or(usize::MAX).saturating_add(1);
+                effective = effective.replacen(VALUE_TOKEN, v, times);
+            }
+            if effective.len() > MAX_VALUE {
+                cut(&mut effective, MAX_VALUE);
+                self.over_limit(host, &format!("the value {source_name}.{output_name} sends is longer than {MAX_VALUE} bytes and was cut short"));
             }
             let delay_str = if conn.delay > 0.0 {
                 format!(" (delay {}s)", fio_json::py_float_repr(conn.delay))
@@ -948,7 +989,9 @@ impl IoManager {
             // loop of such wires would keep `update` going for ever. As a
             // zero delay it meets the loop guard (Rust only).
             let fire_time = self.current_time + conn.delay;
-            if fire_time > self.current_time {
+            if fire_time > self.current_time && self.pending.len() >= MAX_PENDING {
+                self.over_limit(host, &format!("{MAX_PENDING} delayed inputs are waiting already; {} was not sent {}", conn.target_name, conn.input_name));
+            } else if fire_time > self.current_time {
                 self.pending.push(PendingEvent {
                     fire_time,
                     target_name: conn.target_name.clone(),
@@ -982,6 +1025,8 @@ impl IoManager {
     /// `update(delta)`: deliver foreign outputs, advance the clock, deliver
     /// every due event in queue order.
     pub fn update(&mut self, host: &mut dyn IoHost, delta: f64) {
+        self.deliveries = 0;
+        self.told_of_limit = false;
         while let Some(f) = self.foreign_outputs.pop_front() {
             self.fire_output(host, f.source, &f.output_name, f.value.as_deref(), f.activator);
         }
@@ -1161,6 +1206,13 @@ impl IoManager {
             self.abort_chain(host, &shown_name, input_name);
             return;
         }
+        if self.deliveries >= MAX_DELIVERIES {
+            // The whole chain unwinds, as a loop's does.
+            self.chain_aborted = self.chain_depth > 0;
+            self.over_limit(host, &format!("more than {MAX_DELIVERIES} inputs were sent in one tick, and the rest of them were not (the last: {shown_name}.{input_name})"));
+            return;
+        }
+        self.deliveries += 1;
         let entity_type = Self::entity_type(host, target);
         let input_lower = input_name.to_lowercase();
         if SOLID_TOOL_TYPES.contains(&entity_type.as_str()) && !SOLID_TOOL_INPUTS.contains(&input_lower.as_str()) {
