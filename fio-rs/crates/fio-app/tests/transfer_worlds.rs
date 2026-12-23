@@ -471,8 +471,9 @@ fn differ(a: &Value, b: &Value, at: &str) -> Option<String> {
         (Value::Array(x), Value::Array(y)) if x.len() == y.len() => x.iter().zip(y).enumerate().find_map(|(i, (v, w))| differ(v, w, &format!("{at}[{i}]"))),
         _ => {
             let (a, b) = (fio_json::dumps_compact(a), fio_json::dumps_compact(b));
-            // (A flag's picture is Fio's own, wherever this one is.)
-            let place = |s: &str| s.replace('\\', "/").split_once("/plugins/").map(|(_, p)| p.to_string());
+            // (A flag's picture is Fio's own, wherever this one is. JSON
+            // writes a Windows separator as two.)
+            let place = |s: &str| s.replace(r"\\", "/").split_once("/plugins/").map(|(_, p)| p.to_string());
             (a != b && (place(&a).is_none() || place(&a) != place(&b))).then(|| format!("{at}: {a:.160} became {b:.160}"))
         }
     }
