@@ -53,7 +53,6 @@ jobs:
             tests
             tools
             player
-            wiki
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
@@ -141,7 +140,6 @@ jobs:
             assets
             plugins
             cutscenes
-            wiki
           sparse-checkout-cone-mode: true
 
       # The owner's Mac: Rust in a folder of the runner's own, so neither its

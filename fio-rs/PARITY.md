@@ -1193,7 +1193,7 @@ plays as before.
 
 ## What files and maps may do (Rust only)
 
-* A file that asks for absurd amounts is refused, not tried: the limits are in `wiki/Map-format-(.json).md`. Pictures go
+* A file that asks for absurd amounts is refused, not tried: the limits are in the [wiki](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)). Pictures go
   through `fio-sim/src/pictures.rs`, sounds through `fio-audio/src/library.rs`.
 * A path or link out of the project is not followed, but for `assets`, `maps`, `cutscenes` and `navigation` themselves.
 * Every console command is in `MAP_MAY` or `USER_ONLY` (`fio-logic/src/commands.rs`). View settings a map changes are

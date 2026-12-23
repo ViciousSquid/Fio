@@ -740,14 +740,8 @@ mod tests {
                 "'{c}' is neither a Python console command nor one of Rust Fio's own"
             );
         }
-        // Every one is in `help`, in a section of its own words, and on the
-        // wiki's page.
+        // Every one is in `help`, in a section of its own words.
         assert!(!help.contains("Other Commands"), "{help}");
-        let wiki = include_str!("../../../../wiki/Console-commands.md");
-        for c in ACCEPTED {
-            let told = |after: char| wiki.contains(&format!("`{c}{after}"));
-            assert!(told('`') || told(' '), "the wiki does not tell of '{c}'");
-        }
         for c in RUST_COMMANDS {
             assert!(ACCEPTED.contains(c) && !PYTHON_COMMANDS.contains(c), "'{c}'");
             assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == *c)), "help has no line for '{c}'");

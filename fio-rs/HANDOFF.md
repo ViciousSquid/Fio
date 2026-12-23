@@ -472,7 +472,7 @@ Agreed 2026-12-22; nothing of it is built except where said.
 - **Plugins are not shown to users** (owner, 2026-12-22): no Plugins menu, the workings kept. Do not bring
   the word back into the interface. Big World has no switch but its entity (owner).
 - **Navigation: approved and built** (owner, 2026-12-23), with monsters following it. What it is: PARITY.md,
-  "Navigation"; for users: `wiki/Navigation.md`. The owner's wishes that shaped it: patrols and mover paths in the same
+  "Navigation"; for users: the [wiki](https://github.com/ViciousSquid/Fio/wiki/Navigation). The owner's wishes that shaped it: patrols and mover paths in the same
   tab, each kind its own colour; "Start here" on opening, with "Don't show this again"; expanded by default, and it
   always remembers its size; N, [ and ] show it in Play.
 - **The Curves panel is a tab of the Properties dock** (owner, 2026-12-23): never over the 2D views, where curves are

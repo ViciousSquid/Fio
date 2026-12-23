@@ -1,6 +1,6 @@
 # For the audit: Fio 4.0, frozen 23 December 2026
 
-**The frozen build is `2db7d6ca`.** Later commits only change documents, unless said here. It takes the place of `a58bff66`; what
+**The frozen build is `2db7d6ca`.** Later commits only change documents, unless said here. (The one after it took the `wiki/` folder out, with the console test that read a page of it; nothing in Fio itself.) It takes the place of `a58bff66`; what
 came between, `git log a58bff66..2db7d6ca`, all asked for by the owner:
 
 | | Where |
@@ -32,7 +32,7 @@ the world's up, in turned gravity too; a save holds its own world's LogicStates 
 loaded after a restart (Python the same).
 
 What follows was written for `a58bff66`: what changed since the build frozen before it (`db17571f`), what was attacked, what broke and was mended, and, plainly, what
-has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: `wiki/`.
+has not been tested. `git log db17571f..` has every commit. How things work: `PARITY.md`; for users: the [wiki](https://github.com/ViciousSquid/Fio/wiki).
 
 ## What is new
 
