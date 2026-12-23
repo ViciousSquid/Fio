@@ -151,7 +151,10 @@ fn engine() -> Engine {
         .compilation_mode(CompilationMode::Eager)
         .ignore_custom_sections(true)
         .allow_start_fn(false)
-        .enforced_limits(EnforcedLimits::strict())
+        // (Every one of the interpreter's own set, `strict`, is the gate's to
+        // hold, by `limits`: that set cannot be changed, and allows no more
+        // than 10,000 functions whatever ours says.)
+        .enforced_limits(EnforcedLimits::default())
         .fuel_cost(CustomFuelCosts {
             bytes_copied_per_fuel: limits::BYTES_COPIED_A_FUEL,
             fuel_per_bytes_translated: 0,

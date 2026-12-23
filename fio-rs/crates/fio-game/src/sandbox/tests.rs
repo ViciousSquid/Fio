@@ -261,6 +261,19 @@ fn a_module_too_large_in_any_way_is_refused_quickly() {
 }
 
 /// A list of types that no other number gives.
+/// Neither the gate nor the interpreter refuses what the limits allow.
+#[test]
+fn a_module_as_large_as_the_limits_is_taken() {
+    let more = limits::FUNCTIONS as usize - 1;
+    let wasm = wat::parse_str(format!(
+        r#"(module (memory (export "memory") 1) (func (export "fio_api") (result i32) (i32.const 1)) {} {})"#,
+        "(func)".repeat(more),
+        "(global i32 (i32.const 0))".repeat(limits::GLOBALS as usize),
+    ))
+    .unwrap();
+    assert_eq!(Sandbox::new(&wasm).err(), None);
+}
+
 fn bits(n: u32) -> String {
     (0..12)
         .map(|i| if n >> i & 1 == 1 { "i32 " } else { "i64 " })
