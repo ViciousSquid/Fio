@@ -3292,5 +3292,5 @@ The owner chose the layout from mockups: under the game. `Docks::play_split` div
 `console_height`) and `App::pinned_console` draws the Properties and Console tabs there. `console_overlay` means "the console
 has the keyboard", pinned or not. The property page is disabled in Play and reads the live values each frame; it fetches the
 world home first (`sim_home`), so with Properties on show a tick is waited for, not drawn beside. Tests:
-`main_window_tests.rs` (`a_pinned_console_stays_in_view_in_play`, `the_pinned_panel_shows_a_logicstates_live_values`). Not
-looked at: split screen with the console pinned.
+`main_window_tests.rs` (`a_pinned_console_stays_in_view_in_play`, `the_pinned_panel_shows_a_logicstates_live_values`). Split
+screen with it pinned was looked at.
