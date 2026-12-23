@@ -47,15 +47,18 @@ pub mod seam;
 #[cfg(test)]
 mod tests;
 
+use fio_ai::blow::{Blow, By};
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::SpatialGrid;
 use fio_world::{Handle, World};
 
 use crate::gameplay::Gameplay;
+use crate::hits::{hurt_player, Hits};
 use crate::io_host::Parts;
 use crate::monsters::Monsters;
 use crate::pickups::Pickups;
+use crate::players::Players;
 
 pub use effects::{EffectRow, EffectStore};
 pub use feedback::{Scorch, ShakeRuntime, Wobble, SHAKE_DURATION_RANGE};
@@ -125,6 +128,33 @@ pub enum Blame {
     /// A player, by id.
     Player(u32),
     Monster(Handle),
+}
+
+impl From<Blame> for By {
+    fn from(blame: Blame) -> By {
+        match blame {
+            Blame::Player(id) => By::Player(id),
+            Blame::Monster(h) => h.into(),
+        }
+    }
+}
+
+/// Where an explosion came from (Rust only, but for the blame).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Origin {
+    /// Who the monsters it hurts turn on.
+    pub blame: Option<Blame>,
+    /// Whose doing it is, as the game and `OnDeath` are told.
+    pub by: By,
+    /// The weapon that shot it, or empty.
+    pub weapon: &'static str,
+}
+
+impl Origin {
+    /// What it does to whatever it reaches.
+    pub fn blow(&self, centre: [f64; 3]) -> Blow {
+        Blow::new("explosion", self.by).with(self.weapon).from(centre)
+    }
 }
 
 /// An explosions input the I/O host took (`effect_explode`,

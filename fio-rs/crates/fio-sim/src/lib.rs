@@ -24,6 +24,7 @@ pub mod gui_edit;
 pub mod gui_models;
 pub mod gui_runtime;
 pub mod hd_sky;
+pub mod hits;
 pub mod hud;
 pub mod index;
 pub mod input;

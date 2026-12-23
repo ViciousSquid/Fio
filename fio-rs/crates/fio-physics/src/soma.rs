@@ -125,6 +125,10 @@ pub struct Soma {
     hold_was: Vec<[f64; 3]>,
     /// `_blame`: the player's doing (held, thrown, let go).
     pub blame: Vec<bool>,
+    /// Which player that is, by id, where `blame` is set (Rust only).
+    pub blamer: Vec<u32>,
+    /// The player whose doing it is from now on, by id.
+    pub acting: u32,
     /// `time_scale` (the console's).
     pub time_scale: f64,
     synced_pos: Vec<[f64; 3]>,
@@ -159,6 +163,8 @@ pub struct Soma {
     /// `player_crushed`: a heavy body crushed the player; the logic applies
     /// the damage and clears it.
     pub player_crushed: bool,
+    /// The row of the body that did.
+    pub player_crusher: usize,
     /// `_crush_check`.
     crush_check: bool,
     /// `brush_placement.note_runtime_change()` calls: a proxy's runtime
@@ -396,6 +402,7 @@ impl Soma {
         self.hold_at.push([f64::NAN; 3]);
         self.hold_was.push([f64::NAN; 3]);
         self.blame.push(false);
+        self.blamer.push(0);
         self.synced_pos.push([f64::NAN; 3]);
         self.synced_turn.push([f64::NAN; 3]);
         // -- the player (soma::player) --

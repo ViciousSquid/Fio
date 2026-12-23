@@ -1501,6 +1501,7 @@ impl Pickups {
     pub(crate) fn free_hands(&mut self, cx: &mut Cx<'_>, h: Handle) {
         self.forget_held(&mut cx.parts.players.hands);
         if let Some(row) = cx.physics.row_of(h) {
+            cx.physics.soma.acting = cx.parts.players.id;
             cx.physics.soma.let_go(row, Some([0.0; 3]));
         }
     }
@@ -1594,6 +1595,7 @@ impl Pickups {
     fn hold(&mut self, cx: &mut Cx<'_>, o: ObjectRef, hands: [f64; 3]) -> bool {
         let yaw = cx.parts.players.body.angle;
         let turn = cx.parts.players.hands.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
+        cx.physics.soma.acting = cx.parts.players.id;
         let taken = cx
             .body(o)
             .and_then(|row| cx.physics.soma.hold(row, hands, turn));
@@ -1642,6 +1644,7 @@ impl Pickups {
         cx.parts.players.hands.jammed = false;
         let row = cx.body(o);
         if let Some(row) = row {
+            cx.physics.soma.acting = cx.parts.players.id;
             cx.physics.soma.let_go(row, velocity);
         }
         if velocity.is_none() {

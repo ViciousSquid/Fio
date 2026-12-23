@@ -16,6 +16,7 @@
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut, Index, IndexMut};
 
+use fio_ai::blow::By;
 use fio_ai::rng::{pain_sound_index, PyRandom};
 use fio_physics::{Ground, Player};
 use fio_world::Handle;
@@ -150,12 +151,17 @@ pub struct PlayerSlot {
     /// The use key went down in it, and no GUI screen took it.
     pub(crate) use_key: bool,
     /// Damage triggers dealt this tick (`_apply_player_damage`).
-    pub(crate) pending_damage: Vec<i64>,
+    /// each with its kind (`fio_game::Hit`).
+    pub(crate) pending_damage: Vec<(i64, &'static str)>,
     /// Moved by a teleport this tick
     /// (`portal_runtime.note_player_teleported`).
     pub(crate) teleported: bool,
     /// A heavy body crushed it in this step (`soma.player_crushed`).
-    pub(crate) crushed: bool,
+    /// and whose doing it was.
+    pub(crate) crushed: Option<By>,
+    /// Who did the blow that killed it, as wires name them, until told
+    /// (`OnPlayerDeath`).
+    pub(crate) killed_by: String,
     /// The body it holds, as it was when the tick began
     /// ([`crate::portals::Portals::hold_player_back`]).
     pub(crate) held_body: Option<crate::portals::BodyState>,
@@ -189,7 +195,8 @@ impl PlayerSlot {
             use_key: false,
             pending_damage: Vec::new(),
             teleported: false,
-            crushed: false,
+            crushed: None,
+            killed_by: String::new(),
             held_body: None,
             seen_holes: Vec::new(),
             portal_pos: None,
@@ -314,6 +321,15 @@ impl Players {
     /// ([`fio_logic::player_word`]).
     pub fn named(&self, id: u32) -> Option<&PlayerSlot> {
         if id == 0 { self.list.first() } else { self.by_id(id) }
+    }
+
+    /// The word wires use for player `id`: `!player` for the first.
+    pub fn word(&self, id: u32) -> String {
+        if self.list[0].id == id {
+            fio_logic::PLAYER_TOKEN.to_string()
+        } else {
+            format!("{}{id}", fio_logic::PLAYER_TOKEN)
+        }
     }
 
     pub fn by_id(&self, id: u32) -> Option<&PlayerSlot> {
