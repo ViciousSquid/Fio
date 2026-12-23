@@ -3294,3 +3294,6 @@ has the keyboard", pinned or not. The property page is disabled in Play and read
 world home first (`sim_home`), so with Properties on show a tick is waited for, not drawn beside. Tests:
 `main_window_tests.rs` (`a_pinned_console_stays_in_view_in_play`, `the_pinned_panel_shows_a_logicstates_live_values`). Split
 screen with it pinned was looked at.
+
+**The player's back (owner, 2026-12-23):** a player who looks like the Default human wears no backpack; the monster keeps his.
+`Look::picture` asks for `human/no_pack/...` in views 4 to 6, read from `human/custom/no_pack` (`monster_looks.rs`).
