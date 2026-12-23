@@ -1080,6 +1080,10 @@ plays as before.
 * **LogicState**: live keys (`fio-sim::live_values`): `sees:`, `distance:`,
   `ground`, `fits:`, `nearest:`, `prop:`, for `Compare`, `TestValue` and
   `GetValue`, only when no such key is stored.
+* **`give`, `hurt`, `angle`, `each`** (`fio-app::console_each`): what a pickup,
+  a hurt trigger or a shot would do, to the player or a monster (`hurt` blames
+  nobody); a turn to the right by so many degrees, or to face an entity; and a command on every
+  object of a type or tag colour, one undo step in the editor.
 * **`walk_to`** (a monster's property, `fio-ai::patrol`): a straight line with
   the patrol's own steps, before a patrol and after a fight; arrival is within
   24 units of a spot or PathNode (which fires `OnMonsterArrived`), 96 of

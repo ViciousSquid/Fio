@@ -2089,6 +2089,38 @@ fn give_health(vitals: &mut Vitals, amount: f64) {
     vitals.health = PLAYER_MAX_HEALTH.min(vitals.health + amount);
 }
 
+/// What the console's `give` hands the acting player (Rust only), as a
+/// pickup would: `health`, `ammo` and `armour` by the amount, `key <name>`,
+/// or an item by its id. Why not, when it cannot.
+pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), String> {
+    let player = &mut *cx.parts.players;
+    if player.vitals.health <= 0.0 {
+        return Err("the player is dead".into());
+    }
+    match what {
+        "health" => give_health(&mut player.vitals, amount.max(0) as f64),
+        "ammo" => give_ammo(&mut player.arms, amount),
+        "armour" | "armor" => {
+            player.vitals.armor = PLAYER_MAX_ARMOR.min(player.vitals.armor + amount.max(0) as f64);
+        }
+        _ => {
+            if let Some(name) = what.strip_prefix("key ") {
+                give_key(player, name.trim());
+                return Ok(());
+            }
+            let Some(slot) = crate::items::slot_of(what) else {
+                return Err(format!("'{what}' is not health, ammo, armour, key <name> or an item ({})", crate::items::ITEM_IDS.join(", ")));
+            };
+            let item = player.arms.items.by_slot(slot).cloned();
+            let something = |i: &Item| i.weapon.is_some() || i.pickup.is_some();
+            if !item.filter(something).is_some_and(|item| give_item(cx, &item)) {
+                return Err(format!("item '{what}' is not set up in this map"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `_give_ammo(amount)`.
 fn give_ammo(arms: &mut Arms, amount: i64) {
     arms.ammo = arms.ammo.max(0).saturating_add(amount.max(0));

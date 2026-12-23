@@ -102,6 +102,21 @@ pub fn pick_start_named(world: &World, name: Option<&str>) -> Option<Start> {
     })
 }
 
+/// How the console's `angle` turns something: so many degrees to the right,
+/// or to face a spot.
+#[derive(Clone, Copy, Debug)]
+pub enum Turn {
+    Right(f64),
+    Toward([f64; 3]),
+}
+
+/// The way from `from` to `to` along the ground, in radians from +Z towards
+/// +X; `None` for one straight above the other.
+fn heading(from: [f64; 3], to: [f64; 3]) -> Option<f64> {
+    let (x, z) = (to[0] - from[0], to[2] - from[2]);
+    (x * x + z * z > 1e-12).then(|| det::atan2(x, z))
+}
+
 /// The game angle for an authored PlayerStart angle.
 pub fn game_angle(authored_deg: f64) -> f64 {
     (90.0 - authored_deg).to_radians() + PI
@@ -2076,6 +2091,116 @@ impl PlaySession {
     pub fn place_thing(&mut self, world: &mut World, h: Handle, pos: [f64; 3]) {
         self.write_log.set_thing_pos(world, h, fio_math::DVec3::from_array(pos), false);
         self.gameplay.state.bodies_moved.push(h);
+    }
+
+    /// The console's `angle`: player `id` (0: the first) turns.
+    pub fn turn_player(&mut self, id: u32, turn: Turn) -> bool {
+        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot else { return false };
+        match turn {
+            Turn::Right(degrees) => p.body.angle -= degrees.to_radians(),
+            Turn::Toward(at) => {
+                let from = p.pos();
+                if let Some(angle) = heading(from, at) {
+                    p.body.angle = angle;
+                }
+            }
+        }
+        true
+    }
+
+    /// The same for an entity, about the upright axis. False for one that
+    /// faces nowhere.
+    pub fn turn_thing(&mut self, world: &mut World, h: Handle, turn: Turn) -> bool {
+        let Some(row) = world.things.row(h) else { return false };
+        let (kind, p) = (&*world.things.kind[row], &world.things.props[row]);
+        let number = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);
+        // A PlayerStart's Angle grows to the right, every other to the left
+        // from +Z.
+        let start = kind == "playerstart";
+        let turned = |v: f64| match turn {
+            Turn::Right(degrees) => (v + if start { degrees } else { -degrees }).rem_euclid(360.0),
+            Turn::Toward(at) => match heading(world.things.pos[row].to_array(), at) {
+                Some(a) => (if start { 270.0 - a.to_degrees() } else { a.to_degrees() }).rem_euclid(360.0),
+                None => v,
+            },
+        };
+        // What it goes back to after a search is where it was turned.
+        let home = self.monsters.ai.states.get(&h).map(|st| turned(st.home_angle));
+        let model = p.contains_key("model_path") || matches!(kind, "prop_physics" | "prop");
+        let portal = kind == "portal";
+        let mut now: Vec<(&'static str, Value)> = Vec::new();
+        if portal || (kind != "monster" && (p.contains_key("rotation") || model)) {
+            // A portal's is yaw, pitch, roll; a model's is about x, y, z.
+            let y = if portal { 0 } else { 1 };
+            let mut r = [0.0; 3];
+            match p.get("rotation").and_then(Value::as_array) {
+                Some(a) => r.iter_mut().zip(a).for_each(|(r, v)| *r = number(Some(v))),
+                None if portal => r[0] = number(p.get("angle")),
+                None => {}
+            }
+            let mut out: Vec<Value> = r.iter().map(|v| Value::Float(*v)).collect();
+            out[y] = Value::Float(turned(r[y]));
+            if portal {
+                now.push(("angle", out[y].clone()));
+            }
+            now.push(("rotation", Value::Array(out)));
+        } else if p.contains_key("angle") || matches!(kind, "monster" | "playerstart") {
+            now.push(("angle", Value::Float(turned(number(p.get("angle"))))));
+        } else {
+            return false;
+        }
+        let keys: Vec<&str> = now.iter().map(|(k, _)| *k).collect();
+        self.write_log.write_keys(world, ObjectRef::Thing(h), &keys, false, |r| {
+            for (k, v) in &now {
+                r.insert(*k, v.clone());
+            }
+        });
+        if let (Some(home), Some(st)) = (home, self.monsters.ai.states.get_mut(&h)) {
+            st.home_angle = home;
+        }
+        self.gameplay.state.bodies_moved.push(h);
+        true
+    }
+
+    /// The console's `give`, to player `id` (0: the first).
+    pub fn give_player(&mut self, world: &mut World, id: u32, what: &str, amount: i64) -> Result<(), String> {
+        let before = self.players.acting();
+        if !self.players.act_as_id(id) {
+            self.players.act_as(before);
+            return Err("there is no such player".into());
+        }
+        let mut cx = crate::pickups::Cx {
+            parts: parts!(self, world),
+            gameplay: &mut self.gameplay,
+            grid: &self.grid,
+            kill_height: self.kill_height,
+            physics: &mut self.props,
+            portals: None,
+        };
+        let done = crate::pickups::give(&mut cx, what, amount);
+        self.players.act_as(before);
+        done
+    }
+
+    /// The console's `hurt`, to player `id` (0: the first): at the next
+    /// tick, as a trigger's. False when there is none, or not alive.
+    pub fn hurt_player(&mut self, id: u32, damage: i64) -> bool {
+        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot.filter(|(_, p)| p.vitals.health > 0.0) else { return false };
+        p.pending_damage.push(damage);
+        true
+    }
+
+    /// The console's `hurt`, to a monster: by nobody, from where it stands.
+    pub fn hurt_monster(&mut self, world: &mut World, h: Handle, damage: i64) {
+        let now = self.clock;
+        let Some(row) = world.things.row(h) else { return };
+        let at = world.things.pos[row].to_array();
+        self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
+            ai.apply_monster_damage(cx, h, damage, None, Some(at));
+        });
+        self.run_requests(world, now);
     }
 
     /// `io_manager.fire_output(thing, output)` from outside a tick (the

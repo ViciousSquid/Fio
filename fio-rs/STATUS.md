@@ -3268,5 +3268,6 @@ to its `walk_to`. The words `!activator` and `!player` are
 PARITY.md, the section of the same name. Tests: `live_values.rs` and
 `fio-app/src/console_tests.rs` (`setprop_takes_a_uuid_and_keeps_numbers`,
 `setpos_moves_any_entity`, `walkto_sends_a_monster`,
-`a_maps_command_knows_who_set_it_off`). A hand-written test map must give each
+`a_maps_command_knows_who_set_it_off`, and those of `give`, `hurt`, `angle`
+and `each`: `console_each.rs`). A hand-written test map must give each
 object's `type` in its `properties` too: I/O goes by that one.

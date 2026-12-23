@@ -47,6 +47,7 @@ mod bench_suite;
 mod bigworld_ui;
 mod collision_ui;
 mod console_cmds;
+mod console_each;
 mod console_io;
 #[cfg(test)]
 mod console_tests;
@@ -206,6 +207,8 @@ pub(crate) struct App {
     pub(crate) next_spawn: Option<String>,
     /// Whether the console command being run is the map's own.
     pub(crate) map_command: bool,
+    /// The console's `each`, while it runs.
+    pub(crate) each: Option<console_each::Each>,
     pub(crate) scene: Scene,
     pub(crate) ui: ui::UiState,
     /// Play's session, here while the frame reads it; on the simulation
@@ -1882,6 +1885,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         root,
         next_spawn: None,
         map_command: false,
+        each: None,
         scene,
         ui: ui::UiState::new(settings),
         session: None,
@@ -2372,6 +2376,7 @@ fn main() {
         root,
         next_spawn: None,
         map_command: false,
+        each: None,
         scene,
         ui: ui::UiState::new(settings),
         session: None,

@@ -34,7 +34,7 @@ fn tag_key(o: ObjectRef) -> &'static str {
 }
 
 /// The name of an object's tag.
-fn tag_name(w: &World, o: ObjectRef) -> Option<&str> {
+pub fn tag_name(w: &World, o: ObjectRef) -> Option<&str> {
     let name = props(w, o)?.get(tag_key(o))?.as_str()?;
     tag_colour(name).map(|_| name)
 }

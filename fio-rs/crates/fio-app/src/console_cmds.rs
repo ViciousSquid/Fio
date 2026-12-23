@@ -40,6 +40,9 @@ fn leaves_objects_alone(cmd: &str) -> bool {
 impl App {
     /// Log to the Debug Console (`debug_log`).
     pub(crate) fn log(&mut self, category: &str, message: impl Into<String>) {
+        if self.each.as_mut().is_some_and(|each| !each.tells(category)) {
+            return;
+        }
         self.ui.console.log(category, message);
     }
 
@@ -183,6 +186,10 @@ impl App {
             "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
             "setpos" | "teleport" => self.cmd_setpos(a),
             "walkto" => self.cmd_walkto(a),
+            "give" => self.cmd_give(a),
+            "hurt" => self.cmd_hurt(a),
+            "angle" => self.cmd_angle(a),
+            "each" => self.cmd_each(a, from_map),
             "r_renderer" => self.cmd_renderer(a),
             "r_parallax" => self.cmd_parallax(a),
             "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a),
@@ -509,10 +516,9 @@ impl App {
         }
         let key = key.to_string();
         match o {
-            ObjectRef::Brush(brush) => self.edit(Command::SetBrushField { brush, key, value }),
-            ObjectRef::Thing(thing) => self.edit(Command::SetThingProperty { thing, key, value }),
+            ObjectRef::Brush(brush) => self.edit_object(Command::SetBrushField { brush, key, value }),
+            ObjectRef::Thing(thing) => self.edit_object(Command::SetThingProperty { thing, key, value }),
         }
-        self.sim_home();
     }
 
     fn cmd_set(&mut self, a: &str) {
@@ -596,7 +602,7 @@ impl App {
     }
 
     /// An input to what `word` names, or to the one object whose UUID it is.
-    fn input_to(&mut self, word: &str, input: &str, param: &str) {
+    pub(crate) fn input_to(&mut self, word: &str, input: &str, param: &str) {
         let named = console::find_by_name(&self.ed.world, word).is_some();
         let Some(s) = self.session.as_mut() else { return };
         match named {
@@ -640,7 +646,7 @@ impl App {
     }
 
     /// The named monster, or why not.
-    fn monster(&mut self, a: &str, usage: &str) -> Option<(String, fio_world::Handle)> {
+    pub(crate) fn monster(&mut self, a: &str, usage: &str) -> Option<(String, fio_world::Handle)> {
         let name = a.trim();
         if name.is_empty() {
             self.log("Error", usage.to_string());
@@ -782,7 +788,7 @@ impl App {
     }
 
     /// Where `word` is now: `x y z`, a player or an object.
-    fn place(&mut self, word: &str) -> Option<[f64; 3]> {
+    pub(crate) fn place(&mut self, word: &str) -> Option<[f64; 3]> {
         let s = self.session.as_ref()?;
         let found = match (fio_ai::patrol::place_of(word), fio_logic::player_word(word)) {
             (Some(at), _) => Some(at),

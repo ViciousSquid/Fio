@@ -78,6 +78,18 @@ An entity's UUID is accepted wherever a command takes an entity's `<name>`. When
 
 `spawn`, `delete`, `setprop`, `connect`, `disconnect` and the `portal_*` editing commands are undo steps in the editor.
 
+### each
+
+*New in 4.0.* `each <type or tag> <command>` runs a command on every entity of a type (`monster`, `light`, `door`, `prop_physics`…), with a tag colour (`red`, `blue`…), or on every `player`. Leave the entity's name out of the command: `each` puts it in.
+
+```text
+each monster setprop team 2
+each red hide
+each player give ammo 50
+```
+
+It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give` and `hurt`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
+
 ## I/O
 
 | Command | Aliases | Arguments | Effect |
@@ -129,6 +141,9 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
 | `setpos` | `teleport` | `<name> <place>` | *New in 4.0.* Play only. Moves any entity but a brush, to another entity (name or UUID), `!player` or `<x> <y> <z>`. `!player` as the name is the player. Stop puts everything back. |
+| `angle` | | `[who] <degrees>`, or `[who] <entity>` | *New in 4.0.* Play only. Turns the player that far to the right (a negative number: left), or to face an entity, given by name, UUID or `!player`. With `<who>` (name or UUID) it turns that entity: a Monster, PlayerStart, Prop, model or Portal. To set a Monster's heading outright, use `setprop <name> angle <degrees>`. |
+| `give` | | `<who> <what> [amount]` | *New in 4.0.* Play only. See [give and hurt](#give-and-hurt). |
+| `hurt` | | `<who> <amount>` | *New in 4.0.* Play only. See [give and hurt](#give-and-hurt). |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
 | `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
@@ -137,6 +152,27 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `message2` | | `"text"` | Play only. The same on the second line. |
 | `message3` | | `"text"` | Play only. The same on the third line, drawn in the Rushford font. |
 | `tip` | | `"[KEY] words"` | Play only. Shows a key tip: the key's cap with the words beside it. |
+
+### give and hurt
+
+`<who>` is `!player` (`!player2` for the second), or a Monster's name or UUID.
+
+| `<what>` | The player | A Monster |
+| --- | --- | --- |
+| `health`, `ammo` | The amount (default `25`), health up to 100 | The same, up to what it began with. Ammo needs its **Limited ammo** |
+| `armour` | The amount (default `25`), up to 100 | An item of that name |
+| `key <name>` | The key | The key, in its inventory |
+| `gun1`, `gun2`, `gun3`, `custom1`, `custom2` | That item, as if picked up | That item, in its inventory |
+| any other word | Refused | An item of that name; the amount is how many (default `1`) |
+
+A Monster takes items only with its inventory on, and fires `OnItemGiven`.
+
+`hurt` goes by the game's own rules: the player's armour takes its share and `god` still protects; a Monster fires `OnDamaged` and, at 0, `OnDeath`, and blames nobody; an explosive Prop catches fire or goes off. A negative amount heals.
+
+```text
+Shop.OnGuiPress      → Cmd.RunCommand   (parameter: "give !player key Vault")
+PoisonPool.OnTrigger → Cmd.RunCommand   (parameter: "hurt !activator 10")
+```
 
 `message`, `message2` and `message3` strip one pair of matching outer quotes, truncate the text to 50 characters, and show it for 7 seconds with a 1-second fade at each end. Each line has its own FIFO queue: a message that arrives while that line is busy is shown after the current one finishes.
 

@@ -71,7 +71,7 @@ impl App {
             }
             return;
         }
-        self.edit_now(Command::SetConnections { object: o, label: label.into(), io });
+        self.edit_object(Command::SetConnections { object: o, label: label.into(), io });
     }
 
     /// `get_connections(entity)`: the connection records `o` carries.
@@ -498,8 +498,8 @@ impl App {
                 }
                 let label = label.to_string();
                 match o {
-                    ObjectRef::Brush(brush) => self.edit_now(Command::SetBrushRecord { brush, label, record: rec }),
-                    ObjectRef::Thing(thing) => self.edit_now(Command::SetThingProps { thing, label, props: rec }),
+                    ObjectRef::Brush(brush) => self.edit_object(Command::SetBrushRecord { brush, label, record: rec }),
+                    ObjectRef::Thing(thing) => self.edit_object(Command::SetThingProps { thing, label, props: rec }),
                 };
             }
         }

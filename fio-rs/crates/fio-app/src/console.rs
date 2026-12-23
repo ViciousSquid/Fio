@@ -406,7 +406,7 @@ pub const ACCEPTED: &[&str] = &[
     "help", "clear", "condump", "play", "stop", "quit", "map", "list", "ents", "ls", "entities", "ent", "info",
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
-    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "r_renderer", "r_list", "r_info",
+    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "give", "hurt", "each", "angle", "r_renderer", "r_list", "r_info",
     "skycycle", "r_skycycle", "tip",
     // The HUD and Play's messages (`hud.rs`, `view_messages.rs`).
     "hudstyle", "hudtext", "hudopacity", "hudfade", "fps", "message", "message2", "message3",
@@ -458,7 +458,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
 /// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
 /// sending a monster somewhere.
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto"];
+pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -551,6 +551,10 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["monster_revive"], "<name> - Restore a named monster to full health"),
         (&["monster_revive_all"], "- Restore every monster in the world"),
         (&["walkto"], "<monster> <place> - Play: walk to an object, !player or x y z; no place: stop"),
+        (&["give"], "<who> <what> [amount] - Play: a monster or !player gets health, ammo, armour, key <name> or an item"),
+        (&["hurt"], "<who> <amount> - Play: damage a monster, !player or an explosive Prop; below 0 heals"),
+        (&["angle"], "[who] <degrees or entity> - Play: turn the player, or an entity, that far to the right (below 0: left), or to face an entity"),
+        (&["each"], "<type or tag colour> <command> - Run a command on every one: each monster setprop team 2"),
         (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill, debug; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
     ]),
     (Some("Visibility & Tint"), None, &[

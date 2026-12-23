@@ -919,3 +919,161 @@ fn a_maps_command_knows_who_set_it_off() {
     a.run_map_commands();
     assert_eq!(props(&a, "guard").get("team"), Some(&Value::Str("3".into())));
 }
+
+const CROWD: &str = r#",
+    {"type": "monster", "pos": [900, 96, 0], "properties": {"type": "monster", "name": "m1", "id": "t-m1", "health": 60, "angle": 10.0, "triggered": true, "tag_colour": "red", "limited_ammo": true, "ammo": 5, "inventory_enabled": true}, "io_connections": [{"output": "OnDeath", "target": "lamp", "input": "TurnOff", "parameter": "", "delay": 0.0, "fire_once": false}]},
+    {"type": "monster", "pos": [900, 96, 300], "properties": {"type": "monster", "name": "m2", "id": "t-m2", "health": 60, "triggered": true}},
+    {"type": "monster", "pos": [900, 96, 600], "properties": {"type": "monster", "name": "m3", "id": "t-m3", "health": 0, "dead": true}},
+    {"type": "prop_physics", "pos": [600, 20, 600], "properties": {"type": "prop_physics", "name": "box", "id": "t-box", "rotation": [5.0, 90.0, 0.0]}}"#;
+
+fn number(a: &App, name: &str, key: &str) -> f64 {
+    props(a, name).get(key).and_then(Value::as_f64).unwrap()
+}
+
+#[test]
+fn give_hands_things_to_the_player_and_to_monsters() {
+    let mut a = app_with("give", CROWD);
+    assert!(run(&mut a, "give !player health")[0].contains("Play"));
+    a.toggle_play();
+    a.session.as_mut().unwrap().players.vitals.health = 40.0;
+    assert_eq!(run(&mut a, "give !player health"), ["[Info] Gave !player health 25"]);
+    run(&mut a, "give !player armour 30");
+    run(&mut a, "give !player ammo 7");
+    let ammo = a.session.as_ref().unwrap().players.arms.ammo;
+    run(&mut a, "give !player ammo 7");
+    assert_eq!(run(&mut a, "give !player key Red Door"), ["[Info] Gave !player key Red Door"]);
+    assert_eq!(run(&mut a, "give !player gun2"), ["[Info] Gave !player gun2"]);
+    {
+        let p = &a.session.as_ref().unwrap().players;
+        assert_eq!((p.vitals.health, p.vitals.armor), (65.0, 30.0));
+        assert_eq!(ammo + 7, 14);
+        assert!(p.keys.contains("Red Door"));
+        assert!(p.arms.weapons[1]);
+    }
+    run(&mut a, "monster_kill m3");
+    run(&mut a, "give !player health 900");
+    assert_eq!(a.session.as_ref().unwrap().players.vitals.health, 100.0, "no more than full");
+    for bad in ["give !player sword", "give !player2 health", "give !player health -5", "give nobody ammo", "give m2 gold", "give m2 ammo", "give m3 health", "give lamp health", "give !player"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    run(&mut a, "hurt m1 20");
+    run(&mut a, "give m1 health 5");
+    assert_eq!(number(&a, "m1", "health"), 45.0);
+    run(&mut a, "give m1 gold 5");
+    run(&mut a, "give t-m1 key Red Door");
+    let carried = |n: &str| fio_ai::inventory::count(props(&a, "m1"), n);
+    assert_eq!((carried("gold"), carried("Red Door")), (5, 1));
+}
+
+#[test]
+fn hurt_goes_by_the_games_own_rules() {
+    let mut a = app_with("hurt", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    let tick = |a: &mut App| {
+        let s = a.session.as_mut().unwrap();
+        s.step(&mut a.ed.world, &Default::default());
+    };
+    a.session.as_mut().unwrap().players.vitals.armor = 10.0;
+    run(&mut a, "hurt !player 30");
+    tick(&mut a);
+    assert_eq!(a.session.as_ref().unwrap().players.vitals.health, 80.0, "the armour takes its part");
+    run(&mut a, "hurt !player -5");
+    assert_eq!(a.session.as_ref().unwrap().players.vitals.health, 85.0);
+    run(&mut a, "god");
+    run(&mut a, "hurt !player 500");
+    tick(&mut a);
+    assert_eq!(a.session.as_ref().unwrap().players.vitals.health, 85.0);
+    let off = |a: &App| props(a, "lamp").get("state").is_some_and(|v| v.as_str() == Some("off"));
+    run(&mut a, "hurt m1 59");
+    assert!(!off(&a) && number(&a, "m1", "health") == 1.0);
+    run(&mut a, "hurt m1 5");
+    assert!(props(&a, "m1").get("dead").is_some_and(Value::truthy));
+    assert!(off(&a), "OnDeath");
+    for bad in ["hurt m1 5", "hurt lamp 5", "hurt box 5", "hurt m2 0", "hurt m2 nan", "hurt m2 lots", "hurt m2", "hurt wall 5"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    run(&mut a, "hurt m2 1e300");
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn angle_turns_to_the_right() {
+    let mut a = app_with("angle", CROWD);
+    let before = level(&a);
+    a.toggle_play();
+    let facing = |a: &App| {
+        let t = a.session.as_ref().unwrap().players.body.angle;
+        [t.sin(), t.cos()]
+    };
+    let was = facing(&a);
+    assert_eq!(run(&mut a, "angle 180"), ["[Info] Turned !player by 180 degrees"]);
+    let now = facing(&a);
+    assert!((was[0] + now[0]).abs() < 1e-9 && (was[1] + now[1]).abs() < 1e-9);
+    run(&mut a, "angle -90");
+    run(&mut a, "angle !player -90");
+    let now = facing(&a);
+    assert!((was[0] - now[0]).abs() < 1e-9 && (was[1] - now[1]).abs() < 1e-9);
+    // To the right of +Z (0) is -X (270).
+    run(&mut a, "angle m1 90");
+    assert_eq!(number(&a, "m1", "angle"), 280.0);
+    run(&mut a, "angle box 30");
+    let turn: Vec<f64> = props(&a, "box").get("rotation").unwrap().as_array().unwrap().iter().filter_map(Value::as_f64).collect();
+    assert_eq!(turn, [5.0, 60.0, 0.0]);
+    // Or to face somebody: a name, a UUID or the player.
+    run(&mut a, "setpos 900 96 -100");
+    assert_eq!(run(&mut a, "angle t-m1"), ["[Info] !player faces t-m1"]);
+    let now = facing(&a);
+    assert!(now[0].abs() < 1e-9 && now[1] > 0.999, "{now:?}");
+    run(&mut a, "angle m1 !player");
+    assert_eq!(number(&a, "m1", "angle"), 180.0);
+    run(&mut a, "angle m1 m2");
+    assert_eq!(number(&a, "m1", "angle"), 0.0);
+    // Where the player looks as the start is turned: the same way.
+    run(&mut a, "angle start m2");
+    let start = fio_sim::session::game_angle(number(&a, "start", "angle"));
+    run(&mut a, "setpos !player start");
+    run(&mut a, "angle m2");
+    let now = facing(&a);
+    assert!((start.sin() - now[0]).abs() < 1e-6 && (start.cos() - now[1]).abs() < 1e-6);
+    for bad in ["angle", "angle lamp 5", "angle wall 5", "angle m1 left", "angle inf", "angle nobody 5"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    a.toggle_play();
+    assert_eq!(level(&a), before);
+}
+
+#[test]
+fn each_runs_a_command_on_every_one() {
+    let mut a = app_with("each", CROWD);
+    let before = level(&a);
+    assert_eq!(run(&mut a, "each monster setprop team 2"), ["[Info] each: setprop on 3 'monster'"]);
+    for m in ["m1", "m2", "m3"] {
+        assert_eq!(props(&a, m).get("team"), Some(&Value::Str("2".into())));
+    }
+    undo(&mut a);
+    assert_eq!(level(&a), before, "one step");
+    run(&mut a, "each red tint 1 2 3");
+    assert!(props(&a, "m1").get("tint").is_some() && props(&a, "m2").get("tint").is_none());
+    run(&mut a, "each red tint clear");
+    assert!(props(&a, "m1").get("tint").is_none());
+    assert_eq!(run(&mut a, "each light getprop name").len(), 2);
+    assert_eq!(run(&mut a, "each unicorn hide"), ["[Info] each: there is no 'unicorn'"]);
+    for bad in ["each", "each monster", "each monster delete", "each monster each light hide", "each monster quit"] {
+        assert!(run(&mut a, bad)[0].starts_with("[Error]"), "{bad}");
+    }
+    a.toggle_play();
+    run(&mut a, "monster_kill m3");
+    let said = run(&mut a, "each monster hurt 10");
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert_eq!(said[1], "[Info] each: hurt on 3 'monster', 1 could not");
+    assert_eq!((number(&a, "m1", "health"), number(&a, "m2", "health")), (50.0, 50.0));
+    run(&mut a, "each player hurt 10");
+    let s = a.session.as_mut().unwrap();
+    s.step(&mut a.ed.world, &Default::default());
+    assert_eq!(s.players.vitals.health, 90.0);
+    run(&mut a, "each monster setpos 1 2 3");
+    let ObjectRef::Thing(h) = thing(&a, "m2") else { panic!() };
+    assert_eq!(a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()].to_array(), [1.0, 2.0, 3.0]);
+}
