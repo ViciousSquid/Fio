@@ -62,6 +62,11 @@ pub enum Change {
         key: String,
         delta: LevelDelta,
     },
+    /// The map's navigation, whole (`navigation.rs`).
+    Navigation {
+        before: crate::navigation::Held,
+        after: crate::navigation::Held,
+    },
 }
 
 impl Change {
@@ -89,6 +94,8 @@ impl Change {
             }
             Change::Edit { patch, .. } => patch.weight(),
             Change::Level { delta, .. } => delta.weight(),
+            // (Shared with the steps beside it.)
+            Change::Navigation { .. } => 0,
         }
     }
 }

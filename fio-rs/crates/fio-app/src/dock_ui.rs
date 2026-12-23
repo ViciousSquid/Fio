@@ -42,6 +42,8 @@ enum TitleAct {
     Select(DockId),
     StartDrag(DockId, egui::Pos2),
     ToggleFloat(DockId),
+    /// Navigation's Expand and Shrink.
+    Expand,
     Close(DockId),
     Fold,
 }
@@ -157,6 +159,15 @@ impl App {
                 act = TitleAct::ToggleFloat(shown);
             }
         }
+        let nav = shown == DockId::Properties && self.ui.nav.tab && !self.playing();
+        let expand = if nav && !floating { self.nav_expand_word() } else { None };
+        if let Some(word) = expand {
+            let (hit, left) = self.nav_expand_button(ui, pos2(bx - 2.0, r.center().y), word);
+            if hit {
+                act = TitleAct::Expand;
+            }
+            bx = left - 4.0;
+        }
         let grip = Rect::from_min_max(r.min, pos2(bx, r.max.y));
         let f = crate::qt::font(ui);
         if tabs.len() > 1 {
@@ -188,11 +199,19 @@ impl App {
             painter.text(
                 pos2(r.min.x + 10.0, r.center().y),
                 Align2::LEFT_CENTER,
-                shown.title(),
+                if nav { "Navigation" } else { shown.title() },
                 crate::qt::bold(ui),
                 q.text,
             );
+            if nav {
+                let x = r.min.x + 22.0 + crate::qt::text_width(ui, "Navigation", &crate::qt::bold(ui));
+                painter.with_clip_rect(grip).text(pos2(x, r.center().y), Align2::LEFT_CENTER, self.nav_file(), f.clone(), q.dim);
+            }
             act = self.grip(ui, grip, shown, floating, act);
+            // The title of the tab that expands does so at a double click.
+            if expand.is_some() && matches!(act, TitleAct::ToggleFloat(_)) && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+                act = TitleAct::Expand;
+            }
         }
         act
     }
@@ -218,6 +237,7 @@ impl App {
             TitleAct::Select(id) => docks.select(id),
             TitleAct::Close(id) => docks.close(id),
             TitleAct::Fold => docks.scene_collapsed = true,
+            TitleAct::Expand => self.nav_expand(),
             TitleAct::ToggleFloat(id) => {
                 let r = fit_float(float_at, ctx.content_rect());
                 docks.toggle_float(id, r);

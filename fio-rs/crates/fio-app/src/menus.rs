@@ -50,6 +50,7 @@ pub(super) enum A {
     LogicGraph,
     LogicWizard,
     Cutscenes,
+    Navigation,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -313,6 +314,7 @@ const TOOLS: &[Item] = &[
     Item::Sep,
     act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
     act("Cutscenes...", "Ctrl+Shift+C", A::Cutscenes, "Author a camera-and-actor cutscene from the 3D view"),
+    act("Navigation", "", A::Navigation, "How monsters find their way: meshes of nodes and links, patrols and mover paths"),
     act("Custom Items…", "", A::CustomItems, "Define the two custom item slots: weapons or pickups, with their sprites"),
     act("Logic Graph Editor…", "Ctrl+L", A::LogicGraph, "Open the visual I/O node graph editor"),
     act("Logic Wizard…", "Ctrl+Shift+W", A::LogicWizard, "Guided setup for common I/O scenarios"),
@@ -612,6 +614,7 @@ impl App {
             A::LogicGraph => self.open_logic_graph(),
             A::LogicWizard => self.open_logic_wizard(),
             A::Cutscenes => self.open_cutscene_wizard(),
+            A::Navigation => self.toggle_navigation(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {

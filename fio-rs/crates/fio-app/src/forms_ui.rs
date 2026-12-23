@@ -908,6 +908,30 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
             }
         }
+        Field::Navigation => {
+            label_cell(ui, "Navigation", enabled);
+            const AUTOMATIC: &str = "Automatic";
+            const NONE: &str = "None";
+            let key = fio_nav::MONSTER_KEY;
+            let mut names = vec![AUTOMATIC.to_string()];
+            names.extend(st.lists.meshes.iter().map(|m| m.1.clone()));
+            names.push(NONE.into());
+            let held = forms::text_of(b, key, "");
+            let current = match held.trim() {
+                "" => String::new(),
+                fio_nav::NO_MESH => NONE.into(),
+                id => st.lists.meshes.iter().find(|m| m.0 == id).map_or("A mesh that is gone".into(), |m| m.1.clone()),
+            };
+            let t = "The navigation mesh this monster finds its way by (Tools > Navigation).\nAutomatic: the one for its kind that its body fits.";
+            if let Some(v) = pick(ui, key, &current, &names, "", enabled, t) {
+                let id = match &*v {
+                    "" => String::new(),
+                    NONE => fio_nav::NO_MESH.into(),
+                    name => st.lists.meshes.iter().find(|m| m.1 == name).map_or(held.clone(), |m| m.0.clone()),
+                };
+                put(st.thing, b, key, Value::Str(id), refused);
+            }
+        }
         Field::NextNode => {
             label_cell(ui, "Next Node", enabled);
             let mut names = vec!["(none)".to_string()];

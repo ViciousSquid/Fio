@@ -214,6 +214,19 @@ fn doors_are_opened_and_keys_asked_for() {
 }
 
 /// A ledge 200 up at x > 100, and a lift to it that goes up and down.
+/// Things on both sides poke into the way, so that no node is in sight from
+/// there: it goes on along its link, not back to the nearest node.
+#[test]
+fn what_pokes_into_the_way_does_not_send_it_back() {
+    let brushes = [brush("shelf", [-150.0, 0.0, 400.0], [150.0, 100.0, 575.0], ""), brush("crate", [-150.0, 0.0, 625.0], [150.0, 100.0, 800.0], "")];
+    let nav = mesh(&[[-100.0, 0.0, 600.0], [300.0, 0.0, 600.0]], &[(0, 1, LinkKind::Walk, "")]);
+    let mut w = world(FAR, &brushes, &[person("m", [-100.0, 0.0, 600.0], TO)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 30.0);
+    let p = feet(&w, "m");
+    assert!(near(p, [400.0, 0.0, 0.0], 40.0), "{p:?}");
+}
+
 fn ledge() -> Vec<String> {
     vec![
         brush("ledge", [100.0, 0.0, -300.0], [900.0, 200.0, 300.0], ""),

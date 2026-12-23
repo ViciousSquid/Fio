@@ -283,6 +283,7 @@ impl App {
                 }),
                 (C::Save | C::SaveAs(_), O::Saved(r)) => Some(match r {
                     Ok(p) => {
+                        self.nav_save(p, matches!(c, C::SaveAs(_)));
                         self.note_recent(p);
                         self.prune_caches();
                         let how = if self.ed.minified { " (minified)" } else { "" };

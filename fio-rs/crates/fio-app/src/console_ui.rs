@@ -302,18 +302,27 @@ impl App {
     /// works in Play too; the properties do not.
     pub(crate) fn properties_dock(&mut self, ui: &mut egui::Ui, body: Rect, playing: bool) {
         let inner = body.shrink(6.0);
-        let mut tab = self.ui.console_tab as usize;
+        let mut tab = if self.ui.nav.tab && !playing { 2 } else { self.ui.console_tab as usize };
+        let was = tab;
         let w = ui
             .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-                qt::vertical_tab_bar(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Console"], &mut tab)
+                qt::vertical_tab_bar_in(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Console", "Navigation"], &mut tab, inner.height())
             })
             .inner;
-        if (tab == 1) != self.ui.console_tab {
-            self.ui.console_tab = tab == 1;
+        if tab != was {
+            self.ui.nav.tab = tab == 2;
+            if tab != 2 {
+                self.ui.console_tab = tab == 1;
+                self.ui.docks.expanded = false;
+            } else if !self.ui.nav.open {
+                self.open_navigation(true);
+            }
             self.ui.console.scroll_to_end = true;
         }
         let page = Rect::from_min_max(pos2(inner.min.x + w + 6.0, inner.min.y), inner.max);
-        if self.ui.console_tab {
+        if self.ui.nav.tab && !playing {
+            self.nav_page(ui, page);
+        } else if self.ui.console_tab {
             self.console_panel(ui, page);
         } else {
             ui.scope_builder(egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))), |ui| {
@@ -702,7 +711,9 @@ impl App {
         use fio_app::docks::DockId;
         let shown = self.ui.docks.get(DockId::Properties).is_some_and(|d| d.visible);
         self.ui.docks.set_visible(DockId::Properties, true);
-        if shown && self.ui.console_tab {
+        let nav = self.ui.nav.tab;
+        self.nav_put_by(true);
+        if shown && self.ui.console_tab && !nav {
             self.ui.console_tab = false;
         } else {
             self.ui.console_tab = true;

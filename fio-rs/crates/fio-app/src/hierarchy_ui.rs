@@ -135,6 +135,7 @@ impl App {
                 use fio_app::docks::DockId;
                 self.ui.docks.set_visible(DockId::Properties, true);
                 self.ui.console_tab = false;
+                self.nav_put_by(true);
             }
             _ => {
                 if let Some(c) = hm::command(&self.ed.world, &targets, &a, checked) {
