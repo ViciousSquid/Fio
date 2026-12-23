@@ -2,6 +2,7 @@
 //! `clone`, `speed`, `sound`, `pause` and `each` (Rust only).
 
 use crate::App;
+use fio_ai::blow::{Blow, By, KINDS};
 use fio_app::console::{find_object, parse};
 use fio_app::hierarchy_menu::{tag_colour, tag_name};
 use fio_editor::Command;
@@ -15,6 +16,8 @@ const EACH: [&str; 30] = [
     "connect", "disconnect", "monster_kill", "kill_monster", "monster_revive", "setpos", "teleport", "walkto", "give",
     "hurt", "angle", "take", "push", "respawn", "clone", "speed", "ent", "info",
 ];
+
+const HURT_USAGE: &str = "Usage: hurt <monster, !player or explosive Prop> <amount> [by <whom>] [with <kind>]   (example: hurt Goblin 20 by !player with melee)";
 
 /// The most `push` pushes at, in units a second.
 const PUSH_MOST: f64 = 5000.0;
@@ -112,24 +115,59 @@ impl App {
         self.log("Info", format!("Gave '{name}' {what} {n}"));
     }
 
-    /// `hurt <who> <amount>`; below 0 heals.
+    /// What a `hurt` strikes with, by the words after its amount: `[by
+    /// <whom>] [with <kind>]`. By nobody it is a `command`'s, from nowhere;
+    /// none when it says something else, or whom is nobody there.
+    fn blow_of(&mut self, words: &[&str]) -> Option<Blow> {
+        let with = words.iter().rposition(|w| *w == "with").unwrap_or(words.len());
+        let kind = match words.get(with..).unwrap_or(&[]) {
+            [] => Some("command"),
+            [_, kind] => KINDS.into_iter().find(|k| k == kind),
+            _ => None,
+        };
+        let Some(kind) = kind else {
+            self.log("Error", format!("hurt: with one of {}", KINDS.join(", ")));
+            return None;
+        };
+        let whom = match &words[..with] {
+            [] => return Some(Blow::new(kind, By::Nobody)),
+            ["by", whom @ ..] if !whom.is_empty() => whom.join(" "),
+            _ => {
+                self.log("Error", HURT_USAGE);
+                return None;
+            }
+        };
+        let (w, s) = (&self.ed.world, self.session.as_ref()?);
+        let found = match player_word(&whom) {
+            Some(id) => s.players.named(id).map(|p| (By::Player(p.id), Some(p.pos()))),
+            None => find_object(w, &whom).map(|o| (By::Object(o), s.position_now(w, o))),
+        };
+        let Some((by, from)) = found else {
+            self.log("Error", format!("hurt: there is no '{whom}' to do it"));
+            return None;
+        };
+        Some(Blow { from, ..Blow::new(kind, by) })
+    }
+
+    /// `hurt <who> <amount> [by <whom>] [with <kind>]`; below 0 heals.
     pub(crate) fn cmd_hurt(&mut self, a: &str) {
         if !self.require_play("hurt") {
             return;
         }
-        let mut words = a.split_whitespace();
-        let (Some(who), Some(n), None) = (words.next(), words.next(), words.next()) else {
-            return self.log("Error", "Usage: hurt <monster, !player or explosive Prop> <amount>");
+        let words: Vec<&str> = a.split_whitespace().collect();
+        let [who, n, ref how @ ..] = words[..] else {
+            return self.log("Error", HURT_USAGE);
         };
         let n = match n.parse::<f64>() {
             Ok(n) if n.is_finite() && n.abs() >= 1.0 => n.clamp(-1e9, 1e9) as i64,
             _ => return self.log("Error", format!("hurt: '{n}' is not an amount of 1 or more")),
         };
+        let Some(blow) = self.blow_of(how) else { return };
         if n < 0 {
             return self.cmd_give(&format!("{who} health {}", -n));
         }
         if let Some(id) = player_word(who) {
-            let done = self.session.as_mut().is_some_and(|s| s.hurt_player(id, n));
+            let done = self.session.as_mut().is_some_and(|s| s.hurt_player(id, n, blow));
             return match done {
                 true => self.log("Info", format!("Hurt {who} by {n}")),
                 false => self.log("Error", format!("hurt: '{who}' is nobody alive")),
@@ -140,8 +178,12 @@ impl App {
         };
         if let ObjectRef::Thing(h) = o {
             if fio_sim::explosions::thing_is_explosive(&self.ed.world, h) {
-                let id = self.uuid_of(o);
-                self.input_to(&id, "Damage", &n.to_string());
+                if how.is_empty() {
+                    let id = self.uuid_of(o);
+                    self.input_to(&id, "Damage", &n.to_string());
+                } else if let Some(s) = self.session.as_mut() {
+                    s.hurt_prop(&mut self.ed.world, h, n, blow);
+                }
                 return self.log("Info", format!("Hurt '{who}' by {n}"));
             }
         }
@@ -150,7 +192,7 @@ impl App {
             return self.log("Error", format!("hurt: '{name}' is dead"));
         }
         if let Some(s) = self.session.as_mut() {
-            s.hurt_monster(&mut self.ed.world, h, n);
+            s.hurt_monster(&mut self.ed.world, h, n, blow);
         }
         self.log("Info", format!("Hurt '{name}' by {n}"));
     }

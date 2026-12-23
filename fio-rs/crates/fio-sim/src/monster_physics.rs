@@ -48,6 +48,7 @@ use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::Value;
 use fio_math::det;
 use fio_math::Vec3;
+use fio_ai::blow::Blow;
 use fio_physics::rules::{impact_damage, push_speed, CRUSH_DAMAGE};
 use fio_physics::soma::player::CRUSH_SPEED;
 use fio_physics::soma::query::{ddot, norm_ddot};
@@ -345,9 +346,12 @@ impl MonsterPhysics {
         } else {
             Some(physics.soma.row_centre(body))
         };
+        let by = physics.by(body);
+        let at = physics.soma.row_centre(body);
         if first && closing > 0.0 {
             let damage = impact_damage(mass, closing);
-            if damage > 0 && hurt(ai, cx, monster, damage, blame, source) {
+            let blow = Blow::new("impact", by).from(at);
+            if damage > 0 && hurt(ai, cx, monster, damage, blame, source, blow) {
                 return true;
             }
         }
@@ -357,7 +361,7 @@ impl MonsterPhysics {
             && speed > CRUSH_SPEED
             && pinned(&mut physics.soma, grid, body, centre, extent, n, depth)
         {
-            hurt(ai, cx, monster, CRUSH_DAMAGE, blame, source);
+            hurt(ai, cx, monster, CRUSH_DAMAGE, blame, source, Blow::new("crush", by).from(at));
             return true;
         }
         if heavy {
@@ -682,13 +686,16 @@ fn hurt(
     damage: i64,
     blame: bool,
     source: Option<[f64; 3]>,
+    blow: Blow,
 ) -> bool {
     let source = if blame {
         Some(cx.player.pos64())
     } else {
         source
     };
-    ai.apply_monster_damage(cx, monster, damage, None, source);
+    if !ai.apply_monster_damage(cx, monster, damage, None, source, blow) {
+        return false;
+    }
     let Some(r) = cx.world.things.row(monster) else {
         return false;
     };

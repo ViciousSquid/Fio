@@ -554,7 +554,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     (Some("Game"), Some("For the console and for a LogicCommand. <who> is a name, a UUID, !player or !activator; a <place> is any of those, or x y z."), &[
         (&["give"], "<who> <what> [amount] - Play: a monster or !player gets health, ammo, armour, key <name> or an item"),
         (&["take"], "<who> <what> [amount or all] - Play: take ammo, armour, key <name>, an item or all from a monster or !player"),
-        (&["hurt"], "<who> <amount> - Play: damage a monster, !player or an explosive Prop; below 0 heals"),
+        (&["hurt"], "<who> <amount> [by <whom>] [with <kind>] - Play: damage a monster, !player or an explosive Prop; below 0 heals. by: who did it, as if they had struck. with: melee, bullet, projectile, explosion..."),
         (&["push"], "<who> <way> <speed> - Play: push a monster, !player or physics Prop up, down, forward, back, left, right or toward a place (below 0: away)"),
         (&["angle"], "[who] <degrees or entity> - Play: turn the player, or an entity, that far to the right (below 0: left), or to face an entity"),
         (&["respawn", "monster_revive"], "<who> [place] - Bring a monster, !player or Prop back, there or where it began (the old name monster_revive: where it fell). In the editor: a monster alive again"),

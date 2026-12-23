@@ -310,6 +310,10 @@ struct Firing {
 /// `IOManager.MAX_CHAIN_DEPTH`.
 pub const MAX_CHAIN_DEPTH: usize = 64;
 
+/// The outputs whose value only a wire that says `{value}` gets, in small
+/// letters (Rust only: Python fires them without one).
+const TOLD_IF_ASKED: [&str; 4] = ["onspawn", "ondeath", "ondamaged", "onplayerdeath"];
+
 /// `PARKED_HIDDEN_KEY` / `PARKED_DISABLED_KEY` (engine/spatial.py).
 pub const PARKED_HIDDEN_KEY: &str = "_bw_parked_hidden";
 pub const PARKED_DISABLED_KEY: &str = "_bw_parked_disabled";
@@ -918,9 +922,10 @@ impl IoManager {
                 }
             }
             let mut effective = conn.parameter.clone();
-            // (What a spawner made is told only to a wire that asks for it by
-            // `{value}`: a blank one runs its target's own command, as ever.)
-            let told = value.filter(|_| lower != "onspawn");
+            // (What a spawner made, and who did a blow, are told only to a wire
+            // that asks for it by `{value}`: a blank one runs its target's own
+            // command, as ever.)
+            let told = value.filter(|_| !TOLD_IF_ASKED.contains(&lower.as_str()));
             if let (true, Some(v)) = (effective.is_empty(), told) {
                 effective = v.to_string();
             } else if effective.contains(VALUE_TOKEN) {

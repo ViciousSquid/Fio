@@ -49,6 +49,8 @@ pub struct ProjectileStore {
     pub distance: Vec<f32>,
     pub owner_id: Vec<i64>,
     pub damage: Vec<f32>,
+    /// The weapon's item name, or empty (Rust only).
+    pub weapon: Vec<&'static str>,
 }
 
 impl ProjectileStore {
@@ -68,6 +70,7 @@ impl ProjectileStore {
         self.damage.push(damage as f32);
         self.lifetime.push(lifetime as f32);
         self.distance.push(0.0);
+        self.weapon.push("");
         self.pos.len() - 1
     }
 
@@ -78,6 +81,7 @@ impl ProjectileStore {
         self.distance.clear();
         self.owner_id.clear();
         self.damage.clear();
+        self.weapon.clear();
     }
 
     /// Keep only the rows in `keep` (ascending), in order.
@@ -92,6 +96,7 @@ impl ProjectileStore {
         take(&mut self.distance, keep);
         take(&mut self.owner_id, keep);
         take(&mut self.damage, keep);
+        take(&mut self.weapon, keep);
     }
 }
 

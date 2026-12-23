@@ -786,8 +786,9 @@ pub struct SteppedPlayer<'a> {
     pub body: &'a mut Player,
     /// The row whose proxy the player stands on.
     pub ground: Option<usize>,
-    /// Set when a heavy body crushed them ([`Soma::player_crushed`]).
-    pub crushed: bool,
+    /// The row of the heavy body that crushed them
+    /// ([`Soma::player_crushed`]).
+    pub crushed: Option<usize>,
 }
 
 impl Soma {
@@ -1174,6 +1175,7 @@ impl Soma {
                 ..
             } = s.push[k];
             self.blame[i] = true;
+            self.blamer[i] = self.acting;
             let b = &self.rows;
             let l = to_local(&rot, cross(arm, dir));
             let m = b.inv_moments[i];
@@ -1613,6 +1615,7 @@ impl Soma {
             if us * n[ui] < -FROM_ABOVE && grounded && us * v[ui] < -CRUSH_SPEED {
                 // Come down on a player who has nowhere lower to go.
                 self.player_crushed = true;
+                self.player_crusher = i;
                 continue;
             }
             let mut flat = n;
@@ -1638,6 +1641,7 @@ impl Soma {
             }
             if speed > CRUSH_SPEED {
                 self.crush_check = true;
+                self.player_crusher = i;
             }
         }
         if abs_max(shove) > 0.0 {

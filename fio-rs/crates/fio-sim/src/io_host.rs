@@ -33,6 +33,8 @@ use fio_geometry::placement::{authored_box, world_bounds, world_box};
 use fio_geometry::py::{py_float, py_str};
 use fio_geometry::GeoCache;
 
+use fio_ai::blow::{Blow, By};
+
 use crate::cutscene::{self, CutsceneIo, CutsceneRuntime};
 use fio_json::{Map, Value};
 use fio_logic::index::{SceneEntity, TargetIndex};
@@ -107,6 +109,8 @@ pub struct GameState {
     /// output, value)`, when a caller wants them (`Some`): a trace, as
     /// Python's tests wrap `fire_output` to see them.
     pub outputs: Option<Vec<(String, String, Option<String>)>>,
+    /// The game's code, while it is lent to be asked about hits.
+    pub hits: crate::hits::Hits,
     /// An input wrote a thing since the physics world last looked
     /// (`_refresh_flags`: a hidden or disabled body sleeps).
     pub things_touched: bool,
@@ -1280,7 +1284,7 @@ impl<'a> TriggerHost for Host<'a> {
         }
     }
     fn apply_player_damage(&mut self, damage: i64) {
-        self.players.pending_damage.push(damage);
+        self.players.pending_damage.push((damage, Blow::new("trigger", By::Nobody)));
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
         if is_default {

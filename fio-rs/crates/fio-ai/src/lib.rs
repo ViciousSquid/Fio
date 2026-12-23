@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod alert;
+pub mod blow;
 pub mod constants;
 pub mod debug;
 pub mod doors;
