@@ -601,7 +601,9 @@ pub(crate) fn tip(tool: Tool, path: bool, ends: usize) -> Option<(&'static str, 
         (Tool::AddNode, true) => Some(("Add stop:", "press where the way goes on to. On a leg, the stop goes into it.")),
         (Tool::TestRoute, _) if ends == 0 => Some(("Test route:", "press where it starts.")),
         (Tool::TestRoute, _) if ends == 1 => Some(("Test route:", "press where it is to go.")),
-        _ => None,
+        (Tool::TestRoute, _) => Some(("Test route:", "the white line is the way. Press again for another.")),
+        (Tool::Select, false) => Some(("Select:", "click a node or link, or drag a box. Drag a node to move it, the middle of a chosen link to bend it.")),
+        (Tool::Select, true) => Some(("Select:", "click a stop or leg. Drag a stop to move it, the middle of a chosen leg to bend it.")),
     }
 }
 

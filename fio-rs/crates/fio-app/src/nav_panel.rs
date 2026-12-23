@@ -24,7 +24,7 @@ fn small(ui: &Ui) -> FontId {
     FontId::new(f.size - 1.0, f.family)
 }
 
-fn heading(ui: &mut Ui, text: &str) {
+pub(crate) fn heading(ui: &mut Ui, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 29.0), Sense::hover());
     let f = qt::font(ui);
     ui.painter().text(pos2(r.min.x + 8.0, r.min.y + 17.0), Align2::LEFT_CENTER, text, f, HEAD);
@@ -216,8 +216,14 @@ impl App {
             column(self, ui, first + 12.0, w - first - 12.0, "advice", &mut |a, ui| a.nav_beside(ui));
         } else {
             column(self, ui, 0.0, w, "all", &mut |a, ui| {
+                let first = a.nav_guiding() && a.ui.nav.picked.is_empty();
+                if first {
+                    a.nav_beside(ui);
+                }
                 a.nav_nets(ui);
-                a.nav_beside(ui);
+                if !first {
+                    a.nav_beside(ui);
+                }
             });
         }
     }
@@ -226,9 +232,9 @@ impl App {
     /// suggestions.
     fn nav_beside(&mut self, ui: &mut Ui) {
         let nav = &self.ui.nav;
-        if !nav.picked.is_empty() || nav.route.is_some() {
+        if (!nav.picked.is_empty() || nav.route.is_some()) && !nav.guide {
             self.nav_chosen(ui);
-        } else if matches!(nav.on, Some(On::Path(..))) {
+        } else if matches!(nav.on, Some(On::Path(..))) && !nav.guide {
             self.nav_chosen(ui);
             self.nav_advice(ui, false);
         } else {
@@ -307,14 +313,12 @@ impl App {
 
     /// The suggestions: each with its button when there is room (`every`).
     fn nav_advice(&mut self, ui: &mut Ui, every: bool) {
+        if self.nav_guiding() {
+            return self.nav_guide_page(ui);
+        }
         let advice = self.ui.nav.advice.clone();
         heading(ui, &format!("Suggestions ({})", advice.len()));
-        if advice.is_empty() {
-            let (r, _) = row(ui, false, Sense::hover());
-            let empty = self.nav_doc().is_empty();
-            let say = if empty { "None yet: press Record and walk about, or add nodes." } else { "Nothing to better." };
-            cut_text(ui, pos2(r.min.x + 8.0, r.center().y), r.width() - 16.0, say, qt::font(ui), DIM);
-        }
+        self.nav_next_line(ui);
         for (i, s) in advice.iter().enumerate() {
             let chosen = i == self.ui.nav.at && !self.ui.nav.quiet;
             let (r, resp) = row(ui, chosen, Sense::click());

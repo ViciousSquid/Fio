@@ -211,6 +211,10 @@ pub(crate) struct NavUi {
     pub at: usize,
     /// The note is put away until the next one is asked for.
     pub quiet: bool,
+    /// "Start here" was asked for.
+    pub guide: bool,
+    /// Delete was pressed with nothing chosen.
+    pub ask_delete: bool,
     work: Option<Receiver<Vec<Suggestion>>>,
     /// What `advice` was worked out from, and since when that has changed.
     advised: Option<Seen>,

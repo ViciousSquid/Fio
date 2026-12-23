@@ -44,6 +44,8 @@ enum TitleAct {
     ToggleFloat(DockId),
     /// Navigation's Expand and Shrink.
     Expand,
+    /// Its "?".
+    Guide,
     Close(DockId),
     Fold,
 }
@@ -168,6 +170,13 @@ impl App {
             }
             bx = left - 4.0;
         }
+        if nav {
+            let (hit, left) = self.nav_help_button(ui, pos2(bx - 2.0, r.center().y));
+            if hit {
+                act = TitleAct::Guide;
+            }
+            bx = left - 4.0;
+        }
         let grip = Rect::from_min_max(r.min, pos2(bx, r.max.y));
         let f = crate::qt::font(ui);
         if tabs.len() > 1 {
@@ -238,6 +247,7 @@ impl App {
             TitleAct::Close(id) => docks.close(id),
             TitleAct::Fold => docks.scene_collapsed = true,
             TitleAct::Expand => self.nav_expand(),
+            TitleAct::Guide => self.ui.nav.guide = !self.ui.nav.guide,
             TitleAct::ToggleFloat(id) => {
                 let r = fit_float(float_at, ctx.content_rect());
                 docks.toggle_float(id, r);
