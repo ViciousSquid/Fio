@@ -48,7 +48,7 @@ fn play(n: usize, more: &str) -> (World, PlaySession) {
     );
     let trigger = format!(
         r#"{{"id":"T","name":"T","pos":[1000,64,0],"size":[128,128,128],"is_trigger":true,"trigger_activation":"touch",
-            "trigger_type":"multiple","trigger_target":"player","io_connections":[{}]}}"#,
+            "trigger_type":"Multiple","trigger_poll_interval":0.25,"io_connections":[{}]}}"#,
         wire("OnStartTouch", "Menu", "GuiOn", "")
     );
     let doc = format!(
@@ -96,7 +96,8 @@ fn act(s: &mut PlaySession, w: &mut World, place: usize, look: (f64, f64), actio
 fn walk_in(s: &mut PlaySession, w: &mut World, place: usize) {
     s.players[place].body.pos.x = 1000.0;
     s.players[place].body.pos.z = 0.0;
-    for _ in 0..3 {
+    // (A trigger looks four times a second.)
+    for _ in 0..20 {
         s.tick_on(w);
     }
 }
@@ -162,20 +163,25 @@ fn the_pointer_presses_its_buttons_and_the_player_stands_still() {
     s.tick_on(&mut w);
     let (angle, ammo) = (s.players.body.angle, s.players.arms.ammo);
     // In the middle: on Go. The fire button presses it, and shoots nothing.
-    assert_eq!(s.players.gui.pointer, Some((1.0, 0.5)));
+    assert_eq!(s.players.gui.pointer, Some((0.0, 0.5)));
     assert_eq!(s.gui_focus().unwrap().hit, Some((0, -1)));
     assert!(s.click());
     s.tick_on(&mut w);
     assert_eq!(log(&mut s, &w, 0)[0], "went");
     assert!(s.screen_guis(&w, 0)[1].focus.as_ref().unwrap().pressed);
     assert_eq!((s.players.body.angle, s.players.arms.ammo), (angle, ammo));
+    // A view that changes its shape leaves the pointer on the button.
+    s.set_gui_view(0, ViewShape { aspect: 1.0, height_px: 100.0, ..Default::default() });
+    s.tick_on(&mut w);
+    assert_eq!(s.gui_focus().unwrap().hit, Some((0, -1)));
+    s.set_gui_view(0, ViewShape { aspect: 2.0, height_px: 100.0, ..Default::default() });
     // The use key does as well.
     s.fire_input(&mut w, "Log", "SetGuiText", "said,-");
     act(&mut s, &mut w, 0, (0.0, 0.0), &[Action::Use]);
     assert_eq!(log(&mut s, &w, 0)[0], "went");
     // Off the GUI, a click is nobody's. The view is 100 counts high.
     act(&mut s, &mut w, 0, (-80.0, 0.0), &[]);
-    assert_eq!((s.gui_focus(), s.players.gui.pointer.unwrap().0.max(0.2)), (None, 0.2));
+    assert_eq!((s.gui_focus(), s.players.gui.pointer), (None, Some((-0.8, 0.5))));
     s.fire_input(&mut w, "Log", "SetGuiText", "said,-");
     s.click();
     s.tick_on(&mut w);

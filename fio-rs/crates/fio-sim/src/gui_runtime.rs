@@ -418,7 +418,8 @@ pub struct GuiHand {
     leave_asked: bool,
     pub(crate) cursor_motion: (f64, f64),
     /// The pointer while a GUI on the screen takes it (`gui_on_screen`), in
-    /// view heights from the view's top left.
+    /// view heights from the middle of the view's top edge: a view that
+    /// changes its shape keeps it where it was on a GUI in the middle.
     pub pointer: Option<(f64, f64)>,
     pub(crate) close_asked: bool,
 }

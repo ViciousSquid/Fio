@@ -33,6 +33,18 @@ const LONGEST: f32 = 4096.0;
 /// The pointer's size, in view heights.
 const POINTER: f32 = 0.008;
 
+/// `whole` but for `h`, in up to four parts.
+fn around(whole: Rect, h: Rect) -> Vec<Rect> {
+    let (min, max) = (whole.min, whole.max);
+    let parts = [
+        Rect::from_min_max(min, pos2(max.x, h.min.y)),
+        Rect::from_min_max(pos2(min.x, h.min.y), pos2(h.min.x, h.max.y)),
+        Rect::from_min_max(pos2(h.max.x, h.min.y), pos2(max.x, h.max.y)),
+        Rect::from_min_max(pos2(min.x, h.max.y), max),
+    ];
+    parts.into_iter().filter(Rect::is_positive).collect()
+}
+
 /// The GUIs of all players' screens.
 #[derive(Default)]
 pub struct GuiOver {
@@ -216,7 +228,7 @@ impl GuiOver {
             self.held.insert(k, held);
         }
         if let Some((x, y)) = *pointer {
-            let c = rect.min + vec2(x as f32, y as f32) * high;
+            let c = pos2(rect.center().x + x as f32 * high, rect.min.y + y as f32 * high);
             let r = POINTER * high;
             painter.circle_filled(c, r * 1.6, Color32::from_black_alpha(204));
             painter.circle_filled(c, r, Color32::WHITE);
@@ -315,18 +327,10 @@ fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: 
         // The rest of the view, in its background's colour.
         let [r, gr, b, a] = gui_bake::backdrop(&held.layout);
         let c = Color32::from_rgba_unmultiplied(r, gr, b, a);
-        for r in [
-            Rect::from_min_max(view.min, pos2(view.max.x, at.min.y)),
-            Rect::from_min_max(pos2(view.min.x, at.max.y), view.max),
-            Rect::from_min_max(pos2(view.min.x, at.min.y), pos2(at.min.x, at.max.y)),
-            Rect::from_min_max(pos2(at.max.x, at.min.y), pos2(view.max.x, at.max.y)),
-        ] {
-            if r.is_positive() {
-                painter.rect_filled(r, 0.0, c);
-            }
+        for r in around(view, at) {
+            painter.rect_filled(r, 0.0, c);
         }
     }
-    painter.image(held.screen.id(), at, WHOLE, Color32::WHITE);
     // What the pointer is on, lit.
     let u = gui_screens::screen_uniform(&held.layout, &g.views, g.focus.as_ref());
     let look = [u.hover, u.cut];
@@ -334,7 +338,12 @@ fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: 
         held.lit = lit_part(&held.drawn.screen, &u)
             .map(|(p, part)| (look, part, texture(painter.ctx(), "gui_over_lit", &p, false)));
     }
-    if let Some((_, part, lit)) = &held.lit {
+    // (In place of the screen's part, not over it: that may be see-through.)
+    let lit = held.lit.as_ref();
+    for part in lit.map_or(vec![WHOLE], |l| around(WHOLE, l.1)) {
+        painter.image(held.screen.id(), part_of(at, part), part, Color32::WHITE);
+    }
+    if let Some((_, part, lit)) = lit {
         painter.image(lit.id(), part_of(at, *part), WHOLE, Color32::WHITE);
     }
     for (i, picture) in &held.elements {
@@ -342,7 +351,11 @@ fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: 
         let (du, dv, alpha) = gui_edit::animation_offset(e, now);
         if alpha > 0.0 {
             let fade = Color32::WHITE.gamma_multiply(alpha as f32);
-            painter.image(picture.id(), part_of(at, part), WHOLE.translate(vec2(du as f32, dv as f32)), fade);
+            // On whole pixels: its picture's far edge would show through.
+            let ppp = painter.ctx().pixels_per_point();
+            let min = (part_of(at, part).min.to_vec2() * ppp).round() / ppp;
+            let on = Rect::from_min_size(min.to_pos2(), picture.resolution_vec2() / ppp);
+            painter.image(picture.id(), on, WHOLE.translate(vec2(du as f32, dv as f32)), fade);
         }
     }
     if gui::full_image(&g.layout).is_none() {
@@ -402,11 +415,12 @@ mod tests {
 
     /// Draw `over` once into a view of `size` points.
     fn frame(ctx: &egui::Context, over: &mut GuiOver, size: egui::Vec2) -> usize {
-        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             let view = Rect::from_min_size(pos2(0.0, 0.0), size);
             let painter = ui.ctx().layer_painter(egui::LayerId::background()).with_clip_rect(view);
             over.draw(&painter, 0, view, &fio_sim::assets::default_project_root());
         });
+        out.textures_delta.clear();
         out.shapes.len()
     }
 
@@ -444,6 +458,10 @@ mod tests {
         let p = Picture::new(4, 4, [100, 100, 100, 200]);
         let mut u = gui_screens::screen_uniform(&Map::new(), &[], None);
         assert!(lit_part(&p, &u).is_none());
+        // What is lit takes the screen's place, and the rest is drawn once.
+        let hole = Rect::from_min_max(pos2(0.25, 0.0), pos2(0.5, 0.5));
+        let area: f32 = around(WHOLE, hole).iter().chain([&hole]).map(|r| r.area()).sum();
+        assert_eq!((area, around(WHOLE, hole).len()), (1.0, 3));
         u.hover = [0.5, 0.0, 1.0, 1.0];
         let (lit, at) = lit_part(&p, &u).unwrap();
         assert_eq!((lit.w, lit.h, at.min), (2, 4, pos2(0.5, 0.0)));

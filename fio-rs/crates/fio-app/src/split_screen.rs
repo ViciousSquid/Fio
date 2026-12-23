@@ -178,6 +178,10 @@ impl App {
             input.actions.set(Action::Fire, false);
             s.click_of(1);
         }
+        // With no stick, the keys that walk move a GUI's pointer up and down.
+        if pad.is_none() && s.players[1].gui.holds_player() {
+            input.turn.1 = -input.move_z * self.split.turn;
+        }
         // Crouching lets go of a Zoom screen (the first player's Tab).
         if input.does(Action::Crouch) && s.players[1].gui.holds_player() {
             s.players[1].gui.request_leave();

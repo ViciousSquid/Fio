@@ -329,9 +329,10 @@ pub(crate) fn tick_pointer(run: &mut GuiRuntime, cx: &mut Cx<'_>, use_pressed: b
     // One that has just come up has the pointer in the middle.
     let fresh = hand.pointer.is_none();
     let motion = std::mem::take(&mut hand.cursor_motion);
-    let at = hand.pointer.unwrap_or((aspect * 0.5, 0.5));
+    let at = hand.pointer.unwrap_or((0.0, 0.5));
     let motion = if fresh { (0.0, 0.0) } else { motion };
-    let at = ((at.0 + motion.0 / height).clamp(0.0, aspect), (at.1 + motion.1 / height).clamp(0.0, 1.0));
+    let half = aspect * 0.5;
+    let at = ((at.0 + motion.0 / height).clamp(-half, half), (at.1 + motion.1 / height).clamp(0.0, 1.0));
     hand.pointer = Some(at);
     hand.prompt = None;
     if std::mem::take(&mut hand.close_asked) {
@@ -340,7 +341,7 @@ pub(crate) fn tick_pointer(run: &mut GuiRuntime, cx: &mut Cx<'_>, use_pressed: b
     }
     let under = takers.into_iter().find_map(|f| {
         let [x, y, w, h] = place(layout(cx.world, &f)?, aspect);
-        let (u, v) = ((at.0 - x) / w, (at.1 - y) / h);
+        let (u, v) = ((at.0 + half - x) / w, (at.1 - y) / h);
         ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some((f, u, v))
     });
     let previous = cx.players.gui.focus.take();
