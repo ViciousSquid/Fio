@@ -442,7 +442,7 @@ impl App {
             T::Merge => self.merge_brushes(),
             T::Subtract => self.subtract_brush(),
             T::Scissor => self.toggle_clip(),
-            T::Curves => self.set_curves_panel(!self.ui.curves.open),
+            T::Curves => self.set_curves_panel(!self.curves_seen()),
             T::Terrain => self.toggle_terrain_editor(),
             T::Generator => self.toggle_procedural(),
             T::Surface => self.toggle_surface_inspector(),

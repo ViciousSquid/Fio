@@ -342,14 +342,16 @@ impl App {
         nav.quiet = false;
         (nav.hold, nav.menu, nav.join, nav.route) = (None, None, None, None);
         nav.ends.clear();
+        self.ui.curves.tab &= !open;
         if open {
             self.ui.docks.set_visible(fio_app::docks::DockId::Properties, true);
             self.ui.docks.select(fio_app::docks::DockId::Properties);
         }
     }
 
-    /// Another tab is wanted (`by`): Navigation's makes way.
+    /// Another tab is wanted (`by`): Navigation's, or Curves', makes way.
     pub(crate) fn nav_put_by(&mut self, by: bool) {
+        self.ui.curves.tab &= !by;
         if by && self.ui.nav.tab {
             self.ui.nav.tab = false;
         }

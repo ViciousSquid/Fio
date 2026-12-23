@@ -372,7 +372,7 @@ fn ui_no_by_default(ctx: &egui::Context) -> Option<bool> {
 /// The 2D tab bar: its labels, and the view each tab shows (indices
 /// into `ViewKind::ALL`: Top, Front, Side).
 const TAB_LABELS: [&str; 3] = ["Top (XZ)", "Side (YZ)", "Front (XY)"];
-const TAB_VIEWS: [usize; 3] = [0, 2, 1];
+pub(crate) const TAB_VIEWS: [usize; 3] = [0, 2, 1];
 
 /// The 2D views' grid colours (Edit > Colours...; the origin lines green).
 const fn hex(c: fio_app::colours::Rgb) -> [f32; 4] {

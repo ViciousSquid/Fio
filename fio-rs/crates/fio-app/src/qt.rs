@@ -678,14 +678,19 @@ pub fn vertical_tab_bar_in(
     let f = font(ui);
     let n = titles.len() as f32;
     let words: f32 = titles.iter().map(|t| text_width(ui, t, &bold(ui))).sum();
+    // Smaller words where even close together they are too long.
+    let shrink = ((tall - n * 6.0 - (n - 1.0) * 2.0) / words.max(1.0)).clamp(0.7, 1.0);
+    let small = |f: FontId| FontId::new(f.size * shrink, f.family);
+    let (f, thick) = (small(f), small(bold(ui)));
+    let words = words * shrink;
     let spare = (tall - words) / (n * 24.0 + (n - 1.0) * 6.0);
     let (pad, gap) = (24.0 * spare.clamp(0.25, 1.0), 6.0 * spare.clamp(0.35, 1.0));
     let w = tab_height(ui);
     let mut y = at.y;
     for (i, t) in titles.iter().enumerate() {
-        let tf = if i == *current { bold(ui) } else { f.clone() };
+        let tf = if i == *current { thick.clone() } else { f.clone() };
         // Bold when chosen: measured bold either way, so no tab moves.
-        let h = text_width(ui, t, &bold(ui)) + pad;
+        let h = text_width(ui, t, &thick) + pad;
         let r = Rect::from_min_size(pos2(at.x, y), vec2(w, h));
         let resp = ui.interact(r, id.with(i), Sense::click());
         if resp.clicked() {

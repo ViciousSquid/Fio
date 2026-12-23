@@ -192,8 +192,9 @@ impl App {
     /// Before the docks are laid out: it is expanded only while it is the
     /// tab in front.
     pub(crate) fn nav_size(&mut self) {
+        let front = self.ui.nav.tab && !self.playing();
         let docks = &mut self.ui.docks;
-        docks.expanded = docks.navigation.on && self.ui.nav.tab && docks.is_showing(fio_app::docks::DockId::Properties);
+        docks.expanded = docks.navigation.on && front && docks.is_showing(fio_app::docks::DockId::Properties);
     }
 
     /// The tab's page.

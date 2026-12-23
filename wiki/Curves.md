@@ -25,21 +25,21 @@ With one plain brush selected, a shape fills the brush's box and replaces it, ta
 
 The shapes on the **Curve** menu are **Cylinder**, **Dense Cylinder**, **Very Dense Cylinder**, **Square Cylinder**, **End Cap**, **Bevel**, **Square End Cap**, **Square Bevel**, **Cone**, **Sphere**, **Dome**, **Arch** and **Curved Wall**. Cylinders have 4, 8 or 12 sections round. A **Bevel** is a quarter turn across the box from one edge to the opposite one, which rounds off a room's corner; rotate or invert it to suit. **Simple Patch Mesh...** asks for a width and a height (odd, 3 to 31) and makes a flat grid across the top of the selected brush, or ahead of the camera.
 
-How the brush right-click menu offers the three shapes is `[Editor] curve_convert_menu` in `settings.ini`: `buttons` (the default: three small icon buttons in a row), `items` (a **Make Cylinder** / **Make Bevel** / **Make Mesh** item each) or `icon_items` (the same with icons). A locked brush is not offered them.
+How the brush right-click menu offers the three shapes is `[Editor] curve_convert_menu` in `settings.ini`: `buttons` (the default: three small icon buttons in a row), `items` (a **Make Cylinder** / **Make Bevel** / **Make Mesh** item each) or `icon_items` (the same with icons). Select the brush first, then right-click it, in a 2D view or (*new in 4.0*) the 3D view. A locked brush is not offered them.
 
 Every shape is made with **Collision** on.
 
 ## The Curves panel
 
-*In 4.0* the panel is a window beside the 3D view. **Close** closes it, and there is only ever one. It edits the primary selection when that is a curve ("Editing *name*."), and otherwise says "Select a curve to edit it, or create one below. Select a brush first to make the shape fill it." Every change is one undo step.
+The panel is a tab beside **Properties** and **Console**, so it does not cover the 2D views a curve is worked on in. **Float** opens it in a window of its own (**Dock** puts it back) and **Close** closes it; there is only ever one. It edits the primary selection when that is a curve ("Editing *name*."), and otherwise says "Select a curve to edit it, or create one below. Select a brush first to make the shape fill it." Every change is one undo step.
 
 | Group | Controls |
 |---|---|
 | **Type** | **Cylinder**, **Bevel**, **Mesh** (a 3 x 3 grid). The **Curve** menu has the other shapes. |
-| **Bend** | **Angle:** (a slider from -180 to 180 and a box from -360 to 360 degrees), **Circle radius:**, **Position along:**, **Side:** (**This side** / **Other side**), **Apply (Enter)** and **Cancel (Esc)**. Live only while Bend mode is on (below). |
+| **Bend** | **Angle:** (a slider from -180 to 180 and a box from -360 to 360 degrees), **Circle radius:**, **Position along:**, **Side:** (**This side** / **Other side**), **Apply (Enter)** and **Cancel (Esc)**. Shown at the top of the panel while Bend mode is on (below). |
 | **Control Points** | **Grid Size:** (columns x rows and sections), **Row:** and **Column:** to choose one control point, its **X:**, **Y:** and **Z:**, and a button that turns on the points in the views, to drag them in 2D and 3D (`Esc` leaves). A drag box takes several points and may start over another brush (*new in 4.0*). |
 | **Patch Settings** | **Horizontal:** and **Vertical:** subdivisions per section (1 to 32), **Collision**, **Cap Texture (flat)**. |
-| **Operations** | **Thicken... (Ctrl+T)**, **Transpose (Ctrl+Shift+M)**, and **Redisperse** with **Rows**, **Columns**, **Rows (Intermediate)** or **Columns (Intermediate)**. |
+| **Operations** | **Thicken... (Ctrl+T)**, **Transpose (Ctrl+Shift+M)**, and **Redisperse** with **Rows**, **Columns**, **Rows (Intermediate)** or **Columns (Intermediate)**, and **Pipe Bender (B)**, which starts Bend mode. |
 
 ## Editing a curve
 
@@ -90,7 +90,7 @@ The copy faces the other way and takes the curve's material, colour, subdivision
 
 ### Bend
 
-**Bend Mode** (`B`, or **Bend** on the right-click menu) is a pipe bender: the curve wraps round a circle and stays round, with sections added round the arc. Drag the green handle in a 2D view to wrap it; drag the circle to move it.
+**Bend Mode** (`B`, **Pipe Bender** on the Curves panel, or **Bend** on the right-click menu) is a pipe bender: the curve wraps round a circle and stays round, with sections added round the arc. Drag the green handle in a 2D view to wrap it; drag the circle to move it. If the 2D view shows the curve end-on (an upright cylinder from the Top), the view changes to one where it can be bent.
 
 | Key | Effect |
 |---|---|

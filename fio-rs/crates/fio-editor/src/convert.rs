@@ -136,6 +136,10 @@ impl Editor {
     /// brushes are not selectable) whose pos/size box holds `p` on the view's
     /// axes.
     pub fn brush_at_2d(&self, view: crate::ViewKind, p: [f64; 2]) -> Option<Handle> {
+        self.brush_at_2d_of(view, p, |_| true)
+    }
+
+    fn brush_at_2d_of(&self, view: crate::ViewKind, p: [f64; 2], among: impl Fn(Handle) -> bool) -> Option<Handle> {
         let (i1, i2) = view.axes();
         let num = |v: Option<&Value>, i: usize| match v {
             Some(Value::Array(a)) => a.get(i).and_then(Value::as_f64).unwrap_or(0.0),
@@ -144,7 +148,8 @@ impl Editor {
         (0..self.world.brushes.len()).rev().find_map(|r| {
             let rec = &self.world.brushes.records[r];
             let h = self.world.brushes.handle(r);
-            if truthy(rec, "hidden")
+            if !among(h)
+                || truthy(rec, "hidden")
                 || self.view_hidden.contains(&ObjectRef::Brush(h))
                 || (self.locked_not_selectable_2d && truthy(rec, "lock"))
             {
@@ -186,7 +191,9 @@ impl Editor {
             t.all_gravity = !selected_brushes.is_empty() && records().all(fio_geometry::kinds::is_gravity_volume);
             t.gravity = selected_brushes.clone();
         }
-        t.brush = self.brush_at_2d(view, p).filter(|h| selected_brushes.contains(h));
+        // Python asks only the last brush there, so a floor made later hid a
+        // selected brush's menu; here the selected one under the cursor.
+        t.brush = self.brush_at_2d_of(view, p, |h| selected_brushes.contains(&h));
         if let Some(r) = t.brush.and_then(|h| self.world.brushes.row(h)) {
             let rec = &self.world.brushes.records[r];
             t.brush_physics = brush_body::is_physics_brush(rec);
