@@ -18,7 +18,7 @@ use fio_logic::manager::IoHost;
 use fio_logic::values::{load_json_value, StateValue};
 use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_math::{DVec3, Vec3};
-use fio_world::ObjectRef;
+use fio_world::{ObjectRef, World};
 
 use fio_ai::constants::{monster_eye_rise, monster_sprite_height, MONSTER_WALL_MARGIN};
 use fio_geometry::kinds::PASS_MONSTERS;
@@ -36,6 +36,15 @@ struct Body {
 
 pub(crate) fn kind_word(kind: &str) -> String {
     kind.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect()
+}
+
+/// How far an object's eyes are above its middle.
+pub(crate) fn eyes_of(world: &World, o: ObjectRef) -> f64 {
+    let ObjectRef::Thing(h) = o else { return 0.0 };
+    match world.things.row(h) {
+        Some(row) if &*world.things.kind[row] == "monster" => monster_eye_rise(&world.things.props[row]),
+        _ => 0.0,
+    }
 }
 
 fn gone(p: &Map) -> bool {
@@ -62,14 +71,11 @@ impl Host<'_> {
             }
             ObjectRef::Thing(h) => {
                 let row = self.world.things.row(h)?;
-                let (eyes, half_height) = match &*self.world.things.kind[row] {
-                    "monster" => {
-                        let p = &self.world.things.props[row];
-                        (monster_eye_rise(p), monster_sprite_height(p) / 2.0)
-                    }
-                    _ => (0.0, 0.0),
+                let half_height = match &*self.world.things.kind[row] {
+                    "monster" => monster_sprite_height(&self.world.things.props[row]) / 2.0,
+                    _ => 0.0,
                 };
-                Some(Body { at: self.world.things.pos[row], eyes, half_height })
+                Some(Body { at: self.world.things.pos[row], eyes: eyes_of(self.world, ObjectRef::Thing(h)), half_height })
             }
         }
     }
@@ -100,10 +106,15 @@ impl Host<'_> {
             "nearest" if !of.is_empty() => {
                 let (at, kind) = (me(self)?.at, kind_word(of));
                 let t = &self.world.things;
-                let near = (0..t.len())
-                    .filter(|&r| kind_word(&t.kind[r]) == kind && *t.ids[r] != *who && !gone(&t.props[r]))
-                    .map(|r| ((t.pos[r] - at).length_squared(), r))
-                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                let mut near: Option<(f64, usize)> = None;
+                for r in 0..t.len() {
+                    let far = (t.pos[r] - at).length_squared();
+                    // (The place first: few are nearer than all before.)
+                    let nearer = near.is_none_or(|(least, _)| far.total_cmp(&least).is_lt());
+                    if nearer && kind_word(&t.kind[r]) == kind && *t.ids[r] != *who && !gone(&t.props[r]) {
+                        near = Some((far, r));
+                    }
+                }
                 near.map(|(_, r)| StateValue::Str(t.ids[r].to_string()))
             }
             "prop" => match player_word(who) {

@@ -1645,6 +1645,7 @@ impl PlaySession {
                 log,
                 &streaming.cells,
                 grid,
+                &self.solver,
                 &self.monsters,
                 &self.root,
             );

@@ -101,7 +101,7 @@ fn wire(output: &str, target: &str, input: &str, parameter: &str) -> String {
 
 /// A floor, a wall at x 500, a ramp, two monsters, a relay and a counter's
 /// store, and `more` things.
-fn world(more: &str) -> World {
+pub(super) fn world(more: &str) -> World {
     let text = format!(
         r#"{{"version":5,"brushes":[
           {{"name":"floor","id":"b-floor","pos":[0,-8,0],"size":[4096,16,4096]}},
@@ -128,7 +128,7 @@ fn play(w: &mut World, game: Script) -> (PlaySession, Said) {
     (s, said)
 }
 
-fn run(s: &mut PlaySession, w: &mut World, ticks: usize) {
+pub(super) fn run(s: &mut PlaySession, w: &mut World, ticks: usize) {
     for _ in 0..ticks {
         s.step(w, &TickInput::default());
         s.step_monster_ai(w);
@@ -621,4 +621,120 @@ fn what_streaming_has_put_away_answers_as_if_it_were_here() {
     assert_eq!(here.0[2], r#"Some("53") Some("false")"#, "as the map has it, not as parked");
     assert_eq!(here.0, away.0);
     assert!(here.1 == away.1);
+}
+
+/// Keeps all that a game may, and says how long the giving of it took.
+struct Keeper(Vec<u8>, Said);
+
+impl Game for Keeper {
+    fn start(&mut self, _: &mut dyn Host) {}
+    fn tick(&mut self, _: &mut dyn Host, _: f64) {}
+    fn event(&mut self, _: &mut dyn Host, _: &Event) {}
+    fn before_hit(&mut self, hit: &Hit) -> f64 {
+        hit.damage
+    }
+    fn minds_hits(&self) -> bool {
+        false
+    }
+    fn save(&mut self) -> Vec<u8> {
+        self.0.clone()
+    }
+    fn load(&mut self, _: &mut dyn Host, state: &[u8]) {
+        assert!(self.0 == state, "{} bytes of {}", state.len(), self.0.len());
+        say(&self.1, "whole");
+    }
+    fn take_fault(&mut self) -> Option<String> {
+        None
+    }
+    fn running(&self) -> bool {
+        true
+    }
+}
+
+/// Through a file of each kind of save, as the application writes and reads
+/// them: whole, and written once. The times are for the largest state.
+fn kept_whole(bytes: usize) {
+    let mut seed = 5u64;
+    let state: Vec<u8> = (0..bytes)
+        .map(|_| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 56) as u8
+        })
+        .collect();
+    let mut w = world("");
+    let mut base = w.to_level();
+    doc::forget_runtime_data(&mut base);
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let said = Said::default();
+    s.game = Some(Box::new(Keeper(state, said.clone())));
+    run(&mut s, &mut w, 2);
+    let dir = std::env::temp_dir().join(format!("fio-game-saves-{bytes}-{}", std::process::id()));
+    for mode in [doc::SAVE_MODE_FULL, doc::SAVE_MODE_DELTA, doc::SAVE_MODE_BOTH, doc::WORLD_MODE_BIGWORLD] {
+        let ms = |t: std::time::Instant| format!("{:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+        let path = dir.join(format!("{mode}.fiosave"));
+        let big = mode == doc::WORLD_MODE_BIGWORLD;
+        let t = std::time::Instant::now();
+        let mut identity = None;
+        let (full, changed) = if big {
+            let (full, base, id) = s.capture_cells(&w, "m.json", "2026-12-23T10:00:00");
+            identity = Some(id);
+            (full, base)
+        } else {
+            (save(&mut s, &w), Value::Null)
+        };
+        let captured = ms(t);
+        let t = std::time::Instant::now();
+        let made = match &identity {
+            Some(id) => doc::bigworld_save(full, &changed, id.clone()),
+            None => doc::with_mode(full, mode, Some(&base)),
+        };
+        doc::write(&path, &made).unwrap();
+        let written = ms(t);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches(r#""state": ""#).count(), 1, "{mode}: written once");
+        assert!(text.len() > bytes / 3 * 4 && text.len() < bytes / 3 * 4 + 200_000);
+        let t = std::time::Instant::now();
+        let read = doc::read(&path).unwrap();
+        let plan = match &identity {
+            Some(id) => doc::plan_bigworld(read, id, false),
+            None => doc::plan(read, Some(&base), "m.json", false),
+        };
+        let plan = plan.unwrap();
+        let planned = ms(t);
+        let t = std::time::Instant::now();
+        s.restore_save(&mut w, plan);
+        println!("{mode}: captured {captured}, written {written}, read {planned}, restored {}", ms(t));
+        assert_eq!(told(&said), ["whole"], "{mode}");
+        run(&mut s, &mut w, 1);
+    }
+    assert_eq!(s.take_game_log(), []);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn every_kind_of_save_keeps_all_of_it_once() {
+    kept_whole(1);
+    kept_whole(300_001);
+}
+
+/// Some seconds unoptimised; `--ignored --nocapture` for the times.
+#[test]
+#[ignore = "large"]
+fn sixteen_megabytes_are_kept() {
+    kept_whole(16 << 20);
+}
+
+#[test]
+fn a_damaged_part_of_a_save_is_said_and_the_world_goes_on() {
+    let mut w = world("");
+    let (mut s, said) = play(&mut w, busy());
+    run(&mut s, &mut w, 3);
+    let mut kept = save(&mut s, &w);
+    let game = kept.get_mut("runtime").and_then(|r| r.as_object_mut()?.get_mut("rust")?.as_object_mut()?.get_mut("game"));
+    game.unwrap().as_object_mut().unwrap().insert("state", Value::Str("%%%%".into()));
+    told(&said);
+    load(&mut s, &mut w, &kept);
+    run(&mut s, &mut w, 1);
+    assert!(s.take_game_log()[0].1.contains("damaged"));
+    assert!(told(&said).iter().all(|l| !l.starts_with("load")));
 }

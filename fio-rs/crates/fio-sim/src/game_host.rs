@@ -18,7 +18,7 @@
 //! A world without a game never gets past one look at `game`.
 //!
 //! **Streaming.** An object paged out ([`crate::streaming::paging`]) is there
-//! all the same: `find` lists it and `position` has it without the disk, and
+//! all the same: `find` lists it, `position` and `near` have it without the disk, and
 //! asking for more (a property, an input, a walk) brings its record back,
 //! waiting for it, and keeps it in memory from then on. So the answers are
 //! those of a world that is all in memory.
@@ -27,14 +27,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fio_ai::host::MONSTER_KIND;
 use fio_format::validation::WORLD_COORDINATE_LIMIT;
-use fio_game::{Event, Game, RayHit};
+use fio_game::{Event, Game, NearAnswer, RayHit};
 use fio_json::{Map, Value};
 use fio_logic::commands::user_only;
 use fio_logic::manager::{authored_flag, set_authored_flag, IoHost, IoManager};
 use fio_logic::values::{format_value, load_json_value};
 use fio_logic::{player_word, PLAYER_TOKEN};
+use fio_math::DVec3;
 use fio_physics::grid::scenery_index;
+use fio_physics::SpatialGrid;
 use fio_world::{Handle, ObjectRef, World};
+
+mod ground;
+mod near;
 
 use crate::io_host::{Host as LogicHost, Parts};
 use crate::session::{PlaySession, TICK_DT};
@@ -112,6 +117,10 @@ pub(crate) struct GameRun {
     random: u64,
     /// A loaded save's part for a game this session does not have (yet).
     kept: Option<Value>,
+    ground: ground::Ground,
+    /// How far from a monster's place a ray can still meet it, at most: for
+    /// rays asked for one after another. Forgotten when a size may change.
+    widest: Option<f64>,
     lines: Vec<(&'static str, String)>,
 }
 
@@ -174,6 +183,29 @@ fn finite(v: [f64; 3]) -> bool {
     v.iter().all(|c| c.is_finite())
 }
 
+/// Where the unit ray goes down into the terrain.
+fn terrain_met(grid: &SpatialGrid, o: [f64; 3], d: [f64; 3], reach: f64) -> Option<f64> {
+    let ground = grid.terrain()?;
+    // How far above the ground at a distance; not a number off it.
+    let above = |t: f64| o[1] + d[1] * t - ground.height_in_batch(o[0] + d[0] * t, o[2] + d[2] * t);
+    let steps = (reach / TERRAIN_STEP).ceil() as usize;
+    let mut last = (0.0, above(0.0));
+    for i in 1..=steps {
+        let t = (i as f64 * TERRAIN_STEP).min(reach);
+        let h = above(t);
+        if last.1 >= 0.0 && h < 0.0 {
+            let (mut lo, mut hi) = (last.0, t);
+            for _ in 0..24 {
+                let mid = (lo + hi) / 2.0;
+                if above(mid) < 0.0 { hi = mid } else { lo = mid }
+            }
+            return Some(hi);
+        }
+        last = (t, h);
+    }
+    None
+}
+
 /// The word for the player at `place`.
 fn word_at(s: &PlaySession, place: usize) -> String {
     match place {
@@ -210,8 +242,8 @@ impl PlaySession {
         if self.game.is_none() || self.game_run.started && self.game_run.kept.is_none() {
             return;
         }
-        if self.game_run.kept.is_some() {
-            self.give_back_game(world);
+        if let Some(kept) = self.game_run.kept.take() {
+            self.give_back_game(world, &kept);
         }
         if self.game_run.started {
             return;
@@ -248,6 +280,7 @@ impl PlaySession {
     fn with_game(&mut self, world: &mut World, call: impl FnOnce(&mut dyn Game, &mut Host<'_>)) {
         let Some(mut game) = self.game.take() else { return };
         if game.running() {
+            self.game_run.widest = None;
             call(&mut *game, &mut Host { s: self, world });
             self.players.act_as(0);
         }
@@ -275,7 +308,7 @@ impl PlaySession {
         let text = |s: &str| Value::Str(s.to_string());
         let mut out = Map::new();
         if !state.is_empty() {
-            out.insert("state", Value::Str(crate::terrain::stamps::base64(&state)));
+            out.insert("state", Value::Str(crate::base64::encode(&state)));
         }
         out.insert("ticks", Value::Int(self.game_run.ticks as i64));
         out.insert("random", Value::Int(self.game_run.random as i64));
@@ -301,17 +334,17 @@ impl PlaySession {
         if let Some(h) = self.gameplay.state.heard.as_mut() {
             (h.events.clear(), h.lost = 0);
         }
-        self.game_run.kept = saved.filter(|v| v.as_object().is_some()).cloned();
-        if self.game.is_some() && self.game_run.kept.is_some() {
-            self.give_back_game(world);
+        self.game_run.kept = None;
+        match saved.filter(|v| v.as_object().is_some()) {
+            Some(saved) if self.game.is_some() => self.give_back_game(world, saved),
+            saved => self.game_run.kept = saved.cloned(),
         }
     }
 
     /// A game given back what it saved has begun: it is not started. One
     /// that saved nothing is, unless it has been.
-    fn give_back_game(&mut self, world: &mut World) {
-        let kept = self.game_run.kept.take();
-        let Some(saved) = kept.as_ref().and_then(Value::as_object) else { return };
+    fn give_back_game(&mut self, world: &mut World, saved: &Value) {
+        let Some(saved) = saved.as_object() else { return };
         let int = |k: &str| saved.get(k).and_then(Value::as_i64).unwrap_or(0);
         self.game_run.ticks = int("ticks") as u64;
         self.game_run.random = int("random") as u64;
@@ -338,10 +371,11 @@ impl PlaySession {
             })
         });
         self.game_events = events.take(MOST_EVENTS).collect();
-        let state = saved.get("state").and_then(Value::as_str);
-        if let Some(state) = state.and_then(|s| fio_format::gltf::base64_decode(s).ok()) {
-            self.game_run.started = true;
-            self.with_game(world, |game, host| game.load(host, &state));
+        let Some(state) = saved.get("state") else { return };
+        self.game_run.started = true;
+        match state.as_str().and_then(crate::base64::decode) {
+            Some(state) => self.with_game(world, |game, host| game.load(host, &state)),
+            None => self.game_run.say("Error", "What the save keeps for the game's code is damaged: it was not given back".into()),
         }
     }
 
@@ -382,7 +416,7 @@ impl PlaySession {
     }
 
     /// What a unit ray meets first within `reach`.
-    fn first_met(&self, world: &World, o: [f64; 3], d: [f64; 3], reach: f64, ignore: &str) -> Option<(f64, String)> {
+    fn first_met(&mut self, world: &World, o: [f64; 3], d: [f64; 3], reach: f64, ignore: &str) -> Option<(f64, String)> {
         let past = world.lookup_id(ignore);
         let id_of = |o: ObjectRef| match o {
             ObjectRef::Brush(h) => world.brushes.row(h).map(|r| world.brushes.ids[r].to_string()),
@@ -410,7 +444,7 @@ impl PlaySession {
                 (far, met) = (at, Some(object(m.source).and_then(id_of).unwrap_or_default()));
             }
         }
-        if let Some(at) = self.terrain_met(o, d, far) {
+        if let Some(at) = terrain_met(&self.grid, o, d, far) {
             (far, met) = (at, Some(String::new()));
         }
         let body = self.props.soma.first_body_row(o, d, far, |i| {
@@ -425,9 +459,25 @@ impl PlaySession {
             (far, met) = (at, id_of(self.props.entity(i)));
         }
         let t = &world.things;
+        let widest = self.game_run.widest.unwrap_or_else(|| {
+            let rows = self.monsters.handles().iter().filter_map(|&h| t.row(h));
+            rows.fold(0.0, |most, r| {
+                let ([_, y, _], radius) = crate::combat::hit_sphere([0.0; 3], &t.props[r]);
+                f64::max(most, radius + y.abs())
+            })
+        });
         for &h in self.monsters.handles() {
-            let Some(r) = t.row(h).filter(|_| past != Some(ObjectRef::Thing(h))) else { continue };
+            let Some(r) = t.row(h) else { continue };
+            // Most are nowhere near the line.
+            let to = t.pos[r] - DVec3::from_array(o);
+            let along = to.dot(DVec3::from_array(d)).clamp(0.0, far);
+            if (to - DVec3::from_array(d) * along).length_squared() > (widest + 1.0) * (widest + 1.0) {
+                continue;
+            }
             let p = &t.props[r];
+            if past == Some(ObjectRef::Thing(h)) {
+                continue;
+            }
             if ["dead", "hidden"].iter().any(|k| p.get(k).is_some_and(Value::truthy)) {
                 continue;
             }
@@ -448,40 +498,8 @@ impl PlaySession {
                 (far, met) = (at, Some(word_at(self, place)));
             }
         }
+        self.game_run.widest = Some(widest);
         met.map(|what| (far, what))
-    }
-
-    /// Where the unit ray goes down into the terrain.
-    fn terrain_met(&self, o: [f64; 3], d: [f64; 3], reach: f64) -> Option<f64> {
-        const AT_ONCE: usize = 64;
-        self.grid.terrain_heights(&[], &[])?;
-        // How far above the ground at each distance; not a number off it.
-        let above = |at: &[f64]| -> Vec<f64> {
-            let x: Vec<f64> = at.iter().map(|t| o[0] + d[0] * t).collect();
-            let z: Vec<f64> = at.iter().map(|t| o[2] + d[2] * t).collect();
-            let ground = self.grid.terrain_heights(&x, &z).unwrap_or_default();
-            ground.iter().zip(at).map(|(g, t)| o[1] + d[1] * t - g).collect()
-        };
-        let steps = (reach / TERRAIN_STEP).ceil() as usize;
-        let mut last = (0.0, above(&[0.0]).first().copied()?);
-        let mut from = 1;
-        while from <= steps {
-            let to = (from + AT_ONCE).min(steps + 1);
-            let at: Vec<f64> = (from..to).map(|i| (i as f64 * TERRAIN_STEP).min(reach)).collect();
-            for (&t, h) in at.iter().zip(above(&at)) {
-                if last.1 >= 0.0 && h < 0.0 {
-                    let (mut lo, mut hi) = (last.0, t);
-                    for _ in 0..24 {
-                        let mid = (lo + hi) / 2.0;
-                        if above(&[mid])[0] < 0.0 { hi = mid } else { lo = mid }
-                    }
-                    return Some(hi);
-                }
-                last = (t, h);
-            }
-            from = to;
-        }
-        None
     }
 
     // MERGE: terrain
@@ -513,10 +531,7 @@ impl fio_game::Host for Host<'_> {
         if let Some(id) = player_word(who) {
             return self.s.players.named(id).map(|p| p.pos());
         }
-        let mut o = self.world.lookup_id(who)?;
-        if matches!(o, ObjectRef::Brush(_)) {
-            o = self.s.here(self.world, who)?;
-        }
+        let o = self.world.lookup_id(who)?;
         self.s.position_now(self.world, o)
     }
 
@@ -542,6 +557,7 @@ impl fio_game::Host for Host<'_> {
     }
 
     fn set_property(&mut self, who: &str, key: &str, value: &str) -> bool {
+        self.s.game_run.widest = None;
         if protected(key) {
             return false;
         }
@@ -580,6 +596,7 @@ impl fio_game::Host for Host<'_> {
     }
 
     fn input(&mut self, who: &str, input: &str, parameter: &str) -> bool {
+        self.s.game_run.widest = None;
         let Some(o) = self.s.here(self.world, who) else { return false };
         // (It may name another.)
         self.s.here(self.world, parameter);
@@ -627,6 +644,13 @@ impl fio_game::Host for Host<'_> {
         let d = way.map(|v| v / length);
         let (distance, what) = self.s.first_met(self.world, from, d, length.min(LONGEST_RAY), ignore)?;
         Some(RayHit { at: std::array::from_fn(|k| from[k] + d[k] * distance), distance, what })
+    }
+
+    fn near(&mut self, from: &[String], to: &[String], radius: f64, most: u32, sight: bool) -> NearAnswer {
+        fio_prof::scope!("game: near");
+        let (from, to) = (near::places(self.s, self.world, from), near::places(self.s, self.world, to));
+        self.s.game_run.ground.follow(&self.s.grid);
+        near::answer(&self.s.grid, &self.s.game_run.ground, &from, &to, radius, most, sight)
     }
 
     fn listen(&mut self, who: &str, output: &str) {

@@ -1411,6 +1411,10 @@ impl SpatialGrid {
     pub fn terrain(&self) -> Option<&dyn Terrain> {
         self.terrain.as_deref().filter(|t| t.is_solid())
     }
+    /// The terrain it was given, solid or not.
+    pub fn terrain_shared(&self) -> Option<&Arc<dyn Terrain>> {
+        self.terrain.as_ref()
+    }
     /// `terrain_heights(x, z)`: NaN outside; `None` without a solid terrain.
     pub fn terrain_heights(&self, x: &[f64], z: &[f64]) -> Option<Vec<f64>> {
         self.terrain().map(|t| t.heights(x, z))
