@@ -83,6 +83,7 @@ mod tests;
 use crate::{Event, Game, Hit, Host, API_VERSION};
 use calls::State;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::time::{Duration, Instant};
 use wasmi::errors::ErrorKind;
 use wasmi::{
     CompilationMode, Config, CustomFuelCosts, EnforcedLimits, Engine, Error, Linker, Memory,
@@ -133,8 +134,14 @@ pub struct Sandbox {
     minds_hits: bool,
     /// Fuel left until the tick is over.
     left: u64,
+    /// How long it has run since the last tick, and how much too long over
+    /// the ticks before ([`limits::SLOW_TICK`]).
+    ran: Duration,
+    slow: Duration,
     fault: Option<String>,
 }
+
+const TOO_SLOW: &str = "it kept Fio waiting too long";
 
 fn engine() -> Engine {
     let mut config = Config::default();
@@ -249,6 +256,8 @@ impl Sandbox {
             machine,
             minds_hits,
             left: limits::FUEL_TICK,
+            ran: Duration::ZERO,
+            slow: Duration::ZERO,
             fault: None,
         })
     }
@@ -256,6 +265,11 @@ impl Sandbox {
     /// The tick is over: a new one's budget.
     fn refill(&mut self) {
         self.left = limits::FUEL_TICK;
+        let ran = std::mem::take(&mut self.ran);
+        self.slow = (self.slow + ran).saturating_sub(limits::SLOW_TICK);
+        if self.slow > limits::LONGEST {
+            self.stop("tick", TOO_SLOW);
+        }
         if let Some(machine) = &mut self.machine {
             machine.store.data_mut().new_tick();
         }
@@ -271,7 +285,10 @@ impl Sandbox {
         f: impl FnOnce(&mut Machine) -> Result<R, Error>,
     ) -> Option<R> {
         let mut machine = self.machine.take()?;
-        machine.store.data_mut().begin(host.is_some());
+        let once = matches!(what, "start" | "load");
+        let longest = if once { limits::LONGEST_START } else { limits::LONGEST };
+        machine.store.data_mut().begin(host.is_some(), longest);
+        let began = Instant::now();
         let result = catch_unwind(AssertUnwindSafe(|| {
             machine.store.set_fuel(fuel)?;
             match host {
@@ -279,6 +296,9 @@ impl Sandbox {
                 None => f(&mut machine),
             }
         }));
+        if !once {
+            self.ran += began.elapsed();
+        }
         let why = match result {
             Ok(Ok(answer)) => {
                 self.machine = Some(machine);
@@ -291,11 +311,18 @@ impl Sandbox {
             },
             Err(_) => "it broke the interpreter".to_owned(),
         };
+        self.machine = Some(machine);
+        self.stop(what, &why);
+        None
+    }
+
+    /// Stop it for good.
+    fn stop(&mut self, what: &str, why: &str) {
         self.fault = Some(format!("The game's code was stopped in its {what}: {why}."));
         // Its memory is freed. (Guarded, since a panic may have left it in
         // any state.)
+        let machine = self.machine.take();
         let _ = catch_unwind(AssertUnwindSafe(|| drop(machine)));
-        None
     }
 
     /// [`Sandbox::run`] on what is left of the tick's fuel.

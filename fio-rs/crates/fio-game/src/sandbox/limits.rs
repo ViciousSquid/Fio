@@ -3,6 +3,8 @@
 //! up to 20 ns for the slowest that can be found: reads all over its memory.
 //! A call to Fio is charged what it costs Fio, by the same measure.
 
+use std::time::Duration;
+
 /// A module's bytes: what a big Rust game is, several times over. Compiling
 /// is done for the whole module at once, so this bounds that too.
 pub const MODULE_BYTES: usize = 4 << 20;
@@ -75,6 +77,19 @@ pub mod cost {
     /// A ray, for each unit of its length.
     pub const RAY_UNIT: u64 = 1;
 }
+
+/// Time by the clock. Fuel bounds what the code does itself; a call that
+/// looks through the world costs Fio more the bigger the world is, and a
+/// game that asks for the most of them at every tick would hold Fio, and the
+/// user's Stop, for ever. One call into the code may last this long:
+pub const LONGEST: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+/// and start and load this long, while a person waits for a world anyway.
+pub const LONGEST_START: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 60 });
+/// A tick with its events that takes longer than this is slow (nobody plays
+/// at four ticks a second), and the time over it is counted until there is
+/// [`LONGEST`] of it. A tick that is not slow takes as much off the count,
+/// so a machine that was busy for a while ends no game.
+pub const SLOW_TICK: Duration = Duration::from_millis(250);
 
 /// Calls to Fio between two ticks. Fuel stops a flood first; this is for the
 /// cheapest ones.

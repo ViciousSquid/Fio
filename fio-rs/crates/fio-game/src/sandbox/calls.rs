@@ -9,6 +9,7 @@ use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use wasmi::{Caller, Error, Linker, Memory, StoreLimits, StoreLimitsBuilder, TrapCode};
 
 /// The one module a game's code imports from.
@@ -71,6 +72,8 @@ pub struct State {
     /// Since the last tick.
     calls: u32,
     lines: u32,
+    /// When the call into the module that is running has lasted too long.
+    until: Instant,
 }
 
 impl State {
@@ -95,11 +98,13 @@ impl State {
             written_bytes: 0,
             calls: 0,
             lines: 0,
+            until: Instant::now() + limits::LONGEST_START,
         }
     }
 
-    pub fn begin(&mut self, here: bool) {
+    pub fn begin(&mut self, here: bool, longest: Duration) {
         self.here = here;
+        self.until = Instant::now() + longest;
     }
 
     pub fn take_panic(&mut self) -> Option<Box<dyn Any + Send>> {
@@ -226,6 +231,7 @@ fn begin(c: &mut Asker, fuel: u64) -> Result<bool, Error> {
 /// with no word: it waits in [`State`] until the interpreter has returned.
 fn ask<R>(c: &mut Asker, f: impl FnOnce(&mut dyn Host) -> R) -> Result<R, Error> {
     match catch_unwind(AssertUnwindSafe(|| lent::with(|host| f(host)))) {
+        Ok(_) if Instant::now() > c.data().until => Err(Error::new(super::TOO_SLOW)),
         Ok(answer) => answer.ok_or_else(|| Error::new("there is no world to ask")),
         Err(panic) => {
             c.data_mut().panic = Some(panic);

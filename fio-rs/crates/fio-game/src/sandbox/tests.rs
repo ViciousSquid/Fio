@@ -3,7 +3,6 @@
 use super::*;
 use crate::testing::MockHost;
 use crate::RayHit;
-use std::time::Instant;
 
 /// Every import, by the name it has in Fio.
 const IMPORTS: &str = r#"
@@ -621,6 +620,67 @@ fn a_flood_of_calls_stops() {
         assert!(asked < 5_000, "{call}: {asked}");
         stopped(&mut game, "more work");
     }
+}
+
+/// A world so big that looking through it takes 5 ms.
+struct Big;
+
+#[rustfmt::skip]
+impl Host for Big {
+    fn find(&mut self, _: &str) -> Vec<String> {
+        std::thread::sleep(Duration::from_millis(5));
+        Vec::new()
+    }
+    fn position(&mut self, _: &str) -> Option<[f64; 3]> { None }
+    fn property(&mut self, _: &str, _: &str) -> Option<String> { None }
+    fn set_property(&mut self, _: &str, _: &str, _: &str) -> bool { false }
+    fn value(&mut self, _: &str, _: &str) -> Option<String> { None }
+    fn input(&mut self, _: &str, _: &str, _: &str) -> bool { false }
+    fn command(&mut self, _: &str) -> bool { false }
+    fn walk(&mut self, _: &str, _: f64, _: f64, _: f64) -> bool { false }
+    fn ray(&mut self, _: [f64; 3], _: [f64; 3], _: &str) -> Option<RayHit> { None }
+    fn listen(&mut self, _: &str, _: &str) {}
+    fn log(&mut self, _: &str) {}
+    fn random(&mut self) -> f64 { 0.0 }
+    fn time(&mut self) -> f64 { 0.0 }
+}
+
+/// `n` looks through the world, which fuel alone allows 2,000 of in a tick.
+fn looks(export: &str, n: u32) -> Sandbox {
+    sandbox(&format!(
+        r#"(func (export "{export}") {} (local $i i32)
+            (loop $l
+                (drop (call $find (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 0)))
+                (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                (br_if $l (i32.lt_u (local.get $i) (i32.const {n})))))"#,
+        if export == "fio_tick" { "(param f64)" } else { "" }
+    ))
+}
+
+#[test]
+fn what_costs_fio_more_than_fuel_says_is_stopped_by_the_clock() {
+    // One tick that would take 9 s, and a start that would take 60.
+    for (export, n, most) in [("fio_tick", 1_900, 4), ("fio_start", 12_000, 9)] {
+        let mut game = looks(export, n);
+        let t = Instant::now();
+        game.start(&mut Big);
+        game.tick(&mut Big, 0.016);
+        assert!(!game.running() && t.elapsed() < Duration::from_secs(most), "{export} {:?}", t.elapsed());
+        assert!(game.take_fault().unwrap().contains(TOO_SLOW));
+    }
+    // Every tick slow, none very: not for ever.
+    let mut game = looks("fio_tick", 150);
+    let ticks = (0..100).take_while(|_| { game.tick(&mut Big, 0.016); game.running() }).count();
+    assert!((2..12).contains(&ticks), "{ticks}");
+    assert!(game.take_fault().unwrap().contains(TOO_SLOW));
+    // A machine busy now and then ends nothing.
+    let (mut now_and_then, mut quick) = (looks("fio_tick", 80), 0);
+    for _ in 0..4 {
+        now_and_then.tick(&mut Big, 0.016);
+        now_and_then.refill();
+        quick += u32::from(now_and_then.running());
+    }
+    assert_eq!(quick, 4);
 }
 
 #[test]
