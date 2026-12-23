@@ -1287,7 +1287,8 @@ impl App {
         );
         inner.set_clip_rect(body.intersect(ui.clip_rect()));
         if w.live && w.tab == 0 {
-            crate::gui_editor_form::draw(&mut inner, w, id.with("form"), &self.ed.world, acts);
+            let fonts = fio_sim::decal_text::font_names_cached(&self.root);
+            crate::gui_editor_form::draw(&mut inner, w, id.with("form"), &self.ed.world, &fonts, acts);
         } else if w.live {
             element_list(&mut inner, w, id.with("list"));
         } else {

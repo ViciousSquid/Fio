@@ -324,6 +324,29 @@ fn a_shipped_maps_package_is_only_its_worlds() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The font a GUI is drawn in goes with it, as a decal's does; one that is
+/// not there is not spoken of.
+#[test]
+fn a_guis_own_font_is_packed() {
+    let dir = project("gui-font");
+    std::fs::create_dir_all(dir.join("assets/fonts")).unwrap();
+    for f in ["terminal.ttf", "button.ttf", "unused.ttf"] {
+        std::fs::write(dir.join("assets/fonts").join(f), f).unwrap();
+    }
+    let map = r#"{"version": 5, "brushes": [], "things": [{"type": "playerstart", "pos": [0, 40, 0], "properties": {"name": "s", "id": "s"}},
+        {"type": "guiscreen", "pos": [0, 0, 0], "properties": {"name": "g", "id": "g", "font": "unused", "gui_layout": {"size": [64, 64],
+            "terminal_font": "terminal", "elements": [{"type": "button", "name": "b", "font": "button"}, {"type": "text", "name": "t", "font": "gone"}]}}}]}"#;
+    std::fs::write(dir.join("maps/world.json"), map).unwrap();
+    let hooks = Hooks { own_maps: &[], font_file: &|n| format!("{}.ttf", n.and_then(Value::as_str).unwrap()) };
+    let file = dir.join("world.fiopak");
+    let done = export(&dir, &file, &Map::new(), &dir.join("maps/world.json"), &hooks, &Progress::default()).unwrap();
+    assert!(!done.warnings.iter().any(|w| w.contains("fonts")), "{:?}", done.warnings);
+    let s = PackageSession::open(&file).unwrap();
+    let fonts: Vec<&String> = s.names.iter().filter(|n| n.starts_with("assets/fonts/")).collect();
+    assert_eq!(fonts, ["assets/fonts/button.ttf", "assets/fonts/terminal.ttf"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Nothing in a package says where on whose computer it was made.
 #[test]
 fn a_package_says_nothing_of_its_makers_folders() {

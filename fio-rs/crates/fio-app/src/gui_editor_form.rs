@@ -6,7 +6,6 @@ use crate::gui_editor_ui::{painted, row, select_all, Act, Win};
 use crate::props_ui::{check, group_in};
 use crate::qt;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense};
-use fio_app::gui_bake::font_names;
 use fio_editor::Command;
 use fio_geometry::py::py_str;
 use fio_json::{Map, Value};
@@ -333,7 +332,9 @@ fn textures(w: &Win, world: &World) -> Vec<String> {
     out
 }
 
-pub(crate) fn draw(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, acts: &mut Vec<Act>) {
+/// `fonts`: `decal_text.font_names()`.
+pub(crate) fn draw(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, fonts: &[String], acts: &mut Vec<Act>) {
+    let fonts: Vec<&str> = fonts.iter().map(String::as_str).collect();
     let mut out = Vec::new();
     let element = w.design.element().cloned();
     // Another element's fields are other fields.
@@ -345,9 +346,9 @@ pub(crate) fn draw(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, acts: 
             // Room for the scroll bar.
             ui.set_max_width(ui.available_width() - 10.0);
             ui.add_enabled_ui(w.trial.is_none(), |ui| match &element {
-                None => screen(ui, w, id, world, &mut out),
+                None => screen(ui, w, id, world, &fonts, &mut out),
                 Some(e) => {
-                    element_fields(ui, w, id, world, e, &mut out);
+                    element_fields(ui, w, id, world, &fonts, e, &mut out);
                     rules(ui, id, e, &mut out);
                     if matches!(gui::kind_of(e), "button" | "list") {
                         actions(ui, w, world, e, acts);
@@ -381,7 +382,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, acts: 
     }
 }
 
-fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>) {
+fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, fonts: &[&str], out: &mut Vec<Set>) {
     let l = &w.design.layout;
     let textures = textures(w, world);
     let terminal = gui::is_terminal(l);
@@ -422,7 +423,7 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
             let font = Some(text_of(l, "terminal_font"))
                 .filter(|t| !t.is_empty())
                 .unwrap_or_else(|| "VT323".into());
-            f.s_combo("Font", "terminal_font", &font_names(), &font);
+            f.s_combo("Font", "terminal_font", fonts, &font);
             f.s_check(
                 "Vintage bezel round the glass",
                 "bezel",
@@ -540,6 +541,7 @@ fn element_fields(
     w: &mut Win,
     id: Id,
     world: &World,
+    fonts: &[&str],
     e: &Map,
     out: &mut Vec<Set>,
 ) {
@@ -718,7 +720,7 @@ fn element_fields(
             return;
         }
         if matches!(kind, "text" | "button" | "list") {
-            f.e_combo("Font", "font", &font_names(), &or(e, "font", "Fio UI"));
+            f.e_combo("Font", "font", fonts, &or(e, "font", "Fio UI"));
             f.e_int("Size", "size", num(e, "size", 24.0), (4.0, 512.0));
             f.e_colour("Colour", "colour", e, [235, 240, 245]);
         }

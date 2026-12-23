@@ -1,7 +1,7 @@
 //! A decal's words and tint as its settings say them: the fonts it can be
-//! drawn in, the two lettering colours, the tint. Shared by the property
-//! panel, the renderer and the I/O inputs (`SetFont`, `SetTextColor`,
-//! `SetTint`).
+//! drawn in (a GUI's too), the two lettering colours, the tint. Shared by
+//! the property panel, the GUI editor, the renderer and the I/O inputs
+//! (`SetFont`, `SetTextColor`, `SetTint`).
 //!
 //! Python reference: `engine/decal_text.py` (`FONTS`, `font_names`,
 //! `font_name`, `text_colour`), `engine/decal_table.py::tint_of`.
@@ -92,6 +92,14 @@ pub fn font_file(value: Option<&Value>, others: &[(String, String)]) -> String {
     let names: Vec<String> = all.iter().map(|(n, _)| n.clone()).collect();
     let name = font_name(value, &names);
     all.into_iter().find(|(n, _)| *n == name).map(|(_, f)| f).unwrap_or_default()
+}
+
+/// `_load_font(name)`: the font's file, else Fio UI's, as `read` makes it of
+/// the path of one (under the project); None when it makes nothing of either.
+pub fn load_font<T>(root: &std::path::Path, name: &str, mut read: impl FnMut(&str) -> Option<T>) -> Option<T> {
+    let others = other_fonts_cached(root);
+    let file = font_file(Some(&Value::Str(name.into())), &others);
+    [file.as_str(), FONTS[0].1].iter().find_map(|f| read(&format!("assets/fonts/{f}")))
 }
 
 type Fonts = std::sync::Arc<Vec<(String, String)>>;

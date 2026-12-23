@@ -26,7 +26,7 @@ use crate::game_data::GameData;
 use crate::package::{self, MapSource};
 use crate::package_session::PackageSession;
 use crate::asset_archive::{casefold, CODE_VERSION, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
-use crate::package_assets::{companion_assets, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
+use crate::package_assets::{companion_assets, gui_fonts, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
 use crate::pycompat::{lower, splitext};
 use crate::zip::{ZipWriter, DEFLATED, STORED};
 use fio_game::{Files, DATA_PATH};
@@ -239,6 +239,7 @@ pub fn export_with(
         wanted.extend(map_assets(&whole, hooks.font_file));
         wanted.extend(package::command_sounds(&doc));
         note(&mut others, &whole);
+        others.extend(gui_fonts(&whole, hooks.font_file).into_iter().map(|f| (f, false)));
         for name in package::cutscene_references(&doc) {
             let Some(path) = resolve_cutscene(&root, &name, file, &mut errors) else { continue };
             let real = path.canonicalize().unwrap_or(path.clone());
