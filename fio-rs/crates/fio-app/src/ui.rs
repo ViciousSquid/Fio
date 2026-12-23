@@ -830,6 +830,7 @@ impl App {
         self.grey.hurry(std::time::Instant::now());
         self.ui.generated = None;
         self.game_code.made_by = None;
+        self.stores = Default::default();
         self.close_gui_editors();
         // They are the last map's.
         self.ui.items = None;

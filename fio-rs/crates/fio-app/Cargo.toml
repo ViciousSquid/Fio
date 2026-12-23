@@ -54,9 +54,10 @@ egui-winit = { version = "0.38", default-features = false, features = ["clipboar
 egui-wgpu = { version = "0.38", default-features = false, features = ["winit"] }
 
 # Settings > Advanced: the CPU's name (shaders._arm_cpu_name reads the registry);
-# the local time a save slot shows (local_time.rs).
+# the local time a save slot shows (local_time.rs); where a crash was
+# (crash_log.rs).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Time"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Time"] }
 
 # Fio.exe's icon (build.rs, packaged builds only).
 [target.'cfg(windows)'.build-dependencies]

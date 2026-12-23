@@ -97,3 +97,132 @@ fn unsaved_edits_are_kept_and_generated_levels_follow_each_other() {
     assert!(!a.untouched_generated());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A world whose start adds one to `kills` in the store Score; `own`: the
+/// name and authored values of a store only it has.
+fn scored(dir: &std::path::Path, map: &str, own: &str, kills: i32) {
+    let wire = r#"{"output": "OnPlayerSpawn", "target": "score", "input": "Increment", "parameter": "kills"}"#;
+    let store = |name: &str, store: &str, data: &str| {
+        format!(
+            r#"{{"type": "logic_state", "pos": [0, 0, 0], "runtime_data": {{"kills": 99}}, "properties": {{"type": "logic_state",
+            "name": "{name}", "id": "{map}-{name}", "store_name": "{store}", "initial_data": {data}}}}}"#
+        )
+    };
+    let text = format!(
+        r#"{{"brushes": [], "things": [{{"type": "playerstart", "pos": [0, 40, 0], "properties": {{"name": "start", "id": "{map}-s"}},
+        "io_connections": [{wire}]}}, {}, {}, {}]}}"#,
+        store("score", "Score", &format!(r#"{{"kills": {kills}}}"#)),
+        store("own", own, r#"{"here": 1}"#),
+        store("alone", "", r#"{"n": 0}"#),
+    );
+    std::fs::write(dir.join(format!("maps/{map}.json")), text).unwrap();
+}
+
+fn two_scored(tag: &str, restore: bool) -> (App, PathBuf) {
+    let (_, dir) = app(tag);
+    scored(&dir, "first", "One", 10);
+    scored(&dir, "next", "Two", 50);
+    let ed = Editor::open(dir.join("maps/first.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    let mut a = headless_app(ed, dir.clone());
+    a.ui.settings.prefs.restore_world = restore;
+    (a, dir)
+}
+
+/// What the running world's LogicState `name` holds under `key`.
+fn held(a: &App, name: &str, key: &str) -> Option<String> {
+    let kept = a.session.as_ref().expect("in Play").kept_stores(&a.ed.world);
+    // (Its UUID: a map's made-up ids are replaced as it is read.)
+    let props = a.ed.world.things.props.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some(name))?;
+    kept.own.get(props.get("id")?.as_str()?)?.get(key).map(fio_logic::values::format_value)
+}
+
+fn set(a: &mut App, name: &str, key: &str, value: i64) {
+    a.session.as_mut().expect("in Play").fire_input(&mut a.ed.world, name, "SetValue", &format!("{key}={value}"));
+    assert_eq!(held(a, name, key), Some(value.to_string()));
+}
+
+fn is(value: &str) -> Option<String> {
+    Some(value.into())
+}
+
+#[test]
+fn stores_go_from_world_to_world_and_back() {
+    for restore in [true, false] {
+        let (mut a, dir) = two_scored(&format!("stores-{restore}"), restore);
+        a.toggle_play();
+        // (The start's own output has added one; what the file says a store
+        // held when it was saved counts for nothing.)
+        assert_eq!(held(&a, "score", "kills"), is("11"));
+        set(&mut a, "score", "kills", 20);
+        set(&mut a, "own", "here", 2);
+        set(&mut a, "alone", "n", 3);
+        a.follow_level_change(to("next", ""));
+        // The store wins over the next world's own values for it, and the
+        // first output there finds it.
+        assert_eq!(held(&a, "score", "kills"), is("21"));
+        assert_eq!((held(&a, "own", "here"), held(&a, "alone", "n")), (is("1"), is("0")));
+        set(&mut a, "own", "here", 5);
+        a.follow_level_change(to("first", ""));
+        // A store the other world has none of has waited here.
+        assert_eq!((held(&a, "score", "kills"), held(&a, "own", "here")), (is("22"), is("2")));
+        assert_eq!(held(&a, "alone", "n"), is("0"), "a store with no name is its LogicState's alone");
+        a.follow_level_change(to("next", ""));
+        assert_eq!((held(&a, "score", "kills"), held(&a, "own", "here")), (is("23"), is("5")));
+        set(&mut a, "alone", "n", 8);
+        // Stop puts them back with the world, or leaves them as it does it.
+        a.toggle_play();
+        a.toggle_play();
+        let now = [held(&a, "score", "kills"), held(&a, "own", "here"), held(&a, "alone", "n")];
+        assert_eq!(now, if restore { ["51", "1", "0"] } else { ["24", "5", "8"] }.map(is));
+        a.toggle_play();
+        // Switched on since: the next Play is a new game.
+        a.ui.settings.prefs.restore_world = true;
+        a.toggle_play();
+        assert_eq!(held(&a, "score", "kills"), is("51"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn a_world_opened_in_the_editor_has_its_own_stores() {
+    let (mut a, dir) = two_scored("stores-open", false);
+    a.toggle_play();
+    set(&mut a, "score", "kills", 20);
+    a.toggle_play();
+    assert!(a.change_level(To::Read(a.find_map("maps/next.json")), "", false));
+    a.toggle_play();
+    assert_eq!(held(&a, "score", "kills"), is("51"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_save_made_in_the_second_world_has_the_stores_it_has() {
+    let (mut a, dir) = two_scored("stores-save", true);
+    a.toggle_play();
+    set(&mut a, "score", "kills", 20);
+    a.follow_level_change(to("next", ""));
+    a.console_submit("save trip");
+    a.poll_saves(true);
+    set(&mut a, "score", "kills", 90);
+    a.console_submit("load trip");
+    a.poll_saves(true);
+    assert_eq!(held(&a, "score", "kills"), is("21"));
+    a.follow_level_change(to("first", ""));
+    assert_eq!(held(&a, "score", "kills"), is("22"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// As Python: the weapons and the stores go along, and nothing else does.
+#[test]
+fn health_keys_and_cheats_stay_behind() {
+    let (mut a, dir) = app("fresh");
+    a.toggle_play();
+    let p = &mut a.session.as_mut().unwrap().players;
+    (p.vitals.health, p.vitals.armor, p.vitals.buddha_mode, p.vitals.notarget) = (40.0, 30.0, true, true);
+    p.keys.insert("blue_key".into());
+    a.follow_level_change(to("next", ""));
+    let p = &a.session.as_ref().unwrap().players;
+    let v = &p.vitals;
+    assert_eq!((v.health, v.armor, v.buddha_mode, v.notarget, p.keys.len()), (100.0, 0.0, false, false, 0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

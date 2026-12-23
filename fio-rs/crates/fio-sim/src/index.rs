@@ -22,6 +22,24 @@ use fio_world::{Handle, ObjectRef, World};
 /// Rows from which [`EntityIndex::rebuild`] reads the records on every core.
 const REBUILD_PARALLEL_MIN: usize = 512;
 
+/// The LogicState values one Play leaves to the next, as Python's outlive a
+/// session: every store by name, whichever world it is of, and what each
+/// LogicState itself holds, by its UUID.
+#[derive(Clone, Debug, Default)]
+pub struct KeptStores {
+    pub registry: StoreRegistry,
+    pub own: HashMap<String, StateMap>,
+}
+
+impl KeptStores {
+    /// What goes along to another world: the stores. Its LogicStates are
+    /// others, made afresh.
+    pub fn to_next_world(mut self) -> KeptStores {
+        self.own.clear();
+        self
+    }
+}
+
 /// The I/O view of the world's objects for one session.
 #[derive(Debug, Default)]
 pub struct EntityIndex {
@@ -225,19 +243,25 @@ impl EntityIndex {
             "monster" => self.monsters.push(e),
             "playerstart" => self.player_starts.push(e),
             "logicstate" if self.states_ready && !self.logic_data.contains_key(&e) => {
-                self.open_store(&world.things.props[r], e, true);
+                self.open_store(&world.things.props[r], e, None);
             }
             _ => {}
         }
     }
 
-    fn open_store(&mut self, props: &Map, e: EntityRef, register: bool) {
+    /// A LogicState's first values: `own` if it had some, else those of the
+    /// store of its name, else its `initial_data`. Its store is in the
+    /// registry from then on, for `CopyFrom`, `CopyValue` and the GUIs'
+    /// `state.`; two entities of one name share the first's values.
+    fn open_store(&mut self, props: &Map, e: EntityRef, own: Option<&StateMap>) {
         let mut props = props.clone();
         apply_logic_state_defaults(&mut props);
-        let mut data = StateMap::new();
+        let mut data = own.cloned().unwrap_or_default();
         let mut store = LogicStateMut::new(&props, &mut data, &mut self.registry);
-        store.sync_from_persistent();
-        if register {
+        if own.is_none() {
+            store.sync_from_persistent();
+        }
+        if !store.registry.contains(&store.store_name()) {
             store.sync_to_persistent();
         }
         self.logic_data.insert(e, data);
@@ -271,26 +295,31 @@ impl EntityIndex {
         }
     }
 
-    /// `LogicState`s initialised for a session: a fresh registry (the
-    /// editor's "a Play is a new game") unless `keep` holds one over, then
-    /// each store's data from the registry, else its `initial_data`.
-    pub fn init_logic_states(&mut self, world: &World, keep: bool) {
-        if !keep {
-            self.registry = StoreRegistry::new();
-        }
+    /// `LogicState`s initialised for a session that starts with the stores
+    /// `kept` (none: a new game, every store as authored). One that exists
+    /// is used as it is, even empty.
+    pub fn init_logic_states(&mut self, world: &World, kept: &KeptStores) {
+        self.registry = kept.registry.clone();
         self.logic_data.clear();
         for r in 0..world.things.len() {
             if &*world.things.kind[r] != "logicstate" {
                 continue;
             }
-            let h = world.things.handle(r);
-            let e = self.thing(h);
-            // `reset_stores`: every store is in the registry from the
-            // start, for `CopyFrom`, `CopyValue` and the GUIs' `state.`;
-            // two entities of one name share the first's values.
-            self.open_store(&world.things.props[r], e, !keep);
+            let e = self.thing(world.things.handle(r));
+            let props = &world.things.props[r];
+            let id = props.get("id").and_then(Value::as_str);
+            self.open_store(props, e, id.and_then(|id| kept.own.get(id)));
         }
         self.states_ready = true;
+    }
+
+    /// What the LogicStates of this session leave to the next.
+    pub fn kept_stores(&self, world: &World) -> KeptStores {
+        let own = self.logic_data.iter().filter_map(|(&e, data)| {
+            let id = self.props(world, e)?.get("id")?.as_str()?;
+            Some((id.to_string(), data.clone()))
+        });
+        KeptStores { registry: self.registry.clone(), own: own.collect() }
     }
 
     /// The LogicState view of an entity (its props from the world).

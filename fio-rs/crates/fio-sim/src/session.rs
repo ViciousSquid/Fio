@@ -567,6 +567,19 @@ impl PlaySession {
         prep: &mut fio_physics::grid_prep::BrushPrep,
         at: Option<&str>,
     ) -> Option<PlaySession> {
+        Self::start_with_stores(world, root, prep, at, &Default::default())
+    }
+
+    /// [`PlaySession::start_prepared_at`] with the LogicState values an
+    /// earlier session left ([`PlaySession::kept_stores`]). They are there
+    /// before the first output fires and before a game's own code runs.
+    pub fn start_with_stores(
+        world: &mut World,
+        root: &std::path::Path,
+        prep: &mut fio_physics::grid_prep::BrushPrep,
+        at: Option<&str>,
+        stores: &crate::index::KeptStores,
+    ) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
@@ -610,7 +623,7 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("entity index");
         let mut index = EntityIndex::default();
         index.rebuild(world);
-        index.init_logic_states(world, false);
+        index.init_logic_states(world, stores);
         index.reset_connections();
         drop(stage);
         let stage = fio_prof::Scope::new("gameplay start");
@@ -1107,6 +1120,12 @@ impl PlaySession {
         self.grid.detach(world);
         self.props.detach(world);
         (self.grid.take_prep(), kept)
+    }
+
+    /// The LogicState values as they are, for the next session: in the next
+    /// world, or in this one when Stop does not restore it.
+    pub fn kept_stores(&self, world: &World) -> crate::index::KeptStores {
+        self.index.kept_stores(world)
     }
 
     /// Tidy on or off (`plugins/tidy`, `set_enabled`): on at Play start for
