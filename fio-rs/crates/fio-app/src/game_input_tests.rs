@@ -191,3 +191,20 @@ fn the_keys_are_kept_and_offered_as_outputs() {
     press(&mut b, KeyCode::Tab);
     assert_eq!(told(&mut b), ["+Tab", "menu"]);
 }
+
+/// In split screen the second player's keys are told as theirs, and still do
+/// what they do. (Their jump is a Ctrl, which stops nobody's keys.)
+#[test]
+fn the_second_players_keys_are_told_as_theirs() {
+    let mut a = play("second", "Up, Enter, R");
+    run(&mut a, "connect start OnKeyDown cmd RunCommand 0 by !activator");
+    let mut s = a.session.take().unwrap();
+    s.add_player(&a.ed.world).unwrap();
+    a.session = Some(s);
+    a.read_second(None, 0.0);
+    a.keys.insert(KeyCode::ControlRight);
+    a.mods = ModifiersState::CONTROL;
+    assert!(!press(&mut a, KeyCode::ArrowUp) && !press(&mut a, KeyCode::Enter), "still walk and use");
+    assert!(press(&mut a, KeyCode::KeyR), "the first player's, and the game's alone");
+    assert_eq!(told(&mut a), ["+R", "by !player", "+Up", "by !player2", "+Enter", "by !player2"]);
+}
