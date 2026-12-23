@@ -51,6 +51,16 @@ use crate::entity_table::SPRITE_INPUTS;
 use crate::monsters::Monsters;
 use crate::writes::{ObjectWrites, WriteLog};
 
+/// Where a paged out brush's middle is, in its stand-in, when that is not
+/// its `pos`.
+const CENTRE_KEY: &str = "_centre";
+
+/// The middle of the brush in `row`, whose record is away.
+pub(crate) fn centre_away(world: &World, row: usize) -> [f64; 3] {
+    let kept = world.brushes.records[row].get(CENTRE_KEY).and_then(Value::as_vec3);
+    kept.unwrap_or(world.brushes.pos[row].to_array())
+}
+
 /// How far beyond the cells that can be live records are read ahead.
 pub const AHEAD: f64 = 512.0;
 /// How much further one read stays.
@@ -723,6 +733,7 @@ impl Paging {
         log: &mut WriteLog,
         cells: &Cells,
         grid: &mut SpatialGrid,
+        solver: &dyn fio_geometry::brush::Solver,
         monsters: &Monsters,
         root: &Path,
     ) {
@@ -760,7 +771,13 @@ impl Paging {
                         continue;
                     };
                     grid.settle(h, rec, only_parked);
-                    let stand_in = part_of(rec, &["name", "hidden", "lock"]);
+                    let mut stand_in = part_of(rec, &["name", "hidden", "lock"]);
+                    // A shape need not have its middle at its `pos`.
+                    let b = fio_geometry::placement::authored_box(rec, solver);
+                    let centre = [b[0], b[1], b[2]];
+                    if world.brushes.row(h).is_some_and(|r| world.brushes.pos[r].to_array() != centre) {
+                        stand_in.insert(CENTRE_KEY, Value::Array(centre.map(Value::Float).to_vec()));
+                    }
                     world.page_out_brush(h, stand_in).map(|rec| (rec, None))
                 }
                 ObjectRef::Thing(h) => {

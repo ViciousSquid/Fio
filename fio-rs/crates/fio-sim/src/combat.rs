@@ -687,7 +687,7 @@ impl Arms {
 
 /// Where the unit ray from `o` along `d` first enters the box `lo..hi`
 /// (0: it starts inside).
-fn ray_box(o: [f64; 3], d: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> Option<f64> {
+pub(crate) fn ray_box(o: [f64; 3], d: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> Option<f64> {
     let (mut near, mut far) = (0.0f64, f64::INFINITY);
     for k in 0..3 {
         if d[k].abs() < 1e-12 {

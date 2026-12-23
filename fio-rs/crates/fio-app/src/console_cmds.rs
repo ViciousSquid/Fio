@@ -259,6 +259,10 @@ impl App {
                 self.ui.console.log(&category, text);
             }
         }
+        // What the game's own code said, and why it stopped if it did.
+        for (category, text) in s.take_game_log() {
+            self.ui.console.log(category, text);
+        }
         // The physics world's toasts (a body given the standard mass).
         for line in s.take_notices() {
             self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
@@ -542,21 +546,8 @@ impl App {
         if key == "id" {
             return self.log("Error", "An object's UUID never changes: connections go by it");
         }
-        // The console hands over text; a flag (absent or a bool) takes
-        // true/false as a bool, else `bool("false")` would hide it. A number
-        // stays one (Rust only: Python leaves its text).
         let current = self.record_of(o).and_then(|r| r.get(key)).cloned();
-        let lower = value.to_lowercase();
-        let v = if matches!(current, None | Some(Value::Bool(_))) && (lower == "true" || lower == "false") {
-            Value::Bool(lower == "true")
-        } else {
-            let number = value.parse::<f64>().ok().filter(|v| v.is_finite());
-            match (&current, value.parse::<i64>(), number) {
-                (Some(Value::Int(_)), Ok(n), _) => Value::Int(n),
-                (Some(Value::Int(_) | Value::Float(_)), _, Some(v)) => Value::Float(v),
-                _ => Value::Str(value.to_string()),
-            }
-        };
+        let v = fio_sim::game_host::as_stored(current.as_ref(), value);
         let shown = if matches!(v, Value::Bool(_)) { py_str(&v) } else { value.to_string() };
         self.write_prop(o, key, v);
         self.log("Info", format!("Set {name}.{key} = {shown}"));

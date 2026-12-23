@@ -26,3 +26,7 @@ miniz_oxide = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "pnm", "gif", "bmp", "tga"] }
 # The names the project's font files give themselves (`decal_text.font_names`).
 ttf-parser = "0.25"
+
+[dev-dependencies]
+# Modules for the real sandbox, in game_host/near_tests.rs.
+wat = "1.264.0"

@@ -51,6 +51,8 @@
 //! never blocks the player. Solid angled brushes baked to Mesh collision at Play start are world brushes and are
 //! ported ([`SpatialGrid::bake_angled`]).
 
+mod ray;
+
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
 
@@ -1411,6 +1413,10 @@ impl SpatialGrid {
     /// The terrain bodies can stand on now (solid), or `None`.
     pub fn terrain(&self) -> Option<&dyn Terrain> {
         self.terrain.as_deref().filter(|t| t.is_solid())
+    }
+    /// The terrain it was given, solid or not.
+    pub fn terrain_shared(&self) -> Option<&Arc<dyn Terrain>> {
+        self.terrain.as_ref()
     }
     /// The terrain monsters stand on: [`Self::terrain`].
     pub fn monster_terrain(&self) -> Option<&dyn Terrain> {

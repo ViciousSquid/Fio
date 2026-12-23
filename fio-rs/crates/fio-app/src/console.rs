@@ -460,15 +460,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame"];
 
-/// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
-pub const USER_ONLY: [&str; 13] = [
-    "bind", "r_renderer", "phys_mode", "vsync", "r_vsync", "quit", "botdebug", "monsterdebug", "condump",
-    "r_nativekiosk", "play", "stop", "pick",
-];
-
-pub fn user_only(cmd: &str) -> bool {
-    USER_ONLY.contains(&cmd)
-}
+pub use fio_logic::commands::{user_only, USER_ONLY};
 
 /// Every command Python's console accepts (`ConsoleCommandHandler.commands`):
 /// one the app has not ported says so instead of "Unknown command".

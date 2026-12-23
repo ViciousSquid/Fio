@@ -276,7 +276,18 @@ impl Soma {
         reach: f64,
         keep: impl Fn(usize) -> bool,
     ) -> Option<f64> {
-        let mut best: Option<f64> = None;
+        self.first_body_row(origin, d, reach, keep).map(|b| b.1)
+    }
+
+    /// [`first_body`](Self::first_body), and which: `(row, distance)`.
+    pub fn first_body_row(
+        &self,
+        origin: [f64; 3],
+        d: [f64; 3],
+        reach: f64,
+        keep: impl Fn(usize) -> bool,
+    ) -> Option<(usize, f64)> {
+        let mut best: Option<(usize, f64)> = None;
         for i in 0..self.len() {
             if !(self.solid[i] && !self.inactive[i] && self.physics_enabled[i]) {
                 continue;
@@ -292,7 +303,7 @@ impl Soma {
                 continue;
             }
             let r = rigid::qmat(self.rows.orientation[i]);
-            let (mut enter, mut leave) = (0.0f64, best.unwrap_or(reach));
+            let (mut enter, mut leave) = (0.0f64, best.map_or(reach, |b| b.1));
             for k in 0..3 {
                 let col = [r[0][k], r[1][k], r[2][k]];
                 let (at, go) = (dot_s(col, rel), dot_s(col, d));
@@ -307,7 +318,7 @@ impl Soma {
                 leave = leave.min(a.max(b));
             }
             if enter <= leave {
-                best = Some(enter);
+                best = Some((i, enter));
             }
         }
         best
