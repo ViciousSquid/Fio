@@ -843,6 +843,7 @@ dependencies = [
  "fio-editor",
  "fio-entities",
  "fio-format",
+ "fio-game",
  "fio-geometry",
  "fio-json",
  "fio-logic",
@@ -934,6 +935,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fio-game"
+version = "0.1.0"
+
+[[package]]
 name = "fio-geometry"
 version = "0.1.0"
 dependencies = [
@@ -1015,6 +1020,7 @@ dependencies = [
  "fio-ai",
  "fio-entities",
  "fio-format",
+ "fio-game",
  "fio-geometry",
  "fio-json",
  "fio-logic",

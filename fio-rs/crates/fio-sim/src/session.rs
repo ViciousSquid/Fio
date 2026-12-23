@@ -336,6 +336,10 @@ pub struct PlaySession {
     /// How fast the world goes by (Rust only: the console's `speed world`):
     /// the ticks are the same, and come sooner or later.
     pub world_speed: f64,
+    /// The game's own code, if the world has any (`crate::game_host`).
+    pub game: Option<Box<dyn fio_game::Game>>,
+    /// What it is to be told at the end of this tick, in order.
+    pub game_events: Vec<fio_game::Event>,
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
@@ -619,6 +623,8 @@ impl PlaySession {
             index,
             accumulator: 0.0,
             world_speed: 1.0,
+            game: None,
+            game_events: Vec::new(),
             ticks: 0,
             clock: CLOCK_START,
             write_log,
