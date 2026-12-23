@@ -522,7 +522,9 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
      &[],
      &[
         ("OnPlayerSpawn", "Fired when player spawns here", ""),
-        ("OnPlayerDeath", "Fired when the player dies", ""),
+        ("OnPlayerDeath", "Fired when the player dies; {value} in the parameter is who did it: a UUID, !player, or empty", ""),
+        ("OnKeyDown", "Primary start: fired when a player presses one of its Game keys (value: the key's name)", ""),
+        ("OnKeyUp", "Primary start: fired when a player lets go of one of its Game keys (value: the key's name)", ""),
      ]),
     ("monster",
      &[
@@ -544,8 +546,8 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("ToggleVisibility", "Toggle visibility", ""),
      ],
      &[
-        ("OnDeath", "Fired when killed", ""),
-        ("OnDamaged", "Fired when taking damage", ""),
+        ("OnDeath", "Fired when killed; {value} in the parameter is who did it: a UUID, !player, or empty", ""),
+        ("OnDamaged", "Fired when taking damage; {value} in the parameter is who did it: a UUID, !player, or empty", ""),
         ("OnSeePlayer", "Fired on first sight of the player", ""),
         ("OnLostPlayer", "Fired when player leaves sight range", ""),
         ("OnAttack", "Fired each time the monster attacks", ""),

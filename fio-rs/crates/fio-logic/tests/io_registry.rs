@@ -48,6 +48,8 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "OnItemTaken"),
     ("monster", "OnHasItem"),
     ("monster", "OnItemMissing"),
+    ("playerstart", "OnKeyDown"),
+    ("playerstart", "OnKeyUp"),
 ];
 
 fn rust_only(kind: &str, name: &str) -> bool {
@@ -74,6 +76,10 @@ fn every_types_inputs_and_outputs_are_pythons() {
                         ..d
                     },
                     ("logic_spawner", "OnSpawn") => IoDef { description: format!("{}; {{value}} in the parameter is its UUID", d.description), ..d },
+                    ("playerstart", "OnPlayerDeath") | ("monster", "OnDeath" | "OnDamaged") => IoDef {
+                        description: format!("{}; {{value}} in the parameter is who did it: a UUID, !player, or empty", d.description),
+                        ..d
+                    },
                     _ => d,
                 })
                 .collect()

@@ -11,6 +11,7 @@
 use fio_editor::Command;
 use fio_json::{Map, Value};
 use fio_sim::gui;
+use fio_sim::gui_on_screen as flat;
 use fio_world::{ObjectRef, World};
 
 /// The Edit GUI... button's tooltip on a Prop.
@@ -26,6 +27,92 @@ pub const ZOOM_TIP: &str = "Zoom: in Play the screen asks to be used (E) before 
 /// The Requires key box's tooltip.
 pub const KEY_TIP: &str = "In Play the screen shows the key it needs, and nothing on it works, \
     until the player uses it with that key.";
+
+/// The rows of a GUI on the player's screen (`fio_sim::gui_on_screen`).
+pub const ON_SCREEN_TIP: &str = "Show this GUI flat on the player's screen, over the view, not in the world \
+    (its face is dark in Play). GuiOn, GuiOff and ToggleGui show and hide it.";
+pub const PLACE_TIP: &str = "Where on the view it is. Fill the view: as large as fits, the rest in its background's colour.";
+pub const SIZE_TIP: &str = "Its height, in percent of the view's height: the same at any resolution";
+pub const ORDER_TIP: &str = "Of several GUIs on the screen, the one with the higher number is over the others";
+pub const SEEN_TIP: &str = "Whose screens it is on: every player's, or only that of the player who set off \
+    the wire that showed it";
+pub const OPACITY_TIP: &str = "How much its background hides what is behind it: 0 is clear, 100 solid";
+pub const START_TIP: &str = "On: it is on the screen when Play starts. Off: GuiOn shows it.";
+pub const POINTER_TIP: &str = "While it is shown the mouse moves a pointer over the screen and presses its \
+    buttons; the player does not look, walk or shoot. Escape hides it.";
+
+/// The Place combo's choices, in `gui_on_screen::ANCHORS`' order.
+pub const PLACES: [&str; 10] = [
+    "Top left", "Top", "Top right", "Left", "Centre", "Right", "Bottom left", "Bottom", "Bottom right", "Fill the view",
+];
+
+/// How a GUI is on the player's screen, as its rows show it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnScreen {
+    /// Into [`PLACES`].
+    pub place: usize,
+    /// Percents.
+    pub size: i64,
+    pub opacity: i64,
+    pub order: i64,
+    pub pointer: bool,
+    pub activator: bool,
+    pub at_start: bool,
+}
+
+impl OnScreen {
+    pub fn fills(&self) -> bool {
+        flat::ANCHORS[self.place] == flat::FILL
+    }
+}
+
+/// The face `face` of `record` on the player's screen; `None` when its GUI
+/// is in the world, or it has none.
+pub fn on_screen_of(record: &Map, face: &str) -> Option<OnScreen> {
+    let l = gui::layout_for(record, face).filter(|l| flat::is_on_screen(l))?;
+    let percent = |v: f64| (v * 100.0).round() as i64;
+    Some(OnScreen {
+        place: flat::ANCHORS.iter().position(|a| *a == flat::anchor_of(l)).unwrap_or(4),
+        size: percent(flat::size_of(l)),
+        opacity: percent(flat::opacity_of(l)),
+        order: flat::order_of(l) as i64,
+        pointer: flat::takes_pointer(l),
+        activator: flat::for_activator(l),
+        at_start: l.get("enabled").is_none_or(Value::truthy),
+    })
+}
+
+/// The command that has `face` of `o` as `wanted` (`None`: in the world), as
+/// one undo step. What is as it is without its key has none; a GUI put back
+/// in the world has none of them, and is on.
+pub fn on_screen_command(world: &World, o: ObjectRef, face: &str, wanted: Option<&OnScreen>) -> Option<Command> {
+    let on = |v: bool| v.then_some(Value::Bool(true));
+    let part = |v: i64, usual: f64| (v as f64 / 100.0 != usual).then_some(Value::Float(v as f64 / 100.0));
+    let word = |v: &str, usual: &str| (v != usual).then(|| Value::Str(v.into()));
+    command(world, o, "GUI on the Screen", |record| {
+        let mut with = record.clone();
+        let mut changed = None;
+        let mut put = |key: &str, value: Option<Value>| {
+            if let Some(v) = with_setting(&with, face, key, value) {
+                with.insert(gui::LAYOUTS_KEY, v.clone());
+                changed = Some(v);
+            }
+        };
+        let was_on = gui::layout_for(record, face)?.get("enabled").is_none_or(Value::truthy);
+        put(flat::ON_SCREEN, on(wanted.is_some()));
+        put(flat::ANCHOR, wanted.and_then(|w| word(flat::ANCHORS[w.place], flat::CENTRE)));
+        put(flat::SIZE, wanted.and_then(|w| part(w.size, flat::DEFAULT_SIZE)));
+        put(flat::ORDER, wanted.filter(|w| w.order != 0).map(|w| Value::Int(w.order)));
+        put(flat::TAKES_POINTER, wanted.and_then(|w| on(w.pointer)));
+        put(flat::SEEN_BY, wanted.filter(|w| w.activator).map(|_| Value::Str(flat::ACTIVATOR.into())));
+        put(flat::OPACITY, wanted.and_then(|w| part(w.opacity, 1.0)));
+        let at_start = wanted.is_none_or(|w| w.at_start);
+        if at_start != was_on {
+            put("enabled", Some(Value::Bool(at_start)));
+        }
+        changed
+    })
+}
 
 /// The faces of a brush painted with tools/gui, whether they hold a GUI yet
 /// or not, in its textures' order.
@@ -215,6 +302,33 @@ mod tests {
         let c = key_command(&ed.world, o, "north", None).expect("a change");
         ed.apply(&c);
         assert_eq!(ed.world.brushes.record(h).unwrap(), &before);
+    }
+
+    #[test]
+    fn a_gui_goes_on_the_screen_and_back_leaving_nothing() {
+        let mut ed = editor();
+        let o = brush(&ed);
+        let ObjectRef::Brush(h) = o else { unreachable!() };
+        let before = ed.world.brushes.record(h).unwrap().clone();
+        assert_eq!(on_screen_of(&before, "north"), None);
+        let usual = OnScreen { place: 4, size: 50, opacity: 100, order: 0, pointer: false, activator: false, at_start: true };
+        ed.apply(&on_screen_command(&ed.world, o, "north", Some(&usual)).unwrap());
+        let north = |ed: &Editor| gui::layout_for(ed.world.brushes.record(h).unwrap(), "north").unwrap().clone();
+        // Nothing but what is asked for is written.
+        assert_eq!(north(&ed).len(), 3);
+        assert_eq!(on_screen_of(ed.world.brushes.record(h).unwrap(), "north"), Some(usual.clone()));
+        assert!(on_screen_command(&ed.world, o, "north", Some(&usual)).is_none());
+        let menu = OnScreen { place: 1, size: 35, opacity: 0, order: -2, pointer: true, activator: true, at_start: false };
+        ed.apply(&on_screen_command(&ed.world, o, "north", Some(&menu)).unwrap());
+        assert_eq!(on_screen_of(ed.world.brushes.record(h).unwrap(), "north"), Some(menu));
+        ed.apply(&Command::Undo);
+        assert_eq!(north(&ed).len(), 3);
+        ed.apply(&Command::Redo);
+        ed.apply(&on_screen_command(&ed.world, o, "north", None).unwrap());
+        // (`enabled` was written, so it stays, as the GUI Editor writes it.)
+        let mut l = north(&ed);
+        assert_eq!(l.remove("enabled"), Some(Value::Bool(true)));
+        assert_eq!(Some(&l), gui::layout_for(&before, "north"));
     }
 
     #[test]

@@ -139,6 +139,8 @@ pub struct Problem {
 }
 
 pub const MISSING_PATH_NODE: &str = "missing_pathnode_target";
+/// A name in a Player Start's Game keys that gives the game nothing.
+pub const INVALID_GAME_KEY: &str = "invalid_game_key";
 pub const INVALID_PATH_NODE: &str = "invalid_pathnode_target";
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -268,6 +270,20 @@ pub fn validate(w: &World) -> Validation {
         };
         let object = ObjectRef::Thing(w.things.handle(r));
         out.problems.push(Problem { object, name: shown(object), what: next, code: problem.0, message: problem.1 });
+    }
+    // The keys the map gives its game: a name that is no key, or stays Fio's.
+    let giver = fio_sim::session::pick_start(w).map(|s| s.row);
+    for (r, p) in w.things.props.iter().enumerate().filter(|(r, _)| &*w.things.kind[*r] == "playerstart") {
+        let text = fio_sim::game_keys::text_of(p);
+        let mut wrong = fio_sim::game_keys::GameKeys::read(text).wrong;
+        if giver != Some(r) && !text.trim().is_empty() {
+            wrong.push("does nothing: only the primary Player Start's Game keys are used.".into());
+        }
+        let object = ObjectRef::Thing(w.things.handle(r));
+        for message in wrong {
+            out.total += 1;
+            out.problems.push(Problem { object, name: shown(object), what: "Game keys".into(), code: INVALID_GAME_KEY, message });
+        }
     }
     // A reference to nothing is a broken map; an unknown input is mostly a
     // typo in a sound one.

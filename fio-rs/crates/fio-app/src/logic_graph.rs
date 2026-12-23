@@ -232,8 +232,13 @@ fn with_own(mut names: Vec<String>, own: Vec<String>) -> Vec<String> {
 }
 
 /// The inputs and outputs a GUI gives an object, beyond its type's
-/// (`_gui_entity_io`).
+/// (`_gui_entity_io`); and a Player Start's outputs, one for each of its
+/// Game keys.
 pub fn gui_io(w: &World, o: ObjectRef) -> (Vec<String>, Vec<String>) {
+    let keys = props_of(w, o).map(fio_sim::game_keys::outputs_of).unwrap_or_default();
+    if !keys.is_empty() {
+        return (Vec::new(), keys);
+    }
     let faces = gui_layouts(w, o);
     if faces.is_empty() {
         return Default::default();

@@ -234,7 +234,9 @@ impl Soma {
             for p in players {
                 self.set_player_axes(p.body.gravity_frame.as_ref());
                 self.player_after(grid, p.body, p.ground, prev, &mut intact, writes);
-                p.crushed |= std::mem::take(&mut self.player_crushed);
+                if std::mem::take(&mut self.player_crushed) {
+                    p.crushed = Some(self.player_crusher);
+                }
             }
             self.prev_position = prev_position;
             self.prev_orientation = prev_orientation;

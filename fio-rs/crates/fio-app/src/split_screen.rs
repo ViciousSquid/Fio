@@ -38,6 +38,12 @@ const PRESSED: [(KeyCode, Action); 5] = [
     (KeyCode::PageUp, Action::PrevWeapon),
 ];
 
+/// Whether `k` is the second player's, when there is one.
+pub(crate) fn is_second_key(k: KeyCode) -> bool {
+    use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+    matches!(k, ArrowUp | ArrowDown | ArrowLeft | ArrowRight) || HELD.iter().chain(&PRESSED).any(|h| h.0 == k)
+}
+
 #[derive(Default)]
 pub(crate) struct Split {
     pads: Pads,
@@ -45,6 +51,8 @@ pub(crate) struct Split {
     pad: Option<State>,
     /// Presses since the last hand-off.
     pressed: Actions,
+    /// Crouching as of the last hand-off: letting go of a GUI is a press.
+    crouched: bool,
     /// A turn at full tilt, in radians a second.
     turn: f64,
     pub(crate) hud: PlayHud,
@@ -141,7 +149,6 @@ impl App {
     /// A press of key `k` in Play: true when it is the second player's,
     /// before it is anyone else's.
     pub(crate) fn second_key(&mut self, k: KeyCode, repeat: bool) -> bool {
-        use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
         if self.split.shown.is_none() {
             return false;
         }
@@ -151,7 +158,7 @@ impl App {
             }
             return true;
         }
-        let ours = matches!(k, ArrowUp | ArrowDown | ArrowLeft | ArrowRight) || HELD.iter().any(|h| h.0 == k);
+        let ours = is_second_key(k);
         if ours {
             self.keys.insert(k);
         }
@@ -176,9 +183,18 @@ impl App {
             input.actions.set(Action::Fire, false);
             s.click_of(1);
         }
+        // With no stick, the keys that walk move a GUI's pointer up and down.
+        if pad.is_none() && s.players[1].gui.holds_player() {
+            input.turn.1 = -input.move_z * self.split.turn;
+        }
         // Crouching lets go of a Zoom screen (the first player's Tab).
         if input.does(Action::Crouch) && s.players[1].gui.holds_player() {
             s.players[1].gui.request_leave();
+        }
+        // It hides a GUI on their screen that takes the pointer (Escape).
+        let crouched = std::mem::replace(&mut self.split.crouched, input.does(Action::Crouch));
+        if input.does(Action::Crouch) && !crouched {
+            s.close_screen_gui(1);
         }
         if let Some(size) = self.view_sizes[crate::gfx::SECOND_SLOT] {
             s.set_gui_view(1, crate::gui_zoom::shape(size, crate::PLAY_FOV));

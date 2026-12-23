@@ -708,6 +708,11 @@ impl PlaySession {
         if self.world_speed != 1.0 {
             out.insert("world_speed", Value::Float(self.world_speed));
         }
+        if self.players.iter().any(|p| !p.keys_down.is_empty()) {
+            let down = |p: &PlayerSlot| p.keys_down.iter().map(|k| Value::Str(k.to_string())).collect();
+            let all = self.players.iter().map(|p| Value::Array(down(p))).collect();
+            out.insert("game_keys_down", Value::Array(all));
+        }
         // When each queued event is due, to the bit (`remaining` is a
         // difference, rounded, which can put one off by a tick).
         if !io.pending_events().is_empty() {
@@ -952,7 +957,10 @@ impl PlaySession {
         combat.projectile_owner = None;
         combat.noise.events.clear();
         for p in self.players.iter_mut() {
+            p.keys_down.clear();
+            p.input.take_game_keys();
             p.pending_damage.clear();
+            p.killed_by.clear();
             p.vitals.damage_marks.clear();
         }
     }
@@ -1156,6 +1164,14 @@ impl PlaySession {
             .restore(world, &mut self.write_log, runtime.get("texture_lights"));
         self.sky_cycle
             .restore(world, &mut self.write_log, runtime.get("sky_cycle"));
+        // Nobody holds the game's keys now: the next tick says they are up.
+        for (p, down) in self.players.iter_mut().zip(list(rust, "game_keys_down")) {
+            let down = down.as_array().map_or(&[][..], Vec::as_slice);
+            for key in down.iter().filter_map(|k| crate::game_keys::named(k.as_str()?)) {
+                p.keys_down.push(key);
+                p.input.game_key(key, false);
+            }
+        }
         self.world_speed = number(rust, "world_speed").map_or(1.0, |v| v.clamp(SLOWEST_WORLD, fio_ai::props::MOST_SPEED));
         if let Some(saved) = object(runtime, "light_paths") {
             self.gameplay.state.light_paths.restore(world, saved);

@@ -16,6 +16,7 @@ use fio_math::Vec3;
 use crate::supplies::Want;
 use fio_world::{Handle, World};
 
+use crate::blow::{Blow, By};
 use crate::projectile::ProjectileStore;
 use crate::rng::{pain_sound_index, PyRandom, DEATH_SOUND, PAIN_SOUNDS};
 
@@ -142,6 +143,8 @@ pub struct ProjectileSpawn {
     pub sprite: String,
     /// A rocket: what it does where it stops.
     pub flight: Option<Flight>,
+    /// The weapon that shot it, or empty.
+    pub weapon: &'static str,
 }
 
 /// A weapon's projectile, in a monster's hands.
@@ -190,9 +193,26 @@ pub trait MonsterHost {
     /// `OnMonsterArrived`, `OnMonsterLeft`, `OnWaitStart`, `OnWaitEnd`
     /// (PathNodes).
     fn fire_output(&mut self, _world: &mut World, _source: Handle, _output: &str) {}
-    /// `player_runtime.damage_source = source;
+    /// The same, told by whom (`{value}` in a wire's parameter).
+    fn fire_output_by(&mut self, world: &mut World, source: Handle, output: &str, _by: By) {
+        self.fire_output(world, source, output);
+    }
+    /// The damage the game's code makes of `blow` to `thing`, which has
+    /// `health` left (`None`: a monster, by its own): `None` for as it is,
+    /// 0 for none, below 0 heals.
+    fn before_hit(
+        &mut self,
+        _world: &World,
+        _thing: Handle,
+        _health: Option<f64>,
+        _damage: f64,
+        _blow: &Blow,
+    ) -> Option<f64> {
+        None
+    }
+    /// `player_runtime.damage_source = blow.from;
     /// trigger_runtime._apply_player_damage(damage)`.
-    fn damage_player(&mut self, _world: &mut World, _damage: f64, _source: [f64; 3]) {}
+    fn damage_player(&mut self, _world: &mut World, _damage: f64, _blow: &Blow) {}
     /// `game_state.queue_sound({'file', 'volume', 'entity_id'})`.
     fn queue_sound(&mut self, _file: &str, _volume: f64, _monster: Handle) {}
     /// A flying monster's ranged attack.
@@ -206,6 +226,7 @@ pub trait MonsterHost {
         _start: [f64; 3],
         _end: [f64; 3],
         _damage: i64,
+        _weapon: &'static str,
     ) -> bool {
         false
     }
@@ -414,7 +435,8 @@ impl MonsterHost for RecordingHost {
             output: output.into(),
         });
     }
-    fn damage_player(&mut self, _world: &mut World, damage: f64, source: [f64; 3]) {
+    fn damage_player(&mut self, _world: &mut World, damage: f64, blow: &Blow) {
+        let source = blow.from.unwrap_or_default();
         self.events
             .push(MonsterEvent::PlayerDamage { damage, source });
         if self.god_mode {

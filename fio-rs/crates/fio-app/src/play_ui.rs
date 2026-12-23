@@ -10,7 +10,7 @@
 use crate::App;
 use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind};
 use fio_app::pause_menu::{self, Act, Item, Page, PageKind, PauseMenu, SliderKey};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
 /// `PauseMenuWindow`'s metrics.
@@ -46,7 +46,15 @@ pub(crate) struct PauseFx {
     /// Window corner, relative to the 3D view.
     pub pos: Option<egui::Vec2>,
     pub collapsed: bool,
+    /// The menu is open because the game asked to quit (`quitgame`).
+    asked: bool,
+    /// When the player last said No to that, and whether the game has been
+    /// told that it may not ask yet.
+    pub no: Option<(Instant, bool)>,
 }
+
+/// How long after a No a game may not ask again.
+pub(crate) const ASK_AGAIN: Duration = Duration::from_secs(10);
 
 impl PauseFx {
     /// `_pause_fade_level`: how far the backdrop shows, 0..1; a finished
@@ -111,6 +119,9 @@ impl App {
         if self.pause.take().is_none() {
             return;
         }
+        if std::mem::take(&mut self.pause_fx.asked) {
+            self.pause_fx.no = Some((Instant::now(), false));
+        }
         let level = self.pause_fx.level(true);
         // The captured frame is only for the paused menu. Keeping it over
         // live gameplay during the resume fade causes a visible ghost image.
@@ -130,6 +141,7 @@ impl App {
         self.pause = None;
         self.pause_fx.fade = None;
         self.pause_fx.backdrop = None;
+        self.pause_fx.asked = false;
     }
 
     fn grab_backdrop(&mut self) -> Option<egui::TextureHandle> {
@@ -237,6 +249,33 @@ impl App {
             if m.page().title != page.title {
                 m.push(page);
             }
+        }
+    }
+
+    /// `quitgame` (Rust only): Quit as a game's own menu has it. It only
+    /// ever asks, with the pause menu's question, whose Yes stops Play and
+    /// leaves kiosk mode; Fio stays open. A game's question begins on Back,
+    /// comes in no one's way, and after a No not again for a while.
+    pub(crate) fn cmd_quit_game(&mut self, from_map: bool) {
+        if !self.require_play("quitgame") {
+            return;
+        }
+        if from_map {
+            let busy = self.ui.console_overlay || self.console_pick.is_some() || !matches!(self.ui.dialog, crate::ui::Dialog::None);
+            if busy || self.pause_fx.asked {
+                return;
+            }
+            if let Some((_, told)) = self.pause_fx.no.as_mut().filter(|(at, _)| at.elapsed() < ASK_AGAIN) {
+                if !std::mem::replace(told, true) {
+                    self.log("Info", format!("quitgame: the player said No; it asks again after {} seconds", ASK_AGAIN.as_secs()));
+                }
+                return;
+            }
+            self.pause_fx.asked = true;
+        }
+        self.ask_quit_game();
+        if let Some(m) = self.pause.as_mut().filter(|_| from_map) {
+            m.select(m.page().items.len() - 1);
         }
     }
 

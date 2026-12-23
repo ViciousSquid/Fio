@@ -170,6 +170,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `speed` | | `<world\|sky\|who> <times>` | See [speed](#speed). |
 | `sound` | | `<file> [place]` | Plays a sound once, as a Speaker would, with no Speaker: at the place, heard up to 512 units away, or everywhere. The file is one in `assets/sounds` (`hit.mp3`) or `assets/music` (`music/theme.ogg`); put it in quotes if its name has blanks. For a loop, or a sound to be stopped again, use a [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker). A `.fiopak` takes the sounds its commands name. |
 | `pause` | | `[on\|off]` | Opens or closes the pause menu, as **Esc** does. The world stands still behind it, so no timer or wire can close it again. |
+| `quitgame` | | none | Asks the player whether to quit the game, with the question the pause menu's Quit asks. Yes stops Play and leaves kiosk mode; it never closes Fio. After a No a map or a game cannot ask again for 10 seconds. |
 | `each` | | `<type or tag> <command>` | See [each](#each). |
 
 ### give and hurt

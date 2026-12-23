@@ -27,6 +27,7 @@
 //! (`MonsterAI._shot_hits_barrel`, `crate::explosions`); the fire it may
 //! catch is made after the step.
 
+use fio_ai::blow::{Blow, By};
 use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::host::{
     monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, MONSTER_KIND,
@@ -173,6 +174,36 @@ impl MonsterHost for Host<'_> {
         };
         self.gameplay.fire_thing_output(parts, source, output);
     }
+    fn fire_output_by(&mut self, world: &mut World, source: Handle, output: &str, by: By) {
+        let who = crate::hits::name(world, self.players, by);
+        let parts = Parts {
+            world,
+            index: &mut *self.index,
+            writes: &mut *self.log,
+            players: &mut *self.players,
+            solver: self.solver,
+            cutscene: &mut *self.cutscene,
+            root: self.root,
+            grid: self.grid,
+        };
+        let who = Some(who.as_str()).filter(|w| !w.is_empty());
+        self.gameplay.fire_thing_output_value(parts, source, output, who);
+    }
+    fn before_hit(
+        &mut self,
+        world: &World,
+        thing: Handle,
+        health: Option<f64>,
+        damage: f64,
+        blow: &Blow,
+    ) -> Option<f64> {
+        let own = || {
+            let p = fio_ai::host::props_of(world, thing);
+            p.and_then(|p| p.get("health")).and_then(Value::as_f64).unwrap_or(100.0)
+        };
+        let health = || health.unwrap_or_else(own);
+        self.gameplay.state.hits.ask_thing(world, self.players, thing, health, damage, blow)
+    }
     fn door(&self, world: &World, door: Handle) -> Option<DoorView> {
         // `monster_doors`: the door table's row and the brush's own flags.
         let table = &self.gameplay.state.movers;
@@ -219,6 +250,7 @@ impl MonsterHost for Host<'_> {
         start: [f64; 3],
         end: [f64; 3],
         damage: i64,
+        weapon: &'static str,
     ) -> bool {
         let Some(barrels) = self.barrels.as_deref_mut() else {
             return false;
@@ -236,12 +268,20 @@ impl MonsterHost for Host<'_> {
         let Some((barrel, _)) = barrels.trace(world, self.root, start, direction, reach) else {
             return false;
         };
-        barrels.damage_prop(world, barrel, damage as f64, 0.0, self.now, Some(Blame::Monster(shooter)));
+        let blow = Blow::new("bullet", shooter.into()).with(weapon).from(start);
+        let blame = Some(Blame::Monster(shooter));
+        let (now, damage) = (self.now, damage as f64);
+        let (hits, players) = (&mut self.gameplay.state.hits, &*self.players);
+        barrels.hit_prop(world, barrel, damage, 0.0, now, blame, |left| {
+            hits.ask_thing(world, players, barrel, || left, damage, &blow)
+        });
         barrels.predraw(&mut self.combat.rng);
         true
     }
-    fn damage_player(&mut self, _world: &mut World, damage: f64, source: [f64; 3]) {
-        self.players.hurt(damage, Some(source), &mut self.combat.rng, &mut self.gameplay.state.sounds);
+    fn damage_player(&mut self, world: &mut World, damage: f64, blow: &Blow) {
+        let place = self.players.acting();
+        let state = &mut self.gameplay.state;
+        crate::hits::hurt_player(world, self.players, place, damage, blow, state, &mut self.combat.rng);
     }
     fn queue_sound(&mut self, file: &str, volume: f64, monster: Handle) {
         use crate::sounds::{Owner, Play, SoundRequest};
@@ -268,6 +308,7 @@ impl MonsterHost for Host<'_> {
             spawn.damage as f64,
             spawn.lifetime,
         );
+        self.combat.projectiles.weapon[row] = spawn.weapon;
         if let Some(f) = spawn.flight {
             self.combat.armed.push((row, crate::combat::Armed { blast: f.blast, light: f.light }));
         }

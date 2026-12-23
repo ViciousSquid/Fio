@@ -52,6 +52,8 @@ mod console_io;
 #[cfg(test)]
 mod console_tests;
 #[cfg(test)]
+mod game_input_tests;
+#[cfg(test)]
 mod page_tests;
 mod console_tools;
 mod console_ui;
@@ -69,6 +71,10 @@ mod customise_ui;
 mod file_dialog;
 mod files_ui;
 mod forms_ui;
+mod game_input;
+mod game_saves;
+#[cfg(test)]
+mod game_saves_tests;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;
@@ -235,6 +241,8 @@ pub(crate) struct App {
     shot: bool,
     /// A weapon slot key (1-5) to queue with the next ticks.
     slot: Option<u8>,
+    /// The keys the map gives its game, pressed and held.
+    game_input: game_input::GameInput,
     /// The views the last frame drew (the benchmark suite redraws them).
     last_views: Vec<ViewJob>,
     /// `--bench-suite` (run at the first frame) and `--play-audit`.
@@ -263,6 +271,8 @@ pub(crate) struct App {
     pub(crate) audio: fio_app::sound::GameAudio,
     /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
     gui_screens: fio_app::gui_screens::GuiScreens,
+    /// The GUIs on the players' screens (`fio_app::gui_over`).
+    pub(crate) gui_over: fio_app::gui_over::GuiOver,
     pub(crate) cam: Camera,
     pub(crate) fly_speed: f32,
     opts: Opts,
@@ -598,6 +608,7 @@ impl App {
             }
             self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
         }
+        self.feed_game_keys(&mut s, run);
         self.feed_second(&mut s, run);
         let away = run && self.grabbed;
         if run && !away {
@@ -633,6 +644,7 @@ impl App {
         );
         self.play_hud.read(&self.ed.world, s);
         self.play_hud.images.read(s, &self.root);
+        self.gui_over.read(self.session.as_mut(), &self.ed.world);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
         let now = self.play_hud.now();
@@ -687,9 +699,11 @@ impl App {
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
+        self.gui_over.read(None, &self.ed.world);
         self.key_hud.clear();
         self.play_hud.clear();
         self.slot = None;
+        self.game_input.clear();
         if let Some(mut s) = self.session.take() {
             self.drop_load();
             // Leaving Play stops every game sound, before the session goes
@@ -783,6 +797,7 @@ impl App {
         self.mouse = (0.0, 0.0);
         self.shot = false;
         self.slot = None;
+        self.game_input.forget();
         self.gui_play.clear();
         self.last = Instant::now();
     }
@@ -1475,10 +1490,24 @@ impl ApplicationHandler for App {
                 return;
             }
             if let PhysicalKey::Code(k) = event.physical_key {
+                let what = game_input::Press::Key(k);
+                if event.state == ElementState::Released {
+                    self.game_release(what);
+                } else if self.game_press(what, event.repeat) {
+                    window.request_redraw();
+                    return;
+                }
                 if event.state == ElementState::Pressed && self.app_key(k, event.repeat) {
                     window.request_redraw();
                     return;
                 }
+            }
+        }
+        if let WindowEvent::MouseInput { state, button, .. } = &ev {
+            let what = game_input::Press::Mouse(*button);
+            match state {
+                ElementState::Pressed => _ = self.game_press(what, false),
+                ElementState::Released => self.game_release(what),
             }
         }
         if let WindowEvent::ModifiersChanged(m) = &ev {
@@ -1549,6 +1578,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 // Released on any focus loss; Play takes it back on return.
                 self.keys.clear();
+                self.game_input.let_go();
                 if self.looking() {
                     self.stop_look();
                 } else {
@@ -1662,6 +1692,11 @@ impl App {
         if self.playing() {
             if k == KeyCode::Escape && self.console_pick.is_some() {
                 self.cancel_console_pick();
+                return true;
+            }
+            // Escape hides the GUI on the screen that has the pointer.
+            let free = self.pause.is_none() && self.play_hud.state.level_complete.is_none();
+            if k == KeyCode::Escape && !repeat && free && self.gui_play.close() {
                 return true;
             }
             return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
@@ -1899,6 +1934,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         mouse: (0.0, 0.0),
         shot: false,
         slot: None,
+        game_input: Default::default(),
         last_views: Vec::new(),
         suite: None,
         audit: None,
@@ -1913,6 +1949,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         play_hud: Default::default(),
         audio,
         gui_screens,
+        gui_over: Default::default(),
         cam,
         fly_speed: 300.0,
         opts: Opts {
@@ -2390,6 +2427,7 @@ fn main() {
         mouse: (0.0, 0.0),
         shot: false,
         slot: None,
+        game_input: Default::default(),
         last_views: Vec::new(),
         suite,
         audit,
@@ -2404,6 +2442,7 @@ fn main() {
         play_hud: Default::default(),
         audio,
         gui_screens,
+        gui_over: Default::default(),
         cam,
         fly_speed,
         opts: Opts {
