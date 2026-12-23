@@ -220,16 +220,24 @@ pub fn wire_maps(doc: &Map) -> Vec<String> {
 /// paths in the project.
 pub fn command_sounds(doc: &Map) -> Vec<String> {
     let mut out = Vec::new();
-    each_told(doc, &mut |told| {
-        if let Told::Command(line) = told {
-            if let Some((word, rest)) = line.split_once(char::is_whitespace) {
-                if word.eq_ignore_ascii_case("sound") {
-                    out.extend(crate::audio_paths::speaker_sound_path(sound_and_place(rest).0));
-                }
-            }
-        }
-    });
+    each_told(doc, &mut |told| out.extend(sound_of(told)));
     out
+}
+
+/// [`command_sounds`] of one object: its `command` (a LogicCommand's), and
+/// its wires' parameters.
+pub fn object_sounds(command: Option<&str>, wires: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |told: Told<'_>| out.extend(sound_of(told));
+    command.into_iter().for_each(|line| commands(line, &mut add));
+    wires.iter().for_each(|w| wire_tells(w, &|| false, &mut add));
+    out
+}
+
+fn sound_of(told: Told<'_>) -> Option<String> {
+    let Told::Command(line) = told else { return None };
+    let (word, rest) = line.split_once(char::is_whitespace)?;
+    word.eq_ignore_ascii_case("sound").then(|| crate::audio_paths::speaker_sound_path(sound_and_place(rest).0))?
 }
 
 /// What follows `sound`: the file (in quotes, if there are blanks in its
@@ -248,14 +256,26 @@ enum Told<'a> {
     Command(&'a str),
 }
 
+fn commands(line: &str, tell: &mut dyn FnMut(Told<'_>)) {
+    for c in line.split([';', '\n']) {
+        tell(Told::Command(pycompat::py_strip(c)));
+    }
+}
+
+/// What one wire says; `leads`: whether it goes to a level changer.
+fn wire_tells(wire: &Value, leads: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told<'_>)) {
+    let text = |k| wire.get(k).and_then(Value::as_str).unwrap_or("");
+    match pycompat::lower(text("input")).as_str() {
+        "changelevel" => tell(Told::Map(text("parameter"))),
+        "trigger" if leads() => tell(Told::Map(text("parameter"))),
+        "runcommand" | "setcommand" | "trigger" => commands(text("parameter"), tell),
+        _ => {}
+    }
+}
+
 /// Everything `doc`'s wires and logic commands say to the console and to
 /// level changers.
 fn each_told(doc: &Map, tell: &mut dyn FnMut(Told<'_>)) {
-    let commands = |line: &str, tell: &mut dyn FnMut(Told<'_>)| {
-        for c in line.split([';', '\n']) {
-            tell(Told::Command(pycompat::py_strip(c)));
-        }
-    };
     // What the level changers are called: `Trigger` with a name goes there too.
     let texts = |e: &Map, k: &str| {
         let props = e.get("properties").and_then(Value::as_object);
@@ -273,14 +293,8 @@ fn each_told(doc: &Map, tell: &mut dyn FnMut(Told<'_>)) {
             }
             let wires = ["io_connections", "_io_connections"].into_iter().filter_map(|k| rec.get(k)?.as_array());
             for wire in wires.flatten() {
-                let text = |k| wire.get(k).and_then(Value::as_str).unwrap_or("");
-                let leads = ["target_id", "target"].iter().any(|k| changers.contains(&pycompat::lower(text(k))));
-                match pycompat::lower(text("input")).as_str() {
-                    "changelevel" => tell(Told::Map(text("parameter"))),
-                    "trigger" if leads => tell(Told::Map(text("parameter"))),
-                    "runcommand" | "setcommand" | "trigger" => commands(text("parameter"), tell),
-                    _ => {}
-                }
+                let named = |k: &str| wire.get(k).and_then(Value::as_str).is_some_and(|t| changers.contains(&pycompat::lower(t)));
+                wire_tells(wire, &|| ["target_id", "target"].into_iter().any(named), tell);
             }
         }
     }

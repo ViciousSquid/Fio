@@ -345,6 +345,28 @@ fn a_ray_meets_slopes_and_terrain_where_they_are() {
 }
 
 #[test]
+fn it_walks_a_monster_by_its_own_body() {
+    let mut w = world("");
+    let (mut s, said) = play(
+        &mut w,
+        Script {
+            tick: |h, said, n| {
+                assert!(h.walk("m-near", 1.0, 0.0, 120.0));
+                assert!(!h.walk("m-near", f64::NAN, 0.0, 120.0) && !h.walk("m-near", 1.0, 0.0, -1.0));
+                if n == 1 || n == 60 {
+                    say(said, format!("{:.0}", h.position("m-near").unwrap()[0]));
+                }
+            },
+            ..script()
+        },
+    );
+    run(&mut s, &mut w, 60);
+    let at: Vec<f64> = told(&said).iter().map(|l| l.parse().unwrap()).collect();
+    // The wall's near side is at 492, and it goes no further than its body.
+    assert!(at[0] > 300.0 && at[0] < 310.0 && at[1] > 380.0 && at[1] < 492.0, "{at:?}");
+}
+
+#[test]
 fn a_command_goes_by_the_maps_gate() {
     let mut w = world("");
     let (mut s, said) = play(

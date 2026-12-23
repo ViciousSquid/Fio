@@ -98,7 +98,7 @@ impl Host<'_> {
             "ground" if of.is_empty() => {
                 let Body { at, .. } = me(self)?;
                 let solid = self.grid.raycast_down(at.x, at.z, at.y, 0);
-                let terrain = self.grid.terrain_heights(&[at.x], &[at.z]).map(|h| h[0]).filter(|h| *h <= at.y);
+                let terrain = self.grid.terrain().and_then(|t| t.height_at(at.x, at.z)).filter(|h| *h <= at.y);
                 solid.into_iter().chain(terrain).reduce(f64::max).map(StateValue::Float)
             }
             "fits" => {
@@ -180,8 +180,15 @@ mod tests {
     }
 
     fn asked(who: &str, input: &str, question: &str) -> String {
+        asked_over(None, who, input, question)
+    }
+
+    /// [`asked`], with level terrain this high.
+    fn asked_over(height: Option<f64>, who: &str, input: &str, question: &str) -> String {
         let mut w = world("");
         let mut s = PlaySession::start(&mut w).unwrap();
+        let hill = height.map(|height| std::sync::Arc::new(fio_physics::FlatTerrain { height, solid: true }) as _);
+        s.grid.set_terrain(hill);
         s.step(&mut w, &TickInput::default());
         let of = |w: &World, n: &str| (0..w.things.len()).find(|&r| &*w.things.names[r] == n).map(|r| w.things.handle(r)).unwrap();
         let from = of(&w, who);
@@ -218,6 +225,12 @@ mod tests {
         assert_eq!(read("near", "score"), "missing");
         // A key the map keeps under such a name is the map's.
         assert_eq!(read("far", "distance:near"), "5");
+    }
+
+    #[test]
+    fn the_ground_is_the_higher_of_the_terrain_and_the_floor() {
+        assert_eq!(asked_over(Some(20.0), "near", "GetValue", "ground"), "20.0");
+        assert_eq!(asked_over(Some(-50.0), "near", "GetValue", "ground"), "0.0");
     }
 
     #[test]

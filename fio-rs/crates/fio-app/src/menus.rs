@@ -695,6 +695,7 @@ impl App {
                     Ok(ed) => {
                         self.ed = ed;
                         self.after_load();
+                        self.let_go_of_code();
                         self.ui.status = "New map".into();
                     }
                     Err(e) => self.ui.status = format!("New failed: {e:?}"),

@@ -511,11 +511,6 @@ impl PlaySession {
         self.game_run.widest = Some(widest);
         met.map(|what| (far, what))
     }
-
-    // MERGE: terrain
-    pub fn walk_thing(&mut self, _world: &mut World, _h: Handle, _x: f64, _z: f64, _speed: f64) -> bool {
-        false
-    }
 }
 
 /// The session and its world, as the game's code may ask of them.

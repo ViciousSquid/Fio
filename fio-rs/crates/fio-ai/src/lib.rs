@@ -25,5 +25,7 @@ pub mod state;
 pub mod inventory;
 pub mod supplies;
 pub mod table;
+mod terrain;
+mod walk;
 
 pub use ai::{Cx, MonsterAi};

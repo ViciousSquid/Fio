@@ -138,7 +138,7 @@ fn a_package_saves_across_its_worlds_and_after_an_update() {
             meta.insert(k, Value::Str(v.into()));
         }
         let file = dir.join(file);
-        crate::packages_ui::export(&dir, &file, &meta, &dir.join("maps/one.json"), &[], &Progress::default()).unwrap();
+        crate::packages_ui::export(&dir, &file, &meta, &dir.join("maps/one.json"), &[], &Progress::default(), None).unwrap();
         file
     };
     let (first, second, other) = (pack("a.fiopak", "Lost Hills", "1.0"), pack("b.fiopak", "Lost Hills", "2.0"), pack("c.fiopak", "Found Hills", "1.0"));

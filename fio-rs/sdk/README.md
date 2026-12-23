@@ -38,7 +38,7 @@ All are optional.
 | `output(fio, source, output, value, activator)` | An output fired that was listened to. |
 | `key(fio, player, key, down)` | A key went down or up; see Keys below. |
 | `before_hit(hit) -> f64` | The damage to do instead: 0 for none, below 0 heals. Only with `game!(MyGame, before_hit)`. |
-| `save() -> Vec<u8>` | What a saved game is to keep. |
+| `save() -> Cow<[u8]>` | What a saved game is to keep: bytes made now (`bytes.into()`), or ones kept ready; see Big saves. |
 | `load(fio, state)` | That given back to a new game, in place of `start`. |
 
 `before_hit` and `save` have no `fio`: they answer from what the game remembers.
@@ -66,6 +66,8 @@ harder than that.
 | `command(line)` | Run a console command, of those a map may run. |
 | `walk(who, x, z, speed)` | Walk a monster this tick, the way `x`, `z`. |
 | `ray(from, to, ignore)` | What a line meets first. |
+| `near(from, to, radius, most, found)` | For each of many, those of many others within a radius, nearest first. |
+| `sees(from, to, radius, most, found)` | The same, but only those with no wall, closed door or hill between, whichever way they face. |
 | `listen(who, output)` | Be told of an output; `Object::NONE` for anybody's, `""` for any. |
 | `log(line)` | A line in the console. |
 | `random()` | From 0 up to 1, the same in the same play. |
@@ -76,6 +78,22 @@ harder than that.
 | `data_part(name, offset, room)` | Part of a big one. |
 
 A saved game has to keep `name(who)`, not the `Object`: the number is another one next time.
+
+## Big saves
+
+`save` is one call, and Fio waits for it, so a big state made from its parts then is a hitch that can be seen. Keep the
+state ready instead: bytes in the game's own memory, laid out as they are to be saved, in which `tick` changes what has
+changed. `save` then only says where they are, and nothing is copied step by step:
+
+    fn save(&mut self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(&self.state)
+    }
+
+Measured for the most that may be kept, 16 MB, on a busy desktop: ready, 3 to 16 ms, which is Fio taking its copy;
+made from 2 million small parts, 180 to 280 ms and half the steps that `save` has. Both are before Fio writes the
+file. (`sdk/tests/big_state` does it both ways.) A small state, up to some 100 KB, can as well be made on the spot.
+
+Mind the 64 MB of memory: while `load` runs, the state is there once as Fio gives it, beside what the game makes of it.
 
 ## Data files
 
@@ -95,12 +113,13 @@ five stops the game for good.
 
 | | |
 |---|---|
-| Work | 20 million steps for a tick with its events and hits; 300 million for `start` and `load`; 100 million for `save`. |
-| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 5,000 for a walk, a ray or a live value, 10,000 for a `find`, 20,000 for a command. |
+| Work | 20 million steps for a tick with its events and hits; 300 million each for `start`, `load` and `save`. |
+| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 1,000 for a live value (50,000 for `nearest:`, which looks at every object: `near` is far cheaper for many), 5,000 for a walk or a ray, 10,000 for a `find`, 20,000 for a command. |
 | Memory | 64 MB, and functions 1,000 deep. |
-| Saved state | 1 MB. |
+| Saved state | 16 MB. |
 | Objects and properties | 200,000 different objects met, and 32 MB of properties set, in one Play. |
 | The file | 12 MB, and no piece of data over 1 MB. |
+| `near`, `sees` | 4,096 in each list, and 64 found for one. For `sees` a wide radius allows fewer in `to`: 4,096 up to 9,000 units, 800 up to 50,000. Steps: 30 for each in the lists, 2 for each pair measured, 300 for each line of sight and for each 1,024 units of it. |
 | Data files | 10,000, of 16 MB each. Reading takes 20,000 steps for a file and 1 for each 2 bytes of all of it, so `start` can read some 500 MB and a tick 30 MB. |
 | Text | 4,096 bytes to Fio, 256 for a name; longer is refused. 65,536 from Fio; longer is cut. |
 | Lines, listens | 100 lines a tick, 1,000 listens; more are ignored. |

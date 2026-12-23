@@ -93,3 +93,4 @@ harness = false
 [dev-dependencies]
 unicode-normalization = "0.1"
 fio-diff = { path = "../fio-diff" }
+wat = "1.264.0"

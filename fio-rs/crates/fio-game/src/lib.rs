@@ -117,7 +117,8 @@ pub struct Near {
 }
 
 /// What [`Host::near`] found, and what it cost: pairs measured and lines of
-/// sight drawn, the same on every machine.
+/// sight drawn, the same on every machine. A line counts 1, and 1 more for
+/// each whole 1,024 units of its length, since a long one costs more.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NearAnswer {
     pub found: Vec<Near>,

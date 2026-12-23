@@ -2443,6 +2443,16 @@ impl PlaySession {
         self.run_requests(world, now);
     }
 
+    /// A game's own code walks a monster for this tick: toward `(x, z)` (of
+    /// any length) at `speed` units a second, by the monster's own body and
+    /// facing the way it goes. Its AI, if that is on, stands back while it is
+    /// walked; one that is off (`disabled`) can be walked too. No way or no
+    /// speed: it stands, or falls. False for anything but a living monster.
+    pub fn walk_thing(&mut self, world: &mut World, h: Handle, x: f64, z: f64, speed: f64) -> bool {
+        let (now, tick) = (self.clock, self.ticks);
+        self.monsters.walk(parts!(self, world), &mut self.gameplay, now, tick, h, [x, z], speed, TICK_DT)
+    }
+
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
     /// console's `monster_kill`).
     pub fn fire_thing_output(&mut self, world: &mut World, source: Handle, output: &str) {

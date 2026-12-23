@@ -807,12 +807,11 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     },
                 ],
             ),
-            bare(&[check(
-                "Launch packages in editor mode",
-                "Kiosk",
-                "launch_in_editor",
-                false,
-            )]),
+            bare(&[
+                check("Launch packages in editor mode", "Kiosk", "launch_in_editor", false),
+                // Rust only.
+                check("Run games' own code", "Settings", "run_game_code", true),
+            ]),
         ],
     },
     Tab {

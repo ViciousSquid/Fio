@@ -22,6 +22,8 @@
 //! game!(Greeter);
 //! ```
 
+use std::borrow::Cow;
+
 mod calls;
 #[doc(hidden)]
 pub mod entry;
@@ -87,6 +89,16 @@ pub struct RayHit {
     pub what: Object,
 }
 
+/// One found by [`Fio::near`] or [`Fio::sees`]: the places in the two lists
+/// given, and how far they are from each other.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct Near {
+    pub from: u32,
+    pub to: u32,
+    pub distance: f32,
+}
+
 /// A game. It is made with `Default` when it is first needed, and there is
 /// one of it for as long as Play lasts. All of these are optional.
 #[allow(unused_variables)]
@@ -112,10 +124,14 @@ pub trait Game: Default + 'static {
         hit.damage
     }
 
-    /// What a saved game is to keep, up to 1 MB. No [`Fio`] here either, so
+    /// What a saved game is to keep, up to 16 MB. No [`Fio`] here either, so
     /// keep the names of objects, not the [`Object`]s, as they are met.
-    fn save(&mut self) -> Vec<u8> {
-        Vec::new()
+    ///
+    /// Either bytes made now (`bytes.into()`, of a `Vec<u8>`), or, for a big
+    /// state, ones the game has ready (`Cow::Borrowed(&self.state)`): those
+    /// are not copied here, and cost nothing.
+    fn save(&mut self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(&[])
     }
 
     /// That given back, to a game newly made. Listen again here: `start` is
@@ -210,6 +226,38 @@ impl Fio {
         Some(RayHit { at, distance, what })
     }
 
+    /// Who is near, for many at once: for each of `from`, in order, those of
+    /// `to` within `radius`, nearest first, `most` of them at most. Nobody is
+    /// near themselves, and the two lists may be the same one.
+    ///
+    /// `found` is emptied first; keep it from tick to tick. False, with
+    /// nothing found, when more was asked than Fio takes: 4,096 in each list,
+    /// 64 for `most`.
+    pub fn near(
+        &self,
+        from: &[Object],
+        to: &[Object],
+        radius: f64,
+        most: u32,
+        found: &mut Vec<Near>,
+    ) -> bool {
+        near([from, to], radius, most, false, found)
+    }
+
+    /// [`Fio::near`], but only those with nothing between that hides them,
+    /// whichever way they face. Also false when `to` and `radius` together
+    /// are too much: `to`'s length times (1 + `radius` / 1,024) may be 40,000.
+    pub fn sees(
+        &self,
+        from: &[Object],
+        to: &[Object],
+        radius: f64,
+        most: u32,
+        found: &mut Vec<Near>,
+    ) -> bool {
+        near([from, to], radius, most, true, found)
+    }
+
     /// Have [`Game::output`] told of an output; [`Object::NONE`] for any
     /// object's, `""` for any output.
     pub fn listen(&self, who: Object, output: &str) -> bool {
@@ -279,6 +327,17 @@ impl Fio {
     pub fn data_part(&self, name: &str, offset: usize, room: &mut [u8]) -> Option<usize> {
         calls::data_read(name, offset, room)
     }
+}
+
+fn near(lists: [&[Object]; 2], radius: f64, most: u32, sight: bool, found: &mut Vec<Near>) -> bool {
+    found.resize(found.capacity().max(64), Near::default());
+    let count = calls::near(lists, radius, most, sight, found);
+    let fitted = count.unwrap_or(0) <= found.len();
+    found.resize(count.unwrap_or(0), Near::default());
+    if !fitted {
+        calls::answer(found);
+    }
+    count.is_some()
 }
 
 /// Text that `call` gives the length of, written when there was room.
@@ -389,8 +448,8 @@ mod tests {
         fn before_hit(&mut self, hit: &Hit) -> f64 {
             hit.damage + hit.weapon.len() as f64
         }
-        fn save(&mut self) -> Vec<u8> {
-            self.0.join("\n").into_bytes()
+        fn save(&mut self) -> Cow<'_, [u8]> {
+            self.0.join("\n").into_bytes().into()
         }
     }
 
@@ -421,6 +480,8 @@ mod tests {
         let mut places = Vec::new();
         fio.positions(&[Object(1)], &mut places);
         assert_eq!(places, [None]);
+        let mut found = vec![Near::default()];
+        assert!(!fio.near(&[], &[], 1.0, 1, &mut found) && found.is_empty());
         assert!(fio.data_names().is_empty() && fio.data("a").is_none());
         assert!(!fio.command("god") && fio.ray([0.0; 3], [1.0; 3], Object::NONE).is_none());
     }

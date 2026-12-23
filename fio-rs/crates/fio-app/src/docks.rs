@@ -10,8 +10,8 @@
 //!
 //! Settings > Editor > Layout chooses the 2D docks: "Radiant-inspired",
 //! one 2D Views dock whose tabs switch Top, Side and Front (Python's);
-//! "Hammer-inspired", Top, Side and Front each their own dock (docked as
-//! tabs of the 2D area, so one shows at a time until one is floated).
+//! "Hammer-inspired", Top, Side and Front each their own dock, all on
+//! show at once: panes of the 2D area ([`Docks::panes`]) until floated.
 //!
 //! This is the state and the geometry, without drawing (`dock_ui.rs` in
 //! the binary draws it), so it is tested headless.
@@ -286,6 +286,33 @@ impl Docks {
         }
     }
 
+    /// Hammer: the docks docked in the 2D area stand beside each other,
+    /// each a pane of its own, instead of behind tabs: the first across the
+    /// top and the rest two to a row (one or two: a row each). Empty when
+    /// `area` shows tabs.
+    pub fn panes(&self, area: Area, r: Rect) -> Vec<(DockId, Rect)> {
+        let ids = self.tabs(area);
+        if self.layout != ViewLayout::Hammer || area != Area::Right || ids.len() < 2 {
+            return Vec::new();
+        }
+        let mut rows: Vec<&[DockId]> = vec![&ids[..1]];
+        rows.extend(ids[1..].chunks(2));
+        let share = |lo: f32, hi: f32, i: usize, n: usize| {
+            let one = (hi - lo - SEPARATOR * (n - 1) as f32) / n as f32;
+            let at = lo + (one + SEPARATOR) * i as f32;
+            (at, at + one)
+        };
+        let mut out = Vec::new();
+        for (y, row) in rows.iter().enumerate() {
+            let (y0, y1) = share(r.min.y, r.max.y, y, rows.len());
+            for (x, id) in row.iter().enumerate() {
+                let (x0, x1) = share(r.min.x, r.max.x, x, row.len());
+                out.push((*id, Rect::from_min_max(pos2(x0, y0), pos2(x1, y1))));
+            }
+        }
+        out
+    }
+
     /// The floating docks, in drawing order.
     pub fn floating(&self) -> Vec<(DockId, Rect)> {
         self.docks.iter().filter(|d| d.visible).filter_map(|d| d.floating.map(|r| (d.id, r))).collect()
@@ -295,7 +322,9 @@ impl Docks {
     /// floating).
     pub fn is_showing(&self, id: DockId) -> bool {
         match self.get(id) {
-            Some(d) if d.visible => d.floating.is_some() || self.shown(d.area) == Some(id),
+            Some(d) if d.visible => {
+                d.floating.is_some() || self.shown(d.area) == Some(id) || (self.layout == ViewLayout::Hammer && d.area == Area::Right)
+            }
             _ => false,
         }
     }
@@ -686,12 +715,18 @@ mod tests {
     }
 
     #[test]
-    fn hammer_tabs_each_view_and_floats_one() {
+    fn hammer_shows_every_view_and_floats_one() {
         let mut d = Docks::new(ViewLayout::Hammer);
         assert_eq!(d.tabs(Area::Right), vec![DockId::View2D(0), DockId::View2D(2), DockId::View2D(1)]);
-        // One at a time while docked.
-        assert!(d.is_showing(DockId::View2D(0)));
-        assert!(!d.is_showing(DockId::View2D(1)));
+        // All at once while docked, each a pane: Top over Side and Front.
+        assert!((0..3).all(|v| d.is_showing(DockId::View2D(v))));
+        let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0 + SEPARATOR, 300.0 + SEPARATOR));
+        let p = d.panes(Area::Right, area);
+        assert_eq!(p.iter().map(|p| p.0).collect::<Vec<_>>(), d.tabs(Area::Right));
+        assert_eq!((p[0].1.width(), p[0].1.height()), (400.0 + SEPARATOR, 150.0));
+        assert_eq!((p[1].1.min, p[1].1.width()), (pos2(0.0, 150.0 + SEPARATOR), 200.0));
+        assert_eq!(p[2].1.max, area.max);
+        assert!(Docks::new(ViewLayout::Radiant).panes(Area::Right, area).is_empty());
         d.cycle_2d();
         assert_eq!(d.shown(Area::Right), Some(DockId::View2D(2)));
         // Front floats: shown beside the docked tab.

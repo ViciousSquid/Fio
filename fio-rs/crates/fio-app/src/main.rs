@@ -61,6 +61,7 @@ mod edit_tools;
 mod tool_icons;
 mod view_strip;
 mod focus_ui;
+mod game_code_ui;
 #[cfg(test)]
 mod console_ui_tests;
 mod console_view;
@@ -97,6 +98,8 @@ mod lens_gfx;
 mod level_change;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod game_code_tests;
 #[cfg(test)]
 mod level_change_tests;
 mod marks_gfx;
@@ -288,6 +291,8 @@ pub(crate) struct App {
     package_at_start: Option<PathBuf>,
     /// The game package played, if any.
     pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
+    /// The game's own code (`game_code_ui.rs`).
+    pub(crate) game_code: game_code_ui::GameCode,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
@@ -576,6 +581,7 @@ impl App {
         // What map logic queued for the console (`RunCommand`) runs here,
         // with the World home, as Python's main thread runs it.
         self.run_map_commands();
+        self.tell_game_fault();
         let Some(mut s) = self.session.take() else {
             self.play_cam = None;
             self.hud = None;
@@ -687,7 +693,7 @@ impl App {
     pub(crate) fn play_or_open(&mut self) {
         if self.nothing_open() {
             self.ask_open();
-        } else {
+        } else if !self.wait_for_code() {
             self.toggle_play();
         }
     }
@@ -715,6 +721,7 @@ impl App {
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
             let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            self.game_code.data = None;
             if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
             }
@@ -788,6 +795,8 @@ impl App {
                 self.tab_before_play = Some(self.ui.console_tab);
                 self.ui.console_tab = true;
             }
+            // (Last: what it has to say is said over the game.)
+            self.give_game_code();
         }
     }
 
@@ -1126,6 +1135,7 @@ impl App {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
         self.poll_loading();
+        self.poll_game_code();
         self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
@@ -1975,6 +1985,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         loading: None,
         package_at_start: None,
         package: None,
+        game_code: Default::default(),
         pause: None,
         pause_fx: Default::default(),
         kiosk: Default::default(),
@@ -2468,6 +2479,7 @@ fn main() {
         loading: None,
         package_at_start: None,
         package: None,
+        game_code: Default::default(),
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),

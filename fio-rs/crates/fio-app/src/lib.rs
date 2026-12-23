@@ -24,6 +24,7 @@ pub mod effects;
 pub mod filters;
 pub mod fog_volume;
 pub mod forms;
+pub mod game_code;
 pub mod gamepad;
 pub mod brush_shapes;
 pub mod gif_textures;

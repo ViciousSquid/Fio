@@ -233,6 +233,11 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
         let t = num(frame.get("t").ok_or("frame has no t")?) as u64;
         if t == 1 {
             session = PlaySession::start(&mut world);
+            if let Some(s) = session.as_mut() {
+                // Python's monsters do not see the terrain; Rust's stand on
+                // it, a deliberate deviation (`monster_terrain.rs`).
+                s.grid.monsters_miss_terrain = true;
+            }
             if session.is_none() && fixture.get("play").is_some_and(Value::truthy) {
                 track.fail("player_pos", 1, || "Rust did not start Play".into());
             }

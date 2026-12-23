@@ -49,8 +49,16 @@ fn an_untitled_map_is_saved_before_the_next_is_opened() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The package played is one for the whole program (`asset_archive`): tests
+/// that play one hold this meanwhile.
+pub(crate) fn one_package() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn a_package_is_exported_and_played_without_the_project() {
+    let _one = one_package();
     let (mut a, dir) = app("package");
     // The map as it is now, not as it was saved.
     a.console_submit("spawn light");

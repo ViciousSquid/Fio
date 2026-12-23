@@ -870,6 +870,7 @@ dependencies = [
  "softbuffer",
  "ttf-parser",
  "unicode-normalization",
+ "wat",
  "wgpu",
  "windows-sys 0.61.2",
  "winit",
@@ -933,6 +934,7 @@ name = "fio-format"
 version = "0.1.0"
 dependencies = [
  "bzip2",
+ "fio-game",
  "fio-json",
  "getrandom",
  "lzma-rust2",
