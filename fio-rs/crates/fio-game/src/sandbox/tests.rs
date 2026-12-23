@@ -303,6 +303,11 @@ fn malformed_and_cut_short_modules_are_refused() {
     }
     let after_the_end = [&whole[..], b"\0asm"].concat();
     refused(&after_the_end);
+    // One function, with operators after its end: wasmi 2.0.6 panics on it,
+    // and must not be given it.
+    let after_a_function =
+        b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x0a\x06\x01\x04\0\x0b\x01\x0b";
+    assert!(refused(after_a_function).contains("not a valid WebAssembly module"));
 }
 
 // --- What stops a module ---
@@ -799,7 +804,16 @@ fn numbers_that_are_not_finite_do_not_reach_fio() {
     let set = |value: &str| {
         format!("(call $set_property {FIRST} (i32.const 0) (i32.const 1) (i32.const 300) (i32.const {}))", value.len())
     };
-    for bad in ["NaN", "inf", "-infinity", "1e999", "1, 2, nan", "0 inf 0"] {
+    for bad in [
+        "NaN",
+        "inf",
+        "-infinity",
+        "1e999",
+        "1, 2, nan",
+        "0 inf 0",
+        "0;nan",
+        "[1.0,-inf]",
+    ] {
         let data = format!(r#"{} (data (i32.const 300) "{bad}")"#, first());
         assert_eq!(answer(&mut host, &data, &set(bad)), 0, "{bad}");
     }
@@ -988,7 +1002,7 @@ fn an_event_and_a_state_arrive_whole() {
         &mut host,
         &Event::Key {
             player: "!player".into(),
-            key: "g".into(),
+            key: "G".into(),
             down: false,
         },
     );
@@ -1218,6 +1232,83 @@ fn fuzz(rounds: u32, mut seed: u64) {
     );
 }
 
+/// Every import with arguments of every sort, by chance from a fixed seed:
+/// it goes on, or it stops for a reason that is its own.
+#[test]
+fn calls_with_any_arguments_do_no_harm() {
+    const WHOLE: [&str; 14] = [
+        "0",
+        "1",
+        "2",
+        "3",
+        "8",
+        "36",
+        "255",
+        "4096",
+        "4097",
+        "65500",
+        "65536",
+        "-1",
+        "2147483647",
+        "-2147483648",
+    ];
+    const NUMBERS: [&str; 8] = ["0", "-1", "0.5", "1e6", "1e300", "nan", "-inf", "5e-324"];
+    let mut seed = 0x6a09_e667u32;
+    let mut next = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % below
+    };
+    let imports: Vec<(&str, Vec<&str>)> = IMPORTS
+        .lines()
+        .filter_map(|line| line.split_once("(func $"))
+        .map(|(_, rest)| {
+            let name = rest.split([' ', ')']).next().unwrap();
+            let types = rest
+                .split_once("(param ")
+                .map_or("", |(_, p)| p.split(')').next().unwrap());
+            (name, types.split_whitespace().collect())
+        })
+        .collect();
+    assert_eq!(imports.len(), calls::NAMES.len());
+    let (mut stopped, mut went_on) = (0, 0);
+    for _ in 0..400 {
+        let mut body = String::new();
+        for _ in 0..6 {
+            let (name, types) = &imports[next(imports.len())];
+            body += &format!("(drop (call ${name}");
+            for ty in types {
+                let from = if *ty == "i32" {
+                    &WHOLE[..]
+                } else {
+                    &NUMBERS[..]
+                };
+                body += &format!(" ({ty}.const {})", from[next(from.len())]);
+            }
+            body += "))";
+        }
+        let mut game = sandbox(&format!(
+            r#"{} (func (export "fio_start") {body}) (func (export "fio_save") (result i64) {body} (i64.const 0))"#,
+            first()
+        ));
+        let mut host = MockHost::with_monsters(3);
+        game.start(&mut host);
+        game.save();
+        match game.take_fault() {
+            Some(fault) => {
+                assert!(fault.contains("outside its memory"), "{fault}: {body}");
+                stopped += 1;
+            }
+            None => went_on += 1,
+        }
+        for call in &host.calls {
+            assert!(!call.contains("NaN") && !call.contains("inf"), "{call}");
+        }
+    }
+    assert!(stopped > 20 && went_on > 5, "{stopped} {went_on}");
+}
+
 /// The SDK names every call, and no other.
 #[test]
 fn the_sdk_has_every_call() {
@@ -1276,7 +1367,7 @@ fn the_sdks_example_plays() {
     game.event(&mut host, &died);
     assert_eq!(host.log[2], "Kills: 2");
     assert_eq!(game.before_hit(&hit(10.0)), 10.0);
-    game.event(&mut host, &key("g"));
+    game.event(&mut host, &key("G"));
     assert_eq!(game.before_hit(&hit(10.0)), 5.0);
     let state = game.save();
     assert_eq!(state, 2u32.to_le_bytes());
@@ -1329,12 +1420,24 @@ fn measure() {
             (i32.store (i32.and (local.get $x) (i32.const 0x3fffffc)) (local.get $x)) (br $l)"),
         ("fills", "(memory.fill (i32.const 0) (i32.const 1) (i32.const 0x3ffffff)) (br $l)"),
         ("small fills", "(memory.fill (i32.const 0) (i32.const 1) (i32.const 15)) (br $l)"),
+        ("big frames", "(call $wide) (br $l)"),
+        ("parameters", "(call $many PARAMS) (br $l)"),
+        ("growing", "(drop (memory.grow (i32.const 1))) (drop (memory.grow (i32.const 0))) (br $l)"),
+        ("copies", "(memory.copy (i32.const 1) (i32.const 33554432) (i32.const 0x1fffffe)) (br $l)"),
+        ("finds", "(drop (call $find (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 1000))) (br $l)"),
+        ("places", "(drop (call $positions (i32.const 0) (i32.const 1000) (i32.const 8000))) (br $l)"),
+        ("rays", "(drop (call $ray (i32.const 0) (i32.const 0) (i32.const 0))) (br $l)"),
         ("time", "(drop (call $time)) (br $l)"),
         ("names", "(drop (call $object (i32.const 0) (i32.const 200))) (br $l)"),
     ] {
         let mut game = sandbox(&format!(
-            r#"(func $leaf) (func (export "fio_start") (drop (memory.grow (i32.const 1023))))
-            (func (export "fio_tick") (param f64) (local $x i32) (local $f f64) (loop $l {body}))"#
+            r#"(func $leaf) (func $wide (local {}))  (func $many (param {}))
+            (func (export "fio_start") (drop (memory.grow (i32.const {}))))
+            (func (export "fio_tick") (param f64) (local $x i32) (local $f f64) (loop $l {}))"#,
+            "i64 ".repeat(10_000),
+            "i64 ".repeat(32),
+            if what == "growing" { 1 } else { 1023 },
+            body.replace("PARAMS", &"(i64.const 7) ".repeat(32)),
         ));
         game.start(&mut host);
         let begun = Instant::now();

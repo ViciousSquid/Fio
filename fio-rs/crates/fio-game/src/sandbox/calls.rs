@@ -284,12 +284,13 @@ fn sensible(number: f64) -> bool {
 }
 
 /// Whether `value` is, or has among its numbers, one that is not finite: a
-/// property or a parameter so written would be read as one.
+/// property or a parameter so written would be read as one. Whatever stands
+/// between numbers (commas, spaces, brackets) is taken to.
 fn unsound(value: &str) -> bool {
     let mut parts = value
-        .split([',', ' '])
+        .split(|c: char| !c.is_alphanumeric() && !"+-._".contains(c))
         .filter(|p| !p.is_empty())
-        .map(|p| p.trim().parse::<f64>());
+        .map(str::parse::<f64>);
     let mut any = false;
     parts.all(|n| {
         n.is_ok_and(|n| {

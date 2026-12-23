@@ -36,12 +36,18 @@ All are optional.
 | `start(fio)` | Play began. |
 | `tick(fio, dt)` | Once a tick, after its events. |
 | `output(fio, source, output, value, activator)` | An output fired that was listened to. |
-| `key(fio, player, key, down)` | A key of Player Start's `game_keys` went down or up. |
+| `key(fio, player, key, down)` | A key went down or up; see Keys below. |
 | `before_hit(hit) -> f64` | The damage to do instead: 0 for none, below 0 heals. Only with `game!(MyGame, before_hit)`. |
 | `save() -> Vec<u8>` | What a saved game is to keep. |
 | `load(fio, state)` | That given back to a new game, in place of `start`. |
 
 `before_hit` and `save` have no `fio`: they answer from what the game remembers.
+
+### Keys
+
+The map's primary Player Start must list a key in its `game_keys` (`G, Tab`), or the game is never told of it. A key's
+name comes to `key` written one way, whatever the list has: letters are capitals (`"G"`), and others are as `"Tab"`,
+`"PageUp"` and `"Mouse1"`.
 
 ## What a game may ask
 

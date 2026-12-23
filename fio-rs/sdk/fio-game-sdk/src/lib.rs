@@ -100,7 +100,9 @@ pub trait Game: Default + 'static {
     /// An output fired, of those asked for with [`Fio::listen`].
     fn output(&mut self, fio: &Fio, source: Object, output: &str, value: &str, activator: Object) {}
 
-    /// A key of Player Start's `game_keys` went down or up.
+    /// A key went down or up: one that the map's Player Start lists in its
+    /// `game_keys`. Letters are capitals (`G`); others are as `Tab`, `PageUp`
+    /// and `Mouse1`.
     fn key(&mut self, fio: &Fio, player: Object, key: &str, down: bool) {}
 
     /// The damage to do instead of `hit.damage`: 0 for none, below 0 heals.

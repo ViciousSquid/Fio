@@ -1,6 +1,6 @@
 //! The smallest useful game: monsters near the player follow; blows on the
-//! player are halved while the key `g` is held; the kills are counted, and
-//! kept in a saved game.
+//! player are halved while the key `G` is held (the map's Player Start has to
+//! list it in `game_keys`); the kills are counted, and kept in a saved game.
 
 use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Object};
 
@@ -61,7 +61,7 @@ impl Game for Hello {
     }
 
     fn key(&mut self, _fio: &Fio, _player: Object, key: &str, down: bool) {
-        if key == "g" {
+        if key == "G" {
             self.guarding = down;
         }
     }

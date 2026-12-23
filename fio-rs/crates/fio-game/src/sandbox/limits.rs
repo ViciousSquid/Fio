@@ -1,6 +1,6 @@
 //! How much a game's code may have and do. One unit of fuel is one
 //! WebAssembly instruction, 2 to 4 ns on a desktop (the `measure` test), and
-//! up to 15 ns for the slowest that can be found: reads all over its memory.
+//! up to 20 ns for the slowest that can be found: reads all over its memory.
 //! A call to Fio is charged what it costs Fio, by the same measure.
 
 /// A module's bytes: what a big Rust game is, several times over. Compiling
@@ -10,7 +10,7 @@ pub const MODULE_BYTES: usize = 4 << 20;
 pub const CODE_BYTES: usize = 2 << 20;
 /// Functions, imports, and the other lists of a module. Each is held in
 /// tables by the interpreter, so a list must not be long for few bytes. The
-/// slowest module found within all of these takes 0.2 s.
+/// slowest module found within all of these takes 0.3 s.
 pub const FUNCTIONS: u32 = 10_000;
 pub const TYPES: u32 = 2_000;
 pub const IMPORTS: u32 = 64;
@@ -27,7 +27,8 @@ pub const BLOCK_DEPTH: u32 = 2_000;
 pub const VALUES: u32 = 500;
 
 /// Its memory, of which there is one: 64 MB. Asking for more fails as it does
-/// on a full machine, which in Rust is a panic.
+/// on a full machine, which in Rust is a panic. (While it grows, up to twice
+/// that may be set aside for it.)
 pub const MEMORY_BYTES: usize = 64 << 20;
 /// Its one table (of functions to call by number).
 pub const TABLE_ITEMS: usize = 20_000;
@@ -37,7 +38,7 @@ pub const TABLE_ITEMS: usize = 20_000;
 pub const CALL_DEPTH: usize = 1_000;
 pub const STACK_BYTES: usize = 1 << 20;
 
-/// Fuel for a tick: 40 to 80 ms, and 0.3 s at the very worst, so far more
+/// Fuel for a tick: 40 to 80 ms, and 0.4 s at the very worst, so far more
 /// than a tick at 60 Hz has: it is what stops a game that hangs, not what
 /// keeps one fast. All the calls of one tick share it, so a thousand events
 /// cannot cost a thousand budgets.
