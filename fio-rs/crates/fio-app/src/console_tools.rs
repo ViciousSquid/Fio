@@ -315,6 +315,13 @@ impl App {
         true
     }
 
+    /// Whether `k` as pressed now is one of [`Self::play_setting_key`]'s.
+    pub(crate) fn is_setting_key(&self, k: KeyCode) -> bool {
+        let names = self.press_names(k);
+        let keys = &self.ui.settings.prefs.keys;
+        [&keys.play_mode, &keys.cycle_renderer, &keys.toggle_wireframe, &keys.sysmon, &keys.console].iter().any(|key| names.contains(key))
+    }
+
     /// What a press of `k` with the modifiers held is called.
     pub(crate) fn press_names(&self, k: KeyCode) -> Vec<String> {
         let Some(key) = code_name(k) else { return Vec::new() };
@@ -781,7 +788,7 @@ fn egui_press(key: Key, m: egui::Modifiers) -> Vec<String> {
 
 /// The Qt name of a physical key (a US keyboard's), for Play, where keys go
 /// by position. None: a modifier, or a key Qt has no short name for.
-fn code_name(k: KeyCode) -> Option<String> {
+pub(crate) fn code_name(k: KeyCode) -> Option<String> {
     let debug = format!("{k:?}");
     if let Some(letter) = debug.strip_prefix("Key").or_else(|| debug.strip_prefix("Digit")) {
         return Some(letter.to_string());
