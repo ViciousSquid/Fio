@@ -3297,3 +3297,7 @@ screen with it pinned was looked at.
 
 **The player's back (owner, 2026-12-23):** a player who looks like the Default human wears no backpack; the monster keeps his.
 `Look::picture` asks for `human/no_pack/...` in views 4 to 6, read from `human/custom/no_pack` (`monster_looks.rs`).
+
+**The Default human's pictures (owner, 2026-12-23):** in `human/custom`: the hood (`helmet_variant2`) redrawn as part of the suit,
+in the body's pixels; gloves to the forearm and clean arms, made again from the Brute's; no white rim on the muzzle flash; the
+player's back (`no_pack`) without the blotches. The overhead pictures are as they were. Brute and Hazmat still have the old hood.
