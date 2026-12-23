@@ -57,6 +57,7 @@
 ## Formats
 
 - [Map format (.json)](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)) — map version 5
+- [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) — a game's own code, in a sandbox
 - [`.fiopak` archive](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) — portable worlds
 - [settings.ini Reference](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference) — every setting Fio reads
 

@@ -503,9 +503,9 @@ fn bend(mesh: &Mesh, scene: &Scene, a: P3, b: P3, at: P3) -> Option<P3> {
     }
     let side = [-(b[2] - a[2]) / flat, (b[0] - a[0]) / flat];
     let up = mesh.step_up + 1.0;
-    for i in 1..=10 {
+    for i in 1..=20 {
         for sign in [1.0, -1.0] {
-            let d = sign * f64::from(i) * 32.0;
+            let d = sign * f64::from(i) * 16.0;
             let mut p = [at[0] + side[0] * d, at[1], at[2] + side[1] * d];
             if !mesh.flies() {
                 let Some(y) = scene.floor(p, up) else { continue };

@@ -388,7 +388,8 @@ Both renderers draw terrain. Under a sky the [Advanced renderer](https://github.
 |---|---|
 | The player | Stands on the surface when the terrain is **Solid**. There is no sideways collision with steep ground |
 | Physics bodies ([Physics](https://github.com/ViciousSquid/Fio/wiki/Physics)) | Rest on the same surface |
-| Monsters, shots and projectiles | Do not test against the terrain |
+| Monsters | *New in 4.0.* Stand on the surface when the terrain is **Solid**, and walk up and down it. They climb what the player can stand on; steeper ground stops them as a wall does |
+| Shots and projectiles | Do not test against the terrain |
 
 *In 4.0* collision always uses the exact height function; 3.6 used the grid it had drawn, which could be coarser.
 

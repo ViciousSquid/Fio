@@ -164,7 +164,7 @@ Typed key/value state shared by `store_name` across worlds, with arithmetic, com
 
 | | |
 | :--- | :--- |
-| Properties | `store_name` (the entity name), `initial_data` (`{}`), optional `capacity` (25) |
+| Properties | `store_name` (the entity name), `initial_data` (`{}`), optional `capacity` (100) |
 | Inputs | `SetValue`, `GetValue`, `ClearKey`, `ClearAll`, `CopyFrom`, `CopyValue`, `Increment`, `Decrement`, `Add`, `Subtract`, `Multiply`, `Divide`, `Min`, `Max`, `Clamp`, `Toggle`, `Compare`, `Exists`, `Missing`, `TestValue`, `SetObjectValue`, `GetObjectValue`, `ClearObjectState` |
 | Outputs | `OnValueSet`, `OnValueChanged`, `OnValueRead`, `OnValueCleared`, `OnKeyCleared`, `OnStoreFull`, `OnKeyNotFound`, `OnTrue`, `OnFalse`, `OnCompareTrue`, `OnCompareFalse` |
 

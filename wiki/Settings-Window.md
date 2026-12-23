@@ -10,11 +10,19 @@ A row marked *saved only* keeps your choice in `settings.ini`, but Fio 4.0 does 
 
 | Button | What it does |
 |---|---|
-| **Apply & Restart** | Saves the settings and the layout, and restarts Fio. Unsaved map changes get the usual Save / Discard / Cancel question. |
-| **OK** | Saves the settings and applies the ones that can change while Fio runs (see [When a change takes effect](#when-a-change-takes-effect)). |
+| **OK** | Saves the settings and applies them at once. *In 4.0* nothing needs a restart, so there is no Apply & Restart button (see [When a change takes effect](#when-a-change-takes-effect)). |
 | **Cancel** | Closes the window without saving. **Esc** does the same. |
 
 ## Editor tab
+
+### Layout (*new in 4.0*)
+
+| Choice | What it does |
+|---|---|
+| **Hammer-inspired** | The 3D, Top, Front and Side views at once in a square, each a panel of its own, which can float separately. Properties and the Asset Browser stand to their right. |
+| **Radiant-inspired** | One 2D view, with Top, Side and Front tabs. The default. |
+
+Key: `[View] layout_2d` (`hammer` or `radiant`).
 
 ### Autosave
 
@@ -52,15 +60,6 @@ One list: **Property Editor**, **Toolbar**, **Both** or **None**. Which parts of
 | **Show connection lines** | I/O connection lines in the editor's 2D and 3D views (also `F12` and **View > Connection Links**). | `[Display] show_connections` |
 | **Locked items not selectable** | Locked objects cannot be selected in the 2D views. | `[Display] locked_not_selectable_2d` |
 
-### Layout (*new in 4.0*)
-
-| Choice | What it does |
-|---|---|
-| **Hammer-inspired** | Top, Side and Front are each a window of their own, which can float separately. |
-| **Radiant-inspired** | One 2D view, with Top, Side and Front tabs. The default. |
-
-Key: `[View] layout_2d` (`hammer` or `radiant`).
-
 ### Cache (*new in 4.0*)
 
 **Load textures and models before a map opens** (`[Editor] preload_assets`, on by default): the splash, or the loading panel, stays until everything the map uses is ready (a minute at most). Off, the map opens at once, and textures and models load as they are seen: a picture not ready yet is a question mark. Turn it off for very large maps, or very large textures.
@@ -72,11 +71,11 @@ Shows how much the thumbnail and material caches take on disk. **Clear Cache** e
 | Control | What it does | Key |
 |---|---|---|
 | **Show FPS Counter** | Frames per second in the 3D view. | `[Display] show_fps` |
-| **Always Show System Monitor (F3)** | Shows [SysMon](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) at start-up. | `[Display] always_show_sysmon` |
-| **Enable High DPI Scaling** | The editor follows the screen's own scale. *In 4.0* it needs no restart. | `[Display] high_dpi_scaling` |
+| **Always Show System Monitor (F3)** | Shows [SysMon](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)), from when it is ticked and at every start. | `[Display] always_show_sysmon` |
+| **Enable High DPI Scaling** | The editor follows the screen's own scale. | `[Display] high_dpi_scaling` |
 | **Large Toolbar Buttons** | Bigger toolbar buttons. | `[Display] big_toolbar_buttons` |
-| **UI Font Size:** (8–24) | The size of the editor's text. Needs a restart. | `[Display] font_size` |
-| **UI Scale:** | The size of everything in the editor, 50–200%. **Auto** is 100%. *In 4.0* it needs no restart. | `[Display] ui_scale` |
+| **UI Font Size:** (8–24) | The size of the editor's text. | `[Display] font_size` |
+| **UI Scale:** | The size of everything in the editor, 50–200%. **Auto** is 100%. | `[Display] ui_scale` |
 | **Animate Connection Lines (Moving Arrows)** | Arrows travel along the connection lines. | `[Display] animate_connections` |
 
 **Advanced Graphics Settings...** goes to the Advanced tab.
@@ -110,6 +109,8 @@ Shows how much the thumbnail and material caches take on disk. **Clear Cache** e
 Music is what plays from `assets/music`; everything else is sound. The pause menu's **Options** set the same two values.
 
 **Launch packages in editor mode** (`[Kiosk] launch_in_editor`): a [package](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) that is opened stays in the editor instead of starting as a game.
+
+**Run games' own code** (`[Settings] run_game_code`, on; *new in 4.0*): a game's [own code](https://github.com/ViciousSquid/Fio/wiki/Game-Code) runs in Play, in its sandbox. Off, no game's code is run, and the console says so.
 
 ## Mouse tab
 
@@ -156,9 +157,7 @@ How weapon pickups look in the world.
 
 ## When a change takes effect
 
-After **OK**, these apply at once: the renderer and anisotropy, V-Sync, UI scale and high DPI, the 2D layout, large toolbar buttons, the 3D view and tooltip choices, gore, locked items, the HUD and FPS counter, the pickup look, the audio volumes, autosave, and the kiosk window if kiosk mode is running.
-
-The UI font size and Invert Mouse Look are read when Fio starts, so use **Apply & Restart** for them.
+Everything applies as soon as you press **OK**; nothing needs a restart. **Physics** and **Restore the world when leaving Play** count from the next Play.
 
 ## Source
 

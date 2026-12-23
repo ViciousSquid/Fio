@@ -21,7 +21,7 @@ fn thing(kind: &str, id: &str, pos: P3, more: &str) -> String {
 
 /// A person of the usual size with its feet at `at`.
 fn person(id: &str, at: P3, more: &str) -> String {
-    thing("monster", id, [at[0], at[1] + 96.0, at[2]], &format!(r#","monster_type":"human","sprite_width":128,"sprite_height":192,"health":100,"damage":0,"awake":true{more}"#))
+    thing("monster", id, [at[0], at[1] + 96.0, at[2]], &format!(r#","monster_type":"human","sprite_width":128,"sprite_height":192,"health":100,"damage":0,"wake_on_sight":false{more}"#))
 }
 
 fn world(player: P3, brushes: &[String], things: &[String]) -> World {
@@ -74,6 +74,11 @@ fn near(a: P3, b: P3, by: f64) -> bool {
     (a[0] - b[0]).hypot(a[2] - b[2]) <= by && (a[1] - b[1]).abs() <= 24.0
 }
 
+/// Its `OnTrigger` goes to `target`.
+fn relay(target: &str, input: &str) -> String {
+    format!(r#"{{"type":"logicrelay","pos":[0,900,0],"io_connections":[{{"output":"OnTrigger","target":"{target}","input":"{input}","parameter":"","delay":0,"fire_once":false}}],"properties":{{"id":"relay","name":"relay"}}}}"#)
+}
+
 const FAR: P3 = [1900.0, 0.0, 1900.0];
 
 /// A wall across x = 0 with a gap 80 wide at z = 600.
@@ -86,7 +91,7 @@ fn round_the_wall() -> Navigation {
     mesh(&[[-300.0, 0.0, 0.0], [-100.0, 0.0, 600.0], [100.0, 0.0, 600.0], [300.0, 0.0, 0.0]], &[(0, 1, W, ""), (1, 2, W, ""), (2, 3, W, "")])
 }
 
-const TO: &str = r#","walk_to":"400 0 0""#;
+const TO: &str = r#","non_hostile":true,"walk_to":"400 0 0""#;
 
 #[test]
 fn it_goes_round_a_wall_only_by_a_mesh() {
@@ -119,7 +124,7 @@ fn a_clear_way_is_walked_straight() {
 
 #[test]
 fn whose_row_says_none_goes_without() {
-    let none = r#","walk_to":"400 0 0","navigation":"none""#;
+    let none = r#","non_hostile":true,"walk_to":"400 0 0","navigation":"none""#;
     let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], none)]);
     let mut s = play(&mut w, Some(&round_the_wall()));
     run(&mut s, &mut w, 30.0);
@@ -149,7 +154,7 @@ fn the_threads_make_no_difference() {
 #[test]
 fn a_patrol_keeps_its_stops() {
     let stop = |id: &str, x: f64, next: &str| thing("pathnode", id, [x, 32.0, 0.0], &format!(r#","next_node":"{next}","radius":48,"wait_time":1"#));
-    let walks = r#","patrol":true,"patrol_target":"A","patrol_mode":"loop""#;
+    let walks = r#","non_hostile":true,"patrol":true,"patrol_target":"A","patrol_mode":"loop""#;
     let mut w = world(FAR, &wall(), &[person("m", [-500.0, 0.0, 0.0], walks), stop("A", -400.0, "B"), stop("B", 400.0, "C"), stop("C", 400.0, "")]);
     let row = w.things.row(at(&w, "C")).unwrap();
     let c = w.things.handle(row);
@@ -167,7 +172,7 @@ fn a_patrol_keeps_its_stops() {
 #[test]
 fn a_chase_goes_round_too() {
     let go = |nav: Option<&Navigation>| {
-        let mut w = world([300.0, 0.0, 300.0], &wall(), &[person("m", [-300.0, 0.0, 300.0], "")]);
+        let mut w = world([300.0, 0.0, 300.0], &wall(), &[person("m", [-300.0, 0.0, 300.0], r#","awake":true"#)]);
         let mut s = play(&mut w, nav);
         run(&mut s, &mut w, 15.0);
         feet(&w, "m")
@@ -204,7 +209,7 @@ fn doors_are_opened_and_keys_asked_for() {
     assert!(locked[0] < 0.0 && locked[2] < 400.0, "it does not even go there: {locked:?}");
     let red = r#","door_needs_key":true,"door_key_name":"red_key""#;
     assert!(go(red, "")[0] < 0.0);
-    let p = go(red, r#","inventory":true,"items":{"red_key":1}"#);
+    let p = go(red, r#","inventory_enabled":true,"inventory":{"red_key":1}"#);
     assert!(there(p), "{p:?}");
 }
 
@@ -222,7 +227,7 @@ fn by_the_lift() -> Navigation {
     mesh(&[[-300.0, 0.0, 0.0], [-96.0, 0.0, 0.0], [160.0, 200.0, 0.0], [500.0, 200.0, 0.0]], &[(0, 1, Walk, ""), (1, 2, Mover, "lift"), (2, 3, Walk, "")])
 }
 
-const UP: &str = r#","walk_to":"600 200 0""#;
+const UP: &str = r#","non_hostile":true,"walk_to":"600 200 0""#;
 
 #[test]
 fn it_waits_for_a_lift_rides_and_gets_off() {
@@ -238,17 +243,42 @@ fn it_waits_for_a_lift_rides_and_gets_off() {
     assert!(s.take_nav().stuck.is_empty());
 }
 
+/// Saved while it rides, and put back into a new session: it goes on.
+#[test]
+fn a_save_keeps_a_ride() {
+    let nav = by_the_lift();
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&nav));
+    while !(40.0..160.0).contains(&feet(&w, "m")[1]) {
+        run(&mut s, &mut w, 0.1);
+        assert!(s.ticks < 3000, "it rides some time");
+    }
+    let (at_save, saved) = (feet(&w, "m"), s.capture_save(&w, "maps/x.json", "now"));
+    let mut w = world(FAR, &ledge(), &[person("m", [-400.0, 0.0, 0.0], UP)]);
+    let mut s = play(&mut w, Some(&nav));
+    s.restore_save(&mut w, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+    assert_eq!(feet(&w, "m"), at_save);
+    let mut before = at_save[1];
+    for _ in 0..200 {
+        run(&mut s, &mut w, 0.1);
+        let y = feet(&w, "m")[1];
+        assert!(y > before - 60.0, "it does not fall: {before} {y}");
+        before = y;
+    }
+    assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
 #[test]
 fn a_stopped_lift_is_no_way() {
     let mut brushes = ledge();
     brushes[1] = brushes[1].replace(r#""start_on":true"#, r#""start_on":false"#);
-    let mut w = world(FAR, &brushes, &[person("m", [-400.0, 0.0, 200.0], UP)]);
+    let mut w = world(FAR, &brushes, &[person("m", [-400.0, 0.0, 200.0], UP), relay("lift", "Enable")]);
     let mut s = play(&mut w, Some(&by_the_lift()));
     run(&mut s, &mut w, 8.0);
     assert!(feet(&w, "m")[1] < 1.0);
     // A wire starts it.
-    let lift = w.brushes.handle((0..w.brushes.len()).find(|&r| &*w.brushes.ids[r] == "lift").unwrap());
-    w.set_brush_property(lift, "start_on", Value::Bool(true));
+    let relay = at(&w, "relay");
+    s.fire_thing_output(&mut w, relay, "OnTrigger");
     run(&mut s, &mut w, 40.0);
     assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
 }
@@ -264,7 +294,7 @@ fn it_is_carried_across() {
     ];
     use LinkKind::{Mover, Walk};
     let nav = mesh(&[[-600.0, 400.0, 0.0], [-350.0, 400.0, 0.0], [350.0, 400.0, 0.0], [600.0, 400.0, 0.0]], &[(0, 1, Walk, ""), (1, 2, Mover, "raft"), (2, 3, Walk, "")]);
-    let mut w = world(FAR, &brushes, &[person("m", [-700.0, 400.0, 0.0], r#","walk_to":"700 400 0""#), stop("P", -226.0, "Q"), stop("Q", 226.0, "P")]);
+    let mut w = world(FAR, &brushes, &[person("m", [-700.0, 400.0, 0.0], r#","non_hostile":true,"walk_to":"700 400 0""#), stop("P", -226.0, "Q"), stop("Q", 226.0, "P")]);
     let mut s = play(&mut w, Some(&nav));
     let mut way = Vec::new();
     for _ in 0..80 {
@@ -273,6 +303,17 @@ fn it_is_carried_across() {
     }
     assert!(near(feet(&w, "m"), [700.0, 400.0, 0.0], 40.0), "{way:?}");
     assert!(way.iter().all(|p| p[1] > 390.0), "it never fell: {way:?}");
+}
+
+#[test]
+fn it_drops_from_a_ledge() {
+    let mut nav = mesh(&[[500.0, 200.0, 0.0], [160.0, 200.0, 0.0], [-100.0, 0.0, 0.0]], &[(0, 1, LinkKind::Walk, ""), (1, 2, LinkKind::Drop, "")]);
+    nav.meshes[0].links[1].one_way = true;
+    let down = r#","non_hostile":true,"walk_to":"-400 0 0""#;
+    let mut w = world(FAR, &ledge()[..1], &[person("m", [600.0, 200.0, 0.0], down)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 20.0);
+    assert!(near(feet(&w, "m"), [-400.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
 }
 
 #[test]
@@ -301,20 +342,18 @@ fn wires_switch_links() {
     let mut nav = round_the_wall();
     let link = nav.meshes[0].links[1].id.clone();
     nav.meshes[0].links[1].on = false;
-    let relay = format!(r#"{{"type":"logicrelay","pos":[0,900,0],"io_connections":[{{"output":"OnTrigger","target":"{link}","input":"Enable","parameter":"","delay":0,"fire_once":false}}],"properties":{{"id":"relay","name":"relay"}}}}"#);
-    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO), relay]);
+    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO), relay(&link, "Enable")]);
     let mut s = play(&mut w, Some(&nav));
     s.gameplay.state.log = Some(Vec::new());
     run(&mut s, &mut w, 10.0);
     assert!(feet(&w, "m")[2] < 400.0);
-    let start = s.capture_save(&w, "maps/x.json", "now");
+    assert!(s.monsters.ai.save_navigation(&w, Some(&nav)).is_empty(), "nothing was switched");
     let relay = at(&w, "relay");
     s.fire_thing_output(&mut w, relay, "OnTrigger");
     run(&mut s, &mut w, 30.0);
     assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{:?} {:?}", feet(&w, "m"), s.gameplay.state.log);
-    let text = |m: &fio_json::Map| fio_json::dumps(&Value::Object(m.clone()), &Default::default());
-    assert!(!text(&start).contains(&link), "nothing was switched");
-    assert!(text(&s.capture_save(&w, "maps/x.json", "now")).contains(&link), "a save has what is");
+    let saved = s.monsters.ai.save_navigation(&w, Some(&nav));
+    assert_eq!(saved.get("switched").and_then(|m| m.get(&link)), Some(&Value::Bool(true)), "a save has what is");
 }
 
 #[test]
@@ -347,10 +386,10 @@ fn a_walk_is_recorded() {
     let mut s = play(&mut w, None);
     assert!(s.nav_record(Some("Nobody")).is_err());
     s.nav_record(Some("people")).unwrap();
-    let mut walk = |s: &mut PlaySession, w: &mut World, turn: f64, seconds: f64| {
+    let walk = |s: &mut PlaySession, w: &mut World, turn: f64, seconds: f64| {
         s.players.body.angle += turn;
         for _ in 0..(seconds * 60.0) as usize {
-            s.step(w, &TickInput { forward: true, ..Default::default() });
+            s.step(w, &TickInput { keys: fio_sim::input::Keys::W, ..Default::default() });
         }
     };
     for turn in [0.0, 90.0, 90.0, 90.0] {
@@ -363,6 +402,6 @@ fn a_walk_is_recorded() {
     let m = &nav.meshes[0];
     assert!(nodes >= 4 && links >= nodes, "a square, closed: {:?} {told:?}", m.nodes.iter().map(|n| n.pos).collect::<Vec<_>>());
     assert!(told.is_some_and(|t| t.text.contains("loop")));
-    assert!(m.nodes.iter().all(|n| n.pos[1].abs() < 2.0), "on the floor");
+    assert!(m.nodes.iter().all(|n| n.pos[1].abs() < 2.0), "on the floor: {:?}", m.nodes);
     assert!(s.take_nav().recorded.is_none());
 }
