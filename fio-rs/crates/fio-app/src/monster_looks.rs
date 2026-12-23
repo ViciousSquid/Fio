@@ -192,9 +192,9 @@ impl Look {
     }
 
     /// The look from in front, `size` across and down, for a window: the
-    /// whole figure, or only the head.
-    pub fn portrait(&self, root: &std::path::Path, size: [u32; 2], head_only: bool) -> Option<RgbaImage> {
-        let path = self.picture("idle_1");
+    /// whole figure, or only the head. `pose`: "idle", or a step ("walk_2").
+    pub fn portrait(&self, root: &std::path::Path, pose: &str, size: [u32; 2], head_only: bool) -> Option<RgbaImage> {
+        let path = self.picture(&format!("{pose}_1"));
         let from = parts(&path);
         let body = std::fs::read(root.join(&from.body)).ok()?;
         let head = from.head.and_then(|(p, up)| Some((std::fs::read(root.join(p)).ok()?, up)));
@@ -275,7 +275,10 @@ mod tests {
                 looks += 1;
                 let look = Look::new(variant, helmet, "#336699");
                 assert_eq!((look.variant, look.helmet), (variant, *helmet));
-                assert!(look.portrait(&root, [64, 96], false).is_some());
+                assert!(look.portrait(&root, "idle", [64, 96], false).is_some());
+                for n in 1..=4 {
+                    assert!(look.portrait(&root, &format!("walk_{n}"), [64, 96], false).is_some());
+                }
                 let still = |v: u8, pose: &str| format!("{pose}_{v}");
                 let views = (1..=8).flat_map(|v| [still(v, "idle"), still(v, "shoot"), still(v, "walk_2"), still(v, "shoot_walk_4")]);
                 for name in views.chain(["dead", "top_idle", "top_shoot", "top_walk_3", "top_shoot_walk_1"].map(String::from)) {

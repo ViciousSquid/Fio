@@ -97,7 +97,7 @@ const AIM_REACH: f64 = 8192.0;
 
 /// `walk_fps`, `move_epsilon` (units a tick) and `shoot_hold` of the
 /// Overhead sprite's `SpriteController`.
-const WALK_FPS: f64 = 6.0;
+pub const WALK_FPS: f64 = 6.0;
 const MOVE_EPSILON: f64 = 0.75;
 const SHOOT_HOLD: f64 = 0.18;
 

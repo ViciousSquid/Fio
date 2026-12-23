@@ -552,12 +552,18 @@ pub fn slider(ui: &mut Ui, r: Rect, id: Id, v: &mut i64) -> Response {
 /// with the accent, its text white and bold.
 pub fn button(ui: &mut Ui, r: Rect, id: Id, text: &str, default: bool) -> Response {
     let q = p();
+    button_in(ui, r, id, text, default, [q.accent, q.accent_hover])
+}
+
+/// `button`, the default one filled with these: at rest, and under the pointer.
+pub fn button_in(ui: &mut Ui, r: Rect, id: Id, text: &str, default: bool, [fill, over]: [Color32; 2]) -> Response {
+    let q = p();
     let resp = ui.interact(r, id, Sense::click());
     let down = resp.is_pointer_button_down_on();
     let painter = ui.painter();
     let fill = match (default, down, resp.hovered()) {
-        (true, _, true) => q.accent_hover,
-        (true, _, _) => q.accent,
+        (true, _, true) => over,
+        (true, _, _) => fill,
         (false, true, _) => q.field_down,
         (false, _, true) => q.field_hover,
         _ => q.field,

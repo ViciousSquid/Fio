@@ -43,7 +43,7 @@ pub(crate) struct SettingsWin {
     /// Whose character the Appearance tab shows, and its pictures: four
     /// characters, then three helmets, each with the look it shows.
     player: usize,
-    looks: [Option<(Look, egui::TextureHandle)>; 7],
+    looks: [Option<(Look, egui::TextureHandle)>; 11],
     prompt: Option<Prompt>,
 }
 
@@ -764,10 +764,23 @@ fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     b.check(c, "Controls", "middle_click_drag");
 }
 
-/// One picture to choose by, its name under it. Whether it was clicked.
-fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::TextureHandle>, name: &str, chosen: bool) -> bool {
+/// What marks the chosen ones of a player's: orange, and Player 2's green.
+/// At rest, and under the pointer.
+fn player_colours(player: usize) -> [Color32; 2] {
+    match player {
+        0 => [qt::p().accent, qt::p().accent_hover],
+        _ => [Color32::from_rgb(0x3F, 0xA3, 0x48), Color32::from_rgb(0x4C, 0xB5, 0x55)],
+    }
+}
+
+/// One picture to choose by, its name under it; those not chosen are faint,
+/// less so under the pointer. `mark` frames the chosen. Whether it was clicked.
+fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::TextureHandle>, name: &str, chosen: bool, mark: Color32) -> bool {
     let resp = ui.interact(r, id, Sense::click());
-    let p = ui.painter();
+    let mut p = ui.painter().clone();
+    if !chosen {
+        p.multiply_opacity(if resp.hovered() { 0.85 } else { 0.65 });
+    }
     p.rect_filled(r, 0.0, Color32::from_rgb(0x55, 0x56, 0x60));
     let area = Rect::from_min_max(r.min + vec2(4.0, 4.0), r.max - vec2(4.0, 20.0));
     if let Some(t) = picture {
@@ -779,7 +792,7 @@ fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::Textur
     let font = if chosen { qt::bold(ui) } else { qt::font(ui) };
     p.text(pos2(r.center().x, r.max.y - 11.0), egui::Align2::CENTER_CENTER, name, font, Color32::WHITE);
     let (w, c) = if chosen {
-        (3.0, qt::p().accent)
+        (3.0, mark)
     } else if resp.hovered() {
         (2.0, qt::p().off_hover)
     } else {
@@ -797,19 +810,20 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     let mut r = Rows::new(inner(g), 6.0);
     let top = columns(r.row(26.0), &[Some(90.0), Some(90.0), Some(4.0), None], 4.0);
     for (i, name) in ["Player 1", "Player 2"].into_iter().enumerate() {
-        if qt::button(ui, top[i], sid(("character-player", i)), name, win.player == i).clicked() {
+        if qt::button_in(ui, top[i], sid(("character-player", i)), name, win.player == i, player_colours(i)).clicked() {
             win.player = i;
         }
     }
     qt::label(ui, top[3], "How others, mirrors and the outside cameras see you.", qt::p().note);
+    let [mark, _] = player_colours(win.player);
     let keys = Look::keys(win.player);
     let [v, h, t] = keys.map(|k| win.form.get("Appearance", k).to_string());
     let look = Look::new(&v, &h, &t);
     // A picture is made again only when what it shows changes.
-    let mut picture = |slot: usize, shown: Look, size: [u32; 2]| {
+    let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
         let slot = &mut win.looks[slot];
         if slot.as_ref().is_none_or(|(was, _)| *was != shown) {
-            *slot = shown.portrait(root, size, size[0] == size[1]).map(|img| {
+            *slot = shown.portrait(root, pose, size, size[0] == size[1]).map(|img| {
                 let size = [img.width() as usize, img.height() as usize];
                 let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
                 (shown, ui.ctx().load_texture("character", img, egui::TextureOptions::LINEAR))
@@ -817,28 +831,37 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
         }
         slot.as_ref().map(|(_, t)| t.clone())
     };
-    // The character, each in what he comes with (the chosen one as he is).
+    // The character, each in what he comes with (the chosen one as he is, and
+    // walking at the game's pace).
     let cells = columns(r.row(146.0), &[None; 3], 6.0);
     let who = |i: usize| CHARACTERS[i].0;
-    let shown = |i: usize| if who(i) == look.variant { look } else { Look { tint: look.tint, ..Look::new(who(i), "", "") } };
-    let men: Vec<_> = (0..CHARACTERS.len()).map(|i| picture(i, shown(i), [160, 240])).collect();
+    let shown = |i: usize| Look { tint: look.tint, ..Look::new(who(i), "", "") };
+    let at = ui.input(|i| i.time) * fio_sim::play_camera::WALK_FPS;
+    let step = at as usize % 4;
+    let men: Vec<_> = (0..CHARACTERS.len())
+        .map(|i| match who(i) == look.variant {
+            true => picture(7 + step, look, &format!("walk_{}", step + 1), [160, 240]),
+            false => picture(i, shown(i), "idle", [160, 240]),
+        })
+        .collect();
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(((1.0 - at.fract()) / fio_sim::play_camera::WALK_FPS).max(0.01)));
     let can = helmets_of(look.variant);
     let cells2 = columns(r.row(92.0), &[Some(92.0), Some(92.0), Some(92.0), None], 6.0);
     let mut heads = Vec::new();
     for (i, (helmet, _)) in HELMETS.iter().enumerate() {
         if can.len() > 1 && can.contains(helmet) {
-            heads.push((*helmet, picture(4 + i, Look { helmet, ..look }, [140, 140])));
+            heads.push((*helmet, picture(4 + i, Look { helmet, ..look }, "idle", [140, 140])));
         }
     }
     for (i, cell) in cells.iter().enumerate() {
-        if look_choice(ui, *cell, sid(("character", i)), men[i].as_ref(), CHARACTERS[i].1, who(i) == look.variant) {
+        if look_choice(ui, *cell, sid(("character", i)), men[i].as_ref(), CHARACTERS[i].1, who(i) == look.variant, mark) {
             win.form.set("Appearance", keys[0], who(i).to_string());
             win.form.set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
         }
     }
     for (i, (helmet, tex)) in heads.iter().enumerate() {
         let name = if *helmet == "<None>" { "No helmet" } else { helmet };
-        if look_choice(ui, cells2[i], sid(("helmet", i)), tex.as_ref(), name, *helmet == look.helmet) {
+        if look_choice(ui, cells2[i], sid(("helmet", i)), tex.as_ref(), name, *helmet == look.helmet, mark) {
             win.form.set("Appearance", keys[1], helmet.to_string());
         }
     }

@@ -284,7 +284,8 @@ looked at in both. Closed then:
   load. No map here has any.
 * **Opus in an `.ogg`**, Vorbis' floor 0 and more than eight channels are refused with a message.
 * Monsters off an overhead screen think at every tick (Python: five times a second, to save work).
-* The first start does not choose graphics settings for a slow card by itself: Settings offers Auto-Detect.
+* The first start does not choose graphics settings for a slow card by itself: Settings offers Auto-Detect (owner,
+  2026-12-23: leave it there; it is only for slow ARM machines, such as a Raspberry Pi).
 * The editor holds all of a Big World map; "Stream around editor camera" is Python's only.
 * A mover's preview in a 2D view is drawn beside its authored outline, which stays.
 * Editing a LogicState's table writes the rows edited, not every value shown. (Python writes them all, against its own
@@ -1024,6 +1025,8 @@ follows its entity by UUID through Stop.
   `suit_colour`, and `p2_` for the second), shown to the other player, in
   mirrors and portals, in Third Person and (from above) in Overhead. Python's
   glasses, with `show_glasses` and `showglasses`, are gone.
+  In the window Player 1's choices are marked in orange and Player 2's in
+  green, the others are faint, and the chosen character walks (`WALK_FPS`).
 * **Rust only** (owner): the pictures a map can want in Play (every way each of
   its monsters, those its spawners make and the players may be seen, their
   shots) and its models are loaded before it can be played: at start-up behind
