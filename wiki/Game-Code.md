@@ -7,7 +7,7 @@ A world is its own program: triggers, relays, timers and [LogicState](https://gi
 | | |
 | --- | --- |
 | The file | `game/game.wasm` in the project's folder, beside `maps` and `assets` |
-| What it is | A WebAssembly module, 4 MB at most |
+| What it is | A WebAssembly module, 12 MB at most |
 | Runs | In Play only |
 | Written in | Rust, with Fio's [SDK](https://github.com/ViciousSquid/Fio/tree/4.0-RUST-REWRITE/fio-rs/sdk), or anything else that makes plain WebAssembly |
 | Turned off by | Settings > Play Modes > **Run games' own code** |
@@ -141,7 +141,7 @@ That is enough for friendly fire, armour classes, critical hits or a shield. Eac
 | Calls to Fio | 50,000 a tick |
 | Memory | 64 MB |
 | Saved state | 1 MB |
-| The file | 4 MB, 2 MB of it functions |
+| The file | 12 MB |
 
 The SDK's [README](https://github.com/ViciousSquid/Fio/blob/4.0-RUST-REWRITE/fio-rs/sdk/README.md) has them all, and what each call costs.
 
