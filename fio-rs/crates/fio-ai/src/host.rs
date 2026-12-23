@@ -123,6 +123,17 @@ pub struct DoorView {
     pub key_name: String,
 }
 
+/// A mover, as one that would ride it sees it (`crate::nav`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoverView {
+    /// Its centre now, and where it was authored.
+    pub pos: [f64; 3],
+    pub original: [f64; 3],
+    pub half: [f64; 3],
+    /// It goes: no wire has stopped it.
+    pub running: bool,
+}
+
 pub const DOOR_CLOSED: u8 = 0;
 pub const DOOR_OPENING: u8 = 1;
 pub const DOOR_OPEN: u8 = 2;
@@ -244,6 +255,10 @@ pub trait MonsterHost {
     }
     /// A door's published state, `None` while the door table lacks it.
     fn door(&self, _world: &World, _door: Handle) -> Option<DoorView> {
+        None
+    }
+    /// A mover as it is now, `None` for a brush that is none.
+    fn mover(&self, _world: &World, _brush: Handle) -> Option<MoverView> {
         None
     }
     /// `mover_runtime.request_monster_open(index, brush, from, hold)`.
@@ -373,6 +388,7 @@ pub struct RecordingHost {
     /// The pain/death cries queued at the player.
     pub player_sounds: Vec<&'static str>,
     pub doors: Vec<(Handle, DoorView)>,
+    pub movers: Vec<(Handle, MoverView)>,
     pub in_flight: Vec<InFlight>,
     pub debug_lines: Vec<(String, String)>,
 }
@@ -390,6 +406,7 @@ impl Default for RecordingHost {
             rng: PyRandom::new(1234),
             player_sounds: Vec::new(),
             doors: Vec::new(),
+            movers: Vec::new(),
             in_flight: Vec::new(),
             debug_lines: Vec::new(),
         }

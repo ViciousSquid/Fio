@@ -1,0 +1,15 @@
+[package]
+name = "fio-nav"
+description = "Navigation: a map's meshes of nodes and links (navigation/<map>.json), routes over them, what fits where, suggestions and recording."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fio-json = { workspace = true }
+fio-math = { workspace = true }
+fio-format = { path = "../fio-format" }
+fio-world = { path = "../fio-world" }
+fio-geometry = { path = "../fio-geometry" }
+fio-physics = { path = "../fio-physics" }

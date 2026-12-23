@@ -279,6 +279,8 @@ pub struct MonsterAi {
     pub(crate) walked: HashSet<Handle>,
     /// The monsters looked at so far for the terrain (`crate::terrain`).
     pub(crate) settled: Vec<Handle>,
+    /// The map's navigation, if it has one (`crate::nav`).
+    pub nav: Option<Box<crate::nav::Nav>>,
 }
 
 /// The outcome of [`MonsterAi::stuck_step`].
@@ -412,6 +414,9 @@ impl MonsterAi {
         self.tick_monsters.clear();
         self.tick_monsters.extend_from_slice(monsters);
         self.settle_new(cx, monsters);
+        if self.nav.is_some() {
+            self.nav_tick(cx);
+        }
         if several {
             self.choose_quarries(cx);
         } else if !self.quarry.is_empty() {
@@ -724,7 +729,7 @@ impl MonsterAi {
         let mut aggro_row: Vec<i64> = vec![-1; n];
         let mut rows: Vec<usize> = Vec::with_capacity(awake_rows.len());
         for &row in &awake_rows {
-            if self.table.supplied[row] {
+            if self.table.supplied[row] || self.nav_has(cx.world, self.table.monsters[row]) {
                 scalar[row] = true;
                 continue;
             }
@@ -1864,6 +1869,15 @@ impl MonsterAi {
                             let moved = self.landed(cx, thing, flying, thing_pos, moved);
                             set_pos_v(cx.world, thing, moved);
                         }
+                    }
+                    // By the map's navigation, if it says how.
+                    Some(_)
+                        if dir_len > 0.001
+                            && self
+                                .nav_walk(cx, thing, flying, thing_pos, target_pos, MONSTER_MOVE_SPEED * pace, delta)
+                                .is_some() =>
+                    {
+                        self.chase_stuck_pop(thing);
                     }
                     Some(direction) if dir_len > 0.001 => {
                         let rec = self.chase_stuck.iter().find(|e| e.0 == thing).map(|e| e.1);

@@ -652,6 +652,16 @@ impl MoverTable {
         &self.active_movers
     }
 
+    /// A mover as one that would ride it sees it: it goes unless it has not
+    /// been started, has been stopped, or its path has ended.
+    pub fn mover_view(&self, brush: Handle) -> Option<fio_ai::host::MoverView> {
+        let row = *self.mover_of.get(&brush)?;
+        let m = &self.movers[row as usize];
+        let goes = m.on_path || (m.distance > 0.0 && m.speed != 0.0);
+        let running = goes && self.active_movers.binary_search(&row).is_ok();
+        Some(fio_ai::host::MoverView { pos: m.pos, original: m.original, half: m.half, running })
+    }
+
     /// `position_of(brush)`: its row's position (a door row first), `None`
     /// when it has no row (the caller answers its authored centre).
     pub fn position_of(&self, brush: Handle) -> Option<[f64; 3]> {

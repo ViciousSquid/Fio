@@ -7,6 +7,7 @@
 //!                        minified as the source was) when paint was split out
 //!                        or a player copy was made
 //! cutscenes/...          sorted by archive name
+//! navigation/<map>.json  how a map's monsters find their way (Rust only)
 //! assets/...             sorted by archive name
 //! ```
 //! every member deflated. Also the exporter's document-level discovery:

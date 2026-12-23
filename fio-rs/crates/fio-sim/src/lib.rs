@@ -48,6 +48,7 @@ pub mod monster_physics;
 pub mod monster_arms;
 pub mod monsters;
 pub mod movers;
+pub mod nav;
 pub mod obj_bounds;
 pub mod parenting;
 pub mod phys_console;
