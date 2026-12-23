@@ -30,7 +30,7 @@ pub fn load_doc(doc: &fio_json::Value) -> Result<World, String> {
     let (world, report) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || "1970-01-01T00:00:00".into())
         .map_err(|e| format!("load_map: {e:?}"))?;
     for w in report.warnings.iter().take(5) {
-        eprintln!("map warning: {w}");
+        eprintln!("map warning: {}", fio_format::user_files::said(&w));
     }
     Ok(world)
 }

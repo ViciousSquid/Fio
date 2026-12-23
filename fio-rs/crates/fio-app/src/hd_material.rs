@@ -208,6 +208,7 @@ pub struct Maps {
 /// map's brightness put in its alpha when there is one (scaled to the
 /// normal map's size first), each brought to the normal map's size class.
 pub fn decode_maps(normal: &[u8], height: Option<&[u8]>, material: &[u8]) -> Option<Maps> {
+    let _large = fio_sim::pictures::one_at_a_time(&[normal, height.unwrap_or_default(), material]);
     let mut n = fio_sim::pictures::load(normal).ok()?.into_rgba8();
     let (w, h) = n.dimensions();
     if let Some(hb) = height {
@@ -289,6 +290,22 @@ impl Origin {
     }
 }
 
+/// What all maps may take together, in bytes: the texture of one past it
+/// stays flat.
+const MOST_BYTES: u64 = 4 << 30;
+
+/// `r`, if there is room for its maps among the `held`.
+fn within(r: Ready, held: &std::sync::atomic::AtomicU64) -> Option<Ready> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let more = [&r.maps.normal, &r.maps.material].iter().flat_map(|m| m.iter()).map(|m| m.len() as u64).sum::<u64>();
+    if held.fetch_add(more, Relaxed) + more <= MOST_BYTES {
+        return Some(r);
+    }
+    held.fetch_sub(more, Relaxed);
+    fio_sim::pictures::tell(format!("Material maps take {} MB, the most they may: the textures of the rest are drawn flat", MOST_BYTES >> 20));
+    None
+}
+
 struct Pending {
     rx: std::sync::mpsc::Receiver<Job>,
     left: usize,
@@ -307,6 +324,8 @@ pub struct Materials {
     /// How much of the texture table's `named` list has been resolved.
     seen: usize,
     seen_pictures: usize,
+    /// What the maps made so far take.
+    held: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Per texture id: what was found (None: not a named brush texture).
     pub found: Vec<Option<Found>>,
     pending: Vec<Pending>,
@@ -320,6 +339,7 @@ impl Materials {
             assets: fio_sim::assets::Assets::new(root),
             seen: 0,
             seen_pictures: 0,
+            held: Default::default(),
             found: Vec::new(),
             pending: Vec::new(),
             ready: Default::default(),
@@ -370,14 +390,14 @@ impl Materials {
         let (tx, rx) = std::sync::mpsc::channel();
         let left = jobs.len();
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stop = cancel.clone();
+        let (stop, held) = (cancel.clone(), self.held.clone());
         std::thread::Builder::new()
             .name("fio-materials".into())
             .spawn(move || {
                 fio_par::background(|| {
                     fio_par::map_owned(jobs, 2, |(id, from)| {
                         if !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                            let _ = tx.send((id, from.load(id)));
+                            let _ = tx.send((id, from.load(id).and_then(|r| within(r, &held))));
                         }
                     })
                 });

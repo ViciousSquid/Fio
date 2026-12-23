@@ -294,7 +294,7 @@ impl Editor {
             fio_world::load::load_map_owned(doc, &registry, &mut cx, &mut ids, now)
                 .map_err(|e| EditorError::Load(format!("{e:?}")))?;
         for w in report.warnings.iter().take(5) {
-            eprintln!("map warning: {w}");
+            eprintln!("map warning: {}", fio_format::user_files::said(&w));
         }
         let mut ed = Editor::new(world, registry, cx);
         ed.untyped = untyped;

@@ -302,7 +302,7 @@ fn pieces_of(
     match bytes.map(|b| cf::parse_pieces(&b)) {
         Some(Ok(p)) => p,
         Some(Err(e)) => {
-            eprintln!("[Collision] Cannot read {cpath}: {e}");
+            eprintln!("[Collision] Cannot read {}: {e}", fio_format::user_files::said(&cpath));
             None
         }
         None => None,

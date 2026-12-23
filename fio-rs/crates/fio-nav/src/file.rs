@@ -23,7 +23,7 @@ fn read(doc: Result<fio_json::Value, String>, name: &str) -> Result<Navigation, 
     let mut left_out = 0;
     let nav = doc.and_then(|d| Navigation::from_value(&d, &mut left_out)).map_err(|e| format!("{name} was not used: {e}"))?;
     if left_out > 0 {
-        eprintln!("[Navigation] {name}: {left_out} node(s) or link(s) that mean nothing were left out");
+        eprintln!("[Navigation] {}: {left_out} node(s) or link(s) that mean nothing were left out", fio_format::user_files::said(&name));
     }
     Ok(nav)
 }

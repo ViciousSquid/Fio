@@ -75,6 +75,8 @@ pub(crate) struct Brush {
     hold: Option<(usize, Hold)>,
     /// The textures stamps are made of.
     images: Images,
+    /// Room for them.
+    held: Vec<fio_sim::pictures::Held>,
     thumb: Option<(String, Option<egui::TextureHandle>)>,
     /// The last arrow press, and the run of undo it is in.
     nudged: Option<(Instant, u64)>,
@@ -97,6 +99,7 @@ impl Default for Brush {
             stamps: Vec::new(),
             hold: None,
             images: Images::default(),
+            held: Vec::new(),
             thumb: None,
             nudged: None,
             with: None,
@@ -470,10 +473,11 @@ impl App {
             let image = bytes
                 .and_then(|b| fio_sim::pictures::load(&b).ok())
                 .map(|i| i.into_rgba8());
-            let image = image.map(|i| {
+            let image = image.and_then(|i| {
+                b.held.push(fio_sim::pictures::hold(i.len())?);
                 let (w, h) = (i.width() as usize, i.height() as usize);
                 let rgba = i.into_raw();
-                Arc::new(Image { w, h, rgba })
+                Some(Arc::new(Image { w, h, rgba }))
             });
             b.images.insert(name, image);
         }

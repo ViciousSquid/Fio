@@ -234,7 +234,7 @@ impl Saves {
             let _ = thread.join();
             for d in rx.try_iter() {
                 if let Done::Written { result: Err(e), .. } = d {
-                    eprintln!("fio-app: {e}");
+                    eprintln!("fio-app: {}", fio_format::user_files::said(&e));
                 }
             }
         }

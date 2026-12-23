@@ -203,6 +203,36 @@ fn a_flood_of_switches_ends_and_the_last_word_counts() {
     assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
 }
 
+/// A wire that switches a link before every tick: what is looked at in a
+/// tick has an end, everybody still gets a way and goes it, and it is the
+/// same on any number of threads.
+#[test]
+fn a_mesh_switched_every_tick_is_not_worked_out_every_tick() {
+    let all = |threads| {
+        fio_par::with_threads(threads, || {
+            let mut w = world(30, "");
+            let from = w.things.pos.clone();
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.players.vitals.god_mode = true;
+            s.set_navigation(&w, Some(Arc::new(read(&grid(80, &|_| String::new())))));
+            let mut had = 0;
+            for _ in 0..400 {
+                s.step(&mut w, &TickInput::default());
+                let nav = s.monsters.ai.nav.as_mut().unwrap();
+                nav.switch(&[(id(1 << 40), fio_ai::nav::Switch::Toggle)]);
+                s.step_monster_ai(&mut w);
+                let nodes = s.monsters.ai.nav.as_ref().unwrap().nodes;
+                assert!(nodes - had <= 20_000, "{}", nodes - had);
+                had = nodes;
+            }
+            let went = from.iter().zip(&w.things.pos).filter(|(a, b)| (**a - **b).length() > 200.0).count();
+            assert!(went >= 25, "{went} of 30 went anywhere");
+            (w.things.pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), had)
+        })
+    };
+    assert_eq!(all(1), all(4));
+}
+
 /// A brush of the whole world is in the recorder's way as any other.
 #[test]
 fn a_vast_brush_is_a_floor() {

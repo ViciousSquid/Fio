@@ -12,14 +12,19 @@
 //! Everything is worked out in the monsters' order, on one thread, and only
 //! [`LOOKS`] monsters look for their way in one tick. The routes are shared,
 //! and worked out again only when a door, mover, portal or link changes.
+//!
+//! What a tick may take has an end ([`WORK`]): on a large mesh a way may be
+//! some ticks in the making, and a change takes some to be heard of
+//! ([`settle`]); whoever waits goes on as before. All of it is counted in
+//! nodes and ticks, never in time, so it is the same on every machine.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use fio_math::Vec3;
 use fio_nav::body::{self, Block, Live, Walls};
 use fio_nav::ride::{beside, reach, Line};
-use fio_nav::route::{Gate, Graph, Shared, Ways};
+use fio_nav::route::{joined, Gate, Graph, Hop, Keys, Search};
 use fio_nav::scene::{body_of, portal_link, portals_of, Portal};
 use fio_nav::{distance, LinkKind, Mesh, Navigation, StuckSpot, Users, MONSTER_KEY, NO_MESH, P3};
 use fio_world::fasthash::FastMap;
@@ -36,6 +41,13 @@ use crate::terrain::half_height;
 
 /// How many monsters may look for their way in one tick.
 const LOOKS: u32 = 8;
+/// How many nodes may be looked at for them in one tick.
+const WORK: u32 = 20_000;
+/// How many ways are remembered of a mesh: at least so many, and more of a
+/// small one ([`KEPT_NODES`] over its nodes).
+const KEPT: usize = 64;
+const KEPT_MOST: usize = 512;
+const KEPT_NODES: usize = 4_000_000;
 /// A monster looks again after so many ticks (half a second).
 const LOOK_EVERY: u64 = 15;
 /// Where it goes has moved this far: it looks again, but not at once.
@@ -89,12 +101,25 @@ enum Now {
 /// it costs, along the link and back.
 type Trips = [Option<(P3, P3, f64)>; 2];
 
+/// For how many ticks at least a mesh of `nodes` stays as it was when last
+/// looked at, however often its links change: none, for one of a common size.
+fn settle(nodes: usize) -> u64 {
+    (nodes as u64 / 2000).min(30)
+}
+
+/// The square a place is in.
+type Square = (i64, i64, i64);
+
 #[derive(Debug)]
 struct Ready {
     graph: Graph,
-    shared: Shared,
-    /// The nodes a place is got to from, by its square: how far, and which.
-    ends: FastMap<(i64, i64, i64), Arc<Vec<(f64, u32)>>>,
+    /// The ways to each square, for those with some keys, and when each was
+    /// last asked for.
+    ways: BTreeMap<(Square, Keys), (u64, Search)>,
+    asked: u64,
+    /// The tick it was made; whether something has changed since.
+    made: u64,
+    old: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,8 +153,9 @@ enum Going {
     AsEver,
     Straight,
     /// To the node `to` ([`NONE`]: from there straight to the goal), by the
-    /// link `by` ([`NONE`]: none), on the way to the node `last`.
-    Route { to: u32, by: u32, last: u32, leg: Option<Leg> },
+    /// link `by` ([`NONE`]: none), on the way to the node `last`; from `to`
+    /// on by `hops`, from the `at`th.
+    Route { to: u32, by: u32, last: u32, leg: Option<Leg>, hops: Arc<[Hop]>, at: u32 },
 }
 
 /// One monster's way.
@@ -145,6 +171,8 @@ struct Follow {
     /// The tick of its next look, and of its last.
     look: u64,
     looked: u64,
+    /// The tick it last went anywhere.
+    walked: u64,
     /// The gates it looked at.
     version: u64,
     /// Where it last got on, and for how long it has not.
@@ -171,8 +199,12 @@ pub struct Nav {
     pub doc: Arc<Navigation>,
     /// Per mesh: its body without its nodes, walking and flying.
     bodies: Vec<[Mesh; 2]>,
-    /// Per mesh and link.
-    now: Vec<Vec<Now>>,
+    /// Per mesh and link: the nodes it joins.
+    joined: Vec<Vec<Option<(u32, u32)>>>,
+    /// The doors and movers links go by, and those links by mesh and place.
+    gates: Vec<(LinkKind, String, Now, Vec<(u32, u32)>)>,
+    /// Per mesh and link: its place among them ([`NONE`]: it has none).
+    gate_of: Vec<Vec<u32>>,
     /// (`None`: not read yet, for its mover has not been in the world.)
     trips: Vec<Vec<Option<Trips>>>,
     portals: Vec<Portal>,
@@ -189,6 +221,11 @@ pub struct Nav {
     closed: Vec<(usize, u32, u64)>,
     tick: u64,
     looks: u32,
+    /// What is left of [`WORK`].
+    work: u32,
+    /// There was not enough of it: only who has waited since this tick, or
+    /// longer, looks now.
+    turn: Option<u64>,
     missing: Vec<String>,
     /// Where monsters got stuck.
     pub stuck: Vec<StuckSpot>,
@@ -196,6 +233,8 @@ pub struct Nav {
     pub told: Vec<String>,
     /// How many routes were worked out.
     pub worked_out: u64,
+    /// How many nodes were looked at for them.
+    pub nodes: u64,
 }
 
 fn feet_of(cx: &Cx, monster: Handle, at: Vec3) -> P3 {
@@ -219,11 +258,34 @@ impl Nav {
         if doc.is_empty() {
             return None;
         }
+        let mut gates = Vec::new();
+        let mut known: HashMap<(bool, &str), u32> = HashMap::new();
+        let mut gate = |m: usize, i: usize| {
+            let l = &doc.meshes[m].links[i];
+            // (Unknown until they are looked at: doors open, movers shut.)
+            let start = match l.kind {
+                LinkKind::Door => Now::Open,
+                LinkKind::Mover => Now::Shut,
+                _ => return NONE,
+            };
+            let at = known.len() as u32;
+            let at = *known.entry((l.kind == LinkKind::Door, l.object.as_str())).or_insert(at);
+            if at as usize == gates.len() {
+                gates.push((l.kind, l.object.clone(), start, Vec::new()));
+            }
+            gates[at as usize].3.push((m as u32, i as u32));
+            at
+        };
+        let mut gate_of = Vec::new();
+        for (m, mesh) in doc.meshes.iter().enumerate() {
+            gate_of.push((0..mesh.links.len()).map(|i| gate(m, i)).collect());
+        }
         let body = |m: &Mesh, used_by| Mesh { nodes: Vec::new(), links: Vec::new(), used_by, ..m.clone() };
         Some(Box::new(Nav {
             bodies: doc.meshes.iter().map(|m| [body(m, Users::Human), body(m, Users::Flying)]).collect(),
-            // (Unknown until they are looked at: doors open, the rest shut.)
-            now: doc.meshes.iter().map(|m| m.links.iter().map(|l| if matches!(l.kind, LinkKind::Mover) { Now::Shut } else { Now::Open }).collect()).collect(),
+            joined: doc.meshes.iter().map(joined).collect(),
+            gates,
+            gate_of,
             trips: doc.meshes.iter().map(|m| vec![None; m.links.len()]).collect(),
             doc,
             ..Default::default()
@@ -272,7 +334,9 @@ impl Nav {
         for (i, opens) in [(0, true), (1, false)] {
             if which[i] {
                 self.versions[i] += 1;
-                self.ready.retain(|k, _| k.1 != opens);
+                for (_, r) in self.ready.iter_mut().filter(|(k, _)| k.1 == opens) {
+                    r.old = true;
+                }
             }
         }
     }
@@ -293,33 +357,28 @@ impl Nav {
             self.portals = all;
         }
         let mut lines = HashMap::new();
-        for (m, mesh) in doc.meshes.iter().enumerate() {
-            for (i, link) in mesh.links.iter().enumerate() {
-                let now = match link.kind {
-                    LinkKind::Door => {
-                        let Some(h) = brush(cx.world, &link.object) else { continue };
-                        match cx.host.door(cx.world, h) {
-                            None => Now::Open,
-                            Some(d) => Now::Door { opens: d.code == DOOR_OPEN || !d.locked, open: d.code == DOOR_OPEN, key: d.key_name },
-                        }
-                    }
-                    LinkKind::Mover => {
-                        let Some(h) = brush(cx.world, &link.object) else { continue };
-                        self.trips[m][i].get_or_insert_with(|| Self::read_trips(cx, mesh, link, h, &mut lines));
-                        if cx.host.mover(cx.world, h).is_some_and(|v| v.running) { Now::Open } else { Now::Shut }
-                    }
-                    _ => continue,
-                };
-                let was = &mut self.now[m][i];
-                if *was == now {
-                    continue;
+        for (kind, object, was, links) in &mut self.gates {
+            let Some(h) = brush(cx.world, object) else { continue };
+            let now = if *kind == LinkKind::Door {
+                match cx.host.door(cx.world, h) {
+                    None => Now::Open,
+                    Some(d) => Now::Door { opens: d.code == DOOR_OPEN || !d.locked, open: d.code == DOOR_OPEN, key: d.key_name },
                 }
-                match (&*was, &now) {
-                    (Now::Door { opens: a, key: j, .. }, Now::Door { opens: b, key: k, .. }) if a == b && j == k => changed[1] = true,
-                    _ => changed = [true; 2],
+            } else {
+                for &(m, i) in links.iter() {
+                    let (mesh, trips) = (&doc.meshes[m as usize], &mut self.trips[m as usize][i as usize]);
+                    trips.get_or_insert_with(|| Self::read_trips(cx, mesh, &mesh.links[i as usize], h, &mut lines));
                 }
-                *was = now;
+                if cx.host.mover(cx.world, h).is_some_and(|v| v.running) { Now::Open } else { Now::Shut }
+            };
+            if *was == now {
+                continue;
             }
+            match (&*was, &now) {
+                (Now::Door { opens: a, key: j, .. }, Now::Door { opens: b, key: k, .. }) if a == b && j == k => changed[1] = true,
+                _ => changed = [true; 2],
+            }
+            *was = now;
         }
         let tick = self.tick;
         let had = self.closed.len();
@@ -339,34 +398,66 @@ impl Nav {
         [line.between(near(a), near(b)), line.between(near(b), near(a))]
     }
 
-    fn ready(&mut self, mesh: usize, opens: bool) -> &mut Ready {
-        let (doc, now, trips, portals, closed) = (&self.doc, &self.now, &self.trips, &self.portals, &self.closed);
-        self.ready.entry((mesh, opens)).or_insert_with(|| {
-            let m = &doc.meshes[mesh];
-            // The key a door asks for now, not the one the link was marked with.
-            let mut with_keys = Mesh { links: m.links.clone(), nodes: m.nodes.clone(), ..m.clone() };
-            for (l, now) in with_keys.links.iter_mut().zip(&now[mesh]) {
-                if let Now::Door { key, .. } = now {
-                    l.needs.clone_from(key);
-                }
+    /// What a link's door or mover says; any other's is open.
+    fn now(&self, mesh: usize, link: usize) -> &Now {
+        self.gates.get(self.gate_of[mesh][link] as usize).map_or(&Now::Open, |g| &g.2)
+    }
+
+    /// Whether anybody gets by a link, the key and the portal aside, and what
+    /// that costs.
+    fn gate(&self, mesh: usize, link: usize, opens: bool) -> Gate {
+        match self.now(mesh, link) {
+            Now::Shut => Gate::Shut,
+            Now::Door { opens: o, open, .. } => if if opens { *o } else { *open } { Gate::Open } else { Gate::Shut },
+            Now::Open if self.doc.meshes[mesh].links[link].kind == LinkKind::Mover => {
+                let cost = |t: &Option<(P3, P3, f64)>| t.map_or(f64::INFINITY, |t| t.2);
+                let [there, back] = &self.trips[mesh][link].unwrap_or_default();
+                Gate::Ride { there: cost(there), back: cost(back) }
             }
-            let gate = |i: usize| {
-                if closed.iter().any(|c| c.0 == mesh && c.1 as usize == i) {
-                    return Gate::Shut;
-                }
-                match &now[mesh][i] {
-                    Now::Shut => Gate::Shut,
-                    Now::Door { opens: o, open, .. } => if if opens { *o } else { *open } { Gate::Open } else { Gate::Shut },
-                    Now::Open if m.links[i].kind == LinkKind::Mover => {
-                        let cost = |t: &Option<(P3, P3, f64)>| t.map_or(f64::INFINITY, |t| t.2);
-                        let [there, back] = &trips[mesh][i].unwrap_or_default();
-                        Gate::Ride { there: cost(there), back: cost(back) }
-                    }
-                    Now::Open => Gate::Open,
-                }
-            };
-            Ready { graph: Graph::new(&with_keys, portals, &gate), shared: Shared::default(), ends: FastMap::default() }
-        })
+            Now::Open => Gate::Open,
+        }
+    }
+
+    /// The key a link needs: the one its door asks for now, not the one it
+    /// was marked with.
+    fn needs(&self, mesh: usize, link: usize) -> &str {
+        match self.now(mesh, link) {
+            Now::Door { key, .. } => key,
+            _ => &self.doc.meshes[mesh].links[link].needs,
+        }
+    }
+
+    fn ready(&mut self, mesh: usize, opens: bool) -> &mut Ready {
+        let tick = self.tick;
+        let known = self.ready.get(&(mesh, opens));
+        if known.is_none_or(|r| r.old && tick >= r.made + settle(r.graph.places.len())) {
+            let closed: HashSet<u32> = self.closed.iter().filter(|c| c.0 == mesh).map(|c| c.1).collect();
+            let gate = |i: usize| if closed.contains(&(i as u32)) { Gate::Shut } else { self.gate(mesh, i, opens) };
+            let graph = Graph::of(&self.doc.meshes[mesh], &self.joined[mesh], &self.portals, &gate, &|i| self.needs(mesh, i));
+            self.ready.insert((mesh, opens), Ready { graph, ways: BTreeMap::new(), asked: 0, made: tick, old: false });
+        }
+        self.ready.get_mut(&(mesh, opens)).expect("made just now")
+    }
+
+    /// Whether the way by `hop` is open for `who` as things are now: what a
+    /// route was worked out from may have changed.
+    fn open_now(&self, cx: &Cx, mesh: usize, who: Who, from: u32, hop: Hop) -> bool {
+        let i = hop.link as usize;
+        let m = &self.doc.meshes[mesh];
+        let link = &m.links[i];
+        let on = link.on && m.nodes[from as usize].on && m.nodes[hop.to as usize].on;
+        if !on || self.closed.iter().any(|c| (c.0, c.1) == (mesh, hop.link)) {
+            return false;
+        }
+        let needs = self.needs(mesh, i);
+        let there = self.joined[mesh][i].is_some_and(|j| j.0 == from);
+        let goes = match self.gate(mesh, i, who.opens) {
+            Gate::Shut => false,
+            Gate::Open => true,
+            Gate::Ride { there: a, back: b } => if there { a } else { b }.is_finite(),
+        };
+        goes && (needs.is_empty() || crate::inventory::has_key(cx.world, who.monster, needs))
+            && (link.kind != LinkKind::Portal || portal_link(&self.portals, link).is_some_and(|p| p.open && p.fits(m)))
     }
 
     fn count_stuck(&mut self, mesh: usize, at: P3) {
@@ -521,6 +612,13 @@ impl MonsterAi {
         let Some(mut nav) = self.nav.take() else { return };
         nav.tick += 1;
         nav.looks = LOOKS;
+        // Not enough for all: those who have waited longest come first.
+        nav.turn = (nav.work == 0).then(|| {
+            let mut due: Vec<u64> = nav.follows.values().filter(|f| f.look < nav.tick && f.walked + 1 == nav.tick).map(|f| f.look).collect();
+            due.sort_unstable();
+            due.get(LOOKS as usize - 1).copied().unwrap_or(nav.tick)
+        });
+        nav.work = WORK;
         // (The generation of a table that was never made is 0.)
         nav.look_at_gates(cx, self.portal_sight.generation);
         if nav.tick % 600 == 0 {
@@ -600,7 +698,8 @@ impl MonsterAi {
         let who = Who { monster, opens: monster_opens_doors(props(cx.world, monster)) };
         let version = nav.versions[usize::from(!who.opens)];
         let tick = nav.tick;
-        let f = follow.get_or_insert_with(|| Follow { goal: asked, asked: [f64::NAN; 3], seen: asked, mesh, going: Going::AsEver, look: tick, looked: 0, version, anchor: feet, held: 0.0, counted: false });
+        let f = follow.get_or_insert_with(|| Follow { goal: asked, asked: [f64::NAN; 3], seen: asked, mesh, going: Going::AsEver, look: tick, looked: 0, walked: tick, version, anchor: feet, held: 0.0, counted: false });
+        f.walked = tick;
         if f.asked != asked {
             // Its feet there: on the floor under it, for one that walks.
             let live = Live { grid: cx.grid, world: cx.world };
@@ -614,14 +713,17 @@ impl MonsterAi {
         // ---- which way ----
         let busy = matches!(&f.going, Going::Route { leg: Some(l), .. } if l.phase != Phase::Wait);
         let stale = f.version != version;
-        if !busy && (stale || f.look <= tick) && nav.looks > 0 {
+        // (On a large mesh a change is seen at the next look it has anyway.)
+        let due = f.look <= tick || (stale && settle(nav.doc.meshes[f.mesh].nodes.len()) == 0);
+        if !busy && due && nav.looks > 0 && nav.work > 0 && nav.turn.is_none_or(|t| f.look <= t) {
             nav.looks -= 1;
-            f.version = version;
-            f.looked = tick;
-            f.seen = f.goal;
-            // (Longer when there are more than can look in that time.)
-            f.look = tick + LOOK_EVERY.max(nav.follows.len() as u64 / u64::from(LOOKS) + 1);
-            self.nav_look(cx, nav, f, who, feet, stale);
+            if self.nav_look(cx, nav, f, who, feet, stale) {
+                f.version = version;
+                f.looked = tick;
+                f.seen = f.goal;
+                // (Longer when there are more than can look in that time.)
+                f.look = tick + LOOK_EVERY.max(nav.follows.len() as u64 / u64::from(LOOKS) + 1);
+            }
         }
         let went = match f.going {
             Going::AsEver => None,
@@ -656,80 +758,67 @@ impl MonsterAi {
         went
     }
 
-    /// Straight there, or by which nodes.
-    fn nav_look(&mut self, cx: &Cx, nav: &mut Nav, f: &mut Follow, who: Who, feet: P3, stale: bool) {
+    /// Straight there, or by which nodes. False: it is not worked out yet,
+    /// and goes on as it did.
+    fn nav_look(&mut self, cx: &Cx, nav: &mut Nav, f: &mut Follow, who: Who, feet: P3, stale: bool) -> bool {
         let flying = usize::from(monster_type(props(cx.world, who.monster)) == "flying");
         let live = Live { grid: cx.grid, world: cx.world };
         let (body, goal) = (nav.bodies[f.mesh][flying].clone(), f.goal);
         let straight = body::way(&live, &body, feet, goal, false);
         if straight.clear && who.passes(cx, &straight.doors) {
             f.going = Going::Straight;
-            return;
+            return true;
         }
         if !stale && matches!(&f.going, Going::Route { leg: Some(_), .. }) {
-            return; // it goes on waiting
+            return true; // it goes on waiting
         }
         let on = match f.going {
             Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
             _ => None,
         };
-        f.going = Going::AsEver;
+        let mut work = nav.work;
         let ready = nav.ready(f.mesh, who.opens);
+        let graph = &ready.graph;
+        let keys = graph.held(|k| crate::inventory::has_key(cx.world, who.monster, k));
         let square = goal.map(|v| (v / 32.0).floor() as i64);
-        let key = (square[0], square[1], square[2]);
-        let ends = match ready.ends.get(&key) {
-            Some(e) => e.clone(),
-            None => {
-                let e = Arc::new(nodes_near(&live, cx, &ready.graph, &body, who, goal, true));
-                if ready.ends.len() >= 256 {
-                    ready.ends.clear();
-                }
-                ready.ends.insert(key, e.clone());
-                e
+        let key = ((square[0], square[1], square[2]), keys);
+        ready.asked += 1;
+        let mut more = 0;
+        if !ready.ways.contains_key(&key) {
+            if ready.ways.len() >= (KEPT_NODES / graph.places.len().max(1)).clamp(KEPT, KEPT_MOST) {
+                let oldest = ready.ways.iter().min_by_key(|(_, (asked, _))| *asked).map(|(k, _)| *k);
+                oldest.and_then(|k| ready.ways.remove(&k));
             }
-        };
-        if ends.is_empty() {
-            return;
+            let ends = nodes_near(&live, cx, graph, &body, who, goal, true);
+            more = u64::from(!ends.is_empty());
+            ready.ways.insert(key, (0, Search::new(graph, &ends)));
         }
-        let keys = ready.graph.held(|k| crate::inventory::has_key(cx.world, who.monster, k));
-        let mut starts = nodes_near(&live, cx, &ready.graph, &body, who, feet, false);
+        let mut starts = nodes_near(&live, cx, graph, &body, who, feet, false);
         // On a link that is still open it goes on, though something pokes into
         // the way: the nearest node may be the one it came from, for ever.
         if let Some((to, by)) = on {
-            let open = ready.graph.edges.iter().any(|e| e.to == to && e.link == by && e.key & !keys == 0);
-            if open && starts.iter().all(|s| s.1 != to) {
-                starts.push((distance(ready.graph.places[to as usize], feet), to));
+            if graph.leads(by, to, keys) && starts.iter().all(|s| s.1 != to) {
+                starts.push((distance(graph.places[to as usize], feet), to));
             }
         }
-        let before = ready.shared.worked_out;
-        let mut best: Option<(f64, u32, u32)> = None;
-        for &(last, end) in ends.iter() {
-            let ways = ready.shared.ways(&ready.graph, end as usize, keys);
-            for &(first, start) in &starts {
-                let cost = first + ways.cost[start as usize] + last;
-                if cost.is_finite() && best.is_none_or(|b| cost < b.0) {
-                    best = Some((cost, start, end));
-                }
-            }
-        }
-        let more = ready.shared.worked_out - before;
+        let (asked, ways) = ready.ways.get_mut(&key).expect("put there");
+        *asked = ready.asked;
+        let first = ways.first(graph, keys, &starts, &mut work);
+        let hops = first.flatten().map(|n| (n, ways.hops(graph, n)));
         nav.worked_out += more;
-        if let Some((_, to, last)) = best {
-            let by = on.filter(|o| o.0 == to).map_or(NONE, |o| o.1);
-            f.going = Going::Route { to, by, last, leg: None };
+        nav.nodes += u64::from(nav.work - work);
+        nav.work = work;
+        if first.is_none() {
+            return false;
         }
-    }
-
-    /// The way on from `node`: the edge to take, `None` at the last node.
-    fn nav_next(&self, cx: &Cx, nav: &mut Nav, mesh: usize, who: Who, node: u32, last: u32) -> Option<Option<fio_nav::route::Edge>> {
-        if node == last {
-            return Some(None);
-        }
-        let ready = nav.ready(mesh, who.opens);
-        let keys = ready.graph.held(|k| crate::inventory::has_key(cx.world, who.monster, k));
-        let ways: Arc<Ways> = ready.shared.ways(&ready.graph, last as usize, keys);
-        let next = *ways.next.get(node as usize)?;
-        (next != NONE).then(|| Some(ready.graph.edges[next as usize]))
+        f.going = match hops {
+            Some((to, hops)) => {
+                let by = on.filter(|o| o.0 == to).map_or(NONE, |o| o.1);
+                Going::Route { to, by, last: hops.last().map_or(to, |h| h.to), leg: None, hops: hops.into(), at: 0 }
+            }
+            None => Going::AsEver,
+        };
+        true
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -741,7 +830,7 @@ impl MonsterAi {
         let place = |nav: &Nav, node: u32| nav.doc.meshes[mesh].nodes[node as usize].pos;
         let middle = |p: P3| Vec3::new(p[0] as f32, (p[1] + half) as f32, p[2] as f32);
         for _ in 0..4 {
-            let Going::Route { to, last, leg, .. } = &mut f.going else { return None };
+            let Going::Route { to, last, leg, hops, at: hop, .. } = &mut f.going else { return None };
             if let Some(l) = leg {
                 let doc = nav.doc.clone();
                 let link = &doc.meshes[mesh].links[l.link as usize];
@@ -785,25 +874,28 @@ impl MonsterAi {
             }
             // ---- there: on to the next ----
             let (node, end) = (*to, *last);
-            match self.nav_next(cx, nav, mesh, who, node, end) {
-                None => {
-                    // The way is shut now.
-                    f.look = nav.tick;
-                    f.going = Going::AsEver;
-                    return Some(Went::Waiting);
+            if node == end {
+                *to = NONE;
+                if let Going::Route { by, .. } = &mut f.going {
+                    *by = NONE;
                 }
-                Some(None) => f.going = Going::Route { to: NONE, by: NONE, last: end, leg: None },
-                Some(Some(e)) => {
-                    let kind = nav.doc.meshes[mesh].links[e.link as usize].kind;
-                    let phase = match kind {
-                        LinkKind::Mover => Some(Phase::Wait),
-                        LinkKind::Portal => Some(Phase::Portal),
-                        _ => None,
-                    };
-                    let leg = phase.map(|phase| Leg { link: e.link, from: node, to: e.to, phase, waited: 0.0, was: [0.0; 3] });
-                    f.going = Going::Route { to: if leg.is_some() { node } else { e.to }, by: e.link, last: end, leg };
-                }
+                continue;
             }
+            let (hops, hop) = (hops.clone(), *hop);
+            let next = hops.get(hop as usize).copied().filter(|h| nav.open_now(cx, mesh, who, node, *h));
+            let Some(next) = next else {
+                // The way is shut now.
+                f.look = nav.tick;
+                f.going = Going::AsEver;
+                return Some(Went::Waiting);
+            };
+            let phase = match nav.doc.meshes[mesh].links[next.link as usize].kind {
+                LinkKind::Mover => Some(Phase::Wait),
+                LinkKind::Portal => Some(Phase::Portal),
+                _ => None,
+            };
+            let leg = phase.map(|phase| Leg { link: next.link, from: node, to: next.to, phase, waited: 0.0, was: [0.0; 3] });
+            f.going = Going::Route { to: if leg.is_some() { node } else { next.to }, by: next.link, last: end, leg, hops, at: hop + 1 };
         }
         Some(Went::Waiting)
     }
@@ -1053,9 +1145,10 @@ impl MonsterAi {
                     asked: [f64::NAN; 3],
                     seen: at,
                     mesh,
-                    going: Going::Route { to: from, by: link, last, leg: Some(Leg { link, from, to, phase, waited, was }) },
+                    going: Going::Route { to: from, by: link, last, leg: Some(Leg { link, from, to, phase, waited, was }), hops: Arc::new([]), at: 0 },
                     look: tick + LOOK_EVERY,
                     looked: tick,
+                    walked: tick,
                     version: versions[usize::from(!opens)],
                     anchor: at,
                     held: 0.0,

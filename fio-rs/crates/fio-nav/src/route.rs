@@ -7,19 +7,12 @@
 use crate::doc::{LinkKind, Mesh, Navigation};
 use crate::scene::{portal_link_by, Portal, Scene};
 use crate::{distance, P3};
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
-use std::sync::Arc;
+use std::collections::{BinaryHeap, HashMap};
 
 /// What going through a door costs besides the distance, in units of it.
 const DOOR_COST: f64 = 32.0;
 /// A portal counts as almost no distance.
 const PORTAL_COST: f64 = 1.0;
-/// How many places to go to are remembered: at least so many, and more of a
-/// small mesh ([`KEPT_NODES`] over its nodes).
-const KEPT: usize = 64;
-const KEPT_MOST: usize = 512;
-const KEPT_NODES: usize = 4_000_000;
-
 /// The keys someone holds, as bits over [`Graph::keys`].
 pub type Keys = u64;
 
@@ -65,16 +58,42 @@ fn bit(at: usize) -> Keys {
     1 << at.min(63)
 }
 
+/// A node, and what is left from it: the least cost first, then the node that
+/// comes first.
+#[derive(Debug, PartialEq)]
+struct At(f64, u32);
+impl Eq for At {}
+impl PartialOrd for At {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for At {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+    }
+}
+
+/// The places of the nodes each link joins (`None`: they are not there).
+pub fn joined(mesh: &Mesh) -> Vec<Option<(u32, u32)>> {
+    let row: HashMap<&str, u32> = mesh.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i as u32)).collect();
+    mesh.links.iter().map(|l| Some((*row.get(l.a.as_str())?, *row.get(l.b.as_str())?))).collect()
+}
+
 impl Graph {
     /// `gate(link's place)`: what its door, mover or portal says. A link or
     /// node that is off has no edge.
     pub fn new(mesh: &Mesh, portals: &[Portal], gate: &dyn Fn(usize) -> Gate) -> Graph {
-        let row: HashMap<&str, u32> = mesh.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i as u32)).collect();
+        Graph::of(mesh, &joined(mesh), portals, gate, &|i| &mesh.links[i].needs)
+    }
+
+    /// The same with the nodes each link joins, and the key it needs now.
+    pub fn of<'a>(mesh: &'a Mesh, joined: &[Option<(u32, u32)>], portals: &[Portal], gate: &dyn Fn(usize) -> Gate, needs: &dyn Fn(usize) -> &'a str) -> Graph {
         let mut keys: HashMap<&str, usize> = HashMap::new();
         let by_id: HashMap<&str, &Portal> = portals.iter().rev().map(|p| (p.id.as_str(), p)).collect();
         let mut g = Graph { places: mesh.nodes.iter().map(|n| n.pos).collect(), node_on: mesh.nodes.iter().map(|n| n.on).collect(), ..Default::default() };
         for (i, l) in mesh.links.iter().enumerate() {
-            let (Some(&a), Some(&b)) = (row.get(l.a.as_str()), row.get(l.b.as_str())) else { continue };
+            let Some((a, b)) = joined[i] else { continue };
             if !l.on || !g.node_on[a as usize] || !g.node_on[b as usize] {
                 continue;
             }
@@ -92,7 +111,7 @@ impl Graph {
                 LinkKind::Door => (far + DOOR_COST, !l.one_way),
                 LinkKind::Walk | LinkKind::Drop | LinkKind::Mover => (far, !l.one_way),
             };
-            let key = match l.needs.as_str() {
+            let key = match needs(i) {
                 "" => 0,
                 name => bit(*keys.entry(name).or_insert_with(|| {
                     g.keys.push(name.into());
@@ -124,20 +143,6 @@ impl Graph {
 
     /// The way to `goal` from every node, for someone with `keys`.
     pub fn ways(&self, goal: usize, keys: Keys) -> Ways {
-        /// The least cost first, then the node that comes first.
-        #[derive(PartialEq)]
-        struct At(f64, u32);
-        impl Eq for At {}
-        impl PartialOrd for At {
-            fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
-                Some(self.cmp(o))
-            }
-        }
-        impl Ord for At {
-            fn cmp(&self, o: &Self) -> std::cmp::Ordering {
-                o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
-            }
-        }
         let n = self.places.len();
         let mut out = Ways { cost: vec![f64::INFINITY; n], next: vec![u32::MAX; n] };
         if goal >= n || !self.node_on[goal] {
@@ -150,17 +155,32 @@ impl Graph {
             if cost > out.cost[at] {
                 continue;
             }
-            for &i in &self.into[self.into_at[at] as usize..self.into_at[at + 1] as usize] {
-                let e = &self.edges[i as usize];
-                let c = cost + e.cost;
-                if e.key & keys == e.key && c < out.cost[e.from as usize] {
-                    out.cost[e.from as usize] = c;
-                    out.next[e.from as usize] = i;
-                    heap.push(At(c, e.from));
-                }
-            }
+            self.outward(&mut out, &mut heap, cost, at, keys);
         }
         out
+    }
+
+    /// The edges that end at `at`, by their places.
+    fn into(&self, at: usize) -> &[u32] {
+        &self.into[self.into_at[at] as usize..self.into_at[at + 1] as usize]
+    }
+
+    /// Whether `link` leads to the node `to`, for someone with `keys`.
+    pub fn leads(&self, link: u32, to: u32, keys: Keys) -> bool {
+        self.into(to as usize).iter().map(|&i| &self.edges[i as usize]).any(|e| e.link == link && e.key & !keys == 0)
+    }
+
+    /// From `at`, which is `cost` from the goal, to its neighbours.
+    fn outward(&self, out: &mut Ways, heap: &mut BinaryHeap<At>, cost: f64, at: usize, keys: Keys) {
+        for &i in self.into(at) {
+            let e = &self.edges[i as usize];
+            let c = cost + e.cost;
+            if e.key & keys == e.key && c < out.cost[e.from as usize] {
+                out.cost[e.from as usize] = c;
+                out.next[e.from as usize] = i;
+                heap.push(At(c, e.from));
+            }
+        }
     }
 
     /// The bits of the keys `has` says are held.
@@ -178,35 +198,87 @@ pub struct Ways {
     pub next: Vec<u32>,
 }
 
-/// The [`Ways`] worked out of a graph, shared by everybody going there.
-#[derive(Clone, Debug, Default)]
-pub struct Shared {
-    kept: BTreeMap<(u32, Keys), (u64, Arc<Ways>)>,
-    clock: u64,
-    /// How many were worked out.
-    pub worked_out: u64,
+/// A place on the way: the link to take, and the node it leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hop {
+    pub link: u32,
+    pub to: u32,
 }
 
-impl Shared {
-    pub fn clear(&mut self) {
-        self.kept.clear();
+/// The way to some place from every node: worked out from the nodes beside it
+/// outwards, only as far as somebody asked, and further when the next does.
+#[derive(Debug)]
+pub struct Search {
+    ways: Ways,
+    /// Those whose way is certain.
+    done: Vec<bool>,
+    heap: BinaryHeap<At>,
+}
+
+impl Search {
+    /// To the place that is got to from `ends`: how far it is from each.
+    pub fn new(graph: &Graph, ends: &[(f64, u32)]) -> Search {
+        let n = graph.places.len();
+        let mut s = Search { ways: Ways { cost: vec![f64::INFINITY; n], next: vec![u32::MAX; n] }, done: vec![false; n], heap: BinaryHeap::new() };
+        for &(far, end) in ends {
+            if far < s.ways.cost[end as usize] {
+                s.ways.cost[end as usize] = far;
+                s.heap.push(At(far, end));
+            }
+        }
+        s
     }
 
-    pub fn ways(&mut self, graph: &Graph, goal: usize, keys: Keys) -> Arc<Ways> {
-        self.clock += 1;
-        let at = (goal as u32, keys);
-        if let Some((used, ways)) = self.kept.get_mut(&at) {
-            *used = self.clock;
-            return ways.clone();
+    /// The first node of the shortest way for someone with `keys` who is as
+    /// far from the nodes `starts` as they say: `Some(None)`, there is none.
+    /// Every node looked at takes one of `work`; `None`: it was not enough,
+    /// ask again (the graph and `keys` must be the same).
+    pub fn first(&mut self, graph: &Graph, keys: Keys, starts: &[(f64, u32)], work: &mut u32) -> Option<Option<u32>> {
+        loop {
+            let mut best: Option<(f64, u32)> = None;
+            // The nearest whose own way is not certain yet.
+            let mut open = f64::INFINITY;
+            for &(far, start) in starts {
+                if !self.done[start as usize] {
+                    open = open.min(far);
+                    continue;
+                }
+                let cost = far + self.ways.cost[start as usize];
+                if best.is_none_or(|b| cost < b.0) {
+                    best = Some((cost, start));
+                }
+            }
+            // On until one of them is reached, or none of them can be better.
+            loop {
+                let Some(&At(cost, at)) = self.heap.peek() else { return Some(best.map(|b| b.1)) };
+                if open.is_infinite() || best.is_some_and(|b| b.0 < cost + open) {
+                    return Some(best.map(|b| b.1));
+                }
+                if *work == 0 {
+                    return None;
+                }
+                *work -= 1;
+                self.heap.pop();
+                if std::mem::replace(&mut self.done[at as usize], true) {
+                    continue;
+                }
+                graph.outward(&mut self.ways, &mut self.heap, cost, at as usize, keys);
+                if starts.iter().any(|s| s.1 == at) {
+                    break;
+                }
+            }
         }
-        if self.kept.len() >= (KEPT_NODES / graph.places.len().max(1)).clamp(KEPT, KEPT_MOST) {
-            let oldest = self.kept.iter().min_by_key(|(_, (used, _))| *used).map(|(k, _)| *k);
-            oldest.and_then(|k| self.kept.remove(&k));
-        }
-        let ways = Arc::new(graph.ways(goal, keys));
-        self.worked_out += 1;
-        self.kept.insert(at, (self.clock, ways.clone()));
-        ways
+    }
+
+    /// The way on from the node [`Search::first`] said.
+    pub fn hops(&self, graph: &Graph, first: u32) -> Vec<Hop> {
+        let mut at = first;
+        std::iter::from_fn(|| {
+            let e = graph.edges.get(self.ways.next[at as usize] as usize)?;
+            at = e.to;
+            Some(Hop { link: e.link, to: e.to })
+        })
+        .collect()
     }
 }
 
@@ -298,4 +370,64 @@ pub fn route(nav: &Navigation, mesh: &str, from: P3, to: P3, scene: &Scene) -> O
     }
     out.points.push(to);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::{Link, Node};
+
+    /// Asked bit by bit, by one after another, a search says what the whole
+    /// one does.
+    #[test]
+    fn a_search_in_steps_finds_the_shortest_way() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut any = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for round in 0..200 {
+            let n = 2 + any(60);
+            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new() }).collect();
+            let links = (0..any(n * 3)).map(|i| {
+                let needs = if any(6) == 0 { "k".to_string() } else { String::new() };
+                Link { id: format!("l{i}"), kind: LinkKind::Walk, object: String::new(), a: format!("n{}", any(n)), b: format!("n{}", any(n)), one_way: any(4) == 0, on: true, needs }
+            });
+            let mesh = Mesh { links: links.collect(), nodes, ..Navigation::default().meshes[0].clone() };
+            let graph = Graph::new(&mesh, &[], &|_| Gate::Open);
+            let keys = if round % 2 == 0 { Keys::MAX } else { 0 };
+            let some = |any: &mut dyn FnMut(usize) -> usize| (0..1 + any(4)).map(|_| (any(90) as f64, any(n) as u32)).filter(|s| graph.node_on[s.1 as usize]).collect::<Vec<_>>();
+            let ends = some(&mut any);
+            let whole: Vec<(f64, Ways)> = ends.iter().map(|e| (e.0, graph.ways(e.1 as usize, keys))).collect();
+            let mut search = Search::new(&graph, &ends);
+            for _ in 0..4 {
+                let starts = some(&mut any);
+                let left = |s: &(f64, u32)| whole.iter().map(|(last, w)| s.0 + w.cost[s.1 as usize] + last).fold(f64::INFINITY, f64::min);
+                let want = starts.iter().map(left).fold(f64::INFINITY, f64::min);
+                let first = loop {
+                    let mut work = 1 + any(3) as u32;
+                    if let Some(f) = search.first(&graph, keys, &starts, &mut work) {
+                        break f;
+                    }
+                    assert_eq!(work, 0);
+                };
+                let Some(first) = first else {
+                    assert!(want.is_infinite(), "round {round}");
+                    continue;
+                };
+                let start = starts.iter().filter(|s| s.1 == first).map(|s| s.0).fold(f64::INFINITY, f64::min);
+                let (mut far, mut at) = (start, first);
+                for h in search.hops(&graph, first) {
+                    let l = &mesh.links[h.link as usize];
+                    assert!(l.needs.is_empty() || keys != 0);
+                    far += distance(graph.places[at as usize], graph.places[h.to as usize]);
+                    at = h.to;
+                }
+                far += ends.iter().filter(|e| e.1 == at).map(|e| e.0).fold(f64::INFINITY, f64::min);
+                assert!((far - want).abs() < 1e-6, "round {round}: {far}, not {want}");
+            }
+        }
+    }
 }

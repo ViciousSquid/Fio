@@ -22,6 +22,7 @@ const DRAWN_BYTES: usize = 192 << 20;
 pub struct Film {
     pub frames: Vec<Arc<Picture>>,
     pub ends: Vec<f64>,
+    _held: fio_sim::pictures::Held,
 }
 
 impl Film {
@@ -76,7 +77,11 @@ fn decode_within(bytes: &[u8], most: usize) -> Option<Film> {
             held = frames.iter().map(|f| f.px.len()).sum();
         }
     }
-    (frames.len() > 1).then_some(Film { frames, ends })
+    if frames.len() < 2 {
+        return None;
+    }
+    let held = fio_sim::pictures::hold(frames.iter().map(|f| f.px.len()).sum())?;
+    Some(Film { frames, ends, _held: held })
 }
 
 fn within(p: Picture, side: u32) -> Picture {
@@ -94,6 +99,7 @@ pub struct Entry {
     pub first: Arc<Picture>,
     /// The GIF's file until its frames are decoded.
     pub film: Option<Arc<Playing>>,
+    pub held: Arc<fio_sim::pictures::Held>,
 }
 
 /// A GIF: its file, and its frames once decoded (`None`: it has but one).

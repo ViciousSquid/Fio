@@ -877,6 +877,9 @@ impl App {
             }
             self.ui.console.log(category, line);
         }
+        for line in fio_sim::pictures::told() {
+            self.ui.console.log("Warning", line);
+        }
     }
 
     /// `_apply_audio_volumes`: `[Audio]`'s volumes, as saved.

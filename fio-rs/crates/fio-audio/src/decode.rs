@@ -19,7 +19,7 @@ pub const FASTEST: u32 = 768_000;
 
 /// Refuse what is longer than [`LONGEST`] in `parts` of (frames, rate), or
 /// has an impossible rate, before anything is made of it.
-fn sensible(parts: impl Iterator<Item = (u64, u32)>) -> Result<(), String> {
+fn sensible(parts: impl Iterator<Item = (u64, u32)>) -> Result<f64, String> {
     let mut seconds = 0.0;
     for (frames, rate) in parts {
         if rate == 0 || rate > FASTEST {
@@ -30,7 +30,19 @@ fn sensible(parts: impl Iterator<Item = (u64, u32)>) -> Result<(), String> {
             return Err(format!("it is too long: {} minutes is the most", LONGEST / 60));
         }
     }
-    Ok(())
+    Ok(seconds)
+}
+
+/// What the sound in `bytes` takes once it is decoded, in bytes, from what
+/// the file says of itself; 0: nobody can tell, and it will not decode.
+pub fn size(bytes: &[u8]) -> u64 {
+    let wav = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE";
+    let seconds = if wav {
+        crate::wav::read(bytes).and_then(|w| sensible(std::iter::once(((w.samples.len() / w.channels) as u64, w.rate))))
+    } else {
+        sensible(nanomp3::frames(bytes).map(|f| (f.samples as u64, f.sample_rate)))
+    };
+    (seconds.unwrap_or(0.0) * f64::from(MIX_RATE) * 8.0) as u64
 }
 
 /// A decoded sound: interleaved stereo `f32` frames at `rate`.

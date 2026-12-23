@@ -304,9 +304,33 @@ pub fn project_path(root: &Path, file: &Path) -> Option<String> {
     })
 }
 
+/// `text`, which may be a stranger's (an object's name, a file's), as it is
+/// written to the terminal: nothing in it moves the cursor, changes the
+/// colours or passes for a line of Fio's own.
+pub fn said(text: &str) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let mut out = String::new();
+    for c in text.chars().take(1000) {
+        match odd(c) {
+            true => out.extend(c.escape_default()),
+            false => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_does_nothing_to_the_terminal() {
+        for name in ["Light_1", "caf\u{e9} 'x' \"y\" \\", "\u{6F22}\u{5B57}"] {
+            assert_eq!(super::said(name), name);
+        }
+        assert_eq!(super::said("a\u{1b}[2J\nb\u{9b}\u{202E}"), r"a\u{1b}[2J\nb\u{9b}\u{202e}");
+        assert_eq!(super::said(&"x".repeat(5000)).len(), 1000);
+    }
 
     #[test]
     fn a_path_out_of_the_project_is_known_by_its_text() {

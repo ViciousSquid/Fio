@@ -99,6 +99,8 @@ pub struct PlacedDecals {
     play: Option<bool>,
     /// The images decoded so far (`None`: not there, or unreadable).
     images: HashMap<String, Option<Arc<Image>>>,
+    /// Room for them.
+    held: Vec<fio_sim::pictures::Held>,
     colours: HashMap<String, [f64; 3]>,
     fonts: HashMap<String, Option<FontArc>>,
     drawn: HashMap<(Layer, u32), Pixels>,
@@ -440,8 +442,11 @@ impl PlacedDecals {
         }
         let found = textures
             .asset_bytes(&format!("{FOLDER}/{name}"))
-            .and_then(|b| decode_image(&b))
-            .map(Arc::new);
+            .and_then(|b| decode_image(&b));
+        let found = found.and_then(|i| {
+            self.held.push(fio_sim::pictures::hold(i.rgba.len())?);
+            Some(Arc::new(i))
+        });
         self.images.insert(name.to_string(), found.clone());
         found
     }
