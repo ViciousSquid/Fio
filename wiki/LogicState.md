@@ -17,7 +17,7 @@
 | :--- | :--- | :--- | :--- |
 | `store_name` | string | the entity's name when it was created | Which store this entity is a view of. Not updated when the entity is renamed |
 | `initial_data` | object | `{}` | Designer defaults: `{key: value}` with JSON-native values. Used only when no store of this name exists yet (see *Persistence*) |
-| `capacity` | int | absent → 25 | Maximum number of keys; never below 1. The editor's spin box allows 1–4096 |
+| `capacity` | int | absent → 100 | Maximum number of keys; never below 1. (Before 4.0 the default was 25.) The editor's spin box allows 1–4096 |
 | `name`, `id`, `io_enabled` | | | Common to all Things |
 
 The Properties tab shows a **Store** field, a **Capacity** spin box and a table with columns *Key*, *Type* (inferred, read-only), *Value* and *State*. Editing the table writes `initial_data` only; live values are displayed, not edited. *State* is `default` (a designer default nothing has written), `set` (written, equal to the default), `changed` (written, different from the default) or `runtime` (created at run time, no default). **Refresh Live Values** redraws the table, **Add Key** appends `new_key` (`new_key_2`, …), **Remove Selected** deletes a row, and a **Preset key** row appears when a plugin suggests keys for the store.
