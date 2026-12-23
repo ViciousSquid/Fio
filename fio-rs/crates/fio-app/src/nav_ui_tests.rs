@@ -184,8 +184,8 @@ fn the_steps_go_on_as_the_mesh_does_and_it_is_saved_with_the_map() {
     let doc = w.app.nav_doc();
     // Saved, and saved as another map; both read back.
     let maps = w.dir.join("maps");
-    assert_eq!(w.app.nav_save(&maps.join("way.json"), false), None);
-    assert_eq!(w.app.nav_save(&maps.join("other.json"), true), None);
+    w.app.edit_now(Command::Save);
+    w.app.edit_now(Command::SaveAs(maps.join("other.json")));
     for map in ["way.json", "other.json"] {
         assert_eq!(fio_nav::load(&w.dir, &maps.join(map)).unwrap().as_ref(), Some(&*doc), "{map}");
     }

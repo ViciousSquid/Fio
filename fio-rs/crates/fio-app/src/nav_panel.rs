@@ -450,7 +450,7 @@ impl App {
             });
         });
         value(ui, "Body size", |ui| {
-            let narrow = ui.available_width() < 290.0;
+            let narrow = ui.available_width() < 262.0;
             if narrow {
                 (ui.spacing_mut().interact_size.x, ui.spacing_mut().button_padding.x) = (30.0, 4.0);
             }
@@ -605,10 +605,8 @@ impl App {
         });
         match buttons(ui, &["See other side", "Delete"], true) {
             Some(0) => {
-                if let Some((a, b)) = m.ends(l) {
-                    let eye = self.cam.pos.map(f64::from);
-                    let to = if fio_nav::distance(a, eye) < fio_nav::distance(b, eye) { b } else { a };
-                    self.nav_frame(&[to], 420.0);
+                if let Some(ends) = m.ends(l) {
+                    self.nav_other_side(&l.object, ends);
                 }
             }
             Some(_) => {
@@ -649,7 +647,7 @@ impl App {
                 }
             }
         });
-        let length: f64 = p.legs().map(|(a, b)| fio_nav::distance(p.stops[a].pos, p.stops[b].pos)).sum();
+        let length: f64 = p.legs().map(|(a, b)| fio_nav::distance(p.stops[a].pos, p.stops[b].pos)).fold(0.0, |a, b| a + b);
         let round = if p.back_to.is_some() { ", round and round" } else { "" };
         value(ui, "Stops", |ui| plain(ui, format!("{}{round}", p.stops.len())));
         value(ui, "Length", |ui| plain(ui, format!("{length:.0} units")));
