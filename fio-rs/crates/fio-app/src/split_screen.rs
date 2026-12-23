@@ -80,6 +80,11 @@ impl Split {
             self.pressed = Actions::NONE;
         }
     }
+
+    /// How fast the second player turns, from settings.ini's text.
+    pub(crate) fn read_turn(&mut self, ini: &str) {
+        self.turn = turn_speed(ini);
+    }
 }
 
 /// `p2_turn_sensitivity` in radians a second. Python takes its degrees for
@@ -133,7 +138,7 @@ impl App {
         if on {
             s.add_player(&self.ed.world);
             let ini = fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&self.root));
-            self.split.turn = turn_speed(&ini);
+            self.split.read_turn(&ini);
             self.split.hud = self.play_hud.another();
             self.split.key_hud.clear();
             self.split.key_hud.place = PromptPlace::Off;

@@ -129,3 +129,40 @@ fn a_map_kept_minified_is_saved_minified() {
     let ed = fio_editor::Editor::open(&path, fio_editor::default_registry(None), fio_entities::EntityContext::deterministic()).unwrap();
     assert!(ed.minified, "and opened as such");
 }
+
+#[test]
+fn settings_are_in_force_as_soon_as_ok_is_pressed() {
+    let mut a = app("settings-ok");
+    let mut form = fio_app::settings::Form::load(&a.ui.settings.read_text());
+    form.set("Display", "font_size", "16".into());
+    form.set("Display", "always_show_sysmon", "True".into());
+    form.set("Controls", "invert_mouse", "True".into());
+    form.set("Controls", "p2_turn_sensitivity", "90".into());
+    assert!(!a.sysmon.on);
+    a.accept_settings(&form);
+    let body = |a: &crate::App| a.egui_ctx.global_style().text_styles[&egui::TextStyle::Body].size;
+    assert_eq!(body(&a), 16.0 * 96.0 / 72.0);
+    assert!(a.sysmon.on && a.ui.settings.invert_mouse);
+    assert_eq!(a.split.turn, std::f64::consts::FRAC_PI_2);
+    // Closed with F3, it stays closed: that setting did not change.
+    a.toggle_sysmon();
+    form.set("Display", "font_size", "9".into());
+    a.accept_settings(&form);
+    assert_eq!(body(&a), 12.0);
+    assert!(!a.sysmon.on);
+}
+
+#[test]
+fn every_2d_view_has_a_grid_however_far_out() {
+    use fio_app::view2d::ViewKind;
+    let a = app("grid2d");
+    let mut v = fio_app::view2d::View2D::new(ViewKind::Top);
+    let grid = |zoom: f64, v: &mut fio_app::view2d::View2D| {
+        v.zoom = zoom;
+        a.view2d_uniform(ViewKind::Top, v, 1.0).grid as f64
+    };
+    let size = a.ed.grid.size as f64;
+    assert_eq!(grid(4.0 / size, &mut v), size);
+    assert_eq!(grid(3.9 / size, &mut v), size * 2.0);
+    assert_eq!(grid(0.6 / size, &mut v), size * 8.0);
+}

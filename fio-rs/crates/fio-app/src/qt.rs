@@ -236,6 +236,11 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
     }
     crate::hud_text::load_units(root);
     ctx.set_fonts(defs);
+    set_font_size(ctx, points);
+}
+
+/// The editor's text at `points` (`[Display] font_size`).
+pub fn set_font_size(ctx: &egui::Context, points: f32) {
     let px = points * 96.0 / 72.0;
     ctx.all_styles_mut(|s| {
         use egui::TextStyle::*;
@@ -560,8 +565,7 @@ pub fn button(ui: &mut Ui, r: Rect, id: Id, text: &str, default: bool) -> Respon
     resp
 }
 
-/// The Settings window's "Apply & Restart": a field-coloured button with
-/// white bold text.
+/// A field-coloured button with white bold text.
 pub fn strong_button(ui: &mut Ui, r: Rect, id: Id, text: &str) -> Response {
     let q = p();
     let resp = ui.interact(r, id, Sense::click());

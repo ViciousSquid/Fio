@@ -229,6 +229,17 @@ impl Browser {
         self.filters = ab::Filters::from_ini(text);
     }
 
+    /// The home views' filters as settings.ini's text has them now.
+    pub fn set_filters(&mut self, text: &str) {
+        let filters = ab::Filters::from_ini(text);
+        if filters != self.filters {
+            self.filters = filters;
+            for tab in &mut self.tabs {
+                tab.stale = true;
+            }
+        }
+    }
+
     /// Show the Textures tab.
     pub fn show_textures(&mut self) {
         self.tab = 0;

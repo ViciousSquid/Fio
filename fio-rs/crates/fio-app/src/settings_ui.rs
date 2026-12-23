@@ -3,8 +3,10 @@
 //! keys and buttons, laid out as its Qt layouts lay them out, drawn with
 //! `qt`'s look-alike widgets. One addition, in the Editor tab: Layout
 //! ("Hammer-inspired" / "Radiant-inspired"). Values are edited in a
-//! `Form` and written to settings.ini only by OK or Apply & Restart.
+//! `Form` and written to settings.ini only by OK, which puts it all in
+//! force at once (Python restarts for some of it).
 
+use crate::sysmon_ui::SysMon;
 use crate::qt::ShowDialog;
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
 use crate::App;
@@ -32,8 +34,6 @@ enum Prompt {
         title: &'static str,
         text: String,
     },
-    /// Apply & Restart with unsaved map changes: Save / Discard / Cancel.
-    Restart,
 }
 
 pub(crate) struct SettingsWin {
@@ -217,7 +217,6 @@ impl App {
         let mut open = true;
         let mut close = false;
         let mut accept = false;
-        let mut restart = false;
         egui::Window::new("Settings")
             .id(sid("settings-window"))
             .open(&mut open)
@@ -262,17 +261,6 @@ impl App {
                     4 => appearance_tab(ui, page, &mut win, &self.root),
                     _ => advanced_tab(ui, page, &mut win),
                 }
-                let apply =
-                    Rect::from_min_size(pos2(o.x + 10.0, o.y + H - 46.0), vec2(145.0, 36.0));
-                if qt::strong_button(ui, apply, sid("settings-restart"), "Apply & Restart")
-                    .clicked()
-                {
-                    if self.ed.is_modified() {
-                        win.prompt = Some(Prompt::Restart);
-                    } else {
-                        restart = true;
-                    }
-                }
                 let cancel = Rect::from_min_size(
                     pos2(o.x + W - 10.0 - 82.0, o.y + H - 42.0),
                     vec2(82.0, 28.0),
@@ -288,40 +276,9 @@ impl App {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && win.prompt.is_none() {
             close = true;
         }
-        if let Some(choice) = self.settings_prompt(ctx, &mut win) {
-            restart = choice;
-        }
-        if accept || restart {
-            let layout_was = self.ui.settings.layout;
-            match self.ui.settings.save_form(&win.form) {
-                Ok(()) => {
-                    self.ui.status = format!("Saved {}", self.ui.settings.path.display());
-                    // The HUD's `[Display]` settings, its runtime style kept.
-                    let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
-                    self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
-                    self.scene.looks = self.player_looks();
-                    if self.ui.settings.prefs.preload_assets {
-                        self.scene.precache(&self.ed.world);
-                    }
-                    let look = &mut self.play_hud.look;
-                    (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
-                        (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
-                    if self.ui.settings.layout != layout_was {
-                        self.layout_changed();
-                    }
-                    // `apply_renderer_setting`, then the anisotropy.
-                    self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
-                    self.apply_audio_volumes();
-                    self.apply_kiosk_window();
-                    self.apply_vsync();
-                    self.apply_prefs();
-                    self.read_autosave_settings();
-                }
-                Err(e) => self.ui.status = format!("Settings not saved: {e}"),
-            }
-            if restart {
-                self.restart();
-            }
+        self.settings_prompt(ctx, &mut win);
+        if accept {
+            self.accept_settings(&win.form);
             close = true;
         }
         if open && !close {
@@ -329,25 +286,52 @@ impl App {
         }
     }
 
-    /// Python's `_restart_application`: the same program and arguments,
-    /// started once this one is closing.
-    fn restart(&mut self) {
-        self.save_layout();
-        match std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
-                .args(std::env::args_os().skip(1))
-                .spawn()
-        }) {
-            Ok(_) => self.ui.quit = true,
-            Err(e) => self.ui.status = format!("Restart failed: {e}"),
+    /// OK: `form` in settings.ini, and in force.
+    pub(crate) fn accept_settings(&mut self, form: &Form) {
+        let layout_was = self.ui.settings.layout;
+        let sysmon_was = SysMon::from_ini(&self.ui.settings.read_text()).on;
+        match self.ui.settings.save_form(form) {
+            Ok(()) => {
+                self.ui.status = format!("Saved {}", self.ui.settings.path.display());
+                // The HUD's `[Display]` settings, its runtime style kept.
+                let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
+                self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
+                self.scene.looks = self.player_looks();
+                if self.ui.settings.prefs.preload_assets {
+                    self.scene.precache(&self.ed.world);
+                }
+                let look = &mut self.play_hud.look;
+                (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
+                    (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
+                if self.ui.settings.layout != layout_was {
+                    self.layout_changed();
+                }
+                // `apply_renderer_setting`, then the anisotropy.
+                self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
+                self.apply_audio_volumes();
+                self.apply_kiosk_window();
+                self.apply_vsync();
+                self.apply_prefs();
+                self.read_autosave_settings();
+                let text = self.ui.settings.read_text();
+                crate::qt::set_font_size(&self.egui_ctx, self.ui.settings.font_size);
+                self.ui.assets.set_filters(&text);
+                self.split.read_turn(&text);
+                let sysmon = SysMon::from_ini(&text);
+                if sysmon.on != sysmon_was {
+                    self.sysmon = sysmon;
+                }
+            }
+            Err(e) => self.ui.status = format!("Settings not saved: {e}"),
         }
     }
 
-    /// The window's message boxes. Returns Some(true) to restart now.
-    fn settings_prompt(&mut self, ctx: &egui::Context, win: &mut SettingsWin) -> Option<bool> {
-        let prompt = win.prompt.take()?;
+    /// The window's message boxes.
+    fn settings_prompt(&mut self, ctx: &egui::Context, win: &mut SettingsWin) {
+        let Some(prompt) = win.prompt.take() else {
+            return;
+        };
         let mut keep = true;
-        let mut result = None;
         let (title, text) = match &prompt {
             Prompt::Offer { offers, at, reason } => {
                 let (key, value, name, why) = offers[*at];
@@ -363,10 +347,6 @@ impl App {
                 )
             }
             Prompt::Info { title, text } => (title.to_string(), text.clone()),
-            Prompt::Restart => (
-                "Restart".to_string(),
-                "The map has unsaved changes. Save them before restarting?".to_string(),
-            ),
         };
         egui::Window::new(title)
             .id(sid("settings-prompt"))
@@ -386,7 +366,6 @@ impl App {
                 let labels: &[&str] = match prompt {
                     Prompt::Offer { .. } => &["Yes", "No"],
                     Prompt::Info { .. } => &["OK"],
-                    Prompt::Restart => &["Save", "Discard", "Cancel"],
                 };
                 let (row, _) = ui.allocate_exact_size(
                     vec2(ui.available_width().max(90.0 * labels.len() as f32), 28.0),
@@ -426,23 +405,12 @@ impl App {
                             }
                         }
                         Prompt::Info { .. } => {}
-                        Prompt::Restart => match i {
-                            0 => {
-                                self.save();
-                                if !self.ed.is_modified() {
-                                    result = Some(true);
-                                }
-                            }
-                            1 => result = Some(true),
-                            _ => {}
-                        },
                     }
                 }
             });
         if keep {
             win.prompt = Some(prompt);
         }
-        result
     }
 
     fn editor_tab(&mut self, ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
