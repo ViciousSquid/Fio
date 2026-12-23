@@ -1006,7 +1006,7 @@ follows its entity by UUID through Stop.
   Suit Colour in the property editor, shown for him only), green until one is
   picked. He is made of the pictures in `human/custom`; those in `human` are
   Python's soldier, not drawn here. He wears that soldier's backpack
-  (owner); Brute and Hazmat have none. (`custom` was his own variant for a day: a
+  (owner), but a player who looks like him does not (`human/custom/no_pack`); Brute and Hazmat have none. (`custom` was his own variant for a day: a
   map or setting with it opens as Default, bare-headed in white.) `variant1` is
   called Brute in the windows and stored as before. Any human can go without a
   helmet, or wear the soldier's (`helmet` = `variant1`) or the hazmat hood in

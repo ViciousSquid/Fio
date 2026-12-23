@@ -14,6 +14,10 @@
 //! The default human is the man in that suit (owner): what is asked for as his
 //! own picture, `human/<picture>`, is made of `human/custom`'s, in a helmet.
 //! The files of that name are Python's green soldier, which it still draws.
+//!
+//! He wears a backpack; a player who looks like him does not (owner). The
+//! views that would show it are in `human/custom/no_pack`, asked for as
+//! `human/no_pack/<picture>`, their helmets' folders too.
 
 use fio_entities::core_types::{helmets_of, HELMETS};
 use image::RgbaImage;
@@ -24,6 +28,8 @@ const SUIT: &str = "custom";
 /// His suit's colour until one is picked: the green soldier's.
 pub const GREEN: [u8; 3] = [115, 195, 71];
 const CLOTH: u8 = 254;
+/// The folder of the suit's views from behind without the backpack.
+const NO_PACK: &str = "no_pack/";
 
 /// Whether a picture is put together here rather than read as it is.
 pub fn is_made(path: &str) -> bool {
@@ -32,7 +38,7 @@ pub fn is_made(path: &str) -> bool {
 
 /// Whether a picture is of the suit that takes a colour.
 pub fn takes_colour(path: &str) -> bool {
-    path.strip_prefix(HUMAN).is_some_and(|p| !p.contains('/') || HELMETS.iter().any(|h| p.split('/').next() == Some(h.1)))
+    path.strip_prefix(HUMAN).map(|p| p.strip_prefix(NO_PACK).unwrap_or(p)).is_some_and(|p| !p.contains('/') || HELMETS.iter().any(|h| p.split('/').next() == Some(h.1)))
 }
 
 fn head_folder(path: &str) -> Option<&'static str> {
@@ -51,11 +57,12 @@ pub fn parts(path: &str) -> Parts {
     if takes_colour(path) {
         let name = path.rsplit('/').next().unwrap_or(path);
         let folder = path.strip_prefix(HUMAN).and_then(head_folder).unwrap_or("helmet_variant1");
+        let pack = if path[HUMAN.len()..].starts_with(NO_PACK) { NO_PACK } else { "" };
         // (His own head is bare.)
         if folder == "helmet_none" {
-            return Parts { body: format!("{HUMAN}{SUIT}/{name}"), head: None };
+            return Parts { body: format!("{HUMAN}{SUIT}/{pack}{name}"), head: None };
         }
-        return of(&format!("{HUMAN}{SUIT}/{folder}/{name}"));
+        return of(&format!("{HUMAN}{SUIT}/{pack}{folder}/{name}"));
     }
     of(path)
 }
@@ -168,6 +175,8 @@ impl Look {
         let mut p = HUMAN.to_string();
         if self.variant != "<None>" {
             p = p + self.variant + "/";
+        } else if !name.starts_with("top_") && ["_4", "_5", "_6"].iter().any(|v| name.ends_with(v)) {
+            p += NO_PACK;
         }
         if self.helmet != helmets_of(self.variant)[0] {
             if let Some(h) = HELMETS.iter().find(|h| h.0 == self.helmet) {
@@ -238,6 +247,22 @@ mod tests {
         assert!(is_made(own) && takes_colour(own));
         assert!(!is_made("assets/sprites/monsters/human/hazmat/idle_1.png"));
         assert!(!is_made("assets/sprites/monsters/flying/idle_1.png"));
+    }
+
+    /// A player in the suit has no backpack; a monster in it has.
+    #[test]
+    fn a_player_has_no_backpack() {
+        let at = "assets/sprites/monsters/human";
+        let p = parts(&Look::default().picture("walk_2_5"));
+        assert_eq!(p.body, format!("{at}/custom/no_pack/walk_2_5.png"));
+        assert_eq!(p.head, Some((format!("{at}/custom/no_pack/helmet_variant1/idle_5.png"), 4)));
+        let bare = Look::new("", "<None>", "").picture("shoot_4");
+        assert!(is_made(&bare) && takes_colour(&bare));
+        assert_eq!(parts(&bare), Parts { body: format!("{at}/custom/no_pack/shoot_4.png"), head: None });
+        assert_eq!(parts(&format!("{at}/walk_2_5.png")).body, format!("{at}/custom/walk_2_5.png"));
+        for (name, look) in [("idle_1", ""), ("top_walk_4", ""), ("idle_5", "hazmat")] {
+            assert!(!Look::new(look, "", "").picture(name).contains("no_pack"), "{name}");
+        }
     }
 
     /// Every look a player can choose has all its pictures.
