@@ -29,6 +29,9 @@ const PIECE: usize = 16;
 const PIECES_WORTH_IT: usize = 3;
 /// A line longer than this counts as two, and so on: it costs as much.
 const LONG_LINE: f64 = 1024.0;
+/// Eyes are no further above or below a middle: a line is paid for by how far
+/// apart the two middles are, and a monster may be given any height.
+const TALLEST: f64 = 2.0 * LONG_LINE;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Who {
@@ -70,6 +73,7 @@ fn place_of(s: &PlaySession, world: &World, name: &str) -> Option<Place> {
         (Who::Object(o), s.position_now(world, o)?, crate::live_values::eyes_of(world, o))
     };
     let at = DVec3::from_array(at);
+    let eyes = if eyes.is_finite() { eyes.clamp(-TALLEST, TALLEST) } else { eyes };
     let eye = Vec3::new(at.x as f32, (at.y + eyes) as f32, at.z as f32);
     (at.is_finite() && eye.is_finite()).then_some(Place { who, at, eye })
 }

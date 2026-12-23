@@ -184,6 +184,31 @@ fn nothing_odd_does_harm() {
     assert_eq!(h.near(&ids, &ids, f64::MAX, u32::MAX, false).found.len(), 19 * 18);
 }
 
+/// A line between two eyes is paid for by how far apart they stand: what a
+/// map or a game says of their height makes it no longer.
+#[test]
+fn a_monster_of_any_height_is_looked_at_soon() {
+    struct Flat;
+    impl fio_physics::Terrain for Flat {
+        fn is_solid(&self) -> bool {
+            true
+        }
+        fn height_at(&self, _: f64, _: f64) -> Option<f64> {
+            Some(-1e7)
+        }
+    }
+    for height in ["1e30", "-1e30", "3e9", "1e308"] {
+        let more = person("a", [0.0, 100.0, 0.0], &format!(r#","sprite_height":{height}"#)) + &person("b", [60.0, 100.0, 0.0], "");
+        let mut w = tests::world(&more);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.grid.set_terrain(Some(Arc::new(Flat)));
+        let mut h = Host { s: &mut s, world: &mut w };
+        let t = Instant::now();
+        let answer = h.near(&names(&["a"]), &names(&["b"]), 100.0, 9, true);
+        assert!(answer.lines <= 1 && t.elapsed().as_secs() < 2, "{height}: {:?}", t.elapsed());
+    }
+}
+
 #[test]
 fn a_closed_door_and_a_hill_are_in_the_way() {
     let text = r#"{"version":5,"brushes":[
