@@ -54,6 +54,14 @@ fn from_map(a: &mut App, lines: &[&str]) -> Vec<String> {
     a.session.as_mut().unwrap().gameplay.state.console_commands.extend(lines.iter().map(|l| l.to_string()));
     a.run_map_commands();
     a.poll_saves(true);
+    // (On a slow disk a frame's time is over before all of them.)
+    for _ in 0..200 {
+        if a.session.as_ref().is_none_or(|s| s.gameplay.state.console_commands.is_empty()) {
+            break;
+        }
+        a.run_map_commands();
+        a.poll_saves(true);
+    }
     a.ui.console.entries().iter().skip(before).map(|e| e.plain()).collect()
 }
 

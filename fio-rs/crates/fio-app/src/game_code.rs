@@ -250,6 +250,14 @@ mod tests {
             assert_eq!(of(shipped, true), None);
         }
         assert_eq!(of("mine/maps/a.json", true), Some(dir.join("mine")));
+        // Fio's folder by a link: a map not there yet is in it all the same,
+        // but one that climbs out is not.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&root, dir.join("link")).unwrap();
+            assert_eq!(of("link/assets/maps/new.json", false), Some(root.clone()));
+            assert!(!fio_format::package::inside(&root.join("gone/../../mine/a.json"), &dir.join("link")));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

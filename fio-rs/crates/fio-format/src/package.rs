@@ -301,8 +301,24 @@ fn each_told(doc: &Map, tell: &mut dyn FnMut(Told<'_>)) {
     }
 }
 
+/// `os.path.realpath`: for what is not there (yet), its folder's real path
+/// and the rest as it is, so that it still compares with others. (Windows
+/// has short names and `\\?\`, macOS a link for its temporary folder.)
 fn real(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    use std::path::Component;
+    for there in p.ancestors() {
+        let Ok(mut r) = std::fs::canonicalize(there) else { continue };
+        for part in p.strip_prefix(there).into_iter().flat_map(Path::components) {
+            match part {
+                Component::Normal(name) => r.push(name),
+                // (Out of a folder that is not there, as Python goes.)
+                Component::ParentDir => drop(r.pop()),
+                _ => {}
+            }
+        }
+        return r;
+    }
+    p.to_path_buf()
 }
 
 /// `_inside(path, base)` on real paths.
