@@ -99,6 +99,8 @@ mod level_change;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]
+mod example_game_tests;
+#[cfg(test)]
 mod game_code_tests;
 #[cfg(test)]
 mod level_change_tests;
