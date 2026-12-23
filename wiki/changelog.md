@@ -23,6 +23,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Links out of a project.** `assets`, `maps`, `cutscenes` or `navigation` may be a link to another folder or disk. Any other link that leads out of the project is not followed.
 - **LogicState holds 100 keys** by default (it was 25). Its Capacity can still be set from 1 to 4096.
 - **Monsters' AI tab.** What a monster hears, its team, patrol, supplies and inventory have a tab of their own in the Property Editor.
+- **A simpler Terrain Editor.** Four tabs (Shape, Look, Grass, Place) in place of seven, with sections that fold and only the settings that do something. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain#editor-panel)
 - **Panels on a second monitor.** Drag a panel by its title past the edge of the window and it gets a window of its own. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
 - **Snap to Grid.** The magnet, **Ctrl+G** and **Edit > Snap to Grid** move what is selected onto the grid.
 - **Settings.** **OK** puts every change in force at once. The Apply & Restart button is gone.

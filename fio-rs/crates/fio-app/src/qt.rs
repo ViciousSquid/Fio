@@ -673,7 +673,7 @@ pub fn tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &m
 }
 
 /// The side tabs' fills: the chosen one the property page tabs' green.
-const SIDE_TAB_CHOSEN: Color32 = Color32::from_rgb(0x42, 0x5f, 0x5d);
+pub const SIDE_TAB_CHOSEN: Color32 = Color32::from_rgb(0x42, 0x5f, 0x5d);
 const SIDE_TAB_FILL: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
 const SIDE_TAB_HOVER: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
 

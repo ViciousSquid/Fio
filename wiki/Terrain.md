@@ -22,7 +22,7 @@ A map has no terrain, one, or several, up to `MAX_TERRAINS` = 64. Together they 
 - **Each has an id**, a 32-character hex string kept in its record. Two records with the same id (a copied record) get a new id on load. A terrain may also have a `name`; without one the editor calls it "Terrain N (Biome)".
 - **Terrains may not overlap.** The editor refuses an addition, a resize or a move that would make two overlap ("Terrains may not overlap"). Where a hand-edited map has overlapping terrains, the first in the list wins.
 - **Touching terrains weld**. Two terrains touch when an edge of one lies on an edge of the other along part of its length; a group of terrains that touch, directly or through one another, is welded. Near a join a point's height is the weighted mean of every member's own surface there, so both sides read the same surface. Height, colours, texture layers and grass cross-fade across the join along a meandering line seeded by the terrains' ids, the same every time. A terrain that is disabled, or drawn as `blocks`, is welded to none.
-- **Blend width.** How wide the cross-fade is, in chunks: the whole transition, half on each side of the join. Set it on the Biome tab's **Weld / Border > Blend Width** (0.25 to 8, default 2). Where two members disagree, the widest in the group is used on both sides.
+- **Blend width.** How wide the cross-fade is, in chunks: the whole transition, half on each side of the join. Set it on the Terrain Editor's Place tab, **Join width** (0.25 to 8, default 2). Where two members disagree, the widest in the group is used on both sides.
 - **Snap to neighbour.** A terrain added, converted or resized to within an eighth of a chunk of a neighbour's edge is moved onto it, so the two weld.
 - **Collision asks all of them**: the terrain whose bounds hold the point answers.
 
@@ -36,9 +36,9 @@ In the map file the first terrain is `terrain_data`, as it always was, and the o
 | **Make a terrain from a brush** | Right-click a brush in a 2D view > **Convert To > Terrain**. The new terrain covers the brush's XZ footprint in whole chunks, centred on the brush, with its lowest point on the brush's floor; the brush is removed. One undo step. Not offered for a locked brush |
 | **Add a terrain beside another** | Scene Hierarchy, right-click a terrain > **Add Terrain Beside** > **West (-X)**, **East (+X)**, **North (-Z)** or **South (+Z)**. The new terrain has the same size and look (not its sculpt, paint, cuts, heightmap or name) and is welded to the first. One undo step |
 | **Select a terrain** | Click its row in the Scene Hierarchy; **Shift+click** it in the 3D view (when it is what the ray meets first) or in the Top view |
-| **Resize it** | The eight handles in the 2D views, or the Terrain Editor's **Size** and **Scale** tabs |
+| **Resize it** | The eight handles in the 2D views, or the Terrain Editor's **Place** tab |
 | **Sculpt or stamp it** | Scene Hierarchy, right-click a terrain > **Sculpt/Stamp**. See [Sculpting and stamping](#sculpting-and-stamping) |
-| **Edit its settings** | Double-click its row, or right-click > **Edit Terrain...**. The **Terrain Object:** strip at the top of the editor switches between the map's terrains |
+| **Edit its settings** | Double-click its row, or right-click > **Edit Terrain...**. The list at the top of the editor switches between the map's terrains |
 | **Lock it** | Right-click > **Lock** / **Unlock**. A locked terrain is not picked in the 3D view, shows no resize handles, cannot be sculpted, and its editor does not open, as with a locked brush. Saved as `lock` |
 | **Name it** | Right-click > **Rename...** (up to 128 characters; empty for none) |
 | **Delete it** | Right-click > **Delete Terrain**. The others stay. One undo step |
@@ -120,7 +120,7 @@ Built-in presets (the last column is the default sand→grass, grass→rock, roc
 | `alpine_forest` | Alpine Forest | 30 | 220 | 0.004 / 0.6 | 0.007 / 0.8 / 0.45 | 0.003 / 0.3 | off | 0, 0.45, 0.8 |
 | `coastal_cliffs` | Coastal Cliffs | 0 | 120 | 0.005 / 0.5 | 0.01 / 0.6 / 0.7 | off | 0.008 / 0.4 / 0.6 | 0.1, 0.4, 1 |
 
-Choosing a biome also resets the texture layers' heights to the biome's own. A terrain's biome is saved with it as `custom_biome`, with whatever the Features tab changed.
+Choosing a biome also resets the texture layers' heights to the biome's own. A terrain's biome is saved with it as `custom_biome`, with whatever the Shape tab changed.
 
 ### Sculpt offsets
 
@@ -213,7 +213,7 @@ How the ground looks is the record's `appearance`. Every field is held to its ra
 | `smooth_shading` | False | bool | Light with the smooth normal instead of the flat face normal |
 | `light_steps` | 0 | 0..8 | Quantised lighting bands; 0 = continuous |
 | `dither_levels` | 0 | 0..32 | Dithered colour levels per channel; 0 = off |
-| `fixed_lighting` | False | bool | The **Sky** checkbox. On: the terrain's own fixed sun, fill and sky light. Off: lit by the map's ambient and lights, exactly as a brush is |
+| `fixed_lighting` | False | bool | The **Own sunlight** switch. On: the terrain's own fixed sun, fill and sky light. Off: lit by the map's ambient and lights, exactly as a brush is |
 
 Lengths given in terrain space (`terrace_step`, `block_size`, `band_height`, `grid_size`) are multiplied by `mesh_scale` before use.
 
@@ -223,7 +223,7 @@ Lengths given in terrain space (`terrace_step`, `block_size`, `band_height`, `gr
 
 **Terracing** (`terrain_style.terrace_heights`): for `smooth` and `sharp`, each step of height `step` is flat for `1 - ramp` of its span and climbs to the next level over the remaining `ramp` (smoothstep for `smooth`, linear for `sharp`); the result is continuous. `blocks` samples the height at the centre of the `block_size` cell containing the point and floors it to whole steps.
 
-**Texture layers**: with **Tex** (`use_textures`) on and `color_mode == 'natural'`, `terrain.frag` blends `sand.jpg`, `grass.jpg`, `rock.jpg` and `snow.jpg` from `assets/textures/terrain/` by normalised height (a partition of unity built from three smoothsteps, mirrored in `terrain_style.layer_weights`), with rock on steep ground. A boundary at ≤ 0.001 or ≥ 0.999 is pushed off the range so that layer never appears. The height range used for normalisation is estimated once from a 48×48 sample grid over the authored bounds (`Terrain._layer_height_range`) and cached until the whole terrain's shape changes; sculpting does not move the layers. Textures repeat every `Terrain.TILING_SCALE` = 64 world units. Without textures the ground uses the biome `color_gradient`, normalised per chunk by that chunk's own height range.
+**Texture layers**: with **Textures** (`use_textures`) on and `color_mode == 'natural'`, `terrain.frag` blends `sand.jpg`, `grass.jpg`, `rock.jpg` and `snow.jpg` from `assets/textures/terrain/` by normalised height (a partition of unity built from three smoothsteps, mirrored in `terrain_style.layer_weights`), with rock on steep ground. A boundary at ≤ 0.001 or ≥ 0.999 is pushed off the range so that layer never appears. The height range used for normalisation is estimated once from a 48×48 sample grid over the authored bounds (`Terrain._layer_height_range`) and cached until the whole terrain's shape changes; sculpting does not move the layers. Textures repeat every `Terrain.TILING_SCALE` = 64 world units. Without textures the ground uses the biome `color_gradient`, normalised per chunk by that chunk's own height range.
 
 `flat_mode` draws the terrain in uniform grey (0.7) and forces textures off; heights and collision are unchanged.
 
@@ -292,51 +292,45 @@ While the editor previews a Big World "fill world with terrain", saving writes t
 
 ## Editor panel
 
-The panel edits the active terrain. A line at the foot shows `Visible: N chunks | Culled: N | Triangles: N`. *In 4.0* its tabs run down the left edge and the ground is rebuilt in the background.
+The panel edits the active terrain. *New in 4.0:* it has four tabs down its left edge where 3.6 had seven. The bars in a tab fold when clicked, and a folded one says what it holds. A setting shows only while it does something: *Block size* with Blocks, *Palette* when the colours come from one. A line at the foot shows the chunks in view, those culled, the triangles drawn and the terrain's short id. The ground is rebuilt in the background.
 
-**Top row**: the pop-out button (the panel as a window of its own, or back in the Properties dock), *Regenerate* (marks every chunk dirty), *Reset Defaults*, *Close*.
+**At the top**
 
-*Reset Defaults* restores the default biome, textures on, grass on, bounds −2..2 and `chunk_size` 256.
-
-**Terrain Object strip**: a purple strip under the top row with **Terrain Object:**, a list of the map's terrains (by display name) and the chosen terrain's short id. Choosing one makes it the active terrain; every tab, and the brush bar, is then about that one.
-
-**Option checkboxes**
-
-| Control | Writes |
+| Control | What it does |
 |---|---|
-| **Tex** | `Terrain.set_use_textures` (textured ground) |
-| **W/F** | Draws the terrain as lines in the 3D view (the view's alone: not saved in the map) |
-| **Flat** | `terrain.flat_mode` |
-| **Solid** | `terrain.solid` |
-| **Sky** | `appearance.fixed_lighting`. On: the terrain's own sun, fill and sky light, whatever lights the map has. Off (the default): lit as brushes are, by the map's ambient and its lights |
+| The list | The map's terrains. Choosing one makes it the active terrain: every tab, and the brush bar, is then about that one |
+| **Sculpt/Stamp** | Starts or stops the brush in the 3D view ([Sculpting and stamping](#sculpting-and-stamping)) |
+| **•••** | *Wireframe* (draws the terrain as lines; the view's alone, not saved in the map), *Plain grey* (`flat_mode`), *Keep this window on top*, *Rename...*, *Redraw* (builds the ground shown again) and *Reset to Defaults* (the default biome, textures on, grass on, bounds −2..2 and `chunk_size` 256) |
 
-**Biome tab**: *Biome Preset* combo (`set_biome`) with a gradient preview; *Base Height* (−500..500, step 5) and *Height Scale* (10..500, step 10) write `biome.base_height` / `biome.height_scale`; **Weld / Border** > *Blend Width* (0.25..8 chunks, step 0.25; `set_blend_width`); *Random Seed* (0..999999) with *Randomize* (`set_seed`).
+**Shape**: what makes the ground.
 
-**Appearance tab**: one control per `TerrainAppearance` option.
-
-| Group | Controls |
+| | Controls |
 |---|---|
-| Look | *Preset* (the six presets plus *Custom*) |
-| Shape | *Terracing* (Off, Smooth Terraces, Sharp Terraces, Blocks), *Step Height*, *Riser Share* (%), *Block Size*, *Solid sides at the terrain edge (Blocks)* |
-| Strata | *Strata* (cliff walls of rock strata at the terrain's edge), *Strata Layers* |
-| Colour | *Colour Source* (Natural (biome / textures), Palette by Height, Strata Bands), *Palette*, up to eight colour swatches with −/+ to change the count, *Band Height* |
-| Texture Height Layers | *Sand → Grass*, *Grass → Rock*, *Rock → Snow* (%), *Blend Width*, *Rock on Slopes*, *Biome Defaults* (sets `layer_heights` back to None) |
-| Surface Detail | *Contour Lines*, *Line Width (px)*, *Tile Grid*, *Tile Size*, *Tile Variation*, *Cliff Colour / Tint / Stripes*, *Shrub Colour / Dots*, *Patch Colour*, *Ground Patches* |
-| Shading | *Smooth shading*, *Light Bands*, *Colour Depth* (Sky is on the options row) |
+| | *Biome* with its colours, *Seed* (0..999999) and *Randomise*, *Lowest ground* (`base_height`, −500..500), *Height range* (`height_scale`, 10..500) |
+| Hills | *Scale* (0.001..0.05), *Strength* (0..1.5) |
+| Mountains | A switch; *Scale* (0.001..0.05), *Strength* (0..2), *Sharpness* (0..1) |
+| Valleys | A switch; *Scale* (0.001..0.02), *Depth* (0..1) |
+| Plateaus | A switch; *Scale* (0.001..0.02), *Strength* (0..1.5), *Flatness* (0..1) |
+| Heightmap | *Load Image…* (png, jpg, bmp, tga, webp, gif), *Clear*, *Strength* (1..2000), *Blend* (Add / Replace). The last two are saved with the image, so they show once one is loaded |
 
-**Features tab**: *Grass* (Enable Grass; Height; Density slider in steps of 0.0001 shown as a percentage of the 0.02 default; Blade Colour / Match Ground; Tip Colour / Auto; Lowest / Highest growth height; Follow Texture Layers), then *Rolling Hills* (Scale 0.001..0.05, Intensity 0..1.5), *Mountains* (enable, Scale 0.001..0.05, Intensity 0..2, Sharpness 0..1), *Valleys* (enable, Scale 0.001..0.02, Depth 0..1), *Plateaus / Mesas* (enable, Scale 0.001..0.02, Intensity 0..1.5, Flatness 0..1). These write the corresponding `BiomeConfig` fields and mark every chunk dirty.
+A lower *Scale* makes the hills larger and further apart.
 
-**Size tab**
+**Look**: one control per `appearance` option.
 
-- *World Size (Chunks)*: Min/Max X and Z, each −20..20 → `Terrain.set_bounds`. *Size Presets*: Tiny (1×1), Small (3×3), Medium (5×5), Large (7×7), Huge (11×11).
-- *Triangle Size → Vertices per Chunk* (4..64) and its presets (Very Chunky 8, Chunky 12, Medium 20, Smooth 32) write `base_resolution`. It is saved but does not change the mesh: how finely a chunk is drawn depends on its distance.
-- While Big World "Fill world with terrain" owns the bounds, the bounds controls and size presets are disabled and a note is shown.
+| | Controls |
+|---|---|
+| | *Style* (the six presets, plus *Custom*) |
+| Ground | *Colours from* (Biome, Palette, Bands). With Biome, *Textures*; with the others, *Palette*, its two to eight colours with −/+, and *Band height*. A bar shows sand, grass, rock and snow from the lowest ground to the highest: drag the handles between them. *Use the Biome's Layers* puts them back. *Blend*, *Rock on slopes*. The bar stays without textures while the grass follows it |
+| Steps | Off, Smooth, Sharp or Blocks; *Step height*; *Slope share* (Smooth, Sharp); *Block size* and *Solid sides* (Blocks) |
+| Details | *Contour lines* and *Line width*, *Tile grid*, *Tile variation* and *Tile size*, *Cliffs* and *Cliff stripes*, *Shrubs*, *Patches* |
+| Strata | A switch for the walls of rock layers at the terrain's edge; *Layers* (4..80). Not with Blocks |
+| Shading | *Smooth*, *Own sunlight*, *Light bands*, *Colour depth* |
 
-**Scale tab**: *Physical Mesh Scale* buttons 1×, 2×, 4×, 8×, 16× → `set_mesh_scale`. *Tiling Scale* buttons multiply the current chunk bounds by 2, 4 or 8 (limited by the −20..20 spin range); *Reset Grid* applies −2..2.
+**Grass**: a switch, *Height*, *Density* (a percentage of the default 0.02), *Colour* / *Match Ground*, *Tips* / *Auto*, *Grows between* (the lowest and highest ground it grows on) / *Follow Texture Layers*.
 
-**Position tab**: *X Offset*, *Z Offset* (−10000..10000, step 50), *Y Offset* (−500..500, step 5).
+**Place**: *Size* (1×1 to 11×11 chunks, and *Double* for twice as far each way), *Edges* (each edge's own chunk, −20..20), *Scale* (1x to 16x), *Position* (X and Z −10000..10000, Y −500..500), *Join width* (0.25..8 chunks), *Solid*. Big World's "Fill world with terrain" owns the size while it is on.
 
-**Heightmap tab**: *Load Image…* (png, jpg, bmp, tga, webp, gif), *Clear*, *Strength* (1..2000), *Blend Mode* (Additive / Replace). Strength and blend are saved with the image, so they wait until one is loaded. *In 4.0* the image's path is typed in a box.
+3.6's *Vertices per Chunk* is gone: it changed nothing, there or here. A map keeps its `base_resolution`.
 
 ## Sculpting and stamping
 
