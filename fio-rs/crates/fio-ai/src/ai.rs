@@ -2482,6 +2482,9 @@ impl MonsterAi {
             hostile(me, Whom::Monster { side, non_hostile })
         };
         let mut best = Best::within(at, range);
+        if !self.roll.living.sides().any(|side| foe(side, false)) {
+            return best; // nobody has an enemy
+        }
         self.roll.living.outward(
             at,
             &mut best,

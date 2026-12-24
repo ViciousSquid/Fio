@@ -201,7 +201,9 @@ impl MonsterAi {
                 continue;
             }
             let (f, t) = (self.roll.fact(row), &cx.world.things);
-            let r = t.row(self.roll.monsters()[row]).expect("listed");
+            let Some(r) = t.row(self.roll.monsters()[row]) else {
+                continue;
+            };
             if t.is_off(r) || f.dead {
                 assert!(!(t.hidden(r) || f.dead) || !(f.has_shooting || f.icon));
                 continue;
@@ -215,10 +217,11 @@ impl MonsterAi {
             }
             assert!(self.sleepers.beds.holds(row), "asleep, where nobody looks");
             let at = crate::ai::pos32(cx.world, self.roll.monsters()[row]);
-            for p in [&cx.player].into_iter().chain(&cx.players) {
-                let d = p.pos - at;
-                let far = f64::from(crate::ai::gdot(d, d)).sqrt();
-                assert!(!f.hunts_player() || far > MONSTER_SIGHT_RANGE);
+            // (Of several players it is after one, who may be the further.)
+            if cx.players.is_empty() && f.hunts_player() {
+                let d = cx.player.pos - at;
+                let far = f64::from(crate::ai::gdot(d, d));
+                assert!(far > MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE);
             }
             assert_eq!(self.nearest_now(cx.world, row, MONSTER_SIGHT_RANGE), None);
         }

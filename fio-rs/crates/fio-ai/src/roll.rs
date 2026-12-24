@@ -450,6 +450,23 @@ impl MonsterAi {
         rows.iter().filter_map(body).collect()
     }
 
+    /// [`Body`] of the monster in `row`, as the World has it now, if it is alive
+    /// and in the running world.
+    pub fn body(&self, world: &World, row: usize) -> Option<Body> {
+        let monster = self.roll.monsters[row];
+        let r = world.things.row(monster)?;
+        if world.things.hidden(r) {
+            return None;
+        }
+        let f = self.fact(world, monster);
+        (!f.dead).then(|| Body {
+            monster,
+            pos: world.things.pos[r].to_array(),
+            size: [f.sprite_width, f.sprite_height],
+            side: f.side,
+        })
+    }
+
     /// The side a monster takes, as a number: [`NO_SIDE`], [`ALLY`], its
     /// team's.
     pub fn side_of(&self, world: &World, monster: Handle) -> u32 {
@@ -622,9 +639,17 @@ impl MonsterAi {
         roll.rows_looked_at += 1;
         let mut new = flags == ALL | TIER;
         let was_dead = roll.facts[row].dead;
-        // (One whose record is away is parked, and says what it said.)
+        let tier = match t.is_away(r) {
+            true => TIER_DORMANT,
+            false => t.tier_of(r),
+        };
+        let parked = tier >= TIER_DORMANT;
+        // (One whose record is away is parked, and says what it said. The
+        // record that comes back may be the map's own, at the same revision
+        // and without a word: one that is back is read whatever that says.)
+        let back = roll.parked[row] && !parked;
         let revision = t.revision[r];
-        if !t.is_away(r) && roll.read_at[row] != Some(revision) {
+        if !t.is_away(r) && (back || roll.read_at[row] != Some(revision)) {
             roll.records_read += 1;
             let mut name = String::new();
             let mut fact = Fact::of(&t.props[r], |team| {
@@ -644,11 +669,6 @@ impl MonsterAi {
             roll.largest = roll.largest.max(size);
             new = true;
         }
-        let tier = match t.is_away(r) {
-            true => TIER_DORMANT,
-            false => t.tier_of(r),
-        };
-        let parked = tier >= TIER_DORMANT;
         let fact = roll.facts[row];
         let (pos, hidden) = (t.pos[r].to_array(), t.hidden(r));
         roll.parked[row] = parked;
@@ -827,11 +847,14 @@ impl MonsterAi {
         let t = &world.things;
         for row in rows {
             let h = self.roll.monsters[row];
-            let r = t.row(h).expect("a monster that went without a word");
+            let Some(r) = t.row(h) else {
+                assert!(self.roll.strayed, "a monster that went without a word");
+                continue;
+            };
             let parked = t.is_away(r) || t.tier_of(r) >= TIER_DORMANT;
             assert_eq!(self.roll.parked[row], parked, "parked, or not, unheard");
             let f = &self.roll.facts[row];
-            if !t.is_away(r) {
+            if !parked {
                 let now = Fact::of(&t.props[r], |name| self.roll.names[name]);
                 // (As text: what is no number is not equal to itself.)
                 let [f, now] = [f, &now].map(|f| format!("{f:?}"));

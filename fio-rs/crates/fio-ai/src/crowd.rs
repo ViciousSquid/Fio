@@ -44,6 +44,8 @@ pub struct Crowd {
     size: f64,
     cells: FastMap<At, Cell>,
     filed: Vec<Filed>,
+    /// By side, how many are filed.
+    sides: Vec<u32>,
     len: usize,
 }
 
@@ -61,7 +63,22 @@ impl Crowd {
         self.cells.clear();
         self.filed.clear();
         self.filed.resize(rows, None);
+        self.sides.clear();
         self.len = 0;
+    }
+
+    /// The sides of which somebody is filed.
+    pub fn sides(&self) -> impl Iterator<Item = u32> + '_ {
+        let some = self.sides.iter().enumerate().filter(|(_, &n)| n != 0);
+        some.map(|(side, _)| side as u32)
+    }
+
+    fn count(&mut self, side: u32) -> &mut u32 {
+        let side = side as usize;
+        if self.sides.len() <= side {
+            self.sides.resize(side + 1, 0);
+        }
+        &mut self.sides[side]
     }
 
     pub fn len(&self) -> usize {
@@ -99,6 +116,8 @@ impl Crowd {
                 let was = std::mem::replace(&mut cell.list[at as usize], here);
                 if was.side != here.side {
                     cell.look();
+                    *self.count(was.side) -= 1;
+                    *self.count(here.side) += 1;
                 }
                 return;
             }
@@ -109,6 +128,7 @@ impl Crowd {
         cell.one_side = (cell.one_side || cell.list.is_empty()) && here.side == first;
         cell.list.push(here);
         self.filed[row] = Some((to, cell.list.len() as u32 - 1));
+        *self.count(here.side) += 1;
         self.len += 1;
     }
 
@@ -118,7 +138,7 @@ impl Crowd {
             return false;
         };
         let from = self.cells.get_mut(&cell).expect("filed");
-        from.list.swap_remove(at as usize);
+        let gone = from.list.swap_remove(at as usize);
         if let Some(moved) = from.list.get(at as usize) {
             self.filed[moved.row as usize] = Some((cell, at));
         }
@@ -127,6 +147,7 @@ impl Crowd {
         } else if !from.one_side {
             from.look();
         }
+        *self.count(gone.side) -= 1;
         self.len -= 1;
         true
     }
@@ -250,7 +271,7 @@ mod tests {
             }
             assert_eq!(crowd.len(), at.iter().flatten().count());
             let ([x, z], reach) = ([place(), place()], place().abs());
-            let far = |p: &[f64; 2]| (p[0] - x).hypot(p[1] - z);
+            let far = |p: &[f64; 2]| fio_math::det::hypot(p[0] - x, p[1] - z);
             let within = |row: usize| at[row].as_ref().is_some_and(|p| far(p) <= reach);
             let mut found = Vec::new();
             crowd.near([x, 0.0, z], reach, |h| {

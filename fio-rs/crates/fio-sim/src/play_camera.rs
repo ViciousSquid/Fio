@@ -544,14 +544,11 @@ impl PlaySession {
     fn aim_point(&self, world: &World, eye: &Eye) -> [f64; 3] {
         let d = eye.dir();
         let far = self.clear(eye.pos, d, AIM_REACH, 0.0);
-        let things = &world.things;
-        let dead = |r: usize| things.props[r].get("dead").is_some_and(|v| v.truthy());
-        let near = (0..things.len())
-            .filter(|&r| &*things.kind[r] == fio_ai::host::MONSTER_KIND)
-            .filter(|&r| !dead(r) && !things.hidden(r))
-            .filter_map(|r| {
-                let (c, radius) =
-                    crate::combat::hit_sphere(things.pos[r].to_array(), &things.props[r]);
+        let ai = &self.monsters.ai;
+        let near = (0..ai.monsters().len())
+            .filter_map(|row| ai.body(world, row))
+            .filter_map(|b| {
+                let (c, radius) = crate::combat::sphere_of(b.pos, b.size);
                 crate::combat::ray_sphere(eye.pos, d, c, radius)
             })
             .fold(far, f64::min);

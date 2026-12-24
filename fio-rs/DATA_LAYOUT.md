@@ -61,7 +61,9 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
-| `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
+| `fio_ai::roll::Roll` | every monster of the map, and what its record says of it, as numbers | a `Fact` a monster, in the map's order; current by the journal | the AI, shots, blasts | **new**; see "The monsters" |
+| `fio_ai::crowd::Crowd` | where the living monsters stand | cells of 256 units, each a list of place, row and side | whoever asks who is near | **new** |
+| `fio_ai::MonsterTable` | what the monsters were as the tick's pass began, and what the pass made of them | parallel columns, a row a monster, written when it changed | the AI, bodies that meet monsters | **changed**: it stands |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
 
@@ -129,6 +131,9 @@ on purpose.
     active one steps every second time and a distant one every sixth, with the
     time it is owed. Leaving the parked ones out changes nothing in play; the
     slower steps do, and are listed in PARITY.md ("Monsters by tier").
+11. **The monsters' table stands** (`fio_ai::roll`, `crowd`, `rest`). See
+    "The monsters". Play is the same to the last bit, but for what PARITY.md lists
+    under "Monsters at rest".
 
 Two faults of the port showed on the way, because the accidental work had
 hidden them:
@@ -141,6 +146,58 @@ hidden them:
 * **A hidden monster's shot was taken down without telling anyone**
   (`is_shooting` removed from the record in place), so its picture could go on
   shooting. The removal goes through the World now.
+
+## The monsters
+
+`MonsterTable` was read afresh each AI step: every monster's record was asked
+for its revision, and a dozen more loops went over all the rows. Now nothing
+goes over all of them.
+
+* **The roll** (`fio-ai/src/roll.rs`). One journal cursor. What it names is read
+  again, if its revision moved; the AI's own writes (heading, `is_shooting`,
+  `awake`, damage, ...) are noted as they are made (`Roll::write`) and are not
+  read back. A row is a monster's place in the map's order, so parking one moves
+  no row. Whoever hangs on changes has a queue of the rows that changed.
+* **The table** is written from one of those queues, at the moment it used to be
+  read (`MonsterAi::gather`): Python's tick sees the monsters as they were when
+  it began, so the columns are not simply what the World says now. The rows that
+  are not where the table has them are a queue of their own (`Displaced`), which
+  is why the crowd can answer for the table as well as for the World.
+* **Who steps** (`pace.rs`). Lists by whose turn it is: the near, the active for
+  each step in two, the distant for each in six. A step takes three of them.
+  What a monster is owed is worked out from the count of steps.
+* **Who rests** (`rest.rs`). A monster the next step would do nothing with is on
+  no list: hidden, off, waiting for its trigger, asleep, dead where it fell. A
+  write to it, or a move, puts it back. What else may concern one looks for it:
+  a player or an enemy that moved asks who sleeps near, a new noise who sleeps in
+  its reach, and ground that is gone (`SpatialGrid::still`) stirs the dead.
+* **Who is near** (`crowd.rs`): the nearest enemy, a shot's way, a shout, a death
+  and its witnesses, projectiles, blasts, portals, and bodies that meet monsters.
+
+The writers are one each: `MonsterAi::sync` the roll and the crowd,
+`MonsterAi::gather` the table (and the AI's pass, `MonsterTable::put`). A debug
+build compares 64 rows a step of all three with the records, and goes over the
+resting ones to see that nothing would have woken them.
+`fio-ai/src/standing_tests.rs` counts (10 monsters at rest, or 3,000: no record
+read, no row gone over) and asks each question of random crowds beside a loop
+over all of them.
+
+### Loops over monsters that remain
+
+Measured in the cloud container, one thread, release without LTO.
+`standing_cost` in `standing_tests.rs` and `monster_scale` print them.
+
+| Loop | Goes over | Costs | Why it is still there |
+|---|---|---|---|
+| `step_rows`, `chase` | the awake monsters whose step it is | 0.13 ms a step for 800 standing about (0.16 us each) | each measures how far off whom it goes for is, and its clocks run: for one that walks or fights they change every step. One standing about with nobody near could rest as a sleeper does. In the way is `body_t`, its clock for looking at bodies, which runs while a body lies anywhere, shows in when it finds one, and is counted up step by step |
+| `update_monster` and what it calls (`patrol`, `supplies`, `inventory`, `doors`, `portals`, `nav`) | those ticked on their own: a patrol, limited ammo, a named target, navigation | 0.59 ms a step for 800 that seek pickups (0.74 us each) | they read their patrol, shots, inventory and PathNodes from records, by name. To go into `Fact`, and a table of PathNodes; not done |
+| `alerts_tick`, `apply_knockback`, `chase_stuck` | those showing "!" or alert, shoved, stuck | within "ai: alerts", 0.002 ms a tick in the battle | a clock or a speed of every row changes each step |
+| `MonsterPhysics::pass` | the bodies that move and, when a monster walked, every solid body | 0.058 ms a tick in the office (1,588 bodies, 800 monsters), 0.105 before | the lists of bodies are Soma's (`moving_rows`, `solid_rows`), which has no cells of bodies to ask; the monsters are no longer gone over |
+| `Pickups::monsters_take` | the monsters that take pickups, 60 times a second | not measured: no scene here has any | each one's record is opened for what it needs. In `pickups.rs`, left to whoever has the pick-ups |
+| `PlaySession::aim_point` | every monster, for a frame in third person | 11 us for 800 (it was every thing of the map, by its kind's name) | the camera has the World to read only, and the crowd is current only after `sync` |
+| `push_monsters_from_exit` | every monster, when a player leaves a portal | not measured | in `session.rs`; `MonsterAi::bodies_in` would answer it |
+| `MonsterAi::enlist` | every monster (and thing, for their kinds) | 0.11 ms for 800 | when a monster comes or goes, a save is put back or the journal overflows. The map's order is the row, so the rows after it move |
+| `nav_tick` | the monsters that follow a way, in a step after one that ran out of work | not measured: no shipped map has navigation | who has waited longest goes first |
 
 ## The Scene's storage
 
@@ -319,9 +376,8 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
    Big World map as the app plays it a brush that comes back is still solved
    again. Keeping them would save most of what is left of the Scene's sync,
    for about the memory the disk was meant to save. Weigh the two first.
-10. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
-    every core as on one, on the M5 as in the container; 2,048 gain. The
-    threshold wants moving up. Maps that ship have at most 40.
+10. **Awake monsters with nobody near**, at rest like the sleeping ones (first
+    row of "Loops over monsters that remain").
 
 ## Looked at and turned down
 

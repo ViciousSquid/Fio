@@ -531,7 +531,9 @@ impl MonsterAi {
         self.check_roll(world, rows.clone());
         for row in rows {
             let (t, things) = (&self.table, &world.things);
-            let r = things.row(t.monsters[row]).expect("listed");
+            let Some(r) = things.row(t.monsters[row]) else {
+                continue; // (gone in the midst of a step)
+            };
             let f = self.roll.fact(row);
             let [pos, hidden, disabled, parked] = [
                 t.pos[row] == things.pos[r].to_array(),

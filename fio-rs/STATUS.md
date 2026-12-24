@@ -3357,15 +3357,29 @@ the white and orange chairs, the filing cabinet, the desk and the rest of `model
 order of worth. Its rule is Fio's own: do less work, rather than the same work faster. Figures: `PERFORMANCE.md`, "Kept changes".
 
 **Monsters by tier (owner):** `fio-ai::pace`. Parked monsters are not read, active ones step every second AI step and distant ones
-every sixth, with the time they are owed (`PARITY.md`, "Monsters by tier"). Anything that walks the AI's table beside the list of
-all monsters must ask `MonsterAi::about` which are in it, and `strides` how much time a row's last step covered. Tests: in
+every sixth, with the time they are owed (`PARITY.md`, "Monsters by tier"). `strides` says how much time a row's last step
+covered. Tests: in
 `pace.rs`, and `fio-sim/tests/monster_pace.rs` (walkers of each tier get equally far). With every tier's step set to one, play is
 the same to the last bit as with the parked ones read (3 scripts, 1 and 8 workers).
 
 **Counted in steps:** what the AI counts in steps (how long it is stuck, how
 long it goes round) counts a long step as the steps it covers (`Pace::steps`),
-and the meeting of monsters and bodies knows each monster by its handle, for
-the table's rows change whenever one is parked.
+and the meeting of monsters and bodies asks the table which moved.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+## The monsters' table stands (2026-12-24)
+
+No loop goes over every monster each tick. `fio-ai`: `roll.rs` (who there is, and each record as numbers, by the journal), `crowd.rs`
+(who is near, by cells), `pace.rs` (whose step it is, by lists), `rest.rs` (who has nothing to do, and what wakes them), `table.rs` (the
+columns, written when a monster changed). `DATA_LAYOUT.md`, "The monsters", has the design, the writers and the loops that remain.
+
+To know when changing the AI:
+
+* Read a monster with `MonsterAi::fact`, not its record; a new property the tick needs goes into `Fact`. Write what `Fact` holds
+  through `set_key` and its kind (`wakes`, `dies`, `shoots`, `faces`), or it is read back; a plain write to the World is right too, and dearer.
+* `sync` before asking the crowd. `refresh` (which may renumber the rows) only between steps.
+* Move a row with `MonsterTable::put`: bodies ask which moved.
+* A new reason for a monster to act must reach the ones at rest (`MonsterAi::stir`). `check_rest`, in debug builds, finds one that does not.
+* Tests: `standing_tests.rs`, `pace.rs`, `nearest.rs`, `crowd.rs` in `fio-ai`; `fio-sim/tests/monster_rest.rs`; `monster_scale`'s hashes.

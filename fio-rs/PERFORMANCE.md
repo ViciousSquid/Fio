@@ -514,6 +514,27 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### The monsters' table stands (2026-12-24)
+
+`monster_scale`, `whole_tick`, 800 monsters, 600 ticks, in the cloud container
+(4 cores, shared), release without LTO, one worker. Before is `535fc60`. The
+state hashes are the same in all six, on 1 and 4 workers, and with the far cells
+on the disk (spread, office). The AI runs every other tick; ms a tick:
+
+| Scene | AI, mean | Whole tick, median | p99 | Worst |
+|---|---|---|---|---|
+| battle | 0.342 → 0.220 | 0.398 → 0.167 | 2.24 → 1.40 | 5.2 → 5.5 |
+| horde | 0.144 → 0.063 | 0.182 → 0.091 | 0.69 → 0.42 | 4.3 → 1.1 |
+| maze | 0.176 → 0.128 | 0.186 → 0.170 | 0.63 → 0.50 | 0.96 → 0.65 |
+| asleep | 0.019 → 0.001 | 0.042 → 0.015 | 0.09 → 0.03 | 0.23 → 0.05 |
+| spread | 0.035 → 0.022 | 0.073 → 0.059 | 0.19 → 0.12 | 0.28 → 0.18 |
+| office | 0.252 → 0.226 | 0.955 → 0.867 | 3.82 → 3.48 | 5.8 → 5.8 |
+
+One run each; runs differ by a tenth or so, and the worst tick by more. The
+battle's worst tick (hundreds of shots and deaths in one step) has not improved.
+"gathered" went from 0.010 to 0.0015 ms a tick in the battle, "monster physics"
+from 0.105 to 0.058 in the office.
+
 ## Tried and dropped
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against

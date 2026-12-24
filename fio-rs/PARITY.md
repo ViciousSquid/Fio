@@ -534,6 +534,22 @@ monster is near and nothing here applies.
 * The trace fixtures are compared with every resident monster stepping every
   time (`MonsterAi::same_pace`), and are then Python's still.
 
+## Monsters at rest (Rust-only, 2026-12-24)
+
+A monster that has nothing to do is not gone over until something concerns it
+(`fio-ai::rest`; DATA_LAYOUT.md, "The monsters"). For one player that changes
+nothing in play. What does differ from going over all of them each step:
+
+* **With several players**, a sleeping monster makes up its mind which of them
+  it is after when one comes within its sight, not every eighth step from the
+  start; and an active or distant one looks about at the first of its own steps
+  after its time to, where it could miss it.
+* In the tick in which a monster comes or goes, who is near a shot or a death is
+  asked of where the monsters are then, not where the last step left them.
+* `drops_items` counts from when it is set. It was read once a session.
+* Debug Tables' MonsterTable has the parked monsters' rows too, as Python's
+  does. A row at rest shows what its last step made of it.
+
 ## Monsters and pickups (Rust-only; owner, 2026-12-22)
 
 Python's monsters shoot for ever and leave pickups alone; so do Rust's unless
@@ -589,8 +605,7 @@ Every monster of another team, or of none, does as in Python.
 
 * `fio_ai::props::hostile` is the one rule of who is whose enemy: an ally's are
   the monsters of every other team and of none, never one that is
-  `non_hostile`. The nearest-enemy batch builds its lists by it
-  (`nearest_enemy_rows`: the allies a list of their own).
+  `non_hostile`. Every search for an enemy goes by it.
 * It never targets, chases, shoots at, hunts or shouts about the player, and
   fires neither `OnSeePlayer` nor `OnLostPlayer`. It does not look into the
   player's own noises (shots, splashes, portals) or shots that land near it;

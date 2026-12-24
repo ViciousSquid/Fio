@@ -277,3 +277,115 @@ fn every_question_is_answered_as_by_going_over_all_of_them() {
             .all(|w| { things.row(w[0].monster).unwrap() < things.row(w[1].monster).unwrap() }));
     }
 }
+
+/// What 800 of a kind cost a step, standing about with the player far off:
+/// `cargo test --release -p fio-ai --lib standing_cost -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn standing_cost() {
+    let kinds = [
+        ("asleep", r#""awake":false"#),
+        ("dead", r#""awake":true,"dead":true"#),
+        ("awake, nobody about", r#""awake":true,"can_hear":true"#),
+        ("awake, one team", r#""awake":true,"team":"red""#),
+        (
+            "awake, on their own",
+            r#""awake":true,"seeks_pickups":true"#,
+        ),
+    ];
+    for (name, props) in kinds {
+        let (mut ai, mut world) = (MonsterAi::new(), world(800, props));
+        looked_at(&mut ai, &mut world, 1);
+        let mut best = f64::INFINITY;
+        for _ in 0..20 {
+            let t = std::time::Instant::now();
+            looked_at(&mut ai, &mut world, 70);
+            best = best.min(t.elapsed().as_secs_f64() * 1e6 / 100.0);
+        }
+        println!("800 {name:<22} {best:>8.2} us a step");
+    }
+    let (mut ai, mut world) = (MonsterAi::new(), world(800, r#""awake":false"#));
+    ai.refresh(&mut world);
+    let rec = world.thing_record(0);
+    let mut best = [f64::INFINITY; 2];
+    for _ in 0..50 {
+        world.add_thing_record(&rec);
+        let t = std::time::Instant::now();
+        ai.refresh(&mut world);
+        best[0] = best[0].min(t.elapsed().as_secs_f64() * 1e6);
+        let t = std::time::Instant::now();
+        let all = (0..ai.monsters().len()).filter_map(|row| ai.body(&world, row));
+        let count = std::hint::black_box(all.map(|b| b.pos[0]).fold(0.0, f64::max));
+        best[1] = best[1].min(t.elapsed().as_secs_f64() * 1e6);
+        assert!(count > 0.0);
+    }
+    println!("one more of 800: listed again {:.1} us", best[0]);
+    println!("the body of each of 800 {:.1} us", best[1]);
+}
+
+/// A host whose wires take monsters out of the map, and put others in, as
+/// they are fired: in the midst of a step.
+struct Reaper {
+    dice: Dice,
+    left: usize,
+}
+
+impl crate::host::MonsterHost for Reaper {
+    fn player_health(&self) -> f64 {
+        100.0
+    }
+    fn fire_output(&mut self, world: &mut World, source: fio_world::Handle, output: &str) {
+        if output != "OnAttack" || self.left == 0 || world.things.row(source).is_none() {
+            return;
+        }
+        self.left -= 1;
+        let row = world.things.row(source).unwrap();
+        let another = world.thing_record(row);
+        let other = self.dice.below(world.things.len() as u64) as usize;
+        let gone = if self.left % 3 == 0 {
+            source
+        } else {
+            world.things.handle(other)
+        };
+        world.remove_thing(gone);
+        if self.left % 2 == 0 {
+            world.add_thing_record(&another);
+        }
+    }
+}
+
+#[test]
+fn monsters_may_come_and_go_in_the_midst_of_a_step() {
+    let mut world = world(120, r#""awake":true"#);
+    for r in 0..120 {
+        let team = Value::Str(["red", "blue"][r % 2].into());
+        world.set_thing_property(world.things.handle(r), "team", team);
+    }
+    let mut ai = MonsterAi::new();
+    let grid = SpatialGrid::new();
+    let mut host = Reaper {
+        dice: Dice(77),
+        left: 90,
+    };
+    for _ in 0..400 {
+        let mut cx = Cx {
+            world: &mut world,
+            grid: &grid,
+            host: &mut host,
+            player: PlayerView {
+                id: 1,
+                pos: Vec3::from_array([0.0; 3]),
+                camera_height: 48.0,
+                notarget: false,
+                dead: false,
+                up: None,
+            },
+            players: Vec::new(),
+            gravity: -800.0,
+        };
+        ai.update(&mut cx, STEP);
+    }
+    assert_eq!(host.left, 0, "they came and went");
+    ai.refresh(&mut world);
+    assert_eq!(ai.monsters(), crate::host::monster_handles(&world));
+}
