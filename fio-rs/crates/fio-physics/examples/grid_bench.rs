@@ -17,7 +17,9 @@ use fio_physics::{MoveInput, Player, Scene, SpatialGrid, Still};
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let rel = std::env::args().nth(1).unwrap_or_else(|| "maps/Office_1970s.json".into());
+    let rel = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "maps/Office_1970s.json".into());
     let path = root.join(&rel);
     let mut reg = Registry::core(EntityEnv::default());
     fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();
@@ -25,14 +27,24 @@ fn main() {
     let t0 = Instant::now();
     let mut cx = EntityContext::deterministic();
     let mut ids = SeqUuids { next: 0 };
-    let (mut world, _) = fio_world::load::load_map(&doc, &reg, &mut cx, &mut ids, || "2026-01-01T00:00:00".into()).unwrap();
+    let (mut world, _) = fio_world::load::load_map(&doc, &reg, &mut cx, &mut ids, || {
+        "2026-01-01T00:00:00".into()
+    })
+    .unwrap();
     let load = t0.elapsed();
     let solver = GeoCache::new();
     let t0 = Instant::now();
     let mut grid = SpatialGrid::new();
     grid.populate(&mut world, &Still, &solver);
     let populate = t0.elapsed();
-    println!("{rel}: {} brushes, {} rows, {} cells; load {:?}, populate {:?}", world.brushes.len(), grid.len(), grid.cells().len(), load, populate);
+    println!(
+        "{rel}: {} brushes, {} rows, {} cells; load {:?}, populate {:?}",
+        world.brushes.len(),
+        grid.len(),
+        grid.cells().len(),
+        load,
+        populate
+    );
 
     // The map's extent from the grid's rows.
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
@@ -64,13 +76,22 @@ fn main() {
         let q = (reps * pts.len()) as f64;
         println!("{name:>24}: {:>12.0} queries/s  ({hits} hits)", q / secs);
     };
-    bench("raycast_down", 20, &mut || pts.iter().filter(|p| grid.raycast_down(p.0, p.2, 10000.0, 0).is_some()).count());
-    bench("overlaps_wall", 20, &mut || pts.iter().filter(|p| grid.overlaps_wall(p.0, p.1, p.2, 16.0, 0)).count());
+    bench("raycast_down", 20, &mut || {
+        pts.iter()
+            .filter(|p| grid.raycast_down(p.0, p.2, 10000.0, 0).is_some())
+            .count()
+    });
+    bench("overlaps_wall", 20, &mut || {
+        pts.iter()
+            .filter(|p| grid.overlaps_wall(p.0, p.1, p.2, 16.0, 0))
+            .count()
+    });
     bench("get_potential_colliders", 20, &mut || {
         pts.iter()
             .map(|p| {
                 let c = Vec3::new(p.0 as f32, p.1 as f32, p.2 as f32);
-                grid.get_potential_colliders(c - Vec3::splat(60.0), c + Vec3::splat(60.0)).len()
+                grid.get_potential_colliders(c - Vec3::splat(60.0), c + Vec3::splat(60.0))
+                    .len()
             })
             .sum()
     });
@@ -79,17 +100,36 @@ fn main() {
             .zip(pts.iter().rev())
             .filter(|(a, b)| {
                 let s = Vec3::new(a.0 as f32, a.1 as f32, a.2 as f32);
-                let e = Vec3::new(s.x + ((b.0 - a.0) * 0.1) as f32, s.y, s.z + ((b.2 - a.2) * 0.1) as f32);
+                let e = Vec3::new(
+                    s.x + ((b.0 - a.0) * 0.1) as f32,
+                    s.y,
+                    s.z + ((b.2 - a.2) * 0.1) as f32,
+                );
                 grid.has_line_of_sight(s, e, true)
             })
             .count()
     });
     let xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
     let zs: Vec<f64> = pts.iter().map(|p| p.2).collect();
-    bench("raycast_down_batch", 20, &mut || grid.raycast_down_batch(&xs, &zs, &[10000.0], 0).iter().filter(|v| !v.is_nan()).count());
+    bench("raycast_down_batch", 20, &mut || {
+        grid.raycast_down_batch(&xs, &zs, &[10000.0], 0)
+            .iter()
+            .filter(|v| !v.is_nan())
+            .count()
+    });
 
     // Player ticks, standing wherever the first lattice point drops it.
-    let scene = Scene { world: &world, grid: Some(&grid), movers: &[], doors: &[], runtime: &Still, terrain: None, solver: &solver, gravity: None, zero_g: false };
+    let scene = Scene {
+        world: &world,
+        grid: Some(&grid),
+        movers: &[],
+        doors: &[],
+        runtime: &Still,
+        terrain: None,
+        solver: &solver,
+        gravity: None,
+        zero_g: false,
+    };
     let (x, _, z) = pts[pts.len() / 2];
     let y = grid.raycast_down(x, z, 10000.0, 0).unwrap_or(0.0) + 60.0;
     let mut p = Player::new(x, z, 0.0, true);
@@ -101,5 +141,10 @@ fn main() {
         p.update(1.0 / 60.0, MoveInput::forward(), &scene);
     }
     let secs = t.elapsed().as_secs_f64();
-    println!("{:>24}: {:>12.0} ticks/s  (ended at {:?})", "player.update", ticks as f64 / secs, p.pos);
+    println!(
+        "{:>24}: {:>12.0} ticks/s  (ended at {:?})",
+        "player.update",
+        ticks as f64 / secs,
+        p.pos
+    );
 }

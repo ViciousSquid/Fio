@@ -33,10 +33,20 @@ fn world_of(brushes: &Value) -> World {
     World::from_level(&Value::Object(doc)).unwrap()
 }
 
-fn run(world: &World, grid: Option<&SpatialGrid>, solver: &GeoCache, fx: &Value, run: &Value, name: &str) -> Result<(), String> {
+fn run(
+    world: &World,
+    grid: Option<&SpatialGrid>,
+    solver: &GeoCache,
+    fx: &Value,
+    run: &Value,
+    name: &str,
+) -> Result<(), String> {
     let store = &world.brushes;
     let flagged = |key: &str| -> Vec<fio_world::Handle> {
-        (0..store.len()).filter(|&r| store.records[r].get(key).is_some_and(Value::truthy)).map(|r| store.handle(r)).collect()
+        (0..store.len())
+            .filter(|&r| store.records[r].get(key).is_some_and(Value::truthy))
+            .map(|r| store.handle(r))
+            .collect()
     };
     let movers = flagged("is_mover");
     let doors = flagged("is_door");
@@ -45,7 +55,17 @@ fn run(world: &World, grid: Option<&SpatialGrid>, solver: &GeoCache, fx: &Value,
     let dt = f(fx.get("dt").unwrap());
     let mut p = Player::new(start[0], start[2], angle, true);
     p.pos.y = start[1] as f32;
-    let scene = Scene { world, grid, movers: &movers, doors: &doors, runtime: &Still, terrain: None, solver, gravity: None, zero_g: false };
+    let scene = Scene {
+        world,
+        grid,
+        movers: &movers,
+        doors: &doors,
+        runtime: &Still,
+        terrain: None,
+        solver,
+        gravity: None,
+        zero_g: false,
+    };
     let ticks = run.get("ticks").unwrap().as_array().unwrap();
     for (i, t) in ticks.iter().enumerate() {
         let inp = t.get("in").unwrap().as_array().unwrap();
@@ -61,7 +81,11 @@ fn run(world: &World, grid: Option<&SpatialGrid>, solver: &GeoCache, fx: &Value,
         let pos = v3(t.get("pos").unwrap());
         let vel = v3(t.get("vel").unwrap());
         let got_pos = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
-        let got_vel = [p.velocity.x as f64, p.velocity.y as f64, p.velocity.z as f64];
+        let got_vel = [
+            p.velocity.x as f64,
+            p.velocity.y as f64,
+            p.velocity.z as f64,
+        ];
         let ground = t.get("ground").and_then(Value::as_i64).unwrap_or(-1);
         let got_ground = match p.ground_object {
             Some(Ground::Brush(h)) => store.row(h).map(|r| r as i64).unwrap_or(-2),
@@ -87,20 +111,32 @@ fn run(world: &World, grid: Option<&SpatialGrid>, solver: &GeoCache, fx: &Value,
 
 fn queries(world: &World, grid: &SpatialGrid, q: &Value, name: &str) -> Vec<String> {
     let mut errors = Vec::new();
-    let rows = |key: &str| q.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let rows = |key: &str| {
+        q.get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
     for e in rows("raycast_down") {
         let a = e.as_array().unwrap();
         let want = if a[3].is_null() { None } else { Some(f(&a[3])) };
         let got = grid.raycast_down(f(&a[0]), f(&a[1]), f(&a[2]), 0);
         if got != want {
-            errors.push(format!("{name}: raycast_down{:?}: python {want:?} rust {got:?}", &a[..3]));
+            errors.push(format!(
+                "{name}: raycast_down{:?}: python {want:?} rust {got:?}",
+                &a[..3]
+            ));
         }
     }
     for e in rows("overlaps_wall") {
         let a = e.as_array().unwrap();
         let got = grid.overlaps_wall(f(&a[0]), f(&a[1]), f(&a[2]), f(&a[3]), 0);
         if got != a[4].truthy() {
-            errors.push(format!("{name}: overlaps_wall{:?}: python {} rust {got}", &a[..4], a[4].truthy()));
+            errors.push(format!(
+                "{name}: overlaps_wall{:?}: python {} rust {got}",
+                &a[..4],
+                a[4].truthy()
+            ));
         }
     }
     let vec = |v: &Value| {
@@ -111,16 +147,33 @@ fn queries(world: &World, grid: &SpatialGrid, q: &Value, name: &str) -> Vec<Stri
         let a = e.as_array().unwrap();
         let got = grid.has_line_of_sight(vec(&a[0]), vec(&a[1]), true);
         if got != a[2].truthy() {
-            errors.push(format!("{name}: line_of_sight {:?} -> {:?}: python {} rust {got}", v3(&a[0]), v3(&a[1]), a[2].truthy()));
+            errors.push(format!(
+                "{name}: line_of_sight {:?} -> {:?}: python {} rust {got}",
+                v3(&a[0]),
+                v3(&a[1]),
+                a[2].truthy()
+            ));
         }
     }
     for e in rows("colliders") {
         let a = e.as_array().unwrap();
-        let want: Vec<i64> = a[2].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
-        let got: Vec<i64> =
-            grid.get_potential_colliders(vec(&a[0]), vec(&a[1])).into_iter().map(|r| world.brushes.row(grid.handle(r)).unwrap() as i64).collect();
+        let want: Vec<i64> = a[2]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        let got: Vec<i64> = grid
+            .get_potential_colliders(vec(&a[0]), vec(&a[1]))
+            .into_iter()
+            .map(|r| world.brushes.row(grid.handle(r)).unwrap() as i64)
+            .collect();
         if got != want {
-            errors.push(format!("{name}: colliders {:?}..{:?}: python {want:?} rust {got:?}", v3(&a[0]), v3(&a[1])));
+            errors.push(format!(
+                "{name}: colliders {:?}..{:?}: python {want:?} rust {got:?}",
+                v3(&a[0]),
+                v3(&a[1])
+            ));
         }
     }
     errors
@@ -159,16 +212,56 @@ fn the_harness_replays_its_own_format() {
     for with_grid in [true, false] {
         let mut p = Player::new(start[0], start[2], angle, true);
         p.pos.y = start[1] as f32;
-        let scene = Scene { world: &world, grid: with_grid.then_some(&grid), movers: &movers, doors: &[], runtime: &Still, terrain: None, solver: &solver, gravity: None, zero_g: false };
+        let scene = Scene {
+            world: &world,
+            grid: with_grid.then_some(&grid),
+            movers: &movers,
+            doors: &[],
+            runtime: &Still,
+            terrain: None,
+            solver: &solver,
+            gravity: None,
+            zero_g: false,
+        };
         let mut ticks = Vec::new();
         for tick in 1..=200 {
             let (mx, mz, jump, crouch, sprint, turn) = script(tick);
             p.angle -= turn;
-            p.update(1.0 / 60.0, MoveInput { x: mx as f32, z: mz as f32, jump, crouch, sprint }, &scene);
+            p.update(
+                1.0 / 60.0,
+                MoveInput {
+                    x: mx as f32,
+                    z: mz as f32,
+                    jump,
+                    crouch,
+                    sprint,
+                },
+                &scene,
+            );
             let mut t = Map::new();
-            t.insert("in", Value::Array(vec![Value::Float(mx), Value::Float(mz), Value::Bool(jump), Value::Bool(crouch), Value::Bool(sprint), Value::Float(turn)]));
-            t.insert("pos", Value::vec3([p.pos.x as f64, p.pos.y as f64, p.pos.z as f64]));
-            t.insert("vel", Value::vec3([p.velocity.x as f64, p.velocity.y as f64, p.velocity.z as f64]));
+            t.insert(
+                "in",
+                Value::Array(vec![
+                    Value::Float(mx),
+                    Value::Float(mz),
+                    Value::Bool(jump),
+                    Value::Bool(crouch),
+                    Value::Bool(sprint),
+                    Value::Float(turn),
+                ]),
+            );
+            t.insert(
+                "pos",
+                Value::vec3([p.pos.x as f64, p.pos.y as f64, p.pos.z as f64]),
+            );
+            t.insert(
+                "vel",
+                Value::vec3([
+                    p.velocity.x as f64,
+                    p.velocity.y as f64,
+                    p.velocity.z as f64,
+                ]),
+            );
             t.insert("angle", Value::Float(p.angle));
             t.insert("on_ground", Value::Bool(p.on_ground));
             t.insert("ducked", Value::Bool(p.ducked));
@@ -188,14 +281,28 @@ fn the_harness_replays_its_own_format() {
     let mut down = Vec::new();
     for x in [-500.0, 0.0, 100.0] {
         let got = grid.raycast_down(x, 0.0, 10000.0, 0);
-        down.push(Value::Array(vec![Value::Float(x), Value::Float(0.0), Value::Float(10000.0), got.map_or(Value::Null, Value::Float)]));
+        down.push(Value::Array(vec![
+            Value::Float(x),
+            Value::Float(0.0),
+            Value::Float(10000.0),
+            got.map_or(Value::Null, Value::Float),
+        ]));
     }
     q.insert("raycast_down", Value::Array(down));
     let lo = Value::vec3([-40.0, 0.0, -40.0]);
     let hi = Value::vec3([40.0, 100.0, 40.0]);
-    let found = grid.get_potential_colliders(Vec3::new(-40.0, 0.0, -40.0), Vec3::new(40.0, 100.0, 40.0));
-    let idx = Value::Array(found.iter().map(|&r| Value::Int(world.brushes.row(grid.handle(r)).unwrap() as i64)).collect());
-    q.insert("colliders", Value::Array(vec![Value::Array(vec![lo, hi, idx])]));
+    let found =
+        grid.get_potential_colliders(Vec3::new(-40.0, 0.0, -40.0), Vec3::new(40.0, 100.0, 40.0));
+    let idx = Value::Array(
+        found
+            .iter()
+            .map(|&r| Value::Int(world.brushes.row(grid.handle(r)).unwrap() as i64))
+            .collect(),
+    );
+    q.insert(
+        "colliders",
+        Value::Array(vec![Value::Array(vec![lo, hi, idx])]),
+    );
     let mut fx = Map::new();
     let mut s = Map::new();
     s.insert("pos", Value::vec3(start));
@@ -207,7 +314,15 @@ fn the_harness_replays_its_own_format() {
     let fx = fio_json::parse(&fio_json::dumps_compact(&fx)).unwrap();
     for r in &runs {
         let r = fio_json::parse(&fio_json::dumps_compact(r)).unwrap();
-        run(&world, r.get("grid").unwrap().truthy().then_some(&grid), &solver, &fx, &r, "self").unwrap();
+        run(
+            &world,
+            r.get("grid").unwrap().truthy().then_some(&grid),
+            &solver,
+            &fx,
+            &r,
+            "self",
+        )
+        .unwrap();
     }
     assert!(queries(&world, &grid, &Value::Object(q), "self").is_empty());
 }
@@ -216,7 +331,10 @@ fn the_harness_replays_its_own_format() {
 fn replay_python_physics_fixtures() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../diff/fixtures/physics");
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        eprintln!("no physics fixtures at {}: skipped (run diff/python/test_emit_physics_fixtures.py)", dir.display());
+        eprintln!(
+            "no physics fixtures at {}: skipped (run diff/python/test_emit_physics_fixtures.py)",
+            dir.display()
+        );
         return;
     };
     let mut failures = Vec::new();
@@ -247,5 +365,15 @@ fn replay_python_physics_fixtures() {
     if files == 0 {
         eprintln!("no physics fixtures in {}: skipped", dir.display());
     }
-    assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} mismatches:\n{}",
+        failures.len(),
+        failures
+            .iter()
+            .take(20)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
 }
