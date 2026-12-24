@@ -66,13 +66,43 @@ pub struct ToastStyle {
 impl ToastLevel {
     pub fn style(self) -> ToastStyle {
         let (accent, text, body, icon) = match self {
-            ToastLevel::Success => ([0x4C, 0xAF, 0x50], [0x8f, 0xdc, 0x98], [0x14, 0x23, 0x1a], "\u{2714}"),
-            ToastLevel::Info => ([0x3d, 0x8e, 0xe8], [0x82, 0xbd, 0xf6], [0x12, 0x1f, 0x2d], "i"),
-            ToastLevel::Warning => ([0xF0, 0x80, 0x00], [0xf7, 0xb8, 0x66], [0x2a, 0x1e, 0x0f], "!"),
-            ToastLevel::Notice => ([0xe6, 0xc6, 0x19], [0xf5, 0xe2, 0x7a], [0x27, 0x24, 0x0f], "!"),
-            ToastLevel::Error => ([0xe5, 0x53, 0x3d], [0xf3, 0x83, 0x6f], [0x2b, 0x16, 0x13], "\u{2716}"),
+            ToastLevel::Success => (
+                [0x4C, 0xAF, 0x50],
+                [0x8f, 0xdc, 0x98],
+                [0x14, 0x23, 0x1a],
+                "\u{2714}",
+            ),
+            ToastLevel::Info => (
+                [0x3d, 0x8e, 0xe8],
+                [0x82, 0xbd, 0xf6],
+                [0x12, 0x1f, 0x2d],
+                "i",
+            ),
+            ToastLevel::Warning => (
+                [0xF0, 0x80, 0x00],
+                [0xf7, 0xb8, 0x66],
+                [0x2a, 0x1e, 0x0f],
+                "!",
+            ),
+            ToastLevel::Notice => (
+                [0xe6, 0xc6, 0x19],
+                [0xf5, 0xe2, 0x7a],
+                [0x27, 0x24, 0x0f],
+                "!",
+            ),
+            ToastLevel::Error => (
+                [0xe5, 0x53, 0x3d],
+                [0xf3, 0x83, 0x6f],
+                [0x2b, 0x16, 0x13],
+                "\u{2716}",
+            ),
         };
-        ToastStyle { accent, text, body, icon }
+        ToastStyle {
+            accent,
+            text,
+            body,
+            icon,
+        }
     }
 }
 
@@ -81,7 +111,10 @@ pub const ECHO_COLOR: [u8; 3] = [0xF0, 0x80, 0x00];
 
 /// The colour of `category` (white for one not in the table).
 pub fn category_color(category: &str) -> [u8; 3] {
-    CATEGORY_COLORS.iter().find(|(c, _)| *c == category).map_or([0xFF; 3], |(_, rgb)| *rgb)
+    CATEGORY_COLORS
+        .iter()
+        .find(|(c, _)| *c == category)
+        .map_or([0xFF; 3], |(_, rgb)| *rgb)
 }
 
 /// One history entry.
@@ -93,10 +126,20 @@ pub enum Entry {
     Echo(String),
     /// `debug_log_toast(message, level, category)`: a card in its level's
     /// colours; `count` is how many times it was logged (`×N` past one).
-    Toast { level: ToastLevel, text: String, category: Option<String>, serial: u64, count: u32 },
+    Toast {
+        level: ToastLevel,
+        text: String,
+        category: Option<String>,
+        serial: u64,
+        count: u32,
+    },
     /// `debug_log_group(category, title, lines)`: a title and its lines in
     /// one outline.
-    Group { category: String, title: String, lines: Vec<String> },
+    Group {
+        category: String,
+        title: String,
+        lines: Vec<String>,
+    },
 }
 
 impl Entry {
@@ -195,12 +238,19 @@ impl Console {
 
     /// `debug_log(category, message)`.
     pub fn log(&mut self, category: &str, message: impl Into<String>) {
-        self.push(Entry::Log { category: category.into(), text: message.into() });
+        self.push(Entry::Log {
+            category: category.into(),
+            text: message.into(),
+        });
     }
 
     /// `debug_log_group(category, title, lines)`.
     pub fn group(&mut self, category: &str, title: impl Into<String>, lines: Vec<String>) {
-        self.push(Entry::Group { category: category.into(), title: title.into(), lines });
+        self.push(Entry::Group {
+            category: category.into(),
+            title: title.into(),
+            lines,
+        });
     }
 
     /// The next entry's number, for [`Console::said_since`].
@@ -210,7 +260,12 @@ impl Console {
 
     /// Whether an entry since `mark` says `text`.
     pub fn said_since(&self, mark: u64, text: &str) -> bool {
-        self.entries.iter().zip(&self.ids).rev().take_while(|(_, id)| **id >= mark).any(|(e, _)| e.plain().contains(text))
+        self.entries
+            .iter()
+            .zip(&self.ids)
+            .rev()
+            .take_while(|(_, id)| **id >= mark)
+            .any(|(e, _)| e.plain().contains(text))
     }
 
     /// `debug_log_toast(message, level, category)`.
@@ -220,7 +275,13 @@ impl Console {
 
     /// [`Console::toast`] at `now`: a repeat within [`TOAST_REPEAT`] of the
     /// last is counted on its card (if the card is still in the history).
-    pub fn toast_at(&mut self, level: ToastLevel, message: impl Into<String>, category: Option<&str>, now: Instant) {
+    pub fn toast_at(
+        &mut self,
+        level: ToastLevel,
+        message: impl Into<String>,
+        category: Option<&str>,
+        now: Instant,
+    ) {
         let text = message.into();
         let key = (level, text);
         if let Some((serial, when)) = self.toast_recent.get_mut(&key) {
@@ -228,7 +289,9 @@ impl Console {
                 *when = now;
                 let serial = *serial;
                 let card = self.entries.iter_mut().rev().find_map(|e| match e {
-                    Entry::Toast { serial: s, count, .. } if *s == serial => Some(count),
+                    Entry::Toast {
+                        serial: s, count, ..
+                    } if *s == serial => Some(count),
                     _ => None,
                 });
                 if let Some(count) = card {
@@ -241,20 +304,31 @@ impl Console {
             }
         }
         if self.toast_recent.len() > 64 {
-            self.toast_recent.retain(|_, (_, when)| now.duration_since(*when) < TOAST_REPEAT);
+            self.toast_recent
+                .retain(|_, (_, when)| now.duration_since(*when) < TOAST_REPEAT);
         }
         self.toast_serial += 1;
         let serial = self.toast_serial;
         self.toast_recent.insert(key.clone(), (serial, now));
         let category = category.filter(|c| !c.is_empty()).map(str::to_string);
-        self.push(Entry::Toast { level, text: key.1, category, serial, count: 1 });
+        self.push(Entry::Toast {
+            level,
+            text: key.1,
+            category,
+            serial,
+            count: 1,
+        });
         self.fades.logged(serial, now);
     }
 
     /// `remove_toast(serial)`: a card's close button. It leaves the history,
     /// and the same words logged next are a new card.
     pub fn remove_toast(&mut self, serial: u64) -> bool {
-        let Some(i) = self.entries.iter().position(|e| matches!(e, Entry::Toast { serial: s, .. } if *s == serial)) else {
+        let Some(i) = self
+            .entries
+            .iter()
+            .position(|e| matches!(e, Entry::Toast { serial: s, .. } if *s == serial))
+        else {
             return false;
         };
         self.entries.remove(i);
@@ -268,7 +342,9 @@ impl Console {
     /// `toast_text(serial)`: a card's words (its copy button).
     pub fn toast_text(&self, serial: u64) -> Option<&str> {
         self.entries.iter().rev().find_map(|e| match e {
-            Entry::Toast { serial: s, text, .. } if *s == serial => Some(text.as_str()),
+            Entry::Toast {
+                serial: s, text, ..
+            } if *s == serial => Some(text.as_str()),
             _ => None,
         })
     }
@@ -311,7 +387,11 @@ impl Console {
 
     /// [`Console::shown`], each with its number.
     pub fn shown_with_ids(&self) -> impl Iterator<Item = (u64, &Entry)> {
-        self.ids.iter().copied().zip(&self.entries).filter(|(_, e)| self.shows(e))
+        self.ids
+            .iter()
+            .copied()
+            .zip(&self.entries)
+            .filter(|(_, e)| self.shows(e))
     }
 
     /// Whether the filters show `e` (`_format_message_html`'s tests): an
@@ -403,91 +483,372 @@ pub fn parse(line: &str) -> Option<(String, String)> {
 
 /// The commands this console runs (`accepted_commands`).
 pub const ACCEPTED: &[&str] = &[
-    "help", "clear", "condump", "play", "stop", "quit", "map", "list", "ents", "ls", "entities", "ent", "info",
-    "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
-    "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
-    "god", "buddha", "notarget", "setpos", "teleport", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame", "r_renderer", "r_list", "r_info",
-    "skycycle", "r_skycycle", "tip",
+    "help",
+    "clear",
+    "condump",
+    "play",
+    "stop",
+    "quit",
+    "map",
+    "list",
+    "ents",
+    "ls",
+    "entities",
+    "ent",
+    "info",
+    "get",
+    "getprop",
+    "set",
+    "setprop",
+    "fire",
+    "ent_fire",
+    "send",
+    "toggle",
+    "trigger",
+    "hide",
+    "show",
+    "connections",
+    "list_connections",
+    "monster_kill",
+    "kill_monster",
+    "monster_revive",
+    "monster_revive_all",
+    "god",
+    "buddha",
+    "notarget",
+    "setpos",
+    "teleport",
+    "walkto",
+    "give",
+    "hurt",
+    "each",
+    "angle",
+    "take",
+    "push",
+    "respawn",
+    "clone",
+    "speed",
+    "sound",
+    "pause",
+    "quitgame",
+    "r_renderer",
+    "r_list",
+    "r_info",
+    "skycycle",
+    "r_skycycle",
+    "tip",
     // The HUD and Play's messages (`hud.rs`, `view_messages.rs`).
-    "hudstyle", "hudtext", "hudopacity", "hudfade", "fps", "message", "message2", "message3",
+    "hudstyle",
+    "hudtext",
+    "hudopacity",
+    "hudfade",
+    "fps",
+    "message",
+    "message2",
+    "message3",
     // Entities and I/O (`console_io.rs`).
-    "outputs", "inputs", "connect", "disconnect", "spawn", "delete", "kill", "tint",
-    "portal_list", "portal_create", "portal_link", "portal_color", "portal_enable", "portal_disable",
+    "outputs",
+    "inputs",
+    "connect",
+    "disconnect",
+    "spawn",
+    "delete",
+    "kill",
+    "tint",
+    "portal_list",
+    "portal_create",
+    "portal_link",
+    "portal_color",
+    "portal_enable",
+    "portal_disable",
     "portal_delete",
     // Play, saves, view distance and fog (`console_view.rs`).
-    "noclip", "physics", "saves", "listsaves", "cam", "camera",
+    "noclip",
+    "physics",
+    "saves",
+    "listsaves",
+    "cam",
+    "camera",
     // Save games (`savegame_ui.rs`).
-    "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql",
+    "save",
+    "savegame",
+    "load",
+    "loadgame",
+    "quicksave",
+    "qs",
+    "quickload",
+    "ql",
     // Soma's controls (`fio_sim::phys_console`).
-    "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys",
-    "phys_reset", "phys_mode",
-    "r_viewdistance", "r_culldistance", "r_cullfogdist", "r_cullfogdistance", "viewdistance", "culldistance",
-    "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
-    "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
-    "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
+    "phys_gravity",
+    "phys_timescale",
+    "phys_friction",
+    "phys_damping",
+    "phys_sleep",
+    "phys_info",
+    "phys",
+    "phys_reset",
+    "phys_mode",
+    "r_viewdistance",
+    "r_culldistance",
+    "r_cullfogdist",
+    "r_cullfogdistance",
+    "viewdistance",
+    "culldistance",
+    "cullfogdist",
+    "cullfogdistance",
+    "farplane",
+    "r_distancefog",
+    "distancefog",
+    "r_fogdistance",
+    "fogdistance",
+    "fogdist",
+    "r_fogstart",
+    "fogstart",
+    "r_fogend",
+    "fogend",
+    "r_fogdensity",
+    "fogdensity",
+    "r_fogcolor",
+    "r_fogcolour",
+    "fogcolor",
+    "fogcolour",
+    "r_clearcolor",
+    "r_ambient",
+    "ambient",
     // Advanced's material maps (owner additions, [`RUST_COMMANDS`]).
-    "r_parallax", "r_lodbias", "image_lodbias",
-    "r_shadows", "shadows", "r_wireframe", "wireframe",
+    "r_parallax",
+    "r_lodbias",
+    "image_lodbias",
+    "r_shadows",
+    "shadows",
+    "r_wireframe",
+    "wireframe",
     // Collision (`collision_ui.rs`).
-    "showcollision", "collisionvis", "collision", "collisions", "pick",
+    "showcollision",
+    "collisionvis",
+    "collision",
+    "collisions",
+    "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
-    "bind", "missing", "pos", "r_presentation", "r_nativekiosk", "r_vsync", "vsync", "r_waterquality", "waterquality",
-    "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
+    "bind",
+    "missing",
+    "pos",
+    "r_presentation",
+    "r_nativekiosk",
+    "r_vsync",
+    "vsync",
+    "r_waterquality",
+    "waterquality",
+    "reflections",
+    "decalfade",
+    "sg",
+    "hitboxes",
+    "debugsounds",
     // The players.
     "ss",
     // The AI (`ai_debug_ui.rs`).
-    "monsterdebug", "botdebug", "nav_record", "nav_show",
+    "monsterdebug",
+    "botdebug",
+    "nav_record",
+    "nav_show",
 ];
 
 /// Python's commands this console does not run, and why: each works on a
 /// part of Fio the Rust version does not have. Typed, they say so.
-pub const UNAVAILABLE: &[(&[&str], &str)] = &[
-];
+pub const UNAVAILABLE: &[(&[&str], &str)] = &[];
 
 /// Why Python's `cmd` does not run here (`None`: it does, or is not one).
 pub fn unavailable(cmd: &str) -> Option<&'static str> {
-    UNAVAILABLE.iter().find(|(names, _)| names.contains(&cmd)).map(|(_, why)| *why)
+    UNAVAILABLE
+        .iter()
+        .find(|(names, _)| names.contains(&cmd))
+        .map(|(_, why)| *why)
 }
 
 /// The words Python's `pick` takes that this one does not, and why.
-pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
-];
+pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 
 /// Commands this console has that Python's does not: features of Rust Fio
 /// alone, added at the owner's request (each in [`ACCEPTED`] and worded in
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
 /// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
 /// sending a monster somewhere.
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "walkto", "give", "hurt", "each", "angle", "take", "push", "respawn", "clone", "speed", "sound", "pause", "quitgame", "nav_record", "nav_show"];
+pub const RUST_COMMANDS: &[&str] = &[
+    "r_parallax",
+    "r_lodbias",
+    "image_lodbias",
+    "walkto",
+    "give",
+    "hurt",
+    "each",
+    "angle",
+    "take",
+    "push",
+    "respawn",
+    "clone",
+    "speed",
+    "sound",
+    "pause",
+    "quitgame",
+    "nav_record",
+    "nav_show",
+];
 
 pub use fio_logic::commands::{user_only, USER_ONLY};
 
 /// Every command Python's console accepts (`ConsoleCommandHandler.commands`):
 /// one the app has not ported says so instead of "Unknown command".
 pub const PYTHON_COMMANDS: &[&str] = &[
-    "bind", "help", "play", "stop", "list", "entities", "ents", "ls", "monster_kill", "kill_monster",
-    "monster_revive", "monster_revive_all", "botdebug", "monsterdebug", "debugsounds", "missing", "ent", "info",
-    "fire", "ent_fire", "trigger", "send", "toggle", "setprop", "set", "getprop", "get", "outputs", "inputs",
-    "connect", "disconnect", "spawn", "pick", "delete", "kill", "list_connections", "connections", "physics",
-    "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys_reset",
-    "phys_mode", "phys", "setpos", "pos", "teleport", "ss", "hudstyle", "hudtext", "hudopacity",
-    "hudfade", "message", "tip", "message2", "message3", "cam", "camera", "noclip", "god", "buddha", "clear",
-    "condump", "quit", "fps", "map", "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload",
-    "ql", "saves", "listsaves", "r_list", "r_renderer", "r_presentation", "r_nativekiosk", "r_wireframe",
-    "r_shadows", "r_waterquality", "r_vsync", "r_clearcolor", "r_info", "r_viewdistance", "r_culldistance",
-    "r_cullfogdist", "r_cullfogdistance", "r_distancefog", "r_fogdistance", "r_fogstart", "r_fogend",
-    "r_fogdensity", "r_fogcolor", "r_fogcolour", "r_ambient", "skycycle", "r_skycycle", "wireframe", "shadows",
-    "waterquality", "vsync", "viewdistance", "culldistance", "cullfogdist", "cullfogdistance", "farplane",
-    "distancefog", "fogdistance", "fogdist", "fogstart", "fogend", "fogdensity", "fogcolor", "fogcolour",
-    "ambient", "hide", "show", "tint", "notarget", "sg", "hitboxes", "reflections", "decalfade",
-    "showcollision", "collisionvis", "collision", "collisions", "portal_list", "portal_create", "portal_link",
-    "portal_color", "portal_enable", "portal_disable", "portal_delete",
+    "bind",
+    "help",
+    "play",
+    "stop",
+    "list",
+    "entities",
+    "ents",
+    "ls",
+    "monster_kill",
+    "kill_monster",
+    "monster_revive",
+    "monster_revive_all",
+    "botdebug",
+    "monsterdebug",
+    "debugsounds",
+    "missing",
+    "ent",
+    "info",
+    "fire",
+    "ent_fire",
+    "trigger",
+    "send",
+    "toggle",
+    "setprop",
+    "set",
+    "getprop",
+    "get",
+    "outputs",
+    "inputs",
+    "connect",
+    "disconnect",
+    "spawn",
+    "pick",
+    "delete",
+    "kill",
+    "list_connections",
+    "connections",
+    "physics",
+    "phys_gravity",
+    "phys_timescale",
+    "phys_friction",
+    "phys_damping",
+    "phys_sleep",
+    "phys_info",
+    "phys_reset",
+    "phys_mode",
+    "phys",
+    "setpos",
+    "pos",
+    "teleport",
+    "ss",
+    "hudstyle",
+    "hudtext",
+    "hudopacity",
+    "hudfade",
+    "message",
+    "tip",
+    "message2",
+    "message3",
+    "cam",
+    "camera",
+    "noclip",
+    "god",
+    "buddha",
+    "clear",
+    "condump",
+    "quit",
+    "fps",
+    "map",
+    "save",
+    "savegame",
+    "load",
+    "loadgame",
+    "quicksave",
+    "qs",
+    "quickload",
+    "ql",
+    "saves",
+    "listsaves",
+    "r_list",
+    "r_renderer",
+    "r_presentation",
+    "r_nativekiosk",
+    "r_wireframe",
+    "r_shadows",
+    "r_waterquality",
+    "r_vsync",
+    "r_clearcolor",
+    "r_info",
+    "r_viewdistance",
+    "r_culldistance",
+    "r_cullfogdist",
+    "r_cullfogdistance",
+    "r_distancefog",
+    "r_fogdistance",
+    "r_fogstart",
+    "r_fogend",
+    "r_fogdensity",
+    "r_fogcolor",
+    "r_fogcolour",
+    "r_ambient",
+    "skycycle",
+    "r_skycycle",
+    "wireframe",
+    "shadows",
+    "waterquality",
+    "vsync",
+    "viewdistance",
+    "culldistance",
+    "cullfogdist",
+    "cullfogdistance",
+    "farplane",
+    "distancefog",
+    "fogdistance",
+    "fogdist",
+    "fogstart",
+    "fogend",
+    "fogdensity",
+    "fogcolor",
+    "fogcolour",
+    "ambient",
+    "hide",
+    "show",
+    "tint",
+    "notarget",
+    "sg",
+    "hitboxes",
+    "reflections",
+    "decalfade",
+    "showcollision",
+    "collisionvis",
+    "collision",
+    "collisions",
+    "portal_list",
+    "portal_create",
+    "portal_link",
+    "portal_color",
+    "portal_enable",
+    "portal_disable",
+    "portal_delete",
 ];
 
 /// `help`'s wording (`HELP_SECTIONS`, as plain text): (title, intro,
 /// [(names, usage)]). Only the words: what is listed is what the app's
 /// dispatcher accepts ([`help_text`]).
-pub type HelpSection = (Option<&'static str>, Option<&'static str>, &'static [(&'static [&'static str], &'static str)]);
+pub type HelpSection = (
+    Option<&'static str>,
+    Option<&'static str>,
+    &'static [(&'static [&'static str], &'static str)],
+);
 
 pub const HELP_SECTIONS: &[HelpSection] = &[
     (None, None, &[
@@ -632,13 +993,20 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
 /// the dispatcher does not accept dropped, then "Other Commands" for any
 /// accepted name the table does not word.
 pub fn help_text(accepted: &[&str]) -> String {
-    let mut out = vec!["Here is a full list of all available commands:".to_string(), String::new()];
+    let mut out = vec![
+        "Here is a full list of all available commands:".to_string(),
+        String::new(),
+    ];
     let mut worded: Vec<&str> = Vec::new();
     for (title, intro, entries) in HELP_SECTIONS {
         let kept: Vec<(Vec<&str>, &str)> = entries
             .iter()
             .filter_map(|(names, usage)| {
-                let names: Vec<&str> = names.iter().copied().filter(|n| accepted.contains(n)).collect();
+                let names: Vec<&str> = names
+                    .iter()
+                    .copied()
+                    .filter(|n| accepted.contains(n))
+                    .collect();
                 (!names.is_empty()).then_some((names, *usage))
             })
             .collect();
@@ -654,10 +1022,18 @@ pub fn help_text(accepted: &[&str]) -> String {
         for (names, usage) in kept {
             worded.extend(&names);
             let label = names.join(" / ");
-            out.push(if usage.is_empty() { label } else { format!("{label} {usage}") });
+            out.push(if usage.is_empty() {
+                label
+            } else {
+                format!("{label} {usage}")
+            });
         }
     }
-    let mut others: Vec<&str> = accepted.iter().copied().filter(|n| !worded.contains(n)).collect();
+    let mut others: Vec<&str> = accepted
+        .iter()
+        .copied()
+        .filter(|n| !worded.contains(n))
+        .collect();
     others.sort_unstable();
     others.dedup();
     if !others.is_empty() {
@@ -679,9 +1055,17 @@ pub fn write_dump(dir: &Path, entries: &[Entry]) -> std::io::Result<PathBuf> {
     }
     let mut index = 0;
     loop {
-        let name = if index == 0 { "console.txt".to_string() } else { format!("console_{index}.txt") };
+        let name = if index == 0 {
+            "console.txt".to_string()
+        } else {
+            format!("console_{index}.txt")
+        };
         let path = dir.join(name);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(mut f) => {
                 use std::io::Write;
                 f.write_all(text.as_bytes())?;
@@ -743,11 +1127,33 @@ mod tests {
         // Every one is in `help`, in a section of its own words.
         assert!(!help.contains("Other Commands"), "{help}");
         for c in RUST_COMMANDS {
-            assert!(ACCEPTED.contains(c) && !PYTHON_COMMANDS.contains(c), "'{c}'");
-            assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == *c)), "help has no line for '{c}'");
+            assert!(
+                ACCEPTED.contains(c) && !PYTHON_COMMANDS.contains(c),
+                "'{c}'"
+            );
+            assert!(
+                help.lines().any(|l| l.split([' ', '/']).any(|w| w == *c)),
+                "help has no line for '{c}'"
+            );
         }
-        for c in ["help", "list", "getprop", "setprop", "ent_fire", "notarget", "setpos", "r_renderer", "skycycle", "r_parallax", "r_lodbias", "image_lodbias"] {
-            assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == c)), "help has no line for '{c}'");
+        for c in [
+            "help",
+            "list",
+            "getprop",
+            "setprop",
+            "ent_fire",
+            "notarget",
+            "setpos",
+            "r_renderer",
+            "skycycle",
+            "r_parallax",
+            "r_lodbias",
+            "image_lodbias",
+        ] {
+            assert!(
+                help.lines().any(|l| l.split([' ', '/']).any(|w| w == c)),
+                "help has no line for '{c}'"
+            );
         }
         // What map logic may not run is still a command a person can.
         for c in ["r_renderer", "quit", "condump", "play", "stop"] {
@@ -762,7 +1168,10 @@ mod tests {
         use fio_logic::commands::MAP_MAY;
         for c in ACCEPTED {
             let (may, not) = (MAP_MAY.contains(c), USER_ONLY.contains(c));
-            assert!(may != not, "'{c}': may a map or a game's code run it? Say so in fio_logic::commands");
+            assert!(
+                may != not,
+                "'{c}': may a map or a game's code run it? Say so in fio_logic::commands"
+            );
             assert_eq!(user_only(c), not, "'{c}'");
         }
         for c in MAP_MAY.iter().chain(&USER_ONLY) {
@@ -775,8 +1184,14 @@ mod tests {
     fn lines_split_into_a_lower_case_command_and_its_arguments() {
         assert_eq!(parse("  "), None);
         assert_eq!(parse("HELP"), Some(("help".into(), "".into())));
-        assert_eq!(parse("set  door1 hidden   true "), Some(("set".into(), "door1 hidden   true".into())));
-        assert_eq!(parse("message \"Hi there\""), Some(("message".into(), "\"Hi there\"".into())));
+        assert_eq!(
+            parse("set  door1 hidden   true "),
+            Some(("set".into(), "door1 hidden   true".into()))
+        );
+        assert_eq!(
+            parse("message \"Hi there\""),
+            Some(("message".into(), "\"Hi there\"".into()))
+        );
     }
 
     #[test]
@@ -804,13 +1219,19 @@ mod tests {
         assert_eq!(c.entries()[0].plain(), "[Info] m5");
         c.echo("condump 2");
         let d = c.dump_entries(Some(2));
-        assert_eq!(d.iter().map(Entry::plain).collect::<Vec<_>>(), ["[Info] m1003", "[Info] m1004"]);
+        assert_eq!(
+            d.iter().map(Entry::plain).collect::<Vec<_>>(),
+            ["[Info] m1003", "[Info] m1004"]
+        );
         let dir = std::env::temp_dir().join(format!("fio-condump-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let a = write_dump(&dir, &d).unwrap();
         let b = write_dump(&dir, &d).unwrap();
         assert!(a.ends_with("console.txt") && b.ends_with("console_1.txt"));
-        assert_eq!(std::fs::read_to_string(&a).unwrap(), "[Info] m1003\n[Info] m1004\n");
+        assert_eq!(
+            std::fs::read_to_string(&a).unwrap(),
+            "[Info] m1003\n[Info] m1004\n"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -818,9 +1239,17 @@ mod tests {
     fn help_lists_only_what_runs_and_words_the_rest_as_other() {
         let t = help_text(&["help", "clear", "set", "zzz_new"]);
         assert!(t.contains("\nclear - Clear console"));
-        assert!(t.contains("=== Entity / I/O Commands ===\nset <ent> <prop> <val> - Modify a property"));
-        assert!(!t.contains("setprop"), "a name the dispatcher does not take is dropped");
-        assert!(!t.contains("Portals"), "a section with nothing accepted is dropped");
+        assert!(
+            t.contains("=== Entity / I/O Commands ===\nset <ent> <prop> <val> - Modify a property")
+        );
+        assert!(
+            !t.contains("setprop"),
+            "a name the dispatcher does not take is dropped"
+        );
+        assert!(
+            !t.contains("Portals"),
+            "a section with nothing accepted is dropped"
+        );
         assert!(t.ends_with("=== Other Commands ===\nzzz_new"));
     }
 
@@ -831,7 +1260,10 @@ mod tests {
         c.log("Error", "b");
         c.echo("x");
         c.filter = Some("Error".into());
-        assert_eq!(c.shown().map(Entry::plain).collect::<Vec<_>>(), ["[Error] b", "] x"]);
+        assert_eq!(
+            c.shown().map(Entry::plain).collect::<Vec<_>>(),
+            ["[Error] b", "] x"]
+        );
     }
 
     /// A toast shows under All, "Toasts" and its own category; a repeat
@@ -843,15 +1275,40 @@ mod tests {
         let msg = "Soma: Object Crate has no mass (defaulting to 20KG)";
         c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0);
         c.log("Info", "a");
-        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0 + Duration::from_millis(1500));
-        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0 + Duration::from_millis(3000));
-        assert_eq!(c.entries().len(), 2, "both repeats were within 2 s of the last");
+        c.toast_at(
+            ToastLevel::Warning,
+            msg,
+            Some("Soma"),
+            t0 + Duration::from_millis(1500),
+        );
+        c.toast_at(
+            ToastLevel::Warning,
+            msg,
+            Some("Soma"),
+            t0 + Duration::from_millis(3000),
+        );
+        assert_eq!(
+            c.entries().len(),
+            2,
+            "both repeats were within 2 s of the last"
+        );
         assert_eq!(c.entries()[0].plain(), format!("{msg}  \u{d7}3"));
-        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0 + Duration::from_millis(5500));
+        c.toast_at(
+            ToastLevel::Warning,
+            msg,
+            Some("Soma"),
+            t0 + Duration::from_millis(5500),
+        );
         assert_eq!(c.entries().len(), 3);
         assert_eq!(c.entries()[2].plain(), msg);
         c.toast_at(ToastLevel::Info, "plain", None, t0);
-        for (f, n) in [(None, 4), (Some("Toasts"), 3), (Some("Soma"), 2), (Some("Info"), 1), (Some("Error"), 0)] {
+        for (f, n) in [
+            (None, 4),
+            (Some("Toasts"), 3),
+            (Some("Soma"), 2),
+            (Some("Info"), 1),
+            (Some("Error"), 0),
+        ] {
             c.filter = f.map(str::to_string);
             assert_eq!(c.shown().count(), n, "{f:?}");
         }

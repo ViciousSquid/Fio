@@ -55,7 +55,14 @@ pub struct SkyFade {
 
 impl Default for SkyFade {
     fn default() -> Self {
-        SkyFade { seconds: FADE_SECONDS, base: String::new(), opacity: 0.0, next: String::new(), blend: 0.0, last: None }
+        SkyFade {
+            seconds: FADE_SECONDS,
+            base: String::new(),
+            opacity: 0.0,
+            next: String::new(),
+            blend: 0.0,
+            last: None,
+        }
     }
 }
 
@@ -91,7 +98,11 @@ impl SkyFade {
             Some(last) => (now - last).clamp(0.0, MAX_STEP),
         };
         self.last = Some(now);
-        let amount = if self.seconds > 0.0 { step / self.seconds } else { 1.0 };
+        let amount = if self.seconds > 0.0 {
+            step / self.seconds
+        } else {
+            1.0
+        };
         if !self.next.is_empty() {
             if target == self.next {
                 if next_ready {
@@ -166,7 +177,14 @@ pub struct Panoramas {
 impl Default for Panoramas {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Panoramas { assets: None, slots: HashMap::new(), tx, rx, wait: false, version: 0 }
+        Panoramas {
+            assets: None,
+            slots: HashMap::new(),
+            tx,
+            rx,
+            wait: false,
+            version: 0,
+        }
     }
 }
 
@@ -201,7 +219,8 @@ impl Panoramas {
     /// asked for, and take the ones that have finished.
     pub fn want(&mut self, wanted: &[&str]) {
         let before = self.slots.len();
-        self.slots.retain(|p, s| wanted.contains(&p.as_str()) || matches!(s, Slot::Failed));
+        self.slots
+            .retain(|p, s| wanted.contains(&p.as_str()) || matches!(s, Slot::Failed));
         if self.slots.len() != before {
             self.version += 1;
         }
@@ -210,7 +229,10 @@ impl Panoramas {
                 continue;
             }
             let Some(bytes) = self.read(path) else {
-                eprintln!("[Renderer] Missing sky image: {}", fio_format::user_files::said(path));
+                eprintln!(
+                    "[Renderer] Missing sky image: {}",
+                    fio_format::user_files::said(path)
+                );
                 self.slots.insert(path.to_string(), Slot::Failed);
                 continue;
             };
@@ -235,7 +257,10 @@ impl Panoramas {
             let slot = match got {
                 Some(p) => Slot::Ready(Arc::new(p)),
                 None => {
-                    eprintln!("[Renderer] Could not load sky panorama '{}'", fio_format::user_files::said(&path));
+                    eprintln!(
+                        "[Renderer] Could not load sky panorama '{}'",
+                        fio_format::user_files::said(&path)
+                    );
                     Slot::Failed
                 }
             };
@@ -262,7 +287,12 @@ fn decode(bytes: &[u8]) -> Option<Panorama> {
     let (width, height) = img.dimensions();
     let rgba = img.into_raw();
     let light = panorama_irradiance(&rgba, width, height);
-    Some(Panorama { width, height, rgba, light })
+    Some(Panorama {
+        width,
+        height,
+        rgba,
+        light,
+    })
 }
 
 /// `hd_graphics.panorama_irradiance` of the panorama as `_sky_measure`
@@ -279,7 +309,9 @@ pub fn irradiance_of_pixels(rgb: &[u8], w: usize, h: usize) -> [[f64; 3]; 4] {
     let lin: Vec<f64> = (0..256).map(|v| (v as f64 / 255.0).powf(2.2)).collect();
     // np.linspace(0, n, k).astype(int)
     let edges = |n: usize, k: usize| -> Vec<usize> {
-        (0..k).map(|i| (n as f64 * i as f64 / (k - 1) as f64) as usize).collect()
+        (0..k)
+            .map(|i| (n as f64 * i as f64 / (k - 1) as f64) as usize)
+            .collect()
     };
     let rows = edges(h, 9);
     let cols = edges(w, 17);
@@ -351,7 +383,11 @@ pub fn irradiance_from_texels(texels: &[[[f64; 3]; 16]; 8]) -> [[f64; 3]; 4] {
         for i in 0..16 {
             let u = (i as f64 + 0.5) / 16.0;
             let phi = (u - 0.5) * 2.0 * pi;
-            dir[j][i] = [elevation.cos() * phi.sin(), elevation.sin() * 1.0, -elevation.cos() * phi.cos()];
+            dir[j][i] = [
+                elevation.cos() * phi.sin(),
+                elevation.sin() * 1.0,
+                -elevation.cos() * phi.cos(),
+            ];
             solid[j][i] = elevation.cos() * 1.0;
         }
     }
@@ -367,13 +403,22 @@ pub fn irradiance_from_texels(texels: &[[[f64; 3]; 16]; 8]) -> [[f64; 3]; 4] {
         let wsum = pairwise_sum(&weight.iter().flatten().copied().collect::<Vec<_>>());
         let mut out = [0.0; 3];
         for (c, o) in out.iter_mut().enumerate() {
-            let terms: Vec<f64> = (0..8).flat_map(|j| (0..16).map(move |i| (j, i))).map(|(j, i)| texels[j][i][c] * weight[j][i]).collect();
+            let terms: Vec<f64> = (0..8)
+                .flat_map(|j| (0..16).map(move |i| (j, i)))
+                .map(|(j, i)| texels[j][i][c] * weight[j][i])
+                .collect();
             *o = sum_axes01(&terms) / wsum.max(1e-9);
         }
         out
     };
     let up = irradiance([0.0, 1.0, 0.0]);
-    let sides = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]].map(irradiance);
+    let sides = [
+        [1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, -1.0],
+    ]
+    .map(irradiance);
     let mut side = [0.0; 3];
     for c in 0..3 {
         // sum(generator) starts at 0: ((0 + a) + b) + c ...
@@ -387,7 +432,10 @@ pub fn irradiance_from_texels(texels: &[[[f64; 3]; 16]; 8]) -> [[f64; 3]; 4] {
     let ssum = pairwise_sum(&solid.iter().flatten().copied().collect::<Vec<_>>());
     let mut mean = [0.0; 3];
     for (c, m) in mean.iter_mut().enumerate() {
-        let terms: Vec<f64> = (0..8).flat_map(|j| (0..16).map(move |i| (j, i))).map(|(j, i)| texels[j][i][c] * solid[j][i]).collect();
+        let terms: Vec<f64> = (0..8)
+            .flat_map(|j| (0..16).map(move |i| (j, i)))
+            .map(|(j, i)| texels[j][i][c] * solid[j][i])
+            .collect();
         *m = sum_axes01(&terms) / ssum.max(1e-9);
     }
     [up, side, down, mean]
@@ -413,7 +461,9 @@ fn sequential_sum(a: &[f64]) -> f64 {
 /// `sky_image`, else the earliest-created start's, else any other start's.
 pub fn map_sky_image(world: &World) -> String {
     let t = &world.things;
-    let rows: Vec<usize> = (0..t.len()).filter(|&r| &*t.kind[r] == "playerstart").collect();
+    let rows: Vec<usize> = (0..t.len())
+        .filter(|&r| &*t.kind[r] == "playerstart")
+        .collect();
     let sky = |r: usize| match t.props[r].get("sky_image") {
         Some(Value::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
         _ => None,
@@ -428,7 +478,11 @@ pub fn map_sky_image(world: &World) -> String {
     };
     let earliest = rows.iter().copied().min_by_key(|&r| key(r));
     let mut ordered: Vec<usize> = earliest.into_iter().collect();
-    ordered.extend(rows.iter().copied().filter(|&r| Some(r) != primary && Some(r) != earliest));
+    ordered.extend(
+        rows.iter()
+            .copied()
+            .filter(|&r| Some(r) != primary && Some(r) != earliest),
+    );
     ordered.into_iter().find_map(sky).unwrap_or_default()
 }
 
@@ -480,13 +534,28 @@ impl SkyView {
 
     /// The frame's sky, from the map and, in Play, its sky cycle. A few
     /// compares when nothing moved.
-    pub fn sync(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>, map_sky: &str) {
-        let now = self.started.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f64();
+    pub fn sync(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        map_sky: &str,
+    ) {
+        let now = self
+            .started
+            .get_or_insert_with(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64();
         self.sync_at(world, session, map_sky, now);
     }
 
     /// [`SkyView::sync`] at clock `now` (seconds).
-    pub fn sync_at(&mut self, _world: &World, session: Option<&fio_sim::session::PlaySession>, map_sky: &str, now: f64) {
+    pub fn sync_at(
+        &mut self,
+        _world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        map_sky: &str,
+        now: f64,
+    ) {
         let cycle = session.and_then(|s| s.sky_cycle.frame());
         let wanted = match cycle {
             Some(c) if !c.sky.is_empty() => c.sky.clone(),
@@ -508,13 +577,25 @@ impl SkyView {
         let next_ready = !self.frame.next.is_empty();
         self.fade.update(&wanted, now, base_ready, next_ready);
         // What the renderer is told to fade in, and to have ready.
-        let (next, blend, preload, exposure): (String, f64, Vec<String>, String) = if !self.fade.next.is_empty() {
-            (self.fade.next.clone(), self.fade.blend, Vec::new(), String::new())
-        } else if let Some(c) = cycle.filter(|c| self.fade.steady() && self.fade.base == c.sky) {
-            (c.next_sky.clone(), c.blend, c.preload.clone(), c.exposure_sky.clone())
-        } else {
-            (String::new(), 0.0, Vec::new(), String::new())
-        };
+        let (next, blend, preload, exposure): (String, f64, Vec<String>, String) =
+            if !self.fade.next.is_empty() {
+                (
+                    self.fade.next.clone(),
+                    self.fade.blend,
+                    Vec::new(),
+                    String::new(),
+                )
+            } else if let Some(c) = cycle.filter(|c| self.fade.steady() && self.fade.base == c.sky)
+            {
+                (
+                    c.next_sky.clone(),
+                    c.blend,
+                    c.preload.clone(),
+                    c.exposure_sky.clone(),
+                )
+            } else {
+                (String::new(), 0.0, Vec::new(), String::new())
+            };
         let base = self.fade.base.clone();
         let mut wanted_set: Vec<&str> = vec![base.as_str(), next.as_str()];
         wanted_set.extend(preload.iter().map(String::as_str));
@@ -524,10 +605,18 @@ impl SkyView {
         // `set_background_blend`: the fade is drawn once its panorama is in.
         let ready = !next.is_empty() && next != base && self.panoramas.get(&next).is_some();
         let frame = SkyFrame {
-            opacity: if base.is_empty() { 0.0 } else { self.fade.opacity.clamp(0.0, 1.0) as f32 },
+            opacity: if base.is_empty() {
+                0.0
+            } else {
+                self.fade.opacity.clamp(0.0, 1.0) as f32
+            },
             base,
             next: if ready { next } else { String::new() },
-            blend: if ready { blend.clamp(0.0, 1.0) as f32 } else { 0.0 },
+            blend: if ready {
+                blend.clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            },
             exposure_sky: exposure,
         };
         let key = (frame, self.panoramas.version);
@@ -587,7 +676,10 @@ mod tests {
     fn cube_size_setting() {
         assert_eq!(read_cube_size(""), 384);
         assert_eq!(read_cube_size("[Renderer]\nsky_cubemap_size = 512\n"), 512);
-        assert_eq!(read_cube_size("[Renderer]\nsky_cubemap_size = 9000\n"), 2048);
+        assert_eq!(
+            read_cube_size("[Renderer]\nsky_cubemap_size = 9000\n"),
+            2048
+        );
         assert_eq!(read_cube_size("[Renderer]\nsky_cubemap_size = 10\n"), 64);
         assert_eq!(read_cube_size("[Renderer]\nsky_cubemap_size = big\n"), 384);
     }

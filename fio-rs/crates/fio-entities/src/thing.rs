@@ -78,7 +78,8 @@ impl Thing {
                 // load (unchanged since), is written as its str().
                 if let Some((_, _, repr)) = tuples.iter().find(|(tk, _, _)| tk == k) {
                     *v = Value::Str(repr.clone());
-                } else if let Some((_, held, repr)) = self.tuples.iter().find(|(tk, _, _)| tk == k) {
+                } else if let Some((_, held, repr)) = self.tuples.iter().find(|(tk, _, _)| tk == k)
+                {
                     if self.properties.get(k) == Some(held) {
                         *v = Value::Str(repr.clone());
                     }
@@ -86,10 +87,21 @@ impl Thing {
             }
         }
         let mut out = Map::new();
-        out.insert("type", self.properties.get("type").cloned().unwrap_or(Value::Null));
+        out.insert(
+            "type",
+            self.properties.get("type").cloned().unwrap_or(Value::Null),
+        );
         out.insert("pos", self.pos.clone());
         out.insert("properties", Value::Object(props));
-        out.insert("io_connections", Value::Array(self.io_connections.iter().map(|c| Value::Object(c.to_dict())).collect()));
+        out.insert(
+            "io_connections",
+            Value::Array(
+                self.io_connections
+                    .iter()
+                    .map(|c| Value::Object(c.to_dict()))
+                    .collect(),
+            ),
+        );
         Value::Object(out)
     }
 
@@ -115,11 +127,17 @@ impl Thing {
     /// `<name> (copy)` / `<name> (copy N)` for a name not in
     /// `existing_names`. The position becomes three floats (a `pos` that is
     /// not three numbers is kept as it is; Python raises there).
-    pub fn duplicate<S: AsRef<str>>(&self, existing_names: impl IntoIterator<Item = S>, ids: &mut dyn IdGen) -> Thing {
+    pub fn duplicate<S: AsRef<str>>(
+        &self,
+        existing_names: impl IntoIterator<Item = S>,
+        ids: &mut dyn IdGen,
+    ) -> Thing {
         let mut clone = self.clone();
         if let Value::Array(p) = &self.pos {
             if p.len() >= 3 {
-                if let (Some(x), Some(y), Some(z)) = (py_float(&p[0]), py_float(&p[1]), py_float(&p[2])) {
+                if let (Some(x), Some(y), Some(z)) =
+                    (py_float(&p[0]), py_float(&p[1]), py_float(&p[2]))
+                {
                     clone.pos = Value::Array(vec![x.into(), y.into(), z.into()]);
                 }
             }
@@ -127,7 +145,10 @@ impl Thing {
         clone.set_property("id", Value::Str(ids.new_id()));
         if let Some(base) = self.properties.get("name").filter(|v| v.truthy()) {
             let base = py_str(base);
-            let taken: HashSet<String> = existing_names.into_iter().map(|s| s.as_ref().to_string()).collect();
+            let taken: HashSet<String> = existing_names
+                .into_iter()
+                .map(|s| s.as_ref().to_string())
+                .collect();
             let mut name = format!("{base} (copy)");
             let mut counter = 2;
             while taken.contains(&name) {
@@ -158,18 +179,34 @@ pub(crate) fn logic_state_to_dict(t: &Thing) -> Value {
 pub(crate) fn unresolved_to_dict(t: &Thing) -> Value {
     let mut data = t.unresolved_record.clone().unwrap_or_default();
     let pos = match &t.pos {
-        Value::Array(items) => Value::Array(items.iter().map(|v| py_float(v).map(Value::Float).unwrap_or_else(|| v.clone())).collect()),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|v| py_float(v).map(Value::Float).unwrap_or_else(|| v.clone()))
+                .collect(),
+        ),
         other => other.clone(),
     };
     data.insert("pos", pos);
-    let group = t.properties.get("brush_group").filter(|v| v.truthy()).cloned();
+    let group = t
+        .properties
+        .get("brush_group")
+        .filter(|v| v.truthy())
+        .cloned();
     let props_is_dict = matches!(data.get("properties"), Some(Value::Object(_)));
-    let has_key = props_is_dict && data.get("properties").and_then(|p| p.get("brush_group")).is_some();
+    let has_key = props_is_dict
+        && data
+            .get("properties")
+            .and_then(|p| p.get("brush_group"))
+            .is_some();
     if group.is_some() || has_key {
         if !props_is_dict {
             data.insert("properties", Value::Object(Map::new()));
         }
-        let props = data.get_mut("properties").and_then(Value::as_object_mut).unwrap();
+        let props = data
+            .get_mut("properties")
+            .and_then(Value::as_object_mut)
+            .unwrap();
         match group {
             Some(g) => {
                 props.insert("brush_group", g);
@@ -193,4 +230,3 @@ pub(crate) fn unresolved_after_duplicate(t: &mut Thing) {
         p.insert("name", name);
     }
 }
-

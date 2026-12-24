@@ -25,10 +25,27 @@ struct Node {
 }
 
 enum Motion {
-    Spin { axis: [f64; 3], speed: f64, angle: f64 },
-    Path { chain: Vec<Node>, speed: f64, at: usize, t: f64, from: [f64; 3], wait: Option<f64> },
+    Spin {
+        axis: [f64; 3],
+        speed: f64,
+        angle: f64,
+    },
+    Path {
+        chain: Vec<Node>,
+        speed: f64,
+        at: usize,
+        t: f64,
+        from: [f64; 3],
+        wait: Option<f64>,
+    },
     /// Out and back along `way`, or a swinging door on its hinge.
-    Slide { way: [f64; 3], distance: f64, speed: f64, time: f64, swing: Option<(f64, f64, i8)> },
+    Slide {
+        way: [f64; 3],
+        distance: f64,
+        speed: f64,
+        time: f64,
+        swing: Option<(f64, f64, i8)>,
+    },
 }
 
 /// Each preview's generations are its own, so another's is never taken
@@ -53,10 +70,22 @@ pub fn carried_edges(rec: &Map, now: &Runtime) -> Vec<([f64; 3], [f64; 3])> {
     let home = fio_math::DVec3::new(b[0], b[1], b[2]);
     let axis = fio_math::DVec3::new(now.axis[0], now.axis[1], now.axis[2]);
     let place = |p: [f32; 3]| {
-        let p = fio_geometry::planes::rotate_point(fio_math::DVec3::new(p[0].into(), p[1].into(), p[2].into()), now.angle, axis, home) - home;
-        [p.x + now.centre[0], p.y + now.centre[1], p.z + now.centre[2]]
+        let p = fio_geometry::planes::rotate_point(
+            fio_math::DVec3::new(p[0].into(), p[1].into(), p[2].into()),
+            now.angle,
+            axis,
+            home,
+        ) - home;
+        [
+            p.x + now.centre[0],
+            p.y + now.centre[1],
+            p.z + now.centre[2],
+        ]
     };
-    crate::view_aids::brush_edges(rec).into_iter().map(|(a, b)| (place(a), place(b))).collect()
+    crate::view_aids::brush_edges(rec)
+        .into_iter()
+        .map(|(a, b)| (place(a), place(b)))
+        .collect()
 }
 
 fn num(m: &Map, key: &str) -> Option<f64> {
@@ -90,7 +119,12 @@ fn lerp(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 }
 
 /// `swing_pose(brush, progress)`.
-fn swing_pose(c: [f64; 3], half: [f64; 3], (angle, end, fixed): (f64, f64, i8), progress: f64) -> ([f64; 3], f64) {
+fn swing_pose(
+    c: [f64; 3],
+    half: [f64; 3],
+    (angle, end, fixed): (f64, f64, i8),
+    progress: f64,
+) -> ([f64; 3], f64) {
     let side = if fixed != 0 { f64::from(fixed) } else { 1.0 };
     let (long, thin) = if half[0] >= half[2] { (0, 2) } else { (2, 0) };
     let mut hinge = c;
@@ -100,7 +134,14 @@ fn swing_pose(c: [f64; 3], half: [f64; 3], (angle, end, fixed): (f64, f64, i8), 
     let push = if thin == 0 { vz } else { -vx } * side;
     let theta = if push >= 0.0 { angle } else { -angle } * progress;
     let (s, cos) = theta.to_radians().sin_cos();
-    ([hinge[0] + vx * cos + vz * s, c[1], hinge[2] - vx * s + vz * cos], theta)
+    (
+        [
+            hinge[0] + vx * cos + vz * s,
+            c[1],
+            hinge[2] - vx * s + vz * cos,
+        ],
+        theta,
+    )
 }
 
 impl BrushPreview {
@@ -120,11 +161,24 @@ impl BrushPreview {
                 Some(a) if a.len() == 3 => [0, 1, 2].map(|k| a[k].as_f64().unwrap_or(0.0)),
                 _ => [0.0, 1.0, 0.0],
             };
-            Motion::Spin { axis, speed: speed.unwrap_or(45.0), angle: 0.0 }
+            Motion::Spin {
+                axis,
+                speed: speed.unwrap_or(45.0),
+                angle: 0.0,
+            }
         } else if let Some(chain) = chain(world, rec) {
-            Motion::Path { chain, speed: speed.unwrap_or(64.0), at: 0, t: 0.0, from: centre, wait: None }
+            Motion::Path {
+                chain,
+                speed: speed.unwrap_or(64.0),
+                at: 0,
+                t: 0.0,
+                from: centre,
+                wait: None,
+            }
         } else if door {
-            let distance = num(rec, "door_distance").or(num(rec, "distance")).unwrap_or(128.0);
+            let distance = num(rec, "door_distance")
+                .or(num(rec, "distance"))
+                .unwrap_or(128.0);
             let swing = swing_settings(rec);
             Motion::Slide {
                 way: way(rec.get("door_direction").or(rec.get("direction"))),
@@ -147,7 +201,15 @@ impl BrushPreview {
             }
         };
         let generation = STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
-        Some(BrushPreview { brush, centre, half, motion, now: None, generation, owed: 0.0 })
+        Some(BrushPreview {
+            brush,
+            centre,
+            half,
+            motion,
+            now: None,
+            generation,
+            owed: 0.0,
+        })
     }
 
     /// `elapsed` seconds went by. False when the preview is over (the end of
@@ -173,7 +235,13 @@ impl BrushPreview {
                 Runtime::spun(self.centre, *axis, *angle)
             }
             Motion::Slide { distance: 0.0, .. } => return true,
-            Motion::Slide { way, distance, speed, time, swing } => {
+            Motion::Slide {
+                way,
+                distance,
+                speed,
+                time,
+                swing,
+            } => {
                 use std::f64::consts::PI;
                 *time += STEP;
                 let progress = ((*time * (*speed / *distance) * PI - PI / 2.0).sin() + 1.0) / 2.0;
@@ -182,10 +250,19 @@ impl BrushPreview {
                         let (centre, angle) = swing_pose(self.centre, self.half, *cfg, progress);
                         Runtime::spun(centre, [0.0, 1.0, 0.0], angle)
                     }
-                    None => Runtime::moved([0, 1, 2].map(|k| self.centre[k] + way[k] * (progress * *distance))),
+                    None => Runtime::moved(
+                        [0, 1, 2].map(|k| self.centre[k] + way[k] * (progress * *distance)),
+                    ),
                 }
             }
-            Motion::Path { chain, speed, at, t, from, wait } => {
+            Motion::Path {
+                chain,
+                speed,
+                at,
+                t,
+                from,
+                wait,
+            } => {
                 if let Some(left) = wait {
                     *left -= STEP;
                     if *left > 0.0 {
@@ -201,8 +278,15 @@ impl BrushPreview {
                         Runtime::moved(*from)
                     }
                     Some(node) => {
-                        let far = (0..3).map(|k| (node.pos[k] - from[k]).powi(2)).sum::<f64>().sqrt();
-                        *t = if far < 1.0 { 1.0 } else { *t + *speed * node.speed * STEP / far };
+                        let far = (0..3)
+                            .map(|k| (node.pos[k] - from[k]).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
+                        *t = if far < 1.0 {
+                            1.0
+                        } else {
+                            *t + *speed * node.speed * STEP / far
+                        };
                         let place = lerp(*from, node.pos, t.min(1.0));
                         if *t >= 1.0 {
                             if node.wait > 0.0 {
@@ -232,13 +316,26 @@ impl BrushPreview {
 fn chain(world: &World, rec: &Map) -> Option<Vec<Node>> {
     let things = &world.things;
     let named = |name: &str| {
-        (0..things.len()).find(|&r| &*things.kind[r] == "pathnode" && things.props[r].get("name").and_then(Value::as_str) == Some(name))
+        (0..things.len()).find(|&r| {
+            &*things.kind[r] == "pathnode"
+                && things.props[r].get("name").and_then(Value::as_str) == Some(name)
+        })
     };
     let mut rows: Vec<usize> = Vec::new();
-    let mut next = rec.get("path_target").and_then(Value::as_str).unwrap_or_default();
-    while let Some(r) = Some(next).filter(|n| !n.is_empty()).and_then(named).filter(|r| !rows.contains(r)) {
+    let mut next = rec
+        .get("path_target")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    while let Some(r) = Some(next)
+        .filter(|n| !n.is_empty())
+        .and_then(named)
+        .filter(|r| !rows.contains(r))
+    {
         rows.push(r);
-        next = things.props[r].get("next_node").and_then(Value::as_str).unwrap_or_default();
+        next = things.props[r]
+            .get("next_node")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
     }
     let node = |&r: &usize| Node {
         pos: [things.pos[r].x, things.pos[r].y, things.pos[r].z],
@@ -271,12 +368,20 @@ pub struct ModelPreview {
 impl ModelPreview {
     /// `start(prop)`; `None` for what does not turn by Rotate. `bounds`:
     /// the model's, for an automatic axis.
-    pub fn start(props: &Map, thing: Handle, bounds: impl FnOnce() -> Option<([f64; 3], [f64; 3])>) -> Option<ModelPreview> {
-        if !props.get("model_path").is_some_and(Value::truthy) || props.get("physics_enabled").is_some_and(Value::truthy) {
+    pub fn start(
+        props: &Map,
+        thing: Handle,
+        bounds: impl FnOnce() -> Option<([f64; 3], [f64; 3])>,
+    ) -> Option<ModelPreview> {
+        if !props.get("model_path").is_some_and(Value::truthy)
+            || props.get("physics_enabled").is_some_and(Value::truthy)
+        {
             return None;
         }
         let axis = props.get("rotate_axis");
-        let named = axis.and_then(Value::as_str).is_some_and(|a| matches!(a.to_lowercase().as_str(), "x" | "y" | "z"));
+        let named = axis
+            .and_then(Value::as_str)
+            .is_some_and(|a| matches!(a.to_lowercase().as_str(), "x" | "y" | "z"));
         let mut from_rest = props.clone();
         from_rest.insert("rotate_autostart", Value::Bool(false));
         let mut motion = RotateMotion::new(&from_rest);
@@ -292,7 +397,11 @@ impl ModelPreview {
 
     /// Whether `props` ask for another motion than the one running.
     pub fn outdated(&self, props: &Map) -> bool {
-        self.settings != (model_rotate::rotate_mode(props), props.get("rotate_axis").cloned())
+        self.settings
+            != (
+                model_rotate::rotate_mode(props),
+                props.get("rotate_axis").cloned(),
+            )
     }
 
     /// `_tick`, `elapsed` seconds on; the speed is read as it is edited.
@@ -315,13 +424,18 @@ impl ModelPreview {
     }
 
     pub fn turn(&self) -> ModelTurn {
-        ModelTurn { angle: self.motion.angle, axis: self.axis }
+        ModelTurn {
+            angle: self.motion.angle,
+            axis: self.axis,
+        }
     }
 }
 /// `shake_settings(props)`: how hard (0..1) and how long, seconds.
 pub fn shake_settings(p: &Map) -> (f64, f64) {
     let (lo, hi) = fio_sim::explosions::SHAKE_DURATION_RANGE;
     let number = crate::forms::number;
-    (number(p, "intensity", 0.5).clamp(0.0, 1.0), number(p, "duration", 1.0).clamp(lo, hi))
+    (
+        number(p, "intensity", 0.5).clamp(0.0, 1.0),
+        number(p, "duration", 1.0).clamp(lo, hi),
+    )
 }
-

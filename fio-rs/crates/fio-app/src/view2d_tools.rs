@@ -41,9 +41,21 @@ pub(crate) fn place(w: &fio_world::World, o: ObjectRef) -> Option<[f64; 3]> {
 }
 
 /// `draw_resize_handles`: a box's eight.
-pub(crate) fn resize_handles(s: &mut Sheet<'_>, lo: [f64; 2], hi: [f64; 2], size: f32, fill: Color32, pen: Color32, round: bool) {
+pub(crate) fn resize_handles(
+    s: &mut Sheet<'_>,
+    lo: [f64; 2],
+    hi: [f64; 2],
+    size: f32,
+    fill: Color32,
+    pen: Color32,
+    round: bool,
+) {
     for i in 0..8 {
-        let at = s.at(fio_editor::handles::handle_point(fio_editor::handles::handle_sides(i, s.v.kind.y_up()), lo, hi));
+        let at = s.at(fio_editor::handles::handle_point(
+            fio_editor::handles::handle_sides(i, s.v.kind.y_up()),
+            lo,
+            hi,
+        ));
         if round {
             s.disc(at, size / 2.0, fill, Stroke::new(1.0, pen));
         } else {
@@ -55,16 +67,22 @@ pub(crate) fn resize_handles(s: &mut Sheet<'_>, lo: [f64; 2], hi: [f64; 2], size
 impl App {
     /// The editor's hit tests know the models and icons decoded.
     pub(crate) fn sync_shapes(&mut self) {
-        let Some(cache) = self.scene.models.as_ref().map(|m| &m.cache) else { return };
+        let Some(cache) = self.scene.models.as_ref().map(|m| &m.cache) else {
+            return;
+        };
         let icons = &self.scene.marks.icons;
         let seen = Some((cache.version, icons.len()));
         // Another editor (a map opened) starts without any.
         let told = &self.ed.shapes;
-        let fresh = told.icons.is_empty() && !icons.is_empty() || told.models.is_empty() && cache.wires.iter().any(Option::is_some);
+        let fresh = told.icons.is_empty() && !icons.is_empty()
+            || told.models.is_empty() && cache.wires.iter().any(Option::is_some);
         if self.ui.shapes_seen != seen || fresh {
             self.ui.shapes_seen = seen;
             self.ed.shapes.icons.clone_from(icons);
-            self.ed.shapes.models = cache.paths().filter_map(|(p, w)| Some((p.into(), Some(w?.shape.clone())))).collect();
+            self.ed.shapes.models = cache
+                .paths()
+                .filter_map(|(p, w)| Some((p.into(), Some(w?.shape.clone()))))
+                .collect();
         }
     }
 
@@ -77,7 +95,12 @@ impl App {
             return out;
         }
         let targets = self.ed.component_targets();
-        let key = (self.scene.objects_version, self.edits_applied, mode, targets.iter().map(|t| t.0).collect::<Vec<_>>());
+        let key = (
+            self.scene.objects_version,
+            self.edits_applied,
+            mode,
+            targets.iter().map(|t| t.0).collect::<Vec<_>>(),
+        );
         let cache = &mut self.ui.handles3;
         if cache.key.as_ref() != Some(&key) {
             cache.key = Some(key);
@@ -85,15 +108,26 @@ impl App {
             for (h, rec) in targets {
                 let Some(shape) = shape_of(rec) else { continue };
                 let v = shape.verts();
-                cache.made.extend(components(h, rec, mode).into_iter().map(|c| {
-                    let ring: Vec<DVec3> = c.indices.iter().filter_map(|&i| v.get(i as usize).copied()).collect();
-                    let ends = [ring.first().copied().unwrap_or(c.position), ring.get(1).copied().unwrap_or(c.position)];
-                    (c, ends, ring)
-                }));
+                cache
+                    .made
+                    .extend(components(h, rec, mode).into_iter().map(|c| {
+                        let ring: Vec<DVec3> = c
+                            .indices
+                            .iter()
+                            .filter_map(|&i| v.get(i as usize).copied())
+                            .collect();
+                        let ends = [
+                            ring.first().copied().unwrap_or(c.position),
+                            ring.get(1).copied().unwrap_or(c.position),
+                        ];
+                        (c, ends, ring)
+                    }));
             }
         }
         let m = &self.ed.manip;
-        let same = |a: &ComponentRef, b: &ComponentRef| a.brush == b.brush && a.kind == b.kind && a.indices == b.indices && a.plane == b.plane;
+        let same = |a: &ComponentRef, b: &ComponentRef| {
+            a.brush == b.brush && a.kind == b.kind && a.indices == b.indices && a.plane == b.plane
+        };
         for (c, ends, ring) in &cache.made {
             let hot = m.components.iter().chain(&m.hover).any(|s| same(s, c));
             match mode {
@@ -101,29 +135,55 @@ impl App {
                 _ => out.points.push((c.position, hot)),
             }
             if mode == ComponentMode::Face && hot {
-                out.lines.extend((0..ring.len()).map(|i| ([ring[i], ring[(i + 1) % ring.len()]], true)));
+                out.lines
+                    .extend((0..ring.len()).map(|i| ([ring[i], ring[(i + 1) % ring.len()]], true)));
             }
         }
         // A new corner in hand has no place in a brush yet.
-        out.points.extend(m.components.iter().filter(|c| c.indices.is_empty() && c.plane.is_none()).map(|c| (c.position, true)));
+        out.points.extend(
+            m.components
+                .iter()
+                .filter(|c| c.indices.is_empty() && c.plane.is_none())
+                .map(|c| (c.position, true)),
+        );
         self.part_handles(&mut out);
         out
     }
 
-    pub(crate) fn tools_2d(&mut self, ui: &egui::Ui, painter: &egui::Painter, kind: ViewKind, rect: Rect) {
+    pub(crate) fn tools_2d(
+        &mut self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        kind: ViewKind,
+        rect: Rect,
+    ) {
         let idx = ViewKind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
         let (a1, a2) = kind.axes();
         let v = self.ui.views[idx];
-        let mut s = Sheet { ctx: ui.ctx(), v, rect, out: Vec::new() };
+        let mut s = Sheet {
+            ctx: ui.ctx(),
+            v,
+            rect,
+            out: Vec::new(),
+        };
         let shift = ui.input(|i| i.modifiers.shift);
         self.flash_2d(&mut s);
         let editing = !self.playing();
         if editing {
             self.clip_2d(&mut s, shift);
         }
-        if let Some(Gesture2D::Draw { view, start, current }) = self.ed.gesture() {
+        if let Some(Gesture2D::Draw {
+            view,
+            start,
+            current,
+        }) = self.ed.gesture()
+        {
             if view == kind {
-                s.frame(Rect::from_two_pos(s.at(start), s.at(current)), Pen::Dash(1.0), rgb([255, 255, 0]));
+                s.frame(
+                    Rect::from_two_pos(s.at(start), s.at(current)),
+                    Pen::Dash(1.0),
+                    rgb([255, 255, 0]),
+                );
             }
         }
         if editing {
@@ -138,27 +198,52 @@ impl App {
                     }
                 }
                 for hot in [false, true] {
-                    let (c, size, alpha, pen) = if hot { (HOT, 8.0, 190, 2.0) } else { (COLD, 6.0, 110, 1.0) };
+                    let (c, size, alpha, pen) = if hot {
+                        (HOT, 8.0, 190, 2.0)
+                    } else {
+                        (COLD, 6.0, 110, 1.0)
+                    };
                     for (p, _) in h.points.iter().filter(|p| p.1 == hot) {
                         let q = at(&s, *p);
                         s.square(q, size, rgba(c, alpha), Stroke::new(pen, rgb(c)));
                     }
                 }
             }
-            if self.ed.selection.len() >= 2 && !self.ed.rotate_mode && self.ed.manip.clip.is_none() {
+            if self.ed.selection.len() >= 2 && !self.ed.rotate_mode && self.ed.manip.clip.is_none()
+            {
                 if let Some((lo, hi)) = self.ed.group_box_2d(kind) {
                     let round = self.ed.manip.group_rotate;
                     let c = if round { [255, 150, 40] } else { [255, 235, 0] };
                     s.frame(s.box_at(lo, hi), Pen::Dash(1.0), rgb(c));
-                    resize_handles(&mut s, lo, hi, 9.0, rgb(c), rgb(c.map(|v| (v as f32 / 1.6) as u8)), round);
+                    resize_handles(
+                        &mut s,
+                        lo,
+                        hi,
+                        9.0,
+                        rgb(c),
+                        rgb(c.map(|v| (v as f32 / 1.6) as u8)),
+                        round,
+                    );
                 }
             } else if let Some((_, lo, hi)) = self.ed.brush_box_2d(kind) {
                 resize_handles(&mut s, lo, hi, 8.0, Color32::WHITE, Color32::WHITE, false);
             }
-            if let Some(r) = self.ed.volume_handles().and_then(|h| self.ed.world.things.row(h)) {
+            if let Some(r) = self
+                .ed
+                .volume_handles()
+                .and_then(|h| self.ed.world.things.row(h))
+            {
                 let t = &self.ed.world.things;
                 let (lo, hi) = pick::light_volume_box(t.pos[r].into(), &t.props[r]);
-                resize_handles(&mut s, [lo[a1], lo[a2]], [hi[a1], hi[a2]], 8.0, Color32::WHITE, Color32::WHITE, false);
+                resize_handles(
+                    &mut s,
+                    [lo[a1], lo[a2]],
+                    [hi[a1], hi[a2]],
+                    8.0,
+                    Color32::WHITE,
+                    Color32::WHITE,
+                    false,
+                );
             }
             self.wire_2d(&mut s);
             self.terrain_handles_2d(&mut s);
@@ -169,7 +254,9 @@ impl App {
     /// The brushes just pasted or cloned, in hot pink for half a second
     /// (`_flash_until`).
     fn flash_2d(&mut self, s: &mut Sheet<'_>) {
-        let Some((until, _)) = &self.ui.flash else { return };
+        let Some((until, _)) = &self.ui.flash else {
+            return;
+        };
         let left = until.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
             self.ui.flash = None;
@@ -179,13 +266,24 @@ impl App {
         let (a1, a2) = s.v.kind.axes();
         let c = [255, 105, 180];
         for h in &self.ui.flash.as_ref().expect("checked").1 {
-            let Some(rec) = self.ed.world.brushes.record(*h) else { continue };
+            let Some(rec) = self.ed.world.brushes.record(*h) else {
+                continue;
+            };
             let hull: Vec<Pos2> = match fio_editor::handles::brush_shape(rec) {
-                Some(shape) => shape.silhouette(a1, a2).into_iter().map(|(x, y)| s.at([x, y])).collect(),
+                Some(shape) => shape
+                    .silhouette(a1, a2)
+                    .into_iter()
+                    .map(|(x, y)| s.at([x, y]))
+                    .collect(),
                 None => {
                     let (lo, hi) = pick::brush_bounds(rec);
                     let r = s.box_at([lo[a1], lo[a2]], [hi[a1], hi[a2]]);
-                    vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]
+                    vec![
+                        r.left_top(),
+                        r.right_top(),
+                        r.right_bottom(),
+                        r.left_bottom(),
+                    ]
                 }
             };
             if hull.len() < 3 || !Rect::from_points(&hull).intersects(s.rect) {
@@ -194,23 +292,44 @@ impl App {
             for i in 0..hull.len() {
                 s.line(hull[i], hull[(i + 1) % hull.len()], Pen::Solid(2.0), rgb(c));
             }
-            s.out.push(Shape::convex_polygon(hull, rgba(c, 60), Stroke::NONE));
+            s.out
+                .push(Shape::convex_polygon(hull, rgba(c, 60), Stroke::NONE));
         }
     }
 
     /// What a drag box in `view` runs between, and the objects it will
     /// catch (none of them, for a box of handles).
-    pub(crate) fn marquee_2d(&mut self, view: ViewKind, enclose: bool) -> Option<([f64; 2], [f64; 2], Vec<ObjectRef>)> {
+    pub(crate) fn marquee_2d(
+        &mut self,
+        view: ViewKind,
+        enclose: bool,
+    ) -> Option<([f64; 2], [f64; 2], Vec<ObjectRef>)> {
         match (self.ed.gesture(), self.ed.held()) {
-            (Some(Gesture2D::Marquee { view: v, start, current }), _) if v == view => Some((start, current, self.ed.marquee_hits(enclose))),
-            (_, Some(Held::Points { view: v, start, current })) if *v == view => Some((*start, *current, Vec::new())),
+            (
+                Some(Gesture2D::Marquee {
+                    view: v,
+                    start,
+                    current,
+                }),
+                _,
+            ) if v == view => Some((start, current, self.ed.marquee_hits(enclose))),
+            (
+                _,
+                Some(Held::Points {
+                    view: v,
+                    start,
+                    current,
+                }),
+            ) if *v == view => Some((*start, *current, Vec::new())),
             _ => None,
         }
     }
 
     /// `draw_clip_overlay`, less its words, which are on the 3D view's strip.
     fn clip_2d(&self, s: &mut Sheet<'_>, shift: bool) {
-        let Some(clip) = self.ed.manip.clip.as_ref() else { return };
+        let Some(clip) = self.ed.manip.clip.as_ref() else {
+            return;
+        };
         let split = shift || clip.both;
         if clip.view.is_some_and(|v| v != s.v.kind) {
             return;
@@ -252,15 +371,30 @@ impl App {
 
     /// `draw_connection_drag`: a trigger's line being pulled to its target.
     fn wire_2d(&self, s: &mut Sheet<'_>) {
-        let Some(Held::Wire { source, view, at, target, .. }) = self.ed.held() else { return };
+        let Some(Held::Wire {
+            source,
+            view,
+            at,
+            target,
+            ..
+        }) = self.ed.held()
+        else {
+            return;
+        };
         if *view != s.v.kind {
             return;
         }
         let (a1, a2) = view.axes();
         let on = |o: ObjectRef| place(&self.ed.world, o).map(|p| [p[a1], p[a2]]);
-        let Some(from) = on(ObjectRef::Brush(*source)) else { return };
+        let Some(from) = on(ObjectRef::Brush(*source)) else {
+            return;
+        };
         let (a, b) = (s.at(from), s.at(target.and_then(on).unwrap_or(*at)));
-        let (c, w) = if target.is_some() { ([0, 255, 0], 3.0) } else { ([255, 80, 80], 2.0) };
+        let (c, w) = if target.is_some() {
+            ([0, 255, 0], 3.0)
+        } else {
+            ([255, 80, 80], 2.0)
+        };
         s.arrow(a, b, Pen::Solid(w), rgb(c), 10.0);
         s.disc(a, 8.0, rgba(c, 100), Stroke::new(2.0, rgb(c)));
         if target.is_some() {
@@ -287,7 +421,10 @@ impl App {
             "Leave Play mode to link entities."
         } else if let [source] = self.ed.selection[..] {
             self.stop_look();
-            self.ui.link = Some(LinkTool { source, dragging: false });
+            self.ui.link = Some(LinkTool {
+                source,
+                dragging: false,
+            });
             "Drag to the destination and release. Esc cancels."
         } else {
             "Select one source entity, then press Ctrl+K."
@@ -305,7 +442,9 @@ impl App {
         at: impl Fn(&App, ObjectRef) -> Option<Pos2>,
         under: impl Fn(&mut App, Pos2) -> Option<ObjectRef>,
     ) -> bool {
-        let Some(mut tool) = self.ui.link else { return false };
+        let Some(mut tool) = self.ui.link else {
+            return false;
+        };
         if place(&self.ed.world, tool.source).is_none() || self.playing() {
             self.ui.link = None;
             return false;
@@ -314,8 +453,14 @@ impl App {
             return true;
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-        let (p, pressed, released, right) =
-            ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_released(), i.pointer.secondary_pressed()));
+        let (p, pressed, released, right) = ui.input(|i| {
+            (
+                i.pointer.latest_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.secondary_pressed(),
+            )
+        });
         if right {
             self.ui.link = None;
             return true;
@@ -326,19 +471,36 @@ impl App {
         if released && tool.dragging {
             self.ui.link = None;
             if let Some(target) = target {
-                self.edit(fio_editor::Command::Link { source: tool.source, target });
+                self.edit(fio_editor::Command::Link {
+                    source: tool.source,
+                    target,
+                });
             }
             return true;
         }
         self.ui.link = Some(tool);
-        let Some(a) = at(self, tool.source) else { return true };
+        let Some(a) = at(self, tool.source) else {
+            return true;
+        };
         let b = target.and_then(|t| at(self, t)).unwrap_or(p);
-        let c = if target.is_some() { rgb([0x64, 0xdc, 0x78]) } else { rgb([0xf0, 0x80, 0x00]) };
+        let c = if target.is_some() {
+            rgb([0x64, 0xdc, 0x78])
+        } else {
+            rgb([0xf0, 0x80, 0x00])
+        };
         let mut out = Vec::new();
         crate::sheet2d::line(&mut out, rect, a, b, Pen::Dash(2.0), c);
         head(&mut out, b, b - a, 14.0, c);
         let say = "Link entities: drag to a destination · release to connect · Esc / right-click to cancel";
-        crate::sheet2d::text(ui.ctx(), &mut out, rect.min + vec2(12.0, 44.0), say, 9.0, false, c);
+        crate::sheet2d::text(
+            ui.ctx(),
+            &mut out,
+            rect.min + vec2(12.0, 44.0),
+            say,
+            9.0,
+            false,
+            c,
+        );
         ui.painter_at(rect).extend(out);
         true
     }
@@ -388,7 +550,10 @@ impl crate::ui::UiState {
             })
             .collect();
         if !brushes.is_empty() {
-            self.flash = Some((std::time::Instant::now() + std::time::Duration::from_millis(500), brushes));
+            self.flash = Some((
+                std::time::Instant::now() + std::time::Duration::from_millis(500),
+                brushes,
+            ));
         }
     }
 }
@@ -397,16 +562,32 @@ type Span = [f64; 2];
 
 /// `get_terrain_bounds()`: across x and z.
 fn ground(t: &fio_sim::terrain::Terrain) -> [Span; 2] {
-    let span = |lo: i64, hi: i64, o: f64| [lo as f64 * t.chunk_size + o, (hi + 1) as f64 * t.chunk_size + o];
-    [span(t.min_chunk_x, t.max_chunk_x, t.offset_x), span(t.min_chunk_z, t.max_chunk_z, t.offset_z)]
+    let span = |lo: i64, hi: i64, o: f64| {
+        [
+            lo as f64 * t.chunk_size + o,
+            (hi + 1) as f64 * t.chunk_size + o,
+        ]
+    };
+    [
+        span(t.min_chunk_x, t.max_chunk_x, t.offset_x),
+        span(t.min_chunk_z, t.max_chunk_z, t.offset_z),
+    ]
 }
 
 impl App {
     /// The cursor over a 2D view: what a press there would take.
-    pub(crate) fn tool_cursor(&self, ui: &egui::Ui, view: ViewKind, at: Option<[f64; 2]>, zoom: f64) {
+    pub(crate) fn tool_cursor(
+        &self,
+        ui: &egui::Ui,
+        view: ViewKind,
+        at: Option<[f64; 2]>,
+        zoom: f64,
+    ) {
         use egui::CursorIcon as I;
         let handle = at.and_then(|p| {
-            let t = self.terrain_handle_at(view, p, zoom).map(|(a, b)| ((a as i8, b as i8), false));
+            let t = self
+                .terrain_handle_at(view, p, zoom)
+                .map(|(a, b)| ((a as i8, b as i8), false));
             t.or_else(|| self.ed.handle_at_2d(view, p, zoom))
         });
         let icon = if self.ed.manip.clip.is_some() || self.ed.rotate_mode {
@@ -418,7 +599,11 @@ impl App {
                 Some(((_, 0), _)) => I::ResizeHorizontal,
                 Some(((a, b), _)) if (a == b) != view.y_up() => I::ResizeNwSe,
                 Some(_) => I::ResizeNeSw,
-                None if self.ui.tool == fio_editor::gesture::Tool::Brush && self.ed.manip.mode == ComponentMode::Object => I::Crosshair,
+                None if self.ui.tool == fio_editor::gesture::Tool::Brush
+                    && self.ed.manip.mode == ComponentMode::Object =>
+                {
+                    I::Crosshair
+                }
                 None => return,
             }
         };
@@ -427,22 +612,39 @@ impl App {
 
     /// Shift+click in the Top view with nothing under the cursor: the
     /// unlocked terrain there (`_terrain_at_point`).
-    pub(crate) fn press_terrain_2d(&mut self, view: ViewKind, p: [f64; 2], shift: bool, zoom: f64) -> bool {
-        if !shift || view != ViewKind::Top || self.owner.away() || self.scene.terrain.hidden || self.ed.hit_2d(view, p, zoom).is_some() {
+    pub(crate) fn press_terrain_2d(
+        &mut self,
+        view: ViewKind,
+        p: [f64; 2],
+        shift: bool,
+        zoom: f64,
+    ) -> bool {
+        if !shift
+            || view != ViewKind::Top
+            || self.owner.away()
+            || self.scene.terrain.hidden
+            || self.ed.hit_2d(view, p, zoom).is_some()
+        {
             return false;
         }
-        let Some(src) = self.scene.terrain.ground.source() else { return false };
+        let Some(src) = self.scene.terrain.ground.source() else {
+            return false;
+        };
         let records = fio_sim::terrain::records(&self.ed.world);
         let mut hits = src.set.terrains.iter().enumerate().filter(|(i, t)| {
             let [x, z] = ground(t);
             t.enabled
-                && records.get(*i).is_some_and(|r| !fio_sim::terrain::edit::is_locked(r))
+                && records
+                    .get(*i)
+                    .is_some_and(|r| !fio_sim::terrain::edit::is_locked(r))
                 && (x[0]..=x[1]).contains(&p[0])
                 && (z[0]..=z[1]).contains(&p[1])
         });
         // One on top of others first.
         let first = hits.next();
-        let Some((i, _)) = hits.filter(|h| h.1.stacked).last().or(first) else { return false };
+        let Some((i, _)) = hits.filter(|h| h.1.stacked).last().or(first) else {
+            return false;
+        };
         self.select_terrain(i);
         true
     }
@@ -451,12 +653,20 @@ impl App {
     /// view's axes: its bounds across the ground, its surface's lowest and
     /// highest point up Y.
     fn handled_terrain(&self, view: ViewKind) -> Option<(usize, [Span; 2])> {
-        if !self.ui.terrain.selected || !self.ed.selection.is_empty() || self.playing() || self.owner.away() {
+        if !self.ui.terrain.selected
+            || !self.ed.selection.is_empty()
+            || self.playing()
+            || self.owner.away()
+        {
             return None;
         }
         let i = self.active_terrain().filter(|_| !self.terrain_locked())?;
         let src = self.scene.terrain.ground.source()?;
-        let t = src.set.terrains.get(i).filter(|t| t.rect() == t.authored_rect())?;
+        let t = src
+            .set
+            .terrains
+            .get(i)
+            .filter(|t| t.rect() == t.authored_rect())?;
         let [x, z] = ground(t);
         let (a1, a2) = view.axes();
         let mut seen = self.ui.terrain_range.borrow_mut();
@@ -486,7 +696,10 @@ impl App {
             _ => s[1],
         };
         let mut best: Option<(f64, (i32, i32))> = None;
-        for side in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).filter(|s| *s != (0, 0)) {
+        for side in (-1..=1)
+            .flat_map(|a| (-1..=1).map(move |b| (a, b)))
+            .filter(|s| *s != (0, 0))
+        {
             let d = ((on(u, side.0) - p[0]).abs() + (on(v, side.1) - p[1]).abs()) * zoom;
             if d < 10.0 && best.is_none_or(|b| d < b.0) {
                 best = Some((d, side));
@@ -498,7 +711,9 @@ impl App {
     /// `draw_terrain_handles`: outline and handles; while one is dragged,
     /// the size.
     fn terrain_handles_2d(&self, s: &mut Sheet<'_>) {
-        let Some((i, [u, v])) = self.handled_terrain(s.v.kind) else { return };
+        let Some((i, [u, v])) = self.handled_terrain(s.v.kind) else {
+            return;
+        };
         let (lo, hi) = ([u[0], v[0]], [u[1], v[1]]);
         let r = s.box_at(lo, hi);
         s.frame(r, Pen::Dash(1.0), rgb([255, 200, 80]));
@@ -506,38 +721,78 @@ impl App {
         if self.ui.terrain_pull.is_none() {
             return;
         }
-        let Some(t) = self.scene.terrain.ground.source().and_then(|g| g.set.terrains.get(i)) else { return };
+        let Some(t) = self
+            .scene
+            .terrain
+            .ground
+            .source()
+            .and_then(|g| g.set.terrains.get(i))
+        else {
+            return;
+        };
         let [x, z] = ground(t).map(|s| s[1] - s[0]);
         let high = t.own_range();
         let cs = t.chunk_size;
-        let text = format!("{x} x {z}  ({} x {} chunks)  height {:.0}", (x / cs).round(), (z / cs).round(), high[1] - high[0]);
+        let text = format!(
+            "{x} x {z}  ({} x {} chunks)  height {:.0}",
+            (x / cs).round(),
+            (z / cs).round(),
+            high[1] - high[0]
+        );
         let at = r.left_top() - vec2(0.0, 6.0);
-        s.text(at + vec2(1.0, 1.0), &text, 9.0, true, Color32::from_black_alpha(160));
+        s.text(
+            at + vec2(1.0, 1.0),
+            &text,
+            9.0,
+            true,
+            Color32::from_black_alpha(160),
+        );
         s.text(at, &text, 9.0, true, rgb([255, 230, 160]));
     }
 
     /// A press on one of the selected terrain's handles, and the drag of
     /// it (`_begin_terrain_resize` and the rest); one undo step. True while
     /// the handle has the mouse.
-    pub(crate) fn pull_terrain(&mut self, ui: &egui::Ui, view: ViewKind, at: Option<[f64; 2]>, pressed: bool, down: bool, zoom: f64) -> bool {
+    pub(crate) fn pull_terrain(
+        &mut self,
+        ui: &egui::Ui,
+        view: ViewKind,
+        at: Option<[f64; 2]>,
+        pressed: bool,
+        down: bool,
+        zoom: f64,
+    ) -> bool {
         if pressed && self.ui.terrain_pull.is_none() {
             let sides = at.and_then(|p| self.terrain_handle_at(view, p, zoom));
-            let held = sides.zip(self.active_terrain()).and_then(|(sides, terrain)| {
-                let from = fio_sim::terrain::edit::Resizing::begin(&self.ed.world, terrain)?;
-                let run = ui.input(|i| i.time).to_bits() | 1;
-                Some(TerrainPull { view, terrain, sides, from, run, last: ([0; 4], None) })
-            });
+            let held = sides
+                .zip(self.active_terrain())
+                .and_then(|(sides, terrain)| {
+                    let from = fio_sim::terrain::edit::Resizing::begin(&self.ed.world, terrain)?;
+                    let run = ui.input(|i| i.time).to_bits() | 1;
+                    Some(TerrainPull {
+                        view,
+                        terrain,
+                        sides,
+                        from,
+                        run,
+                        last: ([0; 4], None),
+                    })
+                });
             self.ui.terrain_pull = held;
             return self.ui.terrain_pull.is_some();
         }
-        let Some(mut pull) = self.ui.terrain_pull.take_if(|p| p.view == view) else { return false };
+        let Some(mut pull) = self.ui.terrain_pull.take_if(|p| p.view == view) else {
+            return false;
+        };
         if !down {
             return true;
         }
         if let Some(p) = at {
             let (a1, a2) = view.axes();
             let grid = self.ed.grid.snap.then_some(self.ed.grid.size as f64);
-            let next = pull.from.aim([(a1, pull.sides.0, p[0]), (a2, pull.sides.1, p[1])], grid);
+            let next = pull
+                .from
+                .aim([(a1, pull.sides.0, p[0]), (a2, pull.sides.1, p[1])], grid);
             // Only a new size is work.
             if next != pull.last {
                 pull.last = next;
@@ -551,7 +806,9 @@ impl App {
 
     /// Esc: the terrain as it was. Whether one was being pulled.
     pub(crate) fn drop_terrain_pull(&mut self) -> bool {
-        let Some(pull) = self.ui.terrain_pull.take() else { return false };
+        let Some(pull) = self.ui.terrain_pull.take() else {
+            return false;
+        };
         let was = pull.from.start().clone();
         self.edit_terrain(pull.terrain, "Terrain Size", pull.run, |r| *r = was);
         true

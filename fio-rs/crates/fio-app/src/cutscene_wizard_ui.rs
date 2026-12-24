@@ -16,7 +16,10 @@ use crate::App;
 use egui::{vec2, Align2, Color32, FontId, Id, Rect, Sense, Ui};
 use fio_app::asset_index::AssetIndex;
 use fio_app::console::ToastLevel;
-use fio_app::cutscene_wizard::{image_event, io_event, is_image, num, pose_of, text, Actor, Cutscene, Shot, LINES, PLACEMENTS, TRIGGERS};
+use fio_app::cutscene_wizard::{
+    image_event, io_event, is_image, num, pose_of, text, Actor, Cutscene, Shot, LINES, PLACEMENTS,
+    TRIGGERS,
+};
 use fio_editor::Command;
 use fio_json::{DumpOptions, Map, Value};
 use fio_world::{Handle, ObjectRef, World};
@@ -45,7 +48,14 @@ struct Image {
 
 impl Default for Image {
     fn default() -> Self {
-        Image { path: String::new(), duration: 3.0, fade_in: 0.0, fade_out: 0.0, placement: 1, size: 50.0 }
+        Image {
+            path: String::new(),
+            duration: 3.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            placement: 1,
+            size: 50.0,
+        }
     }
 }
 
@@ -66,7 +76,12 @@ impl Image {
         let mut e = Map::new();
         e.insert("time", Value::Float(at));
         e.insert("image", Value::Str(self.path.clone()));
-        for (k, v) in [("duration", self.duration), ("fade_in", self.fade_in), ("fade_out", self.fade_out), ("size", self.size / 100.0)] {
+        for (k, v) in [
+            ("duration", self.duration),
+            ("fade_in", self.fade_in),
+            ("fade_out", self.fade_out),
+            ("size", self.size / 100.0),
+        ] {
             e.insert(k, Value::Float(v));
         }
         e.insert("placement", Value::Str(PLACEMENTS[self.placement].into()));
@@ -83,13 +98,19 @@ impl Image {
         let mut browse = false;
         ui.label("Image");
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(300.0).hint_text("assets/..."));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.path)
+                    .desired_width(300.0)
+                    .hint_text("assets/..."),
+            );
             browse = ui.button("Browse\u{2026}").clicked();
         });
         ui.end_row();
-        for (name, v, low, high) in
-            [("Duration", &mut self.duration, 0.05, 3600.0), ("Fade in", &mut self.fade_in, 0.0, 60.0), ("Fade out", &mut self.fade_out, 0.0, 60.0)]
-        {
+        for (name, v, low, high) in [
+            ("Duration", &mut self.duration, 0.05, 3600.0),
+            ("Fade in", &mut self.fade_in, 0.0, 60.0),
+            ("Fade out", &mut self.fade_out, 0.0, 60.0),
+        ] {
             ui.label(name);
             seconds(ui, v, low, high);
             ui.end_row();
@@ -99,14 +120,21 @@ impl Image {
             let t = p.replace('_', " ");
             t[..1].to_uppercase() + &t[1..]
         };
-        egui::ComboBox::from_id_salt(sid("placement")).selected_text(shown(PLACEMENTS[self.placement])).show_ui(ui, |ui| {
-            for (i, p) in PLACEMENTS.iter().enumerate() {
-                ui.selectable_value(&mut self.placement, i, shown(p));
-            }
-        });
+        egui::ComboBox::from_id_salt(sid("placement"))
+            .selected_text(shown(PLACEMENTS[self.placement]))
+            .show_ui(ui, |ui| {
+                for (i, p) in PLACEMENTS.iter().enumerate() {
+                    ui.selectable_value(&mut self.placement, i, shown(p));
+                }
+            });
         ui.end_row();
         ui.label("Size");
-        ui.add(egui::DragValue::new(&mut self.size).range(5.0..=100.0).fixed_decimals(0).suffix(" % of height"));
+        ui.add(
+            egui::DragValue::new(&mut self.size)
+                .range(5.0..=100.0)
+                .fixed_decimals(0)
+                .suffix(" % of height"),
+        );
         ui.end_row();
         browse
     }
@@ -200,11 +228,23 @@ fn tidy(v: f32) -> f64 {
 }
 
 fn seconds(ui: &mut Ui, v: &mut f64, low: f64, high: f64) {
-    ui.add(egui::DragValue::new(v).range(low..=high).speed(0.05).fixed_decimals(2).suffix(" s"));
+    ui.add(
+        egui::DragValue::new(v)
+            .range(low..=high)
+            .speed(0.05)
+            .fixed_decimals(2)
+            .suffix(" s"),
+    );
 }
 
 /// A list of rows, one chosen; the row double-clicked.
-fn list(ui: &mut Ui, salt: &str, height: f32, rows: &[String], chosen: &mut Option<usize>) -> Option<usize> {
+fn list(
+    ui: &mut Ui,
+    salt: &str,
+    height: f32,
+    rows: &[String],
+    chosen: &mut Option<usize>,
+) -> Option<usize> {
     let q = qt::p();
     let mut twice = None;
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -212,39 +252,60 @@ fn list(ui: &mut Ui, salt: &str, height: f32, rows: &[String], chosen: &mut Opti
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(2.0)));
     let h = qt::font(ui).size + 8.0;
     inner.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical().id_salt(sid(salt)).auto_shrink([false, false]).show_rows(&mut inner, h, rows.len(), |ui, range| {
-        for i in range {
-            let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
-            if *chosen == Some(i) {
-                ui.painter().rect_filled(row, 0.0, q.select);
-                ui.painter().rect_filled(Rect::from_min_size(row.min, vec2(3.0, h)), 0.0, q.accent);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(row, 0.0, q.field_hover);
+    egui::ScrollArea::vertical()
+        .id_salt(sid(salt))
+        .auto_shrink([false, false])
+        .show_rows(&mut inner, h, rows.len(), |ui, range| {
+            for i in range {
+                let (row, resp) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+                if *chosen == Some(i) {
+                    ui.painter().rect_filled(row, 0.0, q.select);
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(row.min, vec2(3.0, h)),
+                        0.0,
+                        q.accent,
+                    );
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(row, 0.0, q.field_hover);
+                }
+                let clip = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
+                clip.text(
+                    row.left_center() + vec2(10.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    &rows[i],
+                    qt::font(ui),
+                    q.text,
+                );
+                if resp.clicked() || resp.double_clicked() {
+                    *chosen = Some(i);
+                }
+                if resp.double_clicked() {
+                    twice = Some(i);
+                }
             }
-            let clip = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
-            clip.text(row.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, &rows[i], qt::font(ui), q.text);
-            if resp.clicked() || resp.double_clicked() {
-                *chosen = Some(i);
-            }
-            if resp.double_clicked() {
-                twice = Some(i);
-            }
-        }
-    });
+        });
     twice
 }
 
 /// A push button as tall as the house's, `strong` for the accent.
 fn button(ui: &mut Ui, text: &str, strong: bool) -> egui::Response {
     let f = if strong { qt::bold(ui) } else { qt::font(ui) };
-    let (r, place) = ui.allocate_exact_size(vec2(qt::text_width(ui, text, &f) + 28.0, 28.0), Sense::hover());
+    let (r, place) = ui.allocate_exact_size(
+        vec2(qt::text_width(ui, text, &f) + 28.0, 28.0),
+        Sense::hover(),
+    );
     let id = place.id.with(egui::IdSalt::new(text));
     qt::button(ui, r, id, text, strong)
 }
 
 fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(4.0);
-    ui.label(egui::RichText::new(text).font(qt::bold(ui)).color(qt::p().accent));
+    ui.label(
+        egui::RichText::new(text)
+            .font(qt::bold(ui))
+            .color(qt::p().accent),
+    );
 }
 
 fn note(ui: &mut Ui, text: &str) {
@@ -252,16 +313,30 @@ fn note(ui: &mut Ui, text: &str) {
 }
 
 fn grid<R>(ui: &mut Ui, salt: &str, rows: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Grid::new(sid(salt)).num_columns(2).spacing([12.0, 8.0]).show(ui, rows).inner
+    egui::Grid::new(sid(salt))
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, rows)
+        .inner
 }
 
 fn dumps(v: Value) -> String {
-    fio_json::dumps(&v, &DumpOptions { indent: Some(2), ensure_ascii: false, ..Default::default() })
+    fio_json::dumps(
+        &v,
+        &DumpOptions {
+            indent: Some(2),
+            ensure_ascii: false,
+            ..Default::default()
+        },
+    )
 }
 
 /// An entity's own name for the I/O list: its name, else its id.
 fn thing_label(w: &World, r: usize) -> String {
-    let name = w.things.props[r].get("name").filter(|v| v.truthy()).map(fio_logic::pystr::py_str);
+    let name = w.things.props[r]
+        .get("name")
+        .filter(|v| v.truthy())
+        .map(fio_logic::pystr::py_str);
     name.unwrap_or_else(|| w.things.ids[r].to_string())
 }
 
@@ -272,12 +347,22 @@ impl App {
             return;
         }
         self.sim_home();
-        self.ui.cutscene = CutsceneWin { open: true, attack_for: 5.0, seen: None, ..Default::default() };
+        self.ui.cutscene = CutsceneWin {
+            open: true,
+            attack_for: 5.0,
+            seen: None,
+            ..Default::default()
+        };
         self.ui.cutscene.saved = self.cutscene_signature();
         let w = &self.ed.world;
         let file = (0..w.things.len())
             .filter(|&r| &*w.things.kind[r] == "logiccamera")
-            .map(|r| text(&w.things.props[r], "cutscene_file").replace('\\', "/").trim().to_string())
+            .map(|r| {
+                text(&w.things.props[r], "cutscene_file")
+                    .replace('\\', "/")
+                    .trim()
+                    .to_string()
+            })
             .find(|f| !f.is_empty() && fio_format::user_files::find(&self.root, f).is_file());
         if let Some(f) = file {
             self.load_cutscene(&f);
@@ -289,13 +374,23 @@ impl App {
     }
 
     fn cutscene_map_file(&self) -> String {
-        self.ed.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into()).unwrap_or_default()
+        self.ed
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into())
+            .unwrap_or_default()
     }
 
     /// The cutscene as it would be saved, for whether it was.
     fn cutscene_signature(&mut self) -> String {
         let assets = self.cutscene_assets();
-        fio_json::dumps_compact(&Value::Object(self.ui.cutscene.data.data(&assets, "", "", &mut |_| {})))
+        fio_json::dumps_compact(&Value::Object(self.ui.cutscene.data.data(
+            &assets,
+            "",
+            "",
+            &mut |_| {},
+        )))
     }
 
     pub(crate) fn cutscene_unsaved(&mut self) -> bool {
@@ -327,34 +422,63 @@ impl App {
         let name = format!("Cutscene Actor {}", self.ui.cutscene.data.actors.len() + 1);
         let mut rec = match self.ed.new_thing_record("Monster", &Value::vec3(pos)) {
             Ok(rec) => rec,
-            Err(e) => return self.cutscene_says("Actor", format!("Could not create a Fio actor: {e}")),
+            Err(e) => {
+                return self.cutscene_says("Actor", format!("Could not create a Fio actor: {e}"))
+            }
         };
         let id = self.ed.cx.ids.new_id();
         let mut props = Map::new();
-        for (k, v) in [("type", "monster"), ("id", &id), ("name", &name), ("display_name", &name), ("monster_type", "human")] {
+        for (k, v) in [
+            ("type", "monster"),
+            ("id", &id),
+            ("name", &name),
+            ("display_name", &name),
+            ("monster_type", "human"),
+        ] {
             props.insert(k, Value::Str(v.into()));
         }
         props.insert("triggered", Value::Bool(true));
-        for (k, v) in rec.get("properties").and_then(Value::as_object).into_iter().flat_map(|p| p.iter()) {
+        for (k, v) in rec
+            .get("properties")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|p| p.iter())
+        {
             if !props.contains_key(k.as_str()) {
                 props.insert(k.as_str(), v.clone());
             }
         }
         rec.insert("properties", Value::Object(props));
         let h = self.ed.add_temporary(rec);
-        self.ui.cutscene.data.set_actor(Actor { id: id.clone(), name: name.clone(), spawn: true });
+        self.ui.cutscene.data.set_actor(Actor {
+            id: id.clone(),
+            name: name.clone(),
+            spawn: true,
+        });
         self.ed.set_selection([ObjectRef::Thing(h)]);
         self.choose_cutscene_actor(Some(id), false);
-        self.ui.console.toast(ToastLevel::Info, format!("{name} created in the current 3D view"), None);
+        self.ui.console.toast(
+            ToastLevel::Info,
+            format!("{name} created in the current 3D view"),
+            None,
+        );
     }
 
     fn selected_monsters(&self) -> Vec<String> {
         let t = &self.ed.world.things;
         let of = |o: &ObjectRef| match o {
-            ObjectRef::Thing(h) => t.row(*h).filter(|&r| &*t.kind[r] == "monster").map(|r| t.ids[r].to_string()),
+            ObjectRef::Thing(h) => t
+                .row(*h)
+                .filter(|&r| &*t.kind[r] == "monster")
+                .map(|r| t.ids[r].to_string()),
             ObjectRef::Brush(_) => None,
         };
-        self.ed.selection.iter().filter_map(of).filter(|id| !id.is_empty()).collect()
+        self.ed
+            .selection
+            .iter()
+            .filter_map(of)
+            .filter(|id| !id.is_empty())
+            .collect()
     }
 
     /// + Selected (`_capture_selected_actors`).
@@ -372,7 +496,11 @@ impl App {
 
     /// The actor chosen in the list; `select`: in the editor too.
     pub(crate) fn choose_cutscene_actor(&mut self, id: Option<String>, select: bool) {
-        if let Some(o) = id.as_ref().filter(|_| select).and_then(|id| self.ed.world.lookup_id(id)) {
+        if let Some(o) = id
+            .as_ref()
+            .filter(|_| select)
+            .and_then(|id| self.ed.world.lookup_id(id))
+        {
             self.edit(Command::Select(vec![o]));
         }
         let w = &mut self.ui.cutscene;
@@ -384,7 +512,9 @@ impl App {
     }
 
     pub(crate) fn remove_cutscene_actor(&mut self) {
-        let Some(id) = self.ui.cutscene.actor.take() else { return };
+        let Some(id) = self.ui.cutscene.actor.take() else {
+            return;
+        };
         self.stop_cutscene_preview();
         self.sim_home();
         self.ed.remove_temporary(Some(&id));
@@ -401,7 +531,15 @@ impl App {
     /// Focus (`focus_on_object`): every view centred on the actor, the 3D
     /// camera looking the way it did.
     fn focus_cutscene_actor(&mut self) {
-        let Some(p) = self.ui.cutscene.actor.as_ref().and_then(|id| pose_of(&self.ed.world, id)) else { return };
+        let Some(p) = self
+            .ui
+            .cutscene
+            .actor
+            .as_ref()
+            .and_then(|id| pose_of(&self.ed.world, id))
+        else {
+            return;
+        };
         self.stop_cutscene_preview();
         let f = self.cam.forward();
         // A person is some 100 units tall.
@@ -411,8 +549,17 @@ impl App {
             let (a, b) = v.kind.axes();
             v.center = [p.pos[a], p.pos[b]];
         }
-        let name = self.ui.cutscene.actor.as_ref().and_then(|id| self.ui.cutscene.data.actor_name(id)).unwrap_or("object").to_string();
-        self.ui.console.toast(ToastLevel::Info, format!("Focused on {name}"), None);
+        let name = self
+            .ui
+            .cutscene
+            .actor
+            .as_ref()
+            .and_then(|id| self.ui.cutscene.data.actor_name(id))
+            .unwrap_or("object")
+            .to_string();
+        self.ui
+            .console
+            .toast(ToastLevel::Info, format!("Focused on {name}"), None);
     }
 
     /// Capture (`_add_waypoint`).
@@ -422,7 +569,10 @@ impl App {
         let w = &mut self.ui.cutscene;
         let id = w.actor.clone().unwrap_or_default();
         let attack = w.attack.then_some(w.attack_for);
-        match w.data.add_waypoint(&self.ed.world, &id, w.waypoint_time, &w.target, attack) {
+        match w
+            .data
+            .add_waypoint(&self.ed.world, &id, w.waypoint_time, &w.target, attack)
+        {
             Ok(next) => w.waypoint_time = next,
             Err(why) => self.cutscene_says("Waypoint", why),
         }
@@ -448,7 +598,12 @@ impl App {
         let c = &self.cam;
         // The camera turns in single precision: no more places than it has.
         let degrees = |v: f32| ((v as f64).to_degrees() * 1e4).round() / 1e4;
-        let shot = Shot { pos: c.pos.map(tidy), yaw: degrees(c.yaw), pitch: degrees(c.pitch), fov: c.fov_y as f64 };
+        let shot = Shot {
+            pos: c.pos.map(tidy),
+            yaw: degrees(c.yaw),
+            pitch: degrees(c.pitch),
+            fov: c.fov_y as f64,
+        };
         let w = &mut self.ui.cutscene;
         w.data.add_shot(shot, w.camera_time, &w.look_at, w.teleport);
         w.camera_time += 1.0;
@@ -471,11 +626,23 @@ impl App {
         }
         let ed = &self.ed;
         let p = w.preview.get_or_insert_with(|| {
-            let things = w.data.tracks.iter().filter_map(|(id, _)| match ed.world.lookup_id(id)? {
-                ObjectRef::Thing(h) => Some((h, ed.world.thing_record(ed.world.things.row(h)?))),
-                ObjectRef::Brush(_) => None,
-            });
-            Preview { time: 0.0, rate, end, things: things.collect(), camera: self.cam }
+            let things =
+                w.data
+                    .tracks
+                    .iter()
+                    .filter_map(|(id, _)| match ed.world.lookup_id(id)? {
+                        ObjectRef::Thing(h) => {
+                            Some((h, ed.world.thing_record(ed.world.things.row(h)?)))
+                        }
+                        ObjectRef::Brush(_) => None,
+                    });
+            Preview {
+                time: 0.0,
+                rate,
+                end,
+                things: things.collect(),
+                camera: self.cam,
+            }
         });
         (p.rate, p.end) = (rate, end);
         if rate == 1.0 && p.time >= end {
@@ -489,8 +656,12 @@ impl App {
         let w = &self.ui.cutscene;
         let Some(p) = &w.preview else { return };
         for (id, pose) in w.data.poses(p.time) {
-            let Some(ObjectRef::Thing(h)) = self.ed.world.lookup_id(id) else { continue };
-            let Some((_, rec)) = p.things.iter().find(|t| t.0 == h) else { continue };
+            let Some(ObjectRef::Thing(h)) = self.ed.world.lookup_id(id) else {
+                continue;
+            };
+            let Some((_, rec)) = p.things.iter().find(|t| t.0 == h) else {
+                continue;
+            };
             let mut rec = rec.clone();
             rec.insert("pos", Value::vec3(pose.pos));
             if let Some(Value::Object(props)) = rec.get_mut("properties") {
@@ -516,7 +687,9 @@ impl App {
 
     /// End the preview: the entities and the camera go back.
     pub(crate) fn stop_cutscene_preview(&mut self) {
-        let Some(p) = self.ui.cutscene.preview.take() else { return };
+        let Some(p) = self.ui.cutscene.preview.take() else {
+            return;
+        };
         // The edits waiting go in after.
         let waiting = std::mem::take(&mut self.cmds);
         self.sim_home();
@@ -532,17 +705,37 @@ impl App {
 
     /// Load (`_load_cutscene`), a path within the project.
     pub(crate) fn load_cutscene(&mut self, file: &str) {
-        let read = std::fs::read(fio_format::user_files::find(&self.root, file)).map_err(|e| e.to_string());
+        let read = std::fs::read(fio_format::user_files::find(&self.root, file))
+            .map_err(|e| e.to_string());
         let data = match read.and_then(|b| fio_json::parse_bytes(&b).map_err(|e| e.to_string())) {
             Ok(v) => v,
-            Err(e) => return self.cutscene_says("Load failed", format!("The cutscene could not be read:\n{e}")),
+            Err(e) => {
+                return self.cutscene_says(
+                    "Load failed",
+                    format!("The cutscene could not be read:\n{e}"),
+                )
+            }
         };
-        let Some(data) = data.as_object().filter(|d| d.get("camera").is_some_and(|c| c.as_array().is_some())).cloned() else {
-            return self.cutscene_says("Invalid cutscene", "This file is not a valid Fio cutscene (keyframes are missing).");
+        let Some(data) = data
+            .as_object()
+            .filter(|d| d.get("camera").is_some_and(|c| c.as_array().is_some()))
+            .cloned()
+        else {
+            return self.cutscene_says(
+                "Invalid cutscene",
+                "This file is not a valid Fio cutscene (keyframes are missing).",
+            );
         };
-        let made_for = data.get("map").and_then(Value::as_object).map(|m| text(m, "file")).unwrap_or_default();
+        let made_for = data
+            .get("map")
+            .and_then(Value::as_object)
+            .map(|m| text(m, "file"))
+            .unwrap_or_default();
         let here = self.cutscene_map_file();
-        if !made_for.is_empty() && !here.is_empty() && made_for.to_lowercase() != here.to_lowercase() {
+        if !made_for.is_empty()
+            && !here.is_empty()
+            && made_for.to_lowercase() != here.to_lowercase()
+        {
             let ask = format!(
                 "This cutscene was created for '{made_for}', but the current map is '{here}'.\n\nLoad it into the current \
                  map anyway?"
@@ -559,27 +752,53 @@ impl App {
         self.ed.remove_temporary(None);
         let assets = self.cutscene_assets();
         let console = &mut self.ui.console;
-        let made = Cutscene::load(data, file, &assets, &mut |m| console.log("Cutscene", format!("WARNING: {m}")));
+        let made = Cutscene::load(data, file, &assets, &mut |m| {
+            console.log("Cutscene", format!("WARNING: {m}"))
+        });
         let file = made.filename.clone();
-        self.ui.cutscene = CutsceneWin { open: true, attack_for: 5.0, tab: self.ui.cutscene.tab, data: made, ..Default::default() };
+        self.ui.cutscene = CutsceneWin {
+            open: true,
+            attack_for: 5.0,
+            tab: self.ui.cutscene.tab,
+            data: made,
+            ..Default::default()
+        };
         self.place_cutscene_actors();
         self.see_cutscene_actors();
         self.ui.cutscene.saved = self.cutscene_signature();
-        self.ui.console.toast(ToastLevel::Success, format!("Loaded cutscene {file}"), None);
+        self.ui
+            .console
+            .toast(ToastLevel::Success, format!("Loaded cutscene {file}"), None);
     }
 
     /// The made actors the map has not, put in it.
     fn place_cutscene_actors(&mut self) {
         let missing: Vec<Map> = {
             let d = &self.ui.cutscene.data;
-            d.actors.iter().filter(|a| a.spawn && self.ed.world.lookup_id(&a.id).is_none()).filter_map(|a| d.seen(&a.id).cloned()).collect()
+            d.actors
+                .iter()
+                .filter(|a| a.spawn && self.ed.world.lookup_id(&a.id).is_none())
+                .filter_map(|a| d.seen(&a.id).cloned())
+                .collect()
         };
         for mut rec in missing {
             // As `Monster(properties=...)`: what the file leaves out is the
             // class's.
-            if let Ok(whole) = self.ed.new_thing_record("Monster", rec.get("pos").unwrap_or(&Value::Null)) {
-                let mut props = rec.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
-                for (k, v) in whole.get("properties").and_then(Value::as_object).into_iter().flat_map(|p| p.iter()) {
+            if let Ok(whole) = self
+                .ed
+                .new_thing_record("Monster", rec.get("pos").unwrap_or(&Value::Null))
+            {
+                let mut props = rec
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                for (k, v) in whole
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flat_map(|p| p.iter())
+                {
                     if !props.contains_key(k.as_str()) {
                         props.insert(k.as_str(), v.clone());
                     }
@@ -600,13 +819,23 @@ impl App {
         let assets = self.cutscene_assets();
         let (map_file, id) = (self.cutscene_map_file(), self.ed.cx.ids.new_id());
         let console = &mut self.ui.console;
-        let data = self.ui.cutscene.data.data(&assets, &id, &map_file, &mut |m| console.log("Cutscene", format!("WARNING: {m}")));
+        let data = self
+            .ui
+            .cutscene
+            .data
+            .data(&assets, &id, &map_file, &mut |m| {
+                console.log("Cutscene", format!("WARNING: {m}"))
+            });
         let folder = fio_format::user_files::to_write(&self.root, "cutscenes");
         let path = folder.join(file);
-        let made = std::fs::create_dir_all(&folder)
-            .and_then(|()| fio_format::fileio::write_text_atomic(&path, &dumps(Value::Object(data))));
+        let made = std::fs::create_dir_all(&folder).and_then(|()| {
+            fio_format::fileio::write_text_atomic(&path, &dumps(Value::Object(data)))
+        });
         if let Err(e) = made {
-            self.cutscene_says("Save failed", format!("The cutscene JSON could not be written:\n{e}"));
+            self.cutscene_says(
+                "Save failed",
+                format!("The cutscene JSON could not be written:\n{e}"),
+            );
             return false;
         }
         self.ui.cutscene.saved = self.cutscene_signature();
@@ -626,7 +855,9 @@ impl App {
 
     /// Save (`_save_and_close`).
     pub(crate) fn save_cutscene(&mut self) {
-        let Some(file) = self.cutscene_ready() else { return };
+        let Some(file) = self.cutscene_ready() else {
+            return;
+        };
         if fio_format::user_files::find(&self.root, format!("cutscenes/{file}")).exists() {
             self.ui.cutscene.ask = Some(Ask::Overwrite(file));
         } else {
@@ -636,23 +867,33 @@ impl App {
 
     fn save_cutscene_as(&mut self, file: &str) {
         if self.write_cutscene(file) {
-            self.ui.console.toast(ToastLevel::Success, format!("Saved cutscene {file}"), None);
+            self.ui
+                .console
+                .toast(ToastLevel::Success, format!("Saved cutscene {file}"), None);
             self.drop_cutscene_wizard();
         }
     }
 
     /// Apply (`_apply_to_map`): the file, and the camera that plays it.
     pub(crate) fn apply_cutscene(&mut self) {
-        let Some(file) = self.cutscene_ready() else { return };
+        let Some(file) = self.cutscene_ready() else {
+            return;
+        };
         if !self.write_cutscene(&file) {
             return;
         }
         let data = &self.ui.cutscene.data;
-        let pos = data.camera[0].get("pos").cloned().unwrap_or(Value::vec3([0.0; 3]));
+        let pos = data.camera[0]
+            .get("pos")
+            .cloned()
+            .unwrap_or(Value::vec3([0.0; 3]));
         let wanted = format!("cutscenes/{file}");
         let t = &self.ed.world.things;
         let found = (0..t.len())
-            .find(|&r| &*t.kind[r] == "logiccamera" && text(&t.props[r], "cutscene_file").replace('\\', "/") == wanted)
+            .find(|&r| {
+                &*t.kind[r] == "logiccamera"
+                    && text(&t.props[r], "cutscene_file").replace('\\', "/") == wanted
+            })
             .map(|r| (t.handle(r), t.props[r].clone(), t.ids[r].to_string()));
         let label = "Apply Cutscene".to_string();
         let camera = match found {
@@ -660,9 +901,17 @@ impl App {
                 for (k, v) in data.camera_props(&id).iter() {
                     props.insert(k.as_str(), v.clone());
                 }
-                let at = pos.as_array().map_or([0.0; 3], |p| std::array::from_fn(|i| p.get(i).and_then(Value::as_f64).unwrap_or(0.0)));
-                let commands =
-                    vec![Command::SetThingPos { thing, pos: at }, Command::SetThingProps { thing, label: label.clone(), props }];
+                let at = pos.as_array().map_or([0.0; 3], |p| {
+                    std::array::from_fn(|i| p.get(i).and_then(Value::as_f64).unwrap_or(0.0))
+                });
+                let commands = vec![
+                    Command::SetThingPos { thing, pos: at },
+                    Command::SetThingProps {
+                        thing,
+                        label: label.clone(),
+                        props,
+                    },
+                ];
                 self.edit_now(Command::Together { label, commands });
                 Some(ObjectRef::Thing(thing))
             }
@@ -673,20 +922,33 @@ impl App {
                     Ok(rec) => rec,
                     Err(e) => return self.cutscene_says("Apply", e.to_string()),
                 };
-                for (k, v) in rec.get("properties").and_then(Value::as_object).into_iter().flat_map(|p| p.iter()) {
+                for (k, v) in rec
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flat_map(|p| p.iter())
+                {
                     if !props.contains_key(k.as_str()) {
                         props.insert(k.as_str(), v.clone());
                     }
                 }
                 rec.insert("properties", Value::Object(props));
-                match self.edit_now(Command::AddRecords { label, brushes: Vec::new(), things: vec![rec] }) {
+                match self.edit_now(Command::AddRecords {
+                    label,
+                    brushes: Vec::new(),
+                    things: vec![rec],
+                }) {
                     fio_editor::Outcome::Made(made) => made.first().copied(),
                     _ => None,
                 }
             }
         };
         self.edit(Command::Select(camera.into_iter().collect()));
-        self.ui.console.toast(ToastLevel::Info, format!("Applied cutscene {file} to current map"), None);
+        self.ui.console.toast(
+            ToastLevel::Info,
+            format!("Applied cutscene {file} to current map"),
+            None,
+        );
     }
 
     /// Close: at once, or after a question if anything is unsaved.
@@ -760,15 +1022,17 @@ impl App {
                 self.ui.cutscene.tab = tab;
                 ui.allocate_space(vec2(W, h.max(30.0)));
                 let body = BODY_H.min(ctx.content_rect().height() - 230.0);
-                egui::ScrollArea::vertical().id_salt(sid(("body", tab))).auto_shrink([false, false]).max_height(body).min_scrolled_height(body).show(
-                    ui,
-                    |ui| match tab {
+                egui::ScrollArea::vertical()
+                    .id_salt(sid(("body", tab)))
+                    .auto_shrink([false, false])
+                    .max_height(body)
+                    .min_scrolled_height(body)
+                    .show(ui, |ui| match tab {
                         0 => self.cutscene_setup(ui),
                         1 => self.cutscene_actors(ui),
                         2 => self.cutscene_camera(ui),
                         _ => self.cutscene_events(ui),
-                    },
-                );
+                    });
                 ui.separator();
                 self.cutscene_transport(ui);
                 ui.separator();
@@ -791,14 +1055,21 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut d.filename).desired_width(340.0));
             ui.end_row();
             ui.label("Trigger");
-            egui::ComboBox::from_id_salt(sid("trigger")).width(260.0).selected_text(TRIGGERS[d.trigger].0).show_ui(ui, |ui| {
-                for (i, t) in TRIGGERS.iter().enumerate() {
-                    ui.selectable_value(&mut d.trigger, i, t.0);
-                }
-            });
+            egui::ComboBox::from_id_salt(sid("trigger"))
+                .width(260.0)
+                .selected_text(TRIGGERS[d.trigger].0)
+                .show_ui(ui, |ui| {
+                    for (i, t) in TRIGGERS.iter().enumerate() {
+                        ui.selectable_value(&mut d.trigger, i, t.0);
+                    }
+                });
             ui.end_row();
             ui.label("Radius");
-            ui.add(egui::DragValue::new(&mut d.radius).range(1.0..=100_000.0).fixed_decimals(1));
+            ui.add(
+                egui::DragValue::new(&mut d.radius)
+                    .range(1.0..=100_000.0)
+                    .fixed_decimals(1),
+            );
             ui.end_row();
         });
         ui.checkbox(&mut d.once, "Play once per game session");
@@ -816,7 +1087,14 @@ impl App {
     }
 
     /// The actors, as a drop-down's choices after `none`.
-    fn actor_combo(ui: &mut Ui, salt: &str, width: f32, none: &str, data: &Cutscene, id: &mut String) -> egui::Response {
+    fn actor_combo(
+        ui: &mut Ui,
+        salt: &str,
+        width: f32,
+        none: &str,
+        data: &Cutscene,
+        id: &mut String,
+    ) -> egui::Response {
         let shown = data.actor_name(id).unwrap_or(none).to_string();
         egui::ComboBox::from_id_salt(sid(salt))
             .width(width)
@@ -845,8 +1123,17 @@ impl App {
             focus = button(ui, "Focus", false).clicked();
         });
         let w = &self.ui.cutscene;
-        let rows: Vec<String> = w.data.actors.iter().map(|a| w.data.actor_label(a)).collect();
-        let was = w.data.actors.iter().position(|a| Some(&a.id) == w.actor.as_ref());
+        let rows: Vec<String> = w
+            .data
+            .actors
+            .iter()
+            .map(|a| w.data.actor_label(a))
+            .collect();
+        let was = w
+            .data
+            .actors
+            .iter()
+            .position(|a| Some(&a.id) == w.actor.as_ref());
         let mut chosen = was;
         focus |= list(ui, "actors", 74.0, &rows, &mut chosen).is_some();
         if chosen != was {
@@ -855,10 +1142,15 @@ impl App {
         }
         let w = &mut self.ui.cutscene;
         let name = w.actor.as_ref().and_then(|id| w.data.actor_name(id));
-        let shown = name.map_or("No actor selected".to_string(), |n| format!("Selected: {n}"));
+        let shown = name.map_or("No actor selected".to_string(), |n| {
+            format!("Selected: {n}")
+        });
         ui.label(egui::RichText::new(shown).font(qt::bold(ui)));
 
-        heading(ui, "Waypoints \u{2014} record where the selected actor should go");
+        heading(
+            ui,
+            "Waypoints \u{2014} record where the selected actor should go",
+        );
         note(
             ui,
             "How it works: select an actor above \u{2192} move that actor in the 3D view \u{2192} press Capture. Each press \
@@ -870,26 +1162,48 @@ impl App {
             ui.add_space(12.0);
             ui.label("Action");
             let shown = if w.attack { "ATTACK" } else { "MOVE" };
-            egui::ComboBox::from_id_salt(sid("action")).selected_text(shown).show_ui(ui, |ui| {
-                ui.selectable_value(&mut w.attack, false, "MOVE");
-                ui.selectable_value(&mut w.attack, true, "ATTACK");
-            });
+            egui::ComboBox::from_id_salt(sid("action"))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut w.attack, false, "MOVE");
+                    ui.selectable_value(&mut w.attack, true, "ATTACK");
+                });
             ui.add_enabled_ui(w.attack, |ui| {
                 ui.label("Attack for");
                 seconds(ui, &mut w.attack_for, 0.05, 300.0);
             });
         });
         ui.horizontal(|ui| {
-            ui.label(if w.attack { "Attack this actor" } else { "Move to location" });
-            let tip = if w.attack { "Choose the actor to attack" } else { "Optional: use another actor as the destination location" };
-            Self::actor_combo(ui, "target", 320.0, "No target \u{2014} use actor's current position", &w.data, &mut w.target).on_hover_text(tip);
+            ui.label(if w.attack {
+                "Attack this actor"
+            } else {
+                "Move to location"
+            });
+            let tip = if w.attack {
+                "Choose the actor to attack"
+            } else {
+                "Optional: use another actor as the destination location"
+            };
+            Self::actor_combo(
+                ui,
+                "target",
+                320.0,
+                "No target \u{2014} use actor's current position",
+                &w.data,
+                &mut w.target,
+            )
+            .on_hover_text(tip);
         });
         let (mut capture, mut drop) = (false, false);
         ui.horizontal(|ui| {
             capture = button(ui, "Capture", true).clicked();
             drop = button(ui, "Remove", false).clicked();
         });
-        let rows = w.actor.as_ref().map(|id| w.data.waypoint_labels(id)).unwrap_or_default();
+        let rows = w
+            .actor
+            .as_ref()
+            .map(|id| w.data.waypoint_labels(id))
+            .unwrap_or_default();
         list(ui, "waypoints", 120.0, &rows, &mut w.waypoint);
         if add {
             self.add_cutscene_actor();
@@ -977,7 +1291,8 @@ impl App {
                     ui.end_row();
                 });
                 if button(ui, "Add message keyframe", false).clicked() {
-                    w.data.add_message(w.message_time, LINES[w.message_line], &w.message_text);
+                    w.data
+                        .add_message(w.message_time, LINES[w.message_line], &w.message_text);
                 }
             }
             1 => self.cutscene_io(ui),
@@ -1011,14 +1326,16 @@ impl App {
         }
         let mut exact = false;
         let w = &mut self.ui.cutscene;
-        egui::CollapsingHeader::new("Advanced: exact actor keyframes").id_salt(sid("advanced")).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Keyframe time");
-                seconds(ui, &mut w.exact_time, 0.0, 3600.0);
-                exact = button(ui, "Capture selected actors at this time", false).clicked();
+        egui::CollapsingHeader::new("Advanced: exact actor keyframes")
+            .id_salt(sid("advanced"))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Keyframe time");
+                    seconds(ui, &mut w.exact_time, 0.0, 3600.0);
+                    exact = button(ui, "Capture selected actors at this time", false).clicked();
+                });
+                list(ui, "exact", 90.0, &w.data.exact_labels(), &mut w.exact);
             });
-            list(ui, "exact", 90.0, &w.data.exact_labels(), &mut w.exact);
-        });
         if exact {
             self.add_cutscene_exact();
         }
@@ -1038,48 +1355,74 @@ impl App {
             ui.end_row();
             ui.label("Target entity");
             let shown = row(&w.io_target).map_or(String::new(), |r| thing_label(world, r));
-            egui::ComboBox::from_id_salt(sid("io-target")).width(300.0).height(320.0).selected_text(shown).show_ui(ui, |ui| {
-                ui.add(egui::TextEdit::singleline(&mut w.io_filter).hint_text("Filter").desired_width(270.0));
-                let filter = w.io_filter.to_lowercase();
-                let t = &world.things;
-                let mut more = 0;
-                for r in 0..t.len() {
-                    let made = t.props[r].get(fio_editor::temporary::TEMPORARY).is_some_and(Value::truthy);
-                    if made || t.ids[r].is_empty() {
-                        continue;
+            egui::ComboBox::from_id_salt(sid("io-target"))
+                .width(300.0)
+                .height(320.0)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut w.io_filter)
+                            .hint_text("Filter")
+                            .desired_width(270.0),
+                    );
+                    let filter = w.io_filter.to_lowercase();
+                    let t = &world.things;
+                    let mut more = 0;
+                    for r in 0..t.len() {
+                        let made = t.props[r]
+                            .get(fio_editor::temporary::TEMPORARY)
+                            .is_some_and(Value::truthy);
+                        if made || t.ids[r].is_empty() {
+                            continue;
+                        }
+                        let name = thing_label(world, r);
+                        if !name.to_lowercase().contains(&filter) {
+                            continue;
+                        }
+                        more += 1;
+                        if more <= 200
+                            && ui
+                                .selectable_label(*t.ids[r] == *w.io_target, name)
+                                .clicked()
+                        {
+                            w.io_target = t.ids[r].to_string();
+                        }
                     }
-                    let name = thing_label(world, r);
-                    if !name.to_lowercase().contains(&filter) {
-                        continue;
+                    if more > 200 {
+                        note(ui, &format!("{} more: type a part of the name", more - 200));
                     }
-                    more += 1;
-                    if more <= 200 && ui.selectable_label(*t.ids[r] == *w.io_target, name).clicked() {
-                        w.io_target = t.ids[r].to_string();
-                    }
-                }
-                if more > 200 {
-                    note(ui, &format!("{} more: type a part of the name", more - 200));
-                }
-            });
+                });
             ui.end_row();
             ui.label("Input");
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut w.io_input).desired_width(260.0));
-                egui::ComboBox::from_id_salt(sid("io-input")).width(24.0).selected_text("").show_ui(ui, |ui| {
-                    let mut names = row(&w.io_target)
-                        .map(|r| fio_app::logic_graph::input_names(world, ObjectRef::Thing(world.things.handle(r))))
-                        .unwrap_or_default();
-                    names.sort();
-                    for n in names {
-                        if ui.selectable_label(n == w.io_input, &n).clicked() {
-                            w.io_input = n;
+                egui::ComboBox::from_id_salt(sid("io-input"))
+                    .width(24.0)
+                    .selected_text("")
+                    .show_ui(ui, |ui| {
+                        let mut names = row(&w.io_target)
+                            .map(|r| {
+                                fio_app::logic_graph::input_names(
+                                    world,
+                                    ObjectRef::Thing(world.things.handle(r)),
+                                )
+                            })
+                            .unwrap_or_default();
+                        names.sort();
+                        for n in names {
+                            if ui.selectable_label(n == w.io_input, &n).clicked() {
+                                w.io_input = n;
+                            }
                         }
-                    }
-                });
+                    });
             });
             ui.end_row();
             ui.label("Parameter");
-            ui.add(egui::TextEdit::singleline(&mut w.io_parameter).desired_width(300.0).hint_text("Optional parameter"));
+            ui.add(
+                egui::TextEdit::singleline(&mut w.io_parameter)
+                    .desired_width(300.0)
+                    .hint_text("Optional parameter"),
+            );
             ui.end_row();
         });
         add |= button(ui, "Add I/O input", false).clicked();
@@ -1097,7 +1440,10 @@ impl App {
         let world = &self.ed.world;
         let w = &mut self.ui.cutscene;
         let name = match world.lookup_id(&w.io_target) {
-            Some(ObjectRef::Thing(h)) => world.things.row(h).map(|r| thing_label(world, r).trim().to_string()),
+            Some(ObjectRef::Thing(h)) => world
+                .things
+                .row(h)
+                .map(|r| thing_label(world, r).trim().to_string()),
             _ => None,
         };
         let input = w.io_input.trim().to_string();
@@ -1107,7 +1453,13 @@ impl App {
         if input.is_empty() {
             return self.cutscene_says("I/O Input", "Choose or enter an input name.");
         }
-        w.data.add_event(io_event(w.io_time, &w.io_target, &name, &input, &w.io_parameter));
+        w.data.add_event(io_event(
+            w.io_time,
+            &w.io_target,
+            &name,
+            &input,
+            &w.io_parameter,
+        ));
         w.io_time += 1.0;
     }
 
@@ -1129,7 +1481,11 @@ impl App {
         let mut files = fio_app::asset_browser::files_under(&assets, "assets", &exts, false);
         files.retain(|f| is_image(f));
         files.iter_mut().for_each(|f| f.insert_str(0, "assets/"));
-        self.ui.cutscene.picker = Some(Picker { title: "Choose cutscene image (assets/ only)", files, filter: String::new() });
+        self.ui.cutscene.picker = Some(Picker {
+            title: "Choose cutscene image (assets/ only)",
+            files,
+            filter: String::new(),
+        });
     }
 
     fn cutscene_transport(&mut self, ui: &mut Ui) {
@@ -1137,21 +1493,39 @@ impl App {
             ui.label("Preview");
             let p = self.ui.cutscene.preview.as_ref();
             let playing = p.is_some_and(|p| p.rate == 1.0);
-            let shown = p.map_or("0.00s / 0.00s".to_string(), |p| format!("{:.2}s / {:.2}s", p.time, p.end));
+            let shown = p.map_or("0.00s / 0.00s".to_string(), |p| {
+                format!("{:.2}s / {:.2}s", p.time, p.end)
+            });
             let mut rate = None;
             if button(ui, "Rewind", false).clicked() {
                 rate = Some(-2.0);
             }
             let (r, resp) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::click());
-            ui.painter().rect_filled(r, 0.0, if resp.hovered() { Color32::from_rgb(0x2E, 0xA0, 0x43) } else { PLAY });
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, if playing { "Pause" } else { "Play" }, qt::bold(ui), Color32::WHITE);
+            ui.painter().rect_filled(
+                r,
+                0.0,
+                if resp.hovered() {
+                    Color32::from_rgb(0x2E, 0xA0, 0x43)
+                } else {
+                    PLAY
+                },
+            );
+            ui.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                if playing { "Pause" } else { "Play" },
+                qt::bold(ui),
+                Color32::WHITE,
+            );
             if resp.clicked() {
                 rate = Some(1.0);
             }
             if button(ui, "Fast Forward", false).clicked() {
                 rate = Some(2.0);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(shown));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(shown)
+            });
             if let Some(rate) = rate {
                 self.preview_cutscene(rate);
             }
@@ -1161,22 +1535,40 @@ impl App {
     fn cutscene_foot(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let f = FontId::new(qt::font(ui).size * 0.9, qt::font(ui).family);
-            ui.label(egui::RichText::new(self.ui.cutscene.data.summary()).font(f).color(qt::p().dim));
+            ui.label(
+                egui::RichText::new(self.ui.cutscene.data.summary())
+                    .font(f)
+                    .color(qt::p().dim),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if button(ui, "Cancel", false).clicked() {
                     self.close_cutscene_wizard();
                 }
-                if button(ui, "Apply", true).on_hover_text("Save the file, and put a camera that plays it in the map").clicked() {
+                if button(ui, "Apply", true)
+                    .on_hover_text("Save the file, and put a camera that plays it in the map")
+                    .clicked()
+                {
                     self.apply_cutscene();
                 }
-                if button(ui, "Save", false).on_hover_text("Save the file and close").clicked() {
+                if button(ui, "Save", false)
+                    .on_hover_text("Save the file and close")
+                    .clicked()
+                {
                     self.save_cutscene();
                 }
                 if button(ui, "Load", false).clicked() {
                     let names = fio_format::user_files::list(&self.root, "cutscenes");
-                    let mut files: Vec<String> = names.iter().filter(|n| n.to_lowercase().ends_with(".json")).map(|n| format!("cutscenes/{n}")).collect();
+                    let mut files: Vec<String> = names
+                        .iter()
+                        .filter(|n| n.to_lowercase().ends_with(".json"))
+                        .map(|n| format!("cutscenes/{n}"))
+                        .collect();
                     files.sort();
-                    self.ui.cutscene.picker = Some(Picker { title: "Load Cutscene", files, filter: String::new() });
+                    self.ui.cutscene.picker = Some(Picker {
+                        title: "Load Cutscene",
+                        files,
+                        filter: String::new(),
+                    });
                 }
             });
         });
@@ -1184,7 +1576,11 @@ impl App {
 
     fn cutscene_dialogs(&mut self, ctx: &egui::Context) {
         if let Some(mut p) = self.ui.cutscene.picker.take() {
-            let image = crate::asset_pick::Other::new("Images", &["png", "jpg", "jpeg", "bmp", "webp"], "assets/textures");
+            let image = crate::asset_pick::Other::new(
+                "Images",
+                &["png", "jpg", "jpeg", "bmp", "webp"],
+                "assets/textures",
+            );
             let other = (p.title != "Load Cutscene").then_some((self.root.as_path(), image));
             match pick_file(ctx, p.title, &p.files, &mut p.filter, other) {
                 None => self.ui.cutscene.picker = Some(p),
@@ -1216,31 +1612,51 @@ impl App {
                 Some(_) => {}
             },
             Some(Ask::Overwrite(file)) => {
-                match message(ctx, "Overwrite cutscene", &format!("{file} already exists. Replace it?"), &["Yes", "No"]) {
+                match message(
+                    ctx,
+                    "Overwrite cutscene",
+                    &format!("{file} already exists. Replace it?"),
+                    &["Yes", "No"],
+                ) {
                     None => self.ui.cutscene.ask = Some(Ask::Overwrite(file)),
                     Some(0) => self.save_cutscene_as(&file),
                     Some(_) => {}
                 }
             }
-            Some(Ask::OtherMap(data, file, words)) => match message(ctx, "Different map", &words, &["Yes", "No"]) {
-                None => self.ui.cutscene.ask = Some(Ask::OtherMap(data, file, words)),
-                Some(0) => self.take_cutscene(&data, &file),
-                Some(_) => {}
-            },
+            Some(Ask::OtherMap(data, file, words)) => {
+                match message(ctx, "Different map", &words, &["Yes", "No"]) {
+                    None => self.ui.cutscene.ask = Some(Ask::OtherMap(data, file, words)),
+                    Some(0) => self.take_cutscene(&data, &file),
+                    Some(_) => {}
+                }
+            }
         }
     }
 
     fn edit_cutscene_event(&mut self, index: usize) {
         let e = &self.ui.cutscene.data.events[index];
         let kind = text(e, "type");
-        let or = |a: &str, b: &str| if e.contains_key(a) { text(e, a) } else { text(e, b) };
+        let or = |a: &str, b: &str| {
+            if e.contains_key(a) {
+                text(e, a)
+            } else {
+                text(e, b)
+            }
+        };
         let side = |k: &str| {
-            let names = e.get(k).and_then(Value::as_array).map(|a| a.iter().map(fio_logic::pystr::py_str).collect::<Vec<_>>());
+            let names = e
+                .get(k)
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(fio_logic::pystr::py_str).collect::<Vec<_>>());
             names.unwrap_or_default().join(", ")
         };
         let words = match kind.as_str() {
             "message" => [text(e, "text"), String::new(), String::new()],
-            "io" => [or("target_name", "source_name"), or("input", "output"), text(e, "parameter")],
+            "io" => [
+                or("target_name", "source_name"),
+                or("input", "output"),
+                text(e, "parameter"),
+            ],
             "fight" => [side("attackers"), side("defenders"), String::new()],
             "image" => Default::default(),
             _ => {
@@ -1263,7 +1679,9 @@ impl App {
     }
 
     fn cutscene_edit_dialog(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.ui.cutscene.edit.take() else { return };
+        let Some(mut d) = self.ui.cutscene.edit.take() else {
+            return;
+        };
         let (mut save, mut cancel, mut browse) = (false, false, false);
         egui::Modal::new(sid("edit")).show_child_dialog(ctx, |ui| {
             ui.set_width(520.0);
@@ -1290,17 +1708,21 @@ impl App {
                         seconds(ui, &mut d.duration, 0.05, 300.0);
                         ui.end_row();
                         ui.label("Style");
-                        egui::ComboBox::from_id_salt(sid("style")).selected_text(if d.melee { "Melee" } else { "Normal" }).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut d.melee, false, "Normal");
-                            ui.selectable_value(&mut d.melee, true, "Melee");
-                        });
+                        egui::ComboBox::from_id_salt(sid("style"))
+                            .selected_text(if d.melee { "Melee" } else { "Normal" })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut d.melee, false, "Normal");
+                                ui.selectable_value(&mut d.melee, true, "Melee");
+                            });
                         ui.end_row();
                     }
                     "image" => browse = d.image.rows(ui),
                     "io" => {}
                     _ => {
                         ui.label("Data");
-                        let edit = egui::TextEdit::multiline(&mut d.words[0]).desired_rows(8).desired_width(400.0);
+                        let edit = egui::TextEdit::multiline(&mut d.words[0])
+                            .desired_rows(8)
+                            .desired_width(400.0);
                         ui.add(edit.font(egui::TextStyle::Monospace));
                         ui.end_row();
                     }
@@ -1317,7 +1739,8 @@ impl App {
                 cancel = button(ui, "Cancel", false).clicked();
             });
         });
-        cancel |= !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        cancel |= !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if save {
             // A refusal leaves the dialog open, as it was filled in.
             if let Err((title, why)) = self.save_cutscene_event(&d) {
@@ -1369,10 +1792,25 @@ impl App {
                 e.insert("duration", Value::Float(d.duration));
                 e.insert("style", string(if d.melee { "melee" } else { "normal" }));
                 for (k, words) in [("attackers", &d.words[0]), ("defenders", &d.words[1])] {
-                    e.insert(k, Value::Array(words.split(',').map(str::trim).filter(|s| !s.is_empty()).map(string).collect()));
+                    e.insert(
+                        k,
+                        Value::Array(
+                            words
+                                .split(',')
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(string)
+                                .collect(),
+                        ),
+                    );
                 }
             }
-            "image" => e = d.image.event(d.time, &assets).map_err(|why| ("Image not in assets/", why))?,
+            "image" => {
+                e = d
+                    .image
+                    .event(d.time, &assets)
+                    .map_err(|why| ("Image not in assets/", why))?
+            }
             kind => match fio_json::parse(&d.words[0]) {
                 Ok(Value::Object(rest)) => {
                     e = Map::new();
@@ -1383,7 +1821,9 @@ impl App {
                     e.insert("time", Value::Float(d.time));
                 }
                 Ok(_) => {}
-                Err(_) => return Err(("Invalid event", "The event data is not valid JSON.".into())),
+                Err(_) => {
+                    return Err(("Invalid event", "The event data is not valid JSON.".into()))
+                }
             },
         }
         let data = &mut self.ui.cutscene.data;
@@ -1394,11 +1834,13 @@ impl App {
 }
 
 fn line_combo(ui: &mut Ui, line: &mut usize) {
-    egui::ComboBox::from_id_salt(sid("line")).selected_text(LINES[*line]).show_ui(ui, |ui| {
-        for (i, l) in LINES.iter().enumerate() {
-            ui.selectable_value(line, i, *l);
-        }
-    });
+    egui::ComboBox::from_id_salt(sid("line"))
+        .selected_text(LINES[*line])
+        .show_ui(ui, |ui| {
+            for (i, l) in LINES.iter().enumerate() {
+                ui.selectable_value(line, i, *l);
+            }
+        });
 }
 
 /// The file picker: `Some(None)` cancelled, `Some(Some(file))` picked.
@@ -1418,9 +1860,16 @@ pub(crate) fn pick_file(
         ui.set_width(520.0);
         ui.label(egui::RichText::new(title).strong());
         ui.add_space(6.0);
-        ui.add(egui::TextEdit::singleline(typed).hint_text("Filter").desired_width(500.0));
+        ui.add(
+            egui::TextEdit::singleline(typed)
+                .hint_text("Filter")
+                .desired_width(500.0),
+        );
         let filter = typed.to_lowercase();
-        let shown: Vec<&String> = files.iter().filter(|f| f.to_lowercase().contains(&filter)).collect();
+        let shown: Vec<&String> = files
+            .iter()
+            .filter(|f| f.to_lowercase().contains(&filter))
+            .collect();
         let rows: Vec<String> = shown.iter().map(|f| f.to_string()).collect();
         let mut chosen = None;
         list(ui, "files", 360.0, &rows, &mut chosen);
@@ -1435,7 +1884,10 @@ pub(crate) fn pick_file(
                 done = Some(None);
             }
             if let Some((root, other)) = other {
-                if button(ui, "Other File...", false).on_hover_text(crate::asset_pick::OTHER_TIP).clicked() {
+                if button(ui, "Other File...", false)
+                    .on_hover_text(crate::asset_pick::OTHER_TIP)
+                    .clicked()
+                {
                     crate::asset_pick::choose_elsewhere(ctx, id, root, other);
                 }
             }
@@ -1461,7 +1913,12 @@ impl CutsceneWin {
     }
 
     pub(crate) fn fill_io(&mut self, at: f64, target: &str, input: &str, parameter: &str) {
-        (self.io_time, self.io_target, self.io_input, self.io_parameter) = (at, target.into(), input.into(), parameter.into());
+        (
+            self.io_time,
+            self.io_target,
+            self.io_input,
+            self.io_parameter,
+        ) = (at, target.into(), input.into(), parameter.into());
     }
 
     pub(crate) fn fill_image(&mut self, at: f64, e: &Map) {

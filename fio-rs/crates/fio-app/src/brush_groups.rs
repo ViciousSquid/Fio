@@ -166,10 +166,7 @@ pub fn is_mover(w: &World, o: ObjectRef) -> bool {
 /// door, its group having one already.
 pub fn second_mover(w: &World, o: ObjectRef) -> bool {
     let group = group_of(w, o);
-    !is_mover(w, o)
-        && members(w, &group)
-            .iter()
-            .any(|&m| m != o && is_mover(w, m))
+    !is_mover(w, o) && members(w, &group).iter().any(|&m| m != o && is_mover(w, m))
 }
 
 /// `too_many_movers(objects)`: whether they, as one group, would hold more

@@ -36,13 +36,17 @@ impl Editor {
         self.connections_of(ObjectRef::Thing(thing))
             .iter()
             .find_map(|c| {
-                (0..t.len()).find(|&r| &*t.kind[r] == "logicspawner" && leads_to(c, &t.props[r])).map(|r| t.handle(r))
+                (0..t.len())
+                    .find(|&r| &*t.kind[r] == "logicspawner" && leads_to(c, &t.props[r]))
+                    .map(|r| t.handle(r))
             })
     }
 
     /// Make the spawner, wired and placed at `thing`; what to tell the author.
     pub fn leave_flames(&mut self, thing: Handle) -> Result<String, EditorError> {
-        let Some(row) = self.world.things.row(thing) else { return Ok(String::new()) };
+        let Some(row) = self.world.things.row(thing) else {
+            return Ok(String::new());
+        };
         if self.fire_spawner(thing).is_some() {
             return Ok(String::new());
         }
@@ -61,7 +65,9 @@ impl Editor {
         // a Prop, is placed by its base, any other Effect by its middle.
         let at = self.world.things.pos[row];
         let mut y = at.y;
-        if &*self.world.things.kind[row] == "effect" && !text(p, "effect_type").eq_ignore_ascii_case("EXPLOSION") {
+        if &*self.world.things.kind[row] == "effect"
+            && !text(p, "effect_type").eq_ignore_ascii_case("EXPLOSION")
+        {
             y -= number("height", 46.0).unwrap_or(0.0) * 0.5;
         }
         y += FIRE_HEIGHT * 0.5;
@@ -118,13 +124,20 @@ impl Editor {
         self.edit_connections(ObjectRef::Thing(thing), "Add fire spawner", wires, None);
         self.set_selection(selected);
         self.commit();
-        Ok(format!("Added fire spawner '{name}': {COUNT} fires within {} u when this explodes", RADIUS as i64))
+        Ok(format!(
+            "Added fire spawner '{name}': {COUNT} fires within {} u when this explodes",
+            RADIUS as i64
+        ))
     }
 
     /// Remove that spawner and the connections to it.
     pub fn clear_flames(&mut self, thing: Handle) -> bool {
-        let Some(spawner) = self.fire_spawner(thing) else { return false };
-        let Some(row) = self.world.things.row(spawner) else { return false };
+        let Some(spawner) = self.fire_spawner(thing) else {
+            return false;
+        };
+        let Some(row) = self.world.things.row(spawner) else {
+            return false;
+        };
         let p = &self.world.things.props[row];
         let kept = self
             .connections_of(ObjectRef::Thing(thing))
@@ -140,8 +153,12 @@ impl Editor {
 
     /// Which fire the spawner scatters ("Fires:").
     pub fn set_flames(&mut self, thing: Handle, texture: &str) -> bool {
-        let Some(spawner) = self.fire_spawner(thing) else { return false };
-        let Some(row) = self.world.things.row(spawner) else { return false };
+        let Some(spawner) = self.fire_spawner(thing) else {
+            return false;
+        };
+        let Some(row) = self.world.things.row(spawner) else {
+            return false;
+        };
         let mut spawn = match self.world.things.props[row].get("spawn_properties") {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),

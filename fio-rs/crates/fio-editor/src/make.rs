@@ -22,21 +22,31 @@ impl Editor {
     /// `create_light_volume_from_brush(brush)`: the brush replaced by a
     /// light volume filling its box, its light source at the centre.
     pub fn light_volume_from_brush(&mut self, h: Handle) -> Result<String, String> {
-        let Some(rec) = self.world.brushes.record(h) else { return Ok(String::new()) };
+        let Some(rec) = self.world.brushes.record(h) else {
+            return Ok(String::new());
+        };
         if self.is_locked(ObjectRef::Brush(h)) {
             return Err("Cannot replace a locked brush".into());
         }
         let b = world_box(rec, &Solve, None);
-        let (lo, hi): ([f64; 3], [f64; 3]) = (std::array::from_fn(|k| b[k] - b[k + 3]), std::array::from_fn(|k| b[k] + b[k + 3]));
+        let (lo, hi): ([f64; 3], [f64; 3]) = (
+            std::array::from_fn(|k| b[k] - b[k + 3]),
+            std::array::from_fn(|k| b[k] + b[k + 3]),
+        );
         let mut props = Map::new();
-        props.insert("volume_size", Value::vec3(std::array::from_fn(|k| (hi[k] - lo[k]).abs().max(8.0))));
+        props.insert(
+            "volume_size",
+            Value::vec3(std::array::from_fn(|k| (hi[k] - lo[k]).abs().max(8.0))),
+        );
         props.insert("source_offset", Value::vec3([0.0; 3]));
         let pos = Value::vec3(std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0));
         let made = self
             .registry
             .construct("LightVolume", Some(&pos), Some(props), &mut self.cx)
             .map_err(|e| format!("LightVolume: {e}"))?;
-        let Value::Object(rec) = made.to_dict() else { return Ok(String::new()) };
+        let Value::Object(rec) = made.to_dict() else {
+            return Ok(String::new());
+        };
         self.begin("Light Volume");
         self.remove_obj(ObjectRef::Brush(h));
         let row = self.world.things.len();
@@ -49,10 +59,23 @@ impl Editor {
     /// `set_brush_gravity_volume(brushes)`: the brushes made gravity
     /// volumes, or plain again when every one is one already.
     pub fn toggle_gravity_volumes(&mut self, brushes: &[Handle]) -> Result<String, String> {
-        let live: Vec<Handle> = brushes.iter().copied().filter(|&h| self.world.brushes.row(h).is_some()).collect();
-        let is = |ed: &Editor, h: Handle| ed.world.brushes.record(h).is_some_and(kinds::is_gravity_volume);
+        let live: Vec<Handle> = brushes
+            .iter()
+            .copied()
+            .filter(|&h| self.world.brushes.row(h).is_some())
+            .collect();
+        let is = |ed: &Editor, h: Handle| {
+            ed.world
+                .brushes
+                .record(h)
+                .is_some_and(kinds::is_gravity_volume)
+        };
         let make = !live.iter().all(|&h| is(self, h));
-        let targets: Vec<Handle> = live.iter().copied().filter(|&h| is(self, h) != make).collect();
+        let targets: Vec<Handle> = live
+            .iter()
+            .copied()
+            .filter(|&h| is(self, h) != make)
+            .collect();
         if targets.is_empty() {
             return Ok(String::new());
         }
@@ -61,14 +84,30 @@ impl Editor {
         }
         if make {
             for &h in &targets {
-                if let Some(why) = self.world.brushes.record(h).and_then(|r| kinds::refusal(r, Kind::Gravity)) {
+                if let Some(why) = self
+                    .world
+                    .brushes
+                    .record(h)
+                    .and_then(|r| kinds::refusal(r, Kind::Gravity))
+                {
                     return Err(why.into());
                 }
             }
         }
-        self.begin(if make { "Convert To Gravity Volume" } else { "Convert back to brush" });
+        self.begin(if make {
+            "Convert To Gravity Volume"
+        } else {
+            "Convert back to brush"
+        });
         for &h in &targets {
-            self.edit_brush(h, if make { kinds::make_gravity_volume } else { kinds::unmake_gravity_volume });
+            self.edit_brush(
+                h,
+                if make {
+                    kinds::make_gravity_volume
+                } else {
+                    kinds::unmake_gravity_volume
+                },
+            );
         }
         self.set_selection(live.into_iter().map(ObjectRef::Brush));
         self.commit();
@@ -84,25 +123,41 @@ impl Editor {
     /// view shows it is selected, and the box goes.
     pub fn select_inside(&mut self, container: Handle, view: ViewKind) -> Result<String, String> {
         let ends = |rec: &Map, k: usize| {
-            let at = |key: &str| rec.get(key).and_then(Value::as_array).and_then(|a| a.get(k)).and_then(float);
+            let at = |key: &str| {
+                rec.get(key)
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.get(k))
+                    .and_then(float)
+            };
             let (p, s) = (at("pos").unwrap_or(0.0), at("size").unwrap_or(0.0));
             (p - s / 2.0, p + s / 2.0)
         };
         let (i1, i2) = view.axes();
-        let Some(rec) = self.world.brushes.record(container) else { return Ok(String::new()) };
+        let Some(rec) = self.world.brushes.record(container) else {
+            return Ok(String::new());
+        };
         let (c1, c2) = (ends(rec, i1), ends(rec, i2));
         let within = |a: (f64, f64), c: (f64, f64)| a.0 >= c.0 && a.1 <= c.1;
-        let hidden = |o: ObjectRef, m: &Map| m.get("hidden").is_some_and(Value::truthy) || self.view_hidden.contains(&o);
+        let hidden = |o: ObjectRef, m: &Map| {
+            m.get("hidden").is_some_and(Value::truthy) || self.view_hidden.contains(&o)
+        };
         let mut found = Vec::new();
         for (r, rec) in self.world.brushes.records.iter().enumerate() {
             let h = self.world.brushes.handle(r);
-            if h != container && !hidden(ObjectRef::Brush(h), rec) && within(ends(rec, i1), c1) && within(ends(rec, i2), c2) {
+            if h != container
+                && !hidden(ObjectRef::Brush(h), rec)
+                && within(ends(rec, i1), c1)
+                && within(ends(rec, i2), c2)
+            {
                 found.push(ObjectRef::Brush(h));
             }
         }
         for (r, p) in self.world.things.pos.iter().enumerate() {
             let o = ObjectRef::Thing(self.world.things.handle(r));
-            if !hidden(o, &self.world.things.props[r]) && within((p[i1], p[i1]), c1) && within((p[i2], p[i2]), c2) {
+            if !hidden(o, &self.world.things.props[r])
+                && within((p[i1], p[i1]), c1)
+                && within((p[i2], p[i2]), c2)
+            {
                 found.push(o);
             }
         }
@@ -121,7 +176,11 @@ impl Editor {
     /// units apart along X, each the other's target. (Python takes its undo
     /// step with the second one already in the map, which undo then left
     /// there; here undo takes both away.)
-    pub fn place_portal_pair(&mut self, view: ViewKind, at: [f64; 2]) -> Result<Handle, EditorError> {
+    pub fn place_portal_pair(
+        &mut self,
+        view: ViewKind,
+        at: [f64; 2],
+    ) -> Result<Handle, EditorError> {
         let (i1, i2) = view.axes();
         let mut pos = [Value::Int(0), Value::Int(40), Value::Int(0)];
         (pos[i1], pos[i2]) = (Value::Float(at[0]), Value::Float(at[1]));
@@ -142,9 +201,17 @@ impl Editor {
         let mut taken = self.all_names();
         let mut names = Vec::new();
         for t in &mut pair {
-            let held = t.properties.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string);
+            let held = t
+                .properties
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string);
             let name = held.unwrap_or_else(|| {
-                let n = (1..).map(|n| format!("portal_{n}")).find(|n| !taken.contains(n)).unwrap();
+                let n = (1..)
+                    .map(|n| format!("portal_{n}"))
+                    .find(|n| !taken.contains(n))
+                    .unwrap();
                 t.set_property("name", Value::Str(n.clone()));
                 n
             });
@@ -154,7 +221,9 @@ impl Editor {
         let mut recs = Vec::new();
         for (mut t, target) in pair.into_iter().zip(names.into_iter().rev()) {
             t.set_property("portal_target", Value::Str(target));
-            let Value::Object(mut rec) = t.to_dict() else { return Err(EditorError::Entity("to_dict".into())) };
+            let Value::Object(mut rec) = t.to_dict() else {
+                return Err(EditorError::Entity("to_dict".into()));
+            };
             self.place_record_clear(&mut rec, view);
             recs.push(rec);
         }
@@ -171,11 +240,26 @@ impl Editor {
     /// `place_clear_of_solid(thing)`: out of any solid brush it would sit
     /// in, the shortest way.
     pub(crate) fn place_record_clear(&self, rec: &mut Map, view: ViewKind) {
-        let Some(p) = rec.get("pos").and_then(Value::as_array).filter(|a| a.len() >= 3) else { return };
+        let Some(p) = rec
+            .get("pos")
+            .and_then(Value::as_array)
+            .filter(|a| a.len() >= 3)
+        else {
+            return;
+        };
         let p3 = std::array::from_fn(|k| float(&p[k]).unwrap_or(0.0));
         let empty = Map::new();
-        let half = placement::thing_half_extents(rec.get("properties").and_then(Value::as_object).unwrap_or(&empty));
-        if let Some(to) = placement::place_clear(p3, half, &self.world.brushes.records, Some(view.depth_axis())) {
+        let half = placement::thing_half_extents(
+            rec.get("properties")
+                .and_then(Value::as_object)
+                .unwrap_or(&empty),
+        );
+        if let Some(to) = placement::place_clear(
+            p3,
+            half,
+            &self.world.brushes.records,
+            Some(view.depth_axis()),
+        ) {
             rec.insert("pos", Value::vec3(to));
         }
     }
@@ -183,7 +267,15 @@ impl Editor {
     /// The selected light the wheel changes: the primary, a Light.
     pub fn wheel_light(&self) -> Option<Handle> {
         match self.primary() {
-            Some(ObjectRef::Thing(h)) if self.world.things.row(h).is_some_and(|r| &*self.world.things.kind[r] == "light") => Some(h),
+            Some(ObjectRef::Thing(h))
+                if self
+                    .world
+                    .things
+                    .row(h)
+                    .is_some_and(|r| &*self.world.things.kind[r] == "light") =>
+            {
+                Some(h)
+            }
             _ => None,
         }
     }
@@ -194,17 +286,41 @@ impl Editor {
     pub fn light_wheel(&mut self, up: bool, intensity: bool) -> Option<String> {
         let h = self.wheel_light()?;
         let r = self.world.things.row(h)?;
-        let id = self.world.things.ids[r].bytes().fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64)) >> 16;
-        let get = |k: &str, d: f64| self.world.things.props[r].get(k).and_then(float).unwrap_or(d);
+        let id = self.world.things.ids[r]
+            .bytes()
+            .fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64))
+            >> 16;
+        let get = |k: &str, d: f64| {
+            self.world.things.props[r]
+                .get(k)
+                .and_then(float)
+                .unwrap_or(d)
+        };
         let (key, v, run, label, said) = if intensity {
             let v = get("intensity", 1.0);
-            let v = if up { (v + 0.1).min(10.0) } else { (v - 0.1).max(0.1) };
+            let v = if up {
+                (v + 0.1).min(10.0)
+            } else {
+                (v - 0.1).max(0.1)
+            };
             let v = fio_geometry::py::py_round(v, 2);
-            ("intensity", v, RUN_INTENSITY ^ id, "Light intensity", format!("Light intensity: {v:.2}"))
+            (
+                "intensity",
+                v,
+                RUN_INTENSITY ^ id,
+                "Light intensity",
+                format!("Light intensity: {v:.2}"),
+            )
         } else {
             let v = get("radius", 512.0);
             let v = if up { v + 32.0 } else { (v - 32.0).max(32.0) };
-            ("radius", v, RUN_RADIUS ^ id, "Light radius", format!("Light radius: {v:.0}"))
+            (
+                "radius",
+                v,
+                RUN_RADIUS ^ id,
+                "Light radius",
+                format!("Light radius: {v:.0}"),
+            )
         };
         self.burst(run, label, |ed| {
             ed.edit_fields(ObjectRef::Thing(h), |p| {

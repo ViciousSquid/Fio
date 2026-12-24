@@ -81,7 +81,11 @@ fn decode_within(bytes: &[u8], most: usize) -> Option<Film> {
         return None;
     }
     let held = fio_sim::pictures::hold(frames.iter().map(|f| f.px.len()).sum())?;
-    Some(Film { frames, ends, _held: held })
+    Some(Film {
+        frames,
+        ends,
+        _held: held,
+    })
 }
 
 fn within(p: Picture, side: u32) -> Picture {
@@ -225,7 +229,10 @@ impl Films {
                         }
                         Job::Atlas(flap, ink) => {
                             let p = crate::gui_flap::atlas(flap, ink);
-                            if give.send(Made::Atlas(PictureKey::Flaps(flap, ink), p)).is_err() {
+                            if give
+                                .send(Made::Atlas(PictureKey::Flaps(flap, ink), p))
+                                .is_err()
+                            {
                                 return;
                             }
                         }
@@ -313,7 +320,9 @@ impl Films {
         let mut atlases = Vec::new();
         while let Ok(made) = self.made.try_recv() {
             let (key, content, now, picture, cost) = match made {
-                Made::Screen(key, content, now, picture, cost) => (key, content, now, picture, cost),
+                Made::Screen(key, content, now, picture, cost) => {
+                    (key, content, now, picture, cost)
+                }
                 Made::Atlas(key, p) => {
                     atlases.push((key, Arc::new(p)));
                     continue;
@@ -450,7 +459,10 @@ pub(crate) mod tests {
         let mut shown = |now: f64, c: usize| {
             for _ in 0..2000 {
                 films.collect();
-                if let Some(p) = films.turn(&key, now).filter(|p| p.screen.px[..3] == COLOURS[c]) {
+                if let Some(p) = films
+                    .turn(&key, now)
+                    .filter(|p| p.screen.px[..3] == COLOURS[c])
+                {
                     return p;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(2));

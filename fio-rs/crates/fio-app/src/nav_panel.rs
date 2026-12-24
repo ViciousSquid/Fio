@@ -27,7 +27,13 @@ fn small(ui: &Ui) -> FontId {
 pub(crate) fn heading(ui: &mut Ui, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 29.0), Sense::hover());
     let f = qt::font(ui);
-    ui.painter().text(pos2(r.min.x + 8.0, r.min.y + 17.0), Align2::LEFT_CENTER, text, f, HEAD);
+    ui.painter().text(
+        pos2(r.min.x + 8.0, r.min.y + 17.0),
+        Align2::LEFT_CENTER,
+        text,
+        f,
+        HEAD,
+    );
 }
 
 /// A row of a list with its line under it.
@@ -52,7 +58,13 @@ pub(crate) fn sign(p: &egui::Painter, at: egui::Pos2, shape: Shape, c: Color32) 
             p.rect_filled(Rect::from_center_size(at, vec2(16.0, 16.0)), 2.0, c);
         }
         Shape::Diamond => {
-            let q = [vec2(0.0, -7.0), vec2(7.0, 0.0), vec2(0.0, 7.0), vec2(-7.0, 0.0)].map(|v| at + v);
+            let q = [
+                vec2(0.0, -7.0),
+                vec2(7.0, 0.0),
+                vec2(0.0, 7.0),
+                vec2(-7.0, 0.0),
+            ]
+            .map(|v| at + v);
             p.add(egui::Shape::convex_polygon(q.to_vec(), c, Stroke::NONE));
         }
         Shape::Square => {
@@ -85,10 +97,24 @@ fn cut_text(ui: &Ui, at: egui::Pos2, room: f32, text: &str, f: FontId, c: Color3
 fn value(ui: &mut Ui, name: &str, show: impl FnOnce(&mut Ui)) {
     let (r, _) = row(ui, false, Sense::hover());
     let lead = 92.0f32.min(r.width() * 0.36);
-    cut_text(ui, pos2(r.min.x + 8.0, r.center().y), lead, &format!("{name}:"), qt::font(ui), DIM);
-    let inner = Rect::from_min_max(pos2(r.min.x + 8.0 + lead + 8.0, r.min.y), pos2(r.max.x - 6.0, r.max.y));
+    cut_text(
+        ui,
+        pos2(r.min.x + 8.0, r.center().y),
+        lead,
+        &format!("{name}:"),
+        qt::font(ui),
+        DIM,
+    );
+    let inner = Rect::from_min_max(
+        pos2(r.min.x + 8.0 + lead + 8.0, r.min.y),
+        pos2(r.max.x - 6.0, r.max.y),
+    );
     // (On its own: a value too wide for its row does not widen the column.)
-    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let ui = &mut ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
     ui.set_clip_rect(ui.clip_rect().intersect(inner.expand2(vec2(2.0, 0.0))));
     ui.spacing_mut().item_spacing.x = 6.0;
     ui.spacing_mut().interact_size.y = 24.0;
@@ -112,13 +138,27 @@ fn drop_button(ui: &mut Ui, text: &str, rows: impl FnOnce(&mut Ui) -> bool) {
     });
     let r = r.response.rect;
     let c = pos2(r.max.x - 13.0, r.center().y);
-    ui.painter().add(egui::Shape::convex_polygon(vec![c + vec2(-4.5, -2.5), c + vec2(4.5, -2.5), c + vec2(0.0, 3.0)], qt::p().text, Stroke::NONE));
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            c + vec2(-4.5, -2.5),
+            c + vec2(4.5, -2.5),
+            c + vec2(0.0, 3.0),
+        ],
+        qt::p().text,
+        Stroke::NONE,
+    ));
 }
 
 fn uuid(ui: &mut Ui, id: &str) {
     let f = small(ui);
     value(ui, "UUID", |ui| {
-        let hit = ui.add(egui::Label::new(RichText::new(id).font(f)).truncate().sense(Sense::click())).on_hover_text("Click to copy");
+        let hit = ui
+            .add(
+                egui::Label::new(RichText::new(id).font(f))
+                    .truncate()
+                    .sense(Sense::click()),
+            )
+            .on_hover_text("Click to copy");
         if hit.clicked() {
             ui.ctx().copy_text(id.into());
         }
@@ -136,9 +176,17 @@ fn buttons(ui: &mut Ui, words: &[&str], red: bool) -> Option<usize> {
         ui.add_space(left - ui.cursor().min.x);
         for (i, w) in words.iter().enumerate() {
             let last = red && i + 1 == words.len();
-            let b = Button { text: w, high: 24.0, fill: if last { RED } else { BUTTON }, ink: if last { Color32::WHITE } else { qt::p().text }, ..Default::default() };
+            let b = Button {
+                text: w,
+                high: 24.0,
+                fill: if last { RED } else { BUTTON },
+                ink: if last { Color32::WHITE } else { qt::p().text },
+                ..Default::default()
+            };
             let (r, _) = ui.allocate_exact_size(vec2(b.wide(ui), b.high), Sense::hover());
-            if b.show(ui, r, ui.scope_id().with(("nav-button", *w))).clicked() {
+            if b.show(ui, r, ui.scope_id().with(("nav-button", *w)))
+                .clicked()
+            {
                 hit = Some(i);
             }
         }
@@ -151,7 +199,11 @@ impl App {
     /// there is an Asset Browser to expand over.
     pub(crate) fn nav_expand_word(&self) -> Option<&'static str> {
         let docks = &self.ui.docks;
-        (self.ui.nav.tab && docks.expands_over().is_some()).then_some(if docks.navigation.on { "Shrink" } else { "Expand" })
+        (self.ui.nav.tab && docks.expands_over().is_some()).then_some(if docks.navigation.on {
+            "Shrink"
+        } else {
+            "Expand"
+        })
     }
 
     /// The button in the title bar, its right edge at `at`: whether it is
@@ -164,7 +216,15 @@ impl App {
         #[cfg(test)]
         self.ui.nav.places.insert("expand".into(), r);
         let p = ui.painter();
-        p.rect_filled(r, 2.0, if resp.hovered() { qt::p().accent_hover } else { ON });
+        p.rect_filled(
+            r,
+            2.0,
+            if resp.hovered() {
+                qt::p().accent_hover
+            } else {
+                ON
+            },
+        );
         // Two arrows apart, or towards each other.
         let c = pos2(r.min.x + 16.0, at.y);
         let out = word == "Expand";
@@ -177,8 +237,18 @@ impl App {
             p.line_segment([q, q + vec2(-3.0 * d, -3.0)], pen);
             p.line_segment([q, q + vec2(-3.0 * d, 3.0)], pen);
         }
-        p.text(pos2(r.min.x + 28.0, at.y), Align2::LEFT_CENTER, word, f, Color32::WHITE);
-        let tip = if out { "Over the Asset Browser as well" } else { "Back beside the Asset Browser" };
+        p.text(
+            pos2(r.min.x + 28.0, at.y),
+            Align2::LEFT_CENTER,
+            word,
+            f,
+            Color32::WHITE,
+        );
+        let tip = if out {
+            "Over the Asset Browser as well"
+        } else {
+            "Back beside the Asset Browser"
+        };
         (resp.on_hover_text(tip).clicked(), r.min.x)
     }
 
@@ -194,7 +264,8 @@ impl App {
     pub(crate) fn nav_size(&mut self) {
         let front = self.ui.nav.tab && !self.playing();
         let docks = &mut self.ui.docks;
-        docks.expanded = docks.navigation.on && front && docks.is_showing(fio_app::docks::DockId::Properties);
+        docks.expanded =
+            docks.navigation.on && front && docks.is_showing(fio_app::docks::DockId::Properties);
     }
 
     /// The tab's page.
@@ -203,26 +274,53 @@ impl App {
         let now = ui.input(|i| i.time);
         self.nav_refresh(now, &ui.ctx().clone());
         let w = page.width();
-        let column = |app: &mut App, ui: &mut Ui, x: f32, w: f32, name: &str, show: &mut dyn FnMut(&mut App, &mut Ui)| {
-            let r = Rect::from_min_size(pos2(page.min.x + x, page.min.y - 4.0), vec2(w, page.height() + 4.0));
+        let column = |app: &mut App,
+                      ui: &mut Ui,
+                      x: f32,
+                      w: f32,
+                      name: &str,
+                      show: &mut dyn FnMut(&mut App, &mut Ui)| {
+            let r = Rect::from_min_size(
+                pos2(page.min.x + x, page.min.y - 4.0),
+                vec2(w, page.height() + 4.0),
+            );
             ui.scope_builder(egui::UiBuilder::new().max_rect(r).id_salt(name), |ui| {
-                egui::ScrollArea::vertical().id_salt(name).auto_shrink(false).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    show(app, ui);
-                    ui.add_space(8.0);
-                });
+                egui::ScrollArea::vertical()
+                    .id_salt(name)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                        show(app, ui);
+                        ui.add_space(8.0);
+                    });
             });
         };
         if w >= 900.0 {
             // As wide as they need, the rest between the other two.
             let third = (w * 0.32).min(400.0);
             column(self, ui, 0.0, 270.0, "nets", &mut |a, ui| a.nav_nets(ui));
-            column(self, ui, 285.0, w - 285.0 - third - 15.0, "advice", &mut |a, ui| a.nav_advice(ui, true));
-            column(self, ui, w - third, third, "chosen", &mut |a, ui| a.nav_chosen(ui));
+            column(
+                self,
+                ui,
+                285.0,
+                w - 285.0 - third - 15.0,
+                "advice",
+                &mut |a, ui| a.nav_advice(ui, true),
+            );
+            column(self, ui, w - third, third, "chosen", &mut |a, ui| {
+                a.nav_chosen(ui)
+            });
         } else if w >= 460.0 && page.height() < w * 1.2 {
             let first = (w * 0.35).clamp(200.0, 240.0);
             column(self, ui, 0.0, first, "nets", &mut |a, ui| a.nav_nets(ui));
-            column(self, ui, first + 12.0, w - first - 12.0, "advice", &mut |a, ui| a.nav_beside(ui));
+            column(
+                self,
+                ui,
+                first + 12.0,
+                w - first - 12.0,
+                "advice",
+                &mut |a, ui| a.nav_beside(ui),
+            );
         } else {
             // Narrow, or tall: one under the other.
             column(self, ui, 0.0, w, "all", &mut |a, ui| {
@@ -263,16 +361,36 @@ impl App {
         };
         for (title, which, new, tip) in [
             ("Meshes", None, "+ New mesh", ""),
-            ("Patrols", Some(PathKind::Patrol), "+ New patrol", "Select a monster first to give it the patrol"),
-            ("Mover paths", Some(PathKind::Mover), "+ New mover path", "Select a mover first to give it the path"),
+            (
+                "Patrols",
+                Some(PathKind::Patrol),
+                "+ New patrol",
+                "Select a monster first to give it the patrol",
+            ),
+            (
+                "Mover paths",
+                Some(PathKind::Mover),
+                "+ New mover path",
+                "Select a mover first to give it the path",
+            ),
         ] {
             heading(ui, title);
             for net in nets.iter().filter(|n| kind(n) == which) {
                 self.nav_net_row(ui, net);
             }
             let (r, resp) = row(ui, false, Sense::click());
-            ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, new, qt::font(ui), DIM);
-            let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+            ui.painter().text(
+                pos2(r.min.x + 8.0, r.center().y),
+                Align2::LEFT_CENTER,
+                new,
+                qt::font(ui),
+                DIM,
+            );
+            let resp = if tip.is_empty() {
+                resp
+            } else {
+                resp.on_hover_text(tip)
+            };
             if resp.clicked() {
                 match which {
                     None => self.nav_new_mesh(),
@@ -288,18 +406,46 @@ impl App {
         #[cfg(test)]
         self.ui.nav.places.insert(format!("row {}", net.name), r);
         let y = r.center().y;
-        let see = ui.interact(Rect::from_min_max(pos2(r.max.x - 28.0, r.min.y), r.max), ui.scope_id().with(("nav-eye", &net.on)), Sense::click());
+        let see = ui.interact(
+            Rect::from_min_max(pos2(r.max.x - 28.0, r.min.y), r.max),
+            ui.scope_id().with(("nav-eye", &net.on)),
+            Sense::click(),
+        );
         sign(ui.painter(), pos2(r.min.x + 16.0, y), net.shape, net.colour);
         eye(ui.painter(), pos2(r.max.x - 14.0, y), net.visible);
-        let n = count(net.dots.len(), if net.shape == Shape::Round { "node" } else { "stop" });
+        let n = count(
+            net.dots.len(),
+            if net.shape == Shape::Round {
+                "node"
+            } else {
+                "stop"
+            },
+        );
         let f = small(ui);
         let nw = qt::text_width(ui, &n, &f);
-        ui.painter().text(pos2(r.max.x - 28.0, y), Align2::RIGHT_CENTER, &n, f, DIM);
-        cut_text(ui, pos2(r.min.x + 32.0, y), r.width() - 32.0 - 34.0 - nw, &net.name, qt::font(ui), qt::p().text);
-        if see.on_hover_text(if net.visible { "Hide it in the views" } else { "Show it in the views" }).clicked() {
+        ui.painter()
+            .text(pos2(r.max.x - 28.0, y), Align2::RIGHT_CENTER, &n, f, DIM);
+        cut_text(
+            ui,
+            pos2(r.min.x + 32.0, y),
+            r.width() - 32.0 - 34.0 - nw,
+            &net.name,
+            qt::font(ui),
+            qt::p().text,
+        );
+        if see
+            .on_hover_text(if net.visible {
+                "Hide it in the views"
+            } else {
+                "Show it in the views"
+            })
+            .clicked()
+        {
             match &net.on {
                 On::Mesh(id) => {
-                    self.nav_edit("Show mesh", 0, |nav| nav.mesh_mut(id).map(|m| m.visible = !m.visible).is_some());
+                    self.nav_edit("Show mesh", 0, |nav| {
+                        nav.mesh_mut(id).map(|m| m.visible = !m.visible).is_some()
+                    });
                 }
                 On::Path(_, id) => {
                     let hidden = &mut self.ui.nav.hidden;
@@ -335,14 +481,22 @@ impl App {
             let chosen = i == self.ui.nav.at && !self.ui.nav.quiet;
             let (r, resp) = row(ui, chosen, Sense::click());
             let y = r.center().y;
-            ui.painter().circle_filled(pos2(r.min.x + 14.0, y), 6.0, tone(s.tone));
+            ui.painter()
+                .circle_filled(pos2(r.min.x + 14.0, y), 6.0, tone(s.tone));
             let mut x = r.max.x - 8.0;
             let mut button = |ui: &Ui, text: &str, on: bool| {
-                let b = Button { text, high: 24.0, fill: if on { ON } else { BUTTON }, ink: if on { Color32::WHITE } else { qt::p().text }, ..Default::default() };
+                let b = Button {
+                    text,
+                    high: 24.0,
+                    fill: if on { ON } else { BUTTON },
+                    ink: if on { Color32::WHITE } else { qt::p().text },
+                    ..Default::default()
+                };
                 let w = b.wide(ui);
                 let at = Rect::from_min_size(pos2(x - w, y - 12.0), vec2(w, 24.0));
                 x -= w + 8.0;
-                b.show(ui, at, ui.scope_id().with(("nav-do", &s.key, text))).clicked()
+                b.show(ui, at, ui.scope_id().with(("nav-do", &s.key, text)))
+                    .clicked()
             };
             if every && chosen && button(ui, "Ignore", false) {
                 self.nav_ignore(i);
@@ -350,7 +504,14 @@ impl App {
             if !s.button.is_empty() && (every || chosen) && button(ui, s.button, chosen) {
                 self.nav_take(i);
             }
-            cut_text(ui, pos2(r.min.x + 28.0, y), x - r.min.x - 28.0, &s.title, qt::font(ui), qt::p().text);
+            cut_text(
+                ui,
+                pos2(r.min.x + 28.0, y),
+                x - r.min.x - 28.0,
+                &s.title,
+                qt::font(ui),
+                qt::p().text,
+            );
             if resp.on_hover_text(&s.title).clicked() {
                 self.nav_tell(i);
             }
@@ -399,7 +560,12 @@ impl App {
         match found {
             None => value(ui, "Way", |ui| plain(ui, "There is none")),
             Some(r) => {
-                value(ui, "Way", |ui| plain(ui, format!("{:.0} units, {}", r.length, count(r.links.len(), "link"))));
+                value(ui, "Way", |ui| {
+                    plain(
+                        ui,
+                        format!("{:.0} units, {}", r.length, count(r.links.len(), "link")),
+                    )
+                });
                 if !r.needs.is_empty() {
                     value(ui, "Needs", |ui| plain(ui, r.needs.join(", ")));
                 }
@@ -419,7 +585,11 @@ impl App {
                 Some((id, t)) if id == whose => t.clone(),
                 _ => now.to_string(),
             };
-            let resp = ui.add(egui::TextEdit::singleline(&mut text).hint_text(hint).desired_width(ui.available_width().min(220.0)));
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .hint_text(hint)
+                    .desired_width(ui.available_width().min(220.0)),
+            );
             if resp.changed() {
                 self.ui.nav.typing = Some((whose.into(), text.clone()));
             }
@@ -434,40 +604,71 @@ impl App {
     fn nav_mesh_rows(&mut self, ui: &mut Ui, m: &fio_nav::Mesh) {
         heading(ui, "Selected mesh");
         let mut to = m.clone();
-        if let Some(name) = self.nav_name(ui, &m.id, &m.name, "").filter(|n| !n.is_empty()) {
+        if let Some(name) = self
+            .nav_name(ui, &m.id, &m.name, "")
+            .filter(|n| !n.is_empty())
+        {
             to.name = name;
         }
         value(ui, "Colour", |ui| {
-            let (r, resp) = ui.allocate_exact_size(vec2(170.0f32.min(ui.available_width()), 20.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(
+                vec2(170.0f32.min(ui.available_width()), 20.0),
+                Sense::click(),
+            );
             ui.painter().rect_filled(r, 0.0, rgb(m.colour));
             qt::colour_popup(&resp, &mut to.colour);
         });
         value(ui, "Used by", |ui| {
-            egui::ComboBox::from_id_salt("users").selected_text(m.used_by.label()).show_ui(ui, |ui| {
-                for u in Users::ALL {
-                    ui.selectable_value(&mut to.used_by, u, u.label());
-                }
-            });
+            egui::ComboBox::from_id_salt("users")
+                .selected_text(m.used_by.label())
+                .show_ui(ui, |ui| {
+                    for u in Users::ALL {
+                        ui.selectable_value(&mut to.used_by, u, u.label());
+                    }
+                });
         });
         value(ui, "Body size", |ui| {
             let narrow = ui.available_width() < 262.0;
             if narrow {
-                (ui.spacing_mut().interact_size.x, ui.spacing_mut().button_padding.x) = (30.0, 4.0);
+                (
+                    ui.spacing_mut().interact_size.x,
+                    ui.spacing_mut().button_padding.x,
+                ) = (30.0, 4.0);
             }
             let size = |ui: &mut Ui, v: &mut f64, lo: f64, word: &str| {
-                ui.add(egui::DragValue::new(v).range(lo..=1024.0).speed(1.0).max_decimals(0));
+                ui.add(
+                    egui::DragValue::new(v)
+                        .range(lo..=1024.0)
+                        .speed(1.0)
+                        .max_decimals(0),
+                );
                 plain(ui, word);
             };
             size(ui, &mut to.wide, 8.0, if narrow { "wide" } else { "wide," });
-            size(ui, &mut to.tall, 8.0, if narrow { "tall, step" } else { "tall, steps up" });
+            size(
+                ui,
+                &mut to.tall,
+                8.0,
+                if narrow {
+                    "tall, step"
+                } else {
+                    "tall, steps up"
+                },
+            );
             size(ui, &mut to.step_up, 0.0, "");
         });
         uuid(ui, &m.id);
         if to != *m {
             // Held changes (a colour being chosen, a number dragged) are one
             // step.
-            let run = if ui.input(|i| i.pointer.any_pressed()) { self.nav_run() } else { 0x4e41_0000_0000 + self.ui.nav.runs };
-            self.nav_edit("Change mesh", run, |nav| nav.mesh_mut(&m.id).map(|at| *at = to).is_some());
+            let run = if ui.input(|i| i.pointer.any_pressed()) {
+                self.nav_run()
+            } else {
+                0x4e41_0000_0000 + self.ui.nav.runs
+            };
+            self.nav_edit("Change mesh", run, |nav| {
+                nav.mesh_mut(&m.id).map(|at| *at = to).is_some()
+            });
         }
         if buttons(ui, &["Record", "Delete mesh"], true).is_some_and(|b| {
             if b == 0 {
@@ -504,17 +705,27 @@ impl App {
             ui.painter().rect_filled(r, 2.0, rgb(m.colour));
             plain(ui, &m.name);
         });
-        let links: Vec<&fio_nav::Link> = m.links.iter().filter(|l| l.a == id || l.b == id).collect();
+        let links: Vec<&fio_nav::Link> =
+            m.links.iter().filter(|l| l.a == id || l.b == id).collect();
         value(ui, "Links", |ui| {
             plain(ui, links.len().to_string());
-            let kinds: Vec<String> = links.iter().map(|l| l.kind.label().to_lowercase()).collect();
+            let kinds: Vec<String> = links
+                .iter()
+                .map(|l| l.kind.label().to_lowercase())
+                .collect();
             dim(ui, kinds.join(", "));
         });
         value(ui, "Open", |ui| {
             let mut on = n.on;
-            let word = if on { "Routes go by it" } else { "No route goes by it" };
+            let word = if on {
+                "Routes go by it"
+            } else {
+                "No route goes by it"
+            };
             if ui.checkbox(&mut on, word).changed() {
-                self.mesh_edit("Turn node on or off", 0, |m| m.node_mut(id).map(|n| n.on = on));
+                self.mesh_edit("Turn node on or off", 0, |m| {
+                    m.node_mut(id).map(|n| n.on = on)
+                });
             }
         });
         uuid(ui, id);
@@ -549,14 +760,20 @@ impl App {
         });
         let keys = self.nav_keys();
         value(ui, "Needs", |ui| {
-            let word = if l.needs.is_empty() { "Nothing" } else { &l.needs };
+            let word = if l.needs.is_empty() {
+                "Nothing"
+            } else {
+                &l.needs
+            };
             drop_button(ui, word, |ui| key_rows(ui, &mut to, &keys));
         });
         uuid(ui, id);
         self.nav_put_link(to);
         match buttons(ui, &["Swap ends", "Split", "Delete"], true) {
             Some(0) => {
-                self.mesh_edit("Swap ends", 0, |m| fio_editor::navigation::swap_ends(m, id).then_some(()));
+                self.mesh_edit("Swap ends", 0, |m| {
+                    fio_editor::navigation::swap_ends(m, id).then_some(())
+                });
             }
             Some(1) => {
                 if let Some(at) = self.nav_middle(&Pick::Line(id.into())) {
@@ -580,22 +797,56 @@ impl App {
                     dim(ui, "to");
                     ui.colored_label(PORTAL, &k.to.1);
                 });
-                value(ui, "Direction", |ui| plain(ui, format!("Same as the portal: {}", if k.both_ways { "both ways" } else { "one way" })));
+                value(ui, "Direction", |ui| {
+                    plain(
+                        ui,
+                        format!(
+                            "Same as the portal: {}",
+                            if k.both_ways { "both ways" } else { "one way" }
+                        ),
+                    )
+                });
                 value(ui, "Open", |ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(12.0, 16.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 5.0, if k.open { Color32::from_rgb(0x43, 0xA0, 0x47) } else { DIM });
-                    plain(ui, if k.open { "While both portals are on" } else { "Not now: one of the portals is off" });
+                    ui.painter().circle_filled(
+                        r.center(),
+                        5.0,
+                        if k.open {
+                            Color32::from_rgb(0x43, 0xA0, 0x47)
+                        } else {
+                            DIM
+                        },
+                    );
+                    plain(
+                        ui,
+                        if k.open {
+                            "While both portals are on"
+                        } else {
+                            "Not now: one of the portals is off"
+                        },
+                    );
                 });
-                let fits: Vec<String> = self.nav_doc().meshes.iter().filter(|m| k.fits(m)).map(|m| m.name.clone()).collect();
+                let fits: Vec<String> = self
+                    .nav_doc()
+                    .meshes
+                    .iter()
+                    .filter(|m| k.fits(m))
+                    .map(|m| m.name.clone())
+                    .collect();
                 value(ui, "Fits", |ui| {
                     if fits.contains(&m.name) {
                         plain(ui, fits.join(", "));
                     } else {
-                        ui.colored_label(crate::nav_ui::TROUBLE, format!("Too small for {}", m.name));
+                        ui.colored_label(
+                            crate::nav_ui::TROUBLE,
+                            format!("Too small for {}", m.name),
+                        );
                     }
                 });
             }
-            None => value(ui, "Goes", |ui| plain(ui, "Nowhere: its portal is gone or leads nowhere")),
+            None => value(ui, "Goes", |ui| {
+                plain(ui, "Nowhere: its portal is gone or leads nowhere")
+            }),
         }
         uuid(ui, &l.id);
         ui.add_space(6.0);
@@ -622,15 +873,39 @@ impl App {
             return None;
         }
         let w = &self.ed.world;
-        let b = (0..w.brushes.len()).find(|&r| &*w.brushes.ids[r] == id).map(|r| w.brushes.records[r].get("name").and_then(Value::as_str).unwrap_or(""));
-        let t = || (0..w.things.len()).find(|&r| &*w.things.ids[r] == id).map(|r| &*w.things.names[r]);
-        Some(b.or_else(t).map_or("(gone)", |n| if n.is_empty() { "unnamed" } else { n }).to_string())
+        let b = (0..w.brushes.len())
+            .find(|&r| &*w.brushes.ids[r] == id)
+            .map(|r| {
+                w.brushes.records[r]
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            });
+        let t = || {
+            (0..w.things.len())
+                .find(|&r| &*w.things.ids[r] == id)
+                .map(|r| &*w.things.names[r])
+        };
+        Some(
+            b.or_else(t)
+                .map_or("(gone)", |n| if n.is_empty() { "unnamed" } else { n })
+                .to_string(),
+        )
     }
 
     fn nav_path_rows(&mut self, ui: &mut Ui) {
-        let Some(On::Path(kind, _)) = self.ui.nav.on.clone() else { return };
+        let Some(On::Path(kind, _)) = self.ui.nav.on.clone() else {
+            return;
+        };
         let patrol = kind == PathKind::Patrol;
-        heading(ui, if patrol { "Selected patrol" } else { "Selected mover path" });
+        heading(
+            ui,
+            if patrol {
+                "Selected patrol"
+            } else {
+                "Selected mover path"
+            },
+        );
         let Some(p) = self.ui.nav.path().cloned() else {
             let say = "Press in a view where its first stop goes.";
             value(ui, "Stops", |ui| plain(ui, say));
@@ -641,19 +916,44 @@ impl App {
                 dim(ui, if patrol { "Nobody" } else { "Nothing" });
             }
             for o in &p.users {
-                let one = fio_editor::paths::Path { users: vec![*o], ..p.clone() };
-                if ui.link(self.path_name(&one)).on_hover_text("Select it").clicked() {
+                let one = fio_editor::paths::Path {
+                    users: vec![*o],
+                    ..p.clone()
+                };
+                if ui
+                    .link(self.path_name(&one))
+                    .on_hover_text("Select it")
+                    .clicked()
+                {
                     self.nav_show_object(*o);
                 }
             }
         });
-        let length: f64 = p.legs().map(|(a, b)| fio_nav::distance(p.stops[a].pos, p.stops[b].pos)).fold(0.0, |a, b| a + b);
-        let round = if p.back_to.is_some() { ", round and round" } else { "" };
-        value(ui, "Stops", |ui| plain(ui, format!("{}{round}", p.stops.len())));
+        let length: f64 = p
+            .legs()
+            .map(|(a, b)| fio_nav::distance(p.stops[a].pos, p.stops[b].pos))
+            .fold(0.0, |a, b| a + b);
+        let round = if p.back_to.is_some() {
+            ", round and round"
+        } else {
+            ""
+        };
+        value(ui, "Stops", |ui| {
+            plain(ui, format!("{}{round}", p.stops.len()))
+        });
         value(ui, "Length", |ui| plain(ui, format!("{length:.0} units")));
         for (i, s) in p.stops.iter().enumerate() {
             let (r, resp) = row(ui, false, Sense::click());
-            sign(ui.painter(), pos2(r.min.x + 16.0, r.center().y), if patrol { Shape::Diamond } else { Shape::Square }, path_colour(kind));
+            sign(
+                ui.painter(),
+                pos2(r.min.x + 16.0, r.center().y),
+                if patrol {
+                    Shape::Diamond
+                } else {
+                    Shape::Square
+                },
+                path_colour(kind),
+            );
             let (speed, wait) = self.stop_numbers(s.thing);
             let mut said = Vec::new();
             if wait > 0.0 {
@@ -665,15 +965,31 @@ impl App {
             let said = said.join(", ");
             let f = small(ui);
             let w = qt::text_width(ui, &said, &f);
-            ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, said, f, DIM);
-            cut_text(ui, pos2(r.min.x + 32.0, r.center().y), r.width() - 48.0 - w, &format!("{}  {}", i + 1, s.name), qt::font(ui), qt::p().text);
+            ui.painter().text(
+                pos2(r.max.x - 8.0, r.center().y),
+                Align2::RIGHT_CENTER,
+                said,
+                f,
+                DIM,
+            );
+            cut_text(
+                ui,
+                pos2(r.min.x + 32.0, r.center().y),
+                r.width() - 48.0 - w,
+                &format!("{}  {}", i + 1, s.name),
+                qt::font(ui),
+                qt::p().text,
+            );
             if resp.clicked() {
                 self.ui.nav.picked = vec![Pick::Dot(s.id.clone())];
                 self.nav_frame(&[s.pos], 420.0);
             }
         }
         let takers = self.nav_takers(kind);
-        let new: Vec<ObjectRef> = takers.into_iter().filter(|o| !p.users.contains(o)).collect();
+        let new: Vec<ObjectRef> = takers
+            .into_iter()
+            .filter(|o| !p.users.contains(o))
+            .collect();
         let give = match (new.len(), patrol) {
             (0, _) => String::new(),
             (1, true) => "Give to the selected monster".into(),
@@ -691,14 +1007,22 @@ impl App {
             Some("Turn round") => self.nav_reverse(),
             Some("Record anew") => self.nav_record(Record::Patrol),
             Some(_) => {
-                self.path_edit(PathEdit::Give { start: p.id().into(), users: new });
+                self.path_edit(PathEdit::Give {
+                    start: p.id().into(),
+                    users: new,
+                });
             }
             None => {}
         }
     }
 
     fn stop_numbers(&self, h: fio_world::Handle) -> (f64, f64) {
-        let p = self.ed.world.things.row(h).map(|r| &self.ed.world.things.props[r]);
+        let p = self
+            .ed
+            .world
+            .things
+            .row(h)
+            .map(|r| &self.ed.world.things.props[r]);
         let n = |k: &str, or: f64| p.and_then(|p| p.get(k)?.as_f64()).unwrap_or(or);
         (n("speed", 1.0), n("wait_time", 0.0))
     }
@@ -709,28 +1033,58 @@ impl App {
     }
 
     fn nav_stop_rows(&mut self, ui: &mut Ui, id: &str) {
-        let Some(p) = self.ui.nav.path().cloned() else { return };
+        let Some(p) = self.ui.nav.path().cloned() else {
+            return;
+        };
         let Some(i) = p.stop(id) else { return };
         let s = &p.stops[i];
         heading(ui, "Selected stop");
         value(ui, "Name", |ui| plain(ui, &s.name));
-        let of = if p.kind == PathKind::Patrol { "Patrol" } else { "Path of" };
+        let of = if p.kind == PathKind::Patrol {
+            "Patrol"
+        } else {
+            "Path of"
+        };
         value(ui, of, |ui| plain(ui, self.path_name(&p)));
         let (mut speed, mut wait) = self.stop_numbers(s.thing);
         let was = (speed, wait);
         value(ui, "Waits", |ui| {
-            ui.add(egui::DragValue::new(&mut wait).range(0.0..=9999.0).speed(0.1).max_decimals(1).suffix(" s"));
+            ui.add(
+                egui::DragValue::new(&mut wait)
+                    .range(0.0..=9999.0)
+                    .speed(0.1)
+                    .max_decimals(1)
+                    .suffix(" s"),
+            );
         });
         value(ui, "Speed", |ui| {
-            ui.add(egui::DragValue::new(&mut speed).range(0.01..=10.0).speed(0.01).max_decimals(2).suffix("\u{D7}"));
+            ui.add(
+                egui::DragValue::new(&mut speed)
+                    .range(0.01..=10.0)
+                    .speed(0.01)
+                    .max_decimals(2)
+                    .suffix("\u{D7}"),
+            );
             dim(ui, "on the way here");
         });
-        let next = p.legs().find(|l| l.0 == i).map(|l| p.stops[l.1].name.clone());
-        value(ui, "Leads to", |ui| plain(ui, next.unwrap_or_else(|| "Nothing: the path ends here".into())));
+        let next = p
+            .legs()
+            .find(|l| l.0 == i)
+            .map(|l| p.stops[l.1].name.clone());
+        value(ui, "Leads to", |ui| {
+            plain(
+                ui,
+                next.unwrap_or_else(|| "Nothing: the path ends here".into()),
+            )
+        });
         uuid(ui, id);
         for (key, now, then) in [("speed", speed, was.0), ("wait_time", wait, was.1)] {
             if now != then {
-                let c = fio_editor::Command::SetThingProperty { thing: s.thing, key: key.into(), value: Value::Float(now) };
+                let c = fio_editor::Command::SetThingProperty {
+                    thing: s.thing,
+                    key: key.into(),
+                    value: Value::Float(now),
+                };
                 self.edit_now(c);
             }
         }
@@ -744,15 +1098,27 @@ impl App {
     }
 
     fn nav_leg_rows(&mut self, ui: &mut Ui, id: &str) {
-        let Some(p) = self.ui.nav.path().cloned() else { return };
-        let Some((a, b)) = p.stop(id).and_then(|i| p.legs().find(|l| l.0 == i)) else { return };
+        let Some(p) = self.ui.nav.path().cloned() else {
+            return;
+        };
+        let Some((a, b)) = p.stop(id).and_then(|i| p.legs().find(|l| l.0 == i)) else {
+            return;
+        };
         heading(ui, "Selected leg");
         value(ui, "From", |ui| {
             plain(ui, &p.stops[a].name);
             dim(ui, "to");
             plain(ui, &p.stops[b].name);
         });
-        value(ui, "Length", |ui| plain(ui, format!("{:.0} units", fio_nav::distance(p.stops[a].pos, p.stops[b].pos))));
+        value(ui, "Length", |ui| {
+            plain(
+                ui,
+                format!(
+                    "{:.0} units",
+                    fio_nav::distance(p.stops[a].pos, p.stops[b].pos)
+                ),
+            )
+        });
         match buttons(ui, &["Add stop in the middle", "End the path here"], true) {
             Some(0) => {
                 if let Some(at) = self.nav_middle(&Pick::Line(id.into())) {
@@ -760,10 +1126,12 @@ impl App {
                 }
             }
             Some(_) => {
-                self.path_edit(PathEdit::Lead { from: id.into(), to: None });
+                self.path_edit(PathEdit::Lead {
+                    from: id.into(),
+                    to: None,
+                });
             }
             None => {}
         }
     }
 }
-

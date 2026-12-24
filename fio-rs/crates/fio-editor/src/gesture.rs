@@ -69,7 +69,15 @@ impl Editor {
         self.bounds.refresh(&mut self.world);
         let cands = {
             let mut idx = std::mem::take(&mut self.bounds);
-            let c = pick::candidates_2d_indexed(&self.world, &self.shapes, &mut idx, view, world, tol, |o| self.skips_2d(o));
+            let c = pick::candidates_2d_indexed(
+                &self.world,
+                &self.shapes,
+                &mut idx,
+                view,
+                world,
+                tol,
+                |o| self.skips_2d(o),
+            );
             self.bounds = idx;
             c
         };
@@ -85,7 +93,9 @@ impl Editor {
         match clicked {
             Some(o) if mods.shift => self.toggle_selected(o),
             // Keep the group; a click that drags nothing flips its handles.
-            Some(o) if self.is_selected(o) && self.selection.len() > 1 => self.manip.maybe_toggle = true,
+            Some(o) if self.is_selected(o) && self.selection.len() > 1 => {
+                self.manip.maybe_toggle = true
+            }
             other => {
                 self.set_selection(other);
                 self.manip.group_rotate = false;
@@ -137,10 +147,24 @@ impl Editor {
 
     /// What the marquee drawn from `start` to `current` takes: what it
     /// touches, or (`enclosed`) only what is wholly in it.
-    fn objects_between(&mut self, view: ViewKind, start: [f64; 2], current: [f64; 2], enclosed: bool) -> Vec<ObjectRef> {
+    fn objects_between(
+        &mut self,
+        view: ViewKind,
+        start: [f64; 2],
+        current: [f64; 2],
+        enclosed: bool,
+    ) -> Vec<ObjectRef> {
         self.bounds.refresh(&mut self.world);
         let mut idx = std::mem::take(&mut self.bounds);
-        let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, start, current, enclosed, |o| self.skips_2d(o));
+        let hits = pick::objects_in_rect_indexed(
+            &self.world,
+            &mut idx,
+            view,
+            start,
+            current,
+            enclosed,
+            |o| self.skips_2d(o),
+        );
         self.bounds = idx;
         hits
     }
@@ -148,7 +172,11 @@ impl Editor {
     /// What letting go of the marquee now would select (`marquee_hits`).
     pub fn marquee_hits(&mut self, enclosed: bool) -> Vec<ObjectRef> {
         match self.gesture {
-            Some(Gesture2D::Marquee { view, start, current }) => self.objects_between(view, start, current, enclosed),
+            Some(Gesture2D::Marquee {
+                view,
+                start,
+                current,
+            }) => self.objects_between(view, start, current, enclosed),
             _ => Vec::new(),
         }
     }
@@ -187,24 +215,43 @@ impl Editor {
     }
 
     /// The nearest object under the pixel `at` of the 3D view, and how far.
-    pub fn nearest_3d(&mut self, cam: &crate::gizmo::Camera, at: [f64; 2]) -> Option<(ObjectRef, f64)> {
+    pub fn nearest_3d(
+        &mut self,
+        cam: &crate::gizmo::Camera,
+        at: [f64; 2],
+    ) -> Option<(ObjectRef, f64)> {
         self.bounds.refresh(&mut self.world);
         let (o, d) = cam.ray(at);
         let mut best: Option<(ObjectRef, f64)> = None;
-        pick::ray_hits(&self.world, &self.bounds, o, d, Some((cam, at)), |o| self.view_hidden.contains(&o), |o, t| {
-            if best.is_none_or(|b| t < b.1) {
-                best = Some((o, t));
-            }
-        });
+        pick::ray_hits(
+            &self.world,
+            &self.bounds,
+            o,
+            d,
+            Some((cam, at)),
+            |o| self.view_hidden.contains(&o),
+            |o, t| {
+                if best.is_none_or(|b| t < b.1) {
+                    best = Some((o, t));
+                }
+            },
+        );
         best
     }
 
     /// The object under the pixel `at` of the 3D view; `cycle` (Alt) goes on
     /// to the next one behind the primary.
-    pub fn under_3d(&mut self, cam: &crate::gizmo::Camera, at: [f64; 2], cycle: bool) -> Option<ObjectRef> {
+    pub fn under_3d(
+        &mut self,
+        cam: &crate::gizmo::Camera,
+        at: [f64; 2],
+        cycle: bool,
+    ) -> Option<ObjectRef> {
         self.bounds.refresh(&mut self.world);
         let (o, d) = cam.ray(at);
-        let found = pick::drill_ray(&self.world, &self.bounds, o, d, Some((cam, at)), |o| self.view_hidden.contains(&o));
+        let found = pick::drill_ray(&self.world, &self.bounds, o, d, Some((cam, at)), |o| {
+            self.view_hidden.contains(&o)
+        });
         if cycle {
             pick::cycle_pick(&found, self.primary())
         } else {

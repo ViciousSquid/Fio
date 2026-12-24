@@ -35,13 +35,20 @@ pub fn fields(w: &World, o: ObjectRef) -> Option<&Map> {
 pub fn io_type_of(w: &World, o: ObjectRef) -> String {
     let p = fields(w, o);
     match o {
-        ObjectRef::Brush(_) => entity_type_for_io(p.map(|_| EntityKind::Brush), p, p.and_then(fio_geometry::kinds::solid_tool_kind)),
+        ObjectRef::Brush(_) => entity_type_for_io(
+            p.map(|_| EntityKind::Brush),
+            p,
+            p.and_then(fio_geometry::kinds::solid_tool_kind),
+        ),
         ObjectRef::Thing(_) => entity_type_for_io(p.map(|_| EntityKind::Thing), p, None),
     }
 }
 
 fn words(s: &str) -> Vec<String> {
-    s.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).map(str::to_string).collect()
+    s.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Which object `target`'s name-based link from `source` is written to.
@@ -58,8 +65,17 @@ fn link_field(kind: &str, to: &str, src: &Map) -> Option<&'static str> {
     })
 }
 
-const OUTPUTS: [&str; 6] = ["OnTrigger", "OnTimer", "OnPressed", "OnUse", "OnDamaged", "OnDeath"];
-const INPUTS: [&str; 8] = ["Trigger", "Toggle", "Enable", "TurnOn", "Open", "Wake", "Start", "Show"];
+const OUTPUTS: [&str; 6] = [
+    "OnTrigger",
+    "OnTimer",
+    "OnPressed",
+    "OnUse",
+    "OnDamaged",
+    "OnDeath",
+];
+const INPUTS: [&str; 8] = [
+    "Trigger", "Toggle", "Enable", "TurnOn", "Open", "Wake", "Start", "Show",
+];
 
 fn preferred_input(to: &str) -> Option<&'static str> {
     Some(match to {
@@ -78,7 +94,11 @@ impl Editor {
     /// `connect_entities(owner, source, target)`: the link the two kinds
     /// have for one another -- a node's next, a portal's other side, or an
     /// I/O connection -- as one undo step. What the toast says.
-    pub fn connect_entities(&mut self, source: ObjectRef, target: ObjectRef) -> Result<String, String> {
+    pub fn connect_entities(
+        &mut self,
+        source: ObjectRef,
+        target: ObjectRef,
+    ) -> Result<String, String> {
         let w = &self.world;
         if source == target {
             return Err("Choose another entity as the destination.".into());
@@ -93,10 +113,27 @@ impl Editor {
         let every = || w.brushes.records.iter().chain(w.things.props.iter());
         let mut name = text(dst, "name").trim().to_string();
         if name.is_empty() {
-            let base: String = to.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
-            let base = if base.is_empty() { "Entity".into() } else { base };
-            let taken: std::collections::HashSet<String> = every().map(|p| text(p, "name")).collect();
-            name = (1..).map(|n| format!("{base}_{n}")).find(|n| !taken.contains(n)).unwrap();
+            let base: String = to
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let base = if base.is_empty() {
+                "Entity".into()
+            } else {
+                base
+            };
+            let taken: std::collections::HashSet<String> =
+                every().map(|p| text(p, "name")).collect();
+            name = (1..)
+                .map(|n| format!("{base}_{n}"))
+                .find(|n| !taken.contains(n))
+                .unwrap();
         }
         let field = link_field(&kind, &to, src);
         let mut links = Vec::new();
@@ -105,36 +142,57 @@ impl Editor {
         if let Some(field) = field {
             let holders = every().filter(|p| text(p, "name") == name).count();
             if holders > usize::from(text(dst, "name") == name) {
-                return Err("Give the destination a unique name before creating a name-based link.".into());
+                return Err(
+                    "Give the destination a unique name before creating a name-based link.".into(),
+                );
             }
             links = words(&text(src, "links"));
             let mine = text(src, "name");
             let already = if field == "links" {
-                links.contains(&name) || (!mine.is_empty() && words(&text(dst, "links")).contains(&mine))
+                links.contains(&name)
+                    || (!mine.is_empty() && words(&text(dst, "links")).contains(&mine))
             } else {
                 text(src, field) == name
             };
-            if already && (field != "patrol_target" || src.get("patrol").is_some_and(Value::truthy)) {
+            if already && (field != "patrol_target" || src.get("patrol").is_some_and(Value::truthy))
+            {
                 return Ok(format!("Already linked to {name}."));
             }
             said = format!("{field} → {name}");
         } else {
             let outputs = registry().get_outputs(&kind);
-            let inputs: Vec<_> = registry().get_inputs(&to).iter().filter(|d| d.param_type.is_empty()).collect();
-            let rank = |list: &[&str], n: &str| list.iter().position(|x| *x == n).unwrap_or(list.len());
-            let Some(output) = outputs.iter().min_by_key(|d| rank(&OUTPUTS, &d.name)).map(|d| d.name.clone()) else {
+            let inputs: Vec<_> = registry()
+                .get_inputs(&to)
+                .iter()
+                .filter(|d| d.param_type.is_empty())
+                .collect();
+            let rank =
+                |list: &[&str], n: &str| list.iter().position(|x| *x == n).unwrap_or(list.len());
+            let Some(output) = outputs
+                .iter()
+                .min_by_key(|d| rank(&OUTPUTS, &d.name))
+                .map(|d| d.name.clone())
+            else {
                 return Err(NO_LINK.into());
             };
             let mut choices = vec![preferred_input(&to).unwrap_or("")];
             choices.extend(INPUTS);
-            let Some(input) = inputs.iter().min_by_key(|d| rank(&choices, &d.name)).map(|d| d.name.clone()) else {
+            let Some(input) = inputs
+                .iter()
+                .min_by_key(|d| rank(&choices, &d.name))
+                .map(|d| d.name.clone())
+            else {
                 return Err(NO_LINK.into());
             };
             let id = text(dst, "id");
             for c in self.connections_of(source) {
                 let Value::Object(c) = &c else { continue };
                 let held = text(c, "target_id");
-                let same = if !held.is_empty() && !id.is_empty() { held == id } else { text(c, "target") == name };
+                let same = if !held.is_empty() && !id.is_empty() {
+                    held == id
+                } else {
+                    text(c, "target") == name
+                };
                 if same && text(c, "output") == output && text(c, "input") == input {
                     return Ok(format!("Already linked: {output} → {name}.{input}."));
                 }
@@ -142,7 +200,9 @@ impl Editor {
             said = format!("{output} → {name}.{input}");
             wire = Some((output, input));
         }
-        let id = Some(text(dst, "id")).filter(|s| !s.is_empty()).unwrap_or_else(|| self.new_id());
+        let id = Some(text(dst, "id"))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.new_id());
         self.begin("Link");
         self.edit_fields(target, |m| {
             m.insert("name", Value::Str(name.clone()));
@@ -152,7 +212,12 @@ impl Editor {
         });
         if let Some((output, input)) = wire {
             let mut c = Map::new();
-            for (k, v) in [("output", output), ("target", name.clone()), ("input", input), ("parameter", String::new())] {
+            for (k, v) in [
+                ("output", output),
+                ("target", name.clone()),
+                ("input", input),
+                ("parameter", String::new()),
+            ] {
                 c.insert(k, Value::Str(v));
             }
             c.insert("delay", Value::Float(0.0));
@@ -197,7 +262,9 @@ impl Editor {
     /// way and through others, takes its state.
     fn sync_portals_to(&mut self, o: ObjectRef) {
         let ObjectRef::Thing(h) = o else { return };
-        let Some(row) = self.world.things.row(h) else { return };
+        let Some(row) = self.world.things.row(h) else {
+            return;
+        };
         let active = |p: &Map| p.get("active").is_none_or(Value::truthy);
         let to = active(&self.world.things.props[row]);
         for r in portal_group(&self.world, row) {
@@ -211,14 +278,23 @@ impl Editor {
     }
 }
 
-const NO_LINK: &str = "These entity types have no compatible navigation link or parameter-free I/O action.";
+const NO_LINK: &str =
+    "These entity types have no compatible navigation link or parameter-free I/O action.";
 
 /// `portal_group(portal, things)`: the rows of `row` and every portal
 /// linked to it, in things order.
 pub fn portal_group(w: &World, row: usize) -> Vec<usize> {
     let t = &w.things;
     let portals: Vec<usize> = (0..t.len()).filter(|&r| &*t.kind[r] == "portal").collect();
-    let names: Vec<(String, String)> = portals.iter().map(|&r| (text(&t.props[r], "name"), text(&t.props[r], "portal_target"))).collect();
+    let names: Vec<(String, String)> = portals
+        .iter()
+        .map(|&r| {
+            (
+                text(&t.props[r], "name"),
+                text(&t.props[r], "portal_target"),
+            )
+        })
+        .collect();
     let mut seen: Vec<bool> = portals.iter().map(|&r| r == row).collect();
     let mut stack: Vec<usize> = seen.iter().position(|s| *s).into_iter().collect();
     while let Some(i) = stack.pop() {
@@ -230,31 +306,64 @@ pub fn portal_group(w: &World, row: usize) -> Vec<usize> {
             }
         }
     }
-    portals.into_iter().zip(seen).filter(|(_, s)| *s).map(|(r, _)| r).collect()
+    portals
+        .into_iter()
+        .zip(seen)
+        .filter(|(_, s)| *s)
+        .map(|(r, _)| r)
+        .collect()
 }
 
 /// The I/O connections into and out of `me` (the wires of the console's
 /// `pick`): the other end, whether it goes out, and "Output → Input".
 pub fn wires_of(w: &World, me: ObjectRef) -> Vec<(ObjectRef, bool, String)> {
-    let Some(p) = fields(w, me) else { return Vec::new() };
+    let Some(p) = fields(w, me) else {
+        return Vec::new();
+    };
     let (id, name) = (text(p, "id"), text(p, "name"));
-    let every = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r))).chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))));
+    let every = (0..w.brushes.len())
+        .map(|r| ObjectRef::Brush(w.brushes.handle(r)))
+        .chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))));
     let find = |want: &str, key: &str| {
-        (!want.is_empty()).then(|| every.clone().find(|o| fields(w, *o).is_some_and(|p| text(p, key) == want))).flatten()
+        (!want.is_empty())
+            .then(|| {
+                every
+                    .clone()
+                    .find(|o| fields(w, *o).is_some_and(|p| text(p, key) == want))
+            })
+            .flatten()
     };
     let mut out = Vec::new();
     for o in every.clone() {
         for c in connections(w, o) {
             let (tid, target) = (text(c, "target_id"), text(c, "target"));
-            let mine = if tid.is_empty() { !name.is_empty() && target == name } else { tid == id };
+            let mine = if tid.is_empty() {
+                !name.is_empty() && target == name
+            } else {
+                tid == id
+            };
             if o != me && !mine {
                 continue;
             }
-            let to = if o == me { find(&tid, "id").or_else(|| find(&target, "name")) } else { Some(me) };
-            let Some(to) = to.filter(|t| *t != o) else { continue };
+            let to = if o == me {
+                find(&tid, "id").or_else(|| find(&target, "name"))
+            } else {
+                Some(me)
+            };
+            let Some(to) = to.filter(|t| *t != o) else {
+                continue;
+            };
             let (output, input) = (text(c, "output"), text(c, "input"));
-            let label = if input.is_empty() { output } else { format!("{output} → {input}") };
-            out.push(if o == me { (to, true, label) } else { (o, false, label) });
+            let label = if input.is_empty() {
+                output
+            } else {
+                format!("{output} → {input}")
+            };
+            out.push(if o == me {
+                (to, true, label)
+            } else {
+                (o, false, label)
+            });
         }
     }
     out
@@ -264,7 +373,9 @@ pub fn wires_of(w: &World, me: ObjectRef) -> Vec<(ObjectRef, bool, String)> {
 fn connections(w: &World, o: ObjectRef) -> impl Iterator<Item = &Map> {
     let io = match o {
         ObjectRef::Thing(h) => w.things.row(h).map(|r| &w.things.io[r]),
-        ObjectRef::Brush(_) => fields(w, o).and_then(|p| p.get("io_connections").or_else(|| p.get("_io_connections"))).and_then(Value::as_array),
+        ObjectRef::Brush(_) => fields(w, o)
+            .and_then(|p| p.get("io_connections").or_else(|| p.get("_io_connections")))
+            .and_then(Value::as_array),
     };
     io.into_iter().flatten().filter_map(|c| match c {
         Value::Object(c) => Some(c),
