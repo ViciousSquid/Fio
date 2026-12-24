@@ -499,8 +499,8 @@ Not measured: whole-program memory, file loading, and anything drawn.
   255–282 one by one, so one core keeps the plain loop. On four cores bulk is
   quicker (185–217 against 279) and is what runs.
 * **A stash of parked bodies in slots that never move.** Designed, not built:
-  once a batch costs one repack the stash is not in the worst ticks
-  (DATA_LAYOUT.md, "The stash of parked bodies").
+  with up to 1,400 parked the repack is 0.005 ms a tick, and 0.05 to 0.07 ms of the
+  worst (DATA_LAYOUT.md, "The stash of parked bodies").
 
 ## What to look at first in Part 3
 

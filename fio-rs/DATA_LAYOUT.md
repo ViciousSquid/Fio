@@ -289,9 +289,32 @@ overflowed, a saved game put back). A design that never moves a parked body:
   the middle of it, which is the cost being removed.)
 
 It would turn a return from *all that are parked* into *those that return*. It
-is **not built**, because after the batched repack the stash does not show in
-the ticks that matter. It is the thing to build if a map parks many thousands
-of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
+is **not built**: measured, the repack costs too little on the largest map
+that ships. In a cloud container, one worker, 1,500 ticks across
+`Office_1970s` with 800 monsters (`whole_tick_cost`, with spans put in for the
+purpose), with up to 1,400 bodies parked and up to 805 coming back in one tick:
+
+| | |
+|---|---|
+| The repack, mean over all ticks | 0.004 to 0.005 ms of 1.6 to 2.1 |
+| In the 51 ticks that had one, mean | 0.12 to 0.15 ms of 3.3 to 4.2 |
+| The dearest repack | 0.24 to 0.28 ms, in ticks of 1.1 to 1.5 |
+| In the worst tick (8.6 to 12.5 ms) | 0.05 to 0.07 ms |
+
+By how many are parked (`fio-sim/tests/parked_bodies.rs`, microseconds of
+`refresh_flags`, 64 bodies live, range of three runs):
+
+| Parked | 1 returns | 256 return | A tick when none does |
+|---|---|---|---|
+| 400 | 20 to 27 | 44 to 64 | 1.1 to 1.7 |
+| 1,600 | 84 to 122 | 127 to 146 | 3.5 to 4.7 |
+| 10,000 | 762 to 840 | 851 to 855 | 19 to 24 |
+
+So it is the thing to build if a map parks some ten thousand bodies. `body
+flags` in `PLAY_SPANS` output is not by itself the sign: in the worst tick
+above it is 1.5 to 2.1 ms, and the largest part of that found (0.5 to 1.0 ms) is
+`Soma::wake_dependents`, called once for each body that is hidden and looking
+over every live one each time. That has nothing to do with the stash.
 
 ## Left, in the order they look worth doing
 
@@ -313,7 +336,7 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
 5. **One parse of a model for drawing, bounds and collision.** An OBJ with mesh
    collision is read three times at the first F5. This is loading, not layout,
    but it is the largest repeated work found.
-6. **The slot stash** above, if a map ever needs it.
+6. **The slot stash** above, if a map ever parks some ten thousand bodies.
 7. **`kind` as a small number.** Whole-map loops compare it as text. They run
    when things come and go, not each tick.
 8. **Trigger polls** clone the list of triggers and look keys up by text in
