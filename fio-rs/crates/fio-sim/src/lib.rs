@@ -51,6 +51,7 @@ pub mod model_rotate;
 pub mod monster_arms;
 pub mod monster_physics;
 pub mod monsters;
+pub mod motion;
 pub mod movers;
 pub mod nav;
 pub mod obj_bounds;

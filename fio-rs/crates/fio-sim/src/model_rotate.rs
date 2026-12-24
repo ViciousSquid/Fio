@@ -441,6 +441,8 @@ pub struct Rotation {
     /// `Prop._rotate_axis`: 0, 1 or 2.
     pub axis: u8,
     pub motion: RotateMotion,
+    /// Its angle before the last step, for [`crate::motion`].
+    pub(crate) was: f64,
     /// The thing revision the motion's settings were read at.
     revision: u32,
 }
@@ -499,6 +501,7 @@ impl Rotations {
                 handle: things.handle(row),
                 axis: axis_index(props.get("rotate_axis"), bounds),
                 motion: RotateMotion::new(props),
+                was: 0.0,
                 revision: things.revision[row],
             });
         }
@@ -596,6 +599,9 @@ pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
         let r = &mut host.state.rotations;
         let item = &mut r.items[i as usize];
         item.refresh(host.world);
+        // (One at rest is stepped until a step changes nothing: its two are
+        // the same from then on.)
+        item.was = item.motion.angle;
         let before = item.motion.stands();
         let stopped = item.motion.step(delta);
         let prop = item.handle;

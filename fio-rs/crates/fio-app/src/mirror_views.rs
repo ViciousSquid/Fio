@@ -321,7 +321,7 @@ pub struct Mirrors {
     /// Moves when `near` or `nodes` change.
     pub version: u64,
     /// The scene generation `all` was read at.
-    seen: Option<u64>,
+    pub(crate) seen: Option<u64>,
 }
 
 impl Scene {
@@ -353,7 +353,8 @@ impl Scene {
             });
         }
         let near: Vec<Mirror> = used.into_iter().map(|i| all[i].clone()).collect();
-        if near != self.mirrors.near || nodes != self.mirrors.nodes || second != self.mirrors.second {
+        if near != self.mirrors.near || nodes != self.mirrors.nodes || second != self.mirrors.second
+        {
             self.mirrors.second = second;
             self.mirrors.near = near;
             self.mirrors.nodes = nodes;

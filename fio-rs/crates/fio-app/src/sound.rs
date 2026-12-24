@@ -53,7 +53,9 @@ fn thing_name(world: &World, h: Handle) -> String {
 /// A simulation request as the view's.
 pub fn request(world: &World, r: &SoundRequest) -> Request {
     match r {
-        SoundRequest::Stop(o) => Request::Stop { owner: owner_key(*o) },
+        SoundRequest::Stop(o) => Request::Stop {
+            owner: owner_key(*o),
+        },
         SoundRequest::Play(p) => Request::Play(Play {
             file: p.file.to_string(),
             volume: p.volume,
@@ -70,30 +72,67 @@ pub fn request(world: &World, r: &SoundRequest) -> Request {
     }
 }
 
+/// What a thing on its way gives out is heard from where it is drawn.
+fn place(queue: &mut [SoundRequest], motion: &fio_sim::motion::Motion) {
+    for r in queue {
+        let SoundRequest::Play(p) = r else { continue };
+        let Some(Owner::Thing(h) | Owner::Fire(h)) = p.owner else {
+            continue;
+        };
+        if let (Some(at), Some(d)) = (p.position.as_mut(), motion.thing(h)) {
+            at.iter_mut().zip(d.shift).for_each(|(at, by)| *at += by);
+        }
+    }
+}
+
 /// The listener for a camera at `pos` looking along `forward`.
 pub fn listener(pos: [f32; 3], forward: [f32; 3]) -> Listener {
     let l = (forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]).sqrt();
-    let front = if l > 0.0 { forward.map(|v| v / l) } else { [0.0, 0.0, -1.0] };
+    let front = if l > 0.0 {
+        forward.map(|v| v / l)
+    } else {
+        [0.0, 0.0, -1.0]
+    };
     Listener { pos, front }
 }
 
 /// What `sound` commands play, in LogicCommands and in wires to them.
 fn told_sounds(world: &World) -> Vec<String> {
-    let things = world.things.props.iter().zip(&world.things.io).map(|(p, io)| (p.get("command").and_then(fio_json::Value::as_str), &io[..]));
-    let wires = world.brushes.records.iter().filter_map(|b| b.get("io_connections")?.as_array());
-    things.chain(wires.map(|io| (None, &io[..]))).flat_map(|(command, io)| fio_format::package::object_sounds(command, io)).collect()
+    let things = world
+        .things
+        .props
+        .iter()
+        .zip(&world.things.io)
+        .map(|(p, io)| (p.get("command").and_then(fio_json::Value::as_str), &io[..]));
+    let wires = world
+        .brushes
+        .records
+        .iter()
+        .filter_map(|b| b.get("io_connections")?.as_array());
+    things
+        .chain(wires.map(|io| (None, &io[..])))
+        .flat_map(|(command, io)| fio_format::package::object_sounds(command, io))
+        .collect()
 }
 
 impl GameAudio {
     /// The project at `root`: its sounds, played on the default device
     /// (`device` false: on nothing, as with no sound card).
     pub fn new(root: &Path, device: bool) -> GameAudio {
-        let mut view = if device { AudioView::with_device(root) } else { AudioView::silent(root) };
+        let mut view = if device {
+            AudioView::with_device(root)
+        } else {
+            AudioView::silent(root)
+        };
         // An end user's own packs in assets/ (`asset_bytes`).
         let mut assets = fio_sim::assets::Assets::new(root);
-        view.library.set_user_packs(Box::new(move |rel| assets.bytes(rel)));
+        view.library
+            .set_user_packs(Box::new(move |rel| assets.bytes(rel)));
         view.library.start_preload();
-        GameAudio { view, queue: Vec::new() }
+        GameAudio {
+            view,
+            queue: Vec::new(),
+        }
     }
 
     /// `_apply_audio_volumes`: percentages, 0-100.
@@ -123,9 +162,15 @@ impl GameAudio {
 
     /// `_process_sound_queue()`: the session's requests (if it is here),
     /// played against the listeners: each player's ears.
-    pub fn frame(&mut self, session: Option<&mut PlaySession>, world: &World, listeners: &[Listener]) {
+    pub fn frame(
+        &mut self,
+        session: Option<&mut PlaySession>,
+        world: &World,
+        listeners: &[Listener],
+    ) {
         if let Some(s) = session {
             s.drain_sounds(&mut self.queue);
+            place(&mut self.queue, &s.motion);
         }
         let requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
         self.view.frame_at(requests, listeners);
@@ -171,13 +216,23 @@ mod tests {
             "things": [{"type": "logic_command", "pos": [0, 0, 0], "properties": {"id": "k", "command": "god; sound music/song.ogg !player"},
                         "io_connections": [{"input": "SetCommand", "target_id": "k", "parameter": "sound a.mp3"}]}]}"#;
         let world = World::from_level(&fio_json::parse(level).unwrap()).unwrap();
-        assert_eq!(told_sounds(&world), ["assets/music/song.ogg", "assets/sounds/a.mp3", "assets/sounds/step.wav"]);
+        assert_eq!(
+            told_sounds(&world),
+            [
+                "assets/music/song.ogg",
+                "assets/sounds/a.mp3",
+                "assets/sounds/step.wav"
+            ]
+        );
     }
 
     #[test]
     fn owners_keep_apart() {
         let h = Handle { slot: 3, gen: 2 };
         assert_ne!(owner_key(Owner::Thing(h)), owner_key(Owner::Fire(h)));
-        assert_ne!(owner_key(Owner::Thing(h)), owner_key(Owner::Thing(Handle { slot: 3, gen: 3 })));
+        assert_ne!(
+            owner_key(Owner::Thing(h)),
+            owner_key(Owner::Thing(Handle { slot: 3, gen: 3 }))
+        );
     }
 }

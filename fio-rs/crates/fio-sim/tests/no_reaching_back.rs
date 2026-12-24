@@ -71,12 +71,21 @@ const STAYS: &[Stays] = &[
 
 /// What each stage looks at in a second of a player standing still, once all
 /// has come to rest.
-fn looked_at(mut w: World) -> Vec<(&'static str, Looked)> {
+fn looked_at(w: World) -> Vec<(&'static str, Looked)> {
+    looked_at_after(w, |_, _| {})
+}
+
+/// The same with `start` done at the beginning of that second.
+fn looked_at_after(
+    mut w: World,
+    start: impl Fn(&mut PlaySession, &mut World) + Sync,
+) -> Vec<(&'static str, Looked)> {
     fio_par::with_threads(1, || {
         let mut s = PlaySession::start(&mut w).unwrap();
         for _ in 0..600 {
             s.tick_on(&mut w);
         }
+        start(&mut s, &mut w);
         tally::begin();
         for _ in 0..60 {
             s.tick_on(&mut w);
@@ -158,4 +167,55 @@ fn at_rest_no_stage_looks_at_more_on_a_larger_map() {
             s.stage
         );
     }
+}
+
+/// What is on its way is drawn between ticks (`fio_sim::motion`): a door, a
+/// lift with a lamp and a sign on it, a light on a path, a turning fan and a
+/// crate going, the table of it looks at those, and at no more on a map with
+/// twice as much at rest.
+#[test]
+fn what_moves_costs_no_more_on_a_larger_map() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let go = |s: &mut PlaySession, w: &mut World| {
+        for (what, input) in [
+            ("door0", "Open"),
+            ("lift0", "Enable"),
+            ("roamer0", "StartPath"),
+            ("fan0", "StartRotate"),
+        ] {
+            s.fire_input(w, what, input, "");
+        }
+        s.props.soma.wake(0, Some([60.0, 0.0, 0.0]));
+    };
+    let [small, large] = std::thread::scope(|s| {
+        [5, 10]
+            .map(|far| {
+                let mut w = big_world(far);
+                let crate_ = r#"{"type":"prop_physics","pos":[500,300,300],"properties":{"id":"loose","name":"loose","physics_enabled":true,"gravity":false,"no_collision":false,"collision_size":[32,32,32]}}"#;
+                let crate_ = fio_json::parse(crate_).unwrap();
+                w.add_thing_record(crate_.as_object().unwrap());
+                s.spawn(move || looked_at_after(w, go))
+            })
+            .map(|t| t.join().unwrap())
+    });
+    let motion = |of: &[(&str, Looked)]| {
+        let stage = of.iter().find(|s| s.0 == "drawn between ticks");
+        stage.expect("it has a stage").1
+    };
+    println!("on their way: {:?}", motion(&small));
+    assert!(motion(&small).rows > 0);
+    // (Six on their way: each told of, looked up by its handle, and a row.)
+    assert!(motion(&large).total() <= 60 * 6 * 6, "{large:?}");
+    let found = growing("Big World, some of it moving", 0, [small, large]);
+    let wrong: Vec<_> = found
+        .iter()
+        .filter(|f| {
+            let listed = STAYS.iter().find(|s| s.stage == f.stage);
+            listed.is_none_or(|s| s.most[f.map] == 0)
+        })
+        .map(|f| f.line.as_str())
+        .collect();
+    assert!(wrong.is_empty(), "these reach back:\n{}", wrong.join("\n"));
 }

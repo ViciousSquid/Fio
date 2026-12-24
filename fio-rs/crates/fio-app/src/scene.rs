@@ -21,12 +21,13 @@ use crate::sprites::Figure;
 use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_sim::play_camera::Body;
 use fio_world::change_log::ChangeLog;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
 /// Highlight colour for selected objects in the 3D view (Classic orange).
@@ -458,6 +459,9 @@ pub struct Scene {
     /// position, and their shadows); `lights_version` moves when one changes,
     /// so the renderer packs them only then.
     pub lights: crate::light_table::LightTable,
+    /// Those drawn on their way, by slot: the light as drawn and as it is
+    /// ([`Scene::place_lights`]).
+    lights_placed: BTreeMap<u32, (LightRow, crate::light_table::Light)>,
     pub lights_version: u64,
     /// The brush slots whose shadow caster ([`Scene::shadow_caster`]) changed,
     /// and a version that moves when one that stands still did
@@ -582,10 +586,15 @@ pub struct Scene {
     tags: Vec<Tag2D>,
     labels_gen: Option<u64>,
     /// Brush slots drawn away from where they were authored (Play's
-    /// runtime transforms), and the (runtime generation, scene generation)
-    /// they were last posed at ([`Scene::sync_brush_poses`]).
+    /// runtime transforms), and how far [`Scene::sync_brush_poses`] has
+    /// followed what moves.
     posed: HashSet<u32>,
-    pose_seen: Option<(Option<u64>, u64)>,
+    pose_seen: Following,
+    /// The slots of the brushes Play may move that were written as authored
+    /// since.
+    pose_due: Vec<u32>,
+    /// Brushes the last [`Scene::sync_brush_poses`] looked at.
+    pub poses_looked: usize,
 }
 
 impl Default for Scene {
@@ -641,6 +650,7 @@ impl Scene {
             placed_seen: 0,
             textures: None,
             lights: Default::default(),
+            lights_placed: BTreeMap::new(),
             lights_version: 0,
             caster_changes: ChangeLog::default(),
             standing_version: 0,
@@ -697,7 +707,9 @@ impl Scene {
             tags: Vec::new(),
             labels_gen: None,
             posed: HashSet::new(),
-            pose_seen: None,
+            pose_seen: Following::default(),
+            pose_due: Vec::new(),
+            poses_looked: 0,
         };
         scene.count_afresh();
         scene
@@ -711,6 +723,7 @@ impl Scene {
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
         self.caster_changes.count_from(at);
+        self.aux_lights.changes.count_from(at);
         self.see_through.versions = [at; 3];
         self.sprites.count_from(at);
         let (fx, placed, aux, marks) = (
@@ -872,6 +885,9 @@ impl Scene {
                 }
                 it.filtered = f;
                 self.pools.write(it);
+                if it.home.is_some() {
+                    self.pose_due.push(slot as u32);
+                }
                 let h = fio_world::Handle {
                     slot: slot as u32,
                     gen: it.gen,
@@ -1591,6 +1607,9 @@ impl Scene {
         it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
+        if it.home.is_some() {
+            self.pose_due.push(h.slot);
+        }
         let (table, i) = self.table(k);
         table[i] = Some(it);
     }
@@ -1716,6 +1735,9 @@ impl Scene {
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
+        let motion = session.map(|s| &s.motion);
+        self.placed.place(motion);
+        self.place_lights(motion);
         self.sync_probes(world);
         self.things_full = false;
         self.thing_changes.clear();
@@ -1744,7 +1766,7 @@ impl Scene {
             }
         });
         let frame = crate::sprites::PickupFrame {
-            clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
+            clock: session.map_or(0.0, |s| s.drawn_pickup_clock()),
             lights: &self.pickup_lights,
             sight: sight
                 .as_ref()
@@ -1883,7 +1905,7 @@ impl Scene {
                 asked: ask.then(|| self.entities.version()),
                 effects: self.effects.lights_version,
                 rockets: self.sprites.rocket_lights_version,
-                aux: self.aux_lights.version,
+                aux: self.aux_lights.changes.version(),
             }),
         );
         let now = self.pickup_lights_seen.as_ref().expect("just set");
@@ -1918,8 +1940,16 @@ impl Scene {
         if !same(|s| s.rockets) {
             to.set_rockets(&self.sprites.rocket_lights);
         }
-        if !same(|s| s.aux) {
-            to.set_aux(&self.aux_lights.ids, &self.aux_lights.rows);
+        let aux = &self.aux_lights;
+        let moved = seen.as_ref().filter(|_| !all);
+        match moved.and_then(|s| aux.changes.since(s.aux)) {
+            Some(rows) => {
+                for &i in rows {
+                    let i = i as usize;
+                    to.set_aux_row(aux.ids[i], &aux.rows[i]);
+                }
+            }
+            None => to.set_aux(&aux.ids, &aux.rows),
         }
     }
 
@@ -1936,7 +1966,7 @@ impl Scene {
                 .get("radius")
                 .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
             Some(crate::water_joins::Probe {
-                pos: t.pos(row),
+                pos: things.pos[row].to_array(),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
             })
         };
@@ -2010,13 +2040,44 @@ impl Scene {
         out
     }
 
+    /// The Lights that move (on a path, on a mover, with an actor) shine from
+    /// where [`fio_sim::motion`] has them, and those that have come from
+    /// where they are.
+    fn place_lights(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+        let mut was = std::mem::take(&mut self.lights_placed);
+        let mut changed = false;
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            let Some(&now) = self.lights.get(h.slot) else {
+                continue;
+            };
+            // (One read again since is where it is already.)
+            let of = match was.remove(&h.slot) {
+                Some((drawn, of)) if drawn == now.row => of,
+                _ => now,
+            };
+            let mut row = of.row;
+            for k in 0..3 {
+                row[k] += d.shift[k] as f32;
+                row[8 + k] += d.shift[k] as f32;
+            }
+            changed |= self.lights.set(h.slot, Some((row, of.shadow)));
+            self.lights_placed.insert(h.slot, (row, of));
+        }
+        for (slot, (drawn, of)) in was {
+            if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
+                changed |= self.lights.set(slot, Some((of.row, of.shadow)));
+            }
+        }
+        self.lights_version += u64::from(changed);
+    }
+
     /// Play's portals for this frame (`EntityTable`'s portal columns):
     /// none outside Play. `portals_version` moves only when a row changed
     /// (a fade, a carried portal, an edit of its look).
     pub fn sync_portals(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         let mut rows = Vec::new();
         if let Some(s) = session {
-            crate::portal_views::rows_of(world, &s.portals, &mut rows);
+            crate::portal_views::rows_of(world, &s.portals, Some(&s.motion), &mut rows);
         }
         if rows != self.portals {
             self.portals = rows;
@@ -2082,40 +2143,44 @@ impl Scene {
     /// and brush body's triangles carried from its authored centre to its
     /// runtime transform (`runtime`: `None` while editing), as Python's
     /// renderer draws a render-table row from its `bounds` centre and `rot`
-    /// (`model_matrices`: `centre + R (p - home)`). Only when the runtime's
-    /// generation or the scene moved; of the dynamic brushes only those
-    /// whose transform changed are written, and a brush back home (Stop) is drawn as authored again. Returns
-    /// whether anything was written. Call after [`Scene::sync`].
+    /// (`model_matrices`: `centre + R (p - home)`). Those the runtime names
+    /// as moved since the last call are looked at, and those written since as
+    /// authored; no other. A brush back home (Stop) is drawn as authored
+    /// again. Returns whether anything was written. Call after
+    /// [`Scene::sync`].
     pub fn sync_brush_poses(
         &mut self,
         world: &World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
     ) -> bool {
-        let key = (runtime.map(|r| r.generation()), self.generation);
-        if self.pose_seen == Some(key)
-            || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed())
-        {
-            self.pose_seen = Some(key);
-            return false;
-        }
         // Glass and water are drawn by their own passes.
         let mut wrote = self.see_through.pose(world, runtime);
         if self.wants_edges() {
             self.edges.pose(world, runtime);
         }
+        let mut slots = std::mem::take(&mut self.pose_due);
+        match self.pose_seen.look(runtime) {
+            Moved::These(moved) => slots.extend(moved.iter().map(|h| h.slot)),
+            // Play has begun, or ended.
+            Moved::Any if runtime.is_some() => slots.extend(0..self.brushes.len() as u32),
+            Moved::Any => slots.extend(&self.posed),
+        }
+        self.poses_looked = slots.len();
         let mut moved: Vec<Vertex> = Vec::new();
-        for slot in 0..self.brushes.len() {
-            let Some(it) = self.brushes[slot].as_mut() else {
+        let mut mirrors = false;
+        for slot in slots {
+            let it = self.brushes.get_mut(slot as usize);
+            let Some(it) = it.and_then(Option::as_mut) else {
                 continue;
             };
             let Some(home) = it.home else { continue };
-            let slot = slot as u32;
             let h = fio_world::Handle { slot, gen: it.gen };
             let rt = runtime
                 .filter(|_| world.brushes.row(h).is_some())
                 .and_then(|r| r.runtime(h));
             let Some(rt) = rt else {
                 if self.posed.remove(&slot) {
+                    mirrors |= it.mirror.is_some();
                     // Back where it was authored.
                     it.posed_caster = None;
                     self.caster_changes.note(slot);
@@ -2151,14 +2216,18 @@ impl Scene {
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             it.posed_at = Some(rt);
+            mirrors |= it.mirror.is_some();
             self.caster_changes.note(slot);
             self.posed.insert(slot);
             wrote = true;
         }
         if wrote {
+            // (No mirror among them: those there are stand.)
+            if !mirrors && self.mirrors.seen == Some(self.generation) {
+                self.mirrors.seen = Some(self.generation + 1);
+            }
             self.generation += 1;
         }
-        self.pose_seen = Some((key.0, self.generation));
         wrote
     }
 
@@ -2188,14 +2257,14 @@ impl Scene {
     /// Lay every object out again tightly (drops retired spans).
     fn compact(&mut self) {
         self.pools.clear();
-        for it in self
-            .brushes
-            .iter_mut()
-            .chain(self.things.iter_mut())
-            .flatten()
-        {
+        let brushes = self.brushes.iter_mut().zip(0..);
+        for (it, slot) in brushes.chain(self.things.iter_mut().zip(0..)) {
+            let Some(it) = it else { continue };
             it.spans = [None; SPANS];
             self.pools.write(it);
+            if it.home.is_some() {
+                self.pose_due.push(slot);
+            }
         }
     }
 

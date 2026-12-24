@@ -303,6 +303,11 @@ impl Parenting {
         out
     }
 
+    /// The mover a decal is fixed to.
+    pub(crate) fn decal_mover(&self, h: Handle) -> Option<Handle> {
+        Some(self.decals.iter().find(|d| d.decal == h)?.mover)
+    }
+
     /// `_update_parented_lights()`.
     pub fn update_lights(
         &mut self,

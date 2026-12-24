@@ -114,6 +114,9 @@ pub struct PlacedDecals {
     pub rows: Vec<Row>,
     at: HashMap<u32, usize>,
     changed: Option<std::ops::Range<usize>>,
+    /// The slots of those drawn elsewhere than they are
+    /// ([`PlacedDecals::place`]).
+    placed: BTreeSet<u32>,
     /// How many rows of each [`Paint`].
     pub counts: [u32; 3],
     pub version: u64,
@@ -300,12 +303,16 @@ impl PlacedDecals {
         let (layer, scale) = (row.params[0], row.scale);
         *row = now.row;
         (row.params[0], row.scale) = (layer, scale);
+        self.wrote(at);
+        true
+    }
+
+    fn wrote(&mut self, at: usize) {
         self.changed = Some(match self.changed.take() {
             Some(c) => c.start.min(at)..c.end.max(at + 1),
             None => at..at + 1,
         });
         self.version += 1;
-        true
     }
 
     /// `DecalTable._row`: one decal that is not hidden, or `None` when it is
@@ -419,6 +426,46 @@ impl PlacedDecals {
             self.changed = Some(0..rows.len());
             self.rows = rows;
             self.version += 1;
+        }
+    }
+
+    /// Draw the decals a mover carries where [`fio_sim::motion`] has them, and
+    /// those that have come as they are laid out. After
+    /// [`sync`](Self::sync).
+    pub fn place(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+        let was = std::mem::take(&mut self.placed);
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            // (A decal, by the slot; nearly nothing that moves is one.)
+            if self.entries.get(&h.slot).is_some_and(|e| e.0 == h) {
+                self.put(h.slot, Some(d));
+                self.placed.insert(h.slot);
+            }
+        }
+        for slot in was {
+            if !self.placed.contains(&slot) {
+                self.put(slot, None);
+            }
+        }
+    }
+
+    /// Draw the decal of `slot` at `at`, or where it is.
+    fn put(&mut self, slot: u32, at: Option<&fio_sim::motion::Drawn>) {
+        let laid = self.entries.get(&slot).and_then(|e| e.1.as_ref());
+        let (Some(e), Some(&i)) = (laid, self.at.get(&slot)) else {
+            return;
+        };
+        let (mut model, mut inverse) = (e.row.model, e.row.inverse);
+        if let Some(d) = at {
+            model = fio_sim::entity_rows::turned_on(d.q, model);
+            for k in 0..3 {
+                model[12 + k] = d.at[k] as f32;
+            }
+            inverse = box_inverse(&model);
+        }
+        let row = &mut self.rows[i];
+        if row.model != model {
+            (row.model, row.inverse) = (model, inverse);
+            self.wrote(i);
         }
     }
 

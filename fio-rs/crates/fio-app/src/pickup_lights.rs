@@ -97,6 +97,12 @@ impl PickupLights {
         self.aux = self.set_list(AUX, was, ids.iter().copied().zip(now));
     }
 
+    /// One of those, which was there before.
+    pub fn set_aux_row(&mut self, id: u32, now: &LightRow) {
+        let light = PickupLight::of_row(now, false);
+        self.set(AUX | u64::from(id), Some(light));
+    }
+
     fn set_list<'a>(
         &mut self,
         list: LightId,
