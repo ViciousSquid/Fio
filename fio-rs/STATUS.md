@@ -3370,3 +3370,13 @@ the table's rows change whenever one is parked.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+## The System Monitor measures (owner, 2026-12-24)
+
+What each figure is, where it is counted and what it costs: ARCHITECTURE.md, "The figures Fio shows". Every render pass and draw goes
+through `fio_app::drawn` (`begin_counted`, `draw_list`, ...); a new one that does not fails `drawn::tests::every_pass_and_draw_is_counted`.
+`frame_figures.rs` keeps them by view and reads the culling's answer back; `sysmon.rs` (`Monitor`) says which frame is measured and what
+is shown. Tests: `figures_tests.rs` (scenes counted by hand, both renderers, no window), `cull.rs`, `sysmon.rs`, `present_stats.rs`.
+Checked besides in Play (Xvfb, lavapipe): passes, draws and triangles against a Vulkan layer that counted the same frames at the driver,
+the triangles by its pipeline statistics: 250 measured frames on 5 maps, all equal but for the first two of a run, in which wgpu
+clears new textures with passes of its own.
