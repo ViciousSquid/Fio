@@ -64,6 +64,18 @@ fn idle(what: &str, n: usize) -> (Vec<String>, Vec<String>) {
                 .collect(),
             Vec::new(),
         ),
+        "GUI screens" => (
+            (0..n)
+                .map(|i| {
+                    brush(
+                        "screen",
+                        i,
+                        r#","gui_faces":{"north":{"size":[64,64],"enabled":true,"elements":[]}}"#,
+                    )
+                })
+                .collect(),
+            Vec::new(),
+        ),
         "timers off" => things(&|i| thing("logic_timer", i, r#","interval":1.0"#)),
         "delayed inputs waiting" => {
             let wires: Vec<String> = (0..n)
@@ -104,11 +116,12 @@ fn idle(what: &str, n: usize) -> (Vec<String>, Vec<String>) {
     }
 }
 
-const KINDS: [&str; 12] = [
+const KINDS: [&str; 13] = [
     "none",
     "shut doors",
     "movers at rest, lights on them",
     "movers at rest, brushes on them",
+    "GUI screens",
     "timers off",
     "delayed inputs waiting",
     "models that could turn",

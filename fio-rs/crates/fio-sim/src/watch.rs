@@ -31,10 +31,22 @@ pub const TURNS: Role = 1 << 5;
 /// Lights that travel (`crate::light_paths`).
 pub const TRAVELS: Role = 1 << 6;
 
-const ROLES: usize = 7;
+/// Props with a GUI on them (`crate::gui_runtime`).
+pub const SCREEN: Role = 1 << 7;
+
+const ROLES: usize = 8;
 
 /// What each role is told of (coming and going besides).
-const HEARS: [u8; ROLES] = [STATE, STATE | MOVED, MOVED, MOVED, MOVED, STATE, STATE];
+const HEARS: [u8; ROLES] = [
+    STATE,
+    STATE | MOVED,
+    MOVED,
+    MOVED,
+    MOVED,
+    STATE,
+    STATE,
+    MOVED,
+];
 
 /// The roles every thing of a kind has. (The others are given by the stage
 /// that made a row for the thing: [`Watch::add`].)
