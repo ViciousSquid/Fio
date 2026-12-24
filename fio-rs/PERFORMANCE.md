@@ -399,45 +399,85 @@ the **Big World demonstration map**, and so the streaming's worst case, not an
 ordinary map. `BigWorld_streaming_test` is no longer shipped; it is kept with
 the test recordings in `diff/fixtures/maps/`.
 
-**A tick on the office map** (3,600 ticks, middle of 3 runs, ms):
+**In the container.** A tick on the office map (3,600 ticks, middle of 5 runs,
+ms):
 
-| Script, workers | Median | Mean | p99 | Worst |
+| Far cells, script, workers | Median | Mean | p99 | Worst |
 |---|---|---|---|---|
-| rove, 1 | 0.194 → 0.192 | 0.80 → 0.59 | 17.0 → 9.6 | 48 → 35 |
-| rove, 4 | 0.163 → 0.221 | 0.72 → 0.61 | 15.9 → 7.9 | 48 → 27 |
-| pair, 1 | 0.582 → 0.473 | 1.35 → 0.93 | 12.2 → 7.4 | 22 → 19 |
-| pair, 4 | 0.591 → 0.472 | 1.47 → 0.91 | 11.9 → 6.8 | 29 → 17 |
+| on disk (as the app plays it), rove, 1 | 0.176 → 0.178 | 0.89 → 0.65 | 16.8 → 9.0 | 53 → 34 |
+| on disk, rove, 4 | 0.172 → 0.176 | 0.87 → 0.60 | 16.6 → 6.9 | 53 → 26 |
+| on disk, pair, 1 | 0.614 → 0.474 | 1.44 → 0.99 | 13.3 → 8.0 | 27 → 26 |
+| on disk, pair, 4 | 0.609 → 0.475 | 1.42 → 0.96 | 12.6 → 6.8 | 24 → 24 |
+| in memory, rove, 1 | 0.153 → 0.153 | 0.71 → 0.50 | 15.7 → 8.2 | 47 → 30 |
+| in memory, rove, 4 | 0.149 → 0.153 | 0.69 → 0.45 | 14.6 → 5.8 | 47 → 22 |
+| in memory, pair, 1 | 0.574 → 0.455 | 1.32 → 0.88 | 11.7 → 6.9 | 21 → 19 |
+| in memory, pair, 4 | 0.573 → 0.458 | 1.30 → 0.85 | 10.5 → 5.9 | 20 → 16 |
 
-The roving median is not shown to have moved: its runs spread from 0.16 to
-0.27 on either side. **The worst ticks still miss a 60 Hz frame**; what is left
-in them is mostly the switching of cells (DATA_LAYOUT.md, "Left", 3).
+A roving player's median has not moved, nor two players' worst with the cells
+on the disk. **The worst ticks still miss a 60 Hz frame here**; what is left in
+them is mostly the switching of cells (DATA_LAYOUT.md, "Left", 3).
 
-**A tick on the old streaming map**, bare but with monsters (1 worker, middle
-of 15 runs, ms):
+A tick on the old streaming map, bare but with monsters (1 worker, middle of
+15 runs, ms):
 
 | Script | Median | Mean | p99 | Worst |
 |---|---|---|---|---|
-| rove | 0.0142 → 0.0052 | 0.035 → 0.030 | 0.41 → 0.57 | 5.2 → 3.8 |
-| pair | 0.0263 → 0.0105 | 0.058 → 0.046 | 0.60 → 0.66 | 7.4 → 5.5 |
+| rove | 0.0140 → 0.0050 | 0.030 → 0.029 | **0.32 → 0.52** | 4.4 → 3.3 |
+| pair | 0.0183 → 0.0087 | 0.036 → 0.034 | **0.34 → 0.53** | 4.4 → 3.3 |
 
 The median is the monsters by tier and the comparisons not made. **p99 is
-worse.** The old engine with nothing but the two faults put right (hidden
-brushes leaving the grid, which has it filed again) has it at 0.83 and 1.30, so
-it is most likely the price of being right; that build had no LTO, so this is
-a pointer and not a measurement.
+worse**, and on the M5 too. The old engine with nothing but the two faults put
+right (hidden brushes leaving the grid, which has it filed again) had it at
+0.83 and 1.30 in an earlier sitting, so it is most likely the price of being
+right; that build had no LTO, so this is a pointer and not a measurement.
 
-**The Scene** (what the renderer is fed, office map, 1,200 frames): sync mean
-0.63–0.79 → 0.17 ms, p99 13–19 → 3 ms, worst 127–162 → 25–28 ms. The table is
-in DATA_LAYOUT.md, "Measured". Buffer writes went up from 2.6 to 5.5 a frame
-while the bytes went down; what that does on a graphics card is not known.
+**On an Apple M5** (10 cores, macOS, the Mac otherwise idle; `0d38ee1a`
+against `e6d3084f`, turn about; no window, so nothing drawn). Middle of 4 runs
+for the first four rows, the far cells on the disk **as the app plays it**; of
+5 for the next two; of 15 for the old map. ms:
 
-**Loose bodies** (`soma_cost`, 300 ticks, two runs): 1,000 props 5.85 and 6.86
-→ 4.21 and 5.23 ms a tick. 200 props: 0.080 and 0.082 → 0.068 and 0.104, no
-change shown.
+| Map, script, workers | Median | Mean | p99 | Worst |
+|---|---|---|---|---|
+| Office, on disk, rove, 1 | 0.088 → 0.091 | 0.50 → 0.36 | 10.3 → 5.3 | 27.8 → 16.8 |
+| Office, on disk, rove, 10 | 0.088 → 0.091 | 0.50 → 0.34 | 10.5 → 5.3 | 28.0 → 12.5 |
+| Office, on disk, pair, 1 | 0.341 → 0.255 | 0.80 → 0.52 | 6.4 → 4.6 | 13.9 → 14.2 |
+| Office, on disk, pair, 10 | 0.340 → 0.255 | 0.80 → 0.51 | 6.3 → 4.6 | 14.1 → 13.2 |
+| Office, in memory, rove, 10 | 0.079 → 0.081 | 0.36 → 0.21 | 6.6 → 2.0 | 23.2 → 9.4 |
+| Office, in memory, pair, 10 | 0.329 → 0.254 | 0.72 → 0.43 | 4.5 → 2.3 | 14.1 → 8.0 |
+| Old streaming map, rove, 1 | 0.0073 → 0.0028 | 0.0149 → 0.0137 | **0.17 → 0.26** | 2.4 → 1.9 |
+| Old streaming map, pair, 1 | 0.0098 → 0.0049 | 0.0178 → 0.0168 | **0.17 → 0.26** | 2.4 → 1.9 |
 
-**Monsters all near** (`ai_crowd`, one thread, two runs): 512, 0.35 → 0.27–0.28
-ms an AI tick; 1,024, 1.02–1.05 → 0.85–0.87; 2,048, 2.68 → 2.43 and 3.56, no
-change shown. On four threads nothing is shown either way.
+The runs lie within a few hundredths of each other, so this is a firmer answer
+than the container's: on all the Mac's cores the office map's worst tick was
+28 ms and is 12.5, inside a 60 Hz frame. With two players the worst has not
+moved. The old map's p99 is worse, and that is no noise. (One run of the
+in-memory pair on 10 workers had a single tick of 53 ms, and one of rove one
+of 18; the others have none.)
+
+| On the M5 | Before | After |
+|---|---|---|
+| Scene sync a frame, on disk: mean, p99, worst | 0.25, 5.6, 52 ms | 0.09, 1.9, 16 ms |
+| The same, in memory | 0.25, 5.5, 54 ms | 0.05, 0.8, 7.9 ms |
+| The first frame's sync | 65 ms | 13 ms |
+| The frame after Stop | 116–148 ms | 42–47 ms |
+| 1,000 loose bodies, a tick | 2.36 ms | 1.61 ms |
+| 200 loose bodies, a tick | 0.037 ms | 0.031 ms |
+| 512 monsters, all near, 1 thread, an AI tick | 0.19 ms | 0.16 ms |
+| 1,024 monsters | 0.44 ms | 0.38 ms |
+| 2,048 monsters | 1.20 ms | 1.05 ms |
+
+What the disk costs the Scene: a brush whose record has been away is derived
+again when it shows. On the M5, too, **512 monsters take twice as long on all
+cores as on one**, before and after (0.33 against 0.16 ms), and 1,024 a third
+longer; only 2,048 gain.
+
+**The rest, in the container.** The Scene (what the renderer is fed, office
+map, 1,200 frames, middle of 3): sync mean 0.58 → 0.27 ms, p99 11.6 → 5.4,
+worst 123 → 45 with the far cells on the disk; 0.57 → 0.12, 12.0 → 1.8 and 118
+→ 20 in memory. Buffer writes went up from 2.6 to 5.5 a frame while the bytes
+went down; what that does on a graphics card is not known. 1,000 loose bodies:
+4.9 → 3.7 ms a tick. Monsters all near, one thread, an AI tick: 512, 0.34 →
+0.27 ms; 1,024, 0.97 → 0.80; 2,048, 2.62 → 2.29.
 
 **Is play unchanged?** 38 maps, 3 scripts, on 1 and 8 workers: all 228 digests
 are those of the old engine with the two faults put right, and 1 worker agrees
@@ -448,6 +488,7 @@ same but for the harness's dump of a table's insides.
 
 Commands: `PLAY_TIME=1 PLAY_MAPS=... PLAY_SCRIPTS=rove,pair PLAY_WORKERS=1,4`
 with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
+`PLAY_DISK=1` and `FIO_DISK=1` keep the far cells on the disk.
 `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
 
 Not measured: whole-program memory, file loading, and anything drawn.

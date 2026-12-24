@@ -241,20 +241,25 @@ frequent. With spans used again it is rare, so it is left as it is.
 
 ### Measured
 
-1,200 frames of Play on the office map, two runs of each, no graphics card
-(so what is written, not what the writing costs a driver):
+1,200 frames of Play on the office map on an Apple M5, middle of three runs,
+nothing drawn (so what is written, not what the writing costs a driver). "On
+the disk" is how the app plays a Big World map:
 
-| | Before | After |
-|---|---|---|
-| The first frame's sync | 148–150 ms | 41–47 ms |
-| Sync a frame, mean | 0.63–0.79 ms | 0.17 ms |
-| Sync a frame, p99 | 13–19 ms | 3.0–3.1 ms |
-| Sync a frame, worst | 127–162 ms | 25–28 ms |
-| Brushes derived in one frame, most | 6,601 | 3,550 |
-| Whole-pool uploads | 40 | 20 |
-| Written a frame, mean | 75 KB | 61 KB |
-| Writes a frame, mean | 2.6 | 5.5 |
-| The frame after Stop | 331–395 ms | 158 ms |
+| | Before | After, on the disk | After, in memory |
+|---|---|---|---|
+| The first frame's sync | 65 ms | 13 ms | 14 ms |
+| Sync a frame, mean | 0.25 ms | 0.09 ms | 0.05 ms |
+| Sync a frame, p99 | 5.6 ms | 1.9 ms | 0.8 ms |
+| Sync a frame, worst | 52 ms | 16 ms | 7.9 ms |
+| Brushes derived in one frame, most | 6,601 | 5,449 | 3,550 |
+| Brushes derived a frame, mean | 33.7 | 30.4 | 16.7 |
+| Whole-pool uploads | 40 | 20 | 20 |
+| Written a frame, mean | 75 KB | 61 KB | 61 KB |
+| Writes a frame, mean | 2.6 | 5.5 | 5.5 |
+| The frame after Stop | 117 ms | 42 ms | 46 ms |
+
+So as the app plays, most of the gain is the deriving on every core, and less
+of it the keeping: what goes to the disk loses its item (see "Left", 9).
 
 There are more writes than before, and they are smaller: a span used again
 lies where it lay, and not at the end beside the others (see "Left", 2).
@@ -313,6 +318,13 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
    lists, so their cost goes with the square of the triggers. The most any
    shipped map has is ten, and it does not show in a profile. Not worth a
    change until a map has hundreds.
+9. **Items of brushes on the disk.** They are dropped with the record, so on a
+   Big World map as the app plays it a brush that comes back is still solved
+   again. Keeping them would save most of what is left of the Scene's sync,
+   for about the memory the disk was meant to save. Weigh the two first.
+10. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
+    every core as on one, on the M5 as in the container; 2,048 gain. The
+    threshold wants moving up. Maps that ship have at most 40.
 
 ## Looked at and turned down
 
