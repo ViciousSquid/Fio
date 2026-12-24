@@ -1,7 +1,7 @@
-//! A few brushes hidden, shown or moved in Play: their rows alone are taken
-//! out and put in, and the grid is then what filing every brush of the map
-//! again would make it, to the order inside each cell. Debug builds file it
-//! again and compare.
+//! A few brushes hidden, shown, moved or written to in Play, movers and doors
+//! among them: their rows alone are taken out and put in, and the grid is
+//! then what filing every brush of the map again would make it, to the order
+//! inside each cell. Debug builds file it again and compare.
 
 use fio_world::spatial::{cell_range, cells_in};
 use fio_world::World;
@@ -16,8 +16,8 @@ const MOST: usize = 16;
 impl SpatialGrid {
     /// The grid brought up to `prep`'s entries, of which those of the slots
     /// `renewed` are others than it was filed from. `false`, and nothing is
-    /// done: one of them is (or was) more than a solid that never moves, or
-    /// they are many, or the grid holds what a filing would not give it.
+    /// done: one of them is (or was) water or a gravity volume, or they are
+    /// many, or the grid holds what a filing would not give it.
     pub(super) fn refile_some(
         &mut self,
         world: &World,
@@ -29,11 +29,14 @@ impl SpatialGrid {
         if !self.filed_whole || self.world_epoch != world.brush_epoch() || renewed.len() > MOST {
             return false;
         }
-        let still = |slot: &u32| self.still(world, prep, *slot);
-        if !renewed.iter().all(still) {
+        let solid = |slot: &u32| self.solid_or_none(world, prep, *slot);
+        if !renewed.iter().all(solid) {
             return false;
         }
         fio_prof::scope!("grid refiled");
+        if std::mem::take(&mut self.filed_still) {
+            self.mover_generation = None;
+        }
         if self.mover_generation != Some(movers.generation()) {
             self.refresh_movers(movers);
         }
@@ -42,8 +45,15 @@ impl SpatialGrid {
             return false;
         }
         for &slot in renewed {
-            self.refile_one(world, prep, slot);
+            self.refile_one(world, movers, solver, prep, slot);
         }
+        self.recompute_off_range();
+        self.any_doors = self.movers.iter().any(|m| {
+            let r = m.row as usize;
+            self.kinds[r] & kind::DOOR != 0
+                && self.passes[r] as u32 & PASS_SHOTS == 0
+                && self.filed_at[r].0 != i64::MAX
+        });
         // Water that moves is where its runtime has it.
         for w in &mut self.water {
             let kept = prep.get(w.handle).map(|p| &p.data);
@@ -85,18 +95,16 @@ impl SpatialGrid {
         }
     }
 
-    /// Whether the brush is, and was, a solid that never moves or none.
-    fn still(&self, world: &World, prep: &BrushPrep, slot: u32) -> bool {
-        let was = match self.row_of_slot.get(&slot) {
-            Some(&row) => self.kinds[row as usize] & kind::MOVING == 0,
-            None => !self.water_of_slot.contains_key(&slot),
-        };
+    /// Whether the brush is, and was, a solid or nothing to the grid.
+    fn solid_or_none(&self, world: &World, prep: &BrushPrep, slot: u32) -> bool {
+        let was = !self.water_of_slot.contains_key(&slot);
         let Some(r) = world.brushes.slot_row(slot).filter(|_| was) else {
             return false;
         };
         let h = world.brushes.handle(r);
         let is = prep.get(h).map(|kept| self.filing_of(h, kept));
-        matches!(is, Some(Filing::Skip | Filing::Static)) && !self.gravity_handles.contains(&h)
+        matches!(is, Some(Filing::Skip | Filing::Static | Filing::Moving))
+            && !self.gravity_handles.contains(&h)
     }
 
     /// Whether filing `m` now would file it as it is filed.
@@ -116,7 +124,14 @@ impl SpatialGrid {
         filed == m.filed
     }
 
-    fn refile_one(&mut self, world: &World, prep: &BrushPrep, slot: u32) {
+    fn refile_one(
+        &mut self,
+        world: &World,
+        movers: &dyn MoverRuntime,
+        solver: &dyn Solver,
+        prep: &BrushPrep,
+        slot: u32,
+    ) {
         let store = &world.brushes;
         let r = store.slot_row(slot).expect("looked at above");
         let h = store.handle(r);
@@ -128,10 +143,17 @@ impl SpatialGrid {
             self.apart.push(h);
         }
         let mut now = match (&kept.data, filing) {
-            (Data::Static(c), Filing::Static) => Some(c.clone()),
+            (Data::Static(c), Filing::Static) => Some((c.clone(), None)),
+            (_, Filing::Moving) => {
+                let rt = movers.runtime(h);
+                let (c, m) = self.moving(h, &store.records[r], solver, rt, kept.passes);
+                Some((c, Some(m)))
+            }
             _ => None,
         };
-        if now.as_ref().is_some_and(|c| self.too_large(&c.bounds)) {
+        let large =
+            |(c, m): &(Collider, Option<MoverRow>)| m.is_none() && self.too_large(&c.bounds);
+        if now.as_ref().is_some_and(large) {
             self.apart.push(h);
             now = None;
         }
@@ -139,7 +161,7 @@ impl SpatialGrid {
             self.unfile(row);
             self.drop_row(row);
         }
-        let Some(c) = now else {
+        let Some((c, mover)) = now else {
             return;
         };
         // Among the brushes' rows, as they are in the store; the curves' and
@@ -147,7 +169,7 @@ impl SpatialGrid {
         let row = self.handles.partition_point(|&other| {
             other.slot < CURVE_SLOT && store.row(other).is_some_and(|o| o < r)
         }) as u32;
-        let b = c.bounds;
+        let b = mover.as_ref().map_or(c.bounds, |m| m.filed);
         self.make_room(row);
         self.put_row(row, h, c, kept.passes, kept.shots);
         self.filed_at.insert(row as usize, (i64::MAX, i64::MAX, 0));
@@ -156,12 +178,19 @@ impl SpatialGrid {
             let live = &mut self.live[row as usize];
             *live = live::now(*live & live::SOLID != 0, true);
         }
+        if let Some(mut m) = mover {
+            m.row = row;
+            let at = self.movers.partition_point(|m| m.row < row);
+            self.movers.insert(at, m);
+            self.number_movers();
+        }
         self.file_among(row, &b);
     }
 
     /// `row` is out of the cells it is filed in, and is nothing to sight.
     fn unfile(&mut self, row: u32) {
-        let b = self.bounds[row as usize];
+        let mover = self.mover_of_row.get(&row).map(|&i| &self.movers[i]);
+        let b = mover.map_or(self.bounds[row as usize], |m| m.filed);
         for c in cells_in(cell_range(b[0], b[2], b[3], b[5], self.cell_size)) {
             if let Some(rows) = self.index.cells.get_mut(&c) {
                 rows.retain(|&o| o != row);
@@ -174,7 +203,7 @@ impl SpatialGrid {
         self.los_static_rows.retain(|&o| o != row);
     }
 
-    /// `row`, a solid that never moves, is in every cell `b` touches, among
+    /// `row` is in every cell `b` touches, among
     /// the others in order.
     fn file_among(&mut self, row: u32, b: &Bounds) {
         let range = cell_range(b[0], b[2], b[3], b[5], self.cell_size);
@@ -189,7 +218,8 @@ impl SpatialGrid {
             rows.insert(at, row);
             self.recell(c);
         }
-        if self.passes[row as usize] as u32 & PASS_SHOTS == 0 {
+        let r = row as usize;
+        if self.passes[r] as u32 & PASS_SHOTS == 0 && self.kinds[r] & kind::MOVING == 0 {
             // In the order of the first cell each is in, and its place there.
             let filed_at = &self.filed_at;
             let mine = filed_at[row as usize];
@@ -200,13 +230,20 @@ impl SpatialGrid {
     }
 
     /// The rows of cell `c` are others: the places of those first filed
-    /// there, and what sight meets in it.
+    /// there, what moves in it and what sight meets.
     fn recell(&mut self, c: Cell) {
         for (at, &row) in self.index.cell(c).iter().enumerate() {
             let filed = &mut self.filed_at[row as usize];
             if (filed.0, filed.1) == c {
                 filed.2 = at;
             }
+        }
+        let moves = |&r: &u32| self.kinds[r as usize] & kind::MOVING != 0;
+        let moving: Vec<u32> = self.index.cell(c).iter().copied().filter(moves).collect();
+        if moving.is_empty() {
+            self.movers_by_cell.remove(&c);
+        } else {
+            self.movers_by_cell.insert(c, moving);
         }
         if self.index.cell(c).is_empty() {
             self.los.remove(&c);
@@ -230,6 +267,8 @@ impl SpatialGrid {
         self.shots.remove(r);
         self.row_mesh.remove(r);
         self.filed_at.remove(r);
+        self.movers.retain(|m| m.row != row);
+        self.off_range.retain(|&o| o != row);
         self.renumber(|o| if o > row { o - 1 } else { o });
         self.number_unfiled();
     }
@@ -251,11 +290,14 @@ impl SpatialGrid {
         }
         all(&mut self.los_static_rows);
         all(&mut self.off_range);
+        self.movers.iter_mut().for_each(|m| m.row = to(m.row));
+        self.number_movers();
+    }
+
+    fn number_movers(&mut self) {
         self.mover_of_row.clear();
-        for (i, m) in self.movers.iter_mut().enumerate() {
-            m.row = to(m.row);
-            self.mover_of_row.insert(m.row, i);
-        }
+        let rows = self.movers.iter().enumerate();
+        self.mover_of_row.extend(rows.map(|(i, m)| (m.row, i)));
     }
 
     /// A row in no cell says its own number.

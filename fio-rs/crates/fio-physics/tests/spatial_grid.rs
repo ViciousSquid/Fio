@@ -212,6 +212,65 @@ fn a_solid_whose_kind_changes_in_play_is_filed_again() {
     }
 }
 
+/// Movers and doors hidden, shown and written to in Play are put in their
+/// places, and the rest of the map is not filed again for them: the grid is
+/// what a grid made now is.
+#[test]
+fn a_door_hidden_shown_or_written_to_is_refiled_alone() {
+    let door = |id: &str, x: f64| {
+        let keys = [
+            ("is_door", t()),
+            ("door_direction", Value::Str("up".into())),
+        ];
+        box_brush(id, [x, 0.0, 0.0], [64.0; 3], &keys)
+    };
+    let mover = |id: &str, x: f64| box_brush(id, [x, 0.0, 0.0], [64.0; 3], &[("is_mover", t())]);
+    let mut w = world_of(vec![
+        box_brush("a", [0.0; 3], [900.0, 64.0, 64.0], &[]),
+        door("door", 100.0),
+        box_brush("b", [600.0, 0.0, 0.0], [64.0; 3], &[]),
+        mover("lift", 700.0),
+        door("other", 1500.0),
+        box_brush("c", [100.0, 0.0, 700.0], [64.0; 3], &[]),
+    ]);
+    let mut g = grid_of(&mut w);
+    g.adopt_prep(fio_physics::grid_prep::BrushPrep::new());
+    g.populate(&mut w, &Still, &Solve);
+    let all = g.filed_all;
+    let hidden = |h: bool| ("hidden", Value::Bool(h));
+    let steps: [&[(&str, (&str, Value))]; 9] = [
+        &[("door", hidden(true))],
+        &[("door", hidden(false))],
+        &[("door", ("speed", Value::Float(9.0)))],
+        &[
+            ("door", hidden(true)),
+            ("lift", hidden(true)),
+            ("a", hidden(true)),
+        ],
+        &[("other", hidden(true))],
+        &[("a", hidden(false)), ("lift", hidden(false))],
+        &[
+            ("b", ("is_door", t())),
+            ("lift", ("is_mover", Value::Bool(false))),
+        ],
+        &[("door", hidden(false)), ("other", hidden(false))],
+        &[("door", ("pos", Value::vec3([300.0, 0.0, 600.0])))],
+    ];
+    for (i, step) in steps.iter().enumerate() {
+        for (id, (key, value)) in step.iter() {
+            w.set_brush_field(handle(&w, id), key, value.clone());
+        }
+        let times = g.populations;
+        g.sync(&mut w, &Still, &Solve);
+        assert_eq!(g.populations > times, i != 2, "step {i}");
+        let made = grid_of(&mut w);
+        for ((what, now), (_, new)) in g.filing_dump().iter().zip(made.filing_dump()) {
+            assert_eq!(*now, new, "step {i}: {what}");
+        }
+    }
+    assert_eq!(g.filed_all, all, "never the whole map again");
+}
+
 // test_mesh_collision_brushes_are_indexed_by_their_mesh_bounds
 #[test]
 fn mesh_proxies_are_filed_by_mesh_bounds() {

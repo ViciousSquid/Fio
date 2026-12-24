@@ -479,6 +479,9 @@ pub struct SpatialGrid {
     /// What is filed is what filing every brush gave, or gives: nothing was
     /// put in beside it that only the next filing has in its place.
     filed_whole: bool,
+    /// The movers among the scenery were filed where they are authored, and
+    /// are where their runtimes have them at the next filing.
+    filed_still: bool,
     /// The grid is to be filed again when the tick ends.
     refile_after: bool,
     /// The slots of the brushes it is to be filed again for.
@@ -487,6 +490,8 @@ pub struct SpatialGrid {
     /// those too large to file ([`brushes_along`](Self::brushes_along)).
     apart: Vec<Handle>,
     pub populations: u64,
+    /// Of those, the ones that filed every brush of the map again.
+    pub filed_all: u64,
     terrain: Option<Arc<dyn Terrain>>,
     /// Monsters see brushes only, as Python's do: for the comparison with it
     /// (fio-diff), never for a game.
@@ -678,6 +683,7 @@ impl SpatialGrid {
             _ => false,
         };
         if !some {
+            self.filed_all += 1;
             self.fill(world, movers, solver, prep.as_ref());
         } else if cfg!(debug_assertions) {
             let (made, counts) = (self.filing_dump(), (self.populations, self.gravity_epoch));
@@ -727,6 +733,7 @@ impl SpatialGrid {
         self.clear();
         self.refile_after = false;
         self.filed_whole = true;
+        self.filed_still = false;
         self.gravity_handles.clear();
         self.gravity_index.clear();
         self.gravity_epoch += 1;
@@ -844,6 +851,24 @@ impl SpatialGrid {
         rt: Option<Runtime>,
         passes: u32,
     ) {
+        let (c, mut mover) = self.moving(h, rec, solver, rt, passes);
+        let row = self.push_row(h, c, passes, classify::shots(rec));
+        mover.row = row;
+        self.mover_of_row.insert(row, self.movers.len());
+        let filed = mover.filed;
+        self.movers.push(mover);
+        self.file_row(row, &filed);
+    }
+
+    /// What a mover or door is filed as; its row's number is the caller's.
+    fn moving(
+        &self,
+        h: Handle,
+        rec: &Map,
+        solver: &dyn Solver,
+        rt: Option<Runtime>,
+        passes: u32,
+    ) -> (Collider, MoverRow) {
         let cs = self.cell_size;
         let c = collider_from_record(h, rec, solver, rt.as_ref(), passes);
         let now = c.bounds;
@@ -877,19 +902,16 @@ impl SpatialGrid {
             }
             always_off = true;
         }
-        let row = self.push_row(h, c, passes, classify::shots(rec));
-        let shift = shift_of(&authored_box(rec, solver), rt.as_ref());
-        self.mover_of_row.insert(row, self.movers.len());
-        self.movers.push(MoverRow {
-            row,
+        let mover = MoverRow {
+            row: 0,
             authored: authored_box(rec, solver),
             convex: local_convex(rec, solver).filter(|c| c.is_valid()),
             travel,
             filed,
             always_off,
-            shift,
-        });
-        self.file_row(row, &filed);
+            shift: shift_of(&authored_box(rec, solver), rt.as_ref()),
+        };
+        (c, mover)
     }
 
     /// File the scenery boxes after the brushes (`populate`'s list goes on
@@ -985,9 +1007,10 @@ impl SpatialGrid {
             });
             self.scenery_mesh.insert(handle, Arc::new(mesh));
         }
-        // In the things' order, boxes and meshes among each other.
+        // In the things' order, boxes and meshes among each other: as the
+        // next filing has them, but for where the movers among them are.
         self.scenery.sort_by_key(|c| c.handle.slot);
-        self.filed_whole = false;
+        self.filed_still = !self.scenery_carried.is_empty();
         self.file_scenery(None);
         self.recompute_off_range();
         self.build_los();
@@ -1602,7 +1625,6 @@ impl SpatialGrid {
     /// bake here: only `columns` reads `_collision_mode`. The record is not
     /// written.
     pub fn bake_angled(&mut self, world: &World, solver: &dyn Solver) -> usize {
-        self.filed_whole = false;
         self.baked.clear();
         let store = &world.brushes;
         let prep = self.prep.as_ref().filter(|p| p.is_current(world));
@@ -1666,7 +1688,8 @@ impl SpatialGrid {
     }
     /// The curve rows (`build_curve_collision_brushes`' proxies), or `None`.
     pub fn set_curves(&mut self, curves: Option<Arc<crate::rigid::curves::CurveRows>>) {
-        self.filed_whole = false;
+        // (The first ones go where the next filing has them.)
+        self.filed_whole &= self.curves.is_none();
         debug_assert!(
             self.scenery.is_empty(),
             "curves are filed before the scenery"
