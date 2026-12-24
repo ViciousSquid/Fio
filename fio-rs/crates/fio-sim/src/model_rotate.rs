@@ -18,12 +18,17 @@
 //! rest by itself fires `OnRotateStopped` from [`update`]. A solid model's
 //! collision turns with it (`crate::groups::CarriedModels`), and a saved
 //! game carries every motion's progress.
+//!
+//! A motion that a step leaves as it was (one at rest) is stepped no more until
+//! an input, a saved game or a write to its Prop says otherwise
+//! ([`Rotations::moving`]).
 
 use fio_math::det;
 
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_logic::manager::IoManager;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, World};
 
 use crate::assets::Assets;
@@ -294,6 +299,27 @@ impl RotateMotion {
         true
     }
 
+    /// All of it that a step reads or changes, bit for bit.
+    fn stands(&self) -> [u64; 10] {
+        let of = [
+            self.speed,
+            self.direction,
+            self.angle,
+            self.velocity,
+            self.amount,
+            self.phase,
+            self.turned,
+            self.span,
+        ];
+        let mut out = [0; 10];
+        for (o, v) in out.iter_mut().zip(of) {
+            *o = v.to_bits();
+        }
+        out[8] = u64::from(self.running) | u64::from(self.eased_to.is_some()) << 1;
+        out[9] = self.eased_to.map_or(0, f64::to_bits);
+        out
+    }
+
     pub fn start(&mut self) -> bool {
         !std::mem::replace(&mut self.running, true)
     }
@@ -415,6 +441,8 @@ pub struct Rotation {
     /// `Prop._rotate_axis`: 0, 1 or 2.
     pub axis: u8,
     pub motion: RotateMotion,
+    /// Its angle before the last step, for [`crate::motion`].
+    pub(crate) was: f64,
     /// The thing revision the motion's settings were read at.
     revision: u32,
 }
@@ -433,6 +461,14 @@ impl Rotation {
 #[derive(Clone, Debug, Default)]
 pub struct Rotations {
     items: Vec<Rotation>,
+    of: FastMap<Handle, u32>,
+    /// The items the next step may change, ascending.
+    moving: Vec<u32>,
+    /// The Props whose angle may have changed since
+    /// [`Rotations::take_turned`].
+    turned: Vec<Handle>,
+    /// Scratch.
+    told: Vec<Handle>,
     /// `PropSession.pickup_clock`: seconds the Rotate clock has run this
     /// session (the weapon pickups' spin turns with it; it stands while
     /// the world is paused).
@@ -465,13 +501,49 @@ impl Rotations {
                 handle: things.handle(row),
                 axis: axis_index(props.get("rotate_axis"), bounds),
                 motion: RotateMotion::new(props),
+                was: 0.0,
                 revision: things.revision[row],
             });
         }
-        Rotations {
+        let mut out = Rotations {
+            of: items.iter().zip(0..).map(|(i, k)| (i.handle, k)).collect(),
             items,
-            pickup_clock: 0.0,
+            ..Rotations::default()
+        };
+        out.wake_all();
+        out
+    }
+
+    fn wake_all(&mut self) {
+        self.moving = (0..self.items.len() as u32).collect();
+        self.turned = self.items.iter().map(|i| i.handle).collect();
+    }
+
+    /// The items a tick goes over.
+    pub fn moving(&self) -> &[u32] {
+        &self.moving
+    }
+
+    /// Something has written item `i`.
+    fn wake(&mut self, i: u32) {
+        if let Err(at) = self.moving.binary_search(&i) {
+            self.moving.insert(at, i);
         }
+    }
+
+    pub fn of(&self, prop: Handle) -> Option<&Rotation> {
+        self.of.get(&prop).map(|&i| &self.items[i as usize])
+    }
+
+    /// There is no collision to turn with the Props.
+    pub fn nobody_follows(&mut self) {
+        self.turned.clear();
+    }
+
+    /// The Props that have turned (or may have) since the last call.
+    pub fn take_turned(&mut self, out: &mut Vec<Handle>) {
+        out.clear();
+        out.append(&mut self.turned);
     }
 
     pub fn items(&self) -> &[Rotation] {
@@ -480,6 +552,7 @@ impl Rotations {
 
     /// The motions, for a saved game to be put back on.
     pub(crate) fn items_mut(&mut self) -> &mut [Rotation] {
+        self.wake_all();
         &mut self.items
     }
 
@@ -510,23 +583,68 @@ fn fire(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, output: &str) {
 /// `OnRotateStopped` of one that comes to rest.
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
     host.state.rotations.pickup_clock += delta;
-    for i in 0..host.state.rotations.items.len() {
-        let item = &mut host.state.rotations.items[i];
+    if host.state.rotations.items.is_empty() {
+        return;
+    }
+    host.state.watch.sync(host.world);
+    read_written(host);
+    let mut from = 0;
+    // (An output may set going those after this one.)
+    while let Some(&i) = {
+        let moving = &host.state.rotations.moving;
+        moving.get(moving.partition_point(|&i| i < from))
+    } {
+        from = i + 1;
+        fio_prof::tally::rows(1);
+        let r = &mut host.state.rotations;
+        let item = &mut r.items[i as usize];
         item.refresh(host.world);
-        if item.motion.step(delta) {
-            let prop = item.handle;
-            fire(io, host, prop, "OnRotateStopped");
+        // (One at rest is stepped until a step changes nothing: its two are
+        // the same from then on.)
+        item.was = item.motion.angle;
+        let before = item.motion.stands();
+        let stopped = item.motion.step(delta);
+        let prop = item.handle;
+        if item.motion.angle.to_bits() != before[2] {
+            r.turned.push(prop);
         }
+        if item.motion.stands() == before {
+            // The next step would do as little.
+            if let Ok(at) = r.moving.binary_search(&i) {
+                r.moving.remove(at);
+            }
+        }
+        if stopped {
+            fire(io, host, prop, "OnRotateStopped");
+            host.state.watch.sync(host.world);
+            read_written(host);
+        }
+    }
+}
+
+/// The motions of the Props written since the last call are stepped again.
+fn read_written(host: &mut Host<'_>) {
+    let r = &mut host.state.rotations;
+    if host.state.watch.take(crate::watch::TURNS, &mut r.told) {
+        for h in std::mem::take(&mut r.told) {
+            if let Some(&i) = r.of.get(&h) {
+                r.wake(i);
+            }
+        }
+    } else {
+        r.moving = (0..r.items.len() as u32).collect();
     }
 }
 
 /// A Prop's rotate inputs (`start_rotate`, `stop_rotate`, `toggle_rotate`,
 /// `reverse_rotate`, `set_rotate_speed`); nothing for a Prop without Rotate.
 pub fn input(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, input: &str, param: &str) {
-    let items = &mut host.state.rotations.items;
-    let Some(item) = items.iter_mut().find(|i| i.handle == prop) else {
+    let rotations = &mut host.state.rotations;
+    let Some(&i) = rotations.of.get(&prop) else {
         return;
     };
+    rotations.wake(i);
+    let item = &mut rotations.items[i as usize];
     item.refresh(host.world);
     let motion = &mut item.motion;
     let turn_back = input == "reverserotate" && motion.settings.mode == Mode::Turn;

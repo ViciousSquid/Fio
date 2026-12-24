@@ -247,6 +247,8 @@ struct Row {
     sa: [[f64; 3]; 3],
     sb: [[f64; 3]; 3],
     k: [f64; 3],
+    /// The surface's velocity, where the world moves.
+    under: [f64; 3],
     ima: f64,
     imb: f64,
     mu: f64,
@@ -635,6 +637,9 @@ fn prepare<const VECTOR: bool>(
         let mut rel = add3(b.velocity[a], cross(b.spin[a], ra));
         if has_b {
             rel = sub(rel, add3(b.velocity[o], cross(b.spin[o], rb)));
+        } else if let Some(&under) = c.surface.get(k) {
+            row.under = under;
+            rel = sub(rel, under);
         }
         let closing = dot(rel, n);
         let sh = s.shares[s.most(a as u32, ob) as usize];
@@ -677,6 +682,11 @@ fn pass<const VECTOR: bool>(part: &mut Part, moving: &[[[f64; 3]; 2]]) {
             x -= p[0] + (q[1] * r.rb[2] - q[2] * r.rb[1]);
             y -= p[1] + (q[2] * r.rb[0] - q[0] * r.rb[2]);
             z -= p[2] + (q[0] * r.rb[1] - q[1] * r.rb[0]);
+        } else {
+            // (Taking a zero away changes no bit.)
+            x -= r.under[0];
+            y -= r.under[1];
+            z -= r.under[2];
         }
         let rel = [x, y, z];
         let old = j[0];

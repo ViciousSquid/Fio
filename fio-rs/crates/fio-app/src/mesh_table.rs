@@ -161,6 +161,45 @@ impl Mesh {
             colour,
         }
     }
+
+    /// Its corners as `mapview` makes them: where it was authored, in its
+    /// own colours.
+    pub fn authored(&self) -> Vec<Vertex> {
+        let own = self.colour.map(f32::to_bits);
+        let of = |c: &Corner| {
+            let f = &self.faces[c.face as usize];
+            let colour = f.colour([own[0], own[1], own[2], 0]);
+            f.vertex(c, c.pos, f.normal, colour)
+        };
+        self.corners.iter().map(of).collect()
+    }
+}
+
+impl FaceRow {
+    /// Its colour, of an object whose row is `ob`.
+    fn colour(&self, ob: ObjectRow) -> [f32; 3] {
+        let fixed = |colour| match ob[3] & LIT {
+            0 => colour,
+            _ => tinted(colour),
+        };
+        match self.kind >> 3 & 3 {
+            OWN => [ob[0], ob[1], ob[2]].map(f32::from_bits),
+            WHITE => fixed([1.0; 3]),
+            _ => fixed(MIRROR_GLASS),
+        }
+    }
+
+    fn vertex(&self, c: &Corner, p: [f32; 3], n: [f32; 3], colour: [f32; 3]) -> Vertex {
+        let mut v = [0.0; 16];
+        v[..3].copy_from_slice(&p);
+        v[3..6].copy_from_slice(&n);
+        v[6..9].copy_from_slice(&colour);
+        v[V_BITS] = (self.kind & 7) as f32;
+        v[10..12].copy_from_slice(&c.uv);
+        v[V_LAYER] = (self.kind >> 8) as f32;
+        v[V_AXES..].copy_from_slice(&self.axes.map(f32::from_bits));
+        v
+    }
 }
 
 /// The tables as they stand, read as the shader reads them.
@@ -235,24 +274,7 @@ impl Tables<'_> {
         let pose = self.pose(c.face).filter(|_| c.face != 0)?;
         let f = &self.faces[c.face as usize];
         let ob = &self.objects[f.object as usize];
-        let fixed = |colour| match ob[3] & LIT {
-            0 => colour,
-            _ => tinted(colour),
-        };
-        let colour = match f.kind >> 3 & 3 {
-            OWN => [ob[0], ob[1], ob[2]].map(f32::from_bits),
-            WHITE => fixed([1.0; 3]),
-            _ => fixed(MIRROR_GLASS),
-        };
-        let mut v = [0.0; 16];
-        v[..3].copy_from_slice(&pose.point(c.pos));
-        v[3..6].copy_from_slice(&pose.normal(f.normal));
-        v[6..9].copy_from_slice(&colour);
-        v[V_BITS] = (f.kind & 7) as f32;
-        v[10..12].copy_from_slice(&c.uv);
-        v[V_LAYER] = (f.kind >> 8) as f32;
-        v[V_AXES..].copy_from_slice(&f.axes.map(f32::from_bits));
-        Some(v)
+        Some(f.vertex(c, pose.point(c.pos), pose.normal(f.normal), f.colour(*ob)))
     }
 
     /// Whether corner `at` is a mirror's.

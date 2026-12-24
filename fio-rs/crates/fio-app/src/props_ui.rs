@@ -18,7 +18,7 @@ use fio_app::props::{self, BrushTab, Row};
 use fio_editor::Command;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
-use fio_world::ObjectRef;
+use fio_world::{Kind, ObjectRef};
 
 const NAME_BORDER: Color32 = Color32::from_rgb(0x8B, 0x5A, 0xC2);
 const NAME_FOCUS: Color32 = Color32::from_rgb(0xA8, 0x75, 0xD6);
@@ -100,7 +100,12 @@ enum Edit {
     /// A brush's edit whose keys do not all go alike: it becomes `record`;
     /// `keys` go on to the selected brushes that have them, `colour` to all
     /// that take one.
-    Keys { label: String, record: Map, keys: Vec<(String, Value)>, colour: Option<Value> },
+    Keys {
+        label: String,
+        record: Map,
+        keys: Vec<(String, Value)>,
+        colour: Option<Value>,
+    },
     Refused(String),
 }
 
@@ -113,7 +118,11 @@ impl App {
             if self.terrain_page(ui) {
                 return;
             }
-            ui.label(if self.ed.selection.is_empty() { "Nothing selected" } else { "?" });
+            ui.label(if self.ed.selection.is_empty() {
+                "Nothing selected"
+            } else {
+                "?"
+            });
             return;
         };
         // In Play the page only shows, live values and all.
@@ -136,7 +145,11 @@ impl App {
         let mut solid = None;
         if matches!(o, ObjectRef::Brush(_)) {
             if let Some(b) = self.page.brush.take() {
-                solid = if playing { None } else { self.solid_tool_section(ui, &b) };
+                solid = if playing {
+                    None
+                } else {
+                    self.solid_tool_section(ui, &b)
+                };
                 self.page.brush = Some(b);
             }
         }
@@ -148,7 +161,13 @@ impl App {
         ui.add_space(6.0);
         let tab = self.page.tab;
         // A Prop's Collision rows, as its working copy has it now.
-        if let (ObjectRef::Thing(h), true) = (o, matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics)) {
+        if let (ObjectRef::Thing(h), true) = (
+            o,
+            matches!(
+                props::class_of(&self.page.kind),
+                props::Class::Prop | props::Class::PropPhysics
+            ),
+        ) {
             if let Some(p) = self.page.brush.take() {
                 self.page.form.collision = self.collision_rows(h, &p);
                 self.page.brush = Some(p);
@@ -165,14 +184,21 @@ impl App {
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
-                if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.to_light_volume), o) {
+                if let (true, ObjectRef::Brush(h)) =
+                    (std::mem::take(&mut self.page.to_light_volume), o)
+                {
                     return self.light_volume_from_brush(h);
                 }
                 self.mirror_rows(ui, o);
                 self.gui_rows(ui, o);
             }
             (ObjectRef::Brush(_), _) if tab != "I/O" => {
-                let kind = self.page.tabs.iter().position(|t| *t == tab).and_then(|i| self.page.kinds.get(i).copied());
+                let kind = self
+                    .page
+                    .tabs
+                    .iter()
+                    .position(|t| *t == tab)
+                    .and_then(|i| self.page.kinds.get(i).copied());
                 if let (Some(kind), Some(b)) = (kind, self.page.brush.as_mut()) {
                     if let Some(fields) = fio_app::forms::tab_fields(kind, b) {
                         for why in crate::forms_ui::draw(ui, tab, fields, b, &mut self.page.form) {
@@ -184,13 +210,21 @@ impl App {
             (_, "I/O") => {
                 for e in crate::io_ui::draw(ui, &mut self.page.io, &self.ed.world) {
                     match e {
-                        crate::io_ui::IoEdit::Enabled(on) => edits.push(Edit::Prop("io_enabled".into(), Value::Bool(on))),
+                        crate::io_ui::IoEdit::Enabled(on) => {
+                            edits.push(Edit::Prop("io_enabled".into(), Value::Bool(on)))
+                        }
                         crate::io_ui::IoEdit::Apply(c) => self.cmds.push(c),
                     }
                 }
             }
             (ObjectRef::Thing(_), _) if self.page.thing_tabs.iter().any(|(t, _)| *t == tab) => {
-                let fields = self.page.thing_tabs.iter().find(|(t, _)| *t == tab).map(|(_, f)| *f).unwrap_or(&[]);
+                let fields = self
+                    .page
+                    .thing_tabs
+                    .iter()
+                    .find(|(t, _)| *t == tab)
+                    .map(|(_, f)| *f)
+                    .unwrap_or(&[]);
                 if let Some(p) = self.page.brush.as_mut() {
                     crate::forms_ui::draw(ui, tab, fields, p, &mut self.page.form);
                 }
@@ -202,10 +236,19 @@ impl App {
                         crate::forms_ui::draw(ui, "before", before, p, &mut self.page.form);
                     }
                 }
-                let prop = matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics);
+                let prop = matches!(
+                    props::class_of(&self.page.kind),
+                    props::Class::Prop | props::Class::PropPhysics
+                );
                 if tab == "General" && prop && self.ui.settings.plugins.on(fio_app::plugins::TIDY) {
                     if let Some(p) = self.page.brush.as_mut() {
-                        crate::forms_ui::draw(ui, "tidy", fio_app::plugins::TIDY_PROP, p, &mut self.page.form);
+                        crate::forms_ui::draw(
+                            ui,
+                            "tidy",
+                            fio_app::plugins::TIDY_PROP,
+                            p,
+                            &mut self.page.form,
+                        );
                     }
                 }
                 let mut rows = std::mem::take(&mut self.page.rows);
@@ -214,17 +257,28 @@ impl App {
                     let mut rest: &mut [props::Row] = r;
                     let mut part = 0;
                     while !rest.is_empty() {
-                        let at = rest.iter().position(|row| fio_app::forms::row_fields(&self.page.kind, row.key()).is_some());
+                        let at = rest.iter().position(|row| {
+                            fio_app::forms::row_fields(&self.page.kind, row.key()).is_some()
+                        });
                         let (head, tail) = rest.split_at_mut(at.unwrap_or(rest.len()));
                         if !head.is_empty() {
                             form(ui, ("rows", tab, part), head, &mut edits);
                         }
                         part += 1;
-                        let Some((widget, tail)) = tail.split_first_mut() else { break };
-                        if let (Some(fields), Some(p)) =
-                            (fio_app::forms::row_fields(&self.page.kind, widget.key()), self.page.brush.as_mut())
-                        {
-                            crate::forms_ui::draw(ui, &format!("row{part}"), fields, p, &mut self.page.form);
+                        let Some((widget, tail)) = tail.split_first_mut() else {
+                            break;
+                        };
+                        if let (Some(fields), Some(p)) = (
+                            fio_app::forms::row_fields(&self.page.kind, widget.key()),
+                            self.page.brush.as_mut(),
+                        ) {
+                            crate::forms_ui::draw(
+                                ui,
+                                &format!("row{part}"),
+                                fields,
+                                p,
+                                &mut self.page.form,
+                            );
                         }
                         rest = tail;
                     }
@@ -285,17 +339,18 @@ impl App {
         // "Select ->": the portal of that name.
         if let Some(name) = self.page.form.select.take() {
             let w = &self.ed.world;
-            let found = (0..w.things.len()).find(|&r| {
-                props::class_of(&w.things.kind[r]) == props::Class::Portal
-                    && !name.is_empty()
+            let found = w.things.of_kind(Kind::Portal).find(|&r| {
+                !name.is_empty()
                     && w.things.props[r].get("name").map(py_str).as_deref() == Some(name.as_str())
             });
             if let Some(r) = found {
-                self.cmds.push(Command::Select(vec![ObjectRef::Thing(w.things.handle(r))]));
+                self.cmds
+                    .push(Command::Select(vec![ObjectRef::Thing(w.things.handle(r))]));
             }
         }
         // The working copy's changes, once a gesture has ended.
-        let idle = !ui.input(|i| i.pointer.any_down()) && ui.ctx().memory(|m| m.focused().is_none());
+        let idle =
+            !ui.input(|i| i.pointer.any_down()) && ui.ctx().memory(|m| m.focused().is_none());
         if idle {
             if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
                 if w != base {
@@ -303,10 +358,17 @@ impl App {
                     // its size too) go to the rest of the selection key by key.
                     let several = matches!(changes(base, w), Edit::Record(..));
                     let prop = matches!(o, ObjectRef::Thing(_))
-                        && (several || matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics));
+                        && (several
+                            || matches!(
+                                props::class_of(&self.page.kind),
+                                props::Class::Prop | props::Class::PropPhysics
+                            ));
                     let e = if prop {
-                        let changed: Vec<String> =
-                            w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.to_string()).collect();
+                        let changed: Vec<String> = w
+                            .iter()
+                            .filter(|(k, v)| base.get(k.as_str()) != Some(*v))
+                            .map(|(k, _)| k.to_string())
+                            .collect();
                         let component = self
                             .page
                             .form
@@ -321,11 +383,15 @@ impl App {
                             component,
                             collection: self.page.form.collection,
                         }
-                    } else if let Some(e) = brush_keys(base, w, &self.page.form.own).filter(|_| matches!(o, ObjectRef::Brush(_))) {
+                    } else if let Some(e) = brush_keys(base, w, &self.page.form.own)
+                        .filter(|_| matches!(o, ObjectRef::Brush(_)))
+                    {
                         e
                     } else {
                         let mut e = changes(base, w);
-                        if let (Edit::Prop(key, value), Some((k, i))) = (&e, self.page.form.component) {
+                        if let (Edit::Prop(key, value), Some((k, i))) =
+                            (&e, self.page.form.component)
+                        {
                             if key == k {
                                 e = Edit::Component(key.clone(), i, value.clone());
                             }
@@ -343,9 +409,14 @@ impl App {
         use crate::collision_ui::SolidAction;
         let mut piece = None;
         match solid {
-            Some(SolidAction::Blocks(list)) => edits.push(Edit::Prop(fio_geometry::kinds::CLIP_FILTERS_KEY.into(), list)),
+            Some(SolidAction::Blocks(list)) => edits.push(Edit::Prop(
+                fio_geometry::kinds::CLIP_FILTERS_KEY.into(),
+                list,
+            )),
             Some(SolidAction::Piece(owner, action)) => piece = Some((owner, action)),
-            Some(SolidAction::SelectModel(owner)) => self.cmds.push(Command::Select(vec![ObjectRef::Thing(owner)])),
+            Some(SolidAction::SelectModel(owner)) => self
+                .cmds
+                .push(Command::Select(vec![ObjectRef::Thing(owner)])),
             None => {}
         }
         self.apply_edits(o, edits);
@@ -362,8 +433,18 @@ impl App {
     /// (not while a field is being typed in, unless the object changed).
     fn refresh_page(&mut self, focus_free: bool) {
         let rev_of = |app: &App, o: ObjectRef| match o {
-            ObjectRef::Brush(h) => app.ed.world.brushes.row(h).map(|r| app.ed.world.brushes.revision[r]),
-            ObjectRef::Thing(h) => app.ed.world.things.row(h).map(|r| app.ed.world.things.revision[r]),
+            ObjectRef::Brush(h) => app
+                .ed
+                .world
+                .brushes
+                .row(h)
+                .map(|r| app.ed.world.brushes.revision[r]),
+            ObjectRef::Thing(h) => app
+                .ed
+                .world
+                .things
+                .row(h)
+                .map(|r| app.ed.world.things.revision[r]),
         };
         let target = self.ed.primary().and_then(|o| Some((o, rev_of(self, o)?)));
         let new_object = target.map(|t| t.0) != self.page.target.map(|t| t.0);
@@ -383,7 +464,6 @@ impl App {
             other_open: self.page.other_open,
             ..Default::default()
         };
-        let edits = self.edits_applied;
         page.form.live = live;
         match target {
             None => {}
@@ -397,7 +477,10 @@ impl App {
                 page.form.hurt_before = self.page.form.hurt_before.filter(|_| keep_tab);
                 let tabs = props::brush_tabs(&b);
                 page.tabs = tabs.iter().map(|t| t.title()).collect();
-                if tabs.iter().any(|t| matches!(t, BrushTab::Trigger | BrushTab::Mover)) {
+                if tabs
+                    .iter()
+                    .any(|t| matches!(t, BrushTab::Trigger | BrushTab::Mover))
+                {
                     page.form.path_nodes = fio_app::forms::path_nodes(w);
                 }
                 page.kinds = tabs;
@@ -406,7 +489,7 @@ impl App {
                 }
                 page.base = Some(b.clone());
                 page.brush = Some(b);
-                page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
+                page.targeted = targeted_text(self.targets.sources(&mut self.ed.world, o));
             }
             Some((o @ ObjectRef::Thing(h), _)) => {
                 let w = &self.ed.world;
@@ -444,20 +527,39 @@ impl App {
                     page.form.customise = self.page.form.customise.take();
                 }
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
-                    page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
+                    page.form.lists = fio_app::forms::Lists::of(
+                        w,
+                        &self.root,
+                        class == props::Class::LogicCamera,
+                    );
                     if class == props::Class::Monster {
-                        page.form.lists.meshes = self.nav_doc().meshes.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
+                        page.form.lists.meshes = self
+                            .nav_doc()
+                            .meshes
+                            .iter()
+                            .map(|m| (m.id.clone(), m.name.clone()))
+                            .collect();
                     }
                     if class == props::Class::LogicSpawner {
                         page.form.lists.places = fio_app::forms::Lists::places(w);
                         page.form.lists.tidy = self.ui.settings.plugins.on(fio_app::plugins::TIDY);
                     }
                 }
-                page.form.flames = self.ed.fire_spawner(h).and_then(|s| w.things.row(s)).map(|r| {
-                    let p = &w.things.props[r];
-                    let fire = p.get("spawn_properties").and_then(|v| v.get("fire_texture")).map(py_str);
-                    (p.get("name").map(py_str).unwrap_or_default(), fire.unwrap_or_default())
-                });
+                page.form.flames = self
+                    .ed
+                    .fire_spawner(h)
+                    .and_then(|s| w.things.row(s))
+                    .map(|r| {
+                        let p = &w.things.props[r];
+                        let fire = p
+                            .get("spawn_properties")
+                            .and_then(|v| v.get("fire_texture"))
+                            .map(py_str);
+                        (
+                            p.get("name").map(py_str).unwrap_or_default(),
+                            fire.unwrap_or_default(),
+                        )
+                    });
                 page.form.primary_start = self.ed.primary_start() == Some(h);
                 page.form.hd_sky = page.form.primary_start.then(|| {
                     let mut set = fio_json::Map::new();
@@ -470,15 +572,25 @@ impl App {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
                 if class == props::Class::Portal {
-                    page.form.portals = (0..w.things.len())
-                        .filter(|&o| o != r && props::class_of(&w.things.kind[o]) == props::Class::Portal)
-                        .map(|o| w.things.props[o].get("name").map(py_str).unwrap_or_default())
+                    page.form.portals = (w.things.of_kind(Kind::Portal))
+                        .filter(|&o| o != r)
+                        .map(|o| {
+                            w.things.props[o]
+                                .get("name")
+                                .map(py_str)
+                                .unwrap_or_default()
+                        })
                         .collect();
                 }
                 page.base = Some(p.clone());
                 page.brush = Some(p.clone());
-                let ported = (props::token(&kind) == "effect" || !fio_app::forms::thing_groups(&kind).is_empty()) && !props::has_unported_groups(class);
-                if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
+                let ported = (props::token(&kind) == "effect"
+                    || !fio_app::forms::thing_groups(&kind).is_empty())
+                    && !props::has_unported_groups(class);
+                if !ported
+                    && (props::has_unported_groups(class)
+                        || props::primary_properties(&kind).is_empty())
+                {
                     let mut grouped = Vec::new();
                     fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);
                     fio_app::forms::keys_of(before, &mut grouped);
@@ -497,13 +609,17 @@ impl App {
                     }
                 }
                 // `etype in IO_REGISTRY`.
-                let etype = fio_logic::manager::entity_type_for_io(Some(fio_logic::manager::EntityKind::Thing), Some(p), None);
+                let etype = fio_logic::manager::entity_type_for_io(
+                    Some(fio_logic::manager::EntityKind::Thing),
+                    Some(p),
+                    None,
+                );
                 if !etype.is_empty() && io_registry().is_registered_type(&etype) {
                     page.tabs.push("I/O");
                     page.io = crate::io_ui::IoTab::build(w, o);
                 }
                 page.kind = kind;
-                page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
+                page.targeted = targeted_text(self.targets.sources(&mut self.ed.world, o));
             }
         }
         page.tab = if keep_tab && page.tabs.contains(&self.page.tab) {
@@ -526,7 +642,14 @@ impl App {
         let banner = ui.painter().add(egui::Shape::Noop);
         ui.add_space(BANNER_PAD);
         let row = ui.horizontal(|ui| {
-            ui.add_sized(vec2(label_w, 26.0), egui::Label::new(egui::RichText::new("Name:").strong().color(Color32::from_gray(0xe0))));
+            ui.add_sized(
+                vec2(label_w, 26.0),
+                egui::Label::new(
+                    egui::RichText::new("Name:")
+                        .strong()
+                        .color(Color32::from_gray(0xe0)),
+                ),
+            );
             let id = ui.make_persistent_id("page-name");
             let focused = ui.memory(|m| m.has_focus(id));
             let field_w = (width - label_w - 32.0 - 16.0).max(60.0);
@@ -534,12 +657,24 @@ impl App {
                 .id(id)
                 .hint_text("Enter name...")
                 .text_color(Color32::WHITE)
-                .background_color(if focused { Color32::from_rgb(0x7B, 0x4A, 0xB9) } else { NAME_FILL })
+                .background_color(if focused {
+                    Color32::from_rgb(0x7B, 0x4A, 0xB9)
+                } else {
+                    NAME_FILL
+                })
                 .desired_width(field_w);
             let r = ui.add(edit);
-            ui.painter().rect_stroke(r.rect, 0.0, Stroke::new(2.0, if focused { NAME_FOCUS } else { NAME_BORDER }), StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                r.rect,
+                0.0,
+                Stroke::new(2.0, if focused { NAME_FOCUS } else { NAME_BORDER }),
+                StrokeKind::Inside,
+            );
             if r.lost_focus() {
-                edits.push(Edit::Prop("name".into(), Value::Str(self.page.name.clone())));
+                edits.push(Edit::Prop(
+                    "name".into(),
+                    Value::Str(self.page.name.clone()),
+                ));
             }
             let (br, b) = ui.allocate_exact_size(vec2(32.0, r.rect.height()), Sense::click());
             let fill = if b.is_pointer_button_down_on() {
@@ -550,18 +685,42 @@ impl App {
                 NAME_FILL
             };
             ui.painter().rect_filled(br, 0.0, fill);
-            ui.painter().rect_stroke(br, 0.0, Stroke::new(2.0, if b.hovered() { NAME_FOCUS } else { NAME_BORDER }), StrokeKind::Inside);
-            ui.painter().text(br.center(), Align2::CENTER_CENTER, "ID", crate::qt::font(ui), Color32::WHITE);
+            ui.painter().rect_stroke(
+                br,
+                0.0,
+                Stroke::new(2.0, if b.hovered() { NAME_FOCUS } else { NAME_BORDER }),
+                StrokeKind::Inside,
+            );
+            ui.painter().text(
+                br.center(),
+                Align2::CENTER_CENTER,
+                "ID",
+                crate::qt::font(ui),
+                Color32::WHITE,
+            );
             if b.on_hover_text("Show/hide UUID").clicked() {
                 self.page.show_id = !self.page.show_id;
             }
         });
-        let across = egui::Rect::from_x_y_ranges(row.response.rect.left() - BANNER_PAD..=ui.clip_rect().right(), row.response.rect.expand(BANNER_PAD).y_range());
-        ui.painter().set(banner, egui::Shape::rect_filled(across, 0.0, Color32::from_black_alpha(75)));
+        let across = egui::Rect::from_x_y_ranges(
+            row.response.rect.left() - BANNER_PAD..=ui.clip_rect().right(),
+            row.response.rect.expand(BANNER_PAD).y_range(),
+        );
+        ui.painter().set(
+            banner,
+            egui::Shape::rect_filled(across, 0.0, Color32::from_black_alpha(75)),
+        );
         ui.add_space(BANNER_PAD);
         if self.page.show_id {
             ui.horizontal(|ui| {
-                ui.add_sized(vec2(label_w, 26.0), egui::Label::new(egui::RichText::new("UUID:").strong().color(Color32::from_gray(0xe0))));
+                ui.add_sized(
+                    vec2(label_w, 26.0),
+                    egui::Label::new(
+                        egui::RichText::new("UUID:")
+                            .strong()
+                            .color(Color32::from_gray(0xe0)),
+                    ),
+                );
                 let mut text = self.page.uuid.clone();
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut text)
@@ -571,13 +730,20 @@ impl App {
                         .margin(vec2(6.0, 6.0))
                         .desired_width((width - label_w - 12.0).max(60.0)),
                 );
-                ui.painter().rect_stroke(r.rect, 0.0, Stroke::new(2.0, NAME_BORDER), StrokeKind::Inside);
+                ui.painter().rect_stroke(
+                    r.rect,
+                    0.0,
+                    Stroke::new(2.0, NAME_BORDER),
+                    StrokeKind::Inside,
+                );
             });
         }
         if !self.page.targeted.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_sized(vec2(label_w, 22.0), egui::Label::new("Targeted by:"));
-                let text = egui::RichText::new(&self.page.targeted).strong().color(TARGET_TEXT);
+                let text = egui::RichText::new(&self.page.targeted)
+                    .strong()
+                    .color(TARGET_TEXT);
                 egui::Frame::NONE
                     .fill(TARGET_FILL)
                     .stroke(Stroke::new(1.0, TARGET_BORDER))
@@ -606,18 +772,32 @@ impl App {
                 self.page.tab = t;
             }
             let sel = self.page.tab == t;
-            let fill = if sel { ORANGE } else if resp.hovered() { TAB_HOVER } else { TAB_FILL };
+            let fill = if sel {
+                ORANGE
+            } else if resp.hovered() {
+                TAB_HOVER
+            } else {
+                TAB_FILL
+            };
             ui.painter().rect_filled(r, 0.0, fill);
-            ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, TAB_BORDER), StrokeKind::Inside);
-            let colour = if sel { Color32::WHITE } else { Color32::from_gray(0xcc) };
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, t, f.clone(), colour);
+            ui.painter()
+                .rect_stroke(r, 0.0, Stroke::new(1.0, TAB_BORDER), StrokeKind::Inside);
+            let colour = if sel {
+                Color32::WHITE
+            } else {
+                Color32::from_gray(0xcc)
+            };
+            ui.painter()
+                .text(r.center(), Align2::CENTER_CENTER, t, f.clone(), colour);
             x += w;
         }
     }
 
     /// A brush's General tab: the Brush Type group (or a curve's own row).
     fn general_tab(&mut self, ui: &mut egui::Ui, edits: &mut Vec<Edit>) {
-        let Some(b) = self.page.brush.clone() else { return };
+        let Some(b) = self.page.brush.clone() else {
+            return;
+        };
         let locked = b.get("lock").is_some_and(Value::truthy);
         if self.page.curve {
             ui.horizontal(|ui| {
@@ -644,42 +824,64 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label("Shader:");
                 let current = props::shader_of(&b);
-                let mut idx = props::SHADERS.iter().position(|s| *s == current).unwrap_or(0);
+                let mut idx = props::SHADERS
+                    .iter()
+                    .position(|s| *s == current)
+                    .unwrap_or(0);
                 let enabled = props::shader_enabled(&b);
                 let (r, _) = ui.allocate_exact_size(vec2(130.0, 26.0), Sense::hover());
                 let changed = ui
-                    .add_enabled_ui(enabled, |ui| crate::qt::combo(ui, r, ui.make_persistent_id("shader"), &mut idx, &props::SHADERS))
+                    .add_enabled_ui(enabled, |ui| {
+                        crate::qt::combo(
+                            ui,
+                            r,
+                            ui.make_persistent_id("shader"),
+                            &mut idx,
+                            &props::SHADERS,
+                        )
+                    })
                     .inner;
                 if changed {
                     match props::set_shader(&b, props::SHADERS[idx]) {
                         Ok(rec) => {
                             let to = (idx > 0).then_some("Shader");
-                            edits.push(Edit::Record(format!("Shader {}", props::SHADERS[idx]), rec, to));
+                            edits.push(Edit::Record(
+                                format!("Shader {}", props::SHADERS[idx]),
+                                rec,
+                                to,
+                            ));
                         }
                         Err(e) => edits.push(Edit::Refused(e)),
                     }
                 }
                 ui.add_space(12.0);
-                if check(ui, "Lock", locked, true).on_hover_text("Prevent selection/editing").clicked() {
+                if check(ui, "Lock", locked, true)
+                    .on_hover_text("Prevent selection/editing")
+                    .clicked()
+                {
                     edits.push(Edit::Prop("lock".into(), Value::Bool(!locked)));
                 }
             });
             section(ui, "Behaviours");
-            egui::Grid::new("behaviours").num_columns(2).spacing(vec2(28.0, 6.0)).show(ui, |ui| {
-                for (i, (key, label, tip)) in props::BEHAVIOURS.iter().enumerate() {
-                    let on = props::behaviour_on(&b, key);
-                    let enabled = props::behaviour_enabled(&b, key);
-                    let hit = check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled;
-                    if hit && *key == "is_light_volume" {
-                        self.page.to_light_volume = true;
-                    } else if hit {
-                        edits.push(self.behaviour(&b, key, !on));
+            egui::Grid::new("behaviours")
+                .num_columns(2)
+                .spacing(vec2(28.0, 6.0))
+                .show(ui, |ui| {
+                    for (i, (key, label, tip)) in props::BEHAVIOURS.iter().enumerate() {
+                        let on = props::behaviour_on(&b, key);
+                        let enabled = props::behaviour_enabled(&b, key);
+                        let hit =
+                            check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled;
+                        if hit && *key == "is_light_volume" {
+                            self.page.to_light_volume = true;
+                        } else if hit {
+                            edits.push(self.behaviour(&b, key, !on));
+                        }
+                        if i % 2 == 1 {
+                            ui.end_row();
+                        }
                     }
-                    if i % 2 == 1 {
-                        ui.end_row();
-                    }
-                }
-            });
+                });
         });
     }
 
@@ -688,7 +890,15 @@ impl App {
         use fio_app::brush_groups::{second_mover, MAX_MOVERS_MESSAGE};
         let moves = on && matches!(key, "is_mover" | "is_door");
         match props::set_behaviour(b, key, on) {
-            Ok(_) if moves && self.page.target.is_some_and(|(o, _)| second_mover(&self.ed.world, o)) => Edit::Refused(MAX_MOVERS_MESSAGE.into()),
+            Ok(_)
+                if moves
+                    && self
+                        .page
+                        .target
+                        .is_some_and(|(o, _)| second_mover(&self.ed.world, o)) =>
+            {
+                Edit::Refused(MAX_MOVERS_MESSAGE.into())
+            }
             Ok(rec) => {
                 let to = match (key, on) {
                     ("is_trigger", true) => Some("Trigger"),
@@ -707,7 +917,11 @@ impl App {
     /// A LogicState's values in Play (`_runtime_data`).
     fn live_state(&mut self, o: ObjectRef) -> Option<fio_logic::values::StateMap> {
         let ObjectRef::Thing(h) = o else { return None };
-        let state = |app: &App| app.ed.world.things.row(h).is_some_and(|r| props::class_of(&app.ed.world.things.kind[r]) == props::Class::LogicState);
+        let state = |app: &App| {
+            app.ed.world.things.row(h).is_some_and(|r| {
+                props::class_of(&app.ed.world.things.kind[r]) == props::Class::LogicState
+            })
+        };
         if !self.playing() || !state(self) {
             return None;
         }
@@ -722,14 +936,24 @@ impl App {
             match e {
                 Edit::Prop(key, value) => {
                     let mut targets = vec![o];
-                    targets.extend(props::shared_targets(&self.ed.world, &self.ed.selection, o, &key));
+                    targets.extend(props::shared_targets(
+                        &self.ed.world,
+                        &self.ed.selection,
+                        o,
+                        &key,
+                    ));
                     let mut cmds = Vec::new();
                     let fill = self.big_world_terrain(o, &key, &value);
                     for t in targets {
-                        let unchanged = match t {
-                            ObjectRef::Brush(h) => self.ed.world.brushes.row(h).map(|r| self.ed.world.brushes.records[r].get(&key) == Some(&value)),
-                            ObjectRef::Thing(h) => self.ed.world.things.row(h).map(|r| self.ed.world.things.props[r].get(&key) == Some(&value)),
-                        };
+                        let unchanged =
+                            match t {
+                                ObjectRef::Brush(h) => self.ed.world.brushes.row(h).map(|r| {
+                                    self.ed.world.brushes.records[r].get(&key) == Some(&value)
+                                }),
+                                ObjectRef::Thing(h) => self.ed.world.things.row(h).map(|r| {
+                                    self.ed.world.things.props[r].get(&key) == Some(&value)
+                                }),
+                            };
                         if unchanged != Some(false) {
                             continue;
                         }
@@ -737,15 +961,26 @@ impl App {
                         let (key, value) = (key.clone(), value.clone());
                         cmds.push(match t {
                             ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value },
-                            ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value },
+                            ObjectRef::Thing(thing) => {
+                                Command::SetThingProperty { thing, key, value }
+                            }
                         });
                     }
                     if key == "water_high_quality" {
-                        let waters: Vec<_> = cmds.iter().filter_map(|c| match c {
-                            Command::SetBrushField { brush, .. } => Some(ObjectRef::Brush(*brush)),
-                            _ => None,
-                        }).collect();
-                        cmds.extend(waters.into_iter().filter_map(|w| self.goes_with(w, &key, &value)));
+                        let waters: Vec<_> = cmds
+                            .iter()
+                            .filter_map(|c| match c {
+                                Command::SetBrushField { brush, .. } => {
+                                    Some(ObjectRef::Brush(*brush))
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        cmds.extend(
+                            waters
+                                .into_iter()
+                                .filter_map(|w| self.goes_with(w, &key, &value)),
+                        );
                     }
                     cmds.extend(self.portal_sync(o, &key, &value));
                     let edited = !cmds.is_empty();
@@ -755,13 +990,21 @@ impl App {
                     match cmds.len() {
                         0 => {}
                         1 => self.cmds.push(cmds.pop().unwrap()),
-                        _ => self.cmds.push(Command::Together { label: format!("Set {key}"), commands: cmds }),
+                        _ => self.cmds.push(Command::Together {
+                            label: format!("Set {key}"),
+                            commands: cmds,
+                        }),
                     }
                     if edited && open {
                         self.open_terrain_editor();
                     }
                 }
-                Edit::Keys { label, record, keys, colour } => {
+                Edit::Keys {
+                    label,
+                    record,
+                    keys,
+                    colour,
+                } => {
                     let ObjectRef::Brush(brush) = o else { continue };
                     let w = &self.ed.world;
                     // The other selected brushes, each as the edit leaves it.
@@ -777,23 +1020,50 @@ impl App {
                         }
                     }
                     if let Some(c) = &colour {
-                        let brushes = self.ed.selection.iter().filter_map(|t| if let ObjectRef::Brush(h) = t { Some(*h) } else { None });
-                        others.extend(brushes.filter(|h| *h != brush).filter_map(|h| Some((h, fio_app::forms::recoloured(w.brushes.record(h)?, c)?))));
+                        let brushes = self.ed.selection.iter().filter_map(|t| {
+                            if let ObjectRef::Brush(h) = t {
+                                Some(*h)
+                            } else {
+                                None
+                            }
+                        });
+                        others.extend(brushes.filter(|h| *h != brush).filter_map(|h| {
+                            Some((h, fio_app::forms::recoloured(w.brushes.record(h)?, c)?))
+                        }));
                     }
                     others.retain(|(h, r)| w.brushes.record(*h) != Some(r));
-                    let mut cmds = vec![Command::SetBrushRecord { brush, label: label.clone(), record }];
-                    cmds.extend(others.into_iter().map(|(brush, record)| Command::SetBrushRecord { brush, label: label.clone(), record }));
+                    let mut cmds = vec![Command::SetBrushRecord {
+                        brush,
+                        label: label.clone(),
+                        record,
+                    }];
+                    cmds.extend(others.into_iter().map(|(brush, record)| {
+                        Command::SetBrushRecord {
+                            brush,
+                            label: label.clone(),
+                            record,
+                        }
+                    }));
                     match cmds.len() {
                         1 => self.cmds.push(cmds.pop().unwrap()),
-                        _ => self.cmds.push(Command::Together { label, commands: cmds }),
+                        _ => self.cmds.push(Command::Together {
+                            label,
+                            commands: cmds,
+                        }),
                     }
                 }
                 Edit::Component(key, i, value) => {
                     let mut cmds = Vec::new();
                     let w = &self.ed.world;
                     let own = |t: ObjectRef| match t {
-                        ObjectRef::Brush(h) => w.brushes.row(h).and_then(|r| w.brushes.records[r].get(&key).cloned()),
-                        ObjectRef::Thing(h) => w.things.row(h).and_then(|r| w.things.props[r].get(&key).cloned()),
+                        ObjectRef::Brush(h) => w
+                            .brushes
+                            .row(h)
+                            .and_then(|r| w.brushes.records[r].get(&key).cloned()),
+                        ObjectRef::Thing(h) => w
+                            .things
+                            .row(h)
+                            .and_then(|r| w.things.props[r].get(&key).cloned()),
                     };
                     let mut targets = vec![(o, value.clone())];
                     let element = value.as_array().and_then(|a| a.get(i)).cloned();
@@ -812,54 +1082,103 @@ impl App {
                         }
                         let key = key.clone();
                         cmds.push(match t {
-                            ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value: v },
-                            ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value: v },
+                            ObjectRef::Brush(brush) => Command::SetBrushField {
+                                brush,
+                                key,
+                                value: v,
+                            },
+                            ObjectRef::Thing(thing) => Command::SetThingProperty {
+                                thing,
+                                key,
+                                value: v,
+                            },
                         });
                     }
                     match cmds.len() {
                         0 => {}
                         1 => self.cmds.push(cmds.pop().unwrap()),
-                        _ => self.cmds.push(Command::Together { label: format!("Set {key}"), commands: cmds }),
+                        _ => self.cmds.push(Command::Together {
+                            label: format!("Set {key}"),
+                            commands: cmds,
+                        }),
                     }
                 }
                 Edit::Record(label, record, to) => match o {
                     ObjectRef::Brush(brush) => {
-                        self.cmds.push(Command::SetBrushRecord { brush, label, record });
+                        self.cmds.push(Command::SetBrushRecord {
+                            brush,
+                            label,
+                            record,
+                        });
                         self.page.next_tab = to;
                     }
-                    ObjectRef::Thing(thing) => self.cmds.push(Command::SetThingProps { thing, label, props: record }),
+                    ObjectRef::Thing(thing) => self.cmds.push(Command::SetThingProps {
+                        thing,
+                        label,
+                        props: record,
+                    }),
                 },
-                Edit::Shared { record, changed, removed, keys, component, collection } => {
+                Edit::Shared {
+                    record,
+                    changed,
+                    removed,
+                    keys,
+                    component,
+                    collection,
+                } => {
                     let ObjectRef::Thing(thing) = o else { continue };
-                    let label = format!("Set {}", changed.first().map(String::as_str).unwrap_or("properties"));
+                    let label = format!(
+                        "Set {}",
+                        changed.first().map(String::as_str).unwrap_or("properties")
+                    );
                     let mut cmds = Vec::new();
                     match (changed.as_slice(), removed) {
                         ([key], false) => {
                             let value = record.get(key).cloned().unwrap_or(Value::Null);
-                            cmds.push(Command::SetThingProperty { thing, key: key.clone(), value });
+                            cmds.push(Command::SetThingProperty {
+                                thing,
+                                key: key.clone(),
+                                value,
+                            });
                         }
-                        _ => cmds.push(Command::SetThingProps { thing, label: label.clone(), props: record }),
+                        _ => cmds.push(Command::SetThingProps {
+                            thing,
+                            label: label.clone(),
+                            props: record,
+                        }),
                     }
                     // The rest of the selection, each by its own rules.
                     let w = &self.ed.world;
                     if self.ed.selection.len() >= 2 {
                         for &t in &self.ed.selection {
                             let ObjectRef::Thing(h) = t else { continue };
-                            let Some(r) = w.things.row(h).filter(|_| t != o) else { continue };
+                            let Some(r) = w.things.row(h).filter(|_| t != o) else {
+                                continue;
+                            };
                             let before = &w.things.props[r];
                             let mut after = before.clone();
                             for (k, v) in &keys {
                                 let i = component.as_ref().filter(|(c, _)| c == k).map(|(_, i)| *i);
                                 fio_app::forms::share(&mut after, k, v, i, collection);
                             }
-                            for (k, v) in after.iter().filter(|(k, v)| before.get(k.as_str()) != Some(*v)) {
-                                cmds.push(Command::SetThingProperty { thing: h, key: k.to_string(), value: v.clone() });
+                            for (k, v) in after
+                                .iter()
+                                .filter(|(k, v)| before.get(k.as_str()) != Some(*v))
+                            {
+                                cmds.push(Command::SetThingProperty {
+                                    thing: h,
+                                    key: k.to_string(),
+                                    value: v.clone(),
+                                });
                             }
                         }
                     }
                     match cmds.len() {
                         1 => self.cmds.push(cmds.pop().unwrap()),
-                        _ => self.cmds.push(Command::Together { label, commands: cmds }),
+                        _ => self.cmds.push(Command::Together {
+                            label,
+                            commands: cmds,
+                        }),
                     }
                 }
                 Edit::Refused(why) => {
@@ -875,7 +1194,9 @@ impl App {
     /// A portal's Angle turns it: its drawing, its mark and Play read
     /// `rotation` first (`update_object_prop`, `_set_prop`).
     fn portal_turn(&self, o: ObjectRef, key: &str, value: &Value) -> Option<Command> {
-        let ObjectRef::Thing(thing) = o else { return None };
+        let ObjectRef::Thing(thing) = o else {
+            return None;
+        };
         let w = &self.ed.world;
         let row = w.things.row(thing).filter(|_| key == "angle")?;
         if props::class_of(&w.things.kind[row]) != props::Class::Portal {
@@ -883,7 +1204,11 @@ impl App {
         }
         let mut turn = w.things.props[row].get("rotation")?.as_array()?.clone();
         *turn.first_mut()? = Value::Float(value.as_f64()?);
-        Some(Command::SetThingProperty { thing, key: "rotation".into(), value: Value::Array(turn) })
+        Some(Command::SetThingProperty {
+            thing,
+            key: "rotation".into(),
+            value: Value::Array(turn),
+        })
     }
 
     /// Big World's "Fill world with terrain" on a map with none makes one,
@@ -894,19 +1219,42 @@ impl App {
         const NO: (Option<Command>, bool) = (None, false);
         let ObjectRef::Thing(h) = o else { return NO };
         let w = &self.ed.world;
-        let Some(row) = w.things.row(h) else { return NO };
-        let ours = matches!(props::token(&w.things.kind[row]).as_str(), "bigworld" | "bigworldsettings");
-        if !ours || self.playing() || !matches!(key, "terrain_fill" | "terrain_infinite" | "enabled" | "terrain_stream_radius") {
+        let Some(row) = w.things.row(h) else {
+            return NO;
+        };
+        let ours = matches!(
+            props::token(&w.things.kind[row]).as_str(),
+            "bigworld" | "bigworldsettings"
+        );
+        if !ours
+            || self.playing()
+            || !matches!(
+                key,
+                "terrain_fill" | "terrain_infinite" | "enabled" | "terrain_stream_radius"
+            )
+        {
             return NO;
         }
         let p = &w.things.props[row];
-        let on = |k: &str, default| if k == key { value.truthy() } else { fio_app::forms::flag(p, k, default) };
+        let on = |k: &str, default| {
+            if k == key {
+                value.truthy()
+            } else {
+                fio_app::forms::flag(p, k, default)
+            }
+        };
         let there = !fio_sim::terrain::records(w).is_empty();
         let made = (!there && on("enabled", true) && on("terrain_fill", false))
             .then(|| edit::added(w, edit::new_terrain(&crate::terrain_edit_ui::new_id())).ok())
             .flatten()
-            .map(|list| Command::SetLevel { label: "Add Terrain".into(), values: edit::level_values(list), run: 0 });
-        let open = matches!(key, "terrain_fill" | "terrain_infinite") && value.truthy() && (there || made.is_some());
+            .map(|list| Command::SetLevel {
+                label: "Add Terrain".into(),
+                values: edit::level_values(list),
+                run: 0,
+            });
+        let open = matches!(key, "terrain_fill" | "terrain_infinite")
+            && value.truthy()
+            && (there || made.is_some());
         (made, open)
     }
 
@@ -914,19 +1262,39 @@ impl App {
     /// portal's new link (`sync_group_to`) or its Active
     /// (`set_group_active`) brings the rest of its group along.
     fn portal_sync(&self, o: ObjectRef, key: &str, value: &Value) -> Vec<Command> {
-        let ObjectRef::Thing(h) = o else { return Vec::new() };
+        let ObjectRef::Thing(h) = o else {
+            return Vec::new();
+        };
         let w = &self.ed.world;
-        let Some(row) = w.things.row(h) else { return Vec::new() };
-        if props::class_of(&w.things.kind[row]) != props::Class::Portal || !matches!(key, "portal_target" | "active") {
+        let Some(row) = w.things.row(h) else {
+            return Vec::new();
+        };
+        if props::class_of(&w.things.kind[row]) != props::Class::Portal
+            || !matches!(key, "portal_target" | "active")
+        {
             return Vec::new();
         }
         let p = &w.things.props[row];
-        let target = if key == "portal_target" { py_str(value) } else { fio_app::forms::text_of(p, "portal_target", "") };
-        let active = if key == "active" { value.truthy() } else { fio_app::forms::flag(p, "active", true) };
+        let target = if key == "portal_target" {
+            py_str(value)
+        } else {
+            fio_app::forms::text_of(p, "portal_target", "")
+        };
+        let active = if key == "active" {
+            value.truthy()
+        } else {
+            fio_app::forms::flag(p, "active", true)
+        };
         fio_app::forms::portal_group_with(w, row, &target)
             .into_iter()
-            .filter(|&r| r != row && fio_app::forms::flag(&w.things.props[r], "active", true) != active)
-            .map(|r| Command::SetThingProperty { thing: w.things.handle(r), key: "active".into(), value: Value::Bool(active) })
+            .filter(|&r| {
+                r != row && fio_app::forms::flag(&w.things.props[r], "active", true) != active
+            })
+            .map(|r| Command::SetThingProperty {
+                thing: w.things.handle(r),
+                key: "active".into(),
+                value: Value::Bool(active),
+            })
             .collect()
     }
 }
@@ -941,19 +1309,41 @@ fn brush_keys(base: &Map, w: &Map, own: &[&str]) -> Option<Edit> {
         Edit::Record(label, ..) => label,
         _ => return None,
     };
-    let colour = w.get("colour").filter(|c| !own.contains(&"colour") && (base.get("colour") != Some(*c) || base.contains_key("tint") && !w.contains_key("tint"))).cloned();
-    Some(Edit::Keys { label, record: w.clone(), keys, colour })
+    let colour = w
+        .get("colour")
+        .filter(|c| {
+            !own.contains(&"colour")
+                && (base.get("colour") != Some(*c)
+                    || base.contains_key("tint") && !w.contains_key("tint"))
+        })
+        .cloned();
+    Some(Edit::Keys {
+        label,
+        record: w.clone(),
+        keys,
+        colour,
+    })
 }
 
 /// What a brush's working copy changed: one key set is a property edit
 /// (shared with the rest of the selection, as `update_object_prop`); more,
 /// or a key taken off, the whole record.
 fn changes(base: &Map, w: &Map) -> Edit {
-    let set: Vec<&str> = w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.as_str()).collect();
+    let set: Vec<&str> = w
+        .iter()
+        .filter(|(k, v)| base.get(k.as_str()) != Some(*v))
+        .map(|(k, _)| k.as_str())
+        .collect();
     let removed = base.iter().any(|(k, _)| !w.contains_key(k.as_str()));
     match set.as_slice() {
-        [key] if !removed => Edit::Prop(key.to_string(), w.get(key).cloned().unwrap_or(Value::Null)),
-        _ => Edit::Record(format!("Edit {}", set.first().copied().unwrap_or("properties")), w.clone(), None),
+        [key] if !removed => {
+            Edit::Prop(key.to_string(), w.get(key).cloned().unwrap_or(Value::Null))
+        }
+        _ => Edit::Record(
+            format!("Edit {}", set.first().copied().unwrap_or("properties")),
+            w.clone(),
+            None,
+        ),
     }
 }
 
@@ -965,7 +1355,11 @@ pub(crate) fn io_registry() -> &'static fio_logic::registry::IoRegistry {
 
 /// "name (label), ..." as the green label shows it.
 fn targeted_text(sources: Vec<(String, String)>) -> String {
-    sources.iter().map(|(n, t)| format!("{n} ({t})")).collect::<Vec<_>>().join(", ")
+    sources
+        .iter()
+        .map(|(n, t)| format!("{n} ({t})"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Python's `_Style.CHECKBOX`: a 22 px square, orange when ticked; greyed
@@ -978,23 +1372,68 @@ pub(crate) const LABEL_W: f32 = 132.0;
 pub(crate) fn check(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> egui::Response {
     let f = crate::qt::font(ui);
     let tw = crate::qt::text_width(ui, label, &f);
-    let (r, resp) = ui.allocate_exact_size(vec2(22.0 + 6.0 + tw, 24.0), if enabled { Sense::click() } else { Sense::hover() });
+    let (r, resp) = ui.allocate_exact_size(
+        vec2(22.0 + 6.0 + tw, 24.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let bx = Rect::from_min_size(pos2(r.min.x, r.center().y - 11.0), vec2(22.0, 22.0));
     let (fill, border, text) = if !enabled {
-        (BOX_DISABLED, Color32::from_rgb(0x3a, 0x3a, 0x3a), TEXT_DISABLED)
+        (
+            BOX_DISABLED,
+            Color32::from_rgb(0x3a, 0x3a, 0x3a),
+            TEXT_DISABLED,
+        )
     } else {
-        (if on { ORANGE } else { BOX_OFF }, TAB_BORDER, Color32::from_gray(0xdd))
+        (
+            if on { ORANGE } else { BOX_OFF },
+            TAB_BORDER,
+            Color32::from_gray(0xdd),
+        )
     };
     let p = ui.painter();
     p.rect_filled(bx, 0.0, fill);
     p.rect_stroke(bx, 0.0, Stroke::new(1.0, border), StrokeKind::Inside);
     if on {
         let c = bx.center();
-        let pts = [c + vec2(-6.0, 0.0), c + vec2(-2.0, 5.0), c + vec2(7.0, -6.0)];
-        p.line_segment([pts[0], pts[1]], Stroke::new(2.5, if enabled { Color32::WHITE } else { TEXT_DISABLED }));
-        p.line_segment([pts[1], pts[2]], Stroke::new(2.5, if enabled { Color32::WHITE } else { TEXT_DISABLED }));
+        let pts = [
+            c + vec2(-6.0, 0.0),
+            c + vec2(-2.0, 5.0),
+            c + vec2(7.0, -6.0),
+        ];
+        p.line_segment(
+            [pts[0], pts[1]],
+            Stroke::new(
+                2.5,
+                if enabled {
+                    Color32::WHITE
+                } else {
+                    TEXT_DISABLED
+                },
+            ),
+        );
+        p.line_segment(
+            [pts[1], pts[2]],
+            Stroke::new(
+                2.5,
+                if enabled {
+                    Color32::WHITE
+                } else {
+                    TEXT_DISABLED
+                },
+            ),
+        );
     }
-    p.text(pos2(bx.max.x + 6.0, r.center().y), Align2::LEFT_CENTER, label, f, text);
+    p.text(
+        pos2(bx.max.x + 6.0, r.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        f,
+        text,
+    );
     resp
 }
 
@@ -1004,11 +1443,21 @@ pub(crate) fn group(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui:
 }
 
 /// `_Style.group_box(colour)`.
-pub(crate) fn group_in(ui: &mut egui::Ui, title: &str, colour: Color32, body: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn group_in(
+    ui: &mut egui::Ui,
+    title: &str,
+    colour: Color32,
+    body: impl FnOnce(&mut egui::Ui),
+) {
     ui.add_space(12.0);
     let out = egui::Frame::NONE
         .stroke(Stroke::new(1.0, colour))
-        .inner_margin(egui::Margin { left: 9, right: 9, top: 14, bottom: 9 })
+        .inner_margin(egui::Margin {
+            left: 9,
+            right: 9,
+            top: 14,
+            bottom: 9,
+        })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             body(ui)
@@ -1021,7 +1470,8 @@ pub(crate) fn group_in(ui: &mut egui::Ui, title: &str, colour: Color32, body: im
     }
     let t = Rect::from_min_size(pos2(r.min.x + 8.0, r.min.y - 8.0), vec2(tw + 8.0, 16.0));
     ui.painter().rect_filled(t, 0.0, GROUP_TITLE_FILL);
-    ui.painter().text(t.center(), Align2::CENTER_CENTER, title, f, colour);
+    ui.painter()
+        .text(t.center(), Align2::CENTER_CENTER, title, f, colour);
 }
 
 /// A collapsible section's header: a triangle (right closed, down open)
@@ -1032,75 +1482,137 @@ pub(crate) fn disclosure(ui: &mut egui::Ui, title: &str, open: bool) -> egui::Re
     let (r, resp) = ui.allocate_exact_size(vec2(16.0 + tw, 22.0), Sense::click());
     let c = pos2(r.min.x + 6.0, r.center().y);
     let pts = if open {
-        vec![c + vec2(-5.0, -3.0), c + vec2(5.0, -3.0), c + vec2(0.0, 4.0)]
+        vec![
+            c + vec2(-5.0, -3.0),
+            c + vec2(5.0, -3.0),
+            c + vec2(0.0, 4.0),
+        ]
     } else {
-        vec![c + vec2(-3.0, -5.0), c + vec2(4.0, 0.0), c + vec2(-3.0, 5.0)]
+        vec![
+            c + vec2(-3.0, -5.0),
+            c + vec2(4.0, 0.0),
+            c + vec2(-3.0, 5.0),
+        ]
     };
-    ui.painter().add(egui::Shape::convex_polygon(pts, ORANGE, Stroke::NONE));
-    ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, title, f, ORANGE);
+    ui.painter()
+        .add(egui::Shape::convex_polygon(pts, ORANGE, Stroke::NONE));
+    ui.painter().text(
+        pos2(r.min.x + 16.0, r.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        f,
+        ORANGE,
+    );
     resp
 }
 
 /// `_Style.SECTION`: an orange bold heading over an orange rule.
 pub(crate) fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(8.0);
-    let r = ui.add(egui::Label::new(egui::RichText::new(text).strong().color(ORANGE)));
+    let r = ui.add(egui::Label::new(
+        egui::RichText::new(text).strong().color(ORANGE),
+    ));
     let y = r.rect.max.y + 3.0;
-    ui.painter().line_segment([pos2(r.rect.min.x, y), pos2(ui.max_rect().max.x, y)], Stroke::new(1.0, ORANGE));
+    ui.painter().line_segment(
+        [pos2(r.rect.min.x, y), pos2(ui.max_rect().max.x, y)],
+        Stroke::new(1.0, ORANGE),
+    );
     ui.add_space(6.0);
 }
 
 /// A `QFormLayout` of rows: label, control. Edits are pushed as they end
 /// (a text field on losing focus; a number when its drag ends or it is typed).
-fn form(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, rows: &mut [Row], edits: &mut Vec<Edit>) {
-    egui::Grid::new(salt).num_columns(2).spacing(vec2(8.0, 4.0)).min_col_width(LABEL_W).show(ui, |ui| {
-        for row in rows.iter_mut() {
-            match row {
-                Row::Angle { key, index } => {
-                    ui.label("Angle:");
-                    let (r, _) = ui.allocate_exact_size(vec2(110.0, 26.0), Sense::hover());
-                    if crate::qt::combo(ui, r, ui.make_persistent_id(("angle", key.as_str())), index, &props::ANGLES) {
-                        edits.push(Edit::Prop(key.clone(), Value::Float(*index as f64 * 45.0)));
+fn form(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    rows: &mut [Row],
+    edits: &mut Vec<Edit>,
+) {
+    egui::Grid::new(salt)
+        .num_columns(2)
+        .spacing(vec2(8.0, 4.0))
+        .min_col_width(LABEL_W)
+        .show(ui, |ui| {
+            for row in rows.iter_mut() {
+                match row {
+                    Row::Angle { key, index } => {
+                        ui.label("Angle:");
+                        let (r, _) = ui.allocate_exact_size(vec2(110.0, 26.0), Sense::hover());
+                        if crate::qt::combo(
+                            ui,
+                            r,
+                            ui.make_persistent_id(("angle", key.as_str())),
+                            index,
+                            &props::ANGLES,
+                        ) {
+                            edits.push(Edit::Prop(key.clone(), Value::Float(*index as f64 * 45.0)));
+                        }
+                    }
+                    Row::Check { key, label, on } => {
+                        ui.label("");
+                        if check(ui, label, *on, true).clicked() {
+                            *on = !*on;
+                            edits.push(Edit::Prop(key.clone(), Value::Bool(*on)));
+                        }
+                    }
+                    Row::Int {
+                        key,
+                        label,
+                        value,
+                        min,
+                        max,
+                        step,
+                    } => {
+                        ui.label(format!("{label}:"));
+                        let r = ui.add(
+                            egui::DragValue::new(value)
+                                .range(*min..=*max)
+                                .speed(*step as f64 * 0.25),
+                        );
+                        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                            edits.push(Edit::Prop(key.clone(), Value::Int(*value)));
+                        }
+                    }
+                    Row::Float {
+                        key,
+                        label,
+                        value,
+                        min,
+                        max,
+                        step,
+                        decimals,
+                    } => {
+                        ui.label(format!("{label}:"));
+                        let r = ui.add(
+                            egui::DragValue::new(value)
+                                .range(*min..=*max)
+                                .speed(*step * 0.25)
+                                .fixed_decimals(*decimals),
+                        );
+                        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                            edits.push(Edit::Prop(key.clone(), Value::Float(*value)));
+                        }
+                    }
+                    Row::Text { key, label, text } => {
+                        ui.label(format!("{label}:"));
+                        let r = ui.add(
+                            egui::TextEdit::singleline(text)
+                                .desired_width(ui.available_width().max(120.0)),
+                        );
+                        if r.lost_focus() {
+                            // As typed; a list keeps its shape (the panel's
+                            // caller compares it before sending).
+                            let v = match fio_json::parse_bytes(text.as_bytes()) {
+                                Ok(v @ (Value::Array(_) | Value::Object(_))) => v,
+                                _ => Value::Str(text.clone()),
+                            };
+                            edits.push(Edit::Prop(key.clone(), v));
+                        }
                     }
                 }
-                Row::Check { key, label, on } => {
-                    ui.label("");
-                    if check(ui, label, *on, true).clicked() {
-                        *on = !*on;
-                        edits.push(Edit::Prop(key.clone(), Value::Bool(*on)));
-                    }
-                }
-                Row::Int { key, label, value, min, max, step } => {
-                    ui.label(format!("{label}:"));
-                    let r = ui.add(egui::DragValue::new(value).range(*min..=*max).speed(*step as f64 * 0.25));
-                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                        edits.push(Edit::Prop(key.clone(), Value::Int(*value)));
-                    }
-                }
-                Row::Float { key, label, value, min, max, step, decimals } => {
-                    ui.label(format!("{label}:"));
-                    let r = ui.add(egui::DragValue::new(value).range(*min..=*max).speed(*step * 0.25).fixed_decimals(*decimals));
-                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                        edits.push(Edit::Prop(key.clone(), Value::Float(*value)));
-                    }
-                }
-                Row::Text { key, label, text } => {
-                    ui.label(format!("{label}:"));
-                    let r = ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width().max(120.0)));
-                    if r.lost_focus() {
-                        // As typed; a list keeps its shape (the panel's
-                        // caller compares it before sending).
-                        let v = match fio_json::parse_bytes(text.as_bytes()) {
-                            Ok(v @ (Value::Array(_) | Value::Object(_))) => v,
-                            _ => Value::Str(text.clone()),
-                        };
-                        edits.push(Edit::Prop(key.clone(), v));
-                    }
-                }
+                ui.end_row();
             }
-            ui.end_row();
-        }
-    });
+        });
 }
 
 #[cfg(test)]
@@ -1112,16 +1624,26 @@ mod tests {
     /// Draw the page of the selection, its first object's.
     fn draw(a: &mut App) {
         let ctx = egui::Context::default();
-        ctx.run_ui(Default::default(), |ui| a.property_page(ui)).textures_delta.clear();
+        ctx.run_ui(Default::default(), |ui| a.property_page(ui))
+            .textures_delta
+            .clear();
         a.sim_home();
     }
 
     /// Select `names` (the first is the page's), and edit the page.
-    fn edit_page(a: &mut App, names: &[&str], f: impl FnOnce(&mut Map, &mut crate::forms_ui::FormState)) {
+    fn edit_page(
+        a: &mut App,
+        names: &[&str],
+        f: impl FnOnce(&mut Map, &mut crate::forms_ui::FormState),
+    ) {
         let all = names.iter().map(|n| thing(a, n)).collect();
         a.edit_now(Command::Select(all));
         draw(a);
-        assert_eq!(a.page.target.map(|t| t.0), Some(thing(a, names[0])), "the page's object");
+        assert_eq!(
+            a.page.target.map(|t| t.0),
+            Some(thing(a, names[0])),
+            "the page's object"
+        );
         f(a.page.brush.as_mut().unwrap(), &mut a.page.form);
         draw(a);
     }
@@ -1136,10 +1658,16 @@ mod tests {
         a.edit_now(Command::Select(vec![thing(&a, "A"), thing(&a, "B")]));
         draw(&mut a);
         let before = level(&a);
-        a.apply_edits(thing(&a, "A"), vec![Edit::Prop("angle".into(), Value::Float(90.0))]);
+        a.apply_edits(
+            thing(&a, "A"),
+            vec![Edit::Prop("angle".into(), Value::Float(90.0))],
+        );
         a.sim_home();
         for name in ["A", "B"] {
-            let turn = props(&a, name).get("rotation").and_then(Value::as_array).unwrap();
+            let turn = props(&a, name)
+                .get("rotation")
+                .and_then(Value::as_array)
+                .unwrap();
             assert_eq!(turn[0], Value::Float(90.0), "{name}");
         }
         undo(&mut a);
@@ -1149,20 +1677,42 @@ mod tests {
     #[test]
     fn a_colour_goes_to_every_selected_brush_that_takes_one() {
         let mut a = app("colours");
-        for (name, key, v) in [("wall", "tint", forms::floats([1.0, 0.0, 0.0])), ("wall", "colour", forms::floats([0.5; 3]))] {
-            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
-            a.edit_now(Command::SetBrushField { brush, key: key.into(), value: v });
+        for (name, key, v) in [
+            ("wall", "tint", forms::floats([1.0, 0.0, 0.0])),
+            ("wall", "colour", forms::floats([0.5; 3])),
+        ] {
+            let ObjectRef::Brush(brush) = thing(&a, name) else {
+                panic!()
+            };
+            a.edit_now(Command::SetBrushField {
+                brush,
+                key: key.into(),
+                value: v,
+            });
         }
         let red = forms::floats([1.0, 0.0, 0.0]);
         assert!(props(&a, "door1").get("colour").is_none());
-        a.edit_now(Command::Select(vec![thing(&a, "wall"), thing(&a, "door1"), thing(&a, "pad")]));
+        a.edit_now(Command::Select(vec![
+            thing(&a, "wall"),
+            thing(&a, "door1"),
+            thing(&a, "pad"),
+        ]));
         draw(&mut a);
         let before = level(&a);
-        edit_page(&mut a, &["wall", "door1", "pad"], |b, _| put(b, "colour", red.clone()));
+        edit_page(&mut a, &["wall", "door1", "pad"], |b, _| {
+            put(b, "colour", red.clone())
+        });
         for name in ["wall", "door1"] {
-            assert_eq!((props(&a, name).get("colour"), props(&a, name).get("tint")), (Some(&red), None), "{name}");
+            assert_eq!(
+                (props(&a, name).get("colour"), props(&a, name).get("tint")),
+                (Some(&red), None),
+                "{name}"
+            );
         }
-        assert!(props(&a, "pad").get("colour") != Some(&red), "a trigger takes none");
+        assert!(
+            props(&a, "pad").get("colour") != Some(&red),
+            "a trigger takes none"
+        );
         undo(&mut a);
         assert_eq!(level(&a), before);
         // Reset: this brush alone.
@@ -1171,36 +1721,69 @@ mod tests {
             st.own.push("colour");
         });
         assert!(props(&a, "door1").get("colour").is_none());
-        assert_eq!(props(&a, "wall").get("colour"), Some(&forms::floats([0.8; 3])));
+        assert_eq!(
+            props(&a, "wall").get("colour"),
+            Some(&forms::floats([0.8; 3]))
+        );
     }
 
     #[test]
     fn a_brush_edit_of_several_keys_is_shared_key_by_key() {
         let mut a = app("rotate");
         for (name, dir) in [("wall", true), ("door1", true), ("pad", false)] {
-            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
-            a.edit_now(Command::SetBrushField { brush, key: "rotate".into(), value: Value::Bool(false) });
+            let ObjectRef::Brush(brush) = thing(&a, name) else {
+                panic!()
+            };
+            a.edit_now(Command::SetBrushField {
+                brush,
+                key: "rotate".into(),
+                value: Value::Bool(false),
+            });
             if dir {
-                a.edit_now(Command::SetBrushField { brush, key: "direction".into(), value: forms::floats([0.0, 1.0, 0.0]) });
+                a.edit_now(Command::SetBrushField {
+                    brush,
+                    key: "direction".into(),
+                    value: forms::floats([0.0, 1.0, 0.0]),
+                });
             }
         }
         let before = level(&a);
-        edit_page(&mut a, &["wall", "door1", "pad"], |b, _| put(b, "rotate", Value::Bool(true)));
+        edit_page(&mut a, &["wall", "door1", "pad"], |b, _| {
+            put(b, "rotate", Value::Bool(true))
+        });
         for name in ["wall", "door1", "pad"] {
             let p = props(&a, name);
             assert_eq!(p.get("rotate"), Some(&Value::Bool(true)));
-            assert_eq!(p.get("direction"), (name != "pad").then(|| forms::floats([0.0; 3])).as_ref(), "{name}");
+            assert_eq!(
+                p.get("direction"),
+                (name != "pad").then(|| forms::floats([0.0; 3])).as_ref(),
+                "{name}"
+            );
         }
         undo(&mut a);
         assert_eq!(level(&a), before);
         // Needs a key: this door alone.
         for name in ["wall", "door1"] {
-            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
-            a.edit_now(Command::SetBrushField { brush, key: "door_needs_key".into(), value: Value::Bool(false) });
+            let ObjectRef::Brush(brush) = thing(&a, name) else {
+                panic!()
+            };
+            a.edit_now(Command::SetBrushField {
+                brush,
+                key: "door_needs_key".into(),
+                value: Value::Bool(false),
+            });
         }
-        edit_page(&mut a, &["door1", "wall"], |b, _| put(b, "door_needs_key", Value::Bool(true)));
-        assert_eq!(props(&a, "door1").get("door_needs_key"), Some(&Value::Bool(true)));
-        assert_eq!(props(&a, "wall").get("door_needs_key"), Some(&Value::Bool(false)));
+        edit_page(&mut a, &["door1", "wall"], |b, _| {
+            put(b, "door_needs_key", Value::Bool(true))
+        });
+        assert_eq!(
+            props(&a, "door1").get("door_needs_key"),
+            Some(&Value::Bool(true))
+        );
+        assert_eq!(
+            props(&a, "wall").get("door_needs_key"),
+            Some(&Value::Bool(false))
+        );
     }
 
     #[test]
@@ -1215,15 +1798,24 @@ mod tests {
         };
         assert!(!tick(&mut a, "is_mover"));
         for name in ["wall", "door1"] {
-            let ObjectRef::Brush(brush) = thing(&a, name) else { panic!() };
-            a.edit_now(Command::SetBrushField { brush, key: "brush_group".into(), value: Value::Str("g".into()) });
+            let ObjectRef::Brush(brush) = thing(&a, name) else {
+                panic!()
+            };
+            a.edit_now(Command::SetBrushField {
+                brush,
+                key: "brush_group".into(),
+                value: Value::Str("g".into()),
+            });
         }
         assert!(tick(&mut a, "is_mover") && tick(&mut a, "is_door") && !tick(&mut a, "is_trigger"));
     }
 
     #[test]
     fn filling_the_world_makes_a_terrain_and_opens_its_editor() {
-        let mut a = app_with("world-fill", r#", {"type": "bigworld", "pos": [0, 0, 0], "properties": {"name": "big", "id": "t-big"}}"#);
+        let mut a = app_with(
+            "world-fill",
+            r#", {"type": "bigworld", "pos": [0, 0, 0], "properties": {"name": "big", "id": "t-big"}}"#,
+        );
         edit_page(&mut a, &["big"], |_, _| ());
         let before = level(&a);
         assert!(fio_sim::terrain::records(&a.ed.world).is_empty());
@@ -1244,7 +1836,10 @@ mod tests {
 
     #[test]
     fn a_logic_state_shows_plays_values() {
-        let mut a = app_with("live-state", r#", {"type": "logicstate", "pos": [0, 0, 0], "properties": {"name": "st", "id": "t-st", "initial_data": {"n": 1}}}"#);
+        let mut a = app_with(
+            "live-state",
+            r#", {"type": "logicstate", "pos": [0, 0, 0], "properties": {"name": "st", "id": "t-st", "initial_data": {"n": 1}}}"#,
+        );
         edit_page(&mut a, &["st"], |_, _| ());
         assert!(a.page.form.live.is_none(), "not in Play");
         a.toggle_play();
@@ -1263,6 +1858,9 @@ mod tests {
         let live = a.live_state(st).expect("in Play");
         assert_eq!(a.page.form.live.as_ref(), Some(&live));
         let rows = forms::state_rows(props(&a, "st"), a.page.form.live.as_ref());
-        assert_eq!((rows[0].value.as_str(), rows[0].state), ("7", forms::StateOf::Changed));
+        assert_eq!(
+            (rows[0].value.as_str(), rows[0].state),
+            ("7", forms::StateOf::Changed)
+        );
     }
 }

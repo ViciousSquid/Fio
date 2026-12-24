@@ -23,7 +23,7 @@ use fio_world::{ObjectRef, World};
 
 use crate::model_wire::Wire;
 use crate::scene::{Pool, Span};
-use crate::view_links::{position, Kind, Links};
+use crate::view_links::{end_of, position, Kind, Link, Links};
 
 /// What a mark is drawn as (`Mark::kind`'s low byte).
 pub mod shape {
@@ -182,7 +182,11 @@ pub struct ViewMarks {
     registry: Option<fio_entities::Registry>,
     selected: HashSet<ObjectRef>,
     seen: Option<(u64, u64, Previews)>,
-    links_seen: Option<(u64, u64)>,
+    /// The times the links were matched up, and the filters, when they were
+    /// all placed.
+    links_seen: Option<(usize, u64)>,
+    /// Beside `drawn`: which link each is, and its marks in its pool.
+    drawn_links: Vec<(Link, Option<Span>)>,
     /// Slots with something besides marks: text, 3D lines.
     extras: std::collections::BTreeSet<u32>,
     placed_slots: std::collections::BTreeSet<u32>,
@@ -219,6 +223,7 @@ impl Default for ViewMarks {
             selected: HashSet::new(),
             seen: None,
             links_seen: None,
+            drawn_links: Vec::new(),
             extras: Default::default(),
             placed_slots: Default::default(),
             waiting: Vec::new(),
@@ -346,11 +351,14 @@ impl ViewMarks {
                 self.put(slot, d);
             }
         }
-        let key = (self.links.version, s.filtered_version);
-        let relink = self.links_seen != Some(key);
+        let key = (self.links.resolved, s.filtered_version);
+        let moved = self.links.take_moved();
+        let mut relink = self.links_seen != Some(key);
         if relink {
             self.links_seen = Some(key);
             self.place_links(world, s.filtered);
+        } else if !moved.is_empty() {
+            relink = self.move_links(world, &moved);
         }
         self.version += u64::from(changed || relink);
         changed || relink
@@ -400,7 +408,9 @@ impl ViewMarks {
     /// The links' marks, from where their ends are now.
     fn place_links(&mut self, world: &World, filtered: &HashSet<ObjectRef>) {
         self.drawn.clear();
-        let (mut links, mut pairs) = (Vec::new(), Vec::new());
+        self.drawn_links.clear();
+        self.links_pool.clear();
+        self.pairs_pool.clear();
         for l in &self.links.links {
             if filtered.contains(&l.from) || filtered.contains(&l.to) {
                 continue;
@@ -409,39 +419,39 @@ impl ViewMarks {
                 continue;
             };
             let (a, b) = (a.map(|v| v as f32), b.map(|v| v as f32));
+            let pool = match l.kind {
+                Kind::Pair => &mut self.pairs_pool,
+                _ => &mut self.links_pool,
+            };
             self.drawn.push((a, b, l.kind));
-            let (c, width, pen) = look(l.kind);
-            let out = if l.kind == Kind::Pair {
-                &mut pairs
-            } else {
-                &mut links
-            };
-            let mark = |kind: u32, a, b, size, colour| Mark {
-                a,
-                b,
-                size,
-                colour,
-                kind: kind | ALL_VIEWS,
-                ..Mark::default()
-            };
-            out.push(mark(shape::LINE | pen, a, b, width, c));
-            if l.kind != Kind::Pair {
-                // (`tex` 1: an I/O link's, travelling when they are animated.)
-                let tex = u32::from(matches!(l.kind, Kind::Logic | Kind::Io));
-                out.push(Mark {
-                    tex,
-                    ..mark(shape::HEAD, a, b, 10.0, c)
-                });
-            }
-            if l.kind == Kind::Nav {
-                out.push(mark(shape::HEAD, b, a, 10.0, c));
-            }
-        }
-        for (pool, marks) in [(&mut self.links_pool, links), (&mut self.pairs_pool, pairs)] {
-            pool.clear();
-            pool.place(None, &marks, |m| *m);
+            let span = pool.place(None, &link_marks(a, b, l.kind), |m| *m);
+            self.drawn_links.push((*l, span));
         }
         self.lines_version += 1;
+    }
+
+    /// The marks of the links with an end in `moved` alone, where they are;
+    /// whether any of them is drawn.
+    fn move_links(&mut self, world: &World, moved: &HashSet<(bool, u32)>) -> bool {
+        let mut any = false;
+        for (at, (l, span)) in self.drawn.iter_mut().zip(&mut self.drawn_links) {
+            if !moved.contains(&end_of(l.from)) && !moved.contains(&end_of(l.to)) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (position(world, l.from), position(world, l.to)) else {
+                continue;
+            };
+            let (a, b) = (a.map(|v| v as f32), b.map(|v| v as f32));
+            let pool = match l.kind {
+                Kind::Pair => &mut self.pairs_pool,
+                _ => &mut self.links_pool,
+            };
+            *at = (a, b, l.kind);
+            *span = pool.place(*span, &link_marks(a, b, l.kind), |m| *m);
+            any = true;
+        }
+        self.lines_version += u64::from(any);
+        any
     }
 
     /// The ground view `i` shows; whether it changed.
@@ -517,6 +527,32 @@ impl ViewMarks {
             })
             .collect()
     }
+}
+
+/// One link's marks: its line and its arrowheads.
+fn link_marks(a: [f32; 3], b: [f32; 3], link: Kind) -> Vec<Mark> {
+    let (c, width, pen) = look(link);
+    let mark = |kind: u32, a, b, size, colour| Mark {
+        a,
+        b,
+        size,
+        colour,
+        kind: kind | ALL_VIEWS,
+        ..Mark::default()
+    };
+    let mut out = vec![mark(shape::LINE | pen, a, b, width, c)];
+    if link != Kind::Pair {
+        // (`tex` 1: an I/O link's, travelling when they are animated.)
+        let tex = u32::from(matches!(link, Kind::Logic | Kind::Io));
+        out.push(Mark {
+            tex,
+            ..mark(shape::HEAD, a, b, 10.0, c)
+        });
+    }
+    if link == Kind::Nav {
+        out.push(mark(shape::HEAD, b, a, 10.0, c));
+    }
+    out
 }
 
 fn slot_of(o: ObjectRef) -> Option<u32> {
@@ -903,7 +939,8 @@ impl Ctx<'_> {
     }
 
     fn model(&self, row: usize) -> Model {
-        let Some(models) = self.models.filter(|_| row < self.table.count()) else {
+        let row = self.table.row(self.world.things.handle(row));
+        let (Some(models), Some(row)) = (self.models, row) else {
             return Model::None;
         };
         let Some(id) = models.model_of(self.table.model_recipe_id(row)) else {

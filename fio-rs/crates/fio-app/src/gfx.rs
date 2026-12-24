@@ -4,6 +4,7 @@
 //! when its camera, its size or the scene changed: an idle editor frame
 //! re-renders no view and uploads nothing. Then egui onto the surface.
 
+use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
@@ -105,6 +106,7 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 // Advanced's environment (hd_env.rs): the sky light volume (r light, g
 // open), the environment map (equirectangular, linear) and its sampler.
 @group(2) @binding(10) var sky_vol: texture_3d<f32>;
+@group(2) @binding(16) var bounce_vol: texture_3d<f32>;
 @group(2) @binding(11) var env_map: texture_2d<f32>;
 @group(2) @binding(12) var env_samp: sampler;
 // Advanced's sun shadow map (passes/sun_map.rs), compared through
@@ -575,6 +577,25 @@ fn env_brdf(f0: vec3<f32>, rough: f32, nov: f32) -> vec3<f32> {
 fn env_dir_uv(d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(atan2(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
 }
+// The light the surfaces about give back (the console's `radiosity`,
+// radiosity.rs) where `sky_visible` last looked, in `bounce_vol`: six blocks
+// of cells along z, what falls on a surface facing each way. A brush's flat
+// side is one read, a slanted one two or three.
+var<private> sky_bounce: vec3<f32> = vec3<f32>(0.0);
+fn bounced(q: vec3<f32>, ng: vec3<f32>) -> vec3<f32> {
+    let size = vec3<f32>(textureDimensions(bounce_vol)) * vec3<f32>(1.0, 1.0, 1.0 / 6.0);
+    let c = q * vec3<f32>(textureDimensions(sky_vol)) * 0.5;
+    let z = clamp(c.z, 0.5, size.z - 0.5);
+    var sum = vec4<f32>(0.0);
+    for (var a = 0; a < 3; a++) {
+        let w = ng[a] * ng[a];
+        if (w < 0.02) { continue; }
+        let side = f32(a * 2) + select(0.0, 1.0, ng[a] > 0.0);
+        let at = vec3<f32>(c.xy / size.xy, (side + z / size.z) / 6.0);
+        sum += vec4<f32>(textureSampleLevel(bounce_vol, frame_samp, at, 0.0).rgb, 1.0) * w;
+    }
+    return sum.rgb / sum.w * u.sky_up.rgb;
+}
 // fioSkyVisible: how much of the sky's light reaches a point (skylight.rs):
 // the point moved off its surface into the room it faces; the filtered
 // light over the filtered share of open cells.
@@ -584,9 +605,13 @@ fn sky_visible(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
     if (q.x <= 0.0 || q.x >= 1.0 || q.z <= 0.0 || q.z >= 1.0 || q.y >= 1.0) { return 1.0; }
     let s = textureSampleLevel(sky_vol, frame_samp, q, 0.0).rg;
     var open = clamp(s.r / max(s.g, 1e-4), 0.0, 1.0) * smoothstep(0.02, 0.2, s.g);
-    if (u.sky_up.w > 1.5) {
+    if (u.sky_up.w > 4.5) { sky_bounce = bounced(q, ng); }
+    if (u.sky_up.w == 2.0 || u.sky_up.w == 6.0) {
         let rim = min(q.xz, vec2<f32>(1.0) - q.xz);
-        open = mix(1.0, open, clamp(min(rim.x, rim.y) * 12.0, 0.0, 1.0));
+        let inner = clamp(min(rim.x, rim.y) * 12.0, 0.0, 1.0);
+        open = mix(1.0, open, inner);
+        // (From wider in: its light comes from farther off.)
+        sky_bounce *= clamp(min(rim.x, rim.y) * 6.0, 0.0, 1.0);
     }
     return open;
 }
@@ -635,7 +660,7 @@ fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f3
 fn sky_light(n: vec3<f32>, open: f32) -> vec3<f32> {
     var c: vec3<f32>;
     if (n.y >= 0.0) { c = mix(u.sky_side.rgb, u.sky_up.rgb, n.y); } else { c = mix(u.sky_side.rgb, u.sky_down.rgb, -n.y); }
-    return c * open;
+    return c * open + sky_bounce;
 }
 // What a surface too rough to show a picture reflects: the environment
 // map's, hidden under the horizon where walls would be, and indoors what
@@ -1406,7 +1431,7 @@ pub struct Gfx {
     hd_sky: fio_app::hd::Sky,
     caster_boxes: Vec<Option<([f64; 3], [f64; 3])>>,
     caster_boxes_seen: Option<u64>,
-    env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
+    env_scene_seen: Option<(u64, fio_app::hd::Sky, Option<crate::hd_env::Bounces>)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
     /// The 3D view's eye when last drawn (at first: where it will be).
@@ -1691,55 +1716,12 @@ impl Cull {
     }
 }
 
-/// One size class of brush textures on the GPU: an RGBA8 2D array of
-/// `side`-square layers with full mip chains, grown by doubling (old layers
-/// copied on the GPU).
-struct Bucket {
-    tex: wgpu::Texture,
-    view: wgpu::TextureView,
-    capacity: u32,
-    side: u32,
-}
-
-impl Bucket {
-    fn new(device: &wgpu::Device, side: u32, capacity: u32) -> Bucket {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("brush textures"),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: capacity,
-            },
-            mip_level_count: fio_app::textures::mips_of(side),
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: TEXTURE_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        Bucket {
-            tex,
-            view,
-            capacity,
-            side,
-        }
-    }
-}
-
 /// The brush textures on the GPU: one array per size class
 /// (`textures::BUCKETS`), each made when its first texture arrives (an
 /// unused class binds a 1 x 1 placeholder). Layers are uploaded once, as
 /// the texture table adds them, and their CPU copies dropped.
 pub struct TexArray {
-    buckets: Vec<Option<Bucket>>,
-    /// Layers the buckets have room for (`textures.layers[..grown_for]`).
-    grown_for: usize,
+    buckets: Arrays,
     /// The texture table's `map` on the GPU, its capacity in entries, and
     /// the `map_version` it holds.
     map_buf: wgpu::Buffer,
@@ -1806,16 +1788,20 @@ impl TexArray {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
         let anisotropy = fio_app::settings::classic_anisotropy(0);
         let sampler = Self::sampler(device, anisotropy);
-        let placeholder = Bucket::new(device, 1, 1).view;
-        let buckets: Vec<Option<Bucket>> = (0..fio_app::textures::BUCKETS.len())
-            .map(|_| None)
-            .collect();
+        let buckets = Arrays::new("brush textures", TEXTURE_FORMAT);
+        let placeholder = buckets.array(device, 1, 1, 1).expect("a texel").view;
         let map_cap = 256;
         let map_buf = Self::map_buffer(device, map_cap);
-        let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler, &map_buf);
+        let bind = Self::bind_group(
+            device,
+            layout,
+            &buckets.of,
+            &placeholder,
+            &sampler,
+            &map_buf,
+        );
         TexArray {
             buckets,
-            grown_for: 0,
             map_buf,
             map_cap,
             map_seen: None,
@@ -1838,7 +1824,7 @@ impl TexArray {
     fn bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        buckets: &[Option<Bucket>],
+        buckets: &[Option<Array>],
         placeholder: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         map: &wgpu::Buffer,
@@ -1879,104 +1865,36 @@ impl TexArray {
         layout: &wgpu::BindGroupLayout,
         t: &mut fio_app::textures::Textures,
     ) -> usize {
-        use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
-        let limit = device.limits().max_texture_array_layers.min(MAX_LAYERS);
-        let mut rebound = false;
-        if self.grown_for < t.layers.len() {
-            // How many layers each bucket needs, then make room once.
-            let mut need = vec![0u32; BUCKETS.len()];
-            for l in &t.layers[self.grown_for..] {
-                need[l.bucket] = need[l.bucket].max(l.index + 1);
+        let limit = device
+            .limits()
+            .max_texture_array_layers
+            .min(fio_app::textures::MAX_LAYERS);
+        let (mut rebound, moved) = (false, self.buckets.moved());
+        loop {
+            match self.buckets.fit(device, queue, &t.places, limit) {
+                Fit::Same => break,
+                Fit::New => rebound = true,
+                // Smaller, and asked again; as small as can be: without.
+                Fit::Refused => self.buckets.stuck = !t.refused(),
             }
-            let mut enc: Option<wgpu::CommandEncoder> = None;
-            for (b, &n) in need.iter().enumerate() {
-                let have = self.buckets[b].as_ref().map_or(0, |k| k.capacity);
-                if n <= have {
-                    continue;
+        }
+        if self.buckets.moved() != moved {
+            // What was drawn already is, from its place now.
+            for (layer, id) in (0..t.layers.len()).zip(0..) {
+                if t.is_shown(id) {
+                    t.uploaded(layer, id);
                 }
-                // Doubling what is large already would waste too much.
-                let cap = if n <= 128 {
-                    n.next_power_of_two().max(4)
-                } else {
-                    n.next_multiple_of(64)
-                }
-                .min(limit);
-                if cap <= have {
-                    continue;
-                }
-                let grown = Bucket::new(device, BUCKETS[b], cap);
-                if let Some(old) = &self.buckets[b] {
-                    let e = enc
-                        .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
-                    for mip in 0..mips_of(old.side) {
-                        let side = (old.side >> mip).max(1);
-                        e.copy_texture_to_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &old.tex,
-                                mip_level: mip,
-                                origin: wgpu::Origin3d::ZERO,
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &grown.tex,
-                                mip_level: mip,
-                                origin: wgpu::Origin3d::ZERO,
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            wgpu::Extent3d {
-                                width: side,
-                                height: side,
-                                depth_or_array_layers: old.capacity,
-                            },
-                        );
-                    }
-                }
-                self.buckets[b] = Some(grown);
-                rebound = true;
             }
-            if let Some(e) = enc {
-                queue.submit([e.finish()]);
-            }
-            self.grown_for = t.layers.len();
         }
         let mut bytes = 0;
         for (layer, id) in std::mem::take(&mut t.ready) {
-            let l = &mut t.layers[layer];
-            if l.index >= limit {
-                l.mips = Vec::new();
-                continue;
+            // On the GPU from now on; a growth copies it there.
+            let mips = std::mem::take(&mut t.layers[layer].mips);
+            let at = t.places.at(layer);
+            if let Some(array) = self.buckets.at(at) {
+                bytes += crate::tex_arrays::upload(queue, array, at.index, &mips);
+                t.uploaded(layer, id);
             }
-            let bucket = self.buckets[l.bucket].as_ref().expect("made above");
-            for (mip, px) in l.mips.iter().enumerate() {
-                let side = (bucket.side >> mip).max(1);
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &bucket.tex,
-                        mip_level: mip as u32,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: l.index,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    px,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(side * 4),
-                        rows_per_image: Some(side),
-                    },
-                    wgpu::Extent3d {
-                        width: side,
-                        height: side,
-                        depth_or_array_layers: 1,
-                    },
-                );
-                bytes += px.len();
-            }
-            // On the GPU now; a growth copies it there.
-            l.mips = Vec::new();
-            t.uploaded(layer, id);
         }
         if self.map_seen != Some(t.map_version) {
             self.map_seen = Some(t.map_version);
@@ -1992,13 +1910,37 @@ impl TexArray {
             self.bind = Self::bind_group(
                 device,
                 layout,
-                &self.buckets,
+                &self.buckets.of,
                 &self.placeholder,
                 &self.sampler,
                 &self.map_buf,
             );
         }
         bytes
+    }
+}
+
+#[cfg(test)]
+impl TexArray {
+    pub fn for_tests(device: &wgpu::Device) -> TexArray {
+        TexArray::new(device, &TexArray::layout(device))
+    }
+
+    pub fn sync_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::uploads::Queue,
+        t: &mut fio_app::textures::Textures,
+    ) {
+        self.sync(device, queue, &TexArray::layout(device), t);
+    }
+
+    pub fn arrays(&self) -> &Arrays {
+        &self.buckets
+    }
+
+    pub fn refuse_over(&mut self, bytes: u64) {
+        self.buckets.refuse_over = Some(bytes);
     }
 }
 
@@ -2097,6 +2039,10 @@ fn light_bind_group(
             wgpu::BindGroupEntry {
                 binding: 15,
                 resource: wgpu::BindingResource::TextureView(&env.clouds),
+            },
+            wgpu::BindGroupEntry {
+                binding: 16,
+                resource: wgpu::BindingResource::TextureView(&env.bounce_view),
             },
         ],
     })
@@ -2359,7 +2305,7 @@ impl Gfx {
             wgpu::BufferUsages::UNIFORM,
         );
         let shadow_entries = crate::passes::shadows::layout_entries();
-        let [e10, e11, e15, e12] = crate::hd_env::layout_entries();
+        let [e10, e11, e15, e16, e12] = crate::hd_env::layout_entries();
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lights"),
             entries: &[
@@ -2420,6 +2366,7 @@ impl Gfx {
                 e11,
                 e12,
                 e15,
+                e16,
                 crate::passes::sun_map::layout_entry(),
                 crate::cookies::layout_entry(),
             ],
@@ -3060,6 +3007,9 @@ impl Gfx {
         if let Some(t) = scene.textures.as_mut() {
             // Pixels decoded in the background since the last frame.
             t.poll();
+            if self.renderer == fio_app::renderers::Renderer::Advanced {
+                t.share_with_maps();
+            }
             n += self.textures.sync(d, q, &self.tex_layout, t);
             // Advanced's material maps: resolved and uploaded only while it
             // draws.
@@ -3301,17 +3251,36 @@ impl Gfx {
             }
         }
         // The sky light's volume is of those that stand still.
-        let key = (scene.standing_version, self.hd_sky);
+        // The console's `radiosity`: the light the surfaces give back.
+        let bounces = (scene.radiosity() > 0)
+            .then(|| (scene.radiosity(), self.hd_env.bounce_sun(&self.look)));
+        let key = (scene.standing_version, self.hd_sky, bounces);
         let fresh = self.env_scene_seen != Some(key);
         if fresh {
             self.env_scene_seen = Some(key);
         }
-        if (fresh || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
+        let surfaces = || {
+            let means = scene.textures.as_ref().map(|t| t.means().to_vec());
+            (
+                scene.standing_skins().map(|s| s.cloned()).collect(),
+                means.unwrap_or_default(),
+            )
+        };
+        let bounce = bounces.map(|bounces| crate::hd_env::Bounce {
+            bounces,
+            surfaces: &surfaces,
+        });
+        let came = scene
+            .textures
+            .as_ref()
+            .is_some_and(|t| self.hd_env.colours_came(t));
+        if (fresh || came || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
             && self.hd_env.sync_volume(
                 &self.device,
                 &self.queue,
                 self.hd_sky,
                 scene.standing_shadow_casters(),
+                bounce,
                 self.last_cam,
                 self.clock,
             )
@@ -3445,7 +3414,7 @@ impl Gfx {
             t.bind = TexArray::bind_group(
                 &self.device,
                 &self.tex_layout,
-                &t.buckets,
+                &t.buckets.of,
                 &t.placeholder,
                 &t.sampler,
                 &t.map_buf,
@@ -3478,6 +3447,14 @@ impl Gfx {
     /// Advanced's texture LOD bias (`r_lodbias`), live.
     pub fn set_lod_bias(&mut self, bias: f32) {
         self.hd_materials.set_lod_bias(bias);
+    }
+
+    /// Bytes allocated for the brush textures and for their material maps.
+    pub fn texture_bytes(&self) -> [u64; 2] {
+        [
+            self.textures.buckets.bytes(1),
+            self.hd_materials.allocated(),
+        ]
     }
 
     /// Scripted runs: decode and upload every material map before drawing.

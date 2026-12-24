@@ -54,6 +54,18 @@ struct Row {
 }
 
 impl Row {
+    /// One not read yet.
+    fn new(monster: Handle, at: usize) -> Row {
+        Row {
+            monster,
+            at,
+            read: None,
+            dead: false,
+            hostile: false,
+            sphere: Sphere::of(&Map::new()),
+        }
+    }
+
     fn read(&mut self, world: &World) {
         let p = &world.things.props[self.at];
         self.read = Some(world.things.revision[self.at]);
@@ -87,20 +99,34 @@ impl Targets {
     pub fn refresh(&mut self, world: &World) {
         let t = &world.things;
         let now = Some((world.thing_epoch, t.rekinded));
-        if self.listed != now {
-            self.listed = now;
+        let was = std::mem::replace(&mut self.listed, now);
+        // Those that came or went, where they are few and no thing has been
+        // made another kind.
+        let passed = was
+            .filter(|was| *was != (world.thing_epoch, t.rekinded) && was.1 == t.rekinded)
+            .and_then(|was| world.things_since(was.0));
+        if let Some(passed) = passed {
+            if passed.iter().any(|p| !p.1) {
+                // (Those after one that went have moved up.)
+                self.rows.retain_mut(|row| {
+                    let at = t.row(row.monster);
+                    row.at = at.unwrap_or(row.at);
+                    at.is_some()
+                });
+            }
+            for (h, came) in passed {
+                let at = t.row(h).filter(|_| came);
+                self.rows.extend(
+                    at.filter(|&at| t.kinds[at] == Kind::Monster)
+                        .map(|at| Row::new(h, at)),
+                );
+            }
+        } else if was != now {
             let known: FastMap<Handle, Row> = self.rows.drain(..).map(|r| (r.monster, r)).collect();
             self.rows.extend(t.of_kind(Kind::Monster).map(|at| {
                 let monster = t.handle(at);
-                let new = Row {
-                    monster,
-                    at,
-                    read: None,
-                    dead: false,
-                    hostile: false,
-                    sphere: Sphere::of(&Map::new()),
-                };
-                known.get(&monster).map_or(new, |k| Row { at, ..*k })
+                let known = known.get(&monster);
+                known.map_or_else(|| Row::new(monster, at), |k| Row { at, ..*k })
             }));
         }
         for row in &mut self.rows {
@@ -109,6 +135,11 @@ impl Targets {
                 self.reads += 1;
             }
         }
+        #[cfg(debug_assertions)]
+        assert!(
+            (self.rows.iter().map(|r| r.at)).eq(t.of_kind(Kind::Monster)),
+            "the monsters listed for a shot"
+        );
         #[cfg(debug_assertions)]
         for row in self.rows.iter().filter(|r| !t.hidden(r.at)) {
             let mut now = *row;

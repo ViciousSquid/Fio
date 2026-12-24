@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use fio_geometry::{brush, kinds};
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{Handle, World};
@@ -127,8 +128,10 @@ pub struct SeeThrough {
     /// The dynamic panes drawn away from where they were authored, and the
     /// transform each is drawn at.
     posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
-    /// Those of `dynamic` made since they were last posed.
-    fresh: Vec<u32>,
+    /// Those of them made anew since the last [`SeeThrough::pose`], and how
+    /// far that has followed what moves.
+    due: Vec<u32>,
+    moved: Following,
 }
 
 /// A runtime transform as Python's renderer applies it to a dynamic
@@ -160,6 +163,11 @@ impl Pose {
         }
     }
 
+    /// Its rows in the 3D view's tables.
+    pub fn rows(&self) -> [crate::mesh_table::ObjectRow; crate::mesh_table::POSE_ROWS] {
+        crate::mesh_table::pose_rows(self.home, self.centre, self.r)
+    }
+
     /// Whether it turns anything.
     fn turns(&self) -> bool {
         let off = |m: &fio_geometry::placement::Rot3| {
@@ -175,11 +183,6 @@ impl Pose {
             p[2] - self.home[2],
         ]);
         std::array::from_fn(|i| self.centre[i] + d[i])
-    }
-
-    /// Its rows in the 3D view's tables.
-    pub fn rows(&self) -> [crate::mesh_table::ObjectRow; crate::mesh_table::POSE_ROWS] {
-        crate::mesh_table::pose_rows(self.home, self.centre, self.r)
     }
 
     /// A position (`v[0..3]`) and, when `normal`, a normal (`v[3..6]`).
@@ -436,7 +439,7 @@ impl SeeThrough {
                         &brush::Solve,
                     );
                     self.dynamic.insert(s, (*k, p.clone(), [b[0], b[1], b[2]]));
-                    self.fresh.push(s);
+                    self.due.push(s);
                 }
                 _ => {
                     self.dynamic.remove(&s);
@@ -465,35 +468,21 @@ impl SeeThrough {
         changed
     }
 
-    /// Whether any pane is drawn away from where it was authored.
-    pub fn any_posed(&self) -> bool {
-        !self.posed.is_empty()
-    }
-
     /// Draw the glass, water and fog Play moves where they are now (`runtime`:
     /// `None` while editing, which puts every pane back as authored), as
     /// [`crate::scene::Scene::sync_brush_poses`] does the opaque brushes.
     /// Returns whether a pane changed.
-    /// `changed`: the brushes whose transform may have; no other is looked at
-    /// but those made since the last call. (Without a runtime, every one
-    /// drawn at one is.)
-    pub fn pose(
-        &mut self,
-        world: &World,
-        runtime: Option<&dyn fio_physics::MoverRuntime>,
-        changed: &[u32],
-    ) -> bool {
-        let mut also = std::mem::take(&mut self.fresh);
-        if runtime.is_none() {
-            also.extend(self.posed.keys());
+    pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
+        let mut changed = false;
+        let mut slots = std::mem::take(&mut self.due);
+        match self.moved.look(runtime) {
+            Moved::These(moved) => slots.extend(moved.iter().map(|h| h.slot)),
+            Moved::Any => slots.extend(self.dynamic.keys()),
         }
-        let mut changed_any = false;
-        for slot in also.iter().chain(changed) {
-            let Some((kind, authored, home)) = self.dynamic.get(slot) else {
-                self.posed.remove(slot);
+        for slot in slots {
+            let Some((kind, authored, home)) = self.dynamic.get(&slot) else {
                 continue;
             };
-            let slot = *slot;
             let h = authored.handle;
             let rt = runtime
                 .filter(|_| world.brushes.row(h).is_some())
@@ -520,13 +509,13 @@ impl SeeThrough {
             if map.get(&slot) != Some(&now) {
                 map.insert(slot, now);
                 self.versions[*kind as usize] += 1;
-                changed_any = true;
+                changed = true;
             }
         }
-        if changed_any {
+        if changed {
             self.version += 1;
         }
-        changed_any
+        changed
     }
 }
 

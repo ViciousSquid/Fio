@@ -5,7 +5,13 @@
 
 use fio_geometry::kinds::{self, Kind};
 use fio_json::{Map, Value};
+use fio_logic::connection::OutputConnection;
+use fio_logic::index::{SceneEntity, TargetIndex};
+use fio_logic::manager::{EntityKind, EntityRef};
 use fio_logic::pystr::py_str;
+use fio_world::journal::{Cursor, Drained, STATE};
+use fio_world::World;
+use std::collections::{BTreeMap, HashSet};
 
 /// The General tab's shader choices.
 pub const SHADERS: [&str; 5] = ["<None>", "Glass", "Glow", "Water", "Fog"];
@@ -1048,68 +1054,191 @@ mod tests {
 // ---------------------------------------------------------------------------
 
 /// The I/O reverse index over the editor's World (`find_targeting_sources`),
-/// rebuilt only when `key` (the world's epoch, counts and the caller's edit
-/// count) changes.
+/// made of the objects that aim at something alone. The journals say which
+/// objects to look at again, and it is made again when one of them aims
+/// otherwise, or one it aims at comes or goes.
 #[derive(Default)]
 pub struct Targets {
-    key: Option<(u64, usize, usize, u64)>,
-    index: fio_logic::index::TargetIndex,
+    cursors: Option<(Cursor, Cursor)>,
+    /// The brushes, and the things, that aim at something, by slot.
+    aims: [BTreeMap<u32, Aim>; 2],
+    /// The ids aimed at that no object had, and who has the others
+    /// ([`by_slot`]), with its slot's generation.
+    unknown: HashSet<String>,
+    known: BTreeMap<EntityRef, u32>,
+    index: TargetIndex,
+}
+
+/// What an object aims at: its connections, and the older `target` of a
+/// trigger or a mover.
+#[derive(PartialEq)]
+struct Aim {
+    gen: u32,
+    wires: Vec<OutputConnection>,
+    target: Option<(Value, bool)>,
+}
+
+/// An object by its slot, which no other's coming or going changes.
+fn by_slot(o: fio_world::ObjectRef) -> EntityRef {
+    match o {
+        fio_world::ObjectRef::Brush(h) => EntityRef(h.slot * 2),
+        fio_world::ObjectRef::Thing(h) => EntityRef(h.slot * 2 + 1),
+    }
+}
+
+impl Aim {
+    fn of(gen: u32, io: &[Value], target: Option<(Value, bool)>) -> Option<Aim> {
+        let wires = io
+            .iter()
+            .filter_map(|v| OutputConnection::from_value(v).ok());
+        let wires: Vec<OutputConnection> = wires.collect();
+        (!wires.is_empty() || target.is_some()).then_some(Aim { gen, wires, target })
+    }
+
+    fn of_brush(w: &World, slot: u32) -> Option<Aim> {
+        let r = w.brushes.slot_row(slot)?;
+        let rec = &w.brushes.records[r];
+        let on = |k: &str| rec.get(k).is_some_and(Value::truthy);
+        let io = rec
+            .get("_io_connections")
+            .or_else(|| rec.get("io_connections"));
+        let trigger = on("is_trigger");
+        let target = rec
+            .get("target")
+            .filter(|t| t.truthy() && (trigger || on("is_mover")));
+        Aim::of(
+            w.brushes.handle(r).gen,
+            io.and_then(Value::as_array).map_or(&[], |l| l),
+            target.map(|t| (t.clone(), trigger)),
+        )
+    }
+
+    fn of_thing(w: &World, slot: u32) -> Option<Aim> {
+        let r = w.things.slot_row(slot)?;
+        Aim::of(w.things.handle(r).gen, &w.things.io[r], None)
+    }
+}
+
+/// Whether what `slot` aims at is another now.
+fn put_aim(all: &mut BTreeMap<u32, Aim>, slot: u32, now: Option<Aim>) -> bool {
+    let other = all.get(&slot) != now.as_ref();
+    match now {
+        Some(aim) => all.insert(slot, aim),
+        None => all.remove(&slot),
+    };
+    other
 }
 
 impl Targets {
+    /// The index as `world` is now.
+    fn follow(&mut self, world: &mut World) {
+        let known = self
+            .cursors
+            .filter(|c| world.owns_brush_cursor(c.0) && world.owns_thing_cursor(c.1));
+        let (b, t) = *self.cursors.insert(known.unwrap_or_else(|| {
+            (
+                world.subscribe_brushes(STATE),
+                world.subscribe_things(STATE),
+            )
+        }));
+        let drained = (world.drain_brushes(b), world.drain_things(t));
+        let w = &*world;
+        let [brushes, things] = &mut self.aims;
+        let mut stale = false;
+        let (b, t): (Vec<u32>, Vec<u32>) = match drained {
+            (Drained::Rows(b), Drained::Rows(t)) if known.is_some() => (
+                b.into_iter().map(|r| r.0).collect(),
+                t.into_iter().map(|r| r.0).collect(),
+            ),
+            _ => {
+                brushes.clear();
+                things.clear();
+                stale = true;
+                (
+                    (0..w.brushes.len())
+                        .map(|r| w.brushes.handle(r).slot)
+                        .collect(),
+                    (0..w.things.len())
+                        .map(|r| w.things.handle(r).slot)
+                        .collect(),
+                )
+            }
+        };
+        for s in b {
+            let live = w.brushes.slot_row(s);
+            let (gen, id) = live.map_or((None, ""), |r| {
+                (Some(w.brushes.handle(r).gen), &*w.brushes.ids[r])
+            });
+            let now = Aim::of_brush(w, s);
+            // (An object may be given the id it was aimed at by, or take one
+            // with it.)
+            let known = self.known.get(&EntityRef(s * 2));
+            stale |= known.is_some_and(|g| Some(*g) != gen) || self.unknown.contains(id);
+            stale |= put_aim(brushes, s, now);
+        }
+        for s in t {
+            let live = w.things.slot_row(s);
+            let (gen, id) = live.map_or((None, ""), |r| {
+                (Some(w.things.handle(r).gen), &*w.things.ids[r])
+            });
+            let now = Aim::of_thing(w, s);
+            let known = self.known.get(&EntityRef(s * 2 + 1));
+            stale |= known.is_some_and(|g| Some(*g) != gen) || self.unknown.contains(id);
+            stale |= put_aim(things, s, now);
+        }
+        if !stale {
+            return;
+        }
+        let entity = |kind, o, props, aim| SceneEntity {
+            entity: by_slot(o),
+            kind,
+            props,
+            connections: aim,
+            solid_tool: None, // (The index does not ask.)
+        };
+        // In the World's order.
+        let rows = brushes
+            .iter()
+            .filter_map(|(&s, a)| Some((w.brushes.slot_row(s)?, a)));
+        let mut rows: Vec<(usize, &Aim)> = rows.collect();
+        rows.sort_unstable_by_key(|r| r.0);
+        let brushes = rows.into_iter().map(|(r, aim)| {
+            let o = fio_world::ObjectRef::Brush(w.brushes.handle(r));
+            entity(EntityKind::Brush, o, &w.brushes.records[r], &aim.wires[..])
+        });
+        let brushes: Vec<SceneEntity<'_>> = brushes.collect();
+        let rows = things
+            .iter()
+            .filter_map(|(&s, a)| Some((w.things.slot_row(s)?, a)));
+        let mut rows: Vec<(usize, &Aim)> = rows.collect();
+        rows.sort_unstable_by_key(|r| r.0);
+        let things = rows.into_iter().map(|(r, aim)| {
+            let o = fio_world::ObjectRef::Thing(w.things.handle(r));
+            entity(EntityKind::Thing, o, &w.things.props[r], &aim.wires[..])
+        });
+        let things: Vec<SceneEntity<'_>> = things.collect();
+        self.unknown.clear();
+        self.known.clear();
+        for c in brushes.iter().chain(&things).flat_map(|e| e.connections) {
+            match w.lookup_id(&c.target_id) {
+                Some(o) => {
+                    let (fio_world::ObjectRef::Brush(h) | fio_world::ObjectRef::Thing(h)) = o;
+                    self.known.insert(by_slot(o), h.gen);
+                }
+                None if c.target_id.is_empty() => {}
+                None => {
+                    self.unknown.insert(c.target_id.clone());
+                }
+            }
+        }
+        self.index = TargetIndex::build_of(&brushes, &things, |id| w.lookup_id(id).is_some());
+    }
+
     /// `(source name, label)` for every connection aimed at `o`, by its
     /// UUID or its name.
-    pub fn sources(
-        &mut self,
-        world: &fio_world::World,
-        o: fio_world::ObjectRef,
-        edits: u64,
-    ) -> Vec<(String, String)> {
-        use fio_logic::connection::OutputConnection;
-        use fio_logic::index::{SceneEntity, TargetIndex};
-        use fio_logic::manager::{EntityKind, EntityRef};
-        let nb = world.brushes.len();
-        let key = (world.epoch, nb, world.things.len(), edits);
-        if self.key != Some(key) {
-            let parse = |list: &[Value]| -> Vec<OutputConnection> {
-                list.iter()
-                    .filter_map(|v| OutputConnection::from_value(v).ok())
-                    .collect()
-            };
-            let brush_conns: Vec<Vec<OutputConnection>> = (0..nb)
-                .map(|r| {
-                    let rec = &world.brushes.records[r];
-                    let list = rec
-                        .get("_io_connections")
-                        .or_else(|| rec.get("io_connections"));
-                    list.and_then(Value::as_array)
-                        .map(|l| parse(l))
-                        .unwrap_or_default()
-                })
-                .collect();
-            let thing_conns: Vec<Vec<OutputConnection>> =
-                world.things.io.iter().map(|l| parse(l)).collect();
-            let brushes: Vec<SceneEntity<'_>> = (0..nb)
-                .map(|r| SceneEntity {
-                    entity: EntityRef(r as u32),
-                    kind: EntityKind::Brush,
-                    props: &world.brushes.records[r],
-                    connections: &brush_conns[r],
-                    solid_tool: kinds::solid_tool_kind(&world.brushes.records[r]),
-                })
-                .collect();
-            let things: Vec<SceneEntity<'_>> = (0..world.things.len())
-                .map(|r| SceneEntity {
-                    entity: EntityRef((nb + r) as u32),
-                    kind: EntityKind::Thing,
-                    props: &world.things.props[r],
-                    connections: &thing_conns[r],
-                    solid_tool: None,
-                })
-                .collect();
-            self.index = TargetIndex::build(&brushes, &things);
-            self.key = Some(key);
-        }
+    pub fn sources(&mut self, world: &mut World, o: fio_world::ObjectRef) -> Vec<(String, String)> {
+        self.follow(world);
+        let world = &*world;
         let (name, id) = match o {
             fio_world::ObjectRef::Brush(h) => match world.brushes.row(h) {
                 Some(r) => (
@@ -1134,11 +1263,12 @@ impl Targets {
         };
         // Names are read live: a rename shows at once.
         self.index.find_targeting_sources(&name, &id, |e| {
-            let r = e.0 as usize;
-            let props = if r < nb {
-                world.brushes.records.get(r)
+            let slot = e.0 / 2;
+            let props = if e.0 % 2 == 0 {
+                let row = world.brushes.slot_row(slot);
+                row.map(|r| &world.brushes.records[r])
             } else {
-                world.things.props.get(r - nb)
+                world.things.slot_row(slot).map(|r| &world.things.props[r])
             };
             match props.and_then(|p| p.get("name")) {
                 Some(v) if v.truthy() => py_str(v),

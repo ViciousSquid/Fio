@@ -5,7 +5,9 @@
 //! `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
 //! `FIO_MAP`: another map than Office_1970s; `FIO_FRAMES`: how many (1,200);
 //! `FIO_DISK=1`: the far cells of a Big World are kept on the disk, as the
-//! app keeps them.
+//! app keeps them; `FIO_HZ=144`: frames at that rate over the ticks, as the app
+//! has them (else a tick a frame), with what moves drawn between ticks
+//! (`fio_sim::motion`), or with `FIO_STEPS=1` from the last tick.
 
 use fio_app::scene::{Scene, Uploads};
 use fio_app::shadow_maps::CasterPool;
@@ -182,7 +184,14 @@ fn play_frames() {
     let (mut drawn, mut casters_seen) = (scene.generation, scene.caster_changes.version());
     let stops: Vec<[f64; 3]> = ed.world.things.pos.iter().map(|p| p.to_array()).collect();
     let frames: usize = std::env::var("FIO_FRAMES").map_or(1200, |v| v.parse().unwrap());
+    let rate = std::env::var("FIO_HZ")
+        .ok()
+        .map(|v| v.parse::<f64>().unwrap());
+    let steps = std::env::var_os("FIO_STEPS").is_some();
+    let (mut ticks, mut moving) = (0u64, 0usize);
     let names = [
+        "ticks ms",
+        "place ms",
         "scene sync ms",
         "brush poses ms",
         "entities ms",
@@ -201,25 +210,40 @@ fn play_frames() {
     let mut tables = [(0, 0); POOLS.len()];
     for t in 0..frames {
         // From one end of the map to the other, a stop every 80 ticks.
-        if t % 80 == 0 {
-            let p = stops[(t / 80 * 37) % stops.len()];
+        if session.ticks / 80 != ticks / 80 || t == 0 {
+            let p = stops[(session.ticks as usize / 80 * 37) % stops.len()];
             session.players.body.pos = p.map(|v| v as f32).into();
         }
-        let input = TickInput {
-            keys: Keys::W,
-            ..Default::default()
-        };
-        session.step(&mut ed.world, &input);
-        session.step_monster_ai(&mut ed.world);
+        ticks = session.ticks;
         let mut at = Instant::now();
+        if let Some(hz) = rate {
+            let ahead = fio_sim::Held {
+                forward: true,
+                ..Default::default()
+            };
+            session.advance(&mut ed.world, 1.0 / hz, ahead);
+        } else {
+            let input = TickInput {
+                keys: Keys::W,
+                ..Default::default()
+            };
+            session.step(&mut ed.world, &input);
+            session.step_monster_ai(&mut ed.world);
+        }
         let mut lap = || {
             let ms = at.elapsed().as_secs_f64() * 1e3;
             at = Instant::now();
             ms
         };
+        let ticked = lap();
+        if !steps {
+            session.place_things(&ed.world);
+        }
+        moving += session.motion.len();
+        let placed = lap();
         scene.sync(&mut ed.world, &[]);
         let sync = lap();
-        let runtime = session.brush_runtime();
+        let runtime = session.drawn_runtime();
         scene.sync_brush_poses(&ed.world, Some(&runtime as &dyn MoverRuntime));
         let poses = lap();
         scene.sync_entities(&ed.world, Some(&session), stops[0]);
@@ -254,6 +278,8 @@ fn play_frames() {
         }
         let (live, seen) = corners(&scene, &session.render_eye());
         let row = [
+            ticked,
+            placed,
             sync,
             poses,
             entities,
@@ -282,6 +308,11 @@ fn play_frames() {
     for (name, c) in names.iter().zip(&mut cols) {
         println!("{name:<16} {}", spread(c));
     }
+    println!(
+        "{} ticks; {:.1} on their way a frame",
+        session.ticks,
+        moving as f64 / frames as f64
+    );
     for (name, (n, bytes)) in POOLS.iter().zip(tables) {
         let mean = |v: usize| v as f64 / (frames - 1) as f64;
         println!(

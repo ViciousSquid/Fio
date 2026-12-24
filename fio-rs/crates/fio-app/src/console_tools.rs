@@ -628,7 +628,9 @@ impl App {
             let fps = self.tools.stats.fps_shown();
             self.play_hud.fps = fps;
             if self.sysmon.on {
-                self.sysmon.frames.frame((at - self.tools.epoch).as_secs_f64(), fps);
+                self.sysmon
+                    .frames
+                    .frame((at - self.tools.epoch).as_secs_f64(), fps);
             }
         }
     }
@@ -697,6 +699,47 @@ impl App {
             "Info",
             format!("Screen-space reflections set to {}", on_off(on)),
         );
+        self.request_redraw();
+    }
+
+    /// `radiosity [0..8]` (`fio_app::radiosity`): so many bounces, alone or
+    /// `on` one, 0 or `off` none; never saved. Where it does not show, it
+    /// says so.
+    pub(crate) fn cmd_radiosity(&mut self, a: &str) {
+        use fio_app::{hd::Sky, radiosity::MOST_BOUNCES, renderers::Renderer};
+        let asked = match a.trim().to_lowercase().as_str() {
+            "" | "on" => 1,
+            "off" => 0,
+            // (However many digits: more than there are.)
+            n if n.bytes().all(|c| c.is_ascii_digit()) => n.parse().unwrap_or(u64::MAX),
+            _ => {
+                return self.log(
+                    "Error",
+                    "Usage: radiosity [bounces]  (0 = off, 1 = default, at most 8)",
+                )
+            }
+        };
+        if asked > u64::from(MOST_BOUNCES) {
+            self.log(
+                "Warning",
+                format!("Radiosity clamped to {MOST_BOUNCES} bounces."),
+            );
+        }
+        let bounces = asked.min(u64::from(MOST_BOUNCES)) as u8;
+        self.scene.set_radiosity(bounces);
+        let now = match bounces {
+            0 => "Radiosity: off".to_string(),
+            1 => "Radiosity: 1 bounce".to_string(),
+            n => format!("Radiosity: {n} bounces"),
+        };
+        let shows = self.renderer == Renderer::Advanced && self.scene.look.sky != Sky::None;
+        let only = if shows {
+            ""
+        } else {
+            " (it shows only in the Advanced renderer, under a sky)"
+        };
+        self.log("Info", format!("{now}{only}"));
+        self.ui.status = now;
         self.request_redraw();
     }
 

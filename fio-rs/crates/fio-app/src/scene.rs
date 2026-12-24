@@ -26,14 +26,14 @@ use crate::sprites::Figure;
 use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_sim::play_camera::Body;
 use fio_world::change_log::ChangeLog;
-use fio_world::changes::Seen;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::spatial;
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
 /// Highlight colour for selected objects in the 3D view (Classic orange).
@@ -285,6 +285,8 @@ struct Item {
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
     /// its geometry.
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
+    /// The colour of its sides, while the console's `radiosity` is on.
+    skin: Option<std::sync::Arc<crate::radiosity::Skin>>,
     /// In Play, `caster` where the brush's runtime transform has carried it.
     posed_caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
     /// The runtime transform `pose` and `posed_caster` are at (`None`: as
@@ -318,6 +320,34 @@ struct Left {
     corners: u32,
     faces: Span,
     object: Span,
+}
+
+impl Item {
+    /// Its triangles as they were derived, read back from `tables`.
+    fn written(&self, tables: Tables<'_>) -> Option<Mesh> {
+        let (c, f, _) = (self.spans[0]?, self.faces?, self.object?);
+        let of = |s: Span| s.start as usize..(s.start + s.cap) as usize;
+        // (Short of what its spans hold more than it.)
+        let mut m = Mesh {
+            corners: tables.corners[of(c)].to_vec(),
+            faces: Vec::new(),
+            colour: self.colour,
+        };
+        m.corners.retain(|c| c.face != 0);
+        let last = m.corners.iter().map(|c| c.face - f.start).max();
+        m.corners.iter_mut().for_each(|c| c.face -= f.start);
+        let n = last.map_or(0, |l| l as usize + 1);
+        m.faces.extend(&tables.faces[of(f)][..n]);
+        Some(m)
+    }
+
+    /// Its sides' colours worked out from its triangles as derived, if it
+    /// casts and has none.
+    fn wear_skin(&mut self, mesh: Option<&Mesh>) {
+        if let (None, true, Some(m)) = (&self.skin, self.caster.is_some(), mesh) {
+            self.skin = crate::radiosity::skin_of(&m.authored()).map(std::sync::Arc::new);
+        }
+    }
 }
 
 /// The pools, apart from the item tables so an item can be written while
@@ -609,20 +639,8 @@ impl Pools {
             let at = s.start as usize;
             <[ObjectRow; POSE_ROWS]>::try_from(&tables.objects[at..at + POSE_ROWS])
         });
-        let (corners, faces) = (it.spans[0].take(), it.faces.take());
-        if let (Some(c), Some(f), Some(_)) = (corners, faces, it.object.take()) {
-            let of = |s: Span| s.start as usize..(s.start + s.cap) as usize;
-            // (Short of what its spans hold more than it.)
-            let mut m = Mesh {
-                corners: tables.corners[of(c)].to_vec(),
-                faces: Vec::new(),
-                colour: it.colour,
-            };
-            m.corners.retain(|c| c.face != 0);
-            let last = m.corners.iter().map(|c| c.face - f.start).max();
-            m.corners.iter_mut().for_each(|c| c.face -= f.start);
-            let n = last.map_or(0, |l| l as usize + 1);
-            m.faces.extend(&tables.faces[of(f)][..n]);
+        if let Some(m) = it.written(tables) {
+            (it.spans[0], it.faces, it.object) = (None, None, None);
             it.mesh = Some(m);
             it.pose = pose
                 .and_then(Result::ok)
@@ -699,7 +717,8 @@ pub struct Scene {
     /// Objects whose geometry was re-derived by the last `sync` / in total.
     pub rebuilt_last: usize,
     pub rebuilt_total: usize,
-    pub brushes_drawn: usize,
+    /// Brushes drawn ([`Scene::brushes_drawn`]).
+    drawn: usize,
     /// World bounds of the drawn brush geometry (camera framing).
     pub bounds: ([f64; 3], [f64; 3]),
     /// The selection is to be tinted again; the hidden lights read again,
@@ -729,6 +748,9 @@ pub struct Scene {
     /// position, and their shadows); `lights_version` moves when one changes,
     /// so the renderer packs them only then.
     pub lights: crate::light_table::LightTable,
+    /// Those drawn on their way, by slot: the light as drawn and as it is
+    /// ([`Scene::place_lights`]).
+    lights_placed: BTreeMap<u32, (LightRow, crate::light_table::Light)>,
     pub lights_version: u64,
     /// The brush slots whose shadow caster ([`Scene::shadow_caster`]) changed,
     /// and a version that moves when one that stands still did
@@ -779,6 +801,11 @@ pub struct Scene {
     pub mirrors: crate::mirror_views::Mirrors,
     /// The brushes with a mirror face (some may have lost theirs since).
     mirror_slots: std::collections::BTreeSet<u32>,
+    /// The slots of the brushes with a type label, and of the tagged brushes
+    /// and things (some may have lost theirs since): what the 2D views'
+    /// words are made of.
+    label_slots: std::collections::BTreeSet<u32>,
+    tag_slots: [std::collections::BTreeSet<u32>; 2],
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
@@ -793,6 +820,8 @@ pub struct Scene {
     pub water_cheap: bool,
     /// `reflections off`: no screen-space reflections anywhere.
     pub no_reflections: bool,
+    /// `radiosity` ([`Scene::set_radiosity`]).
+    radiosity: u8,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -851,20 +880,23 @@ pub struct Scene {
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
     tags: Vec<Tag2D>,
-    labels_gen: Option<u64>,
+    /// What the labels and tags were gathered at: `filtered_version`; `None`
+    /// once an object with one changed.
+    labels_seen: Option<u64>,
+    /// Moves when [`Scene::labels_2d`] gives others.
+    pub labels_version: u64,
     /// Brush slots drawn away from where they were authored (Play's
-    /// runtime transforms), and the (runtime generation, scene generation)
-    /// they were last posed at ([`Scene::sync_brush_poses`]).
+    /// runtime transforms), and how far [`Scene::sync_brush_poses`] has
+    /// followed what moves.
     posed: HashSet<u32>,
-    pose_seen: Option<(Option<u64>, u64)>,
-    /// The slots of the brushes Play can move ([`Item::home`]), those of them
-    /// written since they were last posed, and how far of the runtime's
-    /// changes has been read.
-    dynamic: std::collections::BTreeSet<u32>,
-    unposed: Vec<u32>,
+    pose_seen: Following,
     /// How far of the records gone to the disk has been read.
-    paged_seen: Seen,
-    runtime_seen: [Seen; 2],
+    paged_seen: u64,
+    /// The slots of the brushes Play may move that were written as authored
+    /// since.
+    pose_due: Vec<u32>,
+    /// Brushes the last [`Scene::sync_brush_poses`] looked at.
+    pub poses_looked: usize,
 }
 
 impl Default for Scene {
@@ -894,7 +926,7 @@ impl Scene {
             generation: 0,
             rebuilt_last: 0,
             rebuilt_total: 0,
-            brushes_drawn: 0,
+            drawn: 0,
             bounds: ([f64::MAX; 3], [f64::MIN; 3]),
             filter_mask: 0,
             filter_ids: Default::default(),
@@ -910,6 +942,7 @@ impl Scene {
             placed_seen: 0,
             textures: None,
             lights: Default::default(),
+            lights_placed: BTreeMap::new(),
             lights_version: 0,
             caster_changes: ChangeLog::default(),
             standing_version: 0,
@@ -931,10 +964,9 @@ impl Scene {
             eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
-            dynamic: Default::default(),
-            unposed: Vec::new(),
-            paged_seen: Default::default(),
-            runtime_seen: Default::default(),
+            label_slots: Default::default(),
+            tag_slots: Default::default(),
+            paged_seen: 0,
             collision: Default::default(),
             seams: Default::default(),
             marks: Default::default(),
@@ -942,6 +974,7 @@ impl Scene {
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
+            radiosity: 0,
             thing_changes: Vec::new(),
             things_full: true,
             asked: false,
@@ -968,9 +1001,12 @@ impl Scene {
             sky_map: (None, String::new()),
             labels: Vec::new(),
             tags: Vec::new(),
-            labels_gen: None,
+            labels_seen: None,
+            labels_version: 0,
             posed: HashSet::new(),
-            pose_seen: None,
+            pose_seen: Following::default(),
+            pose_due: Vec::new(),
+            poses_looked: 0,
         };
         scene.count_afresh();
         scene
@@ -984,6 +1020,7 @@ impl Scene {
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
         self.caster_changes.count_from(at);
+        self.aux_lights.changes.count_from(at);
         self.see_through.versions = [at; 3];
         self.sprites.count_from(at);
         let (fx, placed, aux, marks) = (
@@ -1361,7 +1398,8 @@ impl Scene {
             let row = world.brushes.row(h);
             row.is_none_or(|r| world.brushes.is_away(r))
         };
-        match world.paged_out.since(&mut self.paged_seen) {
+        let read = std::mem::replace(&mut self.paged_seen, world.paged_out.version());
+        match world.paged_out.since(read) {
             Some(gone) => {
                 for h in gone.iter().filter(|h| away(**h)) {
                     if let Some(Some(it)) = self.brushes.get_mut(h.slot as usize) {
@@ -1386,6 +1424,11 @@ impl Scene {
         self.tidy();
         self.generation += 1;
         true
+    }
+
+    /// How many brushes are drawn.
+    pub fn brushes_drawn(&self) -> usize {
+        self.drawn
     }
 
     /// Every texture the brushes name, decoded together on every core. While
@@ -1488,9 +1531,12 @@ impl Scene {
         self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
-        self.dynamic.clear();
-        self.unposed.clear();
-        self.brushes_drawn = 0;
+        self.drawn = 0;
+        // (None is kept hidden yet.)
+        self.paged_seen = world.paged_out.version();
+        self.label_slots.clear();
+        self.labels_seen = None;
+        self.tag_slots.iter_mut().for_each(|t| t.clear());
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -1633,6 +1679,13 @@ impl Scene {
     /// derives them on every core), noting whether its shadow caster is
     /// another now.
     fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
+        let had = match k {
+            Key::Brush(s) => self.label_slots.contains(&s) || self.tag_slots[0].contains(&s),
+            Key::Thing(s) => self.tag_slots[1].contains(&s),
+        };
+        if had {
+            self.labels_seen = None;
+        }
         let Key::Brush(slot) = k else {
             return self.update_item(world, k, geometry, pre);
         };
@@ -1718,9 +1771,8 @@ impl Scene {
         let Some((row, h)) = live else {
             if let Some(it) = table[i].take() {
                 self.pools.drop_item(&it);
-                if let Key::Brush(s) = k {
-                    self.brushes_drawn -= usize::from(it.spans[0].is_some() && !it.parked);
-                    self.dynamic.remove(&s);
+                if matches!(k, Key::Brush(_)) {
+                    self.drawn -= usize::from(it.spans[0].is_some() && !it.parked);
                 }
                 if it.filtered {
                     let h = fio_world::Handle {
@@ -1825,6 +1877,11 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
+                if self.radiosity > 0 {
+                    let mesh = fresh.mesh.take();
+                    fresh.wear_skin(mesh.as_ref());
+                    fresh.mesh = mesh;
+                }
                 fresh.made_of = Some((world.brushes.revision[row], flags));
             }
             match old {
@@ -1923,17 +1980,22 @@ impl Scene {
                 }
             }
         }
+        if it.label.is_some() {
+            self.label_slots.insert(h.slot);
+            self.labels_seen = None;
+        }
+        if it.tag.is_some() {
+            self.tag_slots[usize::from(matches!(k, Key::Thing(_)))].insert(h.slot);
+            self.labels_seen = None;
+        }
         it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
         if let Key::Brush(s) = k {
-            self.brushes_drawn += usize::from(counted(&it));
-            self.brushes_drawn -= usize::from(drawn);
+            self.drawn += usize::from(counted(&it));
+            self.drawn -= usize::from(drawn);
             if it.home.is_some() {
-                self.dynamic.insert(s);
-                self.unposed.push(s);
-            } else {
-                self.dynamic.remove(&s);
+                self.pose_due.push(s);
             }
         }
         let (table, i) = self.table(k);
@@ -2061,12 +2123,15 @@ impl Scene {
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
+        let motion = session.map(|s| &s.motion);
+        self.placed.place(motion);
+        self.place_lights(motion);
         self.sync_probes(world);
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);
         let picked_slot = match picked {
-            Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
+            Some(ObjectRef::Thing(h)) => self.entities.row(h).map(|row| row as u32),
             _ => None,
         };
         self.sync_pickup_lights(world, play);
@@ -2089,7 +2154,7 @@ impl Scene {
             }
         });
         let frame = crate::sprites::PickupFrame {
-            clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
+            clock: session.map_or(0.0, |s| s.drawn_pickup_clock()),
             lights: &self.pickup_lights,
             sight: sight
                 .as_ref()
@@ -2164,13 +2229,13 @@ impl Scene {
             views.push((eye, view_of(1)));
         }
         self.sprites.set_views(&views, now, textures.as_mut());
-        // (By row, which another object's going changes.)
+        // (By row, of which there are new ones now and then.)
         let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
             let row = |o: &ObjectRef| {
                 if let ObjectRef::Thing(h) = o {
-                    world.things.row(*h)
+                    self.entities.row(*h)
                 } else {
                     None
                 }
@@ -2228,7 +2293,7 @@ impl Scene {
                 asked: ask.then(|| self.entities.version()),
                 effects: self.effects.lights_version,
                 rockets: self.sprites.rocket_lights_version,
-                aux: self.aux_lights.version,
+                aux: self.aux_lights.changes.version(),
             }),
         );
         let now = self.pickup_lights_seen.as_ref().expect("just set");
@@ -2240,6 +2305,9 @@ impl Scene {
             .filter(|s| s.asked.is_none() && !ask)
             .and_then(|s| self.lights.changes.since(s.things));
         let all = changes.is_none();
+        let shows = |l: &&crate::light_table::Light| {
+            !(ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r)))
+        };
         match changes {
             Some(slots) => {
                 for &slot in slots {
@@ -2248,28 +2316,36 @@ impl Scene {
             }
             None => {
                 to.clear();
-                for l in self.lights.iter() {
-                    let hidden = ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r));
-                    if !hidden {
-                        to.set_thing(l.slot, Some(of(l)));
-                    }
+                for l in self.lights.iter().filter(shows) {
+                    to.set_thing(l.slot, Some(of(l)));
                 }
             }
         }
         let same = |f: fn(&PickupSeen) -> u64| !all && seen.as_ref().map(f) == Some(f(now));
         if !same(|s| s.effects) {
-            to.set_effects(&self.effects.lights);
+            to.set_effects(&self.effects.lights, |slot| {
+                self.lights.get(slot).filter(shows).map(of)
+            });
         }
         if !same(|s| s.rockets) {
             to.set_rockets(&self.sprites.rocket_lights);
         }
-        if !same(|s| s.aux) {
-            to.set_aux(&self.aux_lights.ids, &self.aux_lights.rows);
+        let aux = &self.aux_lights;
+        let moved = seen.as_ref().filter(|_| !all);
+        match moved.and_then(|s| aux.changes.since(s.aux)) {
+            Some(rows) => {
+                for &i in rows {
+                    let i = i as usize;
+                    to.set_aux_row(aux.ids[i], &aux.rows[i]);
+                }
+            }
+            None => to.set_aux(&aux.ids, &aux.rows),
         }
     }
 
-    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the things
-    /// journal named, or all when things came or went.
+    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the table
+    /// wrote and the things journal named (a radius is no column of the
+    /// table's), or all when the rows were numbered anew.
     fn sync_probes(&mut self, world: &World) {
         let t = &self.entities;
         let things = &world.things;
@@ -2277,25 +2353,25 @@ impl Scene {
             if t.class_bits(row) & fio_sim::entity_rows::ENT_PROBE == 0 {
                 return None;
             }
-            let radius = things.props[row]
+            let at = things.row(t.handle(row)?)?;
+            let radius = things.props[at]
                 .get("radius")
                 .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
             Some(crate::water_joins::Probe {
-                pos: t.pos(row),
+                pos: things.pos[at].to_array(),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
             })
         };
-        let rows_version = t.rows_version();
-        if self.things_full || self.probes_seen != Some(rows_version) {
-            self.probes_seen = Some(rows_version);
+        let seen = self.probes_seen.replace(t.version());
+        let written = seen.and_then(|v| t.changes_since(v));
+        let Some(written) = written.filter(|_| !self.things_full) else {
             let found = (0..t.count()).filter_map(|r| Some((r as u32, read(r)?)));
             (self.probe_rows, self.probes) = found.unzip();
             return;
-        }
-        for &slot in &self.thing_changes {
-            let Some(row) = things.slot_row(slot) else {
-                continue;
-            };
+        };
+        let named = self.thing_changes.iter();
+        let named = named.filter_map(|&slot| t.row(things.handle(things.slot_row(slot)?)));
+        for row in named.chain(written.iter().map(|&row| row as usize)) {
             let at = self.probe_rows.binary_search(&(row as u32));
             match (at, read(row)) {
                 (Ok(i), Some(p)) => self.probes[i] = p,
@@ -2364,13 +2440,44 @@ impl Scene {
         out
     }
 
+    /// The Lights that move (on a path, on a mover, with an actor) shine from
+    /// where [`fio_sim::motion`] has them, and those that have come from
+    /// where they are.
+    fn place_lights(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+        let mut was = std::mem::take(&mut self.lights_placed);
+        let mut changed = false;
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            let Some(&now) = self.lights.get(h.slot) else {
+                continue;
+            };
+            // (One read again since is where it is already.)
+            let of = match was.remove(&h.slot) {
+                Some((drawn, of)) if drawn == now.row => of,
+                _ => now,
+            };
+            let mut row = of.row;
+            for k in 0..3 {
+                row[k] += d.shift[k] as f32;
+                row[8 + k] += d.shift[k] as f32;
+            }
+            changed |= self.lights.set(h.slot, Some((row, of.shadow)));
+            self.lights_placed.insert(h.slot, (row, of));
+        }
+        for (slot, (drawn, of)) in was {
+            if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
+                changed |= self.lights.set(slot, Some((of.row, of.shadow)));
+            }
+        }
+        self.lights_version += u64::from(changed);
+    }
+
     /// Play's portals for this frame (`EntityTable`'s portal columns):
     /// none outside Play. `portals_version` moves only when a row changed
     /// (a fade, a carried portal, an edit of its look).
     pub fn sync_portals(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         let mut rows = Vec::new();
         if let Some(s) = session {
-            crate::portal_views::rows_of(world, &s.portals, &mut rows);
+            crate::portal_views::rows_of(world, &s.portals, Some(&s.motion), &mut rows);
         }
         if rows != self.portals {
             self.portals = rows;
@@ -2436,51 +2543,32 @@ impl Scene {
     /// brush body carried from its authored centre to its runtime transform,
     /// which is written beside its row in the 3D tables (`runtime`: `None` while editing), as Python's
     /// renderer draws a render-table row from its `bounds` centre and `rot`
-    /// (`model_matrices`: `centre + R (p - home)`). Only when the runtime's
-    /// generation or the scene moved; of the dynamic brushes only those
-    /// whose transform changed are written, and a brush back home (Stop) is drawn as authored again. Returns
-    /// whether anything was written. Call after [`Scene::sync`].
+    /// (`model_matrices`: `centre + R (p - home)`). Those the runtime names
+    /// as moved since the last call are looked at, and those written since as
+    /// authored; no other. A brush back home (Stop) is drawn as authored
+    /// again. Returns whether anything was written. Call after
+    /// [`Scene::sync`].
     pub fn sync_brush_poses(
         &mut self,
         world: &World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
     ) -> bool {
-        let key = (runtime.map(|r| r.generation()), self.generation);
-        if self.pose_seen == Some(key)
-            || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed())
-        {
-            self.pose_seen = Some(key);
-            if runtime.is_none() {
-                self.unposed.clear();
-                self.runtime_seen = Default::default();
-                self.see_through.pose(world, None, &[]);
-            }
-            return false;
-        }
-        // The brushes to look at: those written since, and those the runtime
-        // has moved since.
-        let mut slots = std::mem::take(&mut self.unposed);
-        match runtime {
-            Some(r) => {
-                let mut moved = Vec::new();
-                if r.changed_since(&mut self.runtime_seen, &mut moved) {
-                    slots.extend(moved.iter().map(|h| h.slot));
-                } else {
-                    slots.extend(&self.dynamic);
-                }
-            }
-            None => {
-                self.runtime_seen = Default::default();
-                slots.extend(&self.posed);
-            }
-        }
-        slots.sort_unstable();
-        slots.dedup();
         // Glass and water are drawn by their own passes.
-        let mut wrote = self.see_through.pose(world, runtime, &slots);
+        let mut wrote = self.see_through.pose(world, runtime);
         if self.wants_edges() {
             self.edges.pose(world, runtime);
         }
+        let mut slots = std::mem::take(&mut self.pose_due);
+        match self.pose_seen.look(runtime) {
+            Moved::These(moved) => slots.extend(moved.iter().map(|h| h.slot)),
+            // Play has begun, or ended.
+            Moved::Any if runtime.is_some() => slots.extend(0..self.brushes.len() as u32),
+            Moved::Any => slots.extend(&self.posed),
+        }
+        slots.sort_unstable();
+        slots.dedup();
+        self.poses_looked = slots.len();
+        let mut mirrors = false;
         for slot in slots {
             let item = self.brushes.get_mut(slot as usize);
             let Some(it) = item.and_then(Option::as_mut) else {
@@ -2497,6 +2585,7 @@ impl Scene {
                 .and_then(|r| r.runtime(h));
             let Some(rt) = rt else {
                 if self.posed.remove(&slot) {
+                    mirrors |= it.mirror.is_some();
                     // Back where it was authored.
                     (it.posed_caster, it.posed_at) = (None, None);
                     self.pools.write_pose(it, None);
@@ -2520,14 +2609,18 @@ impl Scene {
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
             self.pools.write_pose(it, Some(pose.rows()));
             it.posed_at = Some(rt);
+            mirrors |= it.mirror.is_some();
             self.caster_changes.note(slot);
             self.posed.insert(slot);
             wrote = true;
         }
         if wrote {
+            // (No mirror among them: those there are stand.)
+            if !mirrors && self.mirrors.seen == Some(self.generation) {
+                self.mirrors.seen = Some(self.generation + 1);
+            }
             self.generation += 1;
         }
-        self.pose_seen = Some((key.0, self.generation));
         wrote
     }
 
@@ -2644,12 +2737,53 @@ impl Scene {
         (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
     }
 
-    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
-        let it = self.brushes.get(slot as usize)?.as_ref()?;
-        if it.filtered || it.parked || it.home.is_some() {
-            return None;
+    /// The console's `radiosity`: how often Advanced's sky light goes on
+    /// from the surfaces it meets (`crate::radiosity`); 0: off.
+    pub fn radiosity(&self) -> u8 {
+        self.radiosity
+    }
+
+    /// Set it: from off, every brush there has its sides' colours worked
+    /// out, and to off, dropped. While it is on a brush made or changed
+    /// brings its own.
+    pub fn set_radiosity(&mut self, bounces: u8) {
+        let on = bounces > 0;
+        if (std::mem::replace(&mut self.radiosity, bounces) > 0) == on {
+            return;
         }
-        it.caster.as_ref()
+        let tables = self.pools.tables();
+        for it in self.brushes.iter_mut().flatten() {
+            // (A hidden one keeps what it was while it showed.)
+            let mut next = Some(it);
+            while let Some(it) = next {
+                if on {
+                    it.wear_skin(it.written(tables).as_ref());
+                } else {
+                    it.skin = None;
+                }
+                next = it.shown.as_deref_mut();
+            }
+        }
+    }
+
+    /// The colours of [`Scene::standing_shadow_casters`], one for each.
+    pub fn standing_skins(
+        &self,
+    ) -> impl Iterator<Item = Option<&std::sync::Arc<crate::radiosity::Skin>>> + '_ {
+        (0..self.brushes.len() as u32)
+            .filter_map(|slot| self.standing(slot))
+            .map(|it| it.skin.as_ref())
+    }
+
+    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        self.standing(slot)?.caster.as_ref()
+    }
+
+    /// The brush at `slot`, if it casts and Play never moves it.
+    fn standing(&self, slot: u32) -> Option<&Item> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        let gone = it.filtered || it.parked || it.home.is_some();
+        (!gone && it.caster.is_some()).then_some(it)
     }
 
     /// [`Pools::stats`], then what the objects themselves keep to write the
@@ -2722,15 +2856,30 @@ impl Scene {
     /// gathered again only after the scene changed: a view places them
     /// each frame, it does not derive them.
     pub fn labels_2d(&mut self) -> (&[Label2D], &[Tag2D]) {
-        if self.labels_gen != Some(self.generation) {
-            self.labels_gen = Some(self.generation);
-            self.labels = self
-                .brushes
-                .iter()
-                .flatten()
-                .filter(|it| !it.filtered)
-                .filter_map(|it| it.label.as_deref().cloned())
-                .collect();
+        if self.labels_seen != Some(self.filtered_version) {
+            self.labels_seen = Some(self.filtered_version);
+            let was = (
+                std::mem::take(&mut self.labels),
+                std::mem::take(&mut self.tags),
+            );
+            fn held<'a>(
+                table: &'a [Option<Item>],
+                slots: &'a mut std::collections::BTreeSet<u32>,
+                has: fn(&Item) -> bool,
+            ) -> impl Iterator<Item = &'a Item> {
+                let of = |s: u32| table.get(s as usize).and_then(Option::as_ref);
+                slots.retain(|&s| of(s).is_some_and(has));
+                slots
+                    .iter()
+                    .filter_map(move |&s| of(s))
+                    .filter(|it| !it.filtered)
+            }
+            self.labels = held(&self.brushes, &mut self.label_slots, |it| {
+                it.label.is_some()
+            })
+            .filter_map(|it| it.label.as_deref().cloned())
+            .collect();
+            let [brushes, things] = &mut self.tag_slots;
             let tag = |it: &Item, thing| {
                 it.tag.map(|colour| Tag2D {
                     lo: it.lo,
@@ -2739,21 +2888,15 @@ impl Scene {
                     thing,
                 })
             };
-            let drawn = |i: &&Item| !i.filtered;
-            self.tags = (self
-                .brushes
-                .iter()
-                .flatten()
-                .filter(drawn)
-                .filter_map(|i| tag(i, false)))
-            .chain(
-                self.things
-                    .iter()
-                    .flatten()
-                    .filter(drawn)
-                    .filter_map(|i| tag(i, true)),
-            )
-            .collect();
+            self.tags = held(&self.brushes, brushes, |it| it.tag.is_some())
+                .filter_map(|it| tag(it, false))
+                .chain(
+                    held(&self.things, things, |it| it.tag.is_some())
+                        .filter_map(|it| tag(it, true)),
+                )
+                .collect();
+            let other = was.0 != self.labels || was.1 != self.tags;
+            self.labels_version += u64::from(other);
         }
         (&self.labels, &self.tags)
     }
@@ -3057,6 +3200,7 @@ fn empty_item() -> Item {
         pose: None,
         spans: [None; SPANS],
         caster: None,
+        skin: None,
         posed_caster: None,
         posed_at: None,
         made_of: None,

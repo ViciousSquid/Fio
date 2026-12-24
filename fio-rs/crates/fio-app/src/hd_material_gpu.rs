@@ -15,13 +15,13 @@
 //! change. An idle frame does nothing here. Nothing is resolved while
 //! Classic draws: switching to Advanced starts it.
 
-use fio_app::hd_material::{Materials, Ready};
-use fio_app::textures::{mips_of, BUCKETS};
+use crate::tex_arrays::{upload, Array, Arrays, Fit};
+use fio_app::hd_material::{Materials, Ready, MAX_SLOTS};
+use fio_app::texture_budget::Place;
+use fio_app::textures::BUCKETS;
 
 /// `MATERIAL_UPLOADS_PER_FRAME`.
 pub const UPLOADS_PER_FRAME: usize = 2;
-/// Two layers a texture, and wgpu's default array-layer limit.
-const MAX_SLOTS: u32 = 128;
 const FIRST_BINDING: u32 = 8;
 const ROWS_BINDING: u32 = 14;
 const PARAMS_BINDING: u32 = 15;
@@ -129,52 +129,16 @@ fn hd_surface(uv: vec2<f32>, mat: vec4<f32>, tu: vec3<f32>, tv: vec3<f32>, ng: v
 }
 "#;
 
-/// One size class's maps: `2 * capacity` layers with full mip chains.
-struct MapArray {
-    tex: wgpu::Texture,
-    view: wgpu::TextureView,
-    capacity: u32,
-    side: u32,
-}
-
-impl MapArray {
-    fn new(device: &wgpu::Device, side: u32, capacity: u32) -> MapArray {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("material maps"),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 2 * capacity,
-            },
-            mip_level_count: mips_of(side),
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        MapArray {
-            tex,
-            view,
-            capacity,
-            side,
-        }
-    }
-}
-
 /// Advanced's material maps: the resolver and what is on the GPU.
 pub struct HdMaterials {
     cpu: Option<Materials>,
     pub layout: wgpu::BindGroupLayout,
-    arrays: Vec<Option<MapArray>>,
-    /// Slots used per size class.
-    counts: [u32; BUCKETS.len()],
+    /// Per size class, two neighbouring layers a texture.
+    arrays: Arrays,
+    /// What they may take ([`Materials::allow`]), as said last.
+    most: u64,
+    /// What is on the GPU: `(texture id, its place's number)`.
+    shown: Vec<(u32, usize)>,
     /// Per texture id (the GPU's copy is `rows_buf`).
     rows: Vec<[f32; 4]>,
     rows_dirty: bool,
@@ -196,6 +160,11 @@ pub struct HdMaterials {
 }
 
 const ROW_NONE: [f32; 4] = [0.0, 0.0, -1.0, 0.0];
+
+/// A row's word for where its maps are.
+fn row_place(at: Place) -> f32 {
+    ((at.bucket as u32) << 16 | at.index) as f32
+}
 
 impl HdMaterials {
     /// The bindings of the maps (8 up), for a group that holds them.
@@ -238,7 +207,7 @@ impl HdMaterials {
     /// What is bound to them now (see [`HdMaterials::bound`]).
     pub fn entries(&self) -> Vec<wgpu::BindGroupEntry<'_>> {
         Self::entries_of(
-            &self.arrays,
+            &self.arrays.of,
             &self.placeholder,
             &self.rows_buf,
             &self.params_buf,
@@ -250,7 +219,8 @@ impl HdMaterials {
             label: Some("material maps"),
             entries: &Self::layout_entries(),
         });
-        let placeholder = MapArray::new(device, 1, 1).view;
+        let arrays = Arrays::new("material maps", wgpu::TextureFormat::Rgba8Unorm);
+        let placeholder = arrays.array(device, 1, 2, 1).expect("a texel").view;
         let rows_buf = Self::rows_buffer(device, 256);
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("material params"),
@@ -258,11 +228,10 @@ impl HdMaterials {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let arrays: Vec<Option<MapArray>> = (0..BUCKETS.len()).map(|_| None).collect();
         let bind = Self::bind_group(
             device,
             &layout,
-            &arrays,
+            &arrays.of,
             &placeholder,
             &rows_buf,
             &params_buf,
@@ -271,7 +240,8 @@ impl HdMaterials {
             cpu: None,
             layout,
             arrays,
-            counts: [0; BUCKETS.len()],
+            most: u64::MAX,
+            shown: Vec::new(),
             rows: Vec::new(),
             rows_dirty: true,
             rows_buf,
@@ -299,7 +269,7 @@ impl HdMaterials {
     fn bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        arrays: &[Option<MapArray>],
+        arrays: &[Option<Array>],
         placeholder: &wgpu::TextureView,
         rows: &wgpu::Buffer,
         params: &wgpu::Buffer,
@@ -313,7 +283,7 @@ impl HdMaterials {
     }
 
     fn entries_of<'a>(
-        arrays: &'a [Option<MapArray>],
+        arrays: &'a [Option<Array>],
         placeholder: &'a wgpu::TextureView,
         rows: &'a wgpu::Buffer,
         params: &'a wgpu::Buffer,
@@ -363,7 +333,7 @@ impl HdMaterials {
         &mut self,
         device: &wgpu::Device,
         queue: &crate::uploads::Queue,
-        t: &fio_app::textures::Textures,
+        t: &mut fio_app::textures::Textures,
     ) -> usize {
         let cpu = self.cpu.get_or_insert_with(|| Materials::new(t.root()));
         cpu.sync(&t.named, &t.pictures);
@@ -377,66 +347,65 @@ impl HdMaterials {
             self.rows.resize(t.map.len(), ROW_NONE);
             self.rows_dirty = true;
         }
-        let mut rebind = false;
-        let budget = if self.wait {
+        // What the map's textures leave (they come first).
+        let most = t.budget.for_the_maps(t.places.wanted());
+        if self.most != most {
+            self.most = most;
+            cpu.allow(most);
+        }
+        let (mut rebind, moved) = (false, self.arrays.moved());
+        let longest = MAX_SLOTS.min(device.limits().max_texture_array_layers / 2);
+        loop {
+            match self.arrays.fit(device, queue, &cpu.places, longest) {
+                Fit::Same => break,
+                Fit::New => rebind = true,
+                // Smaller, and asked again; as small as can be: without.
+                Fit::Refused => match cpu.places.refused() {
+                    Some(most) => {
+                        cpu.places.settle();
+                        t.lower_to(t.places.held() + most);
+                        self.most = t.budget.for_the_maps(t.places.wanted());
+                    }
+                    None => self.arrays.stuck = true,
+                },
+            }
+        }
+        if self.arrays.moved() != moved {
+            // What is there already, from its place now.
+            for (id, item) in &self.shown {
+                self.rows[*id as usize][2] = row_place(cpu.places.at(*item));
+            }
+            self.rows_dirty = true;
+        }
+        let few = if self.wait {
             usize::MAX
         } else {
             UPLOADS_PER_FRAME
         };
         let ready: Vec<Ready> = {
-            let n = cpu.ready.len().min(budget);
+            let n = cpu.ready.len().min(few);
             cpu.ready.drain(..n).collect()
         };
-        for r in ready {
-            let b = r.maps.bucket;
-            if self.counts[b] >= MAX_SLOTS {
-                continue; // the class is full: this texture stays flat
-            }
-            let slot = self.counts[b];
-            self.counts[b] += 1;
-            rebind |= self.grow(device, queue, b, slot + 1);
-            let array = self.arrays[b].as_ref().expect("grown above");
-            for (which, mips) in [&r.maps.normal, &r.maps.material].into_iter().enumerate() {
-                for (mip, px) in mips.iter().enumerate() {
-                    let side = (array.side >> mip).max(1);
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &array.tex,
-                            mip_level: mip as u32,
-                            origin: wgpu::Origin3d {
-                                x: 0,
-                                y: 0,
-                                z: 2 * slot + which as u32,
-                            },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        px,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(side * 4),
-                            rows_per_image: Some(side),
-                        },
-                        wgpu::Extent3d {
-                            width: side,
-                            height: side,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                    bytes += px.len();
-                }
+        for mut r in ready {
+            let at = cpu.places.at(r.item);
+            // (The array is full: this texture stays flat.)
+            let Some(array) = self.arrays.at(at) else {
+                continue;
+            };
+            // (It may have been given a smaller place meanwhile.)
+            r.maps.trim(at.bucket);
+            for (which, mips) in (0..).zip([&r.maps.normal, &r.maps.material]) {
+                bytes += upload(queue, array, 2 * at.index + which, mips);
             }
             let i = r.id as usize;
             if self.rows.len() <= i {
                 self.rows.resize(i + 1, ROW_NONE);
             }
-            self.rows[i] = [
-                r.parallax,
-                r.emission,
-                ((b as u32) << 16 | slot) as f32,
-                0.0,
-            ];
+            self.rows[i] = [r.parallax, r.emission, row_place(at), 0.0];
+            self.shown.push((r.id, r.item));
             self.rows_dirty = true;
         }
+        t.maps_use = (cpu.places.held(), cpu.places.smaller());
         if self.rows_dirty {
             self.rows_dirty = false;
             let need = (self.rows.len() * 16) as u64;
@@ -465,7 +434,7 @@ impl HdMaterials {
             self.bind = Self::bind_group(
                 device,
                 &self.layout,
-                &self.arrays,
+                &self.arrays.of,
                 &self.placeholder,
                 &self.rows_buf,
                 &self.params_buf,
@@ -497,11 +466,16 @@ impl HdMaterials {
             s.filter(|s| s >> 16 == b)
                 .map_or(-1.0, |s| ((s & 0xffff) * 2) as f32)
         });
-        let array = self.arrays[b as usize].as_ref();
+        let array = self.arrays.of[b as usize].as_ref();
         (
             layers,
-            array.map(|a| (&a.view, u64::from(b) << 32 | u64::from(a.capacity))),
+            array.map(|a| (&a.view, u64::from(b) << 32 | self.bound)),
         )
+    }
+
+    /// Bytes allocated for the maps.
+    pub fn allocated(&self) -> u64 {
+        self.arrays.bytes(2)
     }
 
     /// Whether maps are still being decoded or wait to be uploaded.
@@ -509,51 +483,6 @@ impl HdMaterials {
         self.cpu
             .as_ref()
             .is_some_and(|c| c.loading() || !c.ready.is_empty())
-    }
-
-    /// Room for `slots` in class `b` (doubling, old layers copied on the
-    /// GPU). Returns whether the array was replaced.
-    fn grow(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &crate::uploads::Queue,
-        b: usize,
-        slots: u32,
-    ) -> bool {
-        let have = self.arrays[b].as_ref().map_or(0, |a| a.capacity);
-        if slots <= have {
-            return false;
-        }
-        let cap = slots.next_power_of_two().clamp(4, MAX_SLOTS);
-        let grown = MapArray::new(device, BUCKETS[b], cap);
-        if let Some(old) = &self.arrays[b] {
-            let mut enc = device.create_command_encoder(&Default::default());
-            for mip in 0..mips_of(old.side) {
-                let side = (old.side >> mip).max(1);
-                enc.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &old.tex,
-                        mip_level: mip,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &grown.tex,
-                        mip_level: mip,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::Extent3d {
-                        width: side,
-                        height: side,
-                        depth_or_array_layers: 2 * old.capacity,
-                    },
-                );
-            }
-            queue.submit([enc.finish()]);
-        }
-        self.arrays[b] = Some(grown);
-        true
     }
 }
 

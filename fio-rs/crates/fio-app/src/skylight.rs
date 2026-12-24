@@ -69,7 +69,12 @@ pub fn grid_for(low: [f64; 3], high: [f64; 3], camera: Option<[f64; 3]>) -> Grid
         let last = high.map(|v| (v / cell).ceil() + MARGIN);
         let shape: [i64; 3] = [0, 1, 2].map(|a| (last[a] - first[a]) as i64);
         if shape[0] * shape[1] * shape[2] <= MAX_CELLS {
-            return Grid { origin: first.map(|v| v * cell), cell, shape: shape.map(|v| v as usize), follows: false };
+            return Grid {
+                origin: first.map(|v| v * cell),
+                cell,
+                shape: shape.map(|v| v as usize),
+                follows: false,
+            };
         }
     }
     let cell = CELL_SIZES[2];
@@ -90,15 +95,27 @@ pub fn grid_for(low: [f64; 3], high: [f64; 3], camera: Option<[f64; 3]>) -> Grid
         first[axis] = start;
         shape[axis] = limit;
     }
-    Grid { origin: first.map(|v| v * cell), cell, shape: shape.map(|v| v as usize), follows: true }
+    Grid {
+        origin: first.map(|v| v * cell),
+        cell,
+        shape: shape.map(|v| v as usize),
+        follows: true,
+    }
 }
 
 /// A caster as the voxeliser takes it: a box, or the planes of a convex
 /// solid (outward normals, `n . p <= d` inside) with its bounds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Solid {
-    Box { lo: [f64; 3], hi: [f64; 3] },
-    Planes { planes: Vec<([f64; 3], f64)>, lo: [f64; 3], hi: [f64; 3] },
+    Box {
+        lo: [f64; 3],
+        hi: [f64; 3],
+    },
+    Planes {
+        planes: Vec<([f64; 3], f64)>,
+        lo: [f64; 3],
+        hi: [f64; 3],
+    },
 }
 
 /// What a caster's triangles describe (see the module's doc).
@@ -109,14 +126,19 @@ pub fn solid_of(c: &Caster) -> Option<Solid> {
         return None;
     }
     let n = c.tris.len() as f64;
-    let centroid: [f64; 3] = [0, 1, 2].map(|a| c.tris.iter().map(|v| f64::from(v[a])).sum::<f64>() / n.max(1.0));
+    let centroid: [f64; 3] =
+        [0, 1, 2].map(|a| c.tris.iter().map(|v| f64::from(v[a])).sum::<f64>() / n.max(1.0));
     let mut planes: Vec<([f64; 3], f64)> = Vec::new();
     for t in c.tris.chunks_exact(3) {
         let p = |i: usize| t[i].map(f64::from);
         let (a, b, cc) = (p(0), p(1), p(2));
         let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let v = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
-        let mut nrm = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let mut nrm = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
         let len = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
         if len < 1e-9 {
             continue;
@@ -138,12 +160,18 @@ pub fn solid_of(c: &Caster) -> Option<Solid> {
         return None;
     }
     let axis_aligned = planes.len() == 6
-        && planes.iter().all(|(m, _)| m.iter().filter(|x| x.abs() > 1.0 - 1e-6).count() == 1);
-    Some(if axis_aligned { Solid::Box { lo, hi } } else { Solid::Planes { planes, lo, hi } })
+        && planes
+            .iter()
+            .all(|(m, _)| m.iter().filter(|x| x.abs() > 1.0 - 1e-6).count() == 1);
+    Some(if axis_aligned {
+        Solid::Box { lo, hi }
+    } else {
+        Solid::Planes { planes, lo, hi }
+    })
 }
 
 /// `_mark_boxes` for one box.
-fn mark_box(solid: &mut [bool], grid: &Grid, lo: [f64; 3], hi: [f64; 3]) {
+fn mark_box<T: Copy>(solid: &mut [T], mark: T, grid: &Grid, lo: [f64; 3], hi: [f64; 3]) {
     let mut first = [0i64; 3];
     let mut last = [0i64; 3];
     let mut thin = 0;
@@ -166,12 +194,17 @@ fn mark_box(solid: &mut [bool], grid: &Grid, lo: [f64; 3], hi: [f64; 3]) {
     if thin > 1 || (0..3).any(|a| last[a] < 0 || first[a] >= shape[a]) {
         return;
     }
-    let r = |a: usize| (first[a].clamp(0, shape[a] - 1) as usize, (last[a].clamp(0, shape[a] - 1) + 1) as usize);
+    let r = |a: usize| {
+        (
+            first[a].clamp(0, shape[a] - 1) as usize,
+            (last[a].clamp(0, shape[a] - 1) + 1) as usize,
+        )
+    };
     let ((x0, x1), (y0, y1), (z0, z1)) = (r(0), r(1), r(2));
     for z in z0..z1 {
         for y in y0..y1 {
             for x in x0..x1 {
-                solid[grid.at(x, y, z)] = true;
+                solid[grid.at(x, y, z)] = mark;
             }
         }
     }
@@ -179,10 +212,19 @@ fn mark_box(solid: &mut [bool], grid: &Grid, lo: [f64; 3], hi: [f64; 3]) {
 
 /// `_mark_shape`: the cells whose centre is inside the solid's planes,
 /// grown by a third of a cell.
-fn mark_planes(solid: &mut [bool], grid: &Grid, planes: &[([f64; 3], f64)], lo: [f64; 3], hi: [f64; 3]) {
+fn mark_planes<T: Copy>(
+    solid: &mut [T],
+    mark: T,
+    grid: &Grid,
+    planes: &[([f64; 3], f64)],
+    lo: [f64; 3],
+    hi: [f64; 3],
+) {
     let shape = grid.shape.map(|v| v as i64);
-    let first: [i64; 3] = [0, 1, 2].map(|a| (((lo[a] - grid.origin[a]) / grid.cell).floor() as i64 - 1).clamp(0, shape[a]));
-    let last: [i64; 3] = [0, 1, 2].map(|a| (((hi[a] - grid.origin[a]) / grid.cell).ceil() as i64 + 1).clamp(0, shape[a]));
+    let first: [i64; 3] = [0, 1, 2]
+        .map(|a| (((lo[a] - grid.origin[a]) / grid.cell).floor() as i64 - 1).clamp(0, shape[a]));
+    let last: [i64; 3] = [0, 1, 2]
+        .map(|a| (((hi[a] - grid.origin[a]) / grid.cell).ceil() as i64 + 1).clamp(0, shape[a]));
     if (0..3).any(|a| last[a] <= first[a]) {
         return;
     }
@@ -193,8 +235,11 @@ fn mark_planes(solid: &mut [bool], grid: &Grid, planes: &[([f64; 3], f64)], lo: 
             let py = grid.origin[1] + (y as f64 + 0.5) * grid.cell;
             for x in first[0]..last[0] {
                 let px = grid.origin[0] + (x as f64 + 0.5) * grid.cell;
-                if planes.iter().all(|(n, d)| n[0] * px + n[1] * py + n[2] * pz - d <= grow) {
-                    solid[grid.at(x as usize, y as usize, z as usize)] = true;
+                if planes
+                    .iter()
+                    .all(|(n, d)| n[0] * px + n[1] * py + n[2] * pz - d <= grow)
+                {
+                    solid[grid.at(x as usize, y as usize, z as usize)] = mark;
                 }
             }
         }
@@ -205,12 +250,70 @@ fn mark_planes(solid: &mut [bool], grid: &Grid, planes: &[([f64; 3], f64)], lo: 
 pub fn voxelise<'a>(solids: impl IntoIterator<Item = &'a Solid>, grid: &Grid) -> Vec<bool> {
     let mut solid = vec![false; grid.len()];
     for s in solids {
-        match s {
-            Solid::Box { lo, hi } => mark_box(&mut solid, grid, *lo, *hi),
-            Solid::Planes { planes, lo, hi } => mark_planes(&mut solid, grid, planes, *lo, *hi),
-        }
+        mark(&mut solid, true, grid, s);
     }
     solid
+}
+
+/// [`voxelise`], saying which fills a cell: 0 none, else 1 + the number the
+/// last of them comes with.
+pub fn voxelise_by<'a>(
+    solids: impl IntoIterator<Item = (u32, &'a Solid)>,
+    grid: &Grid,
+) -> Vec<u32> {
+    let mut by = vec![0; grid.len()];
+    for (row, s) in solids {
+        mark(&mut by, row + 1, grid, s);
+    }
+    by
+}
+
+fn mark<T: Copy>(cells: &mut [T], with: T, grid: &Grid, s: &Solid) {
+    match s {
+        Solid::Box { lo, hi } => mark_box(cells, with, grid, *lo, *hi),
+        Solid::Planes { planes, lo, hi } => mark_planes(cells, with, grid, planes, *lo, *hi),
+    }
+}
+
+/// Light handed on along `axis`, both ways, `keep` of it a cell, never into
+/// a solid one: along x a line at a time, else a row or a layer of lines
+/// side by side, as they lie in memory.
+fn hand_on(light: &mut [f32], is_open: &[f32], count: [usize; 3], axis: usize, keep: f32) {
+    let step = count[..axis].iter().product::<usize>();
+    let n = count[axis];
+    if axis == 0 {
+        for (line, open) in light.chunks_exact_mut(n).zip(is_open.chunks_exact(n)) {
+            for i in 1..n {
+                line[i] = line[i].max(line[i - 1] * keep) * open[i];
+            }
+            for i in (0..n - 1).rev() {
+                line[i] = line[i].max(line[i + 1] * keep) * open[i];
+            }
+        }
+        return;
+    }
+    let on = |to: &mut [f32], from: &[f32], open: &[f32]| {
+        for ((t, f), o) in to.iter_mut().zip(from).zip(open) {
+            *t = t.max(f * keep) * o;
+        }
+    };
+    for (cells, open) in light
+        .chunks_exact_mut(n * step)
+        .zip(is_open.chunks_exact(n * step))
+    {
+        for i in 1..n {
+            let (before, at) = cells.split_at_mut(i * step);
+            on(
+                &mut at[..step],
+                &before[(i - 1) * step..],
+                &open[i * step..],
+            );
+        }
+        for i in (0..n - 1).rev() {
+            let (at, after) = cells.split_at_mut((i + 1) * step);
+            on(&mut at[i * step..], &after[..step], &open[i * step..]);
+        }
+    }
 }
 
 /// `spread_reference`: sky light in every cell, 0..1 (f32 as NumPy's).
@@ -236,30 +339,7 @@ pub fn spread(solid: &[bool], grid: &Grid, reach: f64) -> Vec<f32> {
     let mut before: Option<f64> = None;
     for _ in 0..MAX_PASSES {
         for axis in [0usize, 2, 1] {
-            // Every line along `axis`, both ways.
-            let (oa, ob) = match axis {
-                0 => (1, 2),
-                1 => (0, 2),
-                _ => (0, 1),
-            };
-            for j in 0..count[ob] {
-                for k in 0..count[oa] {
-                    let base = j * stride[ob] + k * stride[oa];
-                    let s = stride[axis];
-                    for i in 1..count[axis] {
-                        let at = base + i * s;
-                        let v = light[at - s] * keep;
-                        let here = light[at].max(v);
-                        light[at] = here * is_open[at];
-                    }
-                    for i in (0..count[axis].saturating_sub(1)).rev() {
-                        let at = base + i * s;
-                        let v = light[at + s] * keep;
-                        let here = light[at].max(v);
-                        light[at] = here * is_open[at];
-                    }
-                }
-            }
+            hand_on(&mut light, &is_open, count, axis, keep);
         }
         let total: f64 = light.iter().map(|&v| f64::from(v)).sum();
         if let Some(b) = before {
@@ -299,23 +379,35 @@ pub fn spread(solid: &[bool], grid: &Grid, reach: f64) -> Vec<f32> {
 /// `texels`: two numbers a cell, `[x fastest, then y, then z]`: the light
 /// (0 where solid) and whether the cell is open.
 pub fn texels(light: &[f32], solid: &[bool]) -> Vec<[f32; 2]> {
-    light.iter().zip(solid).map(|(&l, &s)| [l.clamp(0.0, 1.0), if s { 0.0 } else { 1.0 }]).collect()
+    light
+        .iter()
+        .zip(solid)
+        .map(|(&l, &s)| [l.clamp(0.0, 1.0), if s { 0.0 } else { 1.0 }])
+        .collect()
 }
 
 /// `sample`: the light at world `point` as the shader reads it.
 pub fn sample(light: &[f32], solid: &[bool], grid: &Grid, point: [f64; 3]) -> f64 {
     let shape = grid.shape.map(|v| v as f64);
     let g: [f64; 3] = [0, 1, 2].map(|a| (point[a] - grid.origin[a]) / grid.cell - 0.5);
-    if g[0] < -0.5 || g[2] < -0.5 || g[0] > shape[0] - 0.5 || g[2] > shape[2] - 0.5 || g[1] > shape[1] - 0.5 {
+    if g[0] < -0.5
+        || g[2] < -0.5
+        || g[0] > shape[0] - 0.5
+        || g[2] > shape[2] - 0.5
+        || g[1] > shape[1] - 0.5
+    {
         return 1.0;
     }
     let g: [f64; 3] = [0, 1, 2].map(|a| g[a].clamp(0.0, shape[a] - 1.0));
-    let base: [usize; 3] = [0, 1, 2].map(|a| (g[a].floor() as usize).min(grid.shape[a].saturating_sub(2)));
+    let base: [usize; 3] =
+        [0, 1, 2].map(|a| (g[a].floor() as usize).min(grid.shape[a].saturating_sub(2)));
     let frac: [f64; 3] = [0, 1, 2].map(|a| g[a] - base[a] as f64);
     let (mut total, mut weight) = (0.0, 0.0);
     for d in 0..8usize {
         let o = [d & 1, d >> 1 & 1, d >> 2 & 1];
-        let w: f64 = (0..3).map(|a| if o[a] == 1 { frac[a] } else { 1.0 - frac[a] }).product();
+        let w: f64 = (0..3)
+            .map(|a| if o[a] == 1 { frac[a] } else { 1.0 - frac[a] })
+            .product();
         let c = grid.at(base[0] + o[0], base[1] + o[1], base[2] + o[2]);
         if !solid[c] {
             total += w * f64::from(light[c]);
@@ -351,7 +443,12 @@ pub fn sky_share(boxes: &[([f64; 3], [f64; 3])], origin: [f64; 3]) -> f64 {
     let rel: Vec<([f64; 3], [f64; 3])> = boxes
         .iter()
         .filter(|(lo, hi)| (0..3).any(|a| origin[a] < lo[a] || origin[a] > hi[a]))
-        .map(|(lo, hi)| ([0, 1, 2].map(|a| lo[a] - origin[a]), [0, 1, 2].map(|a| hi[a] - origin[a])))
+        .map(|(lo, hi)| {
+            (
+                [0, 1, 2].map(|a| lo[a] - origin[a]),
+                [0, 1, 2].map(|a| hi[a] - origin[a]),
+            )
+        })
         .filter(|(_, hi)| hi[1] > 0.0)
         .collect();
     if rel.is_empty() {
@@ -391,11 +488,11 @@ mod tests {
     fn light_spreads_in_through_a_window() {
         let wall = |lo: [f64; 3], hi: [f64; 3]| Solid::Box { lo, hi };
         let mut solids = vec![
-            wall([-128.0, 0.0, -128.0], [128.0, 8.0, 128.0]),     // floor
+            wall([-128.0, 0.0, -128.0], [128.0, 8.0, 128.0]), // floor
             wall([-128.0, 192.0, -128.0], [128.0, 200.0, 128.0]), // roof
-            wall([-136.0, 0.0, -128.0], [-128.0, 200.0, 128.0]),  // -x wall
-            wall([-128.0, 0.0, -136.0], [128.0, 200.0, -128.0]),  // -z
-            wall([-128.0, 0.0, 128.0], [128.0, 200.0, 136.0]),    // +z
+            wall([-136.0, 0.0, -128.0], [-128.0, 200.0, 128.0]), // -x wall
+            wall([-128.0, 0.0, -136.0], [128.0, 200.0, -128.0]), // -z
+            wall([-128.0, 0.0, 128.0], [128.0, 200.0, 136.0]), // +z
         ];
         // +x wall with a hole from z -32..32, y 64..128.
         solids.push(wall([128.0, 0.0, -128.0], [136.0, 200.0, -32.0]));
@@ -408,7 +505,10 @@ mod tests {
         let light = spread(&solid, &grid, SPREAD);
         let at = |p: [f64; 3]| sample(&light, &solid, &grid, p);
         assert!((at([300.0, 100.0, 0.0]) - 1.0).abs() < 1e-9, "outside");
-        assert_eq!((grid.origin, grid.shape), ([-192.0, -48.0, -192.0], [24, 19, 24]));
+        assert_eq!(
+            (grid.origin, grid.shape),
+            ([-192.0, -48.0, -192.0], [24, 19, 24])
+        );
         // skylight.sample of Python's build of the same boxes.
         for (p, want) in [
             ([100.0, 96.0, 0.0], 0.7904029041528702),
@@ -419,7 +519,11 @@ mod tests {
             assert!((at(p) - want).abs() < 1e-6, "{p:?}: {} vs {want}", at(p));
         }
         // A sealed room gets none.
-        let sealed: Vec<Solid> = solids[..5].iter().cloned().chain([wall([128.0, 0.0, -128.0], [136.0, 200.0, 128.0])]).collect();
+        let sealed: Vec<Solid> = solids[..5]
+            .iter()
+            .cloned()
+            .chain([wall([128.0, 0.0, -128.0], [136.0, 200.0, 128.0])])
+            .collect();
         let solid = voxelise(&sealed, &grid);
         let light = spread(&solid, &grid, SPREAD);
         assert_eq!(sample(&light, &solid, &grid, [0.0, 96.0, 0.0]), 0.0);
@@ -444,10 +548,93 @@ mod tests {
     fn a_rotated_caster_is_planes_a_plain_one_a_box() {
         let tris = crate::shadow_maps::box_tris([0.0; 3], [10.0, 20.0, 30.0]);
         let (lo, hi) = ([-10.0f32, -20.0, -30.0], [10.0f32, 20.0, 30.0]);
-        let c = Caster { center: [0.0; 3], reach: 30.0, lo, hi, tris };
-        assert_eq!(solid_of(&c), Some(Solid::Box { lo: [-10.0, -20.0, -30.0], hi: [10.0, 20.0, 30.0] }));
-        let turned: Vec<[f32; 3]> = c.tris.iter().map(|p| [p[0] * 0.8 - p[2] * 0.6, p[1], p[0] * 0.6 + p[2] * 0.8]).collect();
+        let c = Caster {
+            center: [0.0; 3],
+            reach: 30.0,
+            lo,
+            hi,
+            tris,
+        };
+        assert_eq!(
+            solid_of(&c),
+            Some(Solid::Box {
+                lo: [-10.0, -20.0, -30.0],
+                hi: [10.0, 20.0, 30.0]
+            })
+        );
+        let turned: Vec<[f32; 3]> = c
+            .tris
+            .iter()
+            .map(|p| [p[0] * 0.8 - p[2] * 0.6, p[1], p[0] * 0.6 + p[2] * 0.8])
+            .collect();
         let c2 = Caster { tris: turned, ..c };
-        assert!(matches!(solid_of(&c2), Some(Solid::Planes { ref planes, .. }) if planes.len() == 6));
+        assert!(
+            matches!(solid_of(&c2), Some(Solid::Planes { ref planes, .. }) if planes.len() == 6)
+        );
+    }
+
+    /// The light handed on a layer of cells at a time is, to the bit, what
+    /// a line at a time gives (`_spread` as Python has it).
+    #[test]
+    fn rows_side_by_side_are_lines_one_by_one() {
+        let grid = Grid {
+            origin: [0.0; 3],
+            cell: 16.0,
+            shape: [23, 11, 17],
+            follows: false,
+        };
+        let [nx, ny, _] = grid.shape;
+        let mut at = 12345u32;
+        // (A roof with a hole, and a third of what is under it solid.)
+        let solid: Vec<bool> = (0..grid.len())
+            .map(|i| {
+                at = at.wrapping_mul(1664525).wrapping_add(1013904223);
+                let (x, y) = (i % nx, i / nx % ny);
+                if y == ny - 1 {
+                    x > 3
+                } else {
+                    at >> 16 & 3 == 0
+                }
+            })
+            .collect();
+        let is_open: Vec<f32> = solid.iter().map(|&s| if s { 0.0 } else { 1.0 }).collect();
+        let (stride, count, keep) = ([1, nx, nx * ny], grid.shape, 0.9f32);
+        let mut light: Vec<f32> = (0..solid.len())
+            .map(|i| is_open[i] * (i * 7919 % 101) as f32 / 101.0)
+            .collect();
+        let mut rows = light.clone();
+        for axis in [0usize, 2, 1] {
+            hand_on(&mut rows, &is_open, count, axis, keep);
+            // Every line along `axis`, both ways.
+            let (oa, ob) = match axis {
+                0 => (1, 2),
+                1 => (0, 2),
+                _ => (0, 1),
+            };
+            for j in 0..count[ob] {
+                for k in 0..count[oa] {
+                    let base = j * stride[ob] + k * stride[oa];
+                    let s = stride[axis];
+                    for i in 1..count[axis] {
+                        let at = base + i * s;
+                        let v = light[at - s] * keep;
+                        let here = light[at].max(v);
+                        light[at] = here * is_open[at];
+                    }
+                    for i in (0..count[axis].saturating_sub(1)).rev() {
+                        let at = base + i * s;
+                        let v = light[at + s] * keep;
+                        let here = light[at].max(v);
+                        light[at] = here * is_open[at];
+                    }
+                }
+            }
+            assert!(
+                rows.iter()
+                    .zip(&light)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "axis {axis}"
+            );
+        }
     }
 }

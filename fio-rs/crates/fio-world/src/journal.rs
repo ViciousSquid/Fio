@@ -161,6 +161,13 @@ impl Journal {
     }
 
     pub fn drain(&mut self, c: Cursor) -> Drained {
+        self.drain_of(c, |_| true)
+    }
+
+    /// [`Journal::drain`] of the rows `of` says are the consumer's; the
+    /// others are drained too, and not told. For one to whom most of what is
+    /// written is nothing.
+    pub fn drain_of(&mut self, c: Cursor, of: impl Fn(Row) -> bool) -> Drained {
         let head = self.base + self.log.len() as u64;
         if c.journal != self.uid {
             return Drained::Overflow;
@@ -178,7 +185,7 @@ impl Journal {
             let mut out: Vec<(Row, u8)> = Vec::new();
             for &(row, flags) in &self.log[start..] {
                 let f = flags & watch;
-                if f == 0 {
+                if f == 0 || !of(row) {
                     continue;
                 }
                 match seen.get(&row) {
@@ -193,6 +200,39 @@ impl Journal {
         };
         self.trim();
         result
+    }
+
+    /// [`Journal::drain`] for a consumer with a mark for each row of its own:
+    /// `see` is given every record it watches, in order, a row as often as it
+    /// was recorded. No list is made. False: it fell too far behind.
+    pub fn visit(&mut self, c: Cursor, see: impl FnMut(Row, u8)) -> bool {
+        let told = self.peek(c, see);
+        if let Some(at) = self
+            .consumers
+            .get_mut(&c.id)
+            .filter(|_| c.journal == self.uid)
+        {
+            at.0 = self.base + self.log.len() as u64;
+            self.trim();
+        }
+        told
+    }
+
+    /// [`Journal::visit`], the consumer left where it is.
+    pub fn peek(&self, c: Cursor, mut see: impl FnMut(Row, u8)) -> bool {
+        let head = self.base + self.log.len() as u64;
+        let at = self.consumers.get(&c.id).filter(|_| c.journal == self.uid);
+        let Some(&(next, watch)) = at.filter(|at| head - at.0 <= PENDING_LIMIT as u64) else {
+            return false;
+        };
+        let new = &self.log[(next - self.base) as usize..];
+        fio_prof::tally::rows(new.len());
+        for &(row, flags) in new {
+            if flags & watch != 0 {
+                see(row, flags & watch);
+            }
+        }
+        true
     }
 
     /// Drop the prefix every consumer has seen; cap runaway growth.
@@ -226,6 +266,18 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_consumer_is_told_of_its_own_rows_and_has_drained_the_rest() {
+        let mut j = Journal::new();
+        let a = j.subscribe(MOVED | STATE);
+        for (row, flags) in [(4, MOVED), (3, MOVED), (2, MOVED), (4, STATE), (2, FACING)] {
+            j.record(row, flags);
+        }
+        let own = vec![(4, MOVED | STATE), (2, MOVED)];
+        assert_eq!(j.drain_of(a, |row| row % 2 == 0), Drained::Rows(own));
+        assert!(j.caught_up(a));
+    }
 
     #[test]
     fn each_consumer_sees_every_change_once() {

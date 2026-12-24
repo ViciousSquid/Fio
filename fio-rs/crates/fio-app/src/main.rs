@@ -64,6 +64,8 @@ mod cutscene_wizard_ui;
 mod debug_tables_ui;
 mod edit_tools;
 #[cfg(test)]
+mod editor_cost_tests;
+#[cfg(test)]
 mod example_game_tests;
 mod file_dialog;
 #[cfg(test)]
@@ -162,6 +164,7 @@ mod sysmon_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
 mod terrain_parts;
+mod tex_arrays;
 mod tool_icons;
 mod ui;
 #[cfg(test)]
@@ -179,6 +182,7 @@ mod windows_ui;
 
 use fio_app::console::ToastLevel;
 use fio_app::scene::Scene;
+use fio_app::texture_budget::Budget;
 use fio_editor::Editor;
 use fio_entities::{EntityContext, RandomIds};
 use fio_sim::input::TickInput;
@@ -695,7 +699,8 @@ impl App {
                 }
             }
         }
-        // Where this frame is seen from.
+        // Where what moves is this frame, and where it is seen from.
+        s.place_things(&self.ed.world);
         for place in 0..s.players.len() {
             s.place_camera_of(place, &self.ed.world);
         }
@@ -1100,7 +1105,7 @@ impl App {
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
         // Play's movers, doors and brush bodies drawn where they are now.
-        let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        let runtime = self.session.as_ref().map(|s| s.drawn_runtime());
         self.scene.sync_brush_poses(
             &self.ed.world,
             runtime
@@ -1236,7 +1241,7 @@ impl App {
             .session
             .as_ref()
             .map_or(0.0, |s| s.texture_lights.clock);
-        let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        let runtime = self.session.as_ref().map(|s| s.drawn_runtime());
         self.scene.aux_lights.sync(
             &self.root,
             &mut self.ed.world,
@@ -1590,6 +1595,16 @@ impl App {
                 if let Some(c) = self.uploads.get(5..).filter(|c| !c.is_empty()) {
                     println!("fio-app: {}", crate::uploads::told(c));
                 }
+                if let Some(t) = &self.scene.textures {
+                    let ([_, small], [made, maps_made]) =
+                        (<[usize; 2]>::from(t.how_many()), g.texture_bytes());
+                    let (maps, maps_small) = t.maps_use;
+                    let mb = |b: u64| b as f64 / fio_app::texture_budget::MB as f64;
+                    println!(
+                        "fio-app: textures: {:.1} MB used, {:.1} allocated, {small} of {} shrunk, {:.1} at their own sizes; material maps: {:.1} used, {:.1} allocated, {maps_small} shrunk",
+                        mb(t.places.held()), mb(made), t.how_many().0, mb(t.places.wanted()), mb(maps), mb(maps_made)
+                    );
+                }
             }
             println!("fio-app: rendered {} frames, exiting", self.frames);
             el.exit();
@@ -1725,7 +1740,14 @@ impl ApplicationHandler for App {
             Some(Theme::Dark),
             Some(max_tex),
         ));
-        self.start_banner(&gfx.adapter_info);
+        // (What the machine is, first: the budget follows from it.)
+        let machine = fio_app::machine::opened(&gfx.adapter_info);
+        let budget = Budget::new(&self.ui.settings.read_text(), &gfx.adapter_info);
+        let found = format!("{machine}. {}", budget.line());
+        self.start_banner(&gfx.adapter_info, found);
+        if let Some(t) = self.scene.textures.as_mut() {
+            t.set_budget(budget);
+        }
         if let Some(s) = &mut self.splash {
             s.progress(97, "Sending the pictures to the graphics card");
         }
@@ -2025,15 +2047,18 @@ fn window_icon(root: &std::path::Path) -> Option<winit::window::Icon> {
 
 impl App {
     /// The console's start-up banner (`register_all_input_handlers`), its
-    /// last line the graphics driver's (Python's: OpenGL's).
-    fn start_banner(&mut self, gpu: &wgpu::AdapterInfo) {
+    /// last lines the graphics driver's (Python's: OpenGL's) and what was
+    /// `found`: the machine, and what textures may take of its memory.
+    fn start_banner(&mut self, gpu: &wgpu::AdapterInfo, found: String) {
         let version = fio_app::user_paths::version();
         let version = version.trim_start_matches("version ");
         let driver = [&gpu.driver, &gpu.driver_info].map(|s| s.trim()).join(" ");
+        println!("fio-app: {found}");
         let lines = vec![
             "https://github.com/vicioussquid/Fio".into(),
             "Type 'help' to see all available commands".into(),
             format!("{} | {} | {}", gpu.backend, gpu.name, driver.trim()),
+            found,
         ];
         self.ui
             .console
@@ -2621,6 +2646,8 @@ fn main() {
             );
         }
     } else {
+        // (Made with the models drawn, whose files are parsed then.)
+        fio_sim::model_cache::want(&fio_sim::model_cache::Want::of_world(&ed.world));
         editor_stream.frame(&mut ed.world, &fio_geometry::GeoCache::new(), eye);
         // The GUI screens of the models shown, which mean reading them.
         let t = &ed.world.things;
@@ -2636,7 +2663,9 @@ fn main() {
         ),
     );
     let mut scene = Scene::new();
-    scene.textures = Some(fio_app::textures::Textures::new(&root));
+    let mut textures = fio_app::textures::Textures::new(&root);
+    textures.set_budget(Budget::before_the_card(&ini));
+    scene.textures = Some(textures);
     scene.models = Some(fio_app::models::Models::new(&root));
     // A scripted run waits for its models as for its textures.
     if let Some(m) = scene.models.as_mut() {
@@ -2687,7 +2716,7 @@ fn main() {
         "fio-app: map {}: {} brushes ({} drawn), {} things, {} triangles",
         if empty { "(none)" } else { &map },
         ed.world.brushes.len(),
-        scene.brushes_drawn,
+        scene.brushes_drawn(),
         ed.world.things.len(),
         scene.triangle_count()
     );

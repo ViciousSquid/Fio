@@ -19,7 +19,7 @@ use fio_editor::{Command, Outcome, ViewKind};
 use fio_format::ids::OsUuids;
 use fio_nav::{Fix, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
 use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
-use fio_world::ObjectRef;
+use fio_world::{Kind, ObjectRef};
 
 use crate::App;
 
@@ -639,7 +639,10 @@ impl App {
 
     fn lone_stop(&self, kind: PathKind, id: &str) -> Option<Path> {
         let t = &self.ed.world.things;
-        let r = (0..t.len()).find(|&r| &*t.ids[r] == id && &*t.kind[r] == "pathnode")?;
+        let r = t
+            .of_kind(Kind::PathNode)
+            .into_iter()
+            .find(|&r| &*t.ids[r] == id)?;
         let name = t.names[r].to_string();
         let stop = fio_editor::paths::Stop {
             id: id.into(),

@@ -37,7 +37,7 @@ use fio_physics::mesh_columns::MeshColumns;
 use fio_physics::soma::player::Transform;
 use fio_physics::soma::{BodyDesc, TIER_NEAR};
 use fio_physics::MoverRuntime;
-use fio_world::changes::{Changes, Seen};
+use fio_world::change_log::ChangeLog;
 use fio_world::fasthash::FastMap as HashMap;
 use fio_world::{Handle, World};
 
@@ -179,9 +179,8 @@ pub fn body_of(
 #[derive(Clone, Debug, Default)]
 pub struct BrushPoses {
     entries: HashMap<Handle, Runtime>,
-    changes: Changes<Handle>,
-    /// Bumped by every change of any transform (`note_runtime_change`).
-    pub generation: u64,
+    /// Every change of any transform (`note_runtime_change`).
+    changes: ChangeLog<Handle>,
 }
 
 impl BrushPoses {
@@ -193,9 +192,20 @@ impl BrushPoses {
             angle: t[6],
         };
         if self.entries.insert(h, rt) != Some(rt) {
-            self.changes.push(h);
-            self.generation += 1;
+            self.changes.note(h);
+            self.changes.trim(0);
         }
+    }
+
+    /// Moves with every change of any transform.
+    pub fn generation(&self) -> u64 {
+        self.changes.version()
+    }
+
+    /// The brushes whose transforms have changed since `generation` was this
+    /// ([`MoverRuntime::moved_since`]).
+    pub fn moved_since(&self, generation: u64) -> Option<&[Handle]> {
+        self.changes.since(generation)
     }
 
     pub fn get(&self, h: Handle) -> Option<Runtime> {
@@ -224,19 +234,14 @@ impl MoverRuntime for PlayRuntime<'_> {
         // Both only grow: the sum moves whenever either does.
         self.movers
             .generation()
-            .wrapping_add(self.bodies.generation)
-    }
-    fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
-        let movers = self.movers.changed_since(seen, out);
-        let bodies = self.bodies.changes.since(&mut seen[1]);
-        out.extend(bodies.unwrap_or_default());
-        movers && bodies.is_some()
+            .wrapping_add(self.bodies.generation())
     }
 }
 
 impl crate::session::PlaySession {
     /// Where Play's dynamic brushes are now: the movers and doors, then the
-    /// brushes made prop_physics (what the brush table and the 3D view read).
+    /// brushes made prop_physics (what the brush table reads; the 3D view
+    /// draws them where [`Self::drawn_runtime`] has them).
     pub fn brush_runtime(&self) -> PlayRuntime<'_> {
         PlayRuntime {
             movers: &self.gameplay.state.movers,
@@ -317,11 +322,11 @@ mod tests {
         let mut p = BrushPoses::default();
         let h = Handle { slot: 3, gen: 1 };
         p.publish(h, [1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0]);
-        assert_eq!(p.generation, 1);
+        assert_eq!(p.generation(), 1);
         p.publish(h, [1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0]);
-        assert_eq!(p.generation, 1);
+        assert_eq!(p.generation(), 1);
         p.publish(h, [1.0, 2.0, 3.0, 1.0, 0.0, 0.0, 30.0]);
-        assert_eq!(p.generation, 2);
+        assert_eq!(p.generation(), 2);
         let rt = PlayRuntime {
             movers: &fio_physics::Still,
             bodies: &p,

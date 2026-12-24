@@ -30,7 +30,7 @@ pub const MAP_MAY: &[&str] = &[
     "r_fogdistance", "fogdistance", "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity",
     "fogdensity", "r_fogcolor", "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_parallax", "r_lodbias",
     "image_lodbias", "r_shadows", "shadows", "r_wireframe", "wireframe", "r_waterquality", "waterquality",
-    "reflections", "decalfade", "showcollision", "collisionvis", "collision", "collisions", "sg", "hitboxes",
+    "reflections", "radiosity", "decalfade", "showcollision", "collisionvis", "collision", "collisions", "sg", "hitboxes",
     "debugsounds",
 ];
 

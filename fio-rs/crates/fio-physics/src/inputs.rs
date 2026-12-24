@@ -6,7 +6,6 @@
 use fio_world::fasthash::FastMap as HashMap;
 
 use fio_geometry::placement::Runtime;
-use fio_world::changes::Seen;
 use fio_world::Handle;
 
 /// Where each dynamic brush (mover, door, carried model) is *now*.
@@ -21,11 +20,37 @@ pub trait MoverRuntime {
     fn runtime(&self, brush: Handle) -> Option<Runtime>;
     /// Bumped by every change of any transform.
     fn generation(&self) -> u64;
-    /// The brushes whose transform changed since `seen` (a place in each of
-    /// up to two lists), onto `out`, some more than once. False: not known,
-    /// and any may have.
-    fn changed_since(&self, _seen: &mut [Seen; 2], _out: &mut Vec<Handle>) -> bool {
-        false
+    /// The brushes whose transforms have changed since `generation` was
+    /// this, some more than once. `None`: any may have.
+    fn moved_since(&self, _generation: u64) -> Option<Vec<Handle>> {
+        None
+    }
+}
+
+/// Which brushes may stand elsewhere than they did at a reader's last look.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Moved {
+    /// These, some perhaps more than once.
+    These(Vec<Handle>),
+    /// Any: there is another runtime, or none any more, or the list of what
+    /// moved does not go back that far.
+    Any,
+}
+
+/// How far a reader has followed a runtime ([`MoverRuntime::moved_since`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Following(Option<u64>);
+
+impl Following {
+    /// What moved since the last call. `None`: every brush stands as authored.
+    pub fn look(&mut self, runtime: Option<&dyn MoverRuntime>) -> Moved {
+        let now = runtime.map(MoverRuntime::generation);
+        let was = std::mem::replace(&mut self.0, now);
+        match (was, runtime) {
+            _ if was == now => Moved::These(Vec::new()),
+            (Some(was), Some(r)) => r.moved_since(was).map_or(Moved::Any, Moved::These),
+            _ => Moved::Any,
+        }
     }
 }
 

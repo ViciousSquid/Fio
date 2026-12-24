@@ -64,8 +64,8 @@
 //! * Terrain chunk streaming (`terrain_stream`, `terrain_stream_radius`):
 //!   chunks are a renderer's; `terrain_fill` re-bounds the terrain
 //!   ([`Streaming::terrain_extent`]), which is what collision sees.
-//! * Two things sharing one `id` are one object to Python's index and two
-//!   here (objects are identified by store slot).
+//! * Two things of one `id` were one object to Python's index. Here no two
+//!   have one: the World gives the second an id of its own as it comes.
 
 pub mod editor;
 pub mod fit;

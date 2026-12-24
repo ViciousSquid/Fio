@@ -26,11 +26,11 @@ use fio_editor::Command;
 use fio_json::{Map, Value};
 use fio_logic::connection::OutputConnection;
 use fio_logic::groups::GroupScene;
+#[cfg(test)]
+use fio_logic::index::{validate_all_scene_connections, SceneEntity, PROBLEM_MISSING_TARGET};
 use fio_logic::index::{
     validate_connection, ResolvedTarget, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
 };
-#[cfg(test)]
-use fio_logic::index::{validate_all_scene_connections, SceneEntity, PROBLEM_MISSING_TARGET};
 use fio_logic::manager::{entity_type_for_io, EntityKind, EntityRef};
 use fio_logic::pystr::{py_str, py_strip};
 use fio_logic::registry::IoRegistry;
@@ -158,18 +158,7 @@ fn io_type_of(w: &World, o: ObjectRef) -> String {
 
 /// `state.find_entity_by_name(name)`: brushes first, then entities.
 fn find_by_name(w: &World, name: &str) -> Option<ObjectRef> {
-    if name.is_empty() {
-        return None;
-    }
-    let is = |p: &Map| matches!(p.get("name"), Some(Value::Str(s)) if s == name);
-    if let Some(r) = w.brushes.records.iter().position(is) {
-        return Some(ObjectRef::Brush(w.brushes.handle(r)));
-    }
-    w.things
-        .props
-        .iter()
-        .position(is)
-        .map(|r| ObjectRef::Thing(w.things.handle(r)))
+    fio_app::console::find_by_name(w, name)
 }
 
 /// `state.find_entity_by_id(entity_id)`.
@@ -1816,9 +1805,16 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
         d.completer_rect = None;
         return;
     }
-    let (n, step) = (d.matches.len(), key(egui::Key::ArrowDown) as usize + (d.matches.len() - 1) * key(egui::Key::ArrowUp) as usize);
+    let (n, step) = (
+        d.matches.len(),
+        key(egui::Key::ArrowDown) as usize
+            + (d.matches.len() - 1) * key(egui::Key::ArrowUp) as usize,
+    );
     if step > 0 {
-        d.completer_at = Some(d.completer_at.map_or(if step == 1 { 0 } else { n - 1 }, |i| (i + step) % n));
+        d.completer_at = Some(
+            d.completer_at
+                .map_or(if step == 1 { 0 } else { n - 1 }, |i| (i + step) % n),
+        );
     }
     let q = crate::qt::p();
     let width = field.rect.width();
@@ -1996,8 +1992,9 @@ mod tests {
     #[test]
     fn every_map_validates_as_in_python() {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-        let read =
-            |p: &str| fio_json::parse_bytes(&fio_format::pack_maps::read(&root.join(p)).unwrap()).unwrap();
+        let read = |p: &str| {
+            fio_json::parse_bytes(&fio_format::pack_maps::read(&root.join(p)).unwrap()).unwrap()
+        };
         let fixture = read("fio-rs/diff/fixtures/io_registry.json");
         let maps = fixture.get("maps").unwrap().as_object().unwrap();
         for (path, said) in maps.iter() {
@@ -2016,7 +2013,11 @@ mod tests {
             assert_eq!(validation_report(&w), said, "{path}");
             // The window (`map_reports`) finds as many.
             let window = fio_app::map_reports::validate(&w);
-            let count = format!("{} of {} connection(s)", window.problems.len(), window.total);
+            let count = format!(
+                "{} of {} connection(s)",
+                window.problems.len(),
+                window.total
+            );
             assert!(said.starts_with(&count), "{path}: {count}");
         }
     }

@@ -1,9 +1,9 @@
 //! Wavefront OBJ / MTL models for the renderers: a port of
-//! `engine/obj_loader.py` (`OBJLoader.load_text`, `_load_mtl`,
-//! `_parse_texture_map`, `detect_up_axis`, `import_origin_offset`,
-//! `OBJ._build_gl_buffers`) and of the draw groups the model pass makes of
-//! a loaded model (`ResourcesMixin._model_draw_groups`, HD_High's
-//! `core_ext.model_draw_groups`).
+//! `engine/obj_loader.py` (`_load_mtl`, `_parse_texture_map`,
+//! `import_origin_offset`, `OBJ._build_gl_buffers`; the OBJ's text is read by
+//! [`fio_physics::obj`], shared with collision) and of the draw groups the
+//! model pass makes of a loaded model (`ResourcesMixin._model_draw_groups`,
+//! HD_High's `core_ext.model_draw_groups`).
 //!
 //! Precision as Python's: coordinates parse to `f64`, the up-axis turn and
 //! the scale tag apply in `f64`, the import-origin repair works in
@@ -18,14 +18,10 @@
 
 use std::collections::HashMap;
 
+pub use fio_physics::obj::{up_axis_tag, Obj, MAX_MATERIALS};
+
 /// `MAX_OBJ_FILE_BYTES`.
 pub const MAX_OBJ_FILE_BYTES: usize = 256 * 1024 * 1024;
-/// `MAX_OBJ_TRIANGLES`.
-pub const MAX_OBJ_TRIANGLES: usize = 4_000_000;
-/// `MAX_OBJ_VERTEX_RECORDS`.
-pub const MAX_OBJ_VERTEX_RECORDS: usize = 6_000_000;
-/// The most materials (Rust only): each is a draw of its own.
-pub const MAX_MATERIALS: usize = fio_format::gltf::MAX_MATERIALS;
 
 /// One vertex as the model pass reads it: position, normal, texture
 /// coordinate (OBJ's, v up) and the index of its draw group.
@@ -188,110 +184,13 @@ fn dirname(path: &str) -> &str {
     path.rfind('/').map_or("", |i| &path[..i])
 }
 
-// -- tags ---------------------------------------------------------------------
-
-fn tag_text(comment: &str) -> String {
-    comment
-        .trim_start_matches('#')
-        .trim()
-        .to_lowercase()
-        .replace(' ', "")
-}
-
-/// `up_axis_tag(comment)`.
-pub fn up_axis_tag(comment: &str) -> Option<char> {
-    let value = tag_text(comment).strip_prefix("fio:up=")?.chars().next()?;
-    matches!(value, 'y' | 'z').then_some(value)
-}
-
-/// `scale_tag(comment)`: `[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?` at the start.
-fn scale_tag(comment: &str) -> Option<f64> {
-    let text = tag_text(comment);
-    let rest = text.strip_prefix("fio:scale=")?.as_bytes();
-    let digits = |from: usize| {
-        rest.get(from..)
-            .map_or(0, |r| r.iter().take_while(|b| b.is_ascii_digit()).count())
-    };
-    let int = digits(0);
-    let mut end = int;
-    if rest.get(int) == Some(&b'.') && digits(int + 1) > 0 {
-        end = int + 1 + digits(int + 1);
-    } else if int == 0 {
-        return None;
-    }
-    if matches!(rest.get(end), Some(b'e' | b'E')) {
-        let mut at = end + 1;
-        if matches!(rest.get(at), Some(b'+' | b'-')) {
-            at += 1;
-        }
-        let exp = digits(at);
-        if exp > 0 {
-            end = at + exp;
-        }
-    }
-    let value: f64 = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
-    (value > 0.0 && value < 1e6 && value.is_finite()).then_some(value)
-}
-
-/// `detect_up_axis(vertices, tag)`.
-pub fn detect_up_axis(vertices: &[[f64; 3]], tag: Option<char>) -> char {
-    if let Some(t) = tag {
-        return t;
-    }
-    if vertices.is_empty() {
-        return 'y';
-    }
-    let (mut y_lo, mut y_hi, mut z_lo, mut z_hi) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-    for v in vertices {
-        y_lo = y_lo.min(v[1]);
-        y_hi = y_hi.max(v[1]);
-        z_lo = z_lo.min(v[2]);
-        z_hi = z_hi.max(v[2]);
-    }
-    let (y_size, z_size) = (y_hi - y_lo, z_hi - z_lo);
-    if z_size <= 0.0 || y_size <= 0.0 {
-        return 'y';
-    }
-    let stands_on_z = z_lo.abs() <= 0.01 * z_size;
-    let stands_on_y = y_lo.abs() <= 0.01 * y_size;
-    let hangs_below_y = y_lo < -0.01 * y_size;
-    let deep_along_z = z_size >= 0.5 * y_size;
-    if stands_on_z && !stands_on_y && hangs_below_y && deep_along_z {
-        'z'
-    } else {
-        'y'
-    }
-}
-
-/// Python's `float(text)` for the forms OBJ files hold; what is no finite
-/// `f32` is 0 (Rust only), as for collision.
-fn py_float(text: &str) -> Option<f64> {
-    let v = text.parse::<f64>().ok()?;
-    Some(if (v as f32).is_finite() { v } else { 0.0 })
-}
-
-/// `OBJLoader._resolve_index`: a 1-based (or negative, relative) index
-/// into a table of `length`, or -1.
-fn resolve_index(value: &str, length: usize) -> i64 {
-    if value.is_empty() {
-        return -1;
-    }
-    let Ok(index) = value.parse::<i64>() else {
-        return -1;
-    };
-    let index = match index {
-        i if i > 0 => i - 1,
-        i if i < 0 => length as i64 + i,
-        _ => return -1,
-    };
-    if (0..length as i64).contains(&index) {
-        index
-    } else {
-        -1
-    }
-}
-
 // -- MTL ------------------------------------------------------------------------
+
+/// Python's `float(text)` for the forms MTL files hold; what is no finite
+/// `f32` is 0 (Rust only), as in an OBJ.
+fn mtl_float(text: &str) -> Option<f64> {
+    text.parse().ok().map(fio_physics::obj::finite)
+}
 
 /// One `newmtl` (`OBJLoader._load_mtl`'s dict).
 #[derive(Clone, Debug, PartialEq)]
@@ -377,9 +276,9 @@ pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMate
         let mtl = &mut materials[cur].1;
         let three = || -> Option<[f64; 3]> {
             Some([
-                py_float(parts[1])?,
-                py_float(parts[2])?,
-                py_float(parts[3])?,
+                mtl_float(parts[1])?,
+                mtl_float(parts[2])?,
+                mtl_float(parts[3])?,
             ])
         };
         match keyword {
@@ -394,7 +293,7 @@ pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMate
                 }
             }
             "Pr" | "Pm" if parts.len() > 1 => {
-                if let Some(v) = py_float(parts[1]).filter(|v| v.is_finite()) {
+                if let Some(v) = mtl_float(parts[1]).filter(|v| v.is_finite()) {
                     let v = v.clamp(0.0, 1.0);
                     if keyword == "Pr" {
                         mtl.roughness = Some(v);
@@ -404,7 +303,7 @@ pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMate
                 }
             }
             "d" | "Tr" if parts.len() > 1 => {
-                if let Some(v) = py_float(parts[1]).filter(|v| v.is_finite()) {
+                if let Some(v) = mtl_float(parts[1]).filter(|v| v.is_finite()) {
                     let a = if keyword == "Tr" { 1.0 - v } else { v };
                     mtl.alpha = a.clamp(0.0, 1.0);
                 }
@@ -441,131 +340,10 @@ pub fn resolve_texture(src: &mut dyn AssetSource, mtl_dir: &str, name: &str) -> 
 
 // -- OBJ ------------------------------------------------------------------------
 
-/// What `OBJLoader.load_text` leaves: the tables (tags applied), the faces
-/// packed, and the material library's name.
-#[derive(Debug, Default)]
-pub struct ObjData {
-    pub vertices: Vec<[f64; 3]>,
-    pub texcoords: Vec<[f64; 2]>,
-    pub normals: Vec<[f64; 3]>,
-    /// `(v, vt, vn)` per corner, flat; -1 where missing.
-    corners: Vec<[i64; 3]>,
-    /// Face k's corners are `starts[k]..starts[k + 1]`.
-    starts: Vec<usize>,
-    /// Per face, its material (an index into `material_names`).
-    face_material: Vec<u32>,
-    /// In order of first use by a face (None: before any `usemtl`).
-    pub material_names: Vec<Option<String>>,
-    pub mtllib: Option<String>,
-}
-
-/// `OBJLoader.load_text`. None where Python's returns False (over a cap).
-pub fn parse_obj(text: &str) -> Option<ObjData> {
-    let mut d = ObjData {
-        starts: vec![0],
-        ..Default::default()
-    };
-    let mut records = 0usize;
-    let mut triangles = 0usize;
-    let mut current: Option<String> = None;
-    let mut material_id: Option<u32> = None;
-    let mut ids: HashMap<Option<String>, u32> = HashMap::new();
-    let mut up_tag = None;
-    let mut scale = None;
-    // newline=None: \n, \r\n and \r alike.
-    for line in text.split(['\n', '\r']) {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('#') {
-            up_tag = up_axis_tag(line).or(up_tag);
-            scale = scale_tag(line).or(scale);
-            continue;
-        }
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        let Some(&keyword) = parts.first() else {
-            continue;
-        };
-        if matches!(keyword, "v" | "vt" | "vn") {
-            records += 1;
-            if records > MAX_OBJ_VERTEX_RECORDS {
-                return None;
-            }
-        }
-        match keyword {
-            "v" if parts.len() >= 4 => {
-                let v = (|| {
-                    Some([
-                        py_float(parts[1])?,
-                        py_float(parts[2])?,
-                        py_float(parts[3])?,
-                    ])
-                })();
-                d.vertices.push(v.unwrap_or([0.0; 3]));
-            }
-            "vt" if parts.len() >= 3 => {
-                let t = (|| Some([py_float(parts[1])?, py_float(parts[2])?]))();
-                d.texcoords.push(t.unwrap_or([0.0; 2]));
-            }
-            "vn" if parts.len() >= 4 => {
-                let n = (|| {
-                    Some([
-                        py_float(parts[1])?,
-                        py_float(parts[2])?,
-                        py_float(parts[3])?,
-                    ])
-                })();
-                d.normals.push(n.unwrap_or([0.0; 3]));
-            }
-            "f" if parts.len() >= 4 => {
-                triangles += parts.len() - 3;
-                if triangles > MAX_OBJ_TRIANGLES {
-                    return None;
-                }
-                let (nv, nt, nn) = (d.vertices.len(), d.texcoords.len(), d.normals.len());
-                for fp in &parts[1..] {
-                    let mut it = fp.split('/');
-                    let v = it.next().unwrap_or("");
-                    let t = it.next().unwrap_or("");
-                    let n = it.next().unwrap_or("");
-                    d.corners.push([
-                        resolve_index(v, nv),
-                        resolve_index(t, nt),
-                        resolve_index(n, nn),
-                    ]);
-                }
-                d.starts.push(d.corners.len());
-                let id = *material_id.get_or_insert_with(|| {
-                    *ids.entry(current.clone()).or_insert_with(|| {
-                        d.material_names.push(current.clone());
-                        (d.material_names.len() - 1) as u32
-                    })
-                });
-                if ids.len() > MAX_MATERIALS {
-                    return None;
-                }
-                d.face_material.push(id);
-            }
-            "usemtl" if parts.len() > 1 => {
-                current = Some(parts[1..].join(" "));
-                material_id = None;
-            }
-            "mtllib" if parts.len() > 1 => d.mtllib = Some(parts[1..].join(" ")),
-            _ => {}
-        }
-    }
-    if detect_up_axis(&d.vertices, up_tag) == 'z' {
-        for v in d.vertices.iter_mut().chain(d.normals.iter_mut()) {
-            *v = [v[0], v[2], -v[1]];
-        }
-    }
-    if let Some(s) = scale.filter(|&s| s != 1.0) {
-        for v in &mut d.vertices {
-            *v = [v[0] * s, v[1] * s, v[2] * s];
-        }
-    }
-    Some(d)
+/// `OBJLoader.load_text` as the renderer takes it. None where Python's
+/// returns False (over a cap), or with more materials than are drawn.
+pub fn parse_obj(text: &str) -> Option<Obj> {
+    fio_physics::obj::parse(text).filter(|d| !d.too_many_materials)
 }
 
 /// `import_origin_offset(vertices)`, in `float32`.
@@ -602,7 +380,7 @@ fn material_of<'a>(materials: &'a [(String, MtlMaterial)], name: &str) -> Option
 pub fn load_materials(
     src: &mut dyn AssetSource,
     path: &str,
-    d: &ObjData,
+    d: &Obj,
 ) -> Vec<(String, MtlMaterial)> {
     let mut materials = Vec::new();
     if let Some(lib) = &d.mtllib {
@@ -624,12 +402,15 @@ pub fn load_materials(
 fn discover_base_colour(
     src: &mut dyn AssetSource,
     path: &str,
-    d: &ObjData,
+    d: &Obj,
     materials: &mut Vec<(String, MtlMaterial)>,
 ) {
     let dir = dirname(path);
     let file = path.rsplit('/').next().unwrap_or(path);
-    let stem = file.rfind('.').filter(|&i| i > 0).map_or(file, |i| &file[..i]);
+    let stem = file
+        .rfind('.')
+        .filter(|&i| i > 0)
+        .map_or(file, |i| &file[..i]);
     let expected = format!("{}_basecolor.png", stem.to_lowercase());
     let mut found = None;
     for entry in src.list(dir) {
@@ -680,7 +461,7 @@ pub fn load_obj(src: &mut dyn AssetSource, path: &str) -> Option<Mesh> {
 /// out material by material (order of first use), the groups sorted
 /// opaque first and the vertices with them.
 pub fn build_mesh(
-    d: &ObjData,
+    d: &Obj,
     materials: &[(String, MtlMaterial)],
     mut texture: impl FnMut(&str, &str) -> TexRef,
 ) -> Mesh {
@@ -701,11 +482,8 @@ pub fn build_mesh(
     // (a stable sort by material keeps the file order within one).
     let materials_n = d.material_names.len();
     let mut per_material: Vec<Vec<[usize; 3]>> = vec![Vec::new(); materials_n];
-    for (k, &m) in d.face_material.iter().enumerate() {
-        let (first, end) = (d.starts[k], d.starts[k + 1]);
-        for j in 1..(end - first).saturating_sub(1) {
-            per_material[m as usize].push([first, first + j, first + j + 1]);
-        }
+    for (k, corners) in d.fans() {
+        per_material[d.face_material[k] as usize].push(corners);
     }
     let corner = |c: usize, group: u32| -> ModelVertex {
         let [vi, ti, ni] = d.corners[c];
@@ -786,24 +564,10 @@ pub fn build_mesh(
 /// order, as `(v, vt, vn)` corners (-1 where missing) and the face's
 /// material (an index into `material_names`). The Asset Browser's model
 /// thumbnails draw these.
-impl ObjData {
-    pub fn triangles(&self) -> Vec<([[i64; 3]; 3], u32)> {
-        let mut out = Vec::new();
-        for (k, &m) in self.face_material.iter().enumerate() {
-            let (first, end) = (self.starts[k], self.starts[k + 1]);
-            for j in 1..(end - first).saturating_sub(1) {
-                out.push((
-                    [
-                        self.corners[first],
-                        self.corners[first + j],
-                        self.corners[first + j + 1],
-                    ],
-                    m,
-                ));
-            }
-        }
-        out
-    }
+pub fn triangles(d: &Obj) -> Vec<([[i64; 3]; 3], u32)> {
+    d.fans()
+        .map(|(k, t)| (t.map(|c| d.corners[c].map(i64::from)), d.face_material[k]))
+        .collect()
 }
 
 #[cfg(test)]
@@ -825,7 +589,10 @@ mod tests {
             let below = |p: &&str| Some(p.strip_prefix(rel)?.strip_prefix('/')?.to_string());
             let names = self.0.iter().filter_map(|(p, _)| below(p));
             let first = names.map(|n| n.split('/').next().unwrap_or("").to_string());
-            first.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+            first
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect()
         }
     }
 
@@ -899,18 +666,13 @@ mod tests {
         // Far from its origin on x only: x is centred.
         let off = import_origin_offset(&[[1000.0, 0.0, 0.0], [1010.0, 5.0, 1.0]]);
         assert_eq!(off, [1005.0, 0.0, 0.0]);
-        assert_eq!(scale_tag("# fio:scale=0.5556"), Some(0.5556));
-        assert_eq!(scale_tag("# fio:scale=1e-3x"), Some(0.001));
-        assert_eq!(scale_tag("# fio:scale=abc"), None);
-        assert_eq!(resolve_index("-1", 4), 3);
-        assert_eq!(resolve_index("5", 4), -1);
-        assert_eq!(resolve_index("", 4), -1);
     }
 
     #[test]
     fn a_model_of_very_many_materials_ends() {
         let began = std::time::Instant::now();
-        let names = |n: usize, word: &str| (0..n).map(|i| format!("{word} m{i}\n")).collect::<String>();
+        let names =
+            |n: usize, word: &str| (0..n).map(|i| format!("{word} m{i}\n")).collect::<String>();
         let mut many = Vec::new();
         parse_mtl(&names(300_000, "newmtl"), "", &mut many);
         assert_eq!(many.len(), MAX_MATERIALS);

@@ -57,7 +57,6 @@ pub mod along;
 mod ray;
 mod refile;
 
-use fio_world::changes::Seen;
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
 
@@ -323,6 +322,8 @@ struct MoverRow {
     always_off: bool,
     /// How far its centre is from the authored one now.
     shift: [f64; 3],
+    /// Where it is now, as [`MoverRuntime::runtime`] had it.
+    at: Option<Runtime>,
 }
 
 /// How far `rt` has carried the box authored at `a`.
@@ -492,8 +493,6 @@ pub struct SpatialGrid {
     /// Rows off their filed travel: every query adds them.
     off_range: Vec<u32>,
     mover_generation: Option<u64>,
-    /// How far of the movers' changes has been read.
-    mover_seen: [Seen; 2],
     // -- not solid ----------------------------------------------------------
     water: Vec<WaterRow>,
     water_of_slot: HashMap<u32, usize>,
@@ -503,6 +502,9 @@ pub struct SpatialGrid {
     /// What is filed is what filing every brush gave, or gives: nothing was
     /// put in beside it that only the next filing has in its place.
     filed_whole: bool,
+    /// The movers among the scenery were filed where they are authored, and
+    /// are where their runtimes have them at the next filing.
+    filed_still: bool,
     /// The grid is to be filed again when the tick ends.
     refile_after: bool,
     /// The slots of the brushes it is to be filed again for.
@@ -511,6 +513,8 @@ pub struct SpatialGrid {
     /// those too large to file ([`brushes_along`](Self::brushes_along)).
     apart: Vec<Handle>,
     pub populations: u64,
+    /// Of those, the ones that filed every brush of the map again.
+    pub filed_all: u64,
     terrain: Option<Arc<dyn Terrain>>,
     /// Monsters see brushes only, as Python's do: for the comparison with it
     /// (fio-diff), never for a game.
@@ -707,6 +711,7 @@ impl SpatialGrid {
             _ => false,
         };
         if !some {
+            self.filed_all += 1;
             self.fill(world, movers, solver, prep.as_ref());
         } else if cfg!(debug_assertions) {
             let (made, counts) = (self.filing_dump(), (self.populations, self.gravity_epoch));
@@ -756,6 +761,7 @@ impl SpatialGrid {
         self.clear();
         self.refile_after = false;
         self.filed_whole = true;
+        self.filed_still = false;
         self.gravity_handles.clear();
         self.gravity_index.clear();
         self.gravity_epoch += 1;
@@ -858,7 +864,6 @@ impl SpatialGrid {
         self.file_curves();
         self.file_scenery(Some(movers));
         self.mover_generation = Some(movers.generation());
-        movers.changed_since(&mut self.mover_seen, &mut Vec::new());
         self.recompute_off_range();
         self.build_los();
         self.world_epoch = world.brush_epoch();
@@ -874,6 +879,24 @@ impl SpatialGrid {
         rt: Option<Runtime>,
         passes: u32,
     ) {
+        let (c, mut mover) = self.moving(h, rec, solver, rt, passes);
+        let row = self.push_row(h, c, passes, classify::shots(rec));
+        mover.row = row;
+        self.mover_of_row.insert(row, self.movers.len());
+        let filed = mover.filed;
+        self.movers.push(mover);
+        self.file_row(row, &filed);
+    }
+
+    /// What a mover or door is filed as; its row's number is the caller's.
+    fn moving(
+        &self,
+        h: Handle,
+        rec: &Map,
+        solver: &dyn Solver,
+        rt: Option<Runtime>,
+        passes: u32,
+    ) -> (Collider, MoverRow) {
         let cs = self.cell_size;
         let c = collider_from_record(h, rec, solver, rt.as_ref(), passes);
         let now = c.bounds;
@@ -907,19 +930,17 @@ impl SpatialGrid {
             }
             always_off = true;
         }
-        let row = self.push_row(h, c, passes, classify::shots(rec));
-        let shift = shift_of(&authored_box(rec, solver), rt.as_ref());
-        self.mover_of_row.insert(row, self.movers.len());
-        self.movers.push(MoverRow {
-            row,
+        let mover = MoverRow {
+            row: 0,
             authored: authored_box(rec, solver),
             convex: local_convex(rec, solver).filter(|c| c.is_valid()),
             travel,
             filed,
             always_off,
-            shift,
-        });
-        self.file_row(row, &filed);
+            shift: shift_of(&authored_box(rec, solver), rt.as_ref()),
+            at: rt,
+        };
+        (c, mover)
     }
 
     /// File the scenery boxes after the brushes (`populate`'s list goes on
@@ -1012,9 +1033,10 @@ impl SpatialGrid {
         debug_assert!(self.scenery.is_empty(), "scenery is set once per session");
         self.scenery = boxes;
         self.keep_meshes(meshes);
-        // In the things' order, boxes and meshes among each other.
+        // In the things' order, boxes and meshes among each other: as the
+        // next filing has them, but for where the movers among them are.
         self.scenery.sort_by_key(|c| c.handle.slot);
-        self.filed_whole = false;
+        self.filed_still = !self.scenery_carried.is_empty();
         self.file_scenery(None);
         self.recompute_off_range();
         self.build_los();
@@ -1035,7 +1057,6 @@ impl SpatialGrid {
             });
             self.scenery_mesh.insert(handle, Arc::new(mesh));
         }
-        self.filed_whole = false;
     }
 
     /// More of the scenery ([`set_scenery`](Self::set_scenery)'s, none of it
@@ -1447,14 +1468,14 @@ impl SpatialGrid {
     /// was last done, from `movers` (`refresh_movers`): numbers only, no
     /// record is read.
     pub fn refresh_movers(&mut self, movers: &dyn MoverRuntime) {
-        let mut moved = Vec::new();
-        let told = movers.changed_since(&mut self.mover_seen, &mut moved);
-        let filed = self.mover_generation.replace(movers.generation()).is_some();
-        if !(told && filed && moved.len() < self.movers.len()) {
+        let since = self.mover_generation;
+        let moved = since.and_then(|since| movers.moved_since(since));
+        self.mover_generation = Some(movers.generation());
+        let Some(moved) = moved.filter(|m| m.len() < self.movers.len()) else {
             (0..self.movers.len()).for_each(|i| self.refresh_mover(i, movers));
             self.recompute_off_range();
             return;
-        }
+        };
         for h in moved {
             let row = self.row_of_slot.get(&h.slot);
             let Some(&i) = row.and_then(|row| self.mover_of_row.get(row)) else {
@@ -1484,6 +1505,7 @@ impl SpatialGrid {
         let rt = movers.runtime(self.handles[r]);
         let a = m.authored;
         m.shift = shift_of(&a, rt.as_ref());
+        m.at = rt;
         let b: CentreHalf = match &rt {
             None => a,
             Some(t) => {
@@ -1642,9 +1664,37 @@ impl SpatialGrid {
             .get(&row)
             .map(|&i| (&self.movers[i].filed, self.movers[i].travel.turns))
     }
+    /// The brushes that may be solid and have no row: Soma's, those too large
+    /// to file, those shown in this tick and filed when it ends.
+    pub fn unfiled<'a>(&'a self, world: &'a World) -> impl Iterator<Item = Handle> + 'a {
+        let store = &world.brushes;
+        let awaited = self.awaited.iter().filter_map(|&slot| store.slot_row(slot));
+        let apart = self.apart.iter().copied();
+        apart.chain(awaited.map(|r| store.handle(r)))
+    }
     /// Every row that is a mover or door, in filing order.
     pub fn mover_rows(&self) -> impl Iterator<Item = u32> + '_ {
         self.movers.iter().map(|m| m.row)
+    }
+    /// Where the rows of movers are now: the generation of the runtimes
+    /// they were last derived from.
+    pub fn mover_generation(&self) -> Option<u64> {
+        self.mover_generation
+    }
+    /// Where a mover's row is now: `None` where it was authored
+    /// ([`mover_home`](Self::mover_home)), or for a row that is none.
+    pub fn mover_at(&self, row: u32) -> Option<Runtime> {
+        self.movers[*self.mover_of_row.get(&row)?].at
+    }
+    /// Where a mover's row was authored.
+    pub fn mover_home(&self, row: u32) -> Option<Runtime> {
+        let a = self.movers[*self.mover_of_row.get(&row)?].authored;
+        Some(Runtime::moved([a[0], a[1], a[2]]))
+    }
+    /// Whether `p` is in row `row`'s solid, or on its face.
+    pub fn solid_at(&self, row: u32, p: [f64; 3]) -> bool {
+        let (low, top) = self.column(row, p[0], p[2]);
+        low <= p[1] && p[1] <= top
     }
     /// Non-solid water volumes, for swim queries.
     pub fn water(&self) -> &[WaterRow] {
@@ -1700,7 +1750,6 @@ impl SpatialGrid {
     /// bake here: only `columns` reads `_collision_mode`. The record is not
     /// written.
     pub fn bake_angled(&mut self, world: &World, solver: &dyn Solver) -> usize {
-        self.filed_whole = false;
         self.baked.clear();
         let store = &world.brushes;
         let prep = self.prep.as_ref().filter(|p| p.is_current(world));
@@ -1764,7 +1813,8 @@ impl SpatialGrid {
     }
     /// The curve rows (`build_curve_collision_brushes`' proxies), or `None`.
     pub fn set_curves(&mut self, curves: Option<Arc<crate::rigid::curves::CurveRows>>) {
-        self.filed_whole = false;
+        // (The first ones go where the next filing has them.)
+        self.filed_whole &= self.curves.is_none();
         debug_assert!(
             self.scenery.is_empty(),
             "curves are filed before the scenery"

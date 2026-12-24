@@ -817,7 +817,7 @@ fn selecting_filtering_hiding_and_moving_write_rows_and_no_corners() {
         ed.world.park_brushes([0], parked);
         s.sync(&mut ed.world, &[]);
         assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
-        assert_eq!((s.triangle_count(), s.brushes_drawn), (n, n / 12));
+        assert_eq!((s.triangle_count(), s.brushes_drawn()), (n, n / 12));
         assert_eq!(s.caster_changes.since(seen), Some(&[wall.slot][..]));
         assert_eq!(s.shadow_caster(wall.slot).is_some(), !parked);
         seen = s.caster_changes.version();
@@ -1072,6 +1072,90 @@ fn whatever_happens_the_tables_show_what_is_there() {
     assert!(whole >= 2, "nothing was laid out again");
 }
 
+/// Whatever brushes become movers, stop being ones, come, go, hide or are
+/// chosen while others move, what is drawn is what a scene made now draws.
+#[test]
+fn movers_are_posed_as_in_a_scene_made_anew() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let mut seed = 0x9E3779B97F4A7C15u64;
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as usize % n
+    };
+    let mut w = fio_world::World::new();
+    let mut s = Scene::new();
+    let mut rt = RuntimeTable::default();
+    let (mut posed, mut wired) = (0, 0);
+    for step in 0..600 {
+        let any = (!w.brushes.is_empty()).then(|| w.brushes.handle(below(w.brushes.len())));
+        let mut chosen = Vec::new();
+        match (below(9), any) {
+            (0 | 1, _) => {
+                let door = ["", r#","is_door":true"#, r#","is_physics":true"#][below(3)];
+                let text = format!(r#"{{"pos":[{},0,0],"size":[8,8,8]{door}}}"#, below(900));
+                let rec = fio_json::parse(&text).unwrap().as_object().unwrap().clone();
+                w.insert_brush_at(below(30), rec);
+            }
+            (7, Some(h)) => {
+                let tag = fio_json::parse(["null", "[9,8,7]"][below(2)]).unwrap();
+                w.set_brush_field(h, "color", tag);
+                let wire = format!(r#"[{{"output":"O","target":"n{}","input":"I"}}]"#, below(6));
+                w.set_brush_field(h, "io_connections", fio_json::parse(&wire).unwrap());
+                let name = fio_json::Value::Str(format!("n{}", below(6)));
+                w.set_brush_field(h, "name", name);
+                let x = below(700) as f64;
+                w.set_brush_field(h, "pos", fio_json::Value::vec3([x, 0.0, 0.0]));
+            }
+            (2, Some(h)) if w.brushes.len() > 8 => {
+                let _ = w.remove_brush(h);
+            }
+            (3, Some(h)) => {
+                let key = ["is_door", "is_mover", "hidden"][below(3)];
+                w.set_brush_field(h, key, fio_json::Value::Bool(below(2) == 0));
+            }
+            (4, Some(h)) => chosen.push(fio_world::ObjectRef::Brush(h)),
+            (5 | 6, Some(h)) => {
+                rt.set(
+                    h,
+                    Runtime::moved([below(900) as f64, below(90) as f64, 5.0]),
+                );
+            }
+            _ => {}
+        }
+        let play = below(5) > 0;
+        let runtime = play.then_some(&rt as &dyn MoverRuntime);
+        s.sync(&mut w, &chosen);
+        s.sync_brush_poses(&w, runtime);
+        let mut fresh = Scene::new();
+        fresh.sync(&mut w, &chosen);
+        fresh.sync_brush_poses(&w, runtime);
+        assert_eq!(sorted(&s), sorted(&fresh), "{step}");
+        let casters = |s: &Scene| -> Vec<_> {
+            s.shadow_casters()
+                .map(|(k, c)| (k, c.center, c.lo, c.hi))
+                .collect()
+        };
+        assert_eq!(casters(&s), casters(&fresh), "{step}");
+        // The 2D views' words, and the lines of what is wired to what.
+        let words = |s: &mut Scene| {
+            let (labels, tags) = s.labels_2d();
+            (labels.to_vec(), tags.to_vec())
+        };
+        assert_eq!(words(&mut s), words(&mut fresh), "{step}");
+        s.sync_marks(&mut w, &[], 0);
+        fresh.sync_marks(&mut w, &[], 0);
+        assert_eq!(s.marks.drawn, fresh.marks.drawn, "{step}");
+        assert_eq!(s.marks.links_pool.data, fresh.marks.links_pool.data);
+        assert_eq!(s.brushes_drawn(), fresh.brushes_drawn());
+        wired += s.marks.drawn.len();
+        posed += usize::from(play);
+    }
+    assert!(posed > 300 && wired > 300, "{posed} {wired}");
+}
+
 /// A filter put on and off gives what it shows again the spans it retired:
 /// the pools hold no more than they did, and what is drawn is what a scene
 /// made now draws.
@@ -1211,13 +1295,13 @@ fn a_new_worlds_versions_are_no_earlier_worlds() {
 fn only_the_brushes_that_moved_are_looked_at() {
     use fio_geometry::placement::Runtime;
     use fio_physics::{MoverRuntime, RuntimeTable};
-    use fio_world::changes::{Changes, Seen};
+    use fio_world::change_log::ChangeLog;
     use fio_world::Handle;
     /// A runtime that lists its changes, and what it was asked for.
     #[derive(Default)]
     struct Listed {
         table: RuntimeTable,
-        changes: Changes<Handle>,
+        changes: ChangeLog<Handle>,
         asked: std::cell::RefCell<Vec<u32>>,
     }
     impl MoverRuntime for Listed {
@@ -1226,12 +1310,10 @@ fn only_the_brushes_that_moved_are_looked_at() {
             self.table.runtime(h)
         }
         fn generation(&self) -> u64 {
-            self.table.generation
+            self.changes.version()
         }
-        fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
-            let new = self.changes.since(&mut seen[0]);
-            out.extend(new.unwrap_or_default());
-            new.is_some()
+        fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+            self.changes.since(generation).map(<[_]>::to_vec)
         }
     }
     let brush = |i: usize| {
@@ -1260,7 +1342,7 @@ fn only_the_brushes_that_moved_are_looked_at() {
     let (seven, nine) = (h(7), h(9));
     let set = |rt: &mut Listed, h: Handle, y: f64| {
         rt.table.set(h, Runtime::moved([0.0, y, 0.0]));
-        rt.changes.push(h);
+        rt.changes.note(h);
     };
     set(&mut rt, seven, 40.0);
     // The first time every brush Play can move is looked at.
@@ -1285,4 +1367,25 @@ fn only_the_brushes_that_moved_are_looked_at() {
     assert_eq!(rt.asked.take(), [seven.slot]);
     let (lo, hi) = drawn_bounds(&s);
     assert_eq!((lo[1], hi[1]), (0.0, 58.0));
+}
+
+/// The colours `radiosity` takes from the brushes are the same whether it is
+/// on when they are made or after, when their triangles are in the 3D tables
+/// alone; one that is selected keeps its own.
+#[test]
+fn the_skins_read_back_from_the_tables_are_those_of_the_triangles_made() {
+    let mut ed = editor("Office_Floor.json");
+    let chosen = [fio_world::ObjectRef::Brush(ed.world.brushes.handle(3))];
+    let mut before = Scene::new();
+    before.set_radiosity(1);
+    before.sync(&mut ed.world, &[]);
+    let mut after = Scene::new();
+    after.sync(&mut ed.world, &chosen);
+    after.set_radiosity(1);
+    let skins = |s: &Scene| s.standing_skins().map(|k| k.cloned()).collect::<Vec<_>>();
+    let made = skins(&before);
+    assert!(made.iter().flatten().count() > 100);
+    assert!(made == skins(&after));
+    after.set_radiosity(0);
+    assert!(skins(&after).iter().all(Option::is_none));
 }

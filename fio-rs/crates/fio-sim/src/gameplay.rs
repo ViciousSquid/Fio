@@ -82,6 +82,7 @@ impl Gameplay {
         state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
         state.brush_cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
+        state.watch = crate::watch::Watch::start(world);
         state.trigger_cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
         state.trigger_epoch = world.brush_epoch();
         state.changers.refresh_levelchangers(world, index);
@@ -145,21 +146,32 @@ impl Gameplay {
 
     /// The timers and triggers read again from a rebuilt index.
     pub(crate) fn relist(&mut self, world: &World, index: &EntityIndex) {
-        self.list_timers(index);
+        self.state.watch.moved |= crate::watch::TIMER;
+        self.list_timers(world, index);
         self.io.triggers.list_triggers(triggers_of(world, index));
     }
 
-    fn list_timers(&mut self, index: &EntityIndex) {
+    fn list_timers(&mut self, world: &World, index: &EntityIndex) {
         self.index_epoch = index.epoch;
-        self.timer_things.clear();
-        self.timer_things.extend_from_slice(&index.timer_things);
+        // (What came or went is seldom a timer; and one that did may not be
+        // in the index yet.)
+        let watch = &mut self.state.watch;
+        if watch.moved & crate::watch::TIMER != 0 {
+            if index.epoch == world.epoch {
+                watch.moved &= !crate::watch::TIMER;
+            }
+            self.timer_things.clear();
+            self.timer_things.extend_from_slice(&index.timer_things);
+            self.io.timing.relist_timers();
+        }
     }
 
     /// The head of the tick: `_update_movers`, `_update_doors`.
     pub fn head(&mut self, parts: Parts<'_>) {
+        self.state.watch.sync(parts.world);
         let relisted = self.index_epoch != parts.index.epoch;
         if relisted {
-            self.list_timers(parts.index);
+            self.list_timers(parts.world, parts.index);
         }
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
@@ -195,9 +207,14 @@ impl Gameplay {
     /// done, on a map without one.
     pub fn carried(&mut self, parts: Parts<'_>) {
         let Gameplay { io, state, .. } = self;
-        state
-            .parenting
-            .update_lights(parts.world, parts.writes, &state.movers, parts.solver);
+        state.watch.sync(parts.world);
+        state.parenting.update_lights(
+            parts.world,
+            parts.writes,
+            &state.movers,
+            parts.solver,
+            &mut state.watch,
+        );
         let mut host = Host::new(parts, state);
         crate::light_paths::update(io, &mut host, TICK_DT);
         crate::model_rotate::update(io, &mut host, TICK_DT);
@@ -221,6 +238,7 @@ impl Gameplay {
             .gravity
             .update(TICK_DT, grid, host.world, host.solver);
         io.update_logic_timers(&mut host, timer_things, TICK_DT);
+        io.check_timers(&host, timer_things);
         io.update_light_fades(&mut host, TICK_DT);
         host.flush();
         host.sync_movers();
@@ -233,8 +251,11 @@ impl Gameplay {
         if self.timer_things.is_empty() {
             return None;
         }
-        self.io
-            .screen_timer_by(|t| index.props(world, t), &self.timer_things)
+        let props = |t| index.props(world, t);
+        if self.state.watch.waits(world, crate::watch::TIMER) {
+            return self.io.screen_timer_by(props, &self.timer_things);
+        }
+        self.io.screen_timer_shown(props, &self.timer_things)
     }
 
     /// The gravity volumes' player outputs (`player_gravity`): OnPlayerLeave
@@ -349,6 +370,7 @@ impl Gameplay {
         for c in [state.brush_cursor.take(), state.trigger_cursor.take()] {
             c.into_iter().for_each(|c| world.unsubscribe_brushes(c));
         }
+        self.state.watch.stop(world);
         self.state.movers.reset();
     }
 }
@@ -760,8 +782,10 @@ fn door_sounds(state: &mut GameState) {
         movers,
         door_codes,
         sounds,
+        recoded,
         ..
     } = state;
+    movers.take_recoded(recoded);
     let doors = &movers.doors;
     let codes = match door_codes {
         Some(codes) if codes.len() == doors.len() => codes,
@@ -770,7 +794,9 @@ fn door_sounds(state: &mut GameState) {
             return;
         }
     };
-    for (row, d) in doors.iter().enumerate() {
+    for &row in &*recoded {
+        let row = row as usize;
+        let d = &doors[row];
         let (was, now) = (codes[row], d.code);
         if was == now {
             continue;
@@ -789,4 +815,8 @@ fn door_sounds(state: &mut GameState) {
             ));
         }
     }
+    debug_assert!(
+        codes.iter().zip(doors).all(|(c, d)| *c == d.code),
+        "a door's state was written and not told of"
+    );
 }
