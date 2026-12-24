@@ -878,3 +878,45 @@ the roving tick and 30 MB *more* resident memory than keeping them in
 memory. If the Mac shows the same, is this map below the size disk paging
 is meant for, and should a map of this size keep itself in memory? That is
 a change to how a shipped map plays, so it is the owner's to make.
+
+### What the textures take (2026-12-24)
+
+Why and how: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The textures' memory". Fio's own
+count of what its arrays hold and what is allocated for them, with every texture
+loaded (`--frames 3`, which prints it), in MB. "Before" is the branch this one
+started from. Software graphics, 16 GB: **no real integrated or dedicated card
+was tried**, and what a driver adds to an array is not in the figures.
+
+| | budget | textures: used / allocated | material maps: used / allocated | shrunk: textures, maps |
+|---|---|---|---|---|
+| **Office_1970s**, Classic | before | 526 / 715 | | |
+| | 8 GB | 526 / 623 | | 0 of 400 |
+| | 2 GB | 526 / 570 | | 0 |
+| | 1 GB | 526 / 551 | | 0 |
+| | 512 MB | 510 / 511 | | 1 |
+| **Office_1970s**, Advanced | before | 526 / 715 | 611 / 899 | |
+| | 8 GB | 526 / 623 | 611 / 688 | 0, 0 |
+| | 2 GB | 526 / 560 | 611 / 644 | 0, 0 |
+| | 1 GB | 526 / 548 | 459 / 460 | 0, 9 |
+| | 512 MB | 383 / 384 | 113 / 114 | 29, 117 |
+| **_SHOWCASE**, Classic | before | 373 / 470 | | |
+| | 8 GB | 373 / 419 | | 0 of 365 |
+| | 2 GB; 1 GB; 512 MB | 373 / 403; 395; 385 | | 0 |
+| **_SHOWCASE**, Advanced | before | 373 / 470 | 65 / 88 | |
+| | 8 GB | 373 / 419 | 65 / 88 | 0, 0 |
+| | 2 GB; 1 GB; 512 MB | 373 / 399; 392; 378 | 65 / 88; 69; 66 | 0, 0 |
+
+So no shipped map comes near 4 GB, and the office is whole in Classic from about
+530 MB and in Advanced from about 1.2 GB. Where a computer has 4 GB (683 MB) it
+is as it was in Classic.
+
+The same pictures: `--view-shot` of the 38 maps (the packs' too) in both
+renderers, old against new, under 8 GB and under what this machine is given
+(2.6 GB), are the same to the byte but for `Email_Terminals_Test`. That one is
+never the same twice: seven runs of the old program differ among themselves by
+10 to 85 pixels in Classic, and from four of the new by 10 to 92. The office's and _SHOWCASE's are also the same from 1 GB up.
+
+Opening the office in Advanced has its peak of the computer's memory about 5%
+higher than before (4.3 GB against 4.2, most of it the software renderer's):
+the material maps' files are all read before the first is decoded, for their
+sizes. Under 512 MB the peak is 3.2 GB.

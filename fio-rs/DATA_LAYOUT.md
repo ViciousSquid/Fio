@@ -68,6 +68,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
 | `fio_app::light_table`, `pickup_lights` | the lit lights; those the lit pick-ups are lit by | rows in slot order; the same by cell | light packing, shadows, sprites | see "The renderer's rows" |
+| `Textures`, `Materials`, `tex_arrays::Arrays` | pictures, and where each is kept | an array a size class; `Places`, a bucket and a layer each | the renderer | **changed**: one budget; see "The textures' memory" |
 
 ### Why physics keeps its columns
 
@@ -422,6 +423,97 @@ were timed where there are two (us, median):
   drawn in the map's order (4.4 us with 1,024 in it).
 * **The sun's map** is drawn whole when a caster in it changed: that is the
   graphics card's work, and Python's second map for what stands is not ported.
+
+## The textures' memory
+
+`fio-app/src/texture_budget.rs` (what they may take, and which gives way),
+`textures.rs` and `hd_material.rs` (the pictures), `tex_arrays.rs` (the arrays
+on the graphics card).
+
+**One budget for the machine**, worked out once at start and shared: the map's
+textures first, Advanced's material maps from what those leave. Classic makes no
+material maps, so there the map has all of it. Once Advanced draws, the map
+leaves them a quarter: with nothing left every surface would be flat. The
+decals' array keeps its own limit of 64 MB, as before, and the frame's targets
+and shadow maps are not counted.
+
+| Memory | Textures may take | of which the map (Classic; Advanced) |
+|---|---|---|
+| **shared** (integrated, or no card), under 22 GB found | a sixth of it, 256 MB at the least | all; three quarters |
+| &nbsp;&nbsp;4 GB | 683 MB | 683; 512 MB |
+| &nbsp;&nbsp;8 GB | 1.3 GB | 1.3; 1 GB |
+| &nbsp;&nbsp;16 GB | 2.7 GB | 2.7; 2 GB |
+| **shared**, 22 GB found or more (sold as 24) | 8 GB | 4; 4 GB, as it always was |
+| **a card's own** | two thirds of it, no more than half the computer's | |
+| &nbsp;&nbsp;2 GB | 1.3 GB | 1.3; 1 GB |
+| &nbsp;&nbsp;4 GB | 2.7 GB | 2.7; 2 GB |
+| &nbsp;&nbsp;6 GB | 4 GB | 4; 3 GB |
+| &nbsp;&nbsp;8 GB | 5.3 GB | 4; 4 GB |
+| &nbsp;&nbsp;12 GB or more | 8 GB | 4; 4 GB |
+| **a card's own, not known** | as a card with a quarter of the computer's memory, 1 to 6 GB | |
+| **it does not say what it is** | the less of that and of the shared table | |
+
+Low-power graphics (`machine.rs`: Intel's HD and UHD, an SQ3's) with shared
+memory have a sixth of it too, and 4 GB at the most however much there is.
+
+*Why a sixth:* the system, the browser, the map, its models and the frame itself
+live in the same memory, and a picture passes through it while it is decoded.
+What a system reports is less than what was sold (15.3 GB of 16), so the figures
+in use are a little lower. *Why a jump at 22 GB:* a budget is a limit, not a use;
+from there on 8 GB can be spared, and an Apple computer with 24 GB, which calls
+its graphics integrated, is to look as it did. *Why two thirds:* the card's own
+memory is for graphics, but the frame, the shadows and the desktop need theirs.
+*Why no more than half the computer's:* pictures are decoded there, whatever the
+card holds.
+
+**What is known, and what is guessed.** wgpu says what kind of card it is, not
+what memory it has.
+
+| | Computer's memory | A card's own memory |
+|---|---|---|
+| Linux | known (`/proc/meminfo`) | AMD's known (`mem_info_vram_total` of its PCI device); NVIDIA's and Intel's **estimated** |
+| Windows | known (`GlobalMemoryStatusEx`) | known where the driver wrote it in the registry (`HardwareInformation.qwMemorySize`), else **estimated** |
+| macOS | known (`hw.memsize`) | Apple's own share the computer's; a card of its own in an older Mac is **estimated** |
+
+The line in the console at start says which: "graphics card with 8 GB" was read,
+"taken for 4 GB" is a guess. wgpu's `memory_budget_thresholds` would have the
+driver refuse earlier than it must, on DX12 and some Vulkan drivers only; it is
+not used. A refusal is caught instead (`Fit::Refused`): the budget falls to three
+quarters of what was asked for, the textures go down for it, and it is asked
+again. (Not every driver refuses: some move textures to the computer's memory,
+which is slow, not fatal.)
+
+**What gives way.** Nothing within the budget. Over it, all of the largest size
+go down one step (2048, 1024, 512, 256) before any of the next; within a size
+those asked for last go first, for what is near is asked for first. None goes
+below 256 pixels (`texture_smallest`), even if the budget is passed; material
+maps may go down to 64, which is more to look at than none. `Places` works this
+out from the sizes and the order of asking, both known from the files' headers
+before any is decoded, so the order they are decoded in changes nothing. It is
+done when a texture is added or the budget falls, never a frame.
+
+**The same pixels.** A picture kept smaller is its own mip chain without the
+largest levels, whether it was cut as it was decoded, while it waited, or on the
+card, where the levels it keeps are copied to a smaller array and nothing is read
+again.
+
+**What is allocated.** An array has room for up to double what it holds, but the
+spare is no more than a 128th of its share for each size, and what is allocated
+stays within the budget with it. Before, 65 textures of 2048 pixels had room for
+128. While an array is made anew the old one is there too, for the length of the
+copy.
+
+**When.** The map's textures are asked for before the card is opened. Until then
+they may take half the computer's memory, which is no less than any card will be
+given, and are fitted once more when it is known, before the first is uploaded.
+
+**Settings.** `[Renderer] texture_memory` = `auto` or a number of MB, which has
+the last word, and `texture_smallest`; both on Settings > Advanced, with what the
+open map uses. A change is in force with OK, but detail that was given up comes
+back only at the next start.
+
+**Left:** textures stay until Fio closes, so opening one map after another adds
+up (as before); under a small budget the later ones are then less sharp.
 
 ## The stash of parked bodies
 
