@@ -1996,7 +1996,7 @@ impl Walls<'_> {
     pub(crate) fn hold(&self, at: [f64; 3]) -> bool {
         let within = |b: &[f64; 6]| (0..3).all(|k| b[k] <= at[k] && at[k] <= b[k + 3]);
         self.solids(at, [0.0; 3], 0.0).any(|b| within(&b))
-            || self.meshes.proxies.iter().any(|p| {
+            || self.meshes.there().any(|p| {
                 let (lo, hi) = mesh_bounds64(p.bounds);
                 (0..3).all(|k| lo[k] <= at[k] && at[k] <= hi[k])
             })
@@ -2019,7 +2019,7 @@ impl Walls<'_> {
             }
         };
         self.solids(start, u, reach).for_each(|b| keep(&b));
-        for p in &self.meshes.proxies {
+        for p in self.meshes.there() {
             let (lo, hi) = mesh_bounds64(p.bounds);
             keep(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
         }
@@ -2073,7 +2073,7 @@ impl Walls<'_> {
                 && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
             face = square.then(|| self.box_of(r));
         }
-        for proxy in &self.meshes.proxies {
+        for proxy in self.meshes.there() {
             let (lo, hi) = proxy.bounds;
             let centre_half = [
                 (lo[0] + hi[0]) * 0.5,

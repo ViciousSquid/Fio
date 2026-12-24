@@ -601,6 +601,8 @@ impl PlaySession {
         }
         let start = pick_start_named(world, at)?;
         fio_prof::scope!("play start");
+        // What the editor's sections hide is Play's to say.
+        world.unpark_sections();
         let stage = fio_prof::Scope::new("groups attach");
         let solver = GeoCache::new();
         // `_init_movers` -> `groups.attach()`: grouped brushes that do not
@@ -852,6 +854,9 @@ impl PlaySession {
         crate::placed_cache::sweep();
         drop(stage);
         let stage = fio_prof::Scope::new("spawn");
+        // (Every body and model is made, whatever its section says: it is
+        // there to be brought back. A spawn output may switch one already.)
+        s.gameplay.state.sections = crate::sections::Sections::start(world);
         {
             let start = world.things.handle(s.start.row);
             let parts = crate::io_host::Parts {
@@ -888,8 +893,10 @@ impl PlaySession {
             plan.follow(world);
         }
         s.streaming = plan;
+        s.start_sections(world);
         // (All there is to make, unless an output has moved the player.)
         s.come_near(world, true);
+        s.sections_switched(world);
         if let Some(streaming) = s.streaming.as_ref() {
             fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
@@ -1186,6 +1193,9 @@ impl PlaySession {
         self.write_log.restore(world, policy);
         if self.streaming.is_some() {
             world.unpark_all();
+        }
+        if let Some(mut sections) = self.gameplay.state.sections.take() {
+            sections.release(world);
         }
         let made = self.map_edits.made_records(world);
         // `remove_session_things()`: a spawner's things go with the session.
@@ -2179,6 +2189,7 @@ impl PlaySession {
         tally::stage("streaming");
         self.fit_streaming();
         let _span = fio_prof::Scope::new("streaming");
+        self.follow_sections(world);
         self.stream(world);
         drop(_span);
         tally::stage("portals");
@@ -2363,6 +2374,7 @@ impl PlaySession {
     /// that phase does not hold: explosions, the Effects' clocks, the Shake,
     /// Props collected and brought back, bodies woken.
     pub(crate) fn run_requests(&mut self, world: &mut World, now: f64) {
+        self.sections_switched(world);
         self.make_asked(world);
         judged!(
             self,

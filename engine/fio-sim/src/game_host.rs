@@ -573,7 +573,7 @@ impl PlaySession {
         if let Some((at, h)) = self.grid.raycast(o, d, far, passed) {
             (far, met) = (at, Some(object(h).and_then(id_of).unwrap_or_default()));
         }
-        for m in &self.meshes.proxies {
+        for m in self.meshes.there() {
             let (lo, hi) = m.bounds;
             let (lo, hi) = (lo.map(f64::from), hi.map(f64::from));
             if passed(m.source) || crate::combat::ray_box(o, d, lo, hi).is_none_or(|t| t >= far) {

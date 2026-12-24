@@ -30,6 +30,8 @@ use fio_world::journal::{Cursor, Drained, MOVED, SHAPE, STATE};
 use fio_world::store::{brush_flags, Parked};
 use fio_world::{Handle, Kind, ObjectRef, World};
 
+mod play;
+
 /// `[x0, y0, z0, x1, y1, z1]`.
 pub type Bounds = [f64; 6];
 
@@ -38,7 +40,8 @@ const AGAINST: f64 = 0.01;
 
 /// The settings of a map, and what is told of nothing by its place (beside
 /// the logic): never parked.
-const STAYS: [&str; 7] = [
+const STAYS: [&str; 8] = [
+    crate::streaming::LEGACY_SWITCH_TYPE,
     "worldmanager",
     "gamestate",
     "globalscript",
@@ -106,6 +109,12 @@ pub struct Sections {
     play: bool,
     /// Something was parked or brought back since [`Sections::take_switched`].
     switched: bool,
+    /// What was, in Play, until the session has seen to it.
+    passed: Vec<ObjectRef>,
+    /// In Play: each solid model's thing and the place of its proxy among the
+    /// session's scenery, by thing, and how many of these there were.
+    models: Vec<(Handle, u32)>,
+    models_of: usize,
 }
 
 impl Sections {
@@ -524,6 +533,7 @@ impl Sections {
                     if let Some(r) = row.filter(|&r| world.brushes.is_section_off(r) != off) {
                         world.section_brushes([r], off);
                         self.switched = true;
+                        self.passed.extend(self.play.then_some(o));
                     }
                 }
                 ObjectRef::Thing(h) => {
@@ -538,6 +548,7 @@ impl Sections {
                     };
                     world.section_things([r], how);
                     self.switched = true;
+                    self.passed.extend(self.play.then_some(o));
                 }
             }
         }

@@ -541,6 +541,9 @@ pub struct SpatialGrid {
     /// Those of them a turn has turned now (`_mesh_columns_turned`), where
     /// it put them ([`set_turned_mesh`](Self::set_turned_mesh)).
     turned_mesh: HashMap<Handle, Arc<ProxyMesh>>,
+    /// Those of them that are parked ([`park_scenery`](Self::park_scenery)),
+    /// by slot.
+    scenery_off: HashSet<u32>,
     /// The scenery proxies a brush group carries or Rotate turns
     /// (`logic_groups.CarriedModels`): their records (`is_mover`, with
     /// `_carried_travel`), filed as movers, by their scenery handle.
@@ -960,6 +963,11 @@ impl SpatialGrid {
                 let h = self.scenery[i].handle;
                 let rt = movers.and_then(|m| m.runtime(h));
                 self.file_moving(h, &rec, &fio_geometry::brush::Solve, rt, 0);
+                if self.scenery_off.contains(&h.slot) {
+                    if let Some(live) = self.live.last_mut() {
+                        *live = live::now(*live & live::SOLID != 0, true);
+                    }
+                }
                 if self.scenery_mesh.contains_key(&h) {
                     let r = self.handles.len() - 1;
                     self.kinds[r] |= kind::BAKED | kind::PROXY;
@@ -1014,7 +1022,8 @@ impl SpatialGrid {
         self.row_mesh.push(None);
         self.kinds.push(c.kind);
         self.passes.push(0);
-        self.live.push(live::now(c.blocks_player, false));
+        let parked = self.scenery_off.contains(&c.handle.slot);
+        self.live.push(live::now(c.blocks_player, parked));
         self.shots.push(0);
         self.row_of_slot.insert(c.handle.slot, row);
         Some(row)
@@ -1132,6 +1141,20 @@ impl SpatialGrid {
         self.set_scenery(boxes, meshes);
     }
 
+    /// The scenery proxy `h`, filed or yet to be ([`scenery_handle`]), is
+    /// parked: there for no player and no shot, as a parked brush is. Or it
+    /// is back.
+    pub fn park_scenery(&mut self, h: Handle, parked: bool) {
+        match parked {
+            true => self.scenery_off.insert(h.slot),
+            false => self.scenery_off.remove(&h.slot),
+        };
+        if let Some(&row) = self.row_of_slot.get(&h.slot) {
+            let live = &mut self.live[row as usize];
+            *live = live::now(*live & live::SOLID != 0, parked);
+        }
+    }
+
     /// The scenery proxies, taken out (`toggle_model_collision` off) or put
     /// back: what the grid holds changes at the next population. A mesh's
     /// triangles stay, for when its box is back.
@@ -1150,7 +1173,9 @@ impl SpatialGrid {
         }
         let mut take = |rows: &[u32]| {
             for &row in rows {
-                if self.handles[row as usize].slot >= SCENERY_SLOT
+                let slot = self.handles[row as usize].slot;
+                if slot >= SCENERY_SLOT
+                    && !self.scenery_off.contains(&slot)
                     && self.kinds[row as usize] & kind::PROXY == 0
                     && !out.contains(&row)
                 {
