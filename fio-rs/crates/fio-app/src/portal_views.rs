@@ -65,6 +65,35 @@ pub struct PortalRow {
     pub glasses: bool,
 }
 
+/// What a portal's row has of its thing's properties, and the thing (with its
+/// revision) it was read of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    of: (fio_world::Handle, u32),
+    fade_distance: f64,
+    direction: u8,
+    color: [f32; 3],
+    show_rim: bool,
+    shimmer: u8,
+    shimmer_pulse: bool,
+    glasses: bool,
+}
+
+impl Look {
+    fn read(of: (fio_world::Handle, u32), p: &fio_json::Map) -> Look {
+        Look {
+            of,
+            fade_distance: float_property(p.get("fade_distance"), 2048.0).max(64.0),
+            direction: direction_code(p.get("portal_direction")),
+            color: colour_of(p.get("color")),
+            show_rim: bool_property(p.get("show_rim"), true),
+            shimmer: shimmer_of(p.get("shimmer")),
+            shimmer_pulse: bool_property(p.get("shimmer_pulse"), true),
+            glasses: bool_property(p.get("glasses"), false),
+        }
+    }
+}
+
 impl PortalRow {
     /// `_portal_slot_corners(table, slot)` (inset 0): round the aperture
     /// from (-right, -up).
@@ -165,8 +194,16 @@ fn float_like(v: &Value) -> Option<f64> {
 /// order): position, frame, size, partner, active state and fade from the
 /// runtime ([`sim::Portals`]), the look from the thing's properties as
 /// `EntityTable._resolve_row` reads them.
-pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) {
+/// `looks`: what the last call read of the things, read again only for those
+/// written since.
+pub fn rows_of(
+    world: &World,
+    portals: &sim::Portals,
+    looks: &mut Vec<Look>,
+    out: &mut Vec<PortalRow>,
+) {
     out.clear();
+    looks.truncate(portals.rows.len());
     let t = &world.things;
     // A portal just deleted has no row here, and its partner no way through:
     // `target` counts the runtime's rows, those after it are one further on.
@@ -182,9 +219,14 @@ pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) 
             .filter(|r| t.row(r.handle).is_none())
             .count()
     };
-    for r in &portals.rows {
+    for (i, r) in portals.rows.iter().enumerate() {
         let Some(row) = t.row(r.handle) else { continue };
-        let p = &t.props[row];
+        let of = (r.handle, t.revision[row]);
+        if looks.get(i).is_none_or(|l| l.of != of) {
+            looks.truncate(i);
+            looks.resize(i + 1, Look::read(of, &t.props[row]));
+        }
+        let look = looks[i];
         out.push(PortalRow {
             pos: r.pos,
             basis: r.basis,
@@ -197,13 +239,13 @@ pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) 
                 .map(|i| i - before(i)),
             active: r.active,
             fade: r.fade_alpha.clamp(0.0, 1.0),
-            fade_distance: float_property(p.get("fade_distance"), 2048.0).max(64.0),
-            direction: direction_code(p.get("portal_direction")),
-            color: colour_of(p.get("color")),
-            show_rim: bool_property(p.get("show_rim"), true),
-            shimmer: shimmer_of(p.get("shimmer")),
-            shimmer_pulse: bool_property(p.get("shimmer_pulse"), true),
-            glasses: bool_property(p.get("glasses"), false),
+            fade_distance: look.fade_distance,
+            direction: look.direction,
+            color: look.color,
+            show_rim: look.show_rim,
+            shimmer: look.shimmer,
+            shimmer_pulse: look.shimmer_pulse,
+            glasses: look.glasses,
         });
     }
 }

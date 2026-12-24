@@ -9,7 +9,7 @@
 //! changes. A decal with words has a layer of its own: its image with the
 //! words drawn over it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
@@ -95,6 +95,8 @@ pub struct PlacedDecals {
     /// size, an image that is not there).
     entries: BTreeMap<u32, (Handle, Option<Entry>)>,
     changes: Vec<u32>,
+    /// The slots of the things selected, in order, as last tinted.
+    picked: Vec<u32>,
     full: bool,
     play: Option<bool>,
     /// The images decoded so far (`None`: not there, or unreadable).
@@ -201,7 +203,7 @@ impl PlacedDecals {
         &mut self,
         world: &World,
         play: bool,
-        selected: impl Fn(ObjectRef) -> bool,
+        selection: &HashSet<ObjectRef>,
         shown: impl Fn(ObjectRef) -> bool,
         textures: Option<&mut Textures>,
     ) {
@@ -220,15 +222,21 @@ impl PlacedDecals {
         } else {
             changes
         };
-        // The selection's tint: a handful of decals looked up.
-        fio_prof::count::rows(self.entries.len() + touched.len());
-        for (slot, (h, e)) in &self.entries {
-            if let Some(e) = e {
-                if e.picked != (!play && selected(ObjectRef::Thing(*h))) {
-                    touched.push(*slot);
-                }
-            }
+        // The selection's tint: what is in it no longer, and what is now.
+        let mut picked: Vec<u32> = Vec::new();
+        if !play {
+            picked.extend(selection.iter().filter_map(|o| match o {
+                ObjectRef::Thing(h) => Some(h.slot),
+                ObjectRef::Brush(_) => None,
+            }));
+            picked.sort_unstable();
         }
+        if picked != self.picked {
+            touched.append(&mut self.picked);
+            touched.extend(&picked);
+            self.picked = picked;
+        }
+        fio_prof::count::rows(touched.len());
         let mut moved = full;
         for slot in touched {
             let row = world
@@ -239,7 +247,7 @@ impl PlacedDecals {
             let new = row.map(|r| {
                 let h = world.things.handle(r);
                 let p = world.things.pos[r];
-                let picked = !play && selected(ObjectRef::Thing(h));
+                let picked = !play && selection.contains(&ObjectRef::Thing(h));
                 self.rows_made += 1;
                 (
                     h,

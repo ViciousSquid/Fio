@@ -22,12 +22,8 @@ const UNMENDED: &[(&str, &str, &str)] = &[
     ("draw", "", "as it was found"),
     ("entity table", "", "as it was found"),
     ("marks", "", "as it was found"),
-    ("mirrors", "", "as it was found"),
-    ("placed decals", "", "as it was found"),
     ("portals", "", "as it was found"),
-    ("probes", "", "as it was found"),
     ("sky light", "", "as it was found"),
-    ("uploads and lights", "", "as it was found"),
     (
         "hud",
         "Play",

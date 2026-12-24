@@ -43,6 +43,7 @@ pub struct Probes {
     /// Whether the world can be drawn as it is meant to look.
     pub ready: bool,
     seen: Option<(bool, u64)>,
+    probes_seen: Option<u64>,
     gpu: Option<Pipes>,
 }
 
@@ -62,13 +63,18 @@ fn same(a: &Probe, b: &Probe) -> bool {
 impl Probes {
     /// The map's probes now; all taken again when `playing` or the map's
     /// `epoch` changed.
-    pub fn sync(&mut self, d: &wgpu::Device, probes: &[Probe], playing: bool, epoch: u64) {
+    pub fn sync(&mut self, d: &wgpu::Device, probes: (&[Probe], u64), playing: bool, epoch: u64) {
         if self.seen != Some((playing, epoch)) {
             self.seen = Some((playing, epoch));
             if !self.held.is_empty() {
                 self.version += 1;
             }
             self.held.iter_mut().for_each(|h| h.taken = false);
+        }
+        // (With the version they were last read at.)
+        let (probes, version) = probes;
+        if self.probes_seen.replace(version) == Some(version) {
+            return;
         }
         fio_prof::count::rows(probes.len());
         if self.held.len() == probes.len()

@@ -504,6 +504,7 @@ pub struct Scene {
     /// Play's portals as the 3D view draws them (`portal_views`), and a
     /// version moved whenever a row changes ([`Scene::sync_portals`]).
     pub portals: Vec<crate::portal_views::PortalRow>,
+    portal_looks: Vec<crate::portal_views::Look>,
     pub portals_version: u64,
     /// What the players look like (Settings > Appearance).
     pub looks: [crate::monster_looks::Look; 2],
@@ -559,7 +560,10 @@ pub struct Scene {
     /// The reflection probes, where they are now, and the entities' version
     /// they were read at.
     pub probes: Vec<crate::water_joins::Probe>,
+    pub probes_version: u64,
     probes_seen: Option<u64>,
+    /// The entity table's rows of them, with what each is now.
+    probe_rows: std::collections::BTreeMap<u32, crate::water_joins::Probe>,
     /// Moves when every object is made anew (a map came).
     pub epoch: u64,
     /// `(see_through.version, filtered_version)` it was worked out at.
@@ -664,6 +668,7 @@ impl Scene {
             terrain: Default::default(),
             objects_version: 0,
             portals: Vec::new(),
+            portal_looks: Vec::new(),
             portals_version: 0,
             looks: Default::default(),
             eye2: None,
@@ -689,7 +694,9 @@ impl Scene {
             caustics: Default::default(),
             sky_time: 0.0,
             probes: Vec::new(),
+            probes_version: 0,
             probes_seen: None,
+            probe_rows: Default::default(),
             epoch: 0,
             caustics_seen: None,
             tools: Default::default(),
@@ -761,6 +768,7 @@ impl Scene {
             &mut self.tools.shapes.version,
             &mut self.edges.version,
             &mut self.standing_version,
+            &mut self.probes_version,
         ] {
             *version = at;
         }
@@ -1561,7 +1569,7 @@ impl Scene {
         };
         it.selected = self.selected.contains(&obj);
         it.parked = parked;
-        if matches!(k, Key::Brush(_)) && it.mirror.is_some() {
+        if matches!(k, Key::Brush(_)) && it.mirror.is_some() && !parked {
             self.mirror_slots.insert(h.slot);
         }
         if !placed {
@@ -1720,11 +1728,11 @@ impl Scene {
             self.placed_seen = self.filtered_version;
             self.placed.note_changes(None);
         }
-        let (selected, filtered) = (&self.selected, &self.filtered);
+        let filtered = &self.filtered;
         self.placed.sync(
             world,
             play,
-            |o| selected.contains(&o),
+            &self.selected,
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
@@ -1928,21 +1936,42 @@ impl Scene {
         if self.probes_seen == Some(t.version()) {
             return;
         }
-        self.probes_seen = Some(t.version());
         let _stage = fio_prof::count::stage("probes");
-        fio_prof::count::rows(t.count());
-        self.probes.clear();
-        for slot in
-            (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0)
-        {
-            let radius = world.things.slot_row(slot as u32).and_then(|r| {
-                let v = world.things.props[r].get("radius")?;
+        let rows = &mut self.probe_rows;
+        let mut look = |row: u32| {
+            let at = row as usize;
+            if t.class_bits(at) & fio_sim::entity_rows::ENT_PROBE == 0 {
+                return rows.remove(&row).is_some();
+            }
+            let radius = world.things.props.get(at).and_then(|p| {
+                let v = p.get("radius")?;
                 v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
             });
-            self.probes.push(crate::water_joins::Probe {
-                pos: t.pos(slot),
+            let probe = crate::water_joins::Probe {
+                pos: t.pos(at),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
-            });
+            };
+            rows.insert(row, probe) != Some(probe)
+        };
+        let written = self.probes_seen.and_then(|v| t.changes_since(v));
+        let changed = match written {
+            Some(written) => {
+                fio_prof::count::rows(written.len());
+                written.iter().fold(false, |c, &row| look(row) | c)
+            }
+            None => {
+                fio_prof::count::rows(t.count());
+                for row in 0..t.count() as u32 {
+                    look(row);
+                }
+                rows.split_off(&(t.count() as u32));
+                true
+            }
+        };
+        self.probes_seen = Some(t.version());
+        if changed {
+            self.probes = self.probe_rows.values().copied().collect();
+            self.probes_version += 1;
         }
     }
 
@@ -1960,6 +1989,8 @@ impl Scene {
         let (brushes, tris) = (&self.brushes, &self.pools.tris.data);
         self.mirror_slots.retain(|&slot| {
             let item = brushes.get(slot as usize).and_then(Option::as_ref);
+            // (A parked one is written again when it comes back.)
+            let item = item.filter(|it| !it.parked);
             let Some((it, fade)) = item.and_then(|it| Some((it, it.mirror?))) else {
                 return false;
             };
@@ -1985,7 +2016,7 @@ impl Scene {
         let mut rows = Vec::new();
         if let Some(s) = session {
             fio_prof::count::rows(s.portals.rows.len());
-            crate::portal_views::rows_of(world, &s.portals, &mut rows);
+            crate::portal_views::rows_of(world, &s.portals, &mut self.portal_looks, &mut rows);
         }
         if rows != self.portals {
             self.portals = rows;

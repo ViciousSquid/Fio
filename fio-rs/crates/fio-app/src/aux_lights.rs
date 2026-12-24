@@ -541,6 +541,8 @@ pub struct AuxLights {
     emitters_seen: u64,
     screens: Vec<Screen>,
     groups: Vec<Vec<usize>>,
+    /// Whether a screen shows a film.
+    filmed: bool,
     /// The lights: brushes' first, then the screens', and each source's size.
     pub rows: Vec<LightRow>,
     pub sizes: Vec<f32>,
@@ -576,6 +578,7 @@ impl AuxLights {
             emitters_seen: 0,
             screens: Vec::new(),
             groups: Vec::new(),
+            filmed: false,
             rows: Vec::new(),
             sizes: Vec::new(),
             brushes: 0,
@@ -584,12 +587,13 @@ impl AuxLights {
         }
     }
 
-    /// Take the changes of the brushes. Returns whether a film face changed.
+    /// Take the changes of the brushes. Returns whether a film face changed,
+    /// and whether a brush's own light may have.
     fn follow(
         &mut self,
         world: &mut World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
-    ) -> bool {
+    ) -> (bool, bool) {
         let slots: Option<Vec<u32>> = match self.cursor {
             None => {
                 self.cursor = Some(world.subscribe_brushes(ALL));
@@ -618,6 +622,7 @@ impl AuxLights {
         slots.sort_unstable();
         slots.dedup();
         fio_prof::count::rows(slots.len());
+        let looked = !slots.is_empty();
         let mut changed = false;
         for slot in slots {
             let had = self.films.remove(&slot).is_some();
@@ -665,7 +670,7 @@ impl AuxLights {
                 self.films.insert(slot, out);
             }
         }
-        changed
+        (changed, looked)
     }
 
     /// Measure in the background; at once in a scripted run, so that a
@@ -745,7 +750,7 @@ impl AuxLights {
             self.root = root.to_path_buf();
             self.worker = None;
         }
-        let mut again = self.follow(world, runtime);
+        let (mut again, glows) = self.follow(world, runtime);
         while let Some(found) = self.worker.as_ref().and_then(|w| w.1.try_recv().ok()) {
             self.take(found);
             again = true;
@@ -802,6 +807,12 @@ impl AuxLights {
             });
             self.screens = films.chain(guis).collect();
             self.groups = group(&self.screens);
+            let film = |s: &Screen| matches!(s.shows, Shows::Film(..));
+            self.filmed = self.screens.iter().any(film);
+        }
+        // Only a film's light moves of itself.
+        if !(again || glows || self.filmed) {
+            return;
         }
         fio_prof::count::rows(self.glows.len() + self.groups.len());
         let lights: Vec<(LightRow, f32)> = self

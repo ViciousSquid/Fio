@@ -2828,7 +2828,7 @@ impl Gfx {
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
         self.probes.ready = !scene.arriving();
-        self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
+        self.probes.sync(d, (&scene.probes, scene.probes_version), self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
         let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, uploaded: 0 };
