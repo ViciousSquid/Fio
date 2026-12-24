@@ -2,8 +2,7 @@ name: Fio (Rust) binaries
 
 # Builds the Rust editor (fio-rs, the fio-app crate) for Windows x64,
 # Windows ARM64, macOS (one universal DMG: Apple Silicon and Intel) and
-# Linux x64. The Python builds are other workflows; this one builds no
-# Python.
+# Linux x64.
 #
 # Each package is the executable with the project data it reads beside it
 # (assets, maps, plugins' bundled files, cutscenes, the default
@@ -58,7 +57,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             machine: "8664"
           - arch: ARM64
-            # Native ARM64 runner (as the Python ARM64 build uses).
+            # Native ARM64 runner.
             runner: windows-11-vs2026-arm
             target: aarch64-pc-windows-msvc
             machine: "AA64"
@@ -91,8 +90,8 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "fio-rs/target/${{ matrix.target }}/release/fio-app.exe" "$out/Fio.exe"
           foreach ($item in $env:FIO_DATA.Split(' ')) { Copy-Item -Recurse $item "$out/$item" }
-          # The plugins' bundled files (maps, textures), not their Python.
-          robocopy plugins "$out/plugins" /E /XF *.py *.pyc /XD __pycache__ /NFL /NDL /NJH /NJS | Out-Null
+          # The plugins' bundled files (maps, textures).
+          robocopy plugins "$out/plugins" /E /NFL /NDL /NJH /NJS | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
           # Below 8 robocopy succeeded (1: files copied); the step would
           # otherwise end with that code and fail.
@@ -185,7 +184,7 @@ jobs:
             fio-rs/target/aarch64-apple-darwin/release/fio-app \
             fio-rs/target/x86_64-apple-darwin/release/fio-app
           for item in $FIO_DATA; do cp -R "$item" "$app/Resources/"; done
-          rsync -a --exclude '*.py' --exclude '*.pyc' --exclude '__pycache__' plugins/ "$app/Resources/plugins/"
+          rsync -a plugins/ "$app/Resources/plugins/"
           cp assets/icon.icns "$app/Resources/icon.icns"
           cat > "$app/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -214,7 +213,7 @@ jobs:
           EOF
           plutil -lint "$app/Info.plist"
           # Ad-hoc signature (no Developer ID): the first open needs
-          # right-click > Open, as for the Python build.
+          # right-click > Open.
           xattr -cr dist/Fio.app
           codesign --force --deep --sign - dist/Fio.app
           codesign --verify --verbose dist/Fio.app
@@ -303,7 +302,7 @@ jobs:
           mkdir -p dist/Fio
           cp fio-rs/target/release/fio-app dist/Fio/fio
           for item in $FIO_DATA; do cp -R "$item" dist/Fio/; done
-          rsync -a --exclude '*.py' --exclude '*.pyc' --exclude '__pycache__' plugins/ dist/Fio/plugins/
+          rsync -a plugins/ dist/Fio/plugins/
           tar -C dist -czf "dist/$name.tar.gz" Fio
           echo "PACKAGE=$name" >> "$GITHUB_ENV"
 

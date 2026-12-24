@@ -16,14 +16,14 @@ detail:
 
 ## The project
 
-The Python Fio (3.5/3.6, in `/engine`, `/editor`, `/tests`) is being
-rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
+Fio 4.0 is the Rust program under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 `vicioussquid/fio`. Develop and push on that branch only.
 
 ## Owner's standing rules
 
-* **Python is the oracle** and the definitive implementation. Exact 1:1 is
-  not required where a change improves the Rust version.
+* **There is no Python Fio on this branch** (deleted 2026-12-24; last in
+  `5c9c59b3`). The tests hold Rust to what was recorded of it. A result may change
+  where that improves Fio: say so in PARITY.md.
 * **UUIDs and the I/O system are the engine's core** (owner, many times).
   Every brush and entity has a UUID of its own, given as it is made, written
   `8-4-4-4-12` in lower case, that never changes; a copy gets a new one. The
@@ -83,12 +83,9 @@ Python differential tests with platform libm. Do **not** include the
 `portable` digest test in this run: it holds only for portable maths, and
 fails under platform-libm by design.
 
-* **Python fixtures:** emitters are `fio-rs/diff/python/emit_*.py`, run as
-  `PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen python3 fio-rs/diff/python/emit_X.py`
-  from the repo root. Outputs go to `fio-rs/diff/fixtures`; tests are in
-  `crates/fio-diff/tests`. A fresh container needs `pip install PyQt5
-  pygame-ce numpy`, and PyGLM and PyOpenGL for the savegame emitter. Building fio-app or fio-audio there needs
-  `apt-get install libasound2-dev`; the headless app needs `xvfb`.
+* **Python fixtures** (`fio-rs/diff/fixtures`) are read by the tests in
+  `crates/fio-diff/tests`. Their emitters went with Python (last in `5c9c59b3`).
+* **A fresh container** needs `apt-get install libasound2-dev` for fio-app and fio-audio; the headless app needs `xvfb`.
 * **F5 profile:**
   ```bash
   FIO_PROF=1 FIO_PRESSES=14 cargo test --release -p fio-app --test load_cost play_big_map -- --ignored --nocapture
@@ -182,8 +179,7 @@ fails under platform-libm by design.
   `savegame_ui.rs` (a thread for the files, the console's commands, the pause
   menu's slots). When something new keeps state in Play, add it there: to
   Python's keys if Python has it, else to `runtime.rust`. After a change to
-  what is written, make the fixtures again (the commands are at the top of
-  `emit_savegame_fixtures.py`).
+  what is written, change what the tests expect.
 
 * **Terrain is drawn** in both renderers, in the editor and Play (STATUS.md;
   ARCHITECTURE.md, "Drawn terrain"). For the Terrain Editor:

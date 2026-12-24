@@ -12,9 +12,7 @@ The four tool textures are `tools/clip.jpg`, `tools/nodraw.jpg`,
 `tools/trigger.jpg` and `tools/gravity.jpg`, under `assets/textures/tools/`
 inside `assets/editor_tools.fiopak` (read in place like any other pack). There
 are no loose `assets/textures/clip.jpg`, `nodraw.jpg` or `trigger.jpg` any
-more. `python tools/make_editor_tools_pack.py` rebuilds the pack: it copies
-clip, nodraw and trigger from the pack as it is and draws the gravity texture
-(white "Gravity" on purple, in the style of clip).
+more.
 
 The asset browser lists clip and nodraw. It never lists the trigger and
 gravity textures: a brush gets them automatically when it becomes a trigger

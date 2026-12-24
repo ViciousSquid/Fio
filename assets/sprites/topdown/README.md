@@ -16,11 +16,6 @@ Requirements for clean playback:
   same spot** in each (otherwise the animation jitters).
 - **Transparent background** (PNG with alpha) — the sprite is alpha-cut.
 - The character should be drawn facing **up** in the image (toward the top);
-  the engine rotates the sprite to the player's heading. If it faces the wrong
-  way, trim it with `QtGameView.overhead_sprite_facing_offset` (degrees) — no
-  code change.
+  the engine rotates the sprite to the player's heading.
 
-Renderer/tunables live in `engine/overhead_sprite.py` and `engine/qt_game_view.py`
-(`overhead_sprite_size`, `overhead_walk_fps`, `overhead_sprite_facing_offset`,
-`overhead_sprite_enabled`). If the frames are missing the renderer simply draws
-nothing — the camera still works.
+If the frames are missing nothing is drawn; the camera still works.

@@ -6,15 +6,24 @@
 
 <br>
 
-This branch: 
+Fio 4.0, written in Rust. Unstable, work in progress.
 
-## (`fio-rs` folder)
-Complete rewrite of Fio in the Rust language 
+```bash
+cd fio-rs
+cargo run --release -p fio-app -- --map ../maps/_SHOWCASE.json
+```
 
+The maps are in `maps/`; `Office_1970s`, the Big World demonstration, is in
+`assets/theme_1970s.fiopak` and is opened from inside Fio.
 
-- Experimental work in progress
-- Play simulation reproduces the Python engine bit for bit  (`cd fio-rs && cargo run -p fio-diff`)
+* What works, and what differs from Fio 3.6: [fio-rs/PARITY.md](fio-rs/PARITY.md)
+* How it is built: [fio-rs/ARCHITECTURE.md](fio-rs/ARCHITECTURE.md),
+  [fio-rs/DATA_LAYOUT.md](fio-rs/DATA_LAYOUT.md)
+* How fast it is: [fio-rs/PERFORMANCE.md](fio-rs/PERFORMANCE.md)
 
-- Unstable work in progress. Editor is not yet 1:1 parity with the Python version (frozen at 3.6.0.0)
+```bash
+cd fio-rs && cargo test --workspace
+```
 
-> cargo run -p fio-app -- --map ../maps/Office_1970s.json
+The Python Fio is on the branch `3.6.0.0_Latest`. It was removed from this one
+in December 2026.

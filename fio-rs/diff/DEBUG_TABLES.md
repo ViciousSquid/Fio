@@ -1,5 +1,7 @@
 # Debug Tables: Python's export as the oracle
 
+(Python Fio and its scripts named here were deleted on 2026-12-24; last in `5c9c59b3`.)
+
 Python's Debug > Debug Tables (`tools/debug_tables.py`) exports a
 `fio-debug-tables-v1` zip. Rust writes the same zip (`fio_sim::debug_tables`),
 so the two are compared table by table, column by column, on the same map

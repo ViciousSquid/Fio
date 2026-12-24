@@ -2,9 +2,7 @@
 
 A cutscene is a JSON file in the project's `cutscenes/` folder (or in a game
 package's `cutscenes/`), authored in the **Cutscene Wizard**
-(`editor/cutscene_wizard.py`) and played by a LogicCamera through
-`engine/cutscene_runtime.py`, in the editor's game view and in the Android
-player alike.
+and played by a LogicCamera.
 
 ```json
 {

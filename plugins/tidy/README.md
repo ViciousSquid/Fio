@@ -250,43 +250,15 @@ plugins/tidy/Tidy_Test.json
 
 It can be loaded directly from **Plugins ▸ tidy ▸ Load Demo map**.
 
-The example generator is:
-
-```bash
-QT_QPA_PLATFORM=offscreen python plugins/tidy/tools/make_example_map.py
-```
-
 Tidy's bundled book assets live under:
 
 ```text
 plugins/tidy/assets/
 ```
 
-The book model and cover textures can be regenerated with:
-
-```bash
-python plugins/tidy/tools/make_books.py
-```
-
-The receptacle and goal editor icons can be regenerated with:
-
-```bash
-python plugins/tidy/tools/make_sprites.py
-```
-
 ## Implementation
 
-`plugins/tidy/entities.py` contains the two Tidy-owned entities:
-
-- `TidyReceptacle`
-- `TidyGoal`
-
-`plugins/tidy/runtime.py` contains `TidySession`, which handles receptacle
-selection, placement, temporary stowed-object state, progress, goals, and HUD
-updates.
-
-`plugins/tidy/plugin.py` registers the metadata and entities, installs the
-Tidy I/O handlers, and connects Tidy to the core Prop drop path.
+Tidy is part of Fio 4.0 (`fio-rs/crates/fio-sim/src/pickups.rs`).
 
 The important boundary is intentional: **Prop is the object; Tidy is what
 happens when that object is put away.**

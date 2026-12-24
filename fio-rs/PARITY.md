@@ -1,9 +1,10 @@
 # Parity matrix: Python Fio → fio-rs
 
-The goal (owner, 2026-12-15): **delete Python Fio from the branch, leaving
-only the Rust version, once it has full parity and is faster.** This file is
-the gate. Python stays until every row below is **done**, because it is the
-oracle for the differential tests and the baseline for the benchmarks.
+**Python Fio was deleted from this branch on 2026-12-24, by the owner's
+decision.** This file is now the record of what was ported and of every
+deliberate difference. The `.py` files it names are in the last commit that
+had them, `5c9c59b3` (`git show 5c9c59b3:engine/terrain.py`), and Python Fio 3.6
+itself is on the branch `3.6.0.0_Latest`.
 
 States: **done** (ported, tested, parity evidence), **partial** (works, gaps
 listed), **missing** (not started). "Evidence" names the test or check that
@@ -18,7 +19,7 @@ proves it. Line counts are the Python source (tests and tools excluded).
   `editor/version.txt`, which is the Python Fio's.
 * **Priorities:** the asset browser, weapons and the HUD, audio, and
   finishing the renderers (both of them).
-* **The oracle is the Python build, with Debug Tables.** Python's Debug >
+* **The oracle was the Python build, with Debug Tables.** Python's Debug >
   Debug Tables exports a `fio-debug-tables-v1` snapshot (RenderTable,
   EntityTable, MonsterTable, TerrainTable, Soma, gravity, portals, key
   microscope, memory). Rust's Debug Tables writes the same snapshot, so the
@@ -33,49 +34,28 @@ proves it. Line counts are the Python source (tests and tools excluded).
   the row's deviations (ARCHITECTURE.md).
 * **Console font controls are intentionally omitted (owner, 2026-12-18).** Do not port Python's console font controls to the Rust version.
 
-## Deletion gate
+## The deletion, and what was open at it
 
-Python is deleted only when all of these hold:
+The gate this file held was: every row done, the whole test suite passing with
+the recordings of Python, the two engines timed against each other, and the
+documents about Rust. At the deletion:
 
-1. Every row below is **done**.
-2. `cargo test --workspace` passes, including every differential fixture.
-3. The differential fixtures cover: map load/save (all shipped maps),
-   entity classes, editor operations, Play traces (all `trace_play.py`
-   maps), physics, and the renderers (image diffs on a fixed scene set).
-4. The comparative benchmark suite (owner, 2026-12-15) has been run: the
-   original Python Fio and Rust Fio, on the same machine, against identical
-   maps and scripted workloads, and Rust is faster on every scenario. Each
-   measures one thing:
+* **One row was partial**: Big World counts two objects that share an id as
+  two.
+* **The two engines had not been timed scenario by scenario.** What there is:
+  the monster arenas of STATUS.md (a Play tick 19 times as fast with 48
+  monsters, 5.8 times with 1,024). The harness, `bench/run.py`, is in
+  `5c9c59b3`, and can still be run from there.
+* **Out of scope** (owner, 2026-12-16), so in no Fio 4.0: the standalone
+  players (desktop and Android), Python plugins, and multiplayer.
+* Python's command-line tools and the scripts that made the shipped models,
+  textures, sounds and maps went too (owner, 2026-12-24). What they made is
+  in `assets/` and `maps/`.
 
-   | Benchmark | What it tells us |
-   |---|---|
-   | Map loading | geometry and parsing performance |
-   | Map saving | serialisation performance |
-   | Editor frame | CPU overhead of maintaining the editor (idle and editing) |
-   | 2D drawing | orthographic rendering preparation |
-   | Play tick | actual simulation performance |
-   | Render frame | end-to-end rendering performance (Classic and Advanced, Python's HD_High) |
-   | CPU utilisation | whether cores are actually being exploited (per-core busy time per scenario) |
-   | Memory | whether Rust reduces memory overhead (peak and steady RSS) |
-
-   The suite (`fio-rs/bench/`, built 2026-12-15; `bench/README.md`)
-   drives both programs with the same maps and scripted inputs, each run
-   in a fresh process, and reports medians with spread: `bench/run.py`
-   runs `bench/python_fio.py` and `fio-app --bench-suite` (stepped,
-   comparable), then `tools/audit_play.py --loop` and `fio-app
-   --play-audit` (as shipped: cores and memory), under Classic and
-   HD_High (`--renderers`). Its
-   numbers are the release gate; no comparison is quoted before parity
-   (the Rust-only profiles in `tick_cost.rs` / `load_cost.rs` are not
-   comparisons).
-5. The shipped tools that the Python editor runs are ported or explicitly
-   retired by the owner. Out of scope (owner, 2026-12-16): the standalone
-   player (desktop and Android), plugins (host and shipped plugins),
-   multiplayer.
-6. Docs (README, docs/) describe the Rust build.
-
-The fixtures Python emits (`diff/fixtures/**`) are committed, so the tests
-keep running after Python is gone.
+**The recordings stay** (`diff/fixtures`, `diff/maps`), and the tests hold Rust
+to them. New ones cannot be made without the scripts of `5c9c59b3`
+(`fio-rs/diff/python`): where a change is meant, change the expectation in the
+test and say so here.
 
 ## Data and format
 

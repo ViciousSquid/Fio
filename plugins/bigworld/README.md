@@ -1,5 +1,10 @@
 # Big World — large persistent worlds for Fio
 
+> In Fio 4.0 Big World is part of the engine (`fio-rs/crates/fio-sim/src/streaming`),
+> not a plugin. This guide was written for the Python plugin: the ideas and a
+> map's settings hold, the names of modules and classes do not. See
+> `fio-rs/PARITY.md`, "Disk streaming in detail" and "Monsters by tier".
+
 **Big World** is Fio's optional large-world runtime layer. It allows a single map to contain a very large number of brushes and entities while keeping only the region around the player **resident, active, and simulated**.
 
 It is designed for **large persistent cell-based worlds and open-world games** without introducing a separate ECS, BSP/PVS compile, renderer replacement, or new world format.
@@ -962,43 +967,6 @@ One particularly important invariant is that **camera movement must not alter th
 Another is that stationary ticks must not perform tier/residency work.
 
 These tests exist to protect the scaling model, not merely the individual functions.
-
----
-
-# Generating large test worlds
-
-Synthetic worlds can be generated and benchmarked with:
-
-```bash
-python -m plugins.bigworld.tools.generate_world benchmark
-```
-
-To generate a large map:
-
-```bash
-python -m plugins.bigworld.tools.generate_world generate \
-    --brushes 100000 \
-    --out maps/bigworld_100k.json
-```
-
-Generated maps contain a Big World Settings entity and therefore opt themselves into the plugin.
-
----
-
-# Files
-
-| File | Purpose |
-|---|---|
-| `cell.py` | Cell representation, cell states, 512-unit coordinate system. |
-| `config.py` | The one field table a map's Big World settings are described by: defaults, editor property schema and runtime coercion all derive from it. |
-| `manager.py` | UUID index, cell assignment, residency calculation, hysteresis and active-set management. |
-| `runtime.py` | Runtime integration, parking/restoration, simulation-tier handling and persistent session state. |
-| `streaming.py` | Experimental disk streaming, cell sources, freeing/recreating cell objects. |
-| `entities.py` | `BigWorldSettings` entity. |
-| `persistence.py` | Configuration, save hygiene, UUID identity, cell delta registry and streaming normalisation. |
-| `plugin.py` | Fio plugin lifecycle, service registration and debug overlay. |
-| `tools/generate_world.py` | Large-world generator and benchmark harness. |
-| `tests/` | Big World test suite. |
 
 ---
 

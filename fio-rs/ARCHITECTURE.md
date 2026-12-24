@@ -1,8 +1,10 @@
 # fio-rs — architecture
 
-A native Rust successor to Fio. The Python tree one directory up is the
-**behavioural specification**: where this document and the Python disagree on
-behaviour, the Python wins and this document is wrong.
+A native Rust successor to Fio 3.6, which was written in Python. That Python
+was the **behavioural specification** until it was deleted from this branch
+(2026-12-24); the `.py` files named here and in the code's comments are in
+`5c9c59b3`. What was recorded of it is in `diff/fixtures`, and the tests hold Rust
+to it but for the differences PARITY.md lists.
 
 ## Core idea preserved
 
