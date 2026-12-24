@@ -44,40 +44,50 @@ impl Glass {
         let layout = b.layout("glass", &[]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32];
         let pipe = |entry: &str, format: wgpu::TextureFormat, cull: wgpu::Face| {
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("glass"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("glass_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: (FLOATS * 4) as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attrs,
-                    })],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState { cull_mode: Some(cull), ..Default::default() },
-                depth_stencil: Some(b.depth(false)),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            b.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("glass"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("glass_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: (FLOATS * 4) as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attrs,
+                        })],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: Some(cull),
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(b.depth(false)),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
         };
         Glass {
             pipes: [
-                [pipe("glass_fs", b.scene_format, wgpu::Face::Front), pipe("glass_fs", b.scene_format, wgpu::Face::Back)],
-                [pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Front), pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Back)],
+                [
+                    pipe("glass_fs", b.scene_format, wgpu::Face::Front),
+                    pipe("glass_fs", b.scene_format, wgpu::Face::Back),
+                ],
+                [
+                    pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Front),
+                    pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Back),
+                ],
             ],
             buf: None,
             panes: Vec::new(),
@@ -94,7 +104,10 @@ impl ScenePass for Glass {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let key = (s.scene.see_through.versions[fio_app::see_through::Kind::Glass as usize], s.scene.filtered_version);
+        let key = (
+            s.scene.see_through.versions[fio_app::see_through::Kind::Glass as usize],
+            s.scene.filtered_version,
+        );
         if self.seen == Some(key) {
             return;
         }
@@ -113,14 +126,19 @@ impl ScenePass for Glass {
                 data.extend_from_slice(&p.colour);
                 data.extend_from_slice(&p.params[..5]);
             }
-            self.panes.push((p.centre, p.convex, first..(data.len() / FLOATS) as u32));
+            self.panes
+                .push((p.centre, p.convex, first..(data.len() / FLOATS) as u32));
         }
         if data.is_empty() {
             self.buf = None;
             return;
         }
         let bytes: &[u8] = bytemuck::cast_slice(&data);
-        if self.buf.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
+        if self
+            .buf
+            .as_ref()
+            .is_none_or(|b| b.size() < bytes.len() as u64)
+        {
             self.buf = Some(s.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("glass"),
                 size: bytes.len() as u64,
@@ -128,7 +146,8 @@ impl ScenePass for Glass {
                 mapped_at_creation: false,
             }));
         }
-        s.queue.write_buffer(self.buf.as_ref().expect("glass buffer"), 0, bytes);
+        s.queue
+            .write_buffer(self.buf.as_ref().expect("glass buffer"), 0, bytes);
         s.uploaded += bytes.len();
     }
 
@@ -155,7 +174,9 @@ impl ScenePass for Glass {
     /// slot order.
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         let (eye, panes) = (view.cam.pos, &self.panes);
-        self.order.make(eye, self.version, panes.len(), |i| super::across(panes[i].0, eye));
+        self.order.make(eye, self.version, panes.len(), |i| {
+            super::across(panes[i].0, eye)
+        });
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {

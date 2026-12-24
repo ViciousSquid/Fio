@@ -119,10 +119,22 @@ fn instances(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
-fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buf: &wgpu::Buffer, maps: &crate::hd_material_gpu::HdMaterials) -> wgpu::BindGroup {
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    buf: &wgpu::Buffer,
+    maps: &crate::hd_material_gpu::HdMaterials,
+) -> wgpu::BindGroup {
     let mut entries = maps.entries();
-    entries.push(wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() });
-    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("model materials"), layout, entries: &entries })
+    entries.push(wgpu::BindGroupEntry {
+        binding: 0,
+        resource: buf.as_entire_binding(),
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("model materials"),
+        layout,
+        entries: &entries,
+    })
 }
 
 /// What the pipelines are made from.
@@ -137,9 +149,20 @@ struct Maker {
 
 impl Maker {
     /// `lines`: the triangles as lines, where the adapter has them.
-    fn pipe(&self, device: &wgpu::Device, entry: &str, hd: bool, blended: bool, surface: bool, lines: bool) -> wgpu::RenderPipeline {
+    fn pipe(
+        &self,
+        device: &wgpu::Device,
+        entry: &str,
+        hd: bool,
+        blended: bool,
+        surface: bool,
+        lines: bool,
+    ) -> wgpu::RenderPipeline {
         let format = self.formats[usize::from(hd)];
-        let lines = lines && device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        let lines = lines
+            && device
+                .features()
+                .contains(wgpu::Features::POLYGON_MODE_LINE);
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("models"),
             layout: Some(&self.layout),
@@ -177,7 +200,11 @@ impl Maker {
             // Double-sided: an OBJ's winding is the asset's own.
             primitive: wgpu::PrimitiveState {
                 cull_mode: None,
-                polygon_mode: if lines { wgpu::PolygonMode::Line } else { wgpu::PolygonMode::Fill },
+                polygon_mode: if lines {
+                    wgpu::PolygonMode::Line
+                } else {
+                    wgpu::PolygonMode::Fill
+                },
                 ..Default::default()
             },
             depth_stencil: Some(self.depth[usize::from(blended)].clone()),
@@ -198,24 +225,26 @@ impl Models {
             SHADER.replace("CELLS_OF(", "(")
         };
         let module = b.module("models", &wgsl);
-        let mat_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("model materials"),
-            entries: &{
-                // The rows, then Advanced's material maps.
-                let mut entries = crate::hd_material_gpu::HdMaterials::layout_entries();
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                });
-                entries
-            },
-        });
+        let mat_layout = b
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("model materials"),
+                entries: &{
+                    // The rows, then Advanced's material maps.
+                    let mut entries = crate::hd_material_gpu::HdMaterials::layout_entries();
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    });
+                    entries
+                },
+            });
         let layout = b.layout("models", &[&mat_layout]);
         let maker = Maker {
             module,
@@ -227,9 +256,15 @@ impl Models {
         let mat_bind = bind(b.device, &mat_layout, &mat_buf, b.materials);
         Models {
             pipes: [
-                [maker.pipe(b.device, "model_fs", false, false, false, false), maker.pipe(b.device, "model_fs_blend", false, true, false, false)],
+                [
+                    maker.pipe(b.device, "model_fs", false, false, false, false),
+                    maker.pipe(b.device, "model_fs_blend", false, true, false, false),
+                ],
                 // The opaque rows drawn in the world's pass (`draw_surfaces`).
-                [maker.pipe(b.device, "model_fs_hd", true, false, true, false), maker.pipe(b.device, "model_fs_hd_blend", true, true, false, false)],
+                [
+                    maker.pipe(b.device, "model_fs_hd", true, false, true, false),
+                    maker.pipe(b.device, "model_fs_hd_blend", true, true, false, false),
+                ],
             ],
             wire: [OnceLock::new(), OnceLock::new()],
             maker,
@@ -261,7 +296,11 @@ impl Models {
     /// is for the sun's map.
     fn place(&mut self, i: usize, models: &fio_app::models::Models) {
         self.kinds[i] = models.kinds[i];
-        let ball = self.balls.get(self.kinds[i].model as usize).copied().unwrap_or_default();
+        let ball = self
+            .balls
+            .get(self.kinds[i].model as usize)
+            .copied()
+            .unwrap_or_default();
         let now = placed(&models.instances[i].model, ball);
         let was = std::mem::replace(&mut self.places[i], now);
         for sphere in [was, now] {
@@ -271,15 +310,31 @@ impl Models {
 
     /// The runs whose rows fade (`fading`) or not; of each run its opaque
     /// groups (`opaque`), its clear ones (`clear`), or both.
-    fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>, fading: bool, opaque: bool, clear: bool) {
+    fn draw_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &View<'_>,
+        fading: bool,
+        opaque: bool,
+        clear: bool,
+    ) {
         let pipes = &self.pipes[usize::from(view.hd)];
         let of = self.near_key(view);
-        let Some(near) = self.near.views.iter().find(|n| n.of == of) else { return };
+        let Some(near) = self.near.views.iter().find(|n| n.of == of) else {
+            return;
+        };
         let mut bound: Option<usize> = None;
         // Wireframe: one pipeline for every group, writing depth.
         let wire = (view.display == Display::Wireframe).then(|| {
-            let entry = if view.hd { "model_wire_fs_hd" } else { "model_wire_fs" };
-            self.wire[usize::from(view.hd)].get_or_init(|| self.maker.pipe(view.device, entry, view.hd, false, false, true))
+            let entry = if view.hd {
+                "model_wire_fs_hd"
+            } else {
+                "model_wire_fs"
+            };
+            self.wire[usize::from(view.hd)].get_or_init(|| {
+                self.maker
+                    .pipe(view.device, entry, view.hd, false, false, true)
+            })
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
@@ -287,11 +342,15 @@ impl Models {
             if (run.class == FADING) != fading || ranges.is_empty() {
                 continue;
             }
-            let Some(Some(buf)) = self.meshes.get(run.model as usize) else { continue };
+            let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
+                continue;
+            };
             pass.set_vertex_buffer(0, buf.slice(..));
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
-            for (range, blended, wanted) in [(&run.opaque, fading, opaque), (&run.clear, true, clear)] {
+            for (range, blended, wanted) in
+                [(&run.opaque, fading, opaque), (&run.clear, true, clear)]
+            {
                 if !wanted || range.is_empty() {
                     continue;
                 }
@@ -318,7 +377,10 @@ fn ball_of(v: &[fio_app::model_obj::ModelVertex]) -> [f32; 4] {
         }
     }
     let c: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
-    let r2 = v.iter().map(|v| (0..3).map(|k| (v.pos[k] - c[k]).powi(2)).sum::<f32>()).fold(0.0, f32::max);
+    let r2 = v
+        .iter()
+        .map(|v| (0..3).map(|k| (v.pos[k] - c[k]).powi(2)).sum::<f32>())
+        .fold(0.0, f32::max);
     [c[0], c[1], c[2], r2.sqrt()]
 }
 
@@ -327,13 +389,22 @@ fn placed(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
     let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
     // The most the matrix can stretch it (its columns' lengths, summed
     // in squares: never less than the true stretch).
-    let grow = (0..3).map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>()).sum::<f32>().sqrt();
+    let grow = (0..3)
+        .map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>())
+        .sum::<f32>()
+        .sqrt();
     [at(0), at(1), at(2), ball[3] * grow]
 }
 
 /// The parts of `instances` whose sphere (`places`) has anything within the
 /// view distance `eye[3]` of the camera, less those `leave` names, onto `out`.
-fn near_runs(places: &[[f32; 4]], instances: Range<u32>, eye: [f32; 4], leave: impl Fn(u32) -> bool, out: &mut Vec<Range<u32>>) {
+fn near_runs(
+    places: &[[f32; 4]],
+    instances: Range<u32>,
+    eye: [f32; 4],
+    leave: impl Fn(u32) -> bool,
+    out: &mut Vec<Range<u32>>,
+) {
     let first = out.len();
     for i in instances {
         let b = &places[i as usize];
@@ -354,9 +425,13 @@ impl ScenePass for Models {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let Some(models) = s.scene.models.as_mut() else { return };
+        let Some(models) = s.scene.models.as_mut() else {
+            return;
+        };
         // Models loaded since: uploaded once each. (Runs come with them.)
-        let runs = if self.seen_plan == Some(models.plan_version) && self.seen_runs == models.runs_version {
+        let runs = if self.seen_plan == Some(models.plan_version)
+            && self.seen_runs == models.runs_version
+        {
             &[][..]
         } else {
             &models.runs[..]
@@ -389,7 +464,11 @@ impl ScenePass for Models {
             self.seen_materials = Some(models.materials_version);
             let data: &[u8] = bytemuck::cast_slice(&models.materials);
             if data.len() as u64 > self.mat_buf.size() {
-                self.mat_buf = storage(s.device, "model materials", (data.len() as u64).next_power_of_two());
+                self.mat_buf = storage(
+                    s.device,
+                    "model materials",
+                    (data.len() as u64).next_power_of_two(),
+                );
                 self.bound = None;
             }
             if !data.is_empty() {
@@ -459,7 +538,8 @@ impl ScenePass for Models {
                 }
                 let (a, b) = (dirty[i] as usize, dirty[j - 1] as usize + 1);
                 let data: &[u8] = bytemuck::cast_slice(&models.instances[a..b]);
-                s.queue.write_buffer(&self.inst_buf, (a * size) as u64, data);
+                s.queue
+                    .write_buffer(&self.inst_buf, (a * size) as u64, data);
                 s.uploaded += data.len();
                 i = j;
             }
@@ -483,12 +563,22 @@ impl ScenePass for Models {
             views.remove(0);
         }
         let [x, y, z] = view.cam.pos;
-        let mut near = NearView { of, runs: Vec::with_capacity(self.runs.len()), ranges: Vec::new() };
+        let mut near = NearView {
+            of,
+            runs: Vec::with_capacity(self.runs.len()),
+            ranges: Vec::new(),
+        };
         for run in &self.runs {
             let first = near.ranges.len();
             if !(view.probe && run.class == EDITOR) {
                 let leave = |i: u32| view.probe && self.kinds[i as usize].monster;
-                near_runs(&self.places, run.instances.clone(), [x, y, z, view.far], leave, &mut near.ranges);
+                near_runs(
+                    &self.places,
+                    run.instances.clone(),
+                    [x, y, z, view.far],
+                    leave,
+                    &mut near.ranges,
+                );
             }
             near.runs.push(first..near.ranges.len());
         }
@@ -503,8 +593,14 @@ impl ScenePass for Models {
     /// map draws the models that cast (`_kept_shadow_models`).
     fn draw_sun_casters(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
-        for run in self.runs.iter().filter(|r| r.class != FADING && !r.opaque.is_empty()) {
-            let Some(Some(buf)) = self.meshes.get(run.model as usize) else { continue };
+        for run in self
+            .runs
+            .iter()
+            .filter(|r| r.class != FADING && !r.opaque.is_empty())
+        {
+            let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
+                continue;
+            };
             pass.set_vertex_buffer(0, buf.slice(..));
             pass.draw(run.opaque.clone(), run.instances.clone());
         }
@@ -828,7 +924,14 @@ mod tests {
     fn models_wholly_past_the_view_distance_are_left_out() {
         // Scaled by two, along x: the ball (radius 5, centred 10 along) is
         // 20 along from its origin and 10 across at least.
-        let at = |x: f32| [[2.0, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [x, 0.0, 0.0, 1.0]];
+        let at = |x: f32| {
+            [
+                [2.0, 0.0, 0.0, 0.0],
+                [0.0, 2.0, 0.0, 0.0],
+                [0.0, 0.0, 2.0, 0.0],
+                [x, 0.0, 0.0, 1.0],
+            ]
+        };
         let ball = [10.0, 0.0, 0.0, 5.0];
         let places = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(|x| placed(&at(x), ball));
         let eye = [0.0, 0.0, 0.0, 1000.0];
