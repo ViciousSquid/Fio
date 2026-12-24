@@ -412,7 +412,10 @@ pub struct Effects {
     lamps_key: Option<(usize, i64)>,
     /// What the instance rows were last made from.
     made: Option<(u64, u64, [i64; 2])>,
-    scorch_seen: Option<(usize, u64, bool, bool)>,
+    /// What the decals were last made of, and between which times they stand
+    /// as they are (one fading does not).
+    scorch_seen: Option<(usize, u64, bool)>,
+    scorch_stands: std::ops::Range<f64>,
     /// Explosions played from the Effect panel while editing.
     played: Option<fio_sim::explosions::effects::EffectStore>,
     /// When the editor's clock started (its Effects animate from it).
@@ -702,6 +705,11 @@ impl Effects {
         let blood = session.map_or(&[][..], |s| &s.gunfire.blood[..]);
         let blood_version = session.map_or(0, |s| s.gunfire.blood_version);
         let vivid = session.is_some_and(|s| s.gunfire.gore_level >= fio_sim::combat::VERHOEVEN);
+        let key = (scorches.len(), blood_version, vivid);
+        if self.scorch_seen == Some(key) && self.scorch_stands.contains(&now) {
+            return;
+        }
+        self.scorch_seen = Some(key);
         let live_scorches: Vec<_> = scorches
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)
@@ -710,17 +718,11 @@ impl Effects {
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)
             .collect();
-        let fading = live_scorches
-            .iter()
-            .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE)
-            || live_blood
-                .iter()
-                .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
-        let key = (scorches.len(), blood_version, fading, vivid);
-        if self.scorch_seen == Some(key) && !fading {
-            return;
-        }
-        self.scorch_seen = Some(key);
+        // Until the first begins to fade.
+        let born = live_scorches.iter().map(|s| s.born);
+        let born = born.chain(live_blood.iter().map(|s| s.born));
+        let first = born.fold(f64::INFINITY, f64::min);
+        self.scorch_stands = now..first + DECAL_LIFETIME - DECAL_FADE;
 
         if !live_scorches.is_empty() && !self.scorch_tried {
             self.scorch_tried = true;

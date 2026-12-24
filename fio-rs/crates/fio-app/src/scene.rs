@@ -404,6 +404,7 @@ pub struct Scene {
     brushes: Vec<Option<Item>>,
     things: Vec<Option<Item>>,
     selected: HashSet<ObjectRef>,
+    selected_version: u64,
     pub pools: Pools,
     /// Bumped whenever any pool changes: a view whose camera and this are
     /// unchanged is not drawn again.
@@ -597,6 +598,7 @@ impl Scene {
             brushes: Vec::new(),
             things: Vec::new(),
             selected: HashSet::new(),
+            selected_version: 0,
             pools: Pools::new(),
             generation: 0,
             rebuilt_last: 0,
@@ -985,6 +987,7 @@ impl Scene {
                 });
             }
             self.selected = now;
+            self.selected_version += 1;
         }
         if touched.is_empty() {
             return false;
@@ -1069,6 +1072,7 @@ impl Scene {
         self.things.clear();
         self.pools.clear();
         self.selected = selection.iter().copied().collect();
+        self.selected_version += 1;
         self.bounds = ([f64::MAX; 3], [f64::MIN; 3]);
         if !self.filtered.is_empty() {
             self.filtered.clear();
@@ -1567,11 +1571,11 @@ impl Scene {
             self.placed_seen = self.filtered_version;
             self.placed.note_changes(None);
         }
-        let (selected, filtered) = (&self.selected, &self.filtered);
+        let filtered = &self.filtered;
         self.placed.sync(
             world,
             play,
-            |o| selected.contains(&o),
+            (&self.selected, self.selected_version),
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
