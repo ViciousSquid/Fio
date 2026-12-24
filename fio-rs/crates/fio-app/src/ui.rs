@@ -927,7 +927,9 @@ impl App {
             m
         });
         let sky = std::mem::take(&mut self.scene.sky);
+        let bounces = self.scene.bounces;
         self.scene = fio_app::scene::Scene::new();
+        self.scene.bounces = bounces;
         self.scene.textures = textures;
         self.scene.models = models;
         self.scene.sky = sky;

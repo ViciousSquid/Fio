@@ -1252,6 +1252,7 @@ impl App {
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
+        self.scene.sync_radiosity(&self.ed.world);
         // The sky panorama: the map's, or the sky cycle's, faded (sky.rs).
         self.scene.sync_sky(&self.ed.world, self.session.as_ref());
         self.upload_scene();

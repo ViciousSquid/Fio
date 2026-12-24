@@ -2397,3 +2397,47 @@ fn sound_and_pause_are_the_games_own() {
     run(&mut a, "pause");
     assert!(a.pause.is_none());
 }
+
+/// The primary PlayerStart's `radiosity`: on is as many bounces as were
+/// last chosen at the console, else one. No other start is asked.
+#[test]
+fn a_map_is_loaded_with_its_radiosity() {
+    let start = |id: &str, primary: bool, on: &str| {
+        format!(
+            r#",{{"type":"playerstart","pos":[0,48,0],"properties":{{"name":"{id}","id":"{id}","primary":{primary},"radiosity":{on}}}}}"#
+        )
+    };
+    let sync = |a: &mut App| {
+        a.scene.sync(&mut a.ed.world, &[]);
+        a.scene.sync_radiosity(&a.ed.world);
+        a.scene.radiosity()
+    };
+    let map = |tag: &str, first: &str, other: &str| {
+        let starts = start("s-1", true, first) + &start("s-2", false, other);
+        app_with(tag, &starts)
+    };
+    let mut a = map("rad-off", "false", "true");
+    assert_eq!(sync(&mut a), 0, "only the primary start has a say");
+    let mut a = map("rad-on", "true", "false");
+    assert_eq!(sync(&mut a), 1);
+    // The console's word stands until another map, or another setting.
+    run(&mut a, "radiosity 4");
+    run(&mut a, "radiosity 0");
+    assert_eq!(sync(&mut a), 0);
+    a.after_load();
+    assert_eq!((a.scene.radiosity(), sync(&mut a)), (0, 4), "loaded again");
+    // What a map's own command chose is for its Play alone.
+    a.toggle_play();
+    a.hold_view("radiosity 2", |a| a.cmd_radiosity("2"));
+    assert_eq!((a.scene.radiosity(), a.scene.bounces), (2, 4));
+    a.toggle_play();
+    assert_eq!(sync(&mut a), 4);
+    let ObjectRef::Thing(h) = thing(&a, "s-1") else {
+        panic!("a thing")
+    };
+    let r = a.ed.world.things.row(h).unwrap();
+    let mut p = a.ed.world.things.props[r].clone();
+    p.insert("radiosity", fio_json::Value::Bool(false));
+    a.ed.set_thing_props(h, "Radiosity", p);
+    assert_eq!(sync(&mut a), 0, "the box unticked");
+}

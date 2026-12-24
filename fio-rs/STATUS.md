@@ -3409,7 +3409,8 @@ whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
 
 Console command `radiosity X`: Advanced's sky light goes on from the surfaces it meets, in their colours, X times. Alone or `on`: 1;
 `0` or `off`: off, as Fio starts; above 8 it is 8 and says so. Never saved (as `reflections`); a map may run it, and what it set goes
-with its Play. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
+with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded with it on: the number last
+chosen at the console, else 1. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
 
 * **Light sent through the volume** along 26 directions, on cells of twice the size: first the sky's (and the sun's on what it
   reaches), then what the surfaces give back, bounce by bounce, at the surfaces only; what they give together goes out once more to

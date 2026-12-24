@@ -727,6 +727,10 @@ impl App {
         }
         let bounces = asked.min(u64::from(MOST_BOUNCES)) as u8;
         self.scene.set_radiosity(bounces);
+        // (What a map that has it on gets: Scene::sync_radiosity.)
+        if bounces > 0 {
+            self.scene.bounces = bounces;
+        }
         let now = match bounces {
             0 => "Radiosity: off".to_string(),
             1 => "Radiosity: 1 bounce".to_string(),

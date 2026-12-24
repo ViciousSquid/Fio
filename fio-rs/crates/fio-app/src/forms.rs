@@ -2790,7 +2790,24 @@ pub const PLAYER_START: &[Field] = &[
             },
         ],
     },
-    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle, Field::HdSky] },
+    Field::When {
+        cond: Cond::On("primary", false),
+        fields: &[
+            Field::SkyImage,
+            Field::SkyCycle,
+            Field::HdSky,
+            Field::Check {
+                key: fio_sim::hd_sky::RADIOSITY,
+                label: "Radiosity",
+                default: false,
+                invert: false,
+                tip: "Sky light takes up the colour of the surfaces it meets and goes on from them. It shows in the Advanced \
+                      renderer, under a sky.\n\
+                      On when the map is loaded, with as many bounces as were last chosen with the console command \
+                      radiosity, or 1.",
+            },
+        ],
+    },
 ];
 
 /// The Sky image presets: (shown, stored).
