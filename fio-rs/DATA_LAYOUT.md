@@ -415,6 +415,36 @@ were timed where there are two (us, median):
 * **The sun's map** is drawn whole when a caster in it changed: that is the
   graphics card's work, and Python's second map for what stands is not ported.
 
+## Rows that keep their place
+
+The entity table (`fio-sim/src/entity_table.rs`) had a row for each thing, in
+the map's order and with no gaps, so a thing that came or went made every row
+after it another thing's.
+
+### What each reader needs of it
+
+Written down before anything was changed (2026-12-24).
+
+| Reader | Goes over | Order | No gaps | Keeps by row, from frame to frame |
+|---|---|---|---|---|
+| `Sprites::split`, `draw` | the rows changed; all sprites when the eye moves | the map's: it settles which of two sprites at one distance is drawn first | no | `sprite_rows` (sorted), `spins`, `lit`, `pickup_light`, the drawn list |
+| `Sprites::step_walkers` | the rows moved | none | no | each soldier's step (`gaits`, `walking`, `stepping`) |
+| `Sprites::update_play` (alert icons) | `alerts()` | the map's; an icon's bobbing starts from its row's **number** in that order | no | nothing |
+| `Models::update`, `lay_out`, `plan` | the rows changed; a run's rows; all of them for a plan | the map's within a run (fading ones are blended in it) | no | class, recipe and instance of each row; each instance's row |
+| shadow casters (`passes/shadows.rs`) | the rows changed | none: a caster is found by its key | no | the caster's key |
+| `Scene::sync_probes` | the things changed | the map's: the first of two probes that reach a place wins | no | `probe_rows` (sorted) |
+| `Scene::sync_entities` (picked, left out by a filter) | what is named | none | no | the set of rows left out |
+| `GuiScreens::pose` | the rows changed | none | no | nothing (by the World's slot) |
+| `ViewMarks::model` | one row | none | no | nothing |
+| the oracle's bytes (`fio_diff::numpy`), the debug tables | every row | the map's | **yes**: they are Python's columns | nothing |
+| interning recipes, `light_offsets` | rows as they are read | the map's among those read in one frame: it numbers the recipes, and the runs are in that order | no | recipe numbers |
+
+Saves, the write log and the play digests do not read the table: they go by the
+World's own rows, which stay in the map's order with no gaps.
+
+So: nearly all need the map's order, only the oracle and the debug tables need
+no gaps, and all who keep anything keep it by row.
+
 ## The stash of parked bodies
 
 Bodies in cells the player has left are parked: out of the arrays the solver
