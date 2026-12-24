@@ -38,11 +38,6 @@ const STAYS: &[Stays] = &[
         why: "every mover's row looked up by handle, each move (fio-physics Player::update_in, collider_of)",
     },
     Stays {
-        stage: "gui aim, use key",
-        most: [4800, 11520],
-        why: "every GUI carrier, a dense row: 90 ns for 50 and the office has 48, but by cell it would be 9 (gui_runtime.rs, GuiRuntime::near)",
-    },
-    Stays {
         stage: "pickups",
         most: [21480, 4500],
         why: "every monster that takes pickups, parked ones too (monsters.rs, agent/sweep-ai)",

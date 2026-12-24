@@ -1214,6 +1214,7 @@ impl PlaySession {
         self.grid.detach(world);
         self.props.detach(world);
         self.motion.detach(world);
+        self.gui.detach(world);
         if let Some(streaming) = self.streaming.as_mut() {
             streaming.detach(world);
         }

@@ -550,13 +550,15 @@ stages have a row for it, and leaves each stage the things of its own that
 were written, moved, came or went. It is the only reader; a stage whose list is
 empty is done. Who goes with a mover asks the mover table what has moved
 (`MoverRuntime::moved_since`). Debug builds compare the timers', the door
-sounds', the picture lights' and the on-screen GUIs' tables with the records.
+sounds', the picture lights' and the on-screen GUIs' tables with the records,
+and each look for a screen with all the carriers.
 
 | Stage | Went over, each tick | Goes over now |
 |---|---|---|
 | Delayed inputs (`IoManager::update`) | every one waiting, copied | those due (`fio_logic::due`) |
 | Logic timers | every timer's record, by name | those that run |
 | Door sounds | every door | those whose state was written |
+| GUI screens within reach of the aim (`GuiRuntime::near`) | every carrier, a player | those filed in the player's cell, filed again when written or moved (`file_moved`) |
 | The use key's doors, level changers | every one, a player | those in the player's cell (`fio_sim::reach`) |
 | Doors and movers | those open or started | the same, less those a tick leaves as they were |
 | Path followers, the path camera | a PathNode by name, its record | the node as kept, until a PathNode is written |
@@ -587,6 +589,10 @@ the rest at most 12 Rotates, 7 timers, 6 lights on movers, 4 by a picture):
 | movers at rest, brushes on them | 13.4 | 12.3 | 9,366 | 3,951 |
 | timers that are off | 1.9 | 1.6 | 26.7 | 3.1 |
 | lights on paths, stopped | 1.5 | 1.6 | 6.0 | 1.6 |
+
+GUI screens, timed later on their own (what they add to an empty map's tick,
+the middle of five runs, before and after): 0.2 and 0.1 with 8, 0.7 and 0.4
+with the office's 48, 29 and 0.1 with 2,000.
 
 With 8 of each the two are alike to within the noise (1.5 to 4). So the plain
 loops over timers and path lights were as quick as the lists up to about 75,
@@ -644,7 +650,6 @@ the script is what finds a new one of those.
 | `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
 | `Triggers::sample_use_prompt` triggers.rs:720 | the triggers that wait for the use key, a dense row | a tick, a player | 0 | 1,480 | stays: under 0.5 us for the office's 123. The other way, by cell, not timed |
 | `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
-| `GuiRuntime::near` gui_runtime.rs:834 | every GUI carrier, a dense row (its record until now) | a tick, a player | under 1,000 | 1,230 | for now: 0.09 us for 50, and the office has 48. By cell it is 0.009, faster at every number, but for the carriers that move. To be filed in `reach.rs`, as the doors are |
 | `Soma::rows_in_box` | the kept boxes | a player's move | under 1,000 | 2,340 | stays, up to some 1,000 bodies: "Loops over every body that remain" above |
 | `GravityVolumes::update` gravity_volumes.rs | every volume's blend, a dense row | a tick | 150 | 0 | stays: 0.019 us for 40, 0.007 for 2. No shipped map has more than one |
 

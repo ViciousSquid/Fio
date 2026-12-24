@@ -58,6 +58,8 @@ use fio_logic::StateValue;
 use fio_physics::classify::shots;
 use fio_physics::grid::along::Along;
 use fio_physics::{MeshWorld, MoverRuntime};
+use fio_world::fasthash::FastMap;
+use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::cutscene::CutsceneRuntime;
@@ -72,6 +74,7 @@ use crate::players::{PlayerSlot, Players};
 use crate::portals::Portals;
 use crate::session::Eye;
 use crate::splitflap::{self, Board};
+use crate::watch::SCREEN;
 use crate::writes::WriteLog;
 
 type V3 = [f64; 3];
@@ -497,6 +500,18 @@ pub struct GuiRuntime {
     /// Where each stands, in their order, as of that stamp.
     stands: Vec<Stand>,
     stands_stamp: u64,
+    /// Their places in that order by the cells they may be used from.
+    reach: crate::reach::Reach,
+    /// A brush carrier's place in that order by its slot, and a Prop's.
+    brush_rows: FastMap<u32, u32>,
+    thing_rows: FastMap<u32, u32>,
+    /// What has been written to brushes since they were filed, and when the
+    /// movers and the brushes with a body were last asked what had moved.
+    cursor: Option<Cursor>,
+    movers_at: Option<u64>,
+    bodies_at: Option<u64>,
+    /// Scratch: those that moved.
+    told: Vec<Handle>,
     /// Scratch: those a look may reach.
     near: Vec<ObjectRef>,
     screens: ModelScreens,
@@ -512,12 +527,10 @@ pub struct GuiRuntime {
 }
 
 /// Where a GUI carrier stands, and how far from there its screens may be:
-/// what every look asks of every carrier, so that its record is opened only
+/// what every look asks of a carrier, so that its record is opened only
 /// when it was written to.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Stand {
-    /// Its store's revision of it when this was read.
-    revision: u32,
     /// A brush's own middle; a Prop's is the World's column.
     centre: V3,
     slack: f64,
@@ -528,7 +541,6 @@ struct Stand {
 impl Stand {
     fn read(scene: &Scene<'_>, carrier: ObjectRef) -> Stand {
         let mut stand = Stand {
-            revision: 0,
             centre: [0.0; 3],
             slack: THING_SCREEN_SLACK,
             moves: false,
@@ -537,7 +549,6 @@ impl Stand {
             if let Some(r) = scene.world.brushes.row(h) {
                 let rec = &scene.world.brushes.records[r];
                 let b = placement::authored_box(rec, scene.solver);
-                stand.revision = scene.world.brushes.revision[r];
                 stand.centre = [b[0], b[1], b[2]];
                 stand.slack = (b[3] * b[3] + b[4] * b[4] + b[5] * b[5]).sqrt();
                 stand.moves = placement::is_dynamic(rec);
@@ -555,6 +566,13 @@ impl GuiRuntime {
             carriers_stamp: 0,
             stands: Vec::new(),
             stands_stamp: 0,
+            reach: Default::default(),
+            brush_rows: FastMap::default(),
+            thing_rows: FastMap::default(),
+            cursor: None,
+            movers_at: None,
+            bodies_at: None,
+            told: Vec::new(),
             near: Vec::new(),
             screens: ModelScreens::default(),
             assets: crate::assets::Assets::new(root),
@@ -817,21 +835,106 @@ impl GuiRuntime {
         dot(d, d) <= limit * limit
     }
 
-    /// The carriers [`Self::may_reach`] says may be reached, in their order:
-    /// a compare of kept rows, whatever their number. (To be given back.)
-    fn near(&mut self, scene: &Scene<'_>, origin: V3, reach: f64) -> Vec<ObjectRef> {
-        let world = scene.world;
-        self.carriers(world);
+    /// The carriers written or moved since the last call are filed where they
+    /// are now: before a look ([`Self::near`]).
+    fn file_moved(&mut self, cx: &mut Cx<'_>) {
+        if self.carriers(cx.world).is_empty() {
+            return;
+        }
+        let watch = &mut cx.gameplay.state.watch;
+        watch.sync(cx.world);
+        let mut told = std::mem::take(&mut self.told);
+        let mut all = !watch.take(SCREEN, &mut told);
+        let mut rows: Vec<u32> = Vec::new();
+        let cursor = *self
+            .cursor
+            .get_or_insert_with(|| cx.world.subscribe_brushes(ALL));
+        if !cx.world.brush_cursor_caught_up(cursor) {
+            match cx.world.drain_brushes(cursor) {
+                Drained::Rows(slots) => {
+                    rows.extend(slots.iter().filter_map(|s| self.brush_rows.get(&s.0)))
+                }
+                Drained::Overflow => all = true,
+            }
+        }
+        rows.extend(told.iter().filter_map(|h| self.thing_rows.get(&h.slot)));
+        let table = &cx.gameplay.state.movers;
+        all |= !table.take_moved_since(&mut self.movers_at, &mut told);
+        let poses = &cx.physics.brush_poses;
+        let asked = self.bodies_at.replace(poses.generation());
+        match asked.and_then(|g| poses.moved_since(g)) {
+            Some(moved) => told.extend(moved),
+            None => all = true,
+        }
+        rows.extend(told.iter().filter_map(|h| self.brush_rows.get(&h.slot)));
+        self.told = told;
         if self.stands_stamp != self.carriers_stamp {
             self.stands_stamp = self.carriers_stamp;
+            all = true;
+            self.reach = Default::default();
+            self.brush_rows.clear();
+            self.thing_rows.clear();
             self.stands.clear();
-            let read = |c: &ObjectRef| Stand::read(scene, *c);
-            self.stands.extend(self.carriers.iter().map(read));
+            for (i, &c) in (0..).zip(&self.carriers) {
+                self.stands.push(Stand::default());
+                match c {
+                    ObjectRef::Brush(h) => self.brush_rows.insert(h.slot, i),
+                    ObjectRef::Thing(h) => {
+                        watch.add(SCREEN, h);
+                        self.thing_rows.insert(h.slot, i)
+                    }
+                };
+            }
         }
+        if all {
+            rows = (0..self.carriers.len() as u32).collect();
+        }
+        let scene = cx.scene();
+        for i in rows {
+            self.file(&scene, i);
+        }
+    }
+
+    /// The carrier in place `i` is filed by where it is now.
+    fn file(&mut self, scene: &Scene<'_>, i: u32) {
+        let carrier = self.carriers[i as usize];
+        let stand = Stand::read(scene, carrier);
+        let at = match carrier {
+            ObjectRef::Thing(h) => {
+                let row = scene.world.things.row(h);
+                row.map(|r| scene.world.things.pos[r].to_array())
+            }
+            ObjectRef::Brush(h) => {
+                let placed = scene.runtime(h).filter(|_| stand.moves);
+                placed.map(|p| p.centre)
+            }
+        };
+        let at = at.unwrap_or(stand.centre);
+        let half = gui::USE_REACH + stand.slack;
+        self.reach.file(i, [at[0], at[2]], [half; 2]);
+        self.stands[i as usize] = stand;
+    }
+
+    /// Stop: the World keeps nothing more for this.
+    pub(crate) fn detach(&mut self, world: &mut World) {
+        if let Some(c) = self.cursor.take() {
+            world.unsubscribe_brushes(c);
+        }
+    }
+
+    /// The carriers [`Self::may_reach`] says may be reached, in their order:
+    /// a compare of the kept rows of those filed in the cell `origin` is in.
+    /// (To be given back.)
+    fn near(&mut self, scene: &Scene<'_>, origin: V3, reach: f64) -> Vec<ObjectRef> {
+        debug_assert!(reach <= gui::USE_REACH, "they are filed for no more");
+        let world = scene.world;
         let mut near = std::mem::take(&mut self.near);
         near.clear();
-        fio_prof::tally::rows(self.carriers.len());
-        for (&carrier, stand) in self.carriers.iter().zip(&mut self.stands) {
+        let here = self.reach.at(origin[0], origin[2]);
+        fio_prof::tally::rows(here.len());
+        for &i in here {
+            let carrier = self.carriers[i as usize];
+            let stand = &self.stands[i as usize];
             let centre = match carrier {
                 ObjectRef::Thing(h) => match world.things.row(h) {
                     Some(r) if !world.things.hidden(r) => world.things.pos[r].to_array(),
@@ -839,9 +942,6 @@ impl GuiRuntime {
                 },
                 ObjectRef::Brush(h) => match world.brushes.row(h) {
                     Some(r) if !world.brushes.hidden(r) => {
-                        if world.brushes.revision[r] != stand.revision {
-                            *stand = Stand::read(scene, carrier);
-                        }
                         let placed = scene.runtime(h).filter(|_| stand.moves);
                         placed.map_or(stand.centre, |p| p.centre)
                     }
@@ -1062,6 +1162,7 @@ impl GuiRuntime {
         let (o, d) = crate::combat::aim(&cx.players.body);
         let origin = [o.x as f64, o.y as f64, o.z as f64];
         let dir = [d.x as f64, d.y as f64, d.z as f64];
+        self.file_moved(cx);
         let found = {
             let scene = cx.scene();
             self.find_focus(&scene, origin, dir)
@@ -1833,6 +1934,80 @@ mod play_tests {
             use_key: true,
             ..Default::default()
         }
+    }
+
+    /// Whatever moves, writes, adds or takes away a screen, a look finds the
+    /// ones in reach (debug builds compare each look with all the carriers).
+    #[test]
+    fn a_screen_that_moves_is_filed_where_it_is() {
+        let layout = r#""gui_faces":{"south":{"size":[64,64],"enabled":true,"elements":[]}}"#;
+        let more = format!(
+            r#"{{"id":"lift","name":"lift","pos":[3000,60,60],"size":[80,80,8],"is_mover":true,"speed":600,"target_pos":[0,0,0],"distance":3000,"direction":[-1,0,0],{layout}}},
+            {{"id":"box","name":"box","pos":[200,900,230],"size":[32,32,32],"is_physics":true,{layout}}},"#
+        );
+        let mut w = world_with(false, &more);
+        let prop = format!(
+            r#"{{"type":"prop","pos":[5000,40,0],"properties":{{"id":"p","name":"p",{layout}}}}}"#
+        );
+        let prop = fio_json::parse(&prop).unwrap();
+        let prop = w.add_thing_record(prop.as_object().unwrap());
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let panel = (0..w.brushes.len()).map(|r| w.brushes.handle(r));
+        let panel = panel.clone().find(|&h| {
+            let rec = w.brushes.record(h).unwrap();
+            rec.get("id").and_then(Value::as_str) == Some("panel")
+        });
+        let panel = panel.unwrap();
+        aim_at(&mut s, DOOR_BUTTON);
+        let near = |s: &mut PlaySession, w: &World, o: ObjectRef| {
+            let origin = s.eye_now().pos;
+            s.gui.reach.at(origin[0], origin[2]);
+            let at = s.gui.carriers(w).iter().position(|c| *c == o);
+            let i = at.unwrap() as u32;
+            s.gui.reach.at(origin[0], origin[2]).contains(&i)
+        };
+        let tick = |s: &mut PlaySession, w: &mut World| step(s, w, TickInput::default());
+        tick(&mut s, &mut w);
+        assert_eq!(s.gui.carriers(&w).len(), 4);
+        assert!(s.players.gui.focus.is_some());
+        assert!(near(&mut s, &w, ObjectRef::Brush(panel)));
+        assert!(!near(&mut s, &w, ObjectRef::Thing(prop)));
+        // A Prop is put beside the player, the panel far off by its record.
+        w.set_thing_pos(prop, fio_math::DVec3::new(0.0, 60.0, 100.0));
+        w.set_brush_field(panel, "pos", Value::vec3([4000.0, 100.0, 145.5]));
+        tick(&mut s, &mut w);
+        assert!(s.players.gui.focus.is_none());
+        assert!(near(&mut s, &w, ObjectRef::Thing(prop)));
+        assert!(!near(&mut s, &w, ObjectRef::Brush(panel)));
+        w.set_brush_field(panel, "pos", Value::vec3([0.0, 100.0, 145.5]));
+        tick(&mut s, &mut w);
+        assert!(s.players.gui.focus.is_some());
+        // The lift comes by and the box falls; the Prop goes.
+        s.fire_input(&mut w, "lift", "Enable", "");
+        for i in 0..300 {
+            if i == 100 {
+                w.remove_thing(prop);
+            }
+            tick(&mut s, &mut w);
+        }
+        assert_eq!(s.gui.carriers(&w).len(), 3);
+        let place = |id: &str| {
+            let mut all = (0..w.brushes.len()).map(|r| w.brushes.handle(r));
+            let is = |h: &Handle| {
+                w.brushes.record(*h).unwrap().get("id") == Some(&Value::Str(id.into()))
+            };
+            let h = all.find(is).unwrap();
+            let bodies = &s.props.brush_poses;
+            let table = &s.gameplay.state.movers;
+            table.runtime(h).or_else(|| bodies.get(h)).unwrap().centre
+        };
+        assert!(
+            (place("lift")[0] - 3000.0).abs() > 500.0,
+            "{:?}",
+            place("lift")
+        );
+        assert!(place("box")[1] < 800.0, "{:?}", place("box"));
+        s.stop(&mut w);
     }
 
     #[test]
