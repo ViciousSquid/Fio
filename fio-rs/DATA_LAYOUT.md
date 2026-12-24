@@ -549,7 +549,7 @@ Loops this has brought that go over more than what is on a mover:
 | `PropPhysics::movers_that_moved` | every mover, when their list does not go back so far (more than 1,024 moves between two steps, or rows of the table gone) | 0.7 us for 100 movers, 6.3 for 1,000, 43 to 45 for 5,000; told of one, 0.07 to 0.11 whatever their number | A mover that has not moved is a look in two tables. With so many moves to tell, most movers have moved. |
 | `PropPhysics::movers_put` | every mover | 0.3 us for 100, 2.9 for 1,000, 18 for 5,000 | Once, at Play start and after a load. |
 | `Soma::wake_on_brushes` | the bodies awake in this step | 0.07 us for 100, 0.5 for 1,000, 2.7 for 5,000 | One flag each, of those the step goes over many times. |
-| `PlaySession::make_aboard` | in a Big World with bodies yet to be made: the cells under a mover that leaves its authored place | not timed: once a mover, and nothing after the last body is made | What stands there goes with it, so it has to be there. |
+| `PlaySession::make_aboard` | in a Big World with bodies yet to be made: the cells under a mover that leaves its authored place | 0.02 us with no mover moved; with 5,000 bodies unmade, 0.2 us in the tick a mover leaves its place, 21 for 100 at once; 0.06 and 0.7 on their way (`make_aboard_timed`); nothing after the last body is made | What stands there goes with it, so it has to be there. |
 
 (`parked_bodies.rs`; `every_mover_asked` in `props.rs`; `brushes_among` in
 `soma/aboard.rs`; one worker, cloud container, the middle of 41, two runs.)
