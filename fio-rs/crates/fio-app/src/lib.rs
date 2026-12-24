@@ -16,6 +16,7 @@ pub mod brush_groups;
 pub mod brush_shapes;
 pub mod cells;
 pub mod clock;
+pub mod clouds;
 pub mod collision;
 pub mod colours;
 pub mod console;

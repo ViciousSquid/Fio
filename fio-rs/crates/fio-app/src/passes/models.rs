@@ -332,8 +332,14 @@ impl Models {
                 "model_wire_fs"
             };
             self.wire[usize::from(view.hd)].get_or_init(|| {
-                self.maker
-                    .pipe(&crate::later::Device::new(view.device), entry, view.hd, false, false, true)
+                self.maker.pipe(
+                    &crate::later::Device::new(view.device),
+                    entry,
+                    view.hd,
+                    false,
+                    false,
+                    true,
+                )
             })
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);

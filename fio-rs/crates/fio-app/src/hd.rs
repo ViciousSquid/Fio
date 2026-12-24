@@ -122,7 +122,13 @@ pub const INDOOR_DEFAULT_EXPOSURE: f64 = 1.0;
 /// `scene_light`: light on a typical surface from the sky (its irradiance
 /// on an upward surface), the sun's share, the map's ambient (display) and
 /// the lamps' light (`lamp_light`, already worked out).
-pub fn scene_light(sky_irradiance: [f64; 3], sun_radiance: [f64; 3], sun_elevation: f64, ambient: [f64; 3], lamps: f64) -> f64 {
+pub fn scene_light(
+    sky_irradiance: [f64; 3],
+    sun_radiance: [f64; 3],
+    sun_elevation: f64,
+    ambient: [f64; 3],
+    lamps: f64,
+) -> f64 {
     let sun = luminance(sun_radiance) * sun_elevation.to_radians().sin().max(0.0) * SUN_SHARE;
     luminance(sky_irradiance) + sun + luminance(to_linear(ambient)) + lamps
 }
@@ -212,9 +218,14 @@ impl HdPreset {
     pub fn parse(text: &str) -> Result<HdPreset, String> {
         let mut p = HD_HIGH;
         for item in text.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let (k, v) = item.split_once('=').ok_or_else(|| format!("{item}: expected key=value"))?;
+            let (k, v) = item
+                .split_once('=')
+                .ok_or_else(|| format!("{item}: expected key=value"))?;
             let (k, v) = (k.trim(), v.trim());
-            let num = || v.parse::<f64>().map_err(|_| format!("{k}: not a number: {v}"));
+            let num = || {
+                v.parse::<f64>()
+                    .map_err(|_| format!("{k}: not a number: {v}"))
+            };
             let flag = || match v.to_ascii_lowercase().as_str() {
                 "1" | "true" | "on" | "yes" => Ok(true),
                 "0" | "false" | "off" | "no" => Ok(false),
@@ -278,7 +289,11 @@ impl Effects {
             ao_taps: preset.ao_taps.clamp(4, 16),
             reflections: preset.reflections,
             ssr_steps: preset.ssr_steps.clamp(8, 48),
-            sun_shafts: if look.sun.is_some() { 0.35 * preset.sun_shafts } else { 0.0 },
+            sun_shafts: if look.sun.is_some() {
+                0.35 * preset.sun_shafts
+            } else {
+                0.0
+            },
             fxaa: preset.fxaa,
         }
     }
@@ -307,8 +322,16 @@ pub fn sun_radiance(hd: &fio_sim::hd_sky::HdSky) -> [f64; 3] {
         None => {
             let zenith = (90.0 - hd.sun_elevation.clamp(1.0, 89.5)).to_radians();
             let inv = 1.0 / (zenith.cos() + 0.15 * (93.885 - zenith.to_degrees()).powf(-1.253));
-            let beta_r = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];
-            let beta_m = [1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14];
+            let beta_r = [
+                5.804542996261093e-6,
+                1.3562911419845635e-5,
+                3.0265902468824876e-5,
+            ];
+            let beta_m = [
+                1.8399918514433978e14,
+                2.7798023919660528e14,
+                4.0790479543861094e14,
+            ];
             let c: [f64; 3] = std::array::from_fn(|i| {
                 let r = beta_r[i] * hd.rayleigh;
                 let m = 0.434 * (0.2 * hd.turbidity) * 10e-18 * beta_m[i] * hd.mie;
@@ -356,6 +379,8 @@ pub struct Look {
     pub shadow_strength: f64,
     /// A procedural sky's own settings and light.
     pub atmosphere: Option<crate::atmosphere::Atmosphere>,
+    /// The cloud layer, over any sky.
+    pub clouds: Option<crate::clouds::Clouds>,
 }
 
 /// `hd_graphics.SKY_MODES`.
@@ -366,7 +391,7 @@ pub enum Sky {
     None,
     /// The map's panorama lights the world and is the environment map.
     Panorama,
-    /// The atmosphere's sky and its clouds (`crate::atmosphere`).
+    /// The atmosphere's sky (`crate::atmosphere`).
     Procedural,
 }
 
@@ -414,6 +439,7 @@ impl Default for Look {
             sun_elevation: field_default("hd_sun_elevation"),
             shadow_strength: 0.0,
             atmosphere: None,
+            clouds: None,
         }
     }
 }
@@ -437,11 +463,20 @@ impl Look {
             sun: (hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE).then_some(sun),
             classic_tint: classic_tint.map(|c| c.map(|v| v as f32)),
             sky: Sky::of(hd.sky),
-            haze: if hd.sky != fio_sim::hd_sky::SKY_NONE { hd.haze } else { 0.0 },
+            haze: if hd.sky != fio_sim::hd_sky::SKY_NONE {
+                hd.haze
+            } else {
+                0.0
+            },
             haze_falloff: hd.haze_falloff,
             sun_elevation: hd.sun_elevation,
-            shadow_strength: if hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE { hd.shadow_strength } else { 0.0 },
+            shadow_strength: if hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE {
+                hd.shadow_strength
+            } else {
+                0.0
+            },
             atmosphere: crate::atmosphere::Atmosphere::of(hd, sun.dir, sun.rgb),
+            clouds: crate::clouds::Clouds::of(hd, sun.dir),
         }
     }
 }
@@ -465,7 +500,15 @@ pub struct SunFrame {
 /// standing casters, whole units) seen from `dir`, or around the view
 /// point when the world is wider than [`SHADOW_RANGE`] twice, moved in
 /// whole texels; `depth_low`..`depth_high` only adds depth.
-pub fn sun_frame(dir: [f64; 3], low: [f64; 3], high: [f64; 3], depth_low: [f64; 3], depth_high: [f64; 3], size: u32, camera: Option<[f64; 3]>) -> SunFrame {
+pub fn sun_frame(
+    dir: [f64; 3],
+    low: [f64; 3],
+    high: [f64; 3],
+    depth_low: [f64; 3],
+    depth_high: [f64; 3],
+    size: u32,
+    camera: Option<[f64; 3]>,
+) -> SunFrame {
     let (mut low, mut high) = (low, high);
     let reach = SHADOW_RANGE;
     let follow = (high[0] - low[0]).max(high[2] - low[2]) > 2.0 * reach && camera.is_some();
@@ -476,7 +519,11 @@ pub fn sun_frame(dir: [f64; 3], low: [f64; 3], high: [f64; 3], depth_low: [f64; 
         (low[0], high[0]) = (cx - reach - step, cx + reach + step);
         (low[2], high[2]) = (cz - reach - step, cz + reach + step);
     }
-    let up = if dir[1].abs() < 0.99 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
+    let up = if dir[1].abs() < 0.99 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
     let middle = [0, 1, 2].map(|i| (low[i] + high[i]) * 0.5);
     let eye = [0, 1, 2].map(|i| middle[i] + dir[i] * 1000.0);
     // glm.lookAt (right-handed).
@@ -484,7 +531,13 @@ pub fn sun_frame(dir: [f64; 3], low: [f64; 3], high: [f64; 3], depth_low: [f64; 
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         v.map(|c| c / l)
     };
-    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let f = norm([0, 1, 2].map(|i| middle[i] - eye[i]));
     let s = norm(cross(f, up));
@@ -498,7 +551,11 @@ pub fn sun_frame(dir: [f64; 3], low: [f64; 3], high: [f64; 3], depth_low: [f64; 
     let span_of = |a: [f64; 3], b: [f64; 3]| {
         let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
         for k in 0..8 {
-            let p = [if k & 4 != 0 { b[0] } else { a[0] }, if k & 2 != 0 { b[1] } else { a[1] }, if k & 1 != 0 { b[2] } else { a[2] }];
+            let p = [
+                if k & 4 != 0 { b[0] } else { a[0] },
+                if k & 2 != 0 { b[1] } else { a[1] },
+                if k & 1 != 0 { b[2] } else { a[2] },
+            ];
             let q = to_light(p);
             for i in 0..3 {
                 lo[i] = lo[i].min(q[i]);
@@ -529,7 +586,8 @@ pub fn sun_frame(dir: [f64; 3], low: [f64; 3], high: [f64; 3], depth_low: [f64; 
     let mut matrix = [0.0f32; 16];
     for r in 0..3 {
         for c in 0..4 {
-            let v: f64 = (0..3).map(|k| proj[r][k] * view[k][c]).sum::<f64>() + if c == 3 { proj[r][3] } else { 0.0 };
+            let v: f64 = (0..3).map(|k| proj[r][k] * view[k][c]).sum::<f64>()
+                + if c == 3 { proj[r][3] } else { 0.0 };
             matrix[c * 4 + r] = v as f32;
         }
     }
@@ -544,18 +602,45 @@ mod tests {
     fn sun_frame_matches_python() {
         let dir = sun_direction(235.0, 30.0);
         let (low, high) = ([-2604.0, -228.0, -1611.0], [2607.0, 896.0, 5988.0]);
-        let f = sun_frame(dir, low, high, low.map(|v| v - 64.0), high.map(|v| v + 64.0), 2048, None);
+        let f = sun_frame(
+            dir,
+            low,
+            high,
+            low.map(|v| v - 64.0),
+            high.map(|v| v + 64.0),
+            2048,
+            None,
+        );
         // glm works in single precision.
         assert!((f.texel - 4.5888262016011865).abs() < 1e-6, "{}", f.texel);
         let want = [
-            [-0.00012206458632135764, 0.0, 0.00017432634194847196, -0.38133007287979126],
-            [8.716317097423598e-05, 0.00018430159252602607, 6.103229316067882e-05, -0.19525666534900665],
-            [8.563815208617598e-05, -6.035900878487155e-05, 5.9964466345263645e-05, 0.3887992203235626],
+            [
+                -0.00012206458632135764,
+                0.0,
+                0.00017432634194847196,
+                -0.38133007287979126,
+            ],
+            [
+                8.716317097423598e-05,
+                0.00018430159252602607,
+                6.103229316067882e-05,
+                -0.19525666534900665,
+            ],
+            [
+                8.563815208617598e-05,
+                -6.035900878487155e-05,
+                5.9964466345263645e-05,
+                0.3887992203235626,
+            ],
         ];
         for r in 0..3 {
             for c in 0..4 {
                 let got = f.matrix[c * 4 + r] as f64;
-                assert!((got - want[r][c]).abs() <= want[r][c].abs() * 1e-5 + 1e-9, "{r} {c}: {got} {}", want[r][c]);
+                assert!(
+                    (got - want[r][c]).abs() <= want[r][c].abs() * 1e-5 + 1e-9,
+                    "{r} {c}: {got} {}",
+                    want[r][c]
+                );
             }
         }
     }
@@ -581,14 +666,31 @@ mod tests {
         let hd = fio_sim::hd_sky::sky_settings(&props(&[("hd_sky", s("procedural"))]), "");
         let look = Look::new(&hd, None);
         let sun = look.sun.expect("a procedural sky has a sun");
-        for (a, b) in sun.dir.iter().zip([0.5254827454987588, 0.6691306063588582, -0.5254827454987588]) {
+        for (a, b) in
+            sun.dir
+                .iter()
+                .zip([0.5254827454987588, 0.6691306063588582, -0.5254827454987588])
+        {
             close(*a, b);
         }
-        for (a, b) in sun.rgb.iter().zip([3.4, 3.1136597815420037, 2.6198041603415136]) {
+        for (a, b) in sun
+            .rgb
+            .iter()
+            .zip([3.4, 3.1136597815420037, 2.6198041603415136])
+        {
             close(*a, b);
         }
         let fx = Effects::new(&look, &HD_HIGH);
-        assert_eq!((fx.sun_shafts, fx.bloom, fx.ambient_occlusion, fx.ssr_steps, fx.ao_taps), (0.35, 0.1, 1.0, 32, 12));
+        assert_eq!(
+            (
+                fx.sun_shafts,
+                fx.bloom,
+                fx.ambient_occlusion,
+                fx.ssr_steps,
+                fx.ao_taps
+            ),
+            (0.35, 0.1, 1.0, 32, 12)
+        );
         let num = |v: f64| fio_json::Value::from(v);
         let colour = fio_json::Value::Array(vec![num(255.0), num(200.0), num(100.0)]);
         let hd = fio_sim::hd_sky::sky_settings(
@@ -603,10 +705,18 @@ mod tests {
             "x.png",
         );
         let sun = Look::new(&hd, None).sun.expect("sun on");
-        for (a, b) in sun.dir.iter().zip([-0.7094064799162223, 0.49999999999999994, -0.49673176489215437]) {
+        for (a, b) in sun.dir.iter().zip([
+            -0.7094064799162223,
+            0.49999999999999994,
+            -0.49673176489215437,
+        ]) {
             close(*a, b);
         }
-        for (a, b) in sun.rgb.iter().zip([3.2, 1.8751135486389163, 0.4080952890029506]) {
+        for (a, b) in sun
+            .rgb
+            .iter()
+            .zip([3.2, 1.8751135486389163, 0.4080952890029506])
+        {
             close(*a, b);
         }
         // No sky: no sun, no shafts.
@@ -618,10 +728,16 @@ mod tests {
     fn presets_parse() {
         assert_eq!(HdPreset::parse("").unwrap(), HD_HIGH);
         let p = HdPreset::parse("bloom=0, reflections=off,ao_taps=6,fxaa=0").unwrap();
-        assert_eq!((p.bloom, p.reflections, p.ao_taps, p.fxaa), (0.0, false, 6, false));
+        assert_eq!(
+            (p.bloom, p.reflections, p.ao_taps, p.fxaa),
+            (0.0, false, 6, false)
+        );
         assert!(HdPreset::parse("bogus=1").is_err());
         assert!(HdPreset::parse("bloom").is_err());
-        let fx = Effects::new(&Look::default(), &HdPreset::parse("ambient_occlusion=0,reflections=0").unwrap());
+        let fx = Effects::new(
+            &Look::default(),
+            &HdPreset::parse("ambient_occlusion=0,reflections=0").unwrap(),
+        );
         assert!(!fx.resolves());
     }
 
@@ -634,10 +750,20 @@ mod tests {
     fn matches_python() {
         close(key_value(), 0.21595749691510388);
         close(classic_exposure(), 0.39992129058352566);
-        for (x, want) in [(0.0, 0.0), (0.18, 0.15425847457627118), (1.0, 0.53125), (4.0, 1.0), (10.0, 1.0)] {
+        for (x, want) in [
+            (0.0, 0.0),
+            (0.18, 0.15425847457627118),
+            (1.0, 0.53125),
+            (4.0, 1.0),
+            (10.0, 1.0),
+        ] {
             close(tone(x), want);
         }
-        let lamps = [(1.0, 512.0, [1.0, 1.0, 1.0]), (2.0, 256.0, [1.0, 0.5, 0.25]), (0.5, 1000.0, [0.2, 0.4, 0.9])];
+        let lamps = [
+            (1.0, 512.0, [1.0, 1.0, 1.0]),
+            (2.0, 256.0, [1.0, 0.5, 0.25]),
+            (0.5, 1000.0, [0.2, 0.4, 0.9]),
+        ];
         let l = lamp_light(lamps);
         close(l, 0.5039190991523237);
         let own = indoor_light([0.1; 3], l);

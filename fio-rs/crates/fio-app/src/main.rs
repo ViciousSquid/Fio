@@ -1267,6 +1267,7 @@ impl App {
             }
             r => r,
         };
+        self.page.form.classic = shown == fio_app::renderers::Renderer::Classic;
         if let Some(g) = self.gfx.as_mut().filter(|g| g.renderer() != shown) {
             g.set_renderer(shown);
         }
@@ -1693,7 +1694,10 @@ impl ApplicationHandler for App {
         if scripted || self.audit.is_some() {
             gfx_start::all(&gfx);
         } else {
-            gfx_start::for_map(&gfx, self.scene.terrain.enabled());
+            self.scene.sync_look(&self.ed.world, self.session.as_ref());
+            self.scene.sky.noise.want(self.scene.look.clouds.is_some());
+            let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
+            gfx_start::for_map(&gfx, self.scene.terrain.enabled(), clouds);
         }
         let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
         gfx.set_shadows(on, size);

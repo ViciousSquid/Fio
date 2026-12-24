@@ -554,7 +554,7 @@ pub struct Scene {
     pub see_through: crate::see_through::SeeThrough,
     /// The light the water casts ([`Scene::sync_caustics`]).
     pub caustics: crate::water_caustics::Caustics,
-    /// The clock a procedural sky's clouds drift by.
+    /// The clock the clouds drift by: Play's, 0 in the editor.
     pub sky_time: f64,
     /// The reflection probes, where they are now, their rows of the entity
     /// table and the version of those they were found at.
@@ -2164,11 +2164,15 @@ impl Scene {
 
     /// The sky the 3D view draws this frame: the map's panorama (read again
     /// only when a PlayerStart changed), or in Play its sky cycle's, faded
-    /// as Python fades it. Call after [`Scene::sync`].
+    /// as Python fades it. Call after [`Scene::sync_look`].
     pub fn sync_sky(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         if self.sky_map.0 != Some(self.starts_version) {
             self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
         }
+        self.sky_time = session.map_or(0.0, |s| s.render_clock());
+        self.sky.noise.want(self.look.clouds.is_some());
+        // Over a picture the clouds need to know where it is sky.
+        self.sky.panoramas.measure = self.look.clouds.is_some_and(|c| c.set);
         self.sky.sync(world, session, &self.sky_map.1);
     }
 

@@ -61,9 +61,9 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // its shadow's strength), world to its shadow map's clip
            // space, and 1 / the map's size, its size, the normal offset.
            sun_dir: vec4<f32>, sun_col: vec4<f32>, sun_m: mat4x4<f32>, sun_params: vec4<f32>,
-           // A procedural sky's clouds (passes/atmosphere.rs): cover,
-           // softness, height, 1 / size; how far they have drifted, how
-           // dark their shadows are (0: none).
+           // The clouds (passes/atmosphere.rs `CLOUD_WGSL`): cover (0:
+           // none), softness, height, 1 / size; how far they have drifted,
+           // how dark their shadows are (0: none).
            cloud: vec4<f32>, cloud_off: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
@@ -113,9 +113,9 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 // Light cookies (cookies.rs): one octahedral image a layer, read through
 // the environment's sampler (linear, mipped).
 @group(2) @binding(14) var cookie_maps: texture_2d_array<f32>;
-// The clouds' noise (`hd_env::noise_texture`).
-@group(2) @binding(15) var noise_tex: texture_2d<f32>;
-fn cloud_texel(uv: vec2<f32>) -> f32 { return textureSampleLevel(noise_tex, samp, uv, 0.0).r; }
+// The clouds' noise (`fio_app::clouds::noise`), for their shadows.
+@group(2) @binding(15) var cloud_tex: texture_2d<f32>;
+fn cloud_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(cloud_tex, samp, uv, lod); }
 // fioOctahedral: a direction out of the light as the image's uv.
 fn octahedral(d0: vec3<f32>) -> vec2<f32> {
     let d = d0 / (abs(d0.x) + abs(d0.y) + abs(d0.z));
@@ -623,10 +623,10 @@ fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f3
     if (facing <= 0.0 || u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
     var lit = smoothstep(0.0, 0.08, facing) * sun_shadow(pos, ng);
     if (lit <= 0.0) { return vec3<f32>(0.0); }
-    // fioCloudShadow, only where the sun still reaches.
-    if (u.cloud_off.z > 0.0) {
+    // fioCloudShadow, only where the sun still reaches and under the clouds.
+    if (u.cloud_off.z > 0.0 && pos.y < u.cloud.z) {
         let q = pos.xz + u.sun_dir.xz * ((u.cloud.z - pos.y) / max(u.sun_dir.y, 0.15));
-        lit *= 1.0 - cloud_density_low(q, u.cloud, u.cloud_off.xy) * u.cloud_off.z;
+        lit *= 1.0 - cloud_shade(q, u.cloud, u.cloud_off) * u.cloud_off.z;
     }
     return fio_light(sf, u.sun_dir.xyz, u.sun_col.rgb) * lit * mix(1.0, occlusion, 0.5);
 }
@@ -867,7 +867,7 @@ const TINT_SHADER: &str = r#"
 /// cell its subgroup touches (uniform loads, a loop that never diverges);
 /// without, its own cell's.
 pub(crate) fn shader_3d(subgroups: bool) -> String {
-    let all = format!("{SHADER}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL);
+    let all = format!("{SHADER}{}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL, crate::passes::atmosphere::CLOUD_SHADE_WGSL);
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
     } else {
@@ -1926,7 +1926,7 @@ fn light_bind_group(
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&shadows.sun.view) },
             // The light cookies (cookies.rs).
             wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&env.noise) },
+            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&env.clouds) },
         ],
     })
 }
@@ -2733,8 +2733,11 @@ impl Gfx {
             self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
         scene.sync_caustics();
-        self.sky_time = if self.playing { self.clock } else { 0.0 };
-        scene.sky_time = self.sky_time;
+        self.sky_time = scene.sky_time;
+        if let Some(noise) = scene.sky.noise.take(scene.sky.panoramas.wait) {
+            self.hd_env.set_clouds(&self.device, &self.queue, &noise);
+            self.rebind_lights();
+        }
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2866,7 +2869,7 @@ impl Gfx {
         self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, uploaded: 0 };
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, clouds: &self.hd_env.clouds, uploaded: 0 };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -3579,7 +3582,8 @@ impl Gfx {
         let (_, own) = env.split_at_mut(7 * 4);
         let (sun, clouds) = own.split_at_mut(28);
         sun.copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
-        clouds.copy_from_slice(&crate::passes::atmosphere::shadow_rows(self.look.atmosphere.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
+        let drawn = self.look.clouds.filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
+        clouds.copy_from_slice(&crate::passes::atmosphere::cloud_rows(drawn.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
         u.extend(env);
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK

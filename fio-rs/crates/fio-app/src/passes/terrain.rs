@@ -1047,8 +1047,10 @@ impl Terrain {
             .map(|&(d2, i)| (d2, &self.items[i as usize]))
             .filter(|(_, i)| of_style(i))
             .collect();
-        let p = self.pipes[style as usize][usize::from(view.hd)]
-            .get_or_init(|| self.maker.pipes(&crate::later::Device::new(view.device), view.hd, style));
+        let p = self.pipes[style as usize][usize::from(view.hd)].get_or_init(|| {
+            self.maker
+                .pipes(&crate::later::Device::new(view.device), view.hd, style)
+        });
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
         let field = |pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline, weld: bool| {
