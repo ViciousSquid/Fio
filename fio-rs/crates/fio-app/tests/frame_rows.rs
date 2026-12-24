@@ -305,30 +305,33 @@ fn one_change_costs_the_same_on_a_larger_map() {
 /// as in eighty-one, and the next frame looks at nothing.
 #[test]
 fn one_coming_and_one_going_cost_the_same_on_a_larger_map() {
-    let run = |n: usize| -> Vec<Looked> {
+    // Each step's, and whether it was a light that came or went.
+    let run = |n: usize| -> Vec<(Looked, bool)> {
         let mut f = Frame::new(n);
         let numbered = f.scene.entities.rows_version();
         let mut out = Vec::new();
-        let mut look = |f: &mut Frame| {
-            out.push(f.frame());
+        let mut look = |f: &mut Frame, light: bool| {
+            out.push((f.frame(), light));
             // (A soldier's step is looked for in the frame after it came.)
             f.frame();
             assert_eq!(f.frame(), STILL);
         };
         for kind in 0..8 {
-            let last = f.ed.world.things.len() - 8 + kind;
-            let rec = f.ed.world.thing_record(last);
+            let last = n * n * 8 - 8;
+            let is_light = |f: &Frame, row: usize| &*f.ed.world.things.kind[row] == "light";
+            let (rec, light) = (f.ed.world.thing_record(last), is_light(&f, last));
             let new = f.ed.world.add_thing_record(&rec);
-            look(&mut f);
+            look(&mut f, light);
             f.ed.world.remove_thing(new);
-            look(&mut f);
+            look(&mut f, light);
             // The first room's, which the camera and the lamp are in; put
-            // last again, so that the next is where it was.
-            let old = f.thing(0);
+            // last again, so that both ends have the next kind.
+            let (old, light) = (f.thing(0), is_light(&f, 0));
+            assert_eq!(light, kind < 2);
             let rec = f.ed.world.remove_thing(old).unwrap();
-            look(&mut f);
+            look(&mut f, light);
             f.ed.world.add_thing_record(&rec);
-            look(&mut f);
+            look(&mut f, light);
         }
         let t = &f.scene.entities;
         assert_eq!(t.rows_version(), numbered, "no row was numbered anew");
@@ -336,14 +339,20 @@ fn one_coming_and_one_going_cost_the_same_on_a_larger_map() {
         out
     };
     let (small, large) = (run(3), run(9));
-    for (i, (a, b)) in small.iter().zip(&large).enumerate() {
+    for (i, ((a, light), (b, same))) in small.iter().zip(&large).enumerate() {
         println!("{i}: {a:?}\n   {b:?}");
+        assert_eq!(light, same);
         assert!(a.table <= 1, "step {i}: {a:?}");
         // (The run of drums is laid out whole when one joins or leaves it; a
-        // light, the first two of a room, is held against the lit pick-ups.)
+        // light is held against the lit pick-ups.
+        // The first room's lamp has the shadow map: as it goes, and as it is
+        // back, another lamp takes that, and finds its casters by cell.)
+        let taken = i == 2 || i == 3;
+        assert_eq!(a.faces == 6, taken, "step {i}: a lamp takes the map");
         let but = |l: &Looked| Looked {
             models: 0,
-            sprites: if i < 8 { 0 } else { l.sprites },
+            sprites: if *light { 0 } else { l.sprites },
+            casters: if taken { 0 } else { l.casters },
             ..l.clone()
         };
         assert_eq!(but(a), but(b), "step {i}");
