@@ -1840,6 +1840,7 @@ impl PlaySession {
         self.gameplay.carried(parts!(self, world));
         self.follow_models(world);
         self.carry_portals(world);
+        self.make_aboard(world);
         if self.props.movers_loaded {
             let movers = &self.gameplay.state.movers;
             self.props.movers_put(&self.grid, movers);

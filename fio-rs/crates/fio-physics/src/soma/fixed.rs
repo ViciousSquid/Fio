@@ -168,7 +168,7 @@ impl Soma {
             out.extend((0..n).filter(|&i| s.rows.moves[i] && s.rows.awake[i]));
         };
         moving(self, &mut sc.moving);
-        if self.wake_on_brushes(&sc.moving) {
+        if self.wake_on_brushes(grid, field, &sc.moving) {
             moving(self, &mut sc.moving);
         }
         if sc.moving.is_empty() || !(dt > 0.0) {

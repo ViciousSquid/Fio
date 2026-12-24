@@ -826,18 +826,24 @@ the lift goes up through it, and one awake is left behind by a train. In Rust
   holds on is friction's matter.
 * A load carries nothing: movers and bodies are where the save has them.
 
+* In a Big World a body whose cell nobody has come near is not made yet
+  (`fio_sim::approach`). As a mover leaves its authored place, those over it
+  are made, and go with it as if they had been there since Play began.
+
 With no body on or against a mover, play is as before to the bit (every map
-that ships). Two recordings from Python have Python's behaviour in them and
-now differ; they have not been changed:
+that ships). Two recordings from Python hold its behaviour and are left as they
+are; the tests list the bodies in them that ride, with where they have to be
+instead, and compare all the rest to the end:
 
 * `play_inputs`, `stands_on_meshes`: the drum `on_riding` falls on a table
   that rides a lift. In Python it falls asleep at a height of 145 and the
   table goes on through it to 192 and back; here it goes up and down with the
-  table. The drum `on_wheel`, on a table that turns, turns with it. Nothing
-  else in the recording differs.
-* `io_table`, `playing/ridden`: the body `Bd` comes down on a train. In Python
-  it stays behind at x = 600, here it goes along, and comes to rest (`OnRest`)
-  8 ticks sooner.
+  table, 20.7 over it, and rests 12 ticks sooner. The drum `on_wheel`, on a
+  table that turns at 30 degrees a second, turns with it.
+* `io_table`, `playing/ridden`: the body `bd` comes down on a train. In Python
+  it stays behind at x = 600 and falls to the floor; here it goes along. It
+  comes to rest (`OnRest`) sooner, and what that sets off comes as long after
+  it as in Python.
 
 ## Small differences (Rust-only)
 

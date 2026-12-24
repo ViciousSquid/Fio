@@ -705,6 +705,81 @@ fn a_lift_far_away_has_its_crates_on_it() {
     there(&p);
 }
 
+/// The same where a volume pulls up: they hang under it.
+#[test]
+fn a_lift_far_away_under_a_gravity_volume_has_its_crates_on_it() {
+    let far = lift([FAR, 8.0, 300.0], [0, -1, 0], 300.0, 100.0, "");
+    let pull = r#","is_gravity_volume":true,"gravity_direction":"up","gravity_strength":1.0,"gravity_enabled":true"#;
+    let chamber = brush("chamber", [FAR, 0.0, 300.0], [1200.0; 3], pull);
+    let things = [
+        a_crate("crate", [FAR, -16.0, 300.0]),
+        a_crate("over", [FAR, -32.0, 300.0]),
+        thing("BigWorld", "Big", [0.0; 3], RADII),
+    ];
+    let mut p = play(&[far, chamber], &things);
+    p.run(10);
+    p.tell("lift", "Open");
+    p.rides(&["crate", "over"], 100, 100.0);
+    p.put([FAR + 300.0, -200.0, 300.0]);
+    p.rides(&["crate", "over"], 60, 100.0);
+    assert!(p.s.props.row_of(p.handle("crate")).is_some());
+}
+
+/// The bodies of a far cell are not made as Play starts. Those on a train
+/// are when it leaves, and go with it exactly as if they had been there.
+#[test]
+fn bodies_yet_to_be_made_go_with_their_train() {
+    let mut p = far_train(-FAR, 3000.0);
+    assert_eq!(p.s.unmade().1, 4);
+    let mut all = far_train(-FAR, 3000.0);
+    all.s.make_everything(&mut all.w);
+    assert_eq!(all.s.unmade().1, 0);
+    let mut near = 0;
+    for t in 0..700 {
+        if t == 20 {
+            assert_eq!(p.s.unmade().1, 4, "the train stands");
+            p.tell("lift", "Open");
+            all.tell("lift", "Open");
+        }
+        p.run(1);
+        all.run(1);
+        assert_eq!(state(&p), state(&all), "tick {t}");
+        near += usize::from(p.s.props.row_of(p.handle("a")).is_some());
+    }
+    assert_eq!(p.s.unmade().1, 0);
+    assert!(near > 100, "{near} ticks near");
+}
+
+/// A mover comes to where a body is yet to be made, and stands under it. Once
+/// that is there, it goes on with the mover.
+#[test]
+fn a_mover_that_comes_to_bodies_yet_to_be_made_takes_them_on() {
+    let train = lift([0.0, 0.0, 300.0], [1, 0, 0], FAR, 3000.0, "");
+    let rock = brush("rock", [FAR, -300.0, 0.0], [64.0; 3], "");
+    let there = |id: &str, y: f64| a_crate(id, [FAR, y, 300.0]);
+    let things = [
+        there("crate", 8.0),
+        there("over", 24.0),
+        thing("BigWorld", "Big", [0.0; 3], RADII),
+    ];
+    let mut p = play(&[train, rock], &things);
+    p.run(10);
+    p.tell("lift", "Open");
+    while p.mover("lift")[0] < FAR {
+        p.run(1);
+    }
+    p.tell("lift", "Stop");
+    p.run(10);
+    assert_eq!(p.s.unmade().1, 2, "nobody has been near");
+    let at = p.mover("lift")[0];
+    assert!((at - FAR).abs() < 5.0);
+    p.put([FAR, 200.0, 0.0]);
+    p.run(60);
+    assert!(p.s.unmade().1 == 0 && p.asleep("crate") && p.asleep("over"));
+    p.tell("lift", "Close");
+    p.rides(&["crate", "over"], 40, 3000.0);
+}
+
 /// Everything there is to know of the bodies, to the bit.
 fn state(p: &Play) -> Vec<u64> {
     let mut out = Vec::new();
@@ -729,6 +804,7 @@ fn the_same_on_any_number_of_cores_and_with_far_cells_on_the_disk() {
             if disk {
                 p.on_disk("train");
             }
+            assert_eq!(p.s.unmade().1, 4);
             p.tell("lift", "Open");
             let mut all = Vec::new();
             for _ in 0..60 {

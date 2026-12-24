@@ -145,6 +145,20 @@ impl Soma {
         (pull >= ZERO_G_PULL).then_some(up)
     }
 
+    /// Each of `rows`, of the parked, has its own gravity read. (For this
+    /// alone: it is asked anew when it is back.)
+    fn ask_parked_gravity(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        rows: &[usize],
+    ) {
+        self.gravity_ready(grid, field, rows);
+        for &row in rows {
+            self.gravity_known[row] = false;
+        }
+    }
+
     /// What the mover on its way `m` is to row `i`.
     fn meets(
         &self,
@@ -209,8 +223,10 @@ impl Soma {
     /// Those of the bodies near the box `on` that stand on it, and are not
     /// taken yet, to the end of the list, as `like` that one goes. (`&mut`:
     /// the grid of the boxes.)
+    #[allow(clippy::too_many_arguments)]
     fn what_stands_on(
         &mut self,
+        (grid, field): (&SpatialGrid, Option<&GravityVolumes>),
         parked: bool,
         on: Box3,
         like: Goes,
@@ -224,6 +240,11 @@ impl Soma {
             on.1.map(|v| v + REACH),
             &mut sc.near,
         );
+        if parked {
+            self.ask_parked_gravity(grid, field, &sc.near);
+        } else {
+            self.gravity_ready(grid, field, &sc.near);
+        }
         for &row in &sc.near {
             let body = Body { parked, row };
             let goes = self.may_go(row)
@@ -460,6 +481,8 @@ impl Soma {
         if let Some(stash) = stash {
             sc.near.clear();
             stash.rows_near(lo, hi, &mut sc.near);
+            stash.gravity = gravity;
+            stash.ask_parked_gravity(grid, field, &sc.near);
             for k in 0..sc.near.len() {
                 let row = sc.near[k];
                 let body = Body { parked: true, row };
@@ -481,9 +504,9 @@ impl Soma {
                 (Some(s), true) => s.world_box(like.body.row),
                 _ => self.world_box(like.body.row),
             };
-            self.what_stands_on(false, on, like, gravity, &mut |_| true, sc);
+            self.what_stands_on((grid, field), false, on, like, gravity, &mut |_| true, sc);
             if let Some(s) = stash {
-                s.what_stands_on(true, on, like, gravity, parked_may, sc);
+                s.what_stands_on((grid, field), true, on, like, gravity, parked_may, sc);
             }
         }
         any
@@ -586,7 +609,12 @@ impl Soma {
     /// one is woken, and what sleeps on that. (What it rests on is known of
     /// a body that came to rest in Play; of one that was at rest when Play
     /// began, or came back from the stash, it is not.) Whether any was.
-    pub(crate) fn wake_on_brushes(&mut self, moving: &[usize]) -> bool {
+    pub(crate) fn wake_on_brushes(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        moving: &[usize],
+    ) -> bool {
         let goes = |s: &Soma, i: usize| {
             s.brush[i]
                 && s.solid[i]
@@ -617,7 +645,15 @@ impl Soma {
             let on = self.world_box(like.body.row);
             at += 1;
             let from = sc.goes.len();
-            self.what_stands_on(false, on, like, gravity, &mut |_| true, &mut sc);
+            self.what_stands_on(
+                (grid, field),
+                false,
+                on,
+                like,
+                gravity,
+                &mut |_| true,
+                &mut sc,
+            );
             // (Those awake look after themselves.)
             let mut k = from;
             while k < sc.goes.len() {
@@ -651,6 +687,7 @@ mod tests {
     #[test]
     #[ignore]
     fn brushes_among_the_awake_timed() {
+        let grid = SpatialGrid::new();
         println!("awake | wake_on_brushes");
         for n in [10usize, 100, 1000, 5000] {
             let mut s = Soma::new();
@@ -664,7 +701,7 @@ mod tests {
                 .map(|_| {
                     let t = std::time::Instant::now();
                     for _ in 0..100 {
-                        let woke = s.wake_on_brushes(std::hint::black_box(&all));
+                        let woke = s.wake_on_brushes(&grid, None, std::hint::black_box(&all));
                         assert!(!std::hint::black_box(woke));
                     }
                     t.elapsed().as_secs_f64() * 1e9 / 100.0
