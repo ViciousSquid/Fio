@@ -1,0 +1,26 @@
+--- 2026-12-24T08:15:56 ---
+thread 'main' panicked at crates/fio-app/src/main.rs:2499:55:
+event loop: Os(OsError { line: 765, file: "/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/src/platform_impl/linux/mod.rs", error: Misc("neither WAYLAND_DISPLAY nor WAYLAND_SOCKET nor DISPLAY is set.") })
+   0: fio_app::crash_log::install::{closure#0}
+   1: std::panicking::panic_with_hook
+   2: std::panicking::panic_handler::{closure#0}
+   3: std::sys::backtrace::__rust_end_short_backtrace::<std::panicking::panic_handler::{closure#0}, !>
+   4: __rustc::rust_begin_unwind
+   5: core::panicking::panic_fmt
+   6: core::result::unwrap_failed
+   7: <core::result::Result<winit::event_loop::EventLoop<()>, winit::error::EventLoopError>>::expect
+   8: fio_app::main::{closure#9}
+   9: <bool>::then::<winit::event_loop::EventLoop<()>, fio_app::main::{closure#9}>
+  10: fio_app::main
+  11: <fn() as core::ops::function::FnOnce<()>>::call_once
+  12: std::sys::backtrace::__rust_begin_short_backtrace::<fn(), ()>
+  13: std::rt::lang_start::<()>::{closure#0}
+  14: std::rt::lang_start_internal
+  15: std::rt::lang_start::<()>
+  16: main
+  17: __libc_start_call_main
+             at ./csu/../sysdeps/nptl/libc_start_call_main.h:58:16
+  18: __libc_start_main_impl
+             at ./csu/../csu/libc-start.c:360:3
+  19: _start
+

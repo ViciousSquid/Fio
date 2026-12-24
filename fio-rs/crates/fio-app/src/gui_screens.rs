@@ -260,6 +260,9 @@ pub struct GuiScreens {
     /// The screens with GIFs on them, and whether one in view plays.
     films: Films,
     pub animating: bool,
+    /// Where the editor last looked from, once nothing was left to do there:
+    /// until something changes there is nothing to look at.
+    settled: Option<([f64; 3], Option<[f64; 3]>, f64)>,
     /// Which showing of a full image each screen is at, and when it began.
     began: HashMap<PictureKey, (i64, f64)>,
     /// Pictures no screen shows any more, for the renderer to free.
@@ -280,6 +283,7 @@ impl GuiScreens {
         GuiScreens {
             films: Films::new(baker.sharing()),
             animating: false,
+            settled: None,
             began: HashMap::new(),
             eye2: None,
             brush_cursor: None,
@@ -485,7 +489,7 @@ impl GuiScreens {
     /// table, brought up to date for this frame (before [`sync`](Self::sync)).
     pub fn pose(&mut self, world: &World, table: &fio_sim::entity_table::EntityTable) {
         let things = &world.things;
-        if table.count() != things.len() {
+        if table.len() != things.len() {
             self.poses.clear();
             self.poses_seen = None;
             return;
@@ -495,7 +499,9 @@ impl GuiScreens {
             return;
         }
         let mut look = |row: usize| {
-            let slot = things.handle(row).slot;
+            let Some(slot) = table.handle(row).map(|h| h.slot) else {
+                return;
+            };
             if !self.carriers.contains_key(&Slot::Thing(slot)) {
                 return;
             }
@@ -508,7 +514,7 @@ impl GuiScreens {
         };
         match self.poses_seen.and_then(|seen| table.changes_since(seen)) {
             Some(rows) => rows.iter().for_each(|&r| look(r as usize)),
-            None => (0..things.len()).for_each(look),
+            None => (0..table.count()).for_each(look),
         }
         self.poses_seen = Some(version);
     }
@@ -699,6 +705,10 @@ impl GuiScreens {
                     .map(|r| r as &dyn fio_physics::MoverRuntime),
             )
         };
+        let place = (eye, self.eye2, near);
+        if !play && !changed && self.settled == Some(place) {
+            return;
+        }
         let world: &World = world;
         let clock = now;
         let board_eye = eye;
@@ -871,6 +881,7 @@ impl GuiScreens {
             baked_any = true;
         }
         self.animating = false;
+        let mut all_baked = true;
         for i in order {
             let w = &list[i];
             // A full image's GIF plays from when it was shown (or from when
@@ -916,6 +927,7 @@ impl GuiScreens {
                 continue;
             }
             if baked_any && started.elapsed() >= BAKE_BUDGET {
+                all_baked = false;
                 break;
             }
             let pictures = Arc::new(self.baker.pictures(&w.layout, &w.views, false));
@@ -1082,6 +1094,8 @@ impl GuiScreens {
             self.draws = draws;
             self.version += 1;
         }
+        let done = !play && all_baked && !self.animating && self.films.idle();
+        self.settled = done.then_some(place);
     }
 }
 

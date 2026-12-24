@@ -10,7 +10,7 @@
 //! name; a group is a line to every member. The names, ids and links of an
 //! object are read from its record once and read again when the World's
 //! journal names it; the links are matched up again only when one of those
-//! changed. An object that merely moved keeps its links: only their ends do.
+//! changed that a link was looked for by. An object that merely moved keeps its links: only their ends do.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,7 +18,7 @@ use fio_json::{Map, Value};
 use fio_logic::connection::OutputConnection;
 use fio_logic::groups::{Visgroup, GROUP_KEY};
 use fio_logic::pystr::{py_str, py_strip};
-use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
+use fio_world::journal::{Cursor, Drained, ALL, MOVED, VISIBILITY};
 use fio_world::{Handle, ObjectRef, World};
 
 /// What a link stands for; how it looks follows from it.
@@ -82,7 +82,15 @@ pub struct Links {
     groups_seen: Option<u64>,
     /// Every link, in the World's order of their sources (brushes first).
     pub links: Vec<Link>,
-    ends: HashSet<ObjectRef>,
+    /// The slots of the links' ends: whether a brush's, which.
+    ends: HashSet<(bool, u32)>,
+    /// Every name and id a link was looked for by: nothing else an object is
+    /// called makes, moves or ends one.
+    sought: HashSet<Box<str>>,
+    /// The ends that moved, since [`Links::take_moved`].
+    moved: HashSet<(bool, u32)>,
+    /// How often the links were matched up.
+    pub resolved: usize,
     /// Moves when `links` changes, or an end of one moves.
     pub version: u64,
 }
@@ -202,6 +210,14 @@ fn thing_entry(kind: &str, p: &Map, io: &[Value], gen: u32) -> Entry {
     e
 }
 
+/// Whether an object is a brush, and its slot.
+pub(crate) fn end_of(o: ObjectRef) -> (bool, u32) {
+    match o {
+        ObjectRef::Brush(h) => (true, h.slot),
+        ObjectRef::Thing(h) => (false, h.slot),
+    }
+}
+
 /// The World's names, ids and groups, as the runtime's caches hold them.
 struct Finder<'a> {
     /// Brushes, then things, in the World's order.
@@ -260,7 +276,8 @@ impl Links {
     /// visgroups may have changed.
     pub fn sync(&mut self, world: &mut World, groups: u64) -> bool {
         let mut full = false;
-        let (mut stale, mut moved) = (self.groups_seen != Some(groups), false);
+        let mut stale = self.groups_seen != Some(groups);
+        let mut moved = false;
         self.groups_seen = Some(groups);
         let (b, t) = match self.cursors {
             None => {
@@ -304,7 +321,7 @@ impl Links {
             file(&mut self.things, read);
             stale = true;
         }
-        for (slot, _) in b {
+        for (slot, what) in b {
             let now = world.brushes.slot_row(slot).map(|r| {
                 brush_entry(
                     &world.brushes.records[r],
@@ -312,22 +329,22 @@ impl Links {
                     &world.brushes.ids[r],
                 )
             });
-            stale |= put(&mut self.brushes, slot, now);
-            moved |= self
-                .ends
-                .iter()
-                .any(|o| matches!(o, ObjectRef::Brush(h) if h.slot == slot));
+            stale |= put(&mut self.brushes, slot, now, &self.sought);
+            if what & MOVED != 0 && self.ends.contains(&(true, slot)) {
+                self.moved.insert((true, slot));
+                moved = true;
+            }
         }
-        for (slot, _) in t {
+        for (slot, what) in t {
             let w = &world.things;
             let now = w
                 .slot_row(slot)
                 .map(|r| thing_entry(&w.kind[r], &w.props[r], &w.io[r], w.handle(r).gen));
-            stale |= put(&mut self.things, slot, now);
-            moved |= self
-                .ends
-                .iter()
-                .any(|o| matches!(o, ObjectRef::Thing(h) if h.slot == slot));
+            stale |= put(&mut self.things, slot, now, &self.sought);
+            if what & MOVED != 0 && self.ends.contains(&(false, slot)) {
+                self.moved.insert((false, slot));
+                moved = true;
+            }
         }
         if stale {
             self.resolve(world);
@@ -381,8 +398,37 @@ impl Links {
                 }
             }
         }
-        self.ends = links.iter().flat_map(|l| [l.from, l.to]).collect();
+        // What `Finder::targets` and the maps above were asked for: a
+        // visgroup that is sought is sought by its members' ids.
+        let mut sought: HashSet<Box<str>> = HashSet::new();
+        for w in f.objects.iter().flat_map(|(_, e)| &e.wants) {
+            match w {
+                Want::Io(id, name, _) => {
+                    sought.extend([id.clone(), name.clone(), py_strip(name).into()])
+                }
+                Want::Node(n, _) | Want::Nav(n) | Want::Portal(n) => {
+                    sought.insert(n.clone());
+                }
+            }
+        }
+        for g in &groups {
+            if sought.contains(&*g.id) || sought.contains(&*g.name) {
+                sought.extend(g.ids.iter().map(|id| (&**id).into()));
+            }
+        }
+        sought.remove("");
+        self.ends = links
+            .iter()
+            .flat_map(|l| [end_of(l.from), end_of(l.to)])
+            .collect();
+        self.sought = sought;
         self.links = links;
+        self.resolved += 1;
+    }
+
+    /// The ends that have moved since this was last asked ([`end_of`]).
+    pub(crate) fn take_moved(&mut self) -> HashSet<(bool, u32)> {
+        std::mem::take(&mut self.moved)
     }
 
     fn finder<'a>(&'a self, world: &World, visgroups: &'a [Visgroup]) -> Finder<'a> {
@@ -551,19 +597,45 @@ pub fn wires_of(world: &World, target: ObjectRef) -> Vec<Wire> {
 fn file(table: &mut Vec<Option<Entry>>, read: Vec<(u32, Entry)>) {
     table.clear();
     for (slot, e) in read {
-        put(table, slot, Some(e));
+        hold(table, slot, Some(e));
     }
 }
 
-/// Whether that changed what the matching reads.
-fn put(table: &mut Vec<Option<Entry>>, slot: u32, now: Option<Entry>) -> bool {
+fn hold(table: &mut Vec<Option<Entry>>, slot: u32, now: Option<Entry>) -> Option<Entry> {
     let s = slot as usize;
     if table.len() <= s {
         table.resize(s + 1, None);
     }
-    let changed = table[s] != now;
-    table[s] = now;
-    changed
+    std::mem::replace(&mut table[s], now)
+}
+
+/// Whether that may make, move or end a link: one of its own, or of an
+/// object `sought` by the name, id or group it had or has now.
+fn put(
+    table: &mut Vec<Option<Entry>>,
+    slot: u32,
+    now: Option<Entry>,
+    sought: &HashSet<Box<str>>,
+) -> bool {
+    let old = hold(table, slot, now);
+    match (&old, &table[slot as usize]) {
+        (Some(a), Some(b)) if a.gen == b.gen => {
+            let is = |e: &Entry| (e.node, e.nav, e.portal);
+            let called = |a: &str, b: &str| a != b && (sought.contains(a) || sought.contains(b));
+            a.wants != b.wants
+                || (is(a) != is(b) && sought.contains(&b.name))
+                || called(&a.name, &b.name)
+                || called(&a.id, &b.id)
+                || called(&a.group, &b.group)
+        }
+        // One came, or went, or both.
+        (a, b) => [a, b].into_iter().flatten().any(|e| {
+            !e.wants.is_empty()
+                || [&e.name, &e.id, &e.group]
+                    .iter()
+                    .any(|n| sought.contains(*n))
+        }),
+    }
 }
 
 /// Where a link's end is: the object's position.

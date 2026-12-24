@@ -173,6 +173,7 @@ impl App {
     /// round it, and what it shows asked for.
     pub(crate) fn show_first(&mut self) {
         let eye = self.cam.pos.map(f64::from);
+        fio_sim::model_cache::want(&fio_sim::model_cache::Want::of_world(&self.ed.world));
         self.editor_stream
             .frame(&mut self.ed.world, &fio_geometry::GeoCache::new(), eye);
         self.scene.set_editing(true);

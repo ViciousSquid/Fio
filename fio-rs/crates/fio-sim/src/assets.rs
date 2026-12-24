@@ -174,6 +174,15 @@ pub enum Stamp {
     },
 }
 
+impl Stamp {
+    /// The asset's size in bytes.
+    pub fn size(&self) -> u64 {
+        match self {
+            Stamp::File { size, .. } | Stamp::Member { size, .. } => *size,
+        }
+    }
+}
+
 /// The project's assets (`<root>/assets`).
 pub struct Assets {
     root: PathBuf,

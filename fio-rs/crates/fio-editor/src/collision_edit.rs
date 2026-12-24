@@ -62,27 +62,37 @@ pub fn pieces_of(w: &World, id: &str) -> Vec<Handle> {
     if id.is_empty() {
         return Vec::new();
     }
-    (0..w.brushes.len())
+    pieces(w)
         .filter(|&r| cf::is_piece(&w.brushes.records[r], Some(id)))
         .map(|r| w.brushes.handle(r))
         .collect()
+}
+
+/// The rows of the brushes that are pieces of any Prop.
+fn pieces(w: &World) -> impl Iterator<Item = usize> + '_ {
+    let flags = w.brushes.flags.iter().enumerate();
+    flags
+        .filter(|(_, f)| *f & fio_world::store::brush_flags::PIECE != 0)
+        .map(|(r, _)| r)
 }
 
 /// The ids of the Props whose collision is being edited (the build of the
 /// model collision skips a Simplified Prop among them: its pieces collide
 /// instead).
 pub fn edited_props(w: &World) -> HashSet<String> {
-    w.brushes
-        .records
-        .iter()
-        .filter_map(|b| b.get(PIECE_KEY).filter(|v| v.truthy()).map(fio_logic_str))
+    pieces(w)
+        .filter_map(|r| w.brushes.records[r].get(PIECE_KEY).map(fio_logic_str))
         .collect()
 }
 
 /// `owner_of(brush)`: the Prop whose collision the brush is a piece of.
 pub fn owner_of(w: &World, brush: &Map) -> Option<Handle> {
-    let key = brush.get(PIECE_KEY).filter(|v| v.truthy()).map(fio_logic_str)?;
-    (0..w.things.len()).find(|&r| prop_id(&w.things.props[r]) == key).map(|r| w.things.handle(r))
+    let key = brush
+        .get(PIECE_KEY)
+        .filter(|v| v.truthy())
+        .map(fio_logic_str)?;
+    let row = w.things.ids.iter().position(|id| **id == *key);
+    row.map(|r| w.things.handle(r))
 }
 
 /// `save_pieces`' names: the collision file of the model at `resolved`
@@ -97,7 +107,9 @@ pub fn collision_file_of(resolved: &str) -> (String, String) {
 impl Editor {
     /// `editing_pieces(thing)`.
     pub fn collision_pieces(&self, thing: Handle) -> Vec<Handle> {
-        let Some(r) = self.world.things.row(thing) else { return Vec::new() };
+        let Some(r) = self.world.things.row(thing) else {
+            return Vec::new();
+        };
         pieces_of(&self.world, &prop_id(&self.world.things.props[r]))
     }
 
@@ -106,7 +118,9 @@ impl Editor {
     /// model's space (`_start_pieces`); when its pieces are already in the
     /// scene they are selected instead.
     pub fn collision_edit(&mut self, thing: Handle, pieces: &[Vec<[f64; 3]>]) -> Note {
-        let Some(r) = self.world.things.row(thing) else { return Note::Quiet };
+        let Some(r) = self.world.things.row(thing) else {
+            return Note::Quiet;
+        };
         let props = self.world.things.props[r].clone();
         if !props.get("model_path").is_some_and(Value::truthy) {
             return Note::Error("Only a Prop showing a model has collision to edit".into());
@@ -137,7 +151,13 @@ impl Editor {
         let mut brushes: Vec<Map> = pieces
             .iter()
             .enumerate()
-            .filter_map(|(i, piece)| cf::piece_brush(&frame.to_world(piece), &id, Some(&format!("{label} collision {}", i + 1))))
+            .filter_map(|(i, piece)| {
+                cf::piece_brush(
+                    &frame.to_world(piece),
+                    &id,
+                    Some(&format!("{label} collision {}", i + 1)),
+                )
+            })
             .collect();
         if brushes.is_empty() {
             return Note::Error("This model's collision could not be made into brushes".into());
@@ -168,7 +188,13 @@ impl Editor {
     /// `save(thing)`: the pieces into the model's collision file (`rel`
     /// under `root`, the model's base name `model_name` in it), then out of
     /// the scene, as one undo step.
-    pub fn collision_save(&mut self, thing: Handle, root: &Path, rel: &str, model_name: &str) -> Note {
+    pub fn collision_save(
+        &mut self,
+        thing: Handle,
+        root: &Path,
+        rel: &str,
+        model_name: &str,
+    ) -> Note {
         let brushes = self.collision_pieces(thing);
         if brushes.is_empty() {
             return Note::Error("No collision is being edited for this model".into());
@@ -181,7 +207,10 @@ impl Editor {
             return Note::Error(format!("Could not save the collision file: {e}"));
         }
         self.remove_pieces(thing, &brushes, "Save Collision");
-        Note::Success(format!("Saved collision ({} piece(s)): {rel}", pieces.len()))
+        Note::Success(format!(
+            "Saved collision ({} piece(s)): {rel}",
+            pieces.len()
+        ))
     }
 
     /// `brushes_to_pieces(editing_pieces(thing), thing)`: what Save would
@@ -191,8 +220,11 @@ impl Editor {
         let brushes = self.collision_pieces(thing);
         let p = self.world.things.pos[r];
         let frame = PropFrame::of([p.x, p.y, p.z], &self.world.things.props[r]);
-        let recs: Vec<&Map> =
-            brushes.iter().filter_map(|&h| self.world.brushes.row(h)).map(|r| &self.world.brushes.records[r]).collect();
+        let recs: Vec<&Map> = brushes
+            .iter()
+            .filter_map(|&h| self.world.brushes.row(h))
+            .map(|r| &self.world.brushes.records[r])
+            .collect();
         let pieces = cf::brushes_to_pieces(&recs, &frame, &fio_geometry::brush::Solve);
         (!pieces.is_empty()).then_some(pieces)
     }
@@ -210,9 +242,8 @@ impl Editor {
     /// `_remove`: the pieces out, the Prop selected, one step.
     fn remove_pieces(&mut self, thing: Handle, brushes: &[Handle], label: &str) {
         self.begin(label);
-        for &h in brushes {
-            self.remove_obj(ObjectRef::Brush(h));
-        }
+        let pieces: Vec<ObjectRef> = brushes.iter().map(|&h| ObjectRef::Brush(h)).collect();
+        self.remove_objs(&pieces);
         self.set_selection([ObjectRef::Thing(thing)]);
         self.commit();
     }

@@ -410,7 +410,7 @@ fn what_is_carried_does_not_slide() {
     for (kind, rider) in &riders {
         let make = || {
             let mut g = Game::new(world(&[LIFT], &[rider]));
-            // (One asleep is not carried: the lift goes up through it.)
+            // (Awake here; asleep: `sleepers_do_not_sink_into_a_fast_lift`.)
             g.s.props.soma.controls.sleep_enabled = false;
             if !g.s.props.soma.is_empty() {
                 g.s.props.soma.wake(0, None);
@@ -748,5 +748,32 @@ fn many(z: i32) {
             "a tick: {name} {:.4} ms",
             spent.get(name).unwrap_or(&f64::NAN) / ticks
         );
+    }
+}
+
+/// Two crates that sleep on a lift, one on the other, are drawn as far over
+/// the drawn lift as they lie, however fast it goes.
+#[test]
+fn sleepers_do_not_sink_into_a_fast_lift() {
+    for speed in [120, 600] {
+        let lift = LIFT.replace(":120,", &format!(":{speed},"));
+        let more = r#","physics_enabled":true,"no_collision":false"#;
+        let crates = [("a", 64.0), ("b", 96.0)].map(|(id, y)| {
+            prop(&format!("[600,{y:?},0]"), more).replace(r#""p""#, &format!(r#""{id}""#))
+        });
+        let mut g = Game::new(world(&[&lift], &[&crates[0], &crates[1]]));
+        g.settle(200);
+        assert_eq!(g.s.props.soma.rows.awake, [false, false]);
+        g.s.fire_input(&mut g.w, "lift", "Open", "");
+        g.settle(60);
+        let y = g.brush(1).centre[1];
+        for frame in 0..200 {
+            g.frame(1.0 / 144.0);
+            for (id, over) in [("a", 24.0), ("b", 56.0)] {
+                let d = g.at(thing(&g.w, id))[1] - g.brush(1).centre[1];
+                assert!((d - over).abs() < 0.01, "{speed}, {frame}: {id} at {d}");
+            }
+        }
+        assert!(g.brush(1).centre[1] - y > speed as f64, "it went");
     }
 }

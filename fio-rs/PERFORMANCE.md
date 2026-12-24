@@ -411,6 +411,14 @@ What a mapper or player sees differently after the fixes is listed in
 
 ## Kept changes
 
+### The tick's stages go over what is awake (2026-12-24)
+
+Timers, delayed inputs, doors and movers, what is carried, lights, Effects and
+explosives, cutscenes, looping sounds. What each went over and goes over now,
+the times and what is left: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The stages between
+the player and the physics". 38 maps played by three scripts for 1,800 ticks
+(`play_digest`), at 1 and at 8 workers, are to the last bit what they were.
+
 ### Data layout, and monsters by tier (2026-12-24)
 
 What was changed and why: [DATA_LAYOUT.md](DATA_LAYOUT.md). Same container as
@@ -521,6 +529,73 @@ bodies to the last bit). What was changed and which loops remain:
 DATA_LAYOUT.md, "Bodies at rest".
 
 Not measured: whole-program memory, file loading, and anything drawn.
+
+### The editor over a large map (2026-12-24)
+
+Editor code that went through every object of the map to act on a few of
+them. Same container (4 cores, software graphics), `Office_1970s` (9,406
+brushes, 10,165 things), release builds without LTO,
+the middle of three runs. The whole window is laid out by egui with no window
+and no renderer behind it, so **nothing drawn is in these figures**. ms:
+
+| A frame of the editor | Before | After |
+|---|---|---|
+| At rest; flying the camera | 0.48; 0.48 | 0.30; 0.38 |
+| Dragging a brush, each mouse move | 23.0 | 0.88 |
+| Dragging 200 things | 25.2 | 2.2 |
+| A property written | 23.7 | 0.69 |
+| The same, of the object selected | 40.6 | 1.0 |
+| The same, with the console on show | 31.1 | 0.70 |
+| The same, with a search typed in the hierarchy | 19.8 | 0.67 |
+| A name written | 32.4 | 0.69 |
+| The same, the hierarchy A to Z | 39.0 | 15 |
+| A letter typed in the hierarchy's search | 19.9 | 9.2 |
+| Another object selected | 18.8 | 2.0 |
+| A property written, `showcollision all` on | 30.8 | 4.8 to 6.2 |
+| A thing deleted, or that undone | not measured | 14 to 15 |
+
+| One call | Before | After |
+|---|---|---|
+| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.02 |
+| What a 2D click may take | 1.19 | 0.04 |
+| The nearest object of a 3D click | 0.95 | 0.10 |
+| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.24, 0.10, 0.06 |
+| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.3, 2.5, 1.5 |
+| Delete, undo, redo of 1,000 things | 140, 137, 138 | 7.0, 4.5, 5.5 |
+
+"After" is of a later sitting and has the rest of this file's work of the day in
+it, which "before" has not. The container was as quick both times: solving
+every brush, which has not changed, took 2.4 and 2.5 ms.
+
+What was done, each held by a test that makes edits at random and compares
+with everything read anew (or, for the stores, with one after another):
+
+* **The hierarchy** keeps what it reads of each object
+  (`hierarchy::Objects`) and reads again those the journals name. Only when
+  that is another is the tree built again, and a name alone is written into it.
+* **"Targeted by"** (`props::Targets`) keeps the objects that aim at something
+  and what at. It was made anew from the whole map at every command, a
+  selection among them.
+* **The console's links** (`console_text::LinkedNames`) are gathered again when
+  a name or a wire changed, not at every edit and spawn.
+* **The views' links** (`view_links`) are matched up again only when a name, id
+  or group a link was looked for by changed.
+* **The surface under a ray** goes along the bounds index's cells and stops
+  where it has met something (`BoundsIndex::along`); a prop's record is copied
+  only when the ray meets the ball round it, nearer than what it has met.
+* **Many objects removed or put back** move each column once
+  (`World::remove_brushes`, `insert_brushes_at` and their like for things).
+* **Names, groups and types** are looked up in the stores (`named`, `grouped`,
+  `of_kind`): the GUI screens' conditions, a copy's new name, the PlayerStarts
+  asked for five times an edit, what moves with a group.
+* **Picking** goes by the bounds index and dense columns; a record is opened of
+  what is hit.
+* **The 2D views' type labels** are laid out again when one, or the view, moved.
+
+Every loop that is left, and why: DATA_LAYOUT.md, "The editor's loops".
+
+`cargo test --release -p fio-app --bin fio-app editor_cost -- --ignored
+--nocapture --test-threads=1`.
 
 ### Streaming flags in columns (2026-12-24)
 
@@ -829,6 +904,60 @@ fewer instructions: each death opened the state of everyone in sight to pass ove
 those who had an enemy already. The step's own pass knows that of its rows
 (`MonsterAi::sees`): 3.9 ms, against 5.0 run beside it.
 
+### Streaming's waits (2026-12-24)
+
+What the worst ticks of Big World streaming spend their time on, and what is
+left of it. What was changed: DATA_LAYOUT.md, "Streaming's waits". Cloud
+container (4 cores), one worker, link-time optimisation off, old and new turn
+about with nothing else running; milliseconds.
+
+The office map with 800 monsters, 950 ticks, the player crossing it and falling
+out seven times (`monster_scale`, `PACE=1`), three runs each:
+
+| | Median | p99 | Worst |
+|---|---|---|---|
+| Far cells on the disk | 1.50–1.62 → 1.44–1.55 | 8.3–9.7 → 6.3–7.3 | 19.7–21.0 → 10.2–11.2 |
+| In memory | 0.82–0.84 → 0.83–0.86 | 4.9–5.1 → 5.0–5.2 | 8.1–8.4 → 7.6–7.7 |
+
+| On the disk, middle of three runs | Sum over the run | Worst tick |
+|---|---|---|
+| waiting for the disk | 29.7 → 1.3 | 7.0 → 0.4 |
+| page out | 223 → 64 | 8.3 → 0.9 |
+| body flags | 21.0 → 15.2 | 1.5 → 0.6 |
+
+The seven falls: 7.2 to 19.9 a tick → 5.8 to 8.6, none waiting for the disk.
+
+`play_digest`, 3,600 ticks (one run of each on the office map but where it says
+more, three on the old streaming map):
+
+| | Median | p99 | Worst |
+|---|---|---|---|
+| Office, in memory, rove | 0.14 → 0.15 | 1.9 → 1.1 | 6.9 → 4.0 |
+| Office, in memory, pair | 0.38 → 0.35 | 2.7 → 2.3 | 7.3 → 4.3 |
+| Office, on the disk, rove (two runs) | 0.16, 0.17 → 0.19, 0.17 | 6.0, 5.8 → 1.8, 1.6 | **12.1, 11.7 → 12.9, 8.6** |
+| Office, on the disk, pair | 0.41 → 0.40 | 6.2 → 2.7 | 36.1 → 10.5 |
+| Old streaming map, rove | 0.009–0.013 → 0.009–0.013 | **0.08–0.12 → 0.07–0.10** | 1.6–2.0 → 0.7–1.1 |
+| Old streaming map, pair | 0.016–0.024 → 0.016–0.019 | **0.10–0.15 → 0.10–0.13** | 2.1–3.2 → 0.8–1.0 |
+
+Why the p99 and the worst ticks had stood still while the mean fell: they were
+other work. An input that hid, showed or wrote to one door or mover filed the
+whole collision grid again (6 to 7 ms on the office map, 1 on the old one, 13
+to 17 times a run), and on the disk each new name was sought in every phrase
+of the map.
+
+**What did not improve.** The old map's p99, within the spread. The medians,
+and the in-memory p99 with 800 monsters: there it is loose bodies that move,
+3 to 6 ms of physics a tick. The worst tick of `rove` on the disk: a script
+puts the player down where nobody could tell, which waits 2 to 4 ms still
+(3 to 5 before), 26 times in the run.
+Many monsters' sight changing at once (5 ms in the worst tick in memory) is
+the monsters' own ("The monsters' table stands", above).
+
+Play is unchanged: 24 digests (walk, rove and pair on both maps, 1 and 4
+workers, in memory and on the disk, saves and a load among them) and the
+tick-by-tick traces of the six scenes of `monster_scale`, 1 and 4 workers, in
+memory and on the disk.
+
 ## Tried and dropped
 
 * **Fire animations decoded on every core as a map opens.** No faster on the one
@@ -875,3 +1004,45 @@ the roving tick and 30 MB *more* resident memory than keeping them in
 memory. If the Mac shows the same, is this map below the size disk paging
 is meant for, and should a map of this size keep itself in memory? That is
 a change to how a shipped map plays, so it is the owner's to make.
+
+### What the textures take (2026-12-24)
+
+Why and how: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The textures' memory". Fio's own
+count of what its arrays hold and what is allocated for them, with every texture
+loaded (`--frames 3`, which prints it), in MB. "Before" is the branch this one
+started from. Software graphics, 16 GB: **no real integrated or dedicated card
+was tried**, and what a driver adds to an array is not in the figures.
+
+| | budget | textures: used / allocated | material maps: used / allocated | shrunk: textures, maps |
+|---|---|---|---|---|
+| **Office_1970s**, Classic | before | 526 / 715 | | |
+| | 8 GB | 526 / 623 | | 0 of 400 |
+| | 2 GB | 526 / 570 | | 0 |
+| | 1 GB | 526 / 551 | | 0 |
+| | 512 MB | 510 / 511 | | 1 |
+| **Office_1970s**, Advanced | before | 526 / 715 | 611 / 899 | |
+| | 8 GB | 526 / 623 | 611 / 688 | 0, 0 |
+| | 2 GB | 526 / 560 | 611 / 644 | 0, 0 |
+| | 1 GB | 526 / 548 | 459 / 460 | 0, 9 |
+| | 512 MB | 383 / 384 | 113 / 114 | 29, 117 |
+| **_SHOWCASE**, Classic | before | 373 / 470 | | |
+| | 8 GB | 373 / 419 | | 0 of 365 |
+| | 2 GB; 1 GB; 512 MB | 373 / 403; 395; 385 | | 0 |
+| **_SHOWCASE**, Advanced | before | 373 / 470 | 65 / 88 | |
+| | 8 GB | 373 / 419 | 65 / 88 | 0, 0 |
+| | 2 GB; 1 GB; 512 MB | 373 / 399; 392; 378 | 65 / 88; 69; 66 | 0, 0 |
+
+So no shipped map comes near 4 GB, and the office is whole in Classic from about
+530 MB and in Advanced from about 1.2 GB. Where a computer has 4 GB (683 MB) it
+is as it was in Classic.
+
+The same pictures: `--view-shot` of the 38 maps (the packs' too) in both
+renderers, old against new, under 8 GB and under what this machine is given
+(2.6 GB), are the same to the byte but for `Email_Terminals_Test`. That one is
+never the same twice: seven runs of the old program differ among themselves by
+10 to 85 pixels in Classic, and from four of the new by 10 to 92. The office's and _SHOWCASE's are also the same from 1 GB up.
+
+Opening the office in Advanced has its peak of the computer's memory about 5%
+higher than before (4.3 GB against 4.2, most of it the software renderer's):
+the material maps' files are all read before the first is decoded, for their
+sizes. Under 512 MB the peak is 3.2 GB.

@@ -145,35 +145,60 @@ pub fn pick_face(
     skip: impl Fn(ObjectRef) -> bool,
 ) -> Option<(fio_world::Handle, String)> {
     let mut best: Option<(f64, fio_world::Handle, String)> = None;
-    for (r, rec) in world.brushes.records.iter().enumerate() {
-        if rec.get("hidden").is_some_and(Value::truthy) || world.brushes.is_parked(r) {
-            continue;
-        }
+    for r in 0..world.brushes.len() {
         let h = world.brushes.handle(r);
-        if skip(ObjectRef::Brush(h)) {
+        if world.brushes.hidden(r) || skip(ObjectRef::Brush(h)) {
             continue;
         }
-        let hit = if is_curve(rec) {
-            world_hit(rec, o, d, false).map(|h| (h.0, FACE_KEY.to_string()))
-        } else if brush_has_geometry(rec) {
-            let Some(c) = get_convex(rec, &Solve) else {
-                continue;
-            };
-            if !c.is_valid() {
-                continue;
-            }
-            ray_convex_face(&c, o, d, 1e-6, true).map(|(t, f)| (t, c.face(f).key()))
-        } else {
-            let b = world_box(rec, &Solve, None);
-            ray_box_entry(&b, o, d, 1e-6).map(|t| (t, box_face(o, d, t, &b).to_string()))
-        };
-        if let Some((t, key)) = hit {
+        if let Some((t, key)) = face_hit(&world.brushes.records[r], o, d) {
             if best.as_ref().is_none_or(|(bt, _, _)| t < *bt) {
                 best = Some((t, h, key));
             }
         }
     }
     best.map(|(_, h, k)| (h, k))
+}
+
+/// Where a ray enters one brush, and by which face.
+fn face_hit(rec: &fio_json::Map, o: DVec3, d: DVec3) -> Option<(f64, String)> {
+    if is_curve(rec) {
+        return world_hit(rec, o, d, false).map(|h| (h.0, FACE_KEY.to_string()));
+    }
+    if brush_has_geometry(rec) {
+        let c = get_convex(rec, &Solve).filter(|c| c.is_valid())?;
+        return ray_convex_face(&c, o, d, 1e-6, true).map(|(t, f)| (t, c.face(f).key()));
+    }
+    let b = world_box(rec, &Solve, None);
+    ray_box_entry(&b, o, d, 1e-6).map(|t| (t, box_face(o, d, t, &b).to_string()))
+}
+
+/// [`pick_face`] through the bounds index (the same answer): only along the
+/// ray, and no further than what it has met.
+pub fn pick_face_indexed(
+    world: &World,
+    idx: &mut BoundsIndex,
+    o: DVec3,
+    d: DVec3,
+    skip: impl Fn(ObjectRef) -> bool,
+) -> Option<(fio_world::Handle, String)> {
+    let mut best: Option<(f64, usize, String)> = None;
+    idx.along(o, d, |slot, (lo, hi)| {
+        let row = world.brushes.slot_row(slot);
+        let seen = row.filter(|&r| {
+            ray_meets_box(o, d, lo, hi, 0.01)
+                && !world.brushes.hidden(r)
+                && !skip(ObjectRef::Brush(world.brushes.handle(r)))
+        });
+        let hit = seen.and_then(|r| Some((r, face_hit(&world.brushes.records[r], o, d)?)));
+        if let Some((r, (t, key))) = hit {
+            let nearer = |b: &(f64, usize, String)| t < b.0 || (t == b.0 && r < b.1);
+            if best.as_ref().is_none_or(nearer) {
+                best = Some((t, r, key));
+            }
+        }
+        best.as_ref().map(|b| b.0)
+    });
+    best.map(|(_, r, k)| (world.brushes.handle(r), k))
 }
 
 /// The triangles' corners of a brush's face `key` in the world
@@ -485,7 +510,7 @@ fn thing_hit_2d(
 /// an object behind a filtered one is still found.
 pub fn pick_ray_indexed(
     world: &World,
-    idx: &BoundsIndex,
+    idx: &mut BoundsIndex,
     o: DVec3,
     d: DVec3,
     skip: impl Fn(ObjectRef) -> bool,
@@ -504,7 +529,7 @@ pub fn pick_ray_indexed(
 /// `cycle`).
 pub fn drill_ray(
     world: &World,
-    idx: &BoundsIndex,
+    idx: &mut BoundsIndex,
     o: DVec3,
     d: DVec3,
     eye: Option<(&Camera, [f64; 2])>,
@@ -520,7 +545,7 @@ pub fn drill_ray(
 /// inside are returned.
 pub fn ray_hits(
     world: &World,
-    idx: &BoundsIndex,
+    idx: &mut BoundsIndex,
     o: DVec3,
     d: DVec3,
     eye: Option<(&Camera, [f64; 2])>,
@@ -528,21 +553,24 @@ pub fn ray_hits(
     mut hit: impl FnMut(ObjectRef, f64),
 ) -> Vec<ObjectRef> {
     let mut around = Vec::new();
-    for (r, rec) in world.brushes.records.iter().enumerate() {
-        if hidden_brush(rec) || world.brushes.is_parked(r) {
-            continue;
-        }
-        let h = world.brushes.handle(r);
-        if skip(ObjectRef::Brush(h)) {
-            continue;
-        }
-        let mut inside = false;
-        if let Some((lo, hi)) = idx.bounds(h) {
-            if !ray_meets_box(o, d, lo, hi, 0.01) {
-                continue;
+    // Those whose bounds the ray meets, by row.
+    let mut near: Vec<(usize, bool)> = Vec::new();
+    idx.along(o, d, |slot, (lo, hi)| {
+        if let Some(r) = world.brushes.slot_row(slot) {
+            if ray_meets_box(o, d, lo, hi, 0.01) {
+                near.push((r, (0..3).all(|k| lo[k] <= o[k] && o[k] <= hi[k])));
             }
-            inside = (0..3).all(|k| lo[k] <= o[k] && o[k] <= hi[k]);
         }
+        None
+    });
+    near.sort_unstable();
+    for (r, inside) in near {
+        let h = world.brushes.handle(r);
+        let gone = world.brushes.hidden_itself(r) || world.brushes.locked(r);
+        if gone || world.brushes.is_parked(r) || skip(ObjectRef::Brush(h)) {
+            continue;
+        }
+        let rec = &world.brushes.records[r];
         if let Some(t) = brush_ray_entry(rec, o, d) {
             hit(ObjectRef::Brush(h), t);
         } else if inside && !is_curve(rec) && holds(rec, o) {
@@ -550,14 +578,18 @@ pub fn ray_hits(
         }
     }
     for r in 0..world.things.len() {
-        if hidden_thing(world, r)
-            || world.things.is_parked(r)
-            || skip(ObjectRef::Thing(world.things.handle(r)))
-        {
+        // (Its sphere first, for all but the two kinds with a shape.)
+        let plain = !matches!(&*world.things.kind[r], "lightvolume" | "playerstart");
+        if plain && ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS).is_none() {
+            continue;
+        }
+        let h = world.things.handle(r);
+        let gone = world.things.hidden_itself(r) || world.things.locked(r);
+        if gone || world.things.is_parked(r) || skip(ObjectRef::Thing(h)) {
             continue;
         }
         if let Some(t) = crate::marks::hit_3d(world, r, o, d, eye) {
-            hit(ObjectRef::Thing(world.things.handle(r)), t);
+            hit(ObjectRef::Thing(h), t);
         }
     }
     around
@@ -587,25 +619,24 @@ pub fn candidates_2d_indexed(
 ) -> Vec<ObjectRef> {
     let (i1, i2) = view.axes();
     let mut out = Vec::new();
-    for r in (0..world.things.len()).rev() {
-        if world.things.props[r]
-            .get("hidden")
-            .is_some_and(Value::truthy)
-            || skip(ObjectRef::Thing(world.things.handle(r)))
+    let px = tol / THING_HALF_PX;
+    for (r, q) in world.things.pos.iter().enumerate().rev() {
+        let h = world.things.handle(r);
+        if idx.may_hit(h.slot, [p[0] - q[i1], p[1] - q[i2]], px)
+            && !world.things.hidden_itself(r)
+            && !skip(ObjectRef::Thing(h))
+            && thing_hit_2d(world, shapes, r, view, p, tol)
         {
-            continue;
-        }
-        if thing_hit_2d(world, shapes, r, view, p, tol) {
-            out.push(ObjectRef::Thing(world.things.handle(r)));
+            out.push(ObjectRef::Thing(h));
         }
     }
     for r in idx.query_rows(world, view, p, p).into_iter().rev() {
-        let rec = &world.brushes.records[r];
         let h = world.brushes.handle(r);
-        if rec.get("hidden").is_some_and(Value::truthy) || skip(ObjectRef::Brush(h)) {
+        if world.brushes.hidden_itself(r) || skip(ObjectRef::Brush(h)) {
             continue;
         }
-        let (lo, hi) = idx.bounds(h).unwrap_or_else(|| brush_bounds(rec));
+        let bounds = idx.bounds(h);
+        let (lo, hi) = bounds.unwrap_or_else(|| brush_bounds(&world.brushes.records[r]));
         if lo[i1] <= p[0] && p[0] <= hi[i1] && lo[i2] <= p[1] && p[1] <= hi[i2] {
             out.push(ObjectRef::Brush(h));
         }
@@ -628,12 +659,12 @@ pub fn objects_in_rect_indexed(
     let (y0, y1) = (a[1].min(b[1]), a[1].max(b[1]));
     let mut out = Vec::new();
     for r in idx.query_rows(world, view, a, b) {
-        let rec = &world.brushes.records[r];
         let h = world.brushes.handle(r);
-        if rec.get("hidden").is_some_and(Value::truthy) || skip(ObjectRef::Brush(h)) {
+        if world.brushes.hidden_itself(r) || skip(ObjectRef::Brush(h)) {
             continue;
         }
-        let (lo, hi) = idx.bounds(h).unwrap_or_else(|| brush_bounds(rec));
+        let bounds = idx.bounds(h);
+        let (lo, hi) = bounds.unwrap_or_else(|| brush_bounds(&world.brushes.records[r]));
         let hit = if enclosed {
             lo[i1] >= x0 && hi[i1] <= x1 && lo[i2] >= y0 && hi[i2] <= y1
         } else {
@@ -643,17 +674,17 @@ pub fn objects_in_rect_indexed(
             out.push(ObjectRef::Brush(h));
         }
     }
-    for r in 0..world.things.len() {
-        if world.things.props[r]
-            .get("hidden")
-            .is_some_and(Value::truthy)
-            || skip(ObjectRef::Thing(world.things.handle(r)))
+    for (r, q) in world.things.pos.iter().enumerate() {
+        if q[i1] >= x0
+            && q[i1] <= x1
+            && q[i2] >= y0
+            && q[i2] <= y1
+            && !world.things.hidden_itself(r)
         {
-            continue;
-        }
-        let q = world.things.pos[r];
-        if q[i1] >= x0 && q[i1] <= x1 && q[i2] >= y0 && q[i2] <= y1 {
-            out.push(ObjectRef::Thing(world.things.handle(r)));
+            let o = ObjectRef::Thing(world.things.handle(r));
+            if !skip(o) {
+                out.push(o);
+            }
         }
     }
     out

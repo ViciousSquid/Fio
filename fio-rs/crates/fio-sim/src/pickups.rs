@@ -447,8 +447,7 @@ pub struct Cx<'a> {
 /// body taken through needs to be put clear of the walls at the exit.
 pub struct PortalReach<'a> {
     pub portals: &'a mut crate::portals::Portals,
-    pub movers: &'a [Handle],
-    pub doors: &'a [Handle],
+    pub moving: &'a fio_physics::Moving,
     pub meshes: &'a fio_physics::MeshWorld,
 }
 
@@ -613,6 +612,9 @@ pub struct Pickups {
     cells: PropCells,
     /// `_max_reach`.
     max_reach: f64,
+    /// The Props that reach further than [`DEFAULT_CARRY_REACH`], and how far:
+    /// all that `max_reach` has to be told of when one goes.
+    wide: Vec<(Handle, f64)>,
     /// `frozen`: the Props the console's `pick` holds where they are.
     pub frozen: crate::pick::Frozen,
     /// Tidy's receptacles and goals, while it is on (`crate::tidy`).
@@ -681,13 +683,33 @@ impl Pickups {
         self.props.clear();
         self.cells.clear();
         self.max_reach = DEFAULT_CARRY_REACH;
+        self.wide.clear();
         for r in 0..t.len() {
             if t.kinds[r].is_prop() {
                 let h = t.handle(r);
                 self.props.push(h);
                 self.cells.file(h, t.pos[r].x, t.pos[r].z);
-                self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
+                self.reach_of(h, &t.props[r]);
             }
+        }
+    }
+
+    /// How far the Prop `h` of these properties may be reached from.
+    fn reach_of(&mut self, h: Handle, p: &Map) {
+        let reach = interaction_reach(p);
+        if reach > DEFAULT_CARRY_REACH {
+            self.wide.push((h, reach));
+            self.max_reach = self.max_reach.max(reach);
+        }
+    }
+
+    /// The Prop `h` was written to from outside: it may reach further now.
+    /// (Each found within the reach is asked its own: one that reaches less
+    /// changes nothing.)
+    pub(crate) fn written(&mut self, world: &World, h: Handle) {
+        if let Some(r) = world.things.row(h).filter(|_| self.cells.holds(h)) {
+            self.wide.retain(|w| w.0 != h);
+            self.reach_of(h, &world.things.props[r]);
         }
     }
 
@@ -722,11 +744,17 @@ impl Pickups {
             self.collected.retain(|c| *c != h);
             forget_thing(players, h);
         }
-        // (The reach of one that went is unknown now: recalculate.)
-        let shrink = !gone.is_empty();
-        if shrink {
-            let gone: FastSet<Handle> = gone.into_iter().collect();
-            self.props.retain(|h| !gone.contains(h));
+        if !gone.is_empty() {
+            // (Most often one: quicker compared than looked up.)
+            if let [one] = gone[..] {
+                self.props.retain(|&h| h != one);
+            } else {
+                let gone: FastSet<Handle> = gone.iter().copied().collect();
+                self.props.retain(|h| !gone.contains(h));
+            }
+            self.wide.retain(|w| !gone.contains(&w.0));
+            let far = self.wide.iter().map(|w| w.1);
+            self.max_reach = far.fold(DEFAULT_CARRY_REACH, f64::max);
         }
         let came: Vec<usize> = match &passed {
             // (After all there were.)
@@ -750,15 +778,7 @@ impl Pickups {
                 if truthy(&t.props[r], "collect_collected") && !self.collected.contains(&h) {
                     self.collected.push(h);
                 }
-                self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
-            }
-        }
-        if shrink {
-            self.max_reach = DEFAULT_CARRY_REACH;
-            for &h in &self.props {
-                if let Some(r) = t.row(h) {
-                    self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
-                }
+                self.reach_of(h, &t.props[r]);
             }
         }
     }
@@ -1667,8 +1687,7 @@ impl Pickups {
             log: &mut *cx.parts.writes,
             props: &mut *cx.physics,
             grid: cx.grid,
-            movers: reach.movers,
-            doors: reach.doors,
+            moving: reach.moving,
             runtime: &cx.gameplay.state.movers,
             solver: cx.parts.solver,
             meshes: reach.meshes,

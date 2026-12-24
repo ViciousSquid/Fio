@@ -257,33 +257,47 @@ impl Gltf {
 /// extension) is its JSON, anything else a GLB container. The error is
 /// Python's parse-error text where there is one.
 pub fn load(data: &[u8], source: &str, external: &mut dyn External) -> Result<Gltf, String> {
+    let (doc, blob) = open(data, source)?;
+    read(&doc, blob, data.len(), external)
+}
+
+/// The first half of [`load`]: the JSON document, and the buffer beside it
+/// in a GLB.
+pub fn open<'a>(data: &'a [u8], source: &str) -> Result<(Value, Option<&'a [u8]>), String> {
     if data.len() > MAX_GLB_FILE_BYTES {
         return Err("model file too large".into());
     }
-    let budget = MAX_DECODED_BYTES.min((64 * 1024 * 1024usize).max(4 * data.len()));
-    let (doc, blob) = if source.to_lowercase().ends_with(".gltf") {
-        (
-            fio_json::parse_bytes(data).map_err(|e| format!("{e:?}"))?,
-            None,
-        )
-    } else {
-        parse_glb(data)?
-    };
+    if source.to_lowercase().ends_with(".gltf") {
+        let doc = fio_json::parse_bytes(data).map_err(|e| format!("{e:?}"))?;
+        return Ok((doc, None));
+    }
+    parse_glb(data)
+}
+
+/// The second half of [`load`]: the model of a document of a file of `size`
+/// bytes.
+pub fn read(
+    doc: &Value,
+    blob: Option<&[u8]>,
+    size: usize,
+    external: &mut dyn External,
+) -> Result<Gltf, String> {
+    let budget = MAX_DECODED_BYTES.min((64 * 1024 * 1024usize).max(4 * size));
     if doc.as_object().is_none() {
         return Err("the glTF document is not a JSON object".into());
     }
     let mut p = Parser {
-        doc: &doc,
+        doc,
         buffers: Vec::new(),
         budget,
     };
     p.resolve_buffers(blob, external)?;
-    if list(&doc, "materials").len() > MAX_MATERIALS {
+    if list(doc, "materials").len() > MAX_MATERIALS {
         return Err(format!("a model has more than {MAX_MATERIALS} materials"));
     }
     let materials = p.parse_materials();
     let meshes = p.parse_meshes(&materials)?;
-    let scale = scale_tag(&doc)?;
+    let scale = scale_tag(doc)?;
     let mut g = Gltf {
         scale,
         materials,
@@ -301,7 +315,7 @@ pub fn load(data: &[u8], source: &str, external: &mut dyn External) -> Result<Gl
             }
         }
     }
-    g.views = list(&doc, "bufferViews")
+    g.views = list(doc, "bufferViews")
         .iter()
         .map(|bv| p.view(bv))
         .collect();
@@ -999,7 +1013,9 @@ mod tests {
                 Some(vec![0; 8 << 20])
             }
         }
-        let doc = |key: &str, each: &str, n: usize| format!("{{\"{key}\":[{}]}}", vec![each; n].join(","));
+        let doc = |key: &str, each: &str, n: usize| {
+            format!("{{\"{key}\":[{}]}}", vec![each; n].join(","))
+        };
         let open = |t: String| load(t.as_bytes(), "assets/models/t.gltf", &mut Big);
         assert!(open(doc("buffers", r#"{"uri":"b.bin"}"#, 30)).is_ok());
         assert!(open(doc("buffers", r#"{"uri":"b.bin"}"#, 300)).is_err());

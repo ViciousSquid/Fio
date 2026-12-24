@@ -663,7 +663,8 @@ impl MonsterAi {
         let mut log = std::mem::take(&mut self.roll.log);
         let mut touched = std::mem::take(&mut self.roll.touched);
         touched.clear();
-        let heard = world.read_things(cursor, &mut log);
+        log.clear();
+        let heard = world.visit_things(cursor, |_, slot, flags| log.push((slot, flags)));
         let t = &world.things;
         let is_monster = |r: usize| t.kinds[r] == Kind::Monster;
         if !heard {

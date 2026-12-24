@@ -594,7 +594,7 @@ impl PlaySession {
             }
         }
         out.insert("timer_states", Value::Object(timers));
-        let pending = io.pending_events().iter().map(|e| {
+        let pending = io.pending_events().into_iter().map(|e| {
             let mut m = Map::new();
             m.insert(
                 "remaining",
@@ -1555,6 +1555,7 @@ impl PlaySession {
         self.monsters.resync(world);
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
+        self.props.movers_loaded = true;
         self.portals.rebuild_links(world);
         self.portals.sync(world);
         self.stream_restored(world);

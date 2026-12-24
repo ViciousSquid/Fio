@@ -11,7 +11,7 @@ use fio_physics::MoverRuntime;
 use fio_sim::entity_rows::ModelTurn;
 use fio_sim::model_rotate::{self, RotateMotion};
 use fio_sim::movers::swing_settings;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 /// One step, seconds (`dt = 0.016`): the mover previews run in whole steps.
 pub const STEP: f64 = 0.016;
@@ -316,10 +316,9 @@ impl BrushPreview {
 fn chain(world: &World, rec: &Map) -> Option<Vec<Node>> {
     let things = &world.things;
     let named = |name: &str| {
-        (0..things.len()).find(|&r| {
-            &*things.kind[r] == "pathnode"
-                && things.props[r].get("name").and_then(Value::as_str) == Some(name)
-        })
+        things
+            .of_kind(Kind::PathNode)
+            .find(|&r| things.props[r].get("name").and_then(Value::as_str) == Some(name))
     };
     let mut rows: Vec<usize> = Vec::new();
     let mut next = rec

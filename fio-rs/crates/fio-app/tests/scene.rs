@@ -734,6 +734,90 @@ fn a_brush_at_rest_is_not_posed_again() {
     assert_eq!((lo[1], hi[1]), (0.0, 32.0));
 }
 
+/// Whatever brushes become movers, stop being ones, come, go, hide or are
+/// chosen while others move, what is drawn is what a scene made now draws.
+#[test]
+fn movers_are_posed_as_in_a_scene_made_anew() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let mut seed = 0x9E3779B97F4A7C15u64;
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as usize % n
+    };
+    let mut w = fio_world::World::new();
+    let mut s = Scene::new();
+    let mut rt = RuntimeTable::default();
+    let (mut posed, mut wired) = (0, 0);
+    for step in 0..600 {
+        let any = (!w.brushes.is_empty()).then(|| w.brushes.handle(below(w.brushes.len())));
+        let mut chosen = Vec::new();
+        match (below(9), any) {
+            (0 | 1, _) => {
+                let door = ["", r#","is_door":true"#, r#","is_physics":true"#][below(3)];
+                let text = format!(r#"{{"pos":[{},0,0],"size":[8,8,8]{door}}}"#, below(900));
+                let rec = fio_json::parse(&text).unwrap().as_object().unwrap().clone();
+                w.insert_brush_at(below(30), rec);
+            }
+            (7, Some(h)) => {
+                let tag = fio_json::parse(["null", "[9,8,7]"][below(2)]).unwrap();
+                w.set_brush_field(h, "color", tag);
+                let wire = format!(r#"[{{"output":"O","target":"n{}","input":"I"}}]"#, below(6));
+                w.set_brush_field(h, "io_connections", fio_json::parse(&wire).unwrap());
+                let name = fio_json::Value::Str(format!("n{}", below(6)));
+                w.set_brush_field(h, "name", name);
+                let x = below(700) as f64;
+                w.set_brush_field(h, "pos", fio_json::Value::vec3([x, 0.0, 0.0]));
+            }
+            (2, Some(h)) if w.brushes.len() > 8 => {
+                let _ = w.remove_brush(h);
+            }
+            (3, Some(h)) => {
+                let key = ["is_door", "is_mover", "hidden"][below(3)];
+                w.set_brush_field(h, key, fio_json::Value::Bool(below(2) == 0));
+            }
+            (4, Some(h)) => chosen.push(fio_world::ObjectRef::Brush(h)),
+            (5 | 6, Some(h)) => {
+                rt.set(
+                    h,
+                    Runtime::moved([below(900) as f64, below(90) as f64, 5.0]),
+                );
+            }
+            _ => {}
+        }
+        let play = below(5) > 0;
+        let runtime = play.then_some(&rt as &dyn MoverRuntime);
+        s.sync(&mut w, &chosen);
+        s.sync_brush_poses(&w, runtime);
+        let mut fresh = Scene::new();
+        fresh.sync(&mut w, &chosen);
+        fresh.sync_brush_poses(&w, runtime);
+        assert_eq!(sorted(&s), sorted(&fresh), "{step}");
+        let casters = |s: &Scene| -> Vec<_> {
+            s.shadow_casters()
+                .map(|(k, c)| (k, c.center, c.lo, c.hi))
+                .collect()
+        };
+        assert_eq!(casters(&s), casters(&fresh), "{step}");
+        // The 2D views' words, and the lines of what is wired to what.
+        let words = |s: &mut Scene| {
+            let (labels, tags) = s.labels_2d();
+            (labels.to_vec(), tags.to_vec())
+        };
+        assert_eq!(words(&mut s), words(&mut fresh), "{step}");
+        s.sync_marks(&mut w, &[], 0);
+        fresh.sync_marks(&mut w, &[], 0);
+        assert_eq!(s.marks.drawn, fresh.marks.drawn, "{step}");
+        assert_eq!(s.marks.links_pool.data, fresh.marks.links_pool.data);
+        assert_eq!(s.brushes_drawn(), fresh.brushes_drawn());
+        wired += s.marks.drawn.len();
+        posed += usize::from(play);
+    }
+    assert!(posed > 300 && wired > 300, "{posed} {wired}");
+}
+
 /// A filter put on and off gives what it shows again the spans it retired:
 /// the pools hold no more than they did, and what is drawn is what a scene
 /// made now draws.

@@ -108,6 +108,11 @@ impl GifTextures {
         });
     }
 
+    /// Each GIF's layer and how large it is, for one that is kept smaller.
+    pub fn sides(&mut self) -> impl Iterator<Item = (usize, &mut u32)> {
+        self.gifs.iter_mut().map(|g| (g.layer, &mut g.side))
+    }
+
     /// Show each GIF's frame at `clock` seconds of Play (`None`: not
     /// playing, the first). Returns the layers to upload: `(layer, texture
     /// id, mips)`.

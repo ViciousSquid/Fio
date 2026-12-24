@@ -97,6 +97,15 @@ fn props_of(world: &World, o: ObjectRef) -> Option<&Map> {
     }
 }
 
+/// Bring the world in step with `keys` of `o`'s record, written in place.
+fn commit(world: &mut World, o: ObjectRef, keys: &[fio_json::Key], flags: u8) {
+    let keys: Vec<&str> = keys.iter().map(|k| k.as_str()).collect();
+    match o {
+        ObjectRef::Brush(h) => world.commit_brush_keys(h, &keys, flags),
+        ObjectRef::Thing(h) => world.commit_thing_keys(h, &keys, flags),
+    };
+}
+
 /// Journal flags for a change from `before` to `after`.
 fn change_flags(before: &Map, after: &Map) -> u8 {
     let mut f = STATE;
@@ -140,6 +149,11 @@ impl WriteLog {
         !self.pending.is_empty()
     }
 
+    /// The objects handed out to be written and not told of yet.
+    pub fn pending(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.pending.iter().map(|(o, _, _)| *o)
+    }
+
     /// Record every pending mutation and commit it to the world (columns,
     /// id index, journal). Returns the objects that actually changed.
     pub fn flush(&mut self, world: &mut World) -> Vec<ObjectRef> {
@@ -154,11 +168,8 @@ impl WriteLog {
                 continue;
             }
             let flags = change_flags(&before, after);
-            self.record_change_owned(o, before, after, internal);
-            match o {
-                ObjectRef::Brush(h) => world.commit_brush(h, flags),
-                ObjectRef::Thing(h) => world.commit_thing(h, flags),
-            };
+            let keys = self.record_change_owned(o, before, after, internal);
+            commit(world, o, &keys, flags);
             changed.push(o);
         }
         changed
@@ -251,25 +262,29 @@ impl WriteLog {
             return false;
         }
         let flags = change_flags(&before, after);
-        self.record_change_owned(o, before, after, internal);
-        match o {
-            ObjectRef::Brush(h) => world.commit_brush(h, flags),
-            ObjectRef::Thing(h) => world.commit_thing(h, flags),
-        };
+        let keys = self.record_change_owned(o, before, after, internal);
+        commit(world, o, &keys, flags);
         true
     }
 
     fn record_change(&mut self, o: ObjectRef, before: &Map, after: &Map, internal: bool) {
         self.renames += u64::from(before.get("name") != after.get("name"));
         match self.objects.get_mut(&o) {
-            Some(w) => diff_keys(&mut w.keys, before, after, internal),
-            None => self.record_new(o, before.clone(), after, internal),
+            Some(w) => _ = diff_keys(&mut w.keys, before, after, internal),
+            None => _ = self.record_new(o, before.clone(), after, internal),
         }
     }
 
     /// As `record_change`, taking the snapshot `begin` made: the first write
     /// of an object keeps it as its `before` instead of copying it again.
-    fn record_change_owned(&mut self, o: ObjectRef, before: Map, after: &Map, internal: bool) {
+    /// Returns the keys that changed.
+    fn record_change_owned(
+        &mut self,
+        o: ObjectRef,
+        before: Map,
+        after: &Map,
+        internal: bool,
+    ) -> Vec<fio_json::Key> {
         self.renames += u64::from(before.get("name") != after.get("name"));
         match self.objects.get_mut(&o) {
             Some(w) => diff_keys(&mut w.keys, &before, after, internal),
@@ -279,13 +294,19 @@ impl WriteLog {
 
     /// `o`'s first write: `order` holds exactly the objects in `objects`,
     /// in first-write order, so a new entry is a push (no scan).
-    fn record_new(&mut self, o: ObjectRef, before: Map, after: &Map, internal: bool) {
+    fn record_new(
+        &mut self,
+        o: ObjectRef,
+        before: Map,
+        after: &Map,
+        internal: bool,
+    ) -> Vec<fio_json::Key> {
         self.order.push(o);
         let w = self.objects.entry(o).or_insert(ObjectWrites {
             order: before.keys().cloned().collect(),
             keys: Vec::new(),
         });
-        diff_keys(&mut w.keys, &before, after, internal);
+        diff_keys(&mut w.keys, &before, after, internal)
     }
 
     /// Mutate `o`'s record in place with `f`, which changes only `keys`, and
@@ -370,8 +391,8 @@ impl WriteLog {
         }
         if changed {
             match o {
-                ObjectRef::Brush(h) => world.commit_brush(h, flags),
-                ObjectRef::Thing(h) => world.commit_thing(h, flags),
+                ObjectRef::Brush(h) => world.commit_brush_keys(h, keys, flags),
+                ObjectRef::Thing(h) => world.commit_thing_keys(h, keys, flags),
             };
         }
         changed
@@ -649,14 +670,21 @@ fn restored(now: Map, writes: &ObjectWrites, policy: StopPolicy) -> (Map, Option
 }
 
 /// Note in `keys` every key whose value differs between `before` and
-/// `after`: its first original and its latest value.
-fn diff_keys(keys: &mut Vec<(fio_json::Key, KeyWrite)>, before: &Map, after: &Map, internal: bool) {
-    let changed = before
+/// `after`: its first original and its latest value. Returns those keys.
+fn diff_keys(
+    keys: &mut Vec<(fio_json::Key, KeyWrite)>,
+    before: &Map,
+    after: &Map,
+    internal: bool,
+) -> Vec<fio_json::Key> {
+    let changed: Vec<fio_json::Key> = before
         .iter()
         .filter(|(k, b)| after.get(*k) != Some(*b))
         .map(|(k, _)| k)
-        .chain(after.keys().filter(|k| !before.contains_key(*k)));
-    for k in changed {
+        .chain(after.keys().filter(|k| !before.contains_key(*k)))
+        .cloned()
+        .collect();
+    for k in &changed {
         let (b, a) = (before.get(k), after.get(k));
         match keys.iter_mut().find(|(n, _)| n == k) {
             Some((_, w)) => {
@@ -673,6 +701,7 @@ fn diff_keys(keys: &mut Vec<(fio_json::Key, KeyWrite)>, before: &Map, after: &Ma
             )),
         }
     }
+    changed
 }
 
 #[cfg(test)]

@@ -269,11 +269,20 @@ pub struct Soma {
     /// `last_contact_pairs`: the contacts the last step solved.
     pub last_contact_pairs: usize,
     fixed_scratch: fixed::FixedScratch,
+    // -- what moves under bodies (soma::aboard) --
+    /// The bodies by where they are, from when something first moved.
+    cells: cells::BodyCells,
+    /// The rows that went with a mover in the last step, ascending, each
+    /// with the mover's row in the grid: what is to be drawn going with it.
+    pub went_with: Vec<(u32, u32)>,
+    aboard_scratch: aboard::Scratch,
 }
 
+pub mod aboard;
 pub mod after;
 pub mod api;
 pub mod beneath;
+pub mod cells;
 pub mod control;
 pub mod debug_rows;
 pub mod fixed;
@@ -315,6 +324,7 @@ impl Soma {
     /// The one writer of `origin`, for a row that has one.
     pub(crate) fn set_origin(&mut self, row: usize, origin: [f64; 3]) {
         self.origin[row] = origin;
+        self.cells.moved(row);
         if self.moved.len() < self.len() {
             self.moved.push(row);
         } else {
@@ -658,7 +668,12 @@ impl Soma {
 
     /// Each body's box in the world as it stands (`_world_boxes` for one row).
     pub fn world_box(&self, i: usize) -> ([f64; 3], [f64; 3]) {
-        let r = rigid::qmat(self.rows.orientation[i]);
+        self.box_at(i, self.rows.position[i], self.rows.orientation[i])
+    }
+
+    /// [`world_box`](Self::world_box) with its centre at `p`, turned `q`.
+    pub(crate) fn box_at(&self, i: usize, p: [f64; 3], q: Quat) -> ([f64; 3], [f64; 3]) {
+        let r = rigid::qmat(q);
         let h = self.rows.half[i];
         let half = match self.rows.kind[i] {
             BOX => [
@@ -672,7 +687,6 @@ impl Soma {
             }
             _ => [h[0]; 3],
         };
-        let p = self.rows.position[i];
         (
             [p[0] - half[0], p[1] - half[1], p[2] - half[2]],
             [p[0] + half[0], p[1] + half[1], p[2] + half[2]],

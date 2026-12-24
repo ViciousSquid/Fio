@@ -505,8 +505,8 @@ fn a_monster_ticked_on_its_own_opens_no_record() {
             assert!(looked.1 >= n as u64 * 30, "they are ticked");
             assert_eq!((looked.0, ai.nodes.reads - nodes_read), (0, 0), "{props}");
             if cfg!(debug_assertions) {
-                // (To write one key opens a record so often.)
-                let writes = 6 * (written(&world) - before);
+                // (To write one key opens a record once.)
+                let writes = written(&world) - before;
                 assert_eq!(seen[0].1.records, writes, "{n} {props}");
             }
         }
