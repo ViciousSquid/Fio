@@ -156,7 +156,8 @@ fn flag(rec: &Map, key: &str) -> bool {
 /// Whether a place is in the world: a speed or a distance out of all sense
 /// takes nothing further, nor to a place that is no number.
 fn in_world(at: [f64; 3]) -> bool {
-    at.iter().all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
+    at.iter()
+        .all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
 }
 
 /// Python's float `%` (the result takes the divisor's sign).
@@ -405,6 +406,10 @@ pub struct MoverTable {
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
     moved: Vec<Handle>,
+    /// Who moved the last generations on, one each.
+    movings: VecDeque<Handle>,
+    /// The generation of the last change those do not tell.
+    untold: u64,
     any_swing: bool,
     any_twin: bool,
     /// `Doors.fallback`.
@@ -431,7 +436,18 @@ impl MoverRuntime for MoverTable {
     fn generation(&self) -> u64 {
         self.generation
     }
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        if generation < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
+        let from = self.movings.len().checked_sub(n)?;
+        Some(self.movings.range(from..).copied().collect())
+    }
 }
+
+/// How many publications [`MoverTable::moved_since`] can tell.
+const MOVINGS_KEPT: usize = 1024;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -626,7 +642,15 @@ impl MoverTable {
                 self.carried.remove(&proxy);
             }
         }
+        self.announce(proxy);
+    }
+
+    fn announce(&mut self, h: Handle) {
         self.generation += 1;
+        if self.movings.len() == MOVINGS_KEPT {
+            self.movings.pop_front();
+        }
+        self.movings.push_back(h);
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.
@@ -634,6 +658,7 @@ impl MoverTable {
         let generation = self.generation + 1;
         *self = MoverTable::default();
         self.generation = generation;
+        self.untold = generation;
     }
 
     // -- lookups -------------------------------------------------------------
@@ -665,7 +690,12 @@ impl MoverTable {
         let m = &self.movers[row as usize];
         let goes = m.on_path || (m.distance > 0.0 && m.speed != 0.0);
         let running = goes && self.active_movers.binary_search(&row).is_ok();
-        Some(fio_ai::host::MoverView { pos: m.pos, original: m.original, half: m.half, running })
+        Some(fio_ai::host::MoverView {
+            pos: m.pos,
+            original: m.original,
+            half: m.half,
+            running,
+        })
     }
 
     /// `position_of(brush)`: its row's position (a door row first), `None`
@@ -708,7 +738,7 @@ impl MoverTable {
         if self.moved.len() < 4096 {
             self.moved.push(h);
         }
-        self.generation += 1;
+        self.announce(h);
     }
 
     /// `_publish_row(movers, row, ...)`.
@@ -958,8 +988,18 @@ impl MoverTable {
         for d in &mut self.doors {
             d.twin = d.twin.and_then(|t| movers[t as usize]);
         }
-        self.mover_of = self.movers.iter().enumerate().map(|(r, m)| (m.handle, r as u32)).collect();
-        self.door_of = self.doors.iter().enumerate().map(|(r, d)| (d.handle, r as u32)).collect();
+        self.mover_of = self
+            .movers
+            .iter()
+            .enumerate()
+            .map(|(r, m)| (m.handle, r as u32))
+            .collect();
+        self.door_of = self
+            .doors
+            .iter()
+            .enumerate()
+            .map(|(r, d)| (d.handle, r as u32))
+            .collect();
         self.monster_requests.retain(|(h, ..)| !gone.contains(h));
         self.moved.retain(|h| !gone.contains(h));
         for h in gone {
@@ -969,6 +1009,7 @@ impl MoverTable {
             self.runtime.remove(h);
         }
         self.generation += 1;
+        self.untold = self.generation;
     }
 
     // -- path followers ------------------------------------------------------
@@ -1436,7 +1477,12 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) ->
         original[2] + (direction[2] * distance) * e,
     ];
     let cur = m.pos;
-    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    carry_riders(
+        cx,
+        ride,
+        brush,
+        [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
+    );
     cx.table().store_mover(row, new);
     event.is_some()
 }
@@ -1650,7 +1696,12 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
         t.swing_store(row, angle, progress);
     }
     let cur = t.doors[row].pos;
-    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    carry_riders(
+        cx,
+        ride,
+        brush,
+        [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
+    );
     cx.table().store_door(row, new);
     fired
 }

@@ -5,7 +5,7 @@ use crate::slots::Handle;
 use crate::store::{BrushStore, Parked, ThingStore};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// What an id names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -58,6 +58,11 @@ pub struct World {
     /// Bumped whenever a thing is added or removed. A count of things cannot
     /// tell that one left and another came in the same tick.
     pub thing_epoch: u64,
+    /// The last things that came (`true`) or went, one for each step of
+    /// `thing_epoch` ([`World::things_since`]).
+    passed: VecDeque<(Handle, bool)>,
+    /// `thing_epoch` at the last change those do not tell.
+    untold: u64,
     /// Records away ([`World::page_out_brush`]).
     away: usize,
 }
@@ -94,6 +99,10 @@ fn split_thing_record(rec: &Map) -> (&str, DVec3, Map, Vec<Value>, Map) {
 
 const BRUSHES: &str = "brushes";
 const THINGS: &str = "things";
+/// How many comings and goings of things are remembered: more than a tick
+/// has, unless a map is put in or taken out, and then all are looked at.
+const PASSED_KEPT: usize = 256;
+
 /// The keys [`World::terrain_stamp`] names.
 const TERRAIN_KEYS: [&str; 2] = ["terrain_data", "additional_terrains"];
 
@@ -375,9 +384,31 @@ impl World {
         if let Some(id) = id {
             self.file_id(&id, ObjectRef::Thing(h));
         }
+        self.passed(h, true);
+        h
+    }
+
+    fn passed(&mut self, h: Handle, came: bool) {
         self.epoch += 1;
         self.thing_epoch += 1;
-        h
+        if self.passed.len() == PASSED_KEPT {
+            self.passed.pop_front();
+        }
+        self.passed.push_back((h, came));
+    }
+
+    /// The things that came (`true`: after all there were) or went, in
+    /// order, since `thing_epoch` was `epoch`: who keeps a list of some of
+    /// them brings it up to date by these, and need not look at every thing
+    /// there is. One that came may have gone again. `None`: they were too
+    /// many, or one was put in between others or made another kind.
+    pub fn things_since(&self, epoch: u64) -> Option<Vec<(Handle, bool)>> {
+        if epoch < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.thing_epoch.checked_sub(epoch)?).ok()?;
+        let from = self.passed.len().checked_sub(n)?;
+        Some(self.passed.range(from..).copied().collect())
     }
 
     pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
@@ -405,7 +436,10 @@ impl World {
     pub fn insert_thing_record_at(&mut self, row: usize, rec: &Map) -> Handle {
         let h = self.add_thing_record(rec);
         let row = row.min(self.things.len() - 1);
-        self.things.move_last_to(row);
+        if row + 1 < self.things.len() {
+            self.things.move_last_to(row);
+            self.untold = self.thing_epoch;
+        }
         h
     }
 
@@ -419,8 +453,7 @@ impl World {
             return None;
         }
         self.unfile_id(&id, ObjectRef::Thing(h));
-        self.epoch += 1;
-        self.thing_epoch += 1;
+        self.passed(h, false);
         Some(rec)
     }
 
@@ -440,6 +473,7 @@ impl World {
         t.props[r] = props;
         t.io[r] = io;
         t.shape[r] = shape;
+        self.untold = self.thing_epoch + 1;
         let ok = self
             .things
             .commit(h, crate::journal::ALL, &mut self.thing_journal);
@@ -738,6 +772,10 @@ impl World {
     pub fn brush_cursor_caught_up(&self, c: Cursor) -> bool {
         self.brush_journal.caught_up(c)
     }
+    /// The brush changes `c` has yet to drain ([`Journal::pending`]).
+    pub fn pending_brushes(&self, c: Cursor) -> Option<&[(crate::journal::Row, u8)]> {
+        self.brush_journal.pending(c)
+    }
     pub fn unsubscribe_brushes(&mut self, c: Cursor) {
         self.brush_journal.unsubscribe(c)
     }
@@ -761,6 +799,33 @@ mod tests {
     use super::*;
     use crate::journal::{MOVED, STATE};
     use fio_json::parse;
+
+    #[test]
+    fn who_came_and_went_is_told_or_said_not_to_be_known() {
+        let lamp = || {
+            let rec =
+                r#"{"type": "light", "pos": [0, 0, 0], "properties": {}, "io_connections": []}"#;
+            parse(rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        let from = w.thing_epoch;
+        let (a, b) = (w.add_thing_record(&lamp()), w.add_thing_record(&lamp()));
+        w.remove_thing(a);
+        let told = w.things_since(from).unwrap();
+        assert_eq!(told, [(a, true), (b, true), (a, false)]);
+        assert_eq!(w.things_since(w.thing_epoch).unwrap(), []);
+        // Put in between the others: a list in their order is made anew.
+        let before = w.thing_epoch;
+        w.insert_thing_record_at(0, &lamp());
+        assert_eq!(w.things_since(before), None);
+        // More than are kept.
+        let before = w.thing_epoch;
+        for _ in 0..=PASSED_KEPT {
+            w.add_thing_record(&lamp());
+        }
+        assert_eq!(w.things_since(before), None);
+        assert_eq!(w.things_since(before + 1).unwrap().len(), PASSED_KEPT);
+    }
 
     #[test]
     fn a_shared_id_passes_to_the_next_holder() {
