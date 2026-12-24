@@ -1467,17 +1467,19 @@ impl PlaySession {
     /// `_push_from_exit`'s monsters: each live, shown, enabled monster whose
     /// box meets the hull's `lo..hi` at the exit is queued for the monster
     /// AI to be pushed by `push` (`portal_exit_push`).
-    fn push_monsters_from_exit(
+    pub(crate) fn push_monsters_from_exit(
         &mut self,
-        world: &World,
+        world: &mut World,
         portal: Handle,
         lo: [f64; 3],
         hi: [f64; 3],
         push: [f64; 3],
     ) {
         use fio_ai::props::{py_float, truthy};
+        let (from, to) = ([lo[0], lo[2]], [hi[0], hi[2]]);
+        let near = self.monsters.ai.bodies_in(world, from, to);
         let t = &world.things;
-        for &m in self.monsters.handles() {
+        for m in near.iter().map(|b| b.monster) {
             let Some(r) = t.row(m) else { continue };
             let mp = &t.props[r];
             if t.is_off(r) || truthy(mp, "dead") {

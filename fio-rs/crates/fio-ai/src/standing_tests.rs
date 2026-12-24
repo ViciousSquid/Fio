@@ -304,17 +304,41 @@ fn standing_cost() {
         }
         println!("800 {name:<22} {best:>8.2} us a step");
     }
-    let (mut ai, mut world) = (MonsterAi::new(), world(800, r#""awake":false"#));
-    ai.refresh(&mut world);
-    let rec = world.thing_record(0);
+    let (mut ai, mut asleep) = (MonsterAi::new(), world(800, r#""awake":false"#));
+    ai.refresh(&mut asleep);
+    let rec = asleep.thing_record(0);
     let mut best = f64::INFINITY;
     for _ in 0..50 {
-        world.add_thing_record(&rec);
+        asleep.add_thing_record(&rec);
         let t = std::time::Instant::now();
-        ai.refresh(&mut world);
+        ai.refresh(&mut asleep);
         best = best.min(t.elapsed().as_secs_f64() * 1e6);
     }
     println!("one more of 800: listed again {:.1} us", best);
+    // What the parked cost: 100 awake, alone and among many that are parked.
+    let row = crate::roll::Roll::bytes_a_row() + crate::table::MonsterTable::bytes_a_row();
+    println!("a row, parked or not: {row} bytes and its words");
+    for parked in [0, 800, 3000, 10_000] {
+        let mut world = world(100 + parked, r#""awake":true"#);
+        world.park_things(100..100 + parked, Parked::Thing);
+        (100..100 + parked).for_each(|r| world.set_tier(r, TIER_DORMANT));
+        let mut ai = MonsterAi::new();
+        looked_at(&mut ai, &mut world, 1);
+        let [mut step, mut listed] = [f64::INFINITY; 2];
+        for _ in 0..20 {
+            let t = std::time::Instant::now();
+            looked_at(&mut ai, &mut world, 70);
+            step = step.min(t.elapsed().as_secs_f64() * 1e6 / 100.0);
+        }
+        let rec = world.thing_record(0);
+        for _ in 0..20 {
+            world.add_thing_record(&rec);
+            let t = std::time::Instant::now();
+            ai.refresh(&mut world);
+            listed = listed.min(t.elapsed().as_secs_f64() * 1e6);
+        }
+        println!("100 awake, {parked:>5} parked: {step:.2} us a step, listed again {listed:.0} us");
+    }
 }
 
 /// Both ways to ask who is within 100 units of a place, by how many there are:
@@ -423,4 +447,104 @@ fn monsters_may_come_and_go_in_the_midst_of_a_step() {
     assert_eq!(host.left, 0, "they came and went");
     ai.refresh(&mut world);
     assert_eq!(ai.monsters(), crate::host::monster_handles(&world));
+}
+
+/// Bystanders stand still for nothing, however many; a corpse, a noise (to
+/// those that hear) and a hand on one set them going again.
+#[test]
+fn a_bystander_with_nothing_to_do_rests() {
+    for props in [
+        r#""awake":true,"non_hostile":true"#,
+        r#""awake":true,"non_hostile":true,"can_hear":true,"team":"red""#,
+        r#""awake":true,"non_hostile":true,"monster_type":"flying""#,
+    ] {
+        for n in [10, 3000] {
+            let looked = looked_at(&mut MonsterAi::new(), &mut world(n, props), 60);
+            assert_eq!(looked, (0, 0), "{n} {props}");
+        }
+    }
+    // One with somewhere to go does not.
+    let walks = r#""awake":true,"non_hostile":true,"walk_to":"9000 0 9000""#;
+    let looked = looked_at(&mut MonsterAi::new(), &mut world(10, walks), 60);
+    assert!(looked.1 >= 600, "{looked:?}");
+
+    let grid = SpatialGrid::new();
+    let mut world = world(20, r#""awake":true,"non_hostile":true,"can_hear":true"#);
+    let mut ai = MonsterAi::new();
+    let mut host = RecordingHost::new();
+    let steps = |ai: &mut MonsterAi, world: &mut World, host: &mut RecordingHost, n: usize| {
+        let before = ai.roll.rows_looked_at;
+        for _ in 0..n {
+            ai.update(&mut cx(world, &grid, host, [-40_000.0, 0.0, 0.0]), STEP);
+            host.clock += STEP;
+        }
+        ai.roll.rows_looked_at - before
+    };
+    steps(&mut ai, &mut world, &mut host, 30);
+    assert_eq!(steps(&mut ai, &mut world, &mut host, 10), 0);
+    // A noise: they look into it.
+    host.emit_noise([100.0, 0.0, 0.0], "gunfire", 1.0);
+    steps(&mut ai, &mut world, &mut host, 3);
+    let looks = |ai: &MonsterAi| ai.states.values().any(|s| s.investigation.is_some());
+    assert!(looks(&ai), "nobody heard it");
+    steps(&mut ai, &mut world, &mut host, 6000);
+    assert!(!looks(&ai));
+    assert_eq!(
+        steps(&mut ai, &mut world, &mut host, 10),
+        0,
+        "at rest again"
+    );
+    // A body: they come upon it.
+    let dead = world.things.handle(3);
+    let mut cx = cx(&mut world, &grid, &mut host, [-40_000.0, 0.0, 0.0]);
+    ai.dies(cx.world, dead);
+    ai.died(&mut cx, dead);
+    steps(&mut ai, &mut world, &mut host, 60);
+    assert!(looks(&ai), "nobody saw it");
+}
+
+/// Those ticked on their own open no record in a step but to write to it: what
+/// they go by is in the roll and in the rows of the PathNodes.
+#[test]
+fn a_monster_ticked_on_its_own_opens_no_record() {
+    use fio_prof::tally;
+    let node = |i: usize| {
+        format!(
+            r#"{{"type":"PathNode","pos":[{},0,{}],"properties":{{"id":"n{i}","name":"N{i}","next_node":"N{}","radius":32}}}}"#,
+            i % 2 * 40_000,
+            i / 2 * 40_000,
+            (i + 1) % 4
+        )
+    };
+    let nodes: Vec<String> = (0..4).map(node).collect();
+    for props in [
+        r#""awake":true,"non_hostile":true,"patrol":true,"patrol_target":"N0""#,
+        r#""awake":true,"non_hostile":true,"walk_to":"90000 0 90000""#,
+        r#""awake":true,"limited_ammo":true,"ammo":3,"seeks_pickups":true,"takes_health":true"#,
+        r#""awake":true,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun1":1}"#,
+        r#""awake":true,"target_name":"N3""#,
+    ] {
+        for n in [10, 200] {
+            let mut world = world(n, props);
+            for node in &nodes {
+                let rec = fio_json::parse(node).unwrap();
+                world.add_thing_record(rec.as_object().unwrap());
+            }
+            let mut ai = MonsterAi::new();
+            looked_at(&mut ai, &mut world, 30);
+            let nodes_read = ai.nodes.reads;
+            let written = |w: &World| w.things.revision.iter().map(|&r| u64::from(r)).sum::<u64>();
+            let before = written(&world);
+            tally::begin();
+            let looked = looked_at(&mut ai, &mut world, 30);
+            let seen = tally::take();
+            assert!(looked.1 >= n as u64 * 30, "they are ticked");
+            assert_eq!((looked.0, ai.nodes.reads - nodes_read), (0, 0), "{props}");
+            if cfg!(debug_assertions) {
+                // (To write one key opens a record so often.)
+                let writes = 6 * (written(&world) - before);
+                assert_eq!(seen[0].1.records, writes, "{n} {props}");
+            }
+        }
+    }
 }

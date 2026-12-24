@@ -61,7 +61,10 @@ impl Nodes {
             *row = Some((h, now, Node::of(props(world, h))));
         }
         let node = &row.as_ref().expect("read").2;
-        debug_assert_eq!(*node, Node::of(props(world, h)), "a node changed untold");
+        #[cfg(debug_assertions)]
+        fio_prof::tally::aside(|| {
+            assert_eq!(*node, Node::of(props(world, h)), "a node changed untold")
+        });
         node
     }
 }

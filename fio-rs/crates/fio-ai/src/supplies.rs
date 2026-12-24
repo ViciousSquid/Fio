@@ -195,6 +195,10 @@ impl Want<'_> {
 }
 
 impl Fact {
+    /// It counts its shots, chooses its weapon or fetches pickups.
+    pub(crate) fn is_supplied(&self) -> bool {
+        self.limited || self.seeks || self.uses_weapons
+    }
     /// It picks up weapons and chooses among them: walkers only.
     pub(crate) fn armed(&self) -> bool {
         self.uses_weapons && self.carries && !self.flying
@@ -203,6 +207,26 @@ impl Fact {
     pub(crate) fn dry(&self) -> bool {
         self.limited && self.ammo == 0
     }
+}
+
+/// What `monster` can use now of what it goes out of its way for, and which of
+/// that it needs badly enough to set out.
+fn sought<'a>(cx: &Cx, monster: Handle, stock: &'a Stock) -> (Want<'a>, Want<'a>) {
+    let f = &stock.is;
+    // (Keys it only takes in passing, and weapons if it has none.)
+    let unarmed = f.armed() && cx.host.weapon_shot(stock, 0.0).is_none();
+    let all = stock.needs(|| cx.host.began_with(monster, (f.health, f.ammo)));
+    let needed = Want {
+        keys: None,
+        weapons: all.weapons.filter(|_| unarmed),
+        ..all
+    };
+    let want = Want {
+        health: needed.health && f.health as f64 <= all.full.0 as f64 * LOW_HEALTH,
+        ammo: needed.ammo && f.ammo as f64 <= all.full.1 as f64 * LOW_AMMO,
+        ..needed
+    };
+    (needed, want)
 }
 
 impl MonsterAi {
@@ -264,15 +288,7 @@ impl MonsterAi {
             return false;
         }
         let stock = self.stock(cx.world, monster);
-        // (Keys it only takes in passing, and weapons if it has none.)
-        let unarmed = f.armed() && cx.host.weapon_shot(&stock, 0.0).is_none();
-        let needed = stock.needs(|| cx.host.began_with(monster, (f.health, f.ammo)));
-        let full = needed.full;
-        let needed = Want {
-            keys: None,
-            weapons: needed.weapons.filter(|_| unarmed),
-            ..needed
-        };
+        let (needed, want) = sought(cx, monster, &stock);
         let st = self.states.get_mut(&monster).expect("state");
         if !needed.any() {
             st.errand = None;
@@ -282,11 +298,6 @@ impl MonsterAi {
         let mut errand = match st.errand {
             Some(e) => e,
             None => {
-                let want = Want {
-                    health: needed.health && f.health as f64 <= full.0 as f64 * LOW_HEALTH,
-                    ammo: needed.ammo && f.ammo as f64 <= full.1 as f64 * LOW_AMMO,
-                    ..needed
-                };
                 if !want.any() {
                     return false;
                 }

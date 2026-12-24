@@ -5,11 +5,13 @@
 //! with it, it is taken off: it *rests*. Any write to its record, any move,
 //! and its being parked or brought back puts it on again
 //! ([`MonsterAi::sync`]). For most that is all that can concern it: one that is
-//! hidden, switched off, or waits for its trigger. Two kinds hang on others:
+//! hidden, switched off, or waits for its trigger. Three kinds hang on others:
 //!
 //! * one that sleeps is woken by a player or an enemy who comes near, or by a
 //!   noise: [`Sleepers`] is asked who lies near each player that moved, each
 //!   monster that moved and each new noise;
+//! * a bystander (awake, nobody's enemy, with nowhere to go) stands until the
+//!   ground goes, somebody dies or, if it hears, there is a noise;
 //! * one that lies dead and has come to rest falls again when the ground goes:
 //!   it only rests where nothing that moves is over it, and all of them are
 //!   looked at again when what stands still has changed.
@@ -19,12 +21,14 @@
 //! ones to see that it does not ([`MonsterAi::check_rest`]).
 
 use fio_physics::SpatialGrid;
+use fio_world::Handle;
 
 use crate::ai::{Cx, MonsterAi};
 use crate::constants::{ALERTED_HEARING_MULT, MONSTER_SIGHT_RANGE, NOISE_HEARD_SECONDS};
 use crate::crowd::{Crowd, Here};
 use crate::props::{hostile, Whom};
 use crate::roll::{side, Queue, ALLY, NO_SIDE};
+use crate::state::MonsterState;
 
 /// How far from its spot what wakes a sleeper can be, and a little.
 const WAKES: f64 = MONSTER_SIGHT_RANGE + 1.0;
@@ -96,6 +100,40 @@ impl Laid {
     }
 }
 
+/// Rows, each once.
+#[derive(Debug, Default)]
+struct Rows {
+    rows: Vec<u32>,
+    is_in: Vec<bool>,
+}
+
+impl Rows {
+    fn put(&mut self, row: usize) {
+        if self.is_in.len() <= row {
+            self.is_in.resize(row + 1, false);
+        }
+        if !std::mem::replace(&mut self.is_in[row], true) {
+            self.rows.push(row as u32);
+        }
+    }
+    fn pop(&mut self) -> Option<usize> {
+        let row = self.rows.pop()? as usize;
+        self.is_in[row] = false;
+        Some(row)
+    }
+    #[cfg(debug_assertions)]
+    fn holds(&self, row: usize) -> bool {
+        self.is_in.get(row) == Some(&true)
+    }
+}
+
+/// Bystanders at rest (some have been stirred since), and those that hear.
+#[derive(Debug, Default)]
+pub(crate) struct Idle {
+    all: Rows,
+    hearing: Rows,
+}
+
 impl MonsterAi {
     /// Put on their lists the resting ones that something has happened to
     /// since the last step. (After [`MonsterAi::sync`].)
@@ -104,6 +142,16 @@ impl MonsterAi {
             self.laid.ground = cx.grid.ground_stamp();
             while let Some(row) = self.laid.rows.pop() {
                 self.pace.stir(row as usize);
+            }
+            self.stir_idle();
+        }
+        // (A clock of theirs runs while a body lies anywhere.)
+        if !self.alerts.bodies.is_empty() {
+            self.stir_idle();
+        }
+        if !self.idle.hearing.rows.is_empty() && cx.host.has_noise(NOISE_HEARD_SECONDS) {
+            while let Some(row) = self.idle.hearing.pop() {
+                self.pace.stir(row);
             }
         }
         let mut woken = std::mem::take(&mut self.woken);
@@ -192,6 +240,46 @@ impl MonsterAi {
         }
     }
 
+    fn stir_idle(&mut self) {
+        while let Some(row) = self.idle.all.pop() {
+            self.pace.stir(row);
+        }
+    }
+
+    /// The end of the step of one that is nobody's enemy: with nowhere to go
+    /// and nothing to look into, it stands there until something happens.
+    pub(crate) fn stands_idle(&mut self, cx: &Cx, monster: Handle) {
+        let Some(row) = self.roll.row(monster) else {
+            return;
+        };
+        if !self.is_idle(cx, row) {
+            return;
+        }
+        if self.fact(cx.world, monster).can_hear {
+            self.idle.hearing.put(row);
+        }
+        self.idle.all.put(row);
+        self.table.keeps(row);
+        self.pace.rest(row);
+    }
+
+    /// Whether a step of the row does nothing, and the next will not either.
+    fn is_idle(&self, cx: &Cx, row: usize) -> bool {
+        let monster = self.roll.monsters()[row];
+        let f = self.fact(cx.world, monster);
+        let at = crate::ai::pos64(cx.world, monster);
+        let calm = |st: &MonsterState| {
+            st.investigation.is_none() && !st.in_sight && (f.flying || st.vel_y == 0.0)
+        };
+        (f.awake && f.non_hostile && !f.dead)
+            && !(f.has_kill || f.seeks || f.is_posted())
+            && self.alerts.bodies.is_empty()
+            && !(f.can_hear && cx.host.has_noise(NOISE_HEARD_SECONDS))
+            && self.gravity.current.is_none()
+            && self.states.get(&monster).is_some_and(calm)
+            && !cx.grid.moving_over(at[0], at[2])
+    }
+
     /// What rests, rests: of a few rows at a time, whoever wakes on sight has
     /// nobody near.
     #[cfg(debug_assertions)]
@@ -206,6 +294,11 @@ impl MonsterAi {
             };
             if t.is_off(r) || f.dead {
                 assert!(!(t.hidden(r) || f.dead) || !(f.has_shooting || f.icon));
+                continue;
+            }
+            if f.awake {
+                assert!(self.is_idle(cx, row), "awake, at rest");
+                assert!(self.idle.all.holds(row), "awake, where nobody looks");
                 continue;
             }
             assert!(

@@ -68,7 +68,6 @@
 //!   plugin to hear them); `collect_prop`'s `grant` and `collector`.
 
 use fio_math::det;
-use std::collections::HashMap;
 
 use fio_ai::props::{degrees, py_float, py_int};
 use fio_ai::supplies::Want;
@@ -78,7 +77,7 @@ use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
 use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
 use fio_prof::tally;
-use fio_world::fasthash::FastSet;
+use fio_world::fasthash::{FastMap, FastSet};
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, Kind, ObjectRef, World};
 
@@ -252,8 +251,8 @@ pub fn py_set_order(cells: &[Cell], table: &mut Vec<Option<(u64, Cell)>>, out: &
 #[derive(Debug, Default)]
 pub struct PropCells {
     order: Vec<Cell>,
-    buckets: HashMap<Cell, Vec<Handle>>,
-    filed: HashMap<Handle, Cell>,
+    buckets: FastMap<Cell, Vec<Handle>>,
+    filed: FastMap<Handle, Cell>,
     scratch: Vec<Cell>,
     table: Vec<Option<(u64, Cell)>>,
     visit: Vec<Cell>,
@@ -342,11 +341,14 @@ impl PropCells {
                     }
                 }
             } else {
-                let reach = (radius / CELL_SIZE).ceil() as i64 + 1;
-                let (bx, bz) = cell_of_point(x, z, CELL_SIZE);
-                for dx in -reach..=reach {
-                    for dz in -reach..=reach {
-                        let c = (bx + dx, bz + dz);
+                // (A little further than it reaches: the last word is the
+                // distance's.)
+                let far = radius + 1.0;
+                let (ax, az) = cell_of_point(x - far, z - far, CELL_SIZE);
+                let (bx, bz) = cell_of_point(x + far, z + far, CELL_SIZE);
+                for cx in ax..=bx {
+                    for cz in az..=bz {
+                        let c = (cx, cz);
                         if self.buckets.contains_key(&c)
                             && cell_distance_sq(c.0, c.1, x, z, CELL_SIZE) <= r2
                         {
@@ -1115,10 +1117,15 @@ impl Pickups {
         use fio_ai::{inventory, supplies};
         let mut found = std::mem::take(&mut self.found);
         let mut reaching = std::mem::take(&mut monsters.ai.reaching);
-        let takers = monsters.ai.takers(cx.parts.world).len();
-        for i in 0..takers {
+        let count = |ai: &mut fio_ai::MonsterAi, cx: &mut Cx<'_>| {
+            let writes = &*cx.parts.writes;
+            ai.count_needy(cx.parts.world, |m, has| writes.began(m, has));
+        };
+        count(&mut monsters.ai, cx);
+        let mut next = 0;
+        while let Some((row, m)) = monsters.ai.needy(next) {
+            next = row + 1;
             let ai = &monsters.ai;
-            let m = ai.taker(i);
             if !ai.about(cx.parts.world, m) {
                 continue;
             }
@@ -1190,6 +1197,8 @@ impl Pickups {
             }
             self.taken(cx, h, again, Some(m));
             cx.fire_by(m, "OnPickup", Some(&told), None);
+            // (What that set off may have hurt those after it.)
+            count(&mut monsters.ai, cx);
         }
         reaching.clear();
         monsters.ai.reaching = reaching;

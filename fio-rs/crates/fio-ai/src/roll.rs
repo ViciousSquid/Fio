@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fio_json::{Map, Value};
-use fio_world::journal::{Cursor, ALL, STATE, TIER};
+use fio_world::journal::{Cursor, ALL, MOVED, STATE, TIER};
 use fio_world::spatial::TIER_DORMANT;
 use fio_world::{Handle, Kind, World};
 
@@ -63,8 +63,6 @@ pub(crate) struct Fact {
     pub wake_on_sight: bool,
     pub can_hear: bool,
     pub non_hostile: bool,
-    /// Counts its shots or fetches pickups (`crate::supplies`).
-    pub supplied: bool,
     pub kill: bool,
     /// It has a `_kill`, whatever that says.
     pub has_kill: bool,
@@ -137,7 +135,6 @@ impl Fact {
             wake_on_sight: true,
             can_hear: false,
             non_hostile: false,
-            supplied: false,
             kill: false,
             has_kill: false,
             named: false,
@@ -239,7 +236,6 @@ impl Fact {
         }
         f.flying = kind == "flying";
         f.human = kind == "human";
-        f.supplied = f.limited || f.seeks || f.uses_weapons;
         f.takes = f.uses_weapons || f.takes_health || f.takes_ammo || f.takes_keys;
         f.eye_rise = eye_rise_share(kind) * f.sprite_height;
         f
@@ -287,8 +283,10 @@ pub(crate) enum Queue {
     Bodies,
     /// What the dead leave behind (`fio_sim::monsters`).
     Left,
+    /// Who takes pickups, and may be able to use one ([`MonsterAi::needy`]).
+    Needs,
 }
-const QUEUES: usize = 6;
+const QUEUES: usize = 7;
 
 /// A row as it was when a nearest enemy was last asked for: where it is, and
 /// whether it is dead, hidden, there at all, and on which side.
@@ -313,8 +311,8 @@ pub struct Roll {
     noted: Vec<Noted>,
     /// Every monster that is there and alive.
     pub(crate) living: Crowd,
-    /// Of the living, those that take pickups, in order.
-    takers: Vec<Handle>,
+    /// The rows of the living that can use some pickup, in order.
+    needy: Vec<u32>,
     names: HashMap<String, u32>,
     /// The names, by the side's number.
     sides: Vec<String>,
@@ -353,6 +351,14 @@ impl Roll {
             strayed: true,
             ..Default::default()
         }
+    }
+
+    /// What the row of one monster takes here.
+    #[cfg(test)]
+    pub fn bytes_a_row() -> usize {
+        use std::mem::size_of;
+        size_of::<(Handle, Fact, Arc<Kit>, Noted)>()
+            + size_of::<(Option<u32>, Option<Option<usize>>, [u8; 3], u32)>()
     }
 
     /// Every monster of the map, in its order.
@@ -551,16 +557,50 @@ impl MonsterAi {
         }
     }
 
-    /// The monsters that take pickups, of those alive and in the running world,
-    /// in the map's order.
-    pub fn takers(&mut self, world: &mut World) -> &[Handle] {
-        self.sync(world);
-        &self.roll.takers
+    /// The first monster from `row` on, and its row, that is up and about and
+    /// can use some kind of pickup, by [`MonsterAi::count_needy`].
+    pub fn needy(&self, row: usize) -> Option<(usize, Handle)> {
+        let list = &self.roll.needy;
+        let at = list.partition_point(|&r| (r as usize) < row);
+        let row = *list.get(at)? as usize;
+        Some((row, self.roll.monsters[row]))
     }
 
-    /// The `i`th of [`MonsterAi::takers`], as last counted.
-    pub fn taker(&self, i: usize) -> Handle {
-        self.roll.takers[i]
+    /// Who can use a pickup now, looked at again for those written to since
+    /// this was last asked; `began`: the health and ammo one that has so much
+    /// began with, which only a write to it changes.
+    pub fn count_needy(
+        &mut self,
+        world: &mut World,
+        began: impl Fn(Handle, (i64, i64)) -> (i64, i64),
+    ) {
+        self.sync(world);
+        let is = |ai: &MonsterAi, row: usize| {
+            let h = ai.roll.monsters[row];
+            let f = ai.roll.fact(row);
+            f.takes && !ai.roll.parked[row] && ai.about(world, h) && {
+                let stock = ai.stock(world, h);
+                let has = (f.health, f.ammo);
+                stock.needs(|| began(h, has)).any()
+            }
+        };
+        while let Some(row) = self.roll.pop(Queue::Needs) {
+            let needs = is(self, row);
+            let at = self.roll.needy.binary_search(&(row as u32));
+            match (at, needs) {
+                (Ok(at), false) => drop(self.roll.needy.remove(at)),
+                (Err(at), true) => self.roll.needy.insert(at, row as u32),
+                _ => {}
+            }
+        }
+        #[cfg(debug_assertions)]
+        fio_prof::tally::aside(|| {
+            for row in 0..self.roll.monsters.len() {
+                let there = world.things.row(self.roll.monsters[row]).is_some();
+                let listed = self.roll.needy.binary_search(&(row as u32)).is_ok();
+                assert!(!there || listed == is(self, row), "in need, unheard");
+            }
+        });
     }
 
     /// The monsters written to since this was last asked, in the map's order,
@@ -654,8 +694,7 @@ impl MonsterAi {
                 None => {
                     self.roll.strayed = true;
                     self.roll.living.take(row as usize);
-                    let gone = self.roll.monsters[row as usize];
-                    self.roll.takers.retain(|&h| h != gone);
+                    self.roll.needy.retain(|&r| r != row);
                     self.sleepers.take(row as usize);
                 }
             }
@@ -664,7 +703,7 @@ impl MonsterAi {
         self.roll.touched = touched;
     }
 
-    /// The list again, and every row of it as if it had changed.
+    /// The list again, and every row of it told of as if it had changed.
     fn enlist(&mut self, world: &World) {
         fio_prof::scope!("monsters listed");
         let monsters = monster_handles(world);
@@ -682,33 +721,39 @@ impl MonsterAi {
             }
             roll.monsters = monsters;
             roll.generation += 1;
+            // What was read of each goes with it: whose record says what it
+            // did is not read again.
+            fn follow<T: Copy>(column: &mut Vec<T>, from: &[Option<usize>], new: T) {
+                let was = |was: &Option<usize>| was.map_or(new, |was| column[was]);
+                *column = from.iter().map(was).collect();
+            }
+            let blank = Fact::of(&Map::new(), |_| NO_SIDE);
+            follow(&mut roll.facts, &from, blank);
+            let kit = |was: &Option<usize>| was.map(|was| roll.kits[was].clone());
+            roll.kits = from
+                .iter()
+                .map(|was| kit(was).unwrap_or_default())
+                .collect();
+            follow(&mut roll.meshes, &from, None);
+            follow(&mut roll.read_at, &from, None);
+            follow(&mut roll.parked, &from, false);
         }
         let roll = &mut self.roll;
-        let blank = Fact::of(&Map::new(), |_| NO_SIDE);
-        roll.facts.clear();
-        roll.facts.resize(n, blank);
-        roll.kits.clear();
-        roll.kits.resize(n, Default::default());
         for column in [&mut roll.queued, &mut roll.news] {
             column.clear();
             column.resize(n, 0);
         }
-        roll.meshes.clear();
-        roll.meshes.resize(n, None);
-        roll.read_at.clear();
-        roll.read_at.resize(n, None);
-        roll.parked.clear();
-        roll.parked.resize(n, false);
         // (Nobody was ever noted as this: all of them are news.)
         let nowhere = ([f64::NAN; 3], false, false, false, NO_SIDE);
         roll.noted.clear();
         roll.noted.resize(n, nowhere);
         roll.queues.iter_mut().for_each(Vec::clear);
         roll.living.clear(n);
-        roll.takers.clear();
+        roll.needy.clear();
         (roll.widest_sight, roll.tallest, roll.largest) = (0.0, 0.0, 0.0);
         self.sleepers.clear(n);
         self.laid.clear();
+        self.idle = Default::default();
         for row in 0..n {
             let r = world.things.row(self.roll.monsters[row]);
             self.changed(world, row, r.expect("listed"), ALL | TIER);
@@ -750,25 +795,19 @@ impl MonsterAi {
             }
             roll.meshes[row] = None;
             roll.read_at[row] = Some(revision);
-            // (No number is never the widest; nor is one below none.)
-            roll.widest_sight = roll.widest_sight.max(fact.sight);
-            roll.tallest = roll.tallest.max(fact.sprite_height);
-            let size = fact.sprite_height.max(fact.sprite_width).max(64.0);
-            roll.largest = roll.largest.max(size);
             new = true;
         }
         let fact = roll.facts[row];
+        // (No number is never the widest; nor is one below none.)
+        roll.widest_sight = roll.widest_sight.max(fact.sight);
+        roll.tallest = roll.tallest.max(fact.sprite_height);
+        let size = fact.sprite_height.max(fact.sprite_width).max(64.0);
+        roll.largest = roll.largest.max(size);
         let (pos, hidden) = (t.pos[r].to_array(), t.hidden(r));
         roll.parked[row] = parked;
-        let taker = fact.takes && !parked && !fact.dead;
-        let at = roll
-            .takers
-            .partition_point(|&h| roll.row(h).is_some_and(|other| other < row));
-        let listed = roll.takers.get(at) == Some(&roll.monsters[row]);
-        match (listed, taker) {
-            (true, false) => drop(roll.takers.remove(at)),
-            (false, true) => roll.takers.insert(at, roll.monsters[row]),
-            _ => {}
+        let in_need = || roll.needy.binary_search(&(row as u32)).is_ok();
+        if flags & !MOVED != 0 && (fact.takes || in_need()) {
+            roll.tell(Queue::Needs, row);
         }
         if parked || fact.dead {
             roll.living.take(row);
@@ -833,6 +872,7 @@ impl MonsterAi {
     /// game was put back.
     pub fn stir_all(&mut self) {
         self.roll.strayed = true;
+        self.roll.read_at.fill(None);
     }
 
     // -- what the AI writes of a monster itself -------------------------------

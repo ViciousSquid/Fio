@@ -144,9 +144,6 @@ pub struct MonsterTable {
     pub wake_on_sight: Vec<bool>,
     pub can_hear: Vec<bool>,
     pub non_hostile: Vec<bool>,
-    /// Counts its shots or fetches pickups: ticked on its own, not in the
-    /// batch (`crate::supplies`).
-    pub supplied: Vec<bool>,
     /// What multiplies its speed ([`crate::props::pace`]).
     pub(crate) speed: Vec<f64>,
     pub flying: Vec<bool>,
@@ -192,6 +189,18 @@ impl MonsterTable {
         }
     }
 
+    /// What the row of one monster takes here: its columns, and its place.
+    #[cfg(test)]
+    pub fn bytes_a_row() -> usize {
+        use std::mem::size_of;
+        // 17 columns a byte wide, 5 of four bytes, 7 of eight, the places.
+        size_of::<(GRow, Floor, Handle, (Handle, usize))>()
+            + 17
+            + 5 * 4
+            + 7 * 8
+            + size_of::<([f64; 3], [f32; 3], [f32; 3])>()
+    }
+
     fn resize(&mut self, n: usize) {
         if n <= self.pos.len() {
             return;
@@ -211,7 +220,6 @@ impl MonsterTable {
         self.wake_on_sight.resize(cap, true);
         self.can_hear.resize(cap, false);
         self.non_hostile.resize(cap, false);
-        self.supplied.resize(cap, false);
         self.speed.resize(cap, 1.0);
         self.flying.resize(cap, false);
         self.sprite_height.resize(cap, 128.0);
@@ -341,7 +349,6 @@ impl MonsterTable {
         self.wake_on_sight[row] = f.wake_on_sight;
         self.can_hear[row] = f.can_hear;
         self.non_hostile[row] = f.non_hostile;
-        self.supplied[row] = f.supplied;
         self.speed[row] = f.speed;
         self.flying[row] = f.flying;
         self.mass[row] = if f.flying { FLYER_MASS } else { MONSTER_MASS };
@@ -499,7 +506,7 @@ impl MonsterAi {
             self.code_teams();
         }
         #[cfg(debug_assertions)]
-        self.check_table(world);
+        fio_prof::tally::aside(|| self.check_table(world));
     }
 
     /// Team codes in order of first appearance: one monster in another team

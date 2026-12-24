@@ -1849,12 +1849,10 @@ impl SpatialGrid {
             }
             return self.off_range.iter().any(|&row| self.box_hits(row, &m));
         }
-        let mut seen = HashSet::default();
+        // (One that is in two cells is measured twice, which costs less than
+        // to know it again.)
         for (cx, cz) in filed_in((min_cx, min_cz, max_cx, max_cz), &self.index.cells) {
             for &row in self.index.cell((cx, cz)) {
-                if !seen.insert(row) {
-                    continue;
-                }
                 let r = row as usize;
                 if self.kinds[r] & kind::MOVING == 0
                     && skip != 0

@@ -406,3 +406,123 @@ fn loop_cost() {
         cost(name, &doc);
     }
 }
+
+/// What the monsters' stages cost by how many monsters there are (`MANY`:
+/// 10, 100, 800 and 3,000):
+/// `cargo test --release -p fio-sim --lib monster_cost -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn monster_cost() {
+    use fio_nav::{LinkKind, Navigation};
+    let many = std::env::var("MANY").unwrap_or("10,100,800,3000".into());
+    // Microseconds a tick of each span, over `ticks` of them.
+    let spans = |s: &mut PlaySession, w: &mut World, ticks: usize, names: [&str; 2]| {
+        let mut sums = [0.0; 2];
+        fio_prof::set_enabled(true);
+        let _ = fio_prof::take();
+        for _ in 0..ticks {
+            s.step(w, &TickInput::default());
+            s.step_monster_ai(w);
+            for span in fio_prof::take().iter().flat_map(|t| &t.spans) {
+                for (sum, name) in sums.iter_mut().zip(names) {
+                    if span.name == name {
+                        *sum += (span.end_ns - span.start_ns) as f64 * 1e-3 / ticks as f64;
+                    }
+                }
+            }
+        }
+        fio_prof::set_enabled(false);
+        sums
+    };
+    for n in many.split(',').map(|n| n.parse::<usize>().unwrap()) {
+        println!("{n} monsters");
+        let start = |more: &str| {
+            let mut doc = plain(0, n);
+            let things = doc.as_object_mut().unwrap().get_mut("things").unwrap();
+            let own = fio_json::parse(&format!("{{{more}}}")).unwrap();
+            for t in things.as_array_mut().unwrap().iter_mut() {
+                let t = t.as_object_mut().unwrap();
+                if t.get("type").and_then(Value::as_str) == Some("Monster") {
+                    let p = t.get_mut("properties").unwrap().as_object_mut().unwrap();
+                    for (k, v) in own.as_object().unwrap().iter() {
+                        p.insert(k, v.clone());
+                    }
+                }
+            }
+            let mut w = load(&doc);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.players[0].vitals.god_mode = true;
+            (s, w)
+        };
+        let (mut s, mut w) = start(r#""wake_on_sight":false,"triggered":true"#);
+        s.gunfire.targets.refresh(&w);
+        time("Targets::refresh, nothing changed", 500, |_| {
+            s.gunfire.targets.refresh(&w);
+        });
+        time("Targets::living, all of them", 500, |_| {
+            let living = s.gunfire.targets.living(&w);
+            std::hint::black_box(living.map(|t| t.radius).sum::<f64>());
+        });
+        let mut dice = Dice(5);
+        time("push_monsters_from_exit", 500, |_| {
+            let (x, z) = (dice.within(-6900.0, 6900.0), dice.within(-6900.0, 6900.0));
+            let (lo, hi) = ([x - 40.0, 0.0, z - 40.0], [x + 40.0, 128.0, z + 40.0]);
+            let portal = w.things.handle(0);
+            s.push_monsters_from_exit(&mut w, portal, lo, hi, [0.0; 3]);
+        });
+        let takes = r#""wake_on_sight":false,"non_hostile":true,"takes_health":true"#;
+        for (what, hurt) in [("whole", false), ("hurt", true)] {
+            let (mut s, mut w) = start(takes);
+            if hurt {
+                for h in s.monsters.handles().to_vec() {
+                    crate::pickups::set_property(
+                        &mut w,
+                        &mut s.write_log,
+                        h,
+                        "health",
+                        Value::Int(9),
+                    );
+                }
+            }
+            spans(&mut s, &mut w, 30, ["", ""]);
+            let [props, _] = spans(&mut s, &mut w, 200, ["props", ""]);
+            println!(
+                "    {:<44} {props:>10.2} us a tick",
+                format!("monsters_take, all of them {what}")
+            );
+        }
+        let mut nav = Navigation::default();
+        let mut ids = fio_format::ids::SeqUuids::default();
+        let m = &mut nav.meshes[0];
+        let nodes: Vec<String> = (0..64)
+            .map(|i| {
+                let at = |k: i32| f64::from(k) * 1600.0 - 5600.0;
+                m.add_node([at(i % 8), 0.0, at(i / 8)], &mut ids)
+            })
+            .collect();
+        for i in 0..64 {
+            for to in [(i % 8 < 7).then_some(i + 1), (i < 56).then_some(i + 8)] {
+                if let Some(to) = to {
+                    let id = m.add_link(&nodes[i], &nodes[to], &mut ids).unwrap();
+                    m.link_mut(&id).unwrap().kind = LinkKind::Walk;
+                }
+            }
+        }
+        let (mut s, mut w) = start(r#""wake_on_sight":false,"non_hostile":true"#);
+        for (i, h) in s.monsters.handles().to_vec().into_iter().enumerate() {
+            let to = format!("{} 0 {}", (i % 13) * 900 - 5400, (i % 11) * 1000 - 5000);
+            crate::pickups::set_property(&mut w, &mut s.write_log, h, "walk_to", Value::Str(to));
+        }
+        s.set_navigation(&mut w, Some(std::sync::Arc::new(nav)));
+        spans(&mut s, &mut w, 30, ["", ""]);
+        let [tick, ai] = spans(&mut s, &mut w, 200, ["ai: alerts", "monster ai"]);
+        println!(
+            "    {:<44} {tick:>10.2} us a tick",
+            "nav_tick (and the alerts)"
+        );
+        println!(
+            "    {:<44} {ai:>10.2} us a tick",
+            "monsters going by a mesh"
+        );
+    }
+}

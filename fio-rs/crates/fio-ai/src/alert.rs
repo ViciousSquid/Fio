@@ -424,7 +424,7 @@ impl MonsterAi {
     // -- who is about -----------------------------------------------------------
 
     /// `_awake_near(centre, radius, exclude)` into `alerts.near`, without
-    /// those `busy` with something else. Where they are is the table's to
+    /// (`calm`) those certain of an enemy already. Where they are is the table's to
     /// say, while it is a tick's.
     fn awake_near(
         &mut self,
@@ -432,7 +432,7 @@ impl MonsterAi {
         centre: [f64; 3],
         radius: f64,
         exclude: Option<Handle>,
-        busy: impl Fn(&HashMap<Handle, MonsterState>, Handle) -> bool,
+        calm: bool,
     ) {
         self.sync(cx.world);
         let mut near = std::mem::take(&mut self.alerts.near);
@@ -440,7 +440,15 @@ impl MonsterAi {
         let (t, roll) = (&self.table, &self.roll);
         let r_sq = radius * radius;
         let tabled = t.rows_read != 0;
+        // (In a battle that is nearly everyone: this pass's know it of
+        // themselves, before their states are opened.)
+        let (sees, pass) = (&self.sees, self.pass);
+        let certain = |row: usize| calm && sees.get(row) == Some(&pass);
         let mut offer = |row: usize, pos: [f64; 3]| {
+            if certain(row) {
+                debug_assert!(self.states[&roll.monsters()[row]].certain());
+                return;
+            }
             let (dx, dy, dz) = (pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]);
             let dist_sq = (dx * dx + dy * dy) + dz * dz;
             if dist_sq <= r_sq && (!tabled || t.awake[row] && t.is_live(row)) {
@@ -463,7 +471,9 @@ impl MonsterAi {
         }
         near.retain(|&(row, _)| {
             let m = roll.monsters()[row];
-            Some(m) != exclude && !busy(&self.states, m) && self.awake_and_about(cx.world, m)
+            Some(m) != exclude
+                && !(calm && self.states.get(&m).is_some_and(|s| s.certain()))
+                && self.awake_and_about(cx.world, m)
         });
         near.sort_unstable_by_key(|n| n.0);
         self.alerts.near = near;
@@ -471,7 +481,7 @@ impl MonsterAi {
 
     #[cfg(test)]
     pub(crate) fn who_is_near(&mut self, cx: &mut Cx, at: [f64; 3], radius: f64) -> Vec<usize> {
-        self.awake_near(cx, at, radius, None, |_, _| false);
+        self.awake_near(cx, at, radius, None, false);
         self.alerts.near.iter().map(|n| n.0).collect()
     }
 
@@ -491,7 +501,7 @@ impl MonsterAi {
         self.sync(cx.world);
         // (As far as any of them hears.)
         let widest = ALERTED_HEARING_MULT * self.roll.widest_sight;
-        self.awake_near(cx, at, widest, Some(shouter), |_, _| false);
+        self.awake_near(cx, at, widest, Some(shouter), false);
         let near = std::mem::take(&mut self.alerts.near);
         for &(row, dist_sq) in &near {
             let listener = self.roll.monsters()[row];
@@ -526,11 +536,7 @@ impl MonsterAi {
         self.alerts.lay(monster);
         let spot = pos64(cx.world, monster);
         let target = v3(spot[0], spot[1], spot[2]);
-        // (In a battle nearly everyone is after somebody already: those are
-        // passed over before their records are read.)
-        self.awake_near(cx, spot, MONSTER_SIGHT_RANGE, Some(monster), |ai, m| {
-            ai.get(&m).is_some_and(|s| s.certain())
-        });
+        self.awake_near(cx, spot, MONSTER_SIGHT_RANGE, Some(monster), true);
         let near = std::mem::take(&mut self.alerts.near);
         for &(row, _) in &near {
             let witness = self.roll.monsters()[row];
@@ -557,7 +563,7 @@ impl MonsterAi {
     pub fn shot_landed(&mut self, cx: &mut Cx, origin: [f64; 3], points: &[[f64; 3]]) {
         let mut noticed: Vec<Handle> = Vec::new();
         for &point in points {
-            self.awake_near(cx, point, SHOT_NOTICE_RADIUS, None, |_, _| false);
+            self.awake_near(cx, point, SHOT_NOTICE_RADIUS, None, false);
             let near = std::mem::take(&mut self.alerts.near);
             for &(row, _) in &near {
                 let m = self.roll.monsters()[row];
@@ -590,7 +596,7 @@ impl MonsterAi {
         let flying = cx.host.player_projectiles();
         for shot in &flying {
             let pos = [shot.pos[0] as f64, shot.pos[1] as f64, shot.pos[2] as f64];
-            self.awake_near(cx, pos, SHOT_NOTICE_RADIUS, None, |_, _| false);
+            self.awake_near(cx, pos, SHOT_NOTICE_RADIUS, None, false);
             if self.alerts.near.is_empty() {
                 continue;
             }
@@ -949,7 +955,7 @@ impl MonsterAi {
 
     /// `_start_look(monster, st, inv)`.
     fn start_look(&mut self, cx: &mut Cx, monster: Handle) {
-        let angle = get_f64_or(props(cx.world, monster), "angle", 0.0);
+        let angle = self.fact(cx.world, monster).angle;
         let st = self.states.get_mut(&monster).expect("state");
         if let Some(inv) = st.investigation.as_mut() {
             inv.phase = Phase::Look;
@@ -1150,7 +1156,7 @@ impl MonsterAi {
             return Some(false);
         }
         if self.nav.is_some() {
-            let pace = crate::props::pace(crate::ai::props(cx.world, monster));
+            let pace = self.fact(cx.world, monster).speed;
             match self.nav_walk(
                 cx,
                 monster,
@@ -1194,7 +1200,7 @@ impl MonsterAi {
         }
         // Blocked is `False` (the investigation counts it as stuck); only a
         // wait at a door is `None`.
-        let pace = crate::props::pace(crate::ai::props(cx.world, monster));
+        let pace = self.fact(cx.world, monster).speed;
         let Some(moved) = self.try_step(
             cx,
             monster,

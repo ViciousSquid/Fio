@@ -41,8 +41,8 @@ use crate::nearest::Best;
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
 use crate::props::{get_f64_or, hostile, py_eq, Side, Whom};
-use crate::rest::{Laid, Sleepers, Stirred};
-use crate::roll::{side, Aggro, Queue, Roll, NO_SIDE};
+use crate::rest::{Idle, Laid, Sleepers, Stirred};
+use crate::roll::{side, Aggro, Fact, Queue, Roll, NO_SIDE};
 use crate::state::{MonsterState, StuckRec};
 use crate::table::{
     Floor, MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH,
@@ -258,6 +258,7 @@ pub struct MonsterAi {
     pub(crate) sleepers: Sleepers,
     pub(crate) stirred: Stirred,
     pub(crate) laid: Laid,
+    pub(crate) idle: Idle,
     /// Scratch: sleepers something may wake.
     pub(crate) woken: Vec<u32>,
     /// By row: it sits out the step at hand, though it is its turn.
@@ -265,6 +266,11 @@ pub struct MonsterAi {
     /// By row: it is ticked on its own.
     scalar: Vec<bool>,
     sight_changed: Vec<bool>,
+    /// By row: the pass that left it with its target in sight. Until that
+    /// pass is over (`pass` moves on) it is `certain`, and nobody need open
+    /// its state to know.
+    pub(crate) sees: Vec<u64>,
+    pub(crate) pass: u64,
     /// Where the debug build's checks have got to.
     #[cfg(debug_assertions)]
     pub(crate) checked: usize,
@@ -529,7 +535,9 @@ impl MonsterAi {
         {
             const AT_A_TIME: usize = 64;
             let (n, from) = (self.roll.monsters().len(), self.checked);
-            self.check_rest(cx, (0..n.min(AT_A_TIME)).map(|i| (from + i) % n));
+            fio_prof::tally::aside(|| {
+                self.check_rest(cx, (0..n.min(AT_A_TIME)).map(|i| (from + i) % n));
+            });
         }
         let mut steps = std::mem::take(&mut self.steps);
         self.pace.choose(cx.world, self.roll.monsters(), &mut steps);
@@ -710,8 +718,11 @@ impl MonsterAi {
         self.held.resize(n, false);
         self.scalar.resize(n, false);
         self.sight_changed.resize(n, false);
+        self.pass += 1;
+        self.sees.resize(n, 0);
         let steps = std::mem::take(&mut self.steps);
         self.step_rows(cx, &steps);
+        self.pass += 1;
         for &row in &steps {
             self.scalar[row as usize] = false;
             self.sight_changed[row as usize] = false;
@@ -817,7 +828,7 @@ impl MonsterAi {
             let h = self.table.monsters[row];
             // (What the table read, unless something wrote it since.)
             let f = self.fact(cx.world, h);
-            if self.table.supplied[row] || !f.regular() || self.nav_has(cx.world, h) {
+            if self.is_alone(cx, h, &f) {
                 self.scalar[row] = true;
                 continue;
             }
@@ -951,6 +962,24 @@ impl MonsterAi {
         }
         self.shot_legs.clear();
         self.table.python_rows = events.len();
+    }
+
+    /// Whether an awake monster is ticked on its own instead of in the batch,
+    /// which only knows how to go for an enemy, shoot it, and search:
+    ///
+    /// * it was told to die, or to fight something by name, or is nobody's
+    ///   enemy ([`Fact::regular`]; a bystander soon rests: `crate::rest`);
+    /// * it counts its shots, chooses among weapons or fetches pickups. While
+    ///   it does none of that the batch could have it, but it would not fight
+    ///   as it does: on its own it goes by who is still alive at its turn,
+    ///   where the batch aims for all at once and wastes shots on the dying;
+    /// * it goes by a navigation mesh.
+    ///
+    /// (And for one step, whoever has just woken or had turned on somebody who
+    /// is gone.) It is worked out from the fact of whoever the batch goes over
+    /// anyway, so there is no list of them to keep.
+    fn is_alone(&mut self, cx: &Cx, h: Handle, f: &Fact) -> bool {
+        !f.regular() || f.is_supplied() || self.nav_has(cx.world, h)
     }
 
     /// Hidden and dead monsters are never mid-shot, nor show an icon.
@@ -1562,6 +1591,9 @@ impl MonsterAi {
                 st.shoot_timer = shoot;
                 st.anim_timer = anim;
                 st.in_sight = in_sight[i];
+                if in_sight[i] {
+                    self.sees[row] = self.pass;
+                }
                 if !self.table.flying[row] {
                     st.vel_y = vel[i];
                 }
@@ -1731,7 +1763,7 @@ impl MonsterAi {
         }
 
         // ---- Off to fetch health or ammo (`crate::supplies`) ----
-        if f.supplied && self.errand(cx, thing, flying, delta) {
+        if f.seeks && self.errand(cx, thing, flying, delta) {
             return;
         }
 
@@ -1752,6 +1784,7 @@ impl MonsterAi {
             self.chase_stuck_pop(thing);
             if !self.alerts_search(cx, thing, flying, delta, true) {
                 self.update_monster_patrol(cx, thing, flying, delta);
+                self.stands_idle(cx, thing);
             }
             return;
         }
@@ -1857,7 +1890,8 @@ impl MonsterAi {
             ],
         );
         let has_los = match aim {
-            None => cx.grid.has_line_of_sight(monster_eye, target_eye, true),
+            // (Cast when there is a shot to be had.)
+            None => true,
             // Seen through a portal pair: the sight line in its two legs, to
             // the entrance and on from the exit; aimed, moved and measured
             // to the target's image.
@@ -2019,7 +2053,11 @@ impl MonsterAi {
                 st.shoot_timer
             };
             let armed = !dry || (biting && distance_sq <= bite_sq);
-            if shoot_timer <= 0.0 && has_los && armed {
+            let clear = |cx: &Cx| {
+                has_los
+                    && (aim.is_some() || cx.grid.has_line_of_sight(monster_eye, target_eye, true))
+            };
+            if shoot_timer <= 0.0 && armed && clear(cx) {
                 {
                     let st = self.states.get_mut(&thing).expect("state");
                     st.shoot_timer = MONSTER_SHOOT_INTERVAL;
