@@ -1480,16 +1480,17 @@ impl GuiViews {
             let Some(revision) = revision else {
                 continue;
             };
-            let Some(layout) =
-                GuiRuntime::record(world, *carrier).and_then(|r| gui::layout_for(r, face))
-            else {
-                continue;
-            };
+            // (The record is opened only for what may be another by now.)
             let held = self.faces.get(key);
             let stale = held.map_or(true, |f| f.revision != revision);
             if !stale && !held.is_some_and(|f| f.dynamic) {
                 continue;
             }
+            let Some(layout) =
+                GuiRuntime::record(world, *carrier).and_then(|r| gui::layout_for(r, face))
+            else {
+                continue;
+            };
             let views = gui::resolve(layout, lookup);
             match self.faces.get_mut(key) {
                 Some(f) if !stale && *f.views == views => {}

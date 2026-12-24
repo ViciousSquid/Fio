@@ -141,12 +141,33 @@ enum Shows {
     Dark,
 }
 
+/// The values a face shows ([`fixed_views`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fixed {
+    Own,
+    None,
+    Lock,
+}
+
+/// What a frame reads of a layout, read once for as long as the layout and
+/// the values are the same.
+struct Read {
+    layout: Arc<Map>,
+    views: Arc<Vec<ElementView>>,
+    /// [`screen_uniform`] with nobody aiming at it.
+    uniform: ScreenUniform,
+    /// In Play, which image fills it (`gui::FULL_IMAGE_SERIAL`).
+    showing: Option<i64>,
+}
+
 struct Face {
     carrier: ObjectRef,
     face: String,
     shows: Shows,
-    /// The layout as the face was derived (its own GUI only).
+    /// The layout as the face was derived (its own GUI only), and the values
+    /// it has whatever the GUI's are.
     layout: Option<Arc<Map>>,
+    fixed: Fixed,
     frame: FaceFrame,
     /// An emissive screen's light: its strength and reach (`aux_lights`).
     light: Option<(f64, f64)>,
@@ -164,6 +185,20 @@ struct Over {
     boards: Vec<u32>,
     /// The face again, in front of those: for the cursor.
     front: (u32, u32),
+}
+
+impl Read {
+    fn of(layout: &Arc<Map>, views: &Arc<Vec<ElementView>>, play: bool) -> Read {
+        let filled = play && gui::full_image(layout).is_some();
+        Read {
+            layout: layout.clone(),
+            views: views.clone(),
+            uniform: screen_uniform(layout, views, None),
+            showing: filled
+                .then(|| layout.get(gui::FULL_IMAGE_SERIAL)?.as_i64())
+                .flatten(),
+        }
+    }
 }
 
 impl Over {
@@ -239,6 +274,8 @@ pub struct GuiScreens {
     boards: Vec<(BoardState, (u32, u32))>,
     /// The boards' characters: whether each colour's atlas is made yet.
     atlases: HashMap<PictureKey, bool>,
+    /// What was read of each picture's layout.
+    reads: HashMap<PictureKey, Read>,
     /// The elements with a picture of their own, by their screen's picture.
     elements: HashMap<PictureKey, Vec<u32>>,
     /// The editor's values (authored stores); Play's come from the session.
@@ -297,6 +334,7 @@ impl GuiScreens {
             flaps_version: 0,
             boards: Vec::new(),
             atlases: HashMap::new(),
+            reads: HashMap::new(),
             elements: HashMap::new(),
             editor_views: GuiViews::default(),
             baker,
@@ -381,6 +419,7 @@ impl GuiScreens {
                                 face: face.into(),
                                 shows: Shows::Dark,
                                 layout: None,
+                                fixed: Fixed::Own,
                                 frame,
                                 light: None,
                                 range: (0, 0),
@@ -410,9 +449,10 @@ impl GuiScreens {
                         face,
                         shows: Shows::Own,
                         over: Over::of(layout.as_ref(), self.play),
+                        fixed: fixed_views(layout.as_deref(), self.play),
+                        light: light.filter(|_| layout.as_deref().is_none_or(enabled)),
                         layout,
                         frame,
-                        light,
                         range: (0, 0),
                     });
                 }
@@ -460,15 +500,17 @@ impl GuiScreens {
                         continue;
                     };
                     let layout = layout.map(|l| shown_layout(l, self.play));
+                    let light = aux_lights::prop_emits(props, s.emissive)
+                        .then(|| aux_lights::screen_settings(props));
                     out.push(Face {
                         carrier,
                         face: s.material.clone(),
                         shows,
                         over: Over::of(layout.as_ref(), self.play),
+                        fixed: fixed_views(layout.as_deref(), self.play),
+                        light: light.filter(|_| layout.as_deref().is_none_or(enabled)),
                         layout,
                         frame,
-                        light: aux_lights::prop_emits(props, s.emissive)
-                            .then(|| aux_lights::screen_settings(props)),
                         range: (0, 0),
                     });
                 }
@@ -710,16 +752,26 @@ impl GuiScreens {
         let world: &World = world;
         let clock = now;
         let board_eye = eye;
-        let own: Vec<(ObjectRef, String)> = self
-            .faces()
-            .filter(|f| f.shows == Shows::Own)
-            .map(|f| (f.carrier, f.face.clone()))
-            .collect();
+        // How far off a face is, squared (split screen: from whichever player
+        // is nearer), and whether that is near enough for its GUI.
+        let eyes = [Some(eye), self.eye2];
+        let far2 = |f: &Face| {
+            let to = |eye: [f64; 3]| {
+                let d = sub(f.frame.centre(), eye);
+                dot(d, d)
+            };
+            let all = eyes.into_iter().flatten().map(to);
+            all.fold(f64::INFINITY, f64::min)
+        };
+        let within = |f: &Face| {
+            let reach = near + 0.5 * (f.frame.width + f.frame.height);
+            near <= 0.0 || far2(f) <= reach * reach
+        };
         // The split-flap boards' motions (`draw_boards` wants them while the
         // session's values are borrowed).
         let mut motions: HashMap<(ObjectRef, String, u32), BoardMotion> = HashMap::new();
         if let Some(s) = session.as_deref() {
-            for f in self.faces() {
+            for f in self.faces().filter(|f| within(f)) {
                 for &i in &f.over.boards {
                     if let Some(b) = s.gui_board(f.carrier, &f.face, i as usize) {
                         motions.insert((f.carrier, f.face.clone(), i), b.clone());
@@ -730,10 +782,23 @@ impl GuiScreens {
         let (views, focus): (&GuiViews, Option<Published>) = match session {
             Some(s) => {
                 let focus = s.gui_focus();
-                (s.refresh_gui_views(world), focus)
+                // The values of those near enough to be read, and of those
+                // that give light by what they show.
+                let own: Vec<(ObjectRef, String)> = self
+                    .faces()
+                    .filter(|f| f.shows == Shows::Own && f.fixed == Fixed::Own)
+                    .filter(|f| f.light.is_some() || within(f))
+                    .map(|f| (f.carrier, f.face.clone()))
+                    .collect();
+                (s.refresh_gui_views_of(world, &own), focus)
             }
             None => {
                 if changed {
+                    let own: Vec<(ObjectRef, String)> = self
+                        .faces()
+                        .filter(|f| f.shows == Shows::Own)
+                        .map(|f| (f.carrier, f.face.clone()))
+                        .collect();
                     let lookup = gui::WorldLookup {
                         world,
                         stores: None,
@@ -744,6 +809,14 @@ impl GuiScreens {
                     self.editor_views.refresh(world, &own, &lookup);
                 }
                 (&self.editor_views, None)
+            }
+        };
+        let shown = |f: &Face| match f.fixed {
+            Fixed::None => self.empty.clone(),
+            Fixed::Lock => self.lock_views.clone(),
+            Fixed::Own => {
+                let held = views.faces.get(&(f.carrier, f.face.clone()));
+                held.map_or_else(|| self.empty.clone(), |v| v.views.clone())
             }
         };
         // The emissive ones, for the light they give.
@@ -764,18 +837,10 @@ impl GuiScreens {
                     let Some(layout) = f.layout.clone() else {
                         continue;
                     };
-                    let views = shown_views(&layout, play, &self.empty, &self.lock_views, || {
-                        views
-                            .faces
-                            .get(&(f.carrier, f.face.clone()))
-                            .map(|v| v.views.clone())
-                    });
+                    let views = shown(f);
                     (layout, views)
                 }
             };
-            if !layout.get("enabled").is_none_or(Value::truthy) {
-                continue;
-            }
             let kept = self.emitters.get_mut(seen).filter(|_| !changed);
             match kept {
                 Some(e) if Arc::ptr_eq(&e.layout, &layout) => {
@@ -819,12 +884,10 @@ impl GuiScreens {
             let fr = &f.frame;
             // (Split screen: whichever player is before it, or nearer.)
             let mut facing = false;
-            let mut distance2 = f64::INFINITY;
-            for eye in std::iter::once(eye).chain(self.eye2) {
+            for eye in eyes.into_iter().flatten() {
                 facing |= dot(sub(eye, fr.origin), fr.normal) > 0.0;
-                let d = sub(fr.centre(), eye);
-                distance2 = distance2.min(dot(d, d));
             }
+            let distance2 = far2(f);
             let (key, layout, views) = match f.shows {
                 Shows::Dark => (PictureKey::Dark, self.dark.clone(), self.empty.clone()),
                 Shows::Terminal => (
@@ -833,19 +896,13 @@ impl GuiScreens {
                     self.terminal_views.clone(),
                 ),
                 Shows::Own => {
-                    let reach = near + 0.5 * (fr.width + fr.height);
-                    if near > 0.0 && distance2 > reach * reach {
+                    if !within(f) {
                         (PictureKey::Dark, self.dark.clone(), self.empty.clone())
                     } else {
                         let Some(layout) = f.layout.clone() else {
                             continue;
                         };
-                        let v = shown_views(&layout, play, &self.empty, &self.lock_views, || {
-                            views
-                                .faces
-                                .get(&(f.carrier, f.face.clone()))
-                                .map(|v| v.views.clone())
-                        });
+                        let v = shown(f);
                         (PictureKey::Face(f.carrier, f.face.clone()), layout, v)
                     }
                 }
@@ -880,15 +937,20 @@ impl GuiScreens {
             baked_any = true;
         }
         self.animating = false;
+        // What is read of the layouts, read again for those that are new.
+        let mut reads = std::mem::take(&mut self.reads);
+        for w in &list {
+            let same =
+                |r: &Read| Arc::ptr_eq(&r.layout, &w.layout) && Arc::ptr_eq(&r.views, &w.views);
+            if !reads.get(&w.key).is_some_and(same) {
+                reads.insert(w.key.clone(), Read::of(&w.layout, &w.views, play));
+            }
+        }
         for i in order {
             let w = &list[i];
             // A full image's GIF plays from when it was shown (or from when
             // it is decoded: it is the first frame until then).
-            let showing = play
-                .then(|| gui::full_image(&w.layout))
-                .flatten()
-                .and_then(|_| w.layout.get(gui::FULL_IMAGE_SERIAL)?.as_i64());
-            let now = match showing {
+            let now = match reads[&w.key].showing {
                 Some(n) => {
                     let at = self.began.entry(w.key.clone()).or_insert((n, now));
                     if at.0 != n || self.films.decoding(&w.key) {
@@ -927,6 +989,8 @@ impl GuiScreens {
             if baked_any && started.elapsed() >= BAKE_BUDGET {
                 break;
             }
+            // (As many a frame as [`BAKE_BUDGET`] has time for.)
+            let _stage = fio_prof::count::stage("gui pictures made");
             let pictures = Arc::new(self.baker.pictures(&w.layout, &w.views, false));
             let made: Vec<u32> = pictures.elements.iter().map(|(i, _)| *i).collect();
             let before = if made.is_empty() {
@@ -957,11 +1021,10 @@ impl GuiScreens {
             if !w.facing || !self.baked.contains_key(&w.key) {
                 continue;
             }
-            let mut uniform = screen_uniform(
-                &w.layout,
-                &w.views,
-                if w.focused { focus.as_ref() } else { None },
-            );
+            let mut uniform = match &focus {
+                Some(p) if w.focused => screen_uniform(&w.layout, &w.views, Some(p)),
+                _ => reads[&w.key].uniform,
+            };
             let draw = |picture, (first, count), flaps, uniform| Draw {
                 picture,
                 first,
@@ -1067,6 +1130,8 @@ impl GuiScreens {
             let end = self.boards.last().map_or(0, |(_, (f, c))| f + c);
             self.flap_verts.truncate(end as usize);
         }
+        reads.retain(|k, _| shown.contains(k));
+        self.reads = reads;
         // Pictures nothing in range shows any more.
         fio_prof::count::rows(2 * list.len() + self.baked.len());
         let gone: Vec<PictureKey> = self
@@ -1164,22 +1229,18 @@ fn but_for_boards(a: &Map, av: &[ElementView], b: &Map, bv: &[ElementView]) -> b
         && without(a) == without(b)
 }
 
-/// The values a face with [`shown_layout`]'s `layout` shows: `own` unless an
-/// image fills it or it is locked.
-fn shown_views(
-    layout: &Map,
-    play: bool,
-    empty: &Arc<Vec<ElementView>>,
-    lock: &Arc<Vec<ElementView>>,
-    own: impl FnOnce() -> Option<Arc<Vec<ElementView>>>,
-) -> Arc<Vec<ElementView>> {
-    if play && gui::full_image(layout).is_some() {
-        empty.clone()
-    } else if play && gui::key_needed(layout).is_some() {
-        lock.clone()
-    } else {
-        own().unwrap_or_else(|| empty.clone())
+/// Which values a face with [`shown_layout`]'s `layout` shows: its own unless
+/// an image fills it or it is locked.
+fn fixed_views(layout: Option<&Map>, play: bool) -> Fixed {
+    match layout.filter(|_| play) {
+        Some(l) if gui::full_image(l).is_some() => Fixed::None,
+        Some(l) if gui::key_needed(l).is_some() => Fixed::Lock,
+        _ => Fixed::Own,
     }
+}
+
+fn enabled(layout: &Map) -> bool {
+    layout.get("enabled").is_none_or(Value::truthy)
 }
 
 /// What a face with `layout` shows: in Play the image filling it, else a

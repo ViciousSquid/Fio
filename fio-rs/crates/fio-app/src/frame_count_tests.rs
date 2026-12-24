@@ -58,6 +58,10 @@ const FITTINGS: &str = r#"{"brushes": [
     {"type": "reflectionprobe", "pos": [120, 96, -400], "properties": {"id": "f-probe", "name": "f-probe", "radius": 256}}
 ]}"#;
 
+/// Stages that do as much a frame as the clock has time for: how much is no
+/// matter of the map.
+const PACED: &[&str] = &["gui pictures made"];
+
 fn office() -> Value {
     let root = fio_sim::assets::default_project_root();
     let bytes = fio_format::pack_maps::read(&root.join("maps/Office_1970s.json")).unwrap();
@@ -357,6 +361,9 @@ fn no_stage_looks_at_more_on_a_larger_map() {
             let l1 = one[what].get(stage).copied().unwrap_or_default();
             if l1.total() + l2.total() > 0 {
                 println!("{what} | {stage} | {l1:?} | {l2:?}");
+            }
+            if PACED.contains(stage) {
+                continue;
             }
             let more = l2.rows > l1.rows || l2.keys > l1.keys || l2.handles > l1.handles;
             if !more {
