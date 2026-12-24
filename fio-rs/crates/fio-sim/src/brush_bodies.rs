@@ -37,6 +37,7 @@ use fio_physics::mesh_columns::MeshColumns;
 use fio_physics::soma::player::Transform;
 use fio_physics::soma::{BodyDesc, TIER_NEAR};
 use fio_physics::MoverRuntime;
+use fio_world::changes::{Changes, Seen};
 use fio_world::fasthash::FastMap as HashMap;
 use fio_world::{Handle, World};
 
@@ -149,6 +150,7 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: Option<Option<Arc<MeshColu
 #[derive(Clone, Debug, Default)]
 pub struct BrushPoses {
     entries: HashMap<Handle, Runtime>,
+    changes: Changes<Handle>,
     /// Bumped by every change of any transform (`note_runtime_change`).
     pub generation: u64,
 }
@@ -158,6 +160,7 @@ impl BrushPoses {
     pub fn publish(&mut self, h: Handle, t: Transform) {
         let rt = Runtime { centre: [t[0], t[1], t[2]], axis: [t[3], t[4], t[5]], angle: t[6] };
         if self.entries.insert(h, rt) != Some(rt) {
+            self.changes.push(h);
             self.generation += 1;
         }
     }
@@ -185,6 +188,12 @@ impl MoverRuntime for PlayRuntime<'_> {
     fn generation(&self) -> u64 {
         // Both only grow: the sum moves whenever either does.
         self.movers.generation().wrapping_add(self.bodies.generation)
+    }
+    fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
+        let movers = self.movers.changed_since(seen, out);
+        let bodies = self.bodies.changes.since(&mut seen[1]);
+        out.extend(bodies.unwrap_or_default());
+        movers && bodies.is_some()
     }
 }
 

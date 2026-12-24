@@ -6,6 +6,7 @@
 use fio_world::fasthash::FastMap as HashMap;
 
 use fio_geometry::placement::Runtime;
+use fio_world::changes::Seen;
 use fio_world::Handle;
 
 /// Where each dynamic brush (mover, door, carried model) is *now*.
@@ -20,6 +21,11 @@ pub trait MoverRuntime {
     fn runtime(&self, brush: Handle) -> Option<Runtime>;
     /// Bumped by every change of any transform.
     fn generation(&self) -> u64;
+    /// The brushes whose transform changed since `seen` (a place in each of
+    /// up to two lists), onto `out`. False: not known, and any may have.
+    fn changed_since(&self, _seen: &mut [Seen; 2], _out: &mut Vec<Handle>) -> bool {
+        false
+    }
 }
 
 /// No mover has moved: every dynamic brush stands where it was authored.

@@ -39,6 +39,8 @@ pub struct Shadows {
     pool_buf: wgpu::Buffer,
     /// What the pool and the lights were last taken at.
     scene_seen: Option<u64>,
+    /// How far of the scene's casters the pool has been brought.
+    casters_seen: fio_world::changes::Seen,
     entities_seen: Option<u64>,
     lights_seen: Option<u64>,
     /// The thing slots of the Effects' lights when `lights` was made.
@@ -247,6 +249,7 @@ impl Shadows {
             pool: CasterPool::default(),
             pool_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
             scene_seen: None,
+            casters_seen: Default::default(),
             entities_seen: None,
             lights_seen: None,
             fx_seen: Vec::new(),
@@ -419,10 +422,10 @@ impl ScenePass for Shadows {
             self.version += 1;
         }
         let sun = self.sun.want.is_some();
-        if sun && self.sun_box_seen != Some(scene.generation) {
+        if sun && self.sun_box_seen != Some(scene.standing_version) {
             // The box the map frames: the casters that stand still, whole
             // units (`_env_caster_box`).
-            self.sun_box_seen = Some(scene.generation);
+            self.sun_box_seen = Some(scene.standing_version);
             let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
             for c in scene.standing_shadow_casters() {
                 for i in 0..3 {
@@ -438,7 +441,10 @@ impl ScenePass for Shadows {
         let before = self.pool.version;
         if self.scene_seen != Some(scene.generation) {
             self.scene_seen = Some(scene.generation);
-            self.pool.sync_brushes(scene.shadow_casters());
+            match scene.changed_casters(&mut self.casters_seen) {
+                Some(changed) => self.pool.change_brushes(changed),
+                None => self.pool.sync_brushes(scene.shadow_casters()),
+            }
         }
         let t = &scene.entities;
         if self.entities_seen != Some(t.version()) {

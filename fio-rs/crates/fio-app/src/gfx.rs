@@ -1398,12 +1398,14 @@ pub struct Gfx {
     /// The view's own, before the look's exposure (`_env_base_exposure`).
     view_base_exposure: f64,
     /// Advanced's environment (hd_env.rs), the sky it lights with this
-    /// frame, every shadow caster's box (the openness) as of the scene
-    /// generation taken, and the 3D view's last eye.
+    /// frame, every shadow caster's box by brush slot (the openness), how far
+    /// of the scene's casters they have been brought, what of the scene the
+    /// sky volume was made for, and the 3D view's last eye.
     hd_env: crate::hd_env::HdEnv,
     hd_outdoor_exposure: f64,
     hd_sky: fio_app::hd::Sky,
-    caster_boxes: Vec<([f64; 3], [f64; 3])>,
+    caster_boxes: Vec<Option<([f64; 3], [f64; 3])>>,
+    casters_seen: fio_world::changes::Seen,
     env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
@@ -2514,6 +2516,7 @@ impl Gfx {
             hd_outdoor_exposure: 1.0,
             hd_sky: Default::default(),
             caster_boxes: Vec::new(),
+            casters_seen: Default::default(),
             env_scene_seen: None,
             last_cam: [0.0; 3],
             look: Default::default(),
@@ -2903,11 +2906,27 @@ impl Gfx {
         self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
         let ambient = self.fog.ambient.map(f64::from);
         self.hd_env.sync_map(&self.device, &self.queue, self.sky_time, self.last_cam, &self.look, &scene.sky, ambient);
-        let key = (scene.generation, self.hd_sky);
+        let key = (scene.standing_version, self.hd_sky);
         let fresh = self.env_scene_seen != Some(key);
-        if fresh {
-            self.env_scene_seen = Some(key);
-            self.caster_boxes = scene.shadow_casters().map(|(_, c)| (c.lo.map(f64::from), c.hi.map(f64::from))).collect();
+        self.env_scene_seen = Some(key);
+        let boxes = &mut self.caster_boxes;
+        let mut set = |slot: u32, c: Option<&std::sync::Arc<fio_app::shadow_maps::Caster>>| {
+            let slot = slot as usize;
+            if boxes.len() <= slot {
+                boxes.resize(slot + 1, None);
+            }
+            boxes[slot] = c.map(|c| (c.lo.map(f64::from), c.hi.map(f64::from)));
+        };
+        match scene.changed_casters(&mut self.casters_seen) {
+            Some(changed) => changed.for_each(|(slot, c)| set(slot, c)),
+            None => {
+                self.caster_boxes.clear();
+                let boxes = scene.shadow_casters().map(|(slot, c)| (slot as usize, (c.lo.map(f64::from), c.hi.map(f64::from))));
+                for (slot, b) in boxes {
+                    self.caster_boxes.resize(slot, None);
+                    self.caster_boxes.push(Some(b));
+                }
+            }
         }
         if (fresh || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
             && self.hd_env.sync_volume(&self.device, &self.queue, self.hd_sky, scene.standing_shadow_casters(), self.last_cam, self.clock)
@@ -2927,7 +2946,7 @@ impl Gfx {
             self.hd_base_exposure
         } else {
             let boxes = &self.caster_boxes;
-            let open = self.hd_env.openness(self.hd_sky, || boxes.clone(), eye, self.clock);
+            let open = self.hd_env.openness(self.hd_sky, || boxes.iter().flatten().copied().collect(), eye, self.clock);
             fio_app::hd::open_exposure(self.hd_base_exposure, self.hd_outdoor_exposure, open)
         };
         self.view_base_exposure = base;

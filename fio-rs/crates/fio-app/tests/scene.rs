@@ -958,3 +958,94 @@ fn a_new_worlds_versions_are_no_earlier_worlds() {
         assert!(b > a + 1_000_000, "{first:?} {second:?}");
     }
 }
+
+/// Play's brushes are posed by the list of those that moved: one that stands
+/// is not asked where it is, and the shadow pass is told of the moved ones'
+/// casters alone.
+#[test]
+fn only_the_brushes_that_moved_are_looked_at() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    use fio_world::changes::{Changes, Seen};
+    use fio_world::Handle;
+    /// A runtime that lists its changes, and what it was asked for.
+    #[derive(Default)]
+    struct Listed {
+        table: RuntimeTable,
+        changes: Changes<Handle>,
+        asked: std::cell::RefCell<Vec<u32>>,
+    }
+    impl MoverRuntime for Listed {
+        fn runtime(&self, h: Handle) -> Option<Runtime> {
+            self.asked.borrow_mut().push(h.slot);
+            self.table.runtime(h)
+        }
+        fn generation(&self) -> u64 {
+            self.table.generation
+        }
+        fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
+            let new = self.changes.since(&mut seen[0]);
+            out.extend(new.unwrap_or_default());
+            new.is_some()
+        }
+    }
+    let brush = |i: usize| {
+        format!(
+            r#"{{"id":"b{i}","pos":[{},16,0],"size":[64,32,16],"is_door":true}}"#,
+            i * 100
+        )
+    };
+    let brushes: Vec<String> = (0..50).map(brush).collect();
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{}],"things":[]}}"#,
+        brushes.join(",")
+    );
+    let mut ed = Editor::load_doc(
+        &fio_json::parse(&doc).unwrap(),
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    let mut seen = Seen::default();
+    assert!(s.changed_casters(&mut seen).is_none(), "a new reader: all");
+    let mut rt = Listed::default();
+    let h = |i: usize| ed.world.brushes.handle(i);
+    let (seven, nine) = (h(7), h(9));
+    let set = |rt: &mut Listed, h: Handle, y: f64| {
+        rt.table.set(h, Runtime::moved([0.0, y, 0.0]));
+        rt.changes.push(h);
+    };
+    set(&mut rt, seven, 40.0);
+    // The first time every brush Play can move is looked at.
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
+    assert_eq!(rt.asked.take().len(), 50);
+    for y in [41.0, 42.0] {
+        set(&mut rt, nine, y);
+        assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
+        assert_eq!(rt.asked.take(), [nine.slot]);
+    }
+    let slots: Vec<u32> = s
+        .changed_casters(&mut seen)
+        .unwrap()
+        .map(|(slot, c)| {
+            assert!(c.is_some());
+            slot
+        })
+        .collect();
+    assert_eq!(slots, [seven.slot, nine.slot, nine.slot]);
+    // Written by the editor meanwhile: looked at once more, by itself.
+    ed.world
+        .brush_record_mut(seven)
+        .unwrap()
+        .insert("size", fio_json::Value::vec3([64.0, 8.0, 16.0]));
+    ed.world
+        .commit_brush(seven, fio_world::journal::SHAPE);
+    s.sync(&mut ed.world, &[]);
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
+    assert_eq!(rt.asked.take(), [seven.slot]);
+    let (lo, hi) = drawn_bounds(&s);
+    assert_eq!((lo[1], hi[1]), (0.0, 58.0));
+}

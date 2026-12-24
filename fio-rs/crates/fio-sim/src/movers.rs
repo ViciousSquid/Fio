@@ -62,6 +62,7 @@ use fio_geometry::placement::{authored_box, turned_half_now, world_bounds, Runti
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
+use fio_world::changes::{Changes, Seen};
 use fio_world::{Handle, World};
 
 /// Door state codes (`mover_table.CLOSED` ...).
@@ -404,6 +405,8 @@ pub struct MoverTable {
     /// `runtime_entries`.
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
+    /// The brushes `runtime` and `carried` changed for.
+    changes: Changes<Handle>,
     moved: Vec<Handle>,
     any_swing: bool,
     any_twin: bool,
@@ -430,6 +433,11 @@ impl MoverRuntime for MoverTable {
     }
     fn generation(&self) -> u64 {
         self.generation
+    }
+    fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
+        let changed = self.changes.since(&mut seen[0]);
+        out.extend(changed.unwrap_or_default());
+        changed.is_some()
     }
 }
 
@@ -626,6 +634,7 @@ impl MoverTable {
                 self.carried.remove(&proxy);
             }
         }
+        self.changes.push(proxy);
         self.generation += 1;
     }
 
@@ -708,6 +717,7 @@ impl MoverTable {
         if self.moved.len() < 4096 {
             self.moved.push(h);
         }
+        self.changes.push(h);
         self.generation += 1;
     }
 
@@ -967,6 +977,7 @@ impl MoverTable {
             self.reached_nodes.remove(h);
             self.fallback_doors.remove(h);
             self.runtime.remove(h);
+            self.changes.push(*h);
         }
         self.generation += 1;
     }

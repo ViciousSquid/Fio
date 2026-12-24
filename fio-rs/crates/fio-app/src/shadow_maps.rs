@@ -578,12 +578,31 @@ impl CasterPool {
     pub fn sync_brushes<'a>(&mut self, casters: impl Iterator<Item = (u32, &'a Arc<Caster>)>) {
         self.seen.clear();
         for (slot, c) in casters {
-            let key = slot as u64;
-            self.seen.push(key);
-            let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
-            if self.entries.get(&key).is_some_and(held) {
-                continue;
+            self.seen.push(slot as u64);
+            self.take_brush(slot, c);
+        }
+        self.sweep(false);
+    }
+
+    /// Take the brushes' casters that changed, each as it is now (`None`:
+    /// gone, or not drawn). The rest stay as they are.
+    pub fn change_brushes<'a>(
+        &mut self,
+        changed: impl Iterator<Item = (u32, Option<&'a Arc<Caster>>)>,
+    ) {
+        for (slot, c) in changed {
+            match c {
+                Some(c) => self.take_brush(slot, c),
+                None => self.remove(slot as u64),
             }
+        }
+        self.tidy();
+    }
+
+    fn take_brush(&mut self, slot: u32, c: &Arc<Caster>) {
+        let key = slot as u64;
+        let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
+        if !self.entries.get(&key).is_some_and(held) {
             self.place(
                 key,
                 c.center,
@@ -593,7 +612,6 @@ impl CasterPool {
                 Source::Brush(Arc::clone(c)),
             );
         }
-        self.sweep(false);
     }
 
     /// Take the model casters (`(thing slot, pos, recipe, base matrix,
@@ -639,7 +657,11 @@ impl CasterPool {
         for k in gone {
             self.remove(k);
         }
-        // Lay everything out again once half the pool is retired.
+        self.tidy();
+    }
+
+    /// Lay everything out again once half the pool is retired.
+    fn tidy(&mut self) {
         if self.retired > 4096 && self.retired * 2 > self.data.len() {
             self.compact();
         }

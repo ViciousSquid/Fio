@@ -25,6 +25,7 @@ use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
 use fio_sim::play_camera::Body;
+use fio_world::changes::{Changes, Seen};
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
@@ -721,6 +722,20 @@ pub struct Scene {
     /// they were last posed at ([`Scene::sync_brush_poses`]).
     posed: HashSet<u32>,
     pose_seen: Option<(Option<u64>, u64)>,
+    /// The slots of the brushes Play can move ([`Item::home`]), those of them
+    /// written since they were last posed, and how far of the runtime's
+    /// changes has been read.
+    dynamic: std::collections::BTreeSet<u32>,
+    unposed: Vec<u32>,
+    /// How far of the records gone to the disk has been read.
+    paged_seen: Seen,
+    runtime_seen: [Seen; 2],
+    /// The brush slots whose shadow caster is another now, moved, or no
+    /// longer drawn ([`Scene::changed_casters`]).
+    casters: Changes<u32>,
+    /// Moves when a caster Play never moves does
+    /// ([`Scene::standing_shadow_casters`]).
+    pub standing_version: u64,
 }
 
 impl Default for Scene {
@@ -785,6 +800,12 @@ impl Scene {
             eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
+            dynamic: Default::default(),
+            unposed: Vec::new(),
+            paged_seen: Default::default(),
+            runtime_seen: Default::default(),
+            casters: Default::default(),
+            standing_version: 0,
             collision: Default::default(),
             seams: Default::default(),
             marks: Default::default(),
@@ -981,6 +1002,10 @@ impl Scene {
                 }
                 it.filtered = f;
                 self.pools.write(it);
+                if brush && it.caster.is_some() {
+                    self.casters.push(slot as u32);
+                    self.standing_version += u64::from(it.home.is_none());
+                }
                 let h = fio_world::Handle {
                     slot: slot as u32,
                     gen: it.gen,
@@ -1173,39 +1198,58 @@ impl Scene {
             let pre = pre.map(|d| self.take_bounds(d));
             self.update_with(world, k, geometry, pre);
         }
-        if world.away() > 0 {
-            // What is on the disk is parked far away: its geometry goes too.
-            for (slot, it) in self.brushes.iter_mut().enumerate() {
-                if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
-                    let row = world.brushes.slot_row(slot as u32);
-                    if row.is_none_or(|r| world.brushes.is_away(r)) {
-                        if let Some(kept) = it.shown.take() {
-                            self.pools.drop_3d(&kept);
+        // What is on the disk is parked far away: its geometry goes too.
+        let drop_kept = |it: &mut Item, pools: &mut Pools| {
+            if let Some(kept) = it.shown.take() {
+                pools.drop_3d(&kept);
+            }
+        };
+        let away = |h| {
+            let row = world.brushes.row(h);
+            row.is_none_or(|r| world.brushes.is_away(r))
+        };
+        match world.paged_out.since(&mut self.paged_seen) {
+            Some(gone) => {
+                for h in gone.iter().filter(|h| away(**h)) {
+                    if let Some(Some(it)) = self.brushes.get_mut(h.slot as usize) {
+                        drop_kept(it, &mut self.pools);
+                    }
+                }
+            }
+            None if world.away() > 0 => {
+                for (slot, it) in self.brushes.iter_mut().enumerate() {
+                    let slot = slot as u32;
+                    if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
+                        if away(fio_world::Handle { slot, gen: it.gen }) {
+                            drop_kept(it, &mut self.pools);
                         }
                     }
                 }
             }
+            None => {}
         }
         self.rebuilt_total += self.rebuilt_last;
         self.tidy();
-        self.recount();
         self.generation += 1;
         true
     }
 
-    fn recount(&mut self) {
-        self.brushes_drawn = self
-            .brushes
-            .iter()
-            .flatten()
-            .filter(|i| i.spans[0].is_some())
-            .count();
+    /// Brush `slot`'s caster is another now, or gone, or not drawn: one of a
+    /// brush Play moves (`moves`), or of one that stands.
+    fn note_caster(&mut self, slot: u32, moves: bool) {
+        self.casters.push(slot);
+        self.standing_version += u64::from(!moves);
     }
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
         self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
+        self.dynamic.clear();
+        self.unposed.clear();
+        self.casters.everything();
+        self.standing_version += 1;
+        self.brushes_drawn = 0;
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -1254,7 +1298,6 @@ impl Scene {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
         self.rebuilt_total += self.rebuilt_last;
-        self.recount();
     }
 
     /// The items of the brushes in `rows`, each derived from its own record,
@@ -1402,6 +1445,13 @@ impl Scene {
         let Some((row, h)) = live else {
             if let Some(it) = table[i].take() {
                 self.pools.drop_item(&it);
+                if let Key::Brush(s) = k {
+                    self.brushes_drawn -= usize::from(it.spans[0].is_some());
+                    self.dynamic.remove(&s);
+                    if it.caster.is_some() {
+                        self.note_caster(s, it.home.is_some());
+                    }
+                }
                 if it.filtered {
                     let h = fio_world::Handle {
                         slot: i as u32,
@@ -1428,6 +1478,7 @@ impl Scene {
         let geometry = geometry && held != Some(Held::Drawn);
         let reuse = !geometry && matches!(&table[i], Some(it) if it.gen == h.gen);
         let mut placed = reuse;
+        let drawn = table[i].as_ref().is_some_and(|it| it.spans[0].is_some());
         let mut it = if reuse {
             table[i].take().unwrap()
         } else {
@@ -1583,6 +1634,19 @@ impl Scene {
         it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
+        if let Key::Brush(s) = k {
+            self.brushes_drawn += usize::from(it.spans[0].is_some());
+            self.brushes_drawn -= usize::from(drawn);
+            if !reuse {
+                self.note_caster(s, it.home.is_some());
+            }
+            if it.home.is_some() {
+                self.dynamic.insert(s);
+                self.unposed.push(s);
+            } else {
+                self.dynamic.remove(&s);
+            }
+        }
         let (table, i) = self.table(k);
         table[i] = Some(it);
     }
@@ -2043,19 +2107,47 @@ impl Scene {
             || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed())
         {
             self.pose_seen = Some(key);
+            if runtime.is_none() {
+                self.unposed.clear();
+                self.runtime_seen = Default::default();
+                self.see_through.pose(world, None, &[]);
+            }
             return false;
         }
+        // The brushes to look at: those written since, and those the runtime
+        // has moved since.
+        let mut slots = std::mem::take(&mut self.unposed);
+        match runtime {
+            Some(r) => {
+                let mut moved = Vec::new();
+                if r.changed_since(&mut self.runtime_seen, &mut moved) {
+                    slots.extend(moved.iter().map(|h| h.slot));
+                } else {
+                    slots.extend(&self.dynamic);
+                }
+            }
+            None => {
+                self.runtime_seen = Default::default();
+                slots.extend(&self.posed);
+            }
+        }
+        slots.sort_unstable();
+        slots.dedup();
         // Glass and water are drawn by their own passes.
-        let mut wrote = self.see_through.pose(world, runtime);
+        let mut wrote = self.see_through.pose(world, runtime, &slots);
         if self.wants_edges() {
             self.edges.pose(world, runtime);
         }
-        for slot in 0..self.brushes.len() {
-            let Some(it) = self.brushes[slot].as_mut() else {
+        for slot in slots {
+            let item = self.brushes.get_mut(slot as usize);
+            let Some(it) = item.and_then(Option::as_mut) else {
+                self.posed.remove(&slot);
                 continue;
             };
-            let Some(home) = it.home else { continue };
-            let slot = slot as u32;
+            let Some(home) = it.home else {
+                self.posed.remove(&slot);
+                continue;
+            };
             let h = fio_world::Handle { slot, gen: it.gen };
             let rt = runtime
                 .filter(|_| world.brushes.row(h).is_some())
@@ -2065,6 +2157,7 @@ impl Scene {
                     // Back where it was authored.
                     (it.posed_caster, it.posed_at) = (None, None);
                     self.pools.write_pose(it, None);
+                    self.casters.push(slot);
                     wrote = true;
                 }
                 continue;
@@ -2085,6 +2178,7 @@ impl Scene {
             self.pools.write_pose(it, Some(pose.rows()));
             it.posed_at = Some(rt);
             self.posed.insert(slot);
+            self.casters.push(slot);
             wrote = true;
         }
         if wrote {
@@ -2157,16 +2251,26 @@ impl Scene {
     pub fn shadow_casters(
         &self,
     ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
-        self.brushes.iter().enumerate().filter_map(|(slot, it)| {
-            let it = it.as_ref()?;
-            if it.filtered {
-                return None;
-            }
-            Some((
-                slot as u32,
-                it.posed_caster.as_ref().or(it.caster.as_ref())?,
-            ))
-        })
+        (0..self.brushes.len() as u32).filter_map(|slot| Some((slot, self.shadow_caster(slot)?)))
+    }
+
+    /// The one of brush `slot`, if it has one and is drawn.
+    fn shadow_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        let c = it.posed_caster.as_ref().or(it.caster.as_ref())?;
+        (!it.filtered).then_some(c)
+    }
+
+    /// The brushes whose caster is another than when `seen` was here last,
+    /// each with the one it has now. `None`: any may be.
+    pub fn changed_casters(
+        &self,
+        seen: &mut Seen,
+    ) -> Option<
+        impl Iterator<Item = (u32, Option<&std::sync::Arc<crate::shadow_maps::Caster>>)> + '_,
+    > {
+        let slots = self.casters.since(seen)?;
+        Some(slots.iter().map(|&s| (s, self.shadow_caster(s))))
     }
 
     /// [`Scene::shadow_casters`] that Play never moves (`_env_split_casters`'
