@@ -28,6 +28,7 @@ pub mod pystr;
 pub mod registry;
 pub mod store;
 pub mod timing;
+mod trigger_table;
 pub mod triggers;
 pub mod values;
 
@@ -41,5 +42,5 @@ pub use manager::{
 pub use registry::{io_type, IoAudit, IoDef, IoRegistry, GENERIC_INPUTS};
 pub use store::{GlobalStore, LogicStateMut, StoreRegistry, WriteResult};
 pub use timing::{LogicTiming, TimerState};
-pub use triggers::{ActorCategory, Contact, PlayerView, TriggerEvent, TriggerHost, TriggerKey, TriggerRuntime};
+pub use triggers::{ActorCategory, Contact, PlayerView, Reach, TriggerEvent, TriggerHost, TriggerKey, TriggerRuntime};
 pub use values::{Num, StateMap, StateValue};

@@ -29,7 +29,7 @@
 use fio_math::det;
 use std::path::Path;
 
-use fio_geometry::placement::{authored_box, world_bounds, world_box};
+use fio_geometry::placement::{authored_box, is_dynamic, world_bounds, world_box};
 use fio_geometry::py::{py_float, py_str};
 use fio_geometry::GeoCache;
 
@@ -40,7 +40,7 @@ use fio_json::{Map, Value};
 use fio_logic::index::{SceneEntity, TargetIndex};
 use fio_logic::manager::{HostInput, IoHost, IoManager};
 use fio_logic::store::LogicStateMut;
-use fio_logic::triggers::{ActorCategory, Contact, PlayerView, TriggerHost, TriggerKey};
+use fio_logic::triggers::{ActorCategory, Contact, PlayerView, Reach, TriggerHost, TriggerKey};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StoreRegistry};
 use fio_math::DVec3;
 use fio_physics::MoverRuntime;
@@ -99,6 +99,10 @@ pub struct GameState {
     pub level_complete_ui: Option<crate::interact::LevelCompleteUi>,
     /// The table's cursor on the brush journal.
     pub(crate) brush_cursor: Option<Cursor>,
+    /// The triggers' cursor on the same journal, and the brushes' epoch when
+    /// it was last read.
+    pub(crate) trigger_cursor: Option<Cursor>,
+    pub(crate) trigger_epoch: u64,
     /// `collision_runtime._dirty`.
     pub collision_dirty: bool,
     /// The latest level change asked for, until the application takes it.
@@ -1295,14 +1299,51 @@ impl<'a> TriggerHost for Host<'a> {
                 .then(|| fio_physics::gravity_frame::flat_forward(p)),
         })
     }
-    fn player_ids(&self) -> Vec<u32> {
-        self.players.iter().map(|p| p.id).collect()
+    fn player_ids(&self, ids: &mut Vec<u32>) {
+        ids.extend(self.players.iter().map(|p| p.id));
     }
-    fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
-        self.actors("propphysics")
+    fn actors(&self, who: ActorCategory, reach: &Reach) -> Vec<(EntityRef, [f64; 3])> {
+        let kind = match who {
+            ActorCategory::Player => return Vec::new(),
+            ActorCategory::Props => "propphysics",
+            ActorCategory::Monsters => "monster",
+        };
+        let t = &self.world.things;
+        (0..t.len())
+            .filter(|&r| &*t.kind[r] == kind && !t.disabled(r))
+            .map(|r| (r, t.pos[r].to_array()))
+            .filter(|&(_, pos)| reach.has(pos))
+            .filter_map(|(r, pos)| {
+                let e = self.index.lookup(ObjectRef::Thing(t.handle(r)))?;
+                Some((e, pos))
+            })
+            .collect()
     }
-    fn monsters(&self) -> Vec<(EntityRef, [f64; 3])> {
-        self.actors("monster")
+    /// By the triggers' own cursor of the brush journal. (Parking a brush
+    /// writes no record.)
+    fn changed_brushes(&mut self, changed: &mut Vec<EntityRef>) -> bool {
+        self.flush();
+        let Some(cursor) = self.state.trigger_cursor else {
+            return true;
+        };
+        let epoch = self.world.brush_epoch();
+        if std::mem::replace(&mut self.state.trigger_epoch, epoch) != epoch {
+            self.world.drain_brushes(cursor);
+            return true;
+        }
+        if self.world.brush_cursor_caught_up(cursor) {
+            return false;
+        }
+        let Drained::Rows(rows) = self.world.drain_brushes(cursor) else {
+            return true;
+        };
+        let b = &self.world.brushes;
+        let brushes = rows.iter().filter_map(|&(slot, _)| b.slot_row(slot));
+        changed.extend(brushes.filter_map(|r| self.index.lookup(ObjectRef::Brush(b.handle(r)))));
+        false
+    }
+    fn trigger_moves(&self, e: EntityRef) -> bool {
+        self.props(e).is_some_and(is_dynamic)
     }
     fn trigger_bounds(&self, e: EntityRef) -> [f64; 6] {
         let Some(h) = self.index.brush_handle(e) else {
@@ -1321,7 +1362,7 @@ impl<'a> TriggerHost for Host<'a> {
         let Some(rec) = self.brush_rec(h) else {
             return [0.0; 3];
         };
-        if truthy(rec, "is_mover") || truthy(rec, "is_door") || truthy(rec, "is_physics") {
+        if is_dynamic(rec) {
             let b = world_bounds(rec, self.solver, self.state.movers.runtime(h).as_ref());
             return [
                 (b[0] + b[3]) * 0.5,
@@ -1438,19 +1479,6 @@ impl<'a> TriggerHost for Host<'a> {
         self.players
             .dolly
             .update(step, at, crate::dolly_zoom::PLAYER_FOV, forward);
-    }
-}
-
-impl<'a> Host<'a> {
-    fn actors(&self, kind: &str) -> Vec<(EntityRef, [f64; 3])> {
-        let t = &self.world.things;
-        (0..t.len())
-            .filter(|&r| &*t.kind[r] == kind && !t.disabled(r))
-            .filter_map(|r| {
-                let e = self.index.lookup(ObjectRef::Thing(t.handle(r)))?;
-                Some((e, t.pos[r].to_array()))
-            })
-            .collect()
     }
 }
 
