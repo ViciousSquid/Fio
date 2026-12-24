@@ -64,6 +64,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
+| `fio_app::light_table`, `pickup_lights` | the lit lights; those the lit pick-ups are lit by | rows in slot order; the same by cell | light packing, shadows, sprites | see "The renderer's rows" |
 
 ### Why physics keeps its columns
 
@@ -270,6 +271,83 @@ lies where it lay, and not at the end beside the others (see "Left", 2).
 
 A filter put on and off ten times held 6,699,660 elements in the pools
 before, and 609,060, which is what it began with, after.
+
+## The renderer's rows
+
+What the lights, shadow maps, models, sprites, decals, water, glass and terrain
+of a frame look at (2026-12-24), under ARCHITECTURE.md's "No reaching back".
+With nothing changed and the camera still, nothing; `tests/frame_rows.rs`
+counts it on nine rooms and on eighty-one, and compares what was kept over
+random changes with what a scene made afresh has.
+
+**How a change travels.** A derived table notes the keys it writes in a
+`fio_world::change_log::ChangeLog`: a list with a version each. A reader keeps
+the version it last read at and asks for what came after; one that was off too
+long is told to read everything. Nobody subscribes, so a pass that is off
+costs nothing. (The journal is the World's, and has a cursor for each
+consumer; this is for the tables made from it.)
+
+| Table | Written by | Its log is read by |
+|---|---|---|
+| `EntityTable` (rows) | its refresh, from the things journal | sprites, models, the models' casters, GUI screens |
+| `Scene::caster_changes` (brush slots) | the scene's sync, when a caster is another `Arc` | the shadow pass, Advanced's caster boxes |
+| `CasterPool::changes` (a key and the bounds it left or took) | the shadow pass | each lamp's map (`Drawn::follow`), the sun's |
+| `LightTable` (the lit lights, by slot) | the scene's sync | light packing, shadows, the pick-ups' lights |
+| `PickupLights` (the places lights reached and reach) | the scene | the lit pick-ups near them |
+
+**How a place is looked up.** `cells::Cells` files a thing in the one cell of
+its centre, in a grid whose cells are no smaller than its reach. A lamp that
+comes finds its casters by it, a pick-up its lights, a light its pick-ups.
+
+### What was mended
+
+| Went over | When | Now |
+|---|---|---|
+| every thing, for the models' casters, the probes and the sprites' rows | any thing moved: in Play, every frame | the rows that changed |
+| every brush, for the shadow casters, the sun's box and Advanced's caster boxes | any brush moved (a door, a lift) | the brushes whose caster changed; the sun's box when a standing one did |
+| every caster in the map, eight times | any caster changed | the casters that changed, against the eight maps |
+| every sprite, sorted | any thing moved, a soldier stepped, a pick-up spun | the rows concerned, each taken out and put back |
+| every lit pick-up against every light | any thing moved, any fire flickered | the pick-ups in reach of a light that changed, against the lights that reach them |
+| every thing slot, for its light | any light changed (a fire: every frame) | the lit lights |
+| every sprite row, for a soldier's step | every frame of Play | the ones that moved |
+| every model instance against the view distance, up to three times | every drawn view | once a view, kept while neither moved |
+| every model row planned again | one joined or left a run (a fade, a cell parked) | the runs concerned |
+| every placed decal against the selection | every frame | when the selection changed |
+| every scorch and blood mark, for its age | every frame of Play | from when the first begins to fade |
+| every glowing brush, listed and compared | every frame; its record read again when any mover moved | when one changed; a mover's own |
+| all glass, water and fog made again | a pane of any of them moved | that kind |
+| every pane, volume, water body and terrain chunk put in order | every drawn view | when the eye or they moved |
+| every light, for the eight nearest that cast | every drawn view | when the camera went half the way to where another could be nearer |
+| every thing, for an Effect | any thing came or went | the Effect that did |
+| a lamp's map drawn again | a model turned in place near it (it casts a box that does not turn) | not at all |
+
+### The loops that are left
+
+To be measured in the container (4 cores, software graphics; release build,
+`frame_rows -- --ignored`, and the frames in PERFORMANCE.md). "Every row
+changes" is a loop that does no more than is new.
+
+(Their timings are still to be taken; until then none is shown to be the
+better way.)
+
+* **The camera moved:** every sprite's distance and place in the order, every
+  model instance against the view distance, the panes, volumes, waters and
+  terrain chunks of a view. Every row changes.
+* **A light changed:** the lit lights, for the list of those that cast and
+  Advanced's indoor exposure (a sum over all lamps).
+* **An Effect is there:** every Effect's row, each frame (a fire flickers by
+  the clock; an explosion that is not playing does not).
+* **A prop with a Rotate animation:** each, every frame of Play, hidden ones
+  but for their matrix.
+* **A mover moved:** the panes and glowing brushes Play may move, each asked
+  where it is; `Scene::sync_brush_poses`, every brush.
+* **A glowing brush or a decal came or went:** all of them, listed again.
+* **A water changed:** all water, joined and meshed again.
+* **A model joined or left a run:** the rows of that run.
+* **A standing brush's caster changed:** every standing caster, for the sun's
+  box and the sky light's volume.
+* **Things came or went:** every row of the entity table and of what is made
+  from it, as rows are in the map's order and move up.
 
 ## The stash of parked bodies
 
