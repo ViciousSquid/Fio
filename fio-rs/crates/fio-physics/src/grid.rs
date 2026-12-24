@@ -1544,6 +1544,14 @@ impl SpatialGrid {
             .get(&row)
             .map(|&i| (&self.movers[i].filed, self.movers[i].travel.turns))
     }
+    /// The brushes that may be solid and have no row: Soma's, those too large
+    /// to file, those shown in this tick and filed when it ends.
+    pub fn unfiled<'a>(&'a self, world: &'a World) -> impl Iterator<Item = Handle> + 'a {
+        let store = &world.brushes;
+        let awaited = self.awaited.iter().filter_map(|&slot| store.slot_row(slot));
+        let apart = self.apart.iter().copied();
+        apart.chain(awaited.map(|r| store.handle(r)))
+    }
     /// Every row that is a mover or door, in filing order.
     pub fn mover_rows(&self) -> impl Iterator<Item = u32> + '_ {
         self.movers.iter().map(|m| m.row)

@@ -445,8 +445,7 @@ pub struct Cx<'a> {
 /// body taken through needs to be put clear of the walls at the exit.
 pub struct PortalReach<'a> {
     pub portals: &'a mut crate::portals::Portals,
-    pub movers: &'a [Handle],
-    pub doors: &'a [Handle],
+    pub moving: &'a fio_physics::Moving,
     pub meshes: &'a fio_physics::MeshWorld,
 }
 
@@ -1634,8 +1633,7 @@ impl Pickups {
             log: &mut *cx.parts.writes,
             props: &mut *cx.physics,
             grid: cx.grid,
-            movers: reach.movers,
-            doors: reach.doors,
+            moving: reach.moving,
             runtime: &cx.gameplay.state.movers,
             solver: cx.parts.solver,
             meshes: reach.meshes,

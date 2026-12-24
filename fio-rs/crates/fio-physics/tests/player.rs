@@ -88,8 +88,7 @@ fn a_hidden_mover_blocks_neither_axis() {
     let scene = Scene {
         world: &w,
         grid: Some(&grid),
-        movers: &movers,
-        doors: &[],
+        moving: &fio_physics::Moving::new(&movers, &[]),
         runtime: &Still,
         terrain: None,
         solver: &Solve,
@@ -761,8 +760,7 @@ fn the_player_stands_on_solid_terrain() {
         let scene = Scene {
             world: &w,
             grid: None,
-            movers: &[],
-            doors: &[],
+            moving: &fio_physics::Moving::NONE,
             runtime: &Still,
             terrain: Some(&terrain),
             solver: &Solve,
@@ -789,8 +787,7 @@ fn zero_g_floats() {
     let scene = Scene {
         world: &w,
         grid: None,
-        movers: &[],
-        doors: &[],
+        moving: &fio_physics::Moving::NONE,
         runtime: &Still,
         terrain: None,
         solver: &Solve,
@@ -845,8 +842,7 @@ fn riding_a_lift_and_the_reach_broad_phase_agree() {
             let scene = Scene {
                 world: &w,
                 grid,
-                movers: &lifts,
-                doors: &[],
+                moving: &fio_physics::Moving::new(&lifts, &[]),
                 runtime: &rt,
                 terrain: None,
                 solver: &Solve,

@@ -93,8 +93,7 @@ fn simple_map_test_walk_forward() {
     let scene = Scene {
         world: &w,
         grid: Some(&grid),
-        movers: &[],
-        doors: &[],
+        moving: &fio_physics::Moving::NONE,
         runtime: &Still,
         terrain: None,
         solver: &solver,
@@ -168,8 +167,7 @@ fn every_shipped_map_holds_the_player() {
         let scene = Scene {
             world: &w,
             grid: Some(&grid),
-            movers: &[],
-            doors: &[],
+            moving: &fio_physics::Moving::NONE,
             runtime: &Still,
             terrain: None,
             solver: &solver,

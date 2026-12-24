@@ -191,8 +191,7 @@ impl<'a> Run<'a> {
         let scene = Scene {
             world: self.world,
             grid: self.grid,
-            movers: &self.movers,
-            doors: &self.doors,
+            moving: &fio_physics::Moving::new(&self.movers, &self.doors),
             runtime: &Still,
             terrain: None,
             solver: &Solve,

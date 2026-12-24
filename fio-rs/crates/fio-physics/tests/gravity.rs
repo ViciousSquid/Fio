@@ -431,12 +431,13 @@ fn state(direction: &str, scale: f64) -> GravityState {
     }
 }
 
+static NO_MOVERS: fio_physics::Moving = fio_physics::Moving::NONE;
+
 fn scene<'a>(w: &'a World, grid: Option<&'a SpatialGrid>) -> Scene<'a> {
     Scene {
         world: w,
         grid,
-        movers: &[],
-        doors: &[],
+        moving: &NO_MOVERS,
         runtime: &Still,
         terrain: None,
         solver: &Solve,

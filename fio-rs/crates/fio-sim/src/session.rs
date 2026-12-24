@@ -340,8 +340,7 @@ pub struct PlaySession {
     pub players: Players,
     pub grid: SpatialGrid,
     pub(crate) solver: GeoCache,
-    pub(crate) movers: Vec<Handle>,
-    pub(crate) doors: Vec<Handle>,
+    pub(crate) moving: fio_physics::Moving,
     pub start: Start,
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
@@ -621,14 +620,11 @@ impl PlaySession {
         grid.bake_angled(world, &solver);
         let store = &world.brushes;
         let flag = |r: usize, k: &str| store.records[r].get(k).is_some_and(Value::truthy);
-        let movers = (0..store.len())
-            .filter(|&r| flag(r, "is_mover"))
-            .map(|r| store.handle(r))
-            .collect();
-        let doors = (0..store.len())
-            .filter(|&r| flag(r, "is_door"))
-            .map(|r| store.handle(r))
-            .collect();
+        let all = |key: &str| -> Vec<Handle> {
+            let rows = (0..store.len()).filter(|&r| flag(r, key));
+            rows.map(|r| store.handle(r)).collect()
+        };
+        let moving = fio_physics::Moving::new(&all("is_mover"), &all("is_door"));
         let kill_height = kill_height(&grid, start.pos[1]);
         let mut player = spawn(&start);
         player.kill_height = kill_height;
@@ -664,8 +660,7 @@ impl PlaySession {
             players: Players::new(PlayerSlot::new(player, start.pos, arms)),
             grid,
             solver,
-            movers,
-            doors,
+            moving,
             start,
             kill_height,
             index,
@@ -1348,8 +1343,7 @@ impl PlaySession {
             let scene = Scene {
                 world,
                 grid: Some(&self.grid),
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 terrain: None,
                 solver: &self.solver,
@@ -1379,8 +1373,7 @@ impl PlaySession {
                 log: &mut self.write_log,
                 props: &mut self.props,
                 grid: &self.grid,
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 solver: &self.solver,
                 meshes: &self.meshes,
@@ -1534,8 +1527,7 @@ impl PlaySession {
                 log: &mut self.write_log,
                 props: &mut self.props,
                 grid: &self.grid,
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 solver: &self.solver,
                 meshes: &self.meshes,
@@ -1599,8 +1591,7 @@ impl PlaySession {
                     log: &mut self.write_log,
                     props: &mut self.props,
                     grid: &self.grid,
-                    movers: &self.movers,
-                    doors: &self.doors,
+                    moving: &self.moving,
                     runtime: &self.gameplay.state.movers,
                     solver: &self.solver,
                     meshes: &self.meshes,
@@ -1614,8 +1605,7 @@ impl PlaySession {
             let scene = Scene {
                 world,
                 grid: Some(&self.grid),
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 terrain: self.terrain.as_deref().map(|t| t as _),
                 solver: &self.solver,
@@ -1664,8 +1654,7 @@ impl PlaySession {
         let scene = Scene {
             world,
             grid: Some(&self.grid),
-            movers: &self.movers,
-            doors: &self.doors,
+            moving: &self.moving,
             runtime: &self.gameplay.state.movers,
             terrain: self.terrain.as_deref().map(|t| t as _),
             solver: &self.solver,
@@ -1933,8 +1922,7 @@ impl PlaySession {
                 physics: &mut self.props,
                 portals: Some(crate::pickups::PortalReach {
                     portals: &mut self.portals,
-                    movers: &self.movers,
-                    doors: &self.doors,
+                    moving: &self.moving,
                     meshes: &self.meshes,
                 }),
             };
@@ -2260,8 +2248,7 @@ impl PlaySession {
         let scene = Scene {
             world,
             grid: Some(&self.grid),
-            movers: &self.movers,
-            doors: &self.doors,
+            moving: &self.moving,
             runtime: &self.gameplay.state.movers,
             terrain: None,
             solver: &self.solver,

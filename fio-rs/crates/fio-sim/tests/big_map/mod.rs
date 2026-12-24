@@ -169,6 +169,20 @@ pub fn big_world(far: usize) -> World {
     world(&brushes, &things)
 }
 
+/// A floor and `n` lifts 400 apart, the start in their middle.
+pub fn lifts(n: usize) -> World {
+    let mut brushes = vec![brush("floor", [0, -8, 0], [65536, 16, 65536], "")];
+    let wide = (n as f64).sqrt().ceil() as i32;
+    for i in 0..n as i32 {
+        let at = |k: i32| 400 * (k - wide / 2) + 200;
+        let more = r#","is_mover":true,"speed":60,"distance":120"#;
+        let lift = [at(i % wide), 40, at(i / wide)];
+        brushes.push(brush(&format!("lift{i}"), lift, [64, 16, 64], more));
+    }
+    let start = thing("playerstart", "start", [0, 48, 0], r#","primary":true"#);
+    world(&brushes, &[start])
+}
+
 /// Office_1970s: `copies` more of all that is in it but the start and the
 /// Big World's settings, each past the last. (The copies' wires go to the
 /// first.)

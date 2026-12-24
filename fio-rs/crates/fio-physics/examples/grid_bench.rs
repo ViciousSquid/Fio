@@ -122,8 +122,7 @@ fn main() {
     let scene = Scene {
         world: &world,
         grid: Some(&grid),
-        movers: &[],
-        doors: &[],
+        moving: &fio_physics::Moving::NONE,
         runtime: &Still,
         terrain: None,
         solver: &solver,

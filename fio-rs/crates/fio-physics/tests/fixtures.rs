@@ -58,8 +58,7 @@ fn run(
     let scene = Scene {
         world,
         grid,
-        movers: &movers,
-        doors: &doors,
+        moving: &fio_physics::Moving::new(&movers, &doors),
         runtime: &Still,
         terrain: None,
         solver,
@@ -215,8 +214,7 @@ fn the_harness_replays_its_own_format() {
         let scene = Scene {
             world: &world,
             grid: with_grid.then_some(&grid),
-            movers: &movers,
-            doors: &[],
+            moving: &fio_physics::Moving::new(&movers, &[]),
             runtime: &Still,
             terrain: None,
             solver: &solver,

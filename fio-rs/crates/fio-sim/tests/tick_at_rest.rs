@@ -9,7 +9,7 @@ use fio_world::World;
 use std::time::Instant;
 
 mod big_map;
-use big_map::{big_world, office};
+use big_map::{big_world, lifts, office};
 
 /// The middle of `rounds` times `n` ticks, microseconds a tick.
 fn middle(rounds: usize, n: u32, mut tick: impl FnMut()) -> (f64, f64, f64) {
@@ -38,6 +38,53 @@ fn a_tick_at_rest() {
         (0..600).for_each(|_| s.tick_on(&mut w));
         let (mid, least, most) = middle(15, 240, || s.tick_on(&mut w));
         println!("{name:<24} {mid:>8.2} ({least:.2}, {most:.2})");
+        s.stop(&mut w);
+    }
+}
+
+/// The player's own stage of the tick, walking to and fro and standing.
+#[test]
+#[ignore]
+fn a_player_among_movers() {
+    println!("us a tick in the stage \"player\", the middle (least, most) of 15 x 240 ticks");
+    let maps = [8, 100, 1000, 5000].map(|n| (format!("{n} movers"), lifts(n)));
+    let office = ("Office_1970s".to_string(), office(0));
+    for (name, mut w) in maps.into_iter().chain([office]) {
+        let mut s = PlaySession::start(&mut w).unwrap();
+        (0..600).for_each(|_| s.tick_on(&mut w));
+        for keys in [Keys::default(), Keys::W] {
+            let mut took: Vec<f64> = (0..15)
+                .map(|_| {
+                    fio_prof::take();
+                    fio_prof::set_enabled(true);
+                    for t in 0..240 {
+                        // Back the way it came, each half second.
+                        let turn = if t % 30 == 0 { 1.0 } else { 0.0 };
+                        s.players[0].body.angle += turn * std::f64::consts::PI;
+                        let input = TickInput {
+                            keys,
+                            ..TickInput::default()
+                        };
+                        s.step(&mut w, &input);
+                    }
+                    fio_prof::set_enabled(false);
+                    let threads = fio_prof::take();
+                    let spans = threads.iter().flat_map(|t| &t.spans);
+                    let own = spans.filter(|s| s.name == "player");
+                    own.map(|s| (s.end_ns - s.start_ns) as f64).sum::<f64>() / 240e3
+                })
+                .collect();
+            took.sort_by(f64::total_cmp);
+            let how = if keys == Keys::W {
+                "walking"
+            } else {
+                "standing"
+            };
+            println!(
+                "{name:<14} {how:<9} {:>8.2} ({:.2}, {:.2})",
+                took[7], took[0], took[14]
+            );
+        }
         s.stop(&mut w);
     }
 }
