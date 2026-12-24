@@ -279,6 +279,10 @@ About 74 MB in all; the pools' 28 MB are on the graphics card as well.
   tick.
 * **The caster's positions** repeat the triangles' at 12 bytes instead of 64.
   Shadow maps read nothing else and the sky light reads them too. Leave them.
+* **The colours of a brush's sides** (`Item::skin`, `radiosity.rs`) are there only while the
+  console's `radiosity` is on: worked out from its triangles when the brush is, or for every brush
+  once when it is switched on (8,947 brushes: 10 ms). The volume's thread is handed them with the
+  textures' mean colours (`Textures::means`, worked out at the decode) only when a volume is made.
 * **A thing's `Item` is as large as a brush's** and uses little of it: about
   5 MB on this map. Small, and left.
 

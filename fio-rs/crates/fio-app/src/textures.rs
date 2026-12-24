@@ -801,6 +801,11 @@ impl Textures {
         self.means.get(id as usize).copied().flatten()
     }
 
+    /// [`Textures::mean`] of every texture, by id.
+    pub fn means(&self) -> &[Option<[f64; 3]>] {
+        &self.means
+    }
+
     /// What this machine can give, once it is known, or when it is less than
     /// was thought. (More, once a texture has been made smaller, is for the
     /// next start.)

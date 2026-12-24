@@ -338,6 +338,8 @@ Deliberate differences of picture or method; everything else is meant to match.
   Python's flicker there (the edge of Office_1970s' wall map).
 * **The sky light of a large map** follows the view as Python's does, but the next piece is worked
   out on a thread while the last one serves; only a jump out of it waits.
+* **`radiosity`** (owner; Python has none): a console command, off when Fio starts, with which
+  Advanced's sky light goes on from the surfaces it meets, 1 to 8 times. Off, the picture is as it was.
 * **Wide or tall pictures** lie in square layers: their detail levels are averaged and chosen by the
   picture's own texels, as Python's are for its own shape (close, not equal to the pixel).
 * **Occlusion queries are not ported.** Python asks the card which 512-unit cells are hidden, to

@@ -50,6 +50,7 @@ view! {
     camera: CameraMode,
     water_cheap: bool,
     no_reflections: bool,
+    radiosity: u8,
     decal_fade: Option<f32>,
     sounds: bool,
     collision: VisMode,
@@ -70,7 +71,11 @@ pub(crate) struct Hold {
 
 impl App {
     fn view_now(&mut self, shadows: bool) -> View {
-        let shadows = if shadows { self.gfx_home().map(|g| g.shadows_enabled()) } else { None };
+        let shadows = if shadows {
+            self.gfx_home().map(|g| g.shadows_enabled())
+        } else {
+            None
+        };
         let (v, look) = (&self.ui.view_distance, &self.play_hud.look);
         View {
             distance: v.distance(),
@@ -86,6 +91,7 @@ impl App {
             camera: self.ui.camera_mode,
             water_cheap: self.scene.water_cheap,
             no_reflections: self.scene.no_reflections,
+            radiosity: self.scene.radiosity(),
             decal_fade: self.scene.placed.fade,
             sounds: self.tools.sounds,
             collision: self.collision.vis,
@@ -100,7 +106,11 @@ impl App {
 
     /// Run `line`, a command of the map's.
     pub(crate) fn hold_view(&mut self, line: &str, run: impl FnOnce(&mut App)) {
-        let word = line.split_whitespace().next().unwrap_or_default().to_lowercase();
+        let word = line
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
         let shadows = matches!(word.as_str(), "r_shadows" | "shadows");
         let before = self.view_now(shadows);
         run(self);
@@ -109,14 +119,21 @@ impl App {
             return;
         }
         let after = self.view_now(shadows);
-        let mut hold = self.view_hold.take().unwrap_or_else(|| Box::new(Hold { before: before.clone(), set: before.clone() }));
+        let mut hold = self.view_hold.take().unwrap_or_else(|| {
+            Box::new(Hold {
+                before: before.clone(),
+                set: before.clone(),
+            })
+        });
         hold.took(&before, &after);
         self.view_hold = Some(hold);
     }
 
     /// Play has stopped.
     pub(crate) fn give_back_view(&mut self) {
-        let Some(hold) = self.view_hold.take() else { return };
+        let Some(hold) = self.view_hold.take() else {
+            return;
+        };
         let now = self.view_now(hold.set.shadows.is_some());
         let was = hold.undone(&now);
         let v = &mut self.ui.view_distance;
@@ -127,9 +144,11 @@ impl App {
         v.set_fog_density(was.fog_density);
         v.set_fog_color(was.fog_color);
         v.set_ambient(was.ambient);
-        (self.ui.display, self.ui.display_before, self.ui.camera_mode) = (was.display, was.display_before, was.camera);
+        (self.ui.display, self.ui.display_before, self.ui.camera_mode) =
+            (was.display, was.display_before, was.camera);
         self.scene.water_cheap = was.water_cheap;
         self.scene.no_reflections = was.no_reflections;
+        self.scene.set_radiosity(was.radiosity);
         self.scene.placed.fade = was.decal_fade;
         self.tools.sounds = was.sounds;
         if was.collision != now.collision {

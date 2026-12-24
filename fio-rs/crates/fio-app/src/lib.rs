@@ -87,6 +87,7 @@ pub mod present_stats;
 pub mod preview;
 pub mod procedural;
 pub mod props;
+pub mod radiosity;
 pub mod renderers;
 pub mod resample;
 pub mod scene;

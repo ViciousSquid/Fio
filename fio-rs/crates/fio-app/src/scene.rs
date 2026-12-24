@@ -265,6 +265,8 @@ struct Item {
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
     /// its geometry.
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
+    /// The colour of its sides, while the console's `radiosity` is on.
+    skin: Option<std::sync::Arc<crate::radiosity::Skin>>,
     /// In Play, `caster` where the brush's runtime transform has carried it.
     posed_caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
     /// The runtime transform `spans[0]` and `posed_caster` are at (`None`:
@@ -277,6 +279,18 @@ struct Item {
     /// streaming hides and shows a cell's brushes as a player walks by, and
     /// their geometry is what it was.
     shown: Option<Box<Item>>,
+}
+
+impl Item {
+    /// Its sides' colours worked out (`on`, `radiosity`: a brush that casts
+    /// has them), or dropped.
+    fn wear_skin(&mut self, on: bool) {
+        if !on {
+            self.skin = None;
+        } else if self.caster.is_some() && self.skin.is_none() {
+            self.skin = crate::radiosity::skin_of(&self.tris).map(std::sync::Arc::new);
+        }
+    }
 }
 
 /// The pools, apart from the item tables so an item can be written while
@@ -530,6 +544,8 @@ pub struct Scene {
     pub water_cheap: bool,
     /// `reflections off`: no screen-space reflections anywhere.
     pub no_reflections: bool,
+    /// `radiosity` ([`Scene::set_radiosity`]).
+    radiosity: u8,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -688,6 +704,7 @@ impl Scene {
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
+            radiosity: 0,
             thing_changes: Vec::new(),
             things_full: true,
             asked: false,
@@ -1538,6 +1555,9 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
+                if self.radiosity > 0 {
+                    fresh.wear_skin(true);
+                }
                 fresh.made_of = Some((world.brushes.revision[row], flags));
             }
             match old {
@@ -2320,12 +2340,47 @@ impl Scene {
         (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
     }
 
-    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
-        let it = self.brushes.get(slot as usize)?.as_ref()?;
-        if it.filtered || it.parked || it.home.is_some() {
-            return None;
+    /// The console's `radiosity`: how often Advanced's sky light goes on
+    /// from the surfaces it meets (`crate::radiosity`); 0: off.
+    pub fn radiosity(&self) -> u8 {
+        self.radiosity
+    }
+
+    /// Set it: from off, every brush there has its sides' colours worked
+    /// out, and to off, dropped. While it is on a brush made or changed
+    /// brings its own.
+    pub fn set_radiosity(&mut self, bounces: u8) {
+        let on = bounces > 0;
+        if (std::mem::replace(&mut self.radiosity, bounces) > 0) == on {
+            return;
         }
-        it.caster.as_ref()
+        for it in self.brushes.iter_mut().flatten() {
+            // (A hidden one keeps what it was while it showed.)
+            if let Some(kept) = it.shown.as_deref_mut() {
+                kept.wear_skin(on);
+            }
+            it.wear_skin(on);
+        }
+    }
+
+    /// The colours of [`Scene::standing_shadow_casters`], one for each.
+    pub fn standing_skins(
+        &self,
+    ) -> impl Iterator<Item = Option<&std::sync::Arc<crate::radiosity::Skin>>> + '_ {
+        (0..self.brushes.len() as u32)
+            .filter_map(|slot| self.standing(slot))
+            .map(|it| it.skin.as_ref())
+    }
+
+    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        self.standing(slot)?.caster.as_ref()
+    }
+
+    /// The brush at `slot`, if it casts and Play never moves it.
+    fn standing(&self, slot: u32) -> Option<&Item> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        let gone = it.filtered || it.parked || it.home.is_some();
+        (!gone && it.caster.is_some()).then_some(it)
     }
 
     /// [`Pools::stats`], then what the objects themselves keep to write the
@@ -2729,6 +2784,7 @@ fn empty_item() -> Item {
         home: None,
         spans: [None; SPANS],
         caster: None,
+        skin: None,
         posed_caster: None,
         posed_at: None,
         made_of: None,

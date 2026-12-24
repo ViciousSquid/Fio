@@ -638,6 +638,7 @@ pub const ACCEPTED: &[&str] = &[
     "r_waterquality",
     "waterquality",
     "reflections",
+    "radiosity",
     "decalfade",
     "sg",
     "hitboxes",
@@ -669,12 +670,13 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 /// Commands this console has that Python's does not: features of Rust Fio
 /// alone, added at the owner's request (each in [`ACCEPTED`] and worded in
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
-/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
-/// sending a monster somewhere.
+/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter), and
+/// the bounces of its sky light (`radiosity`); and sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &[
     "r_parallax",
     "r_lodbias",
     "image_lodbias",
+    "radiosity",
     "walkto",
     "give",
     "hurt",
@@ -973,6 +975,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["sg"], "- Toggle spatial grid visualisation"),
         (&["hitboxes"], "[1|0] - Outline monsters' actual hit spheres (pink)"),
         (&["reflections"], "[1|0] - All screen-space reflections (water, Advanced's surfaces) on or off"),
+        (&["radiosity"], "[0..8] - Advanced, under a sky: how often sky light goes on from the surfaces it meets, in their colours (alone: 1; 0 or off: not at all, as Fio starts)"),
         (&["decalfade"], "[distance] - How far wet decals reflect (default 1536; 0 = never)"),
         (&["showcollision", "collisionvis", "collision", "collisions"], "[on|off|mesh|aabb|all] - Collision wireframes"),
         (&["god"], "- Toggle invincibility"),

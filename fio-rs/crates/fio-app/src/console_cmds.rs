@@ -37,7 +37,7 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "fogdensity" | "fogcolor" | "fogcolour" | "fogvolumetric" | "ambient" | "noclip" | "cam" | "camera" | "phys" | "god"
                 | "buddha" | "notarget" | "setpos" | "teleport" | "image_lodbias" | "tip" | "pick" | "hudstyle"
                 | "hudtext" | "hudopacity" | "hudfade" | "fps" | "message" | "message2" | "message3" | "bind"
-                | "pos" | "vsync" | "waterquality" | "reflections" | "decalfade" | "debugsounds"
+                | "pos" | "vsync" | "waterquality" | "reflections" | "radiosity" | "decalfade" | "debugsounds"
         )
 }
 
@@ -232,6 +232,7 @@ impl App {
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
+            "radiosity" => self.cmd_radiosity(a),
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),

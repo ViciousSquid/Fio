@@ -3404,3 +3404,26 @@ the grid of the bodies' boxes that finds them. `Soma::board` must be called befo
 otherwise than in Python, and the two recordings in which bodies ride (`play_inputs`, `io_table`, listed there with where they have to be):
 `PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
 whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
+
+## Radiosity (owner, 2026-12-24)
+
+Console command `radiosity X`: Advanced's sky light goes on from the surfaces it meets, in their colours, X times. Alone or `on`: 1;
+`0` or `off`: off, as Fio starts; above 8 it is 8 and says so. Never saved (as `reflections`); a map may run it, and what it set goes
+with its Play. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
+
+* **Light sent through the volume** along 26 directions, on cells of twice the size: first the sky's (and the sun's on what it
+  reaches), then what the surfaces give back, bounce by bounce, at the surfaces only; what they give together goes out once more to
+  every cell. It stops when no more of a bounce can be seen.
+* **Six ways a cell** in one small texture of its own (`Rg11b10Ufloat`): what falls on a surface facing each. So a box has red on
+  the side of a red wall and green on the other. A brush's flat side reads it once a pixel, a slanted or curved one two or three
+  times. Its size and its reads are the same for any X.
+* **What is there stays.** The sky light volume and its light are as before; that lets more grey light into a room than truly gets
+  there, so the bounces are added to it with the hue all the true light would have (`shown`).
+* **Against the true answer**: `radiosity_truth.rs` follows rays in two scenes of boxes and holds the volume to them. At 15 places
+  the hue is off by 5 to 12 %, and the bounces add as much light within a tenth (0.39 for 0.39, 0.64 for 0.65, .. of the sky's).
+* **Relative to the sky's light**, so a sky cycle remakes nothing. The sun is held against the sky the exposure goes by.
+* **Brushes only** give light back: terrain, models and what moves are lit by it and give none (they are not in the volume). A
+  brush's side has the mean colour of the texture most of it has, times its tint. Lamps do not bounce.
+* **The window on a large map** moves with the view: of a street grid, one place in a hundred changes by up to 0.03 of the sky's light.
+
+Tests: `radiosity_truth.rs`, `radiosity_tests.rs`, `skylight.rs`. Figures: `PERFORMANCE.md`.
