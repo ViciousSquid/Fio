@@ -491,6 +491,14 @@ with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
 `PLAY_DISK=1` and `FIO_DISK=1` keep the far cells on the disk.
 `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
 
+**Later: physics looks at what moves or changed, not at every body.** One body
+driven through 1,000 props at rest: 0.28 → 0.18 ms a tick; through 5,000: 1.04
+→ 0.55 to 0.69. 5,000 in the air at Play start: 35 to 43 → 2 ms to tell what
+they stand on. The office map's times are within the spread, but for `body
+flags` in its worst tick, 1.3 to 2.1 → 0.8 to 1.3 ms (cloud container; the same
+bodies to the last bit). What was changed and which loops remain:
+DATA_LAYOUT.md, "Bodies at rest".
+
 Not measured: whole-program memory, file loading, and anything drawn.
 
 ### 800 monsters (2026-12-24)
@@ -520,8 +528,8 @@ mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
   255–282 one by one, so one core keeps the plain loop. On four cores bulk is
   quicker (185–217 against 279) and is what runs.
 * **A stash of parked bodies in slots that never move.** Designed, not built:
-  once a batch costs one repack the stash is not in the worst ticks
-  (DATA_LAYOUT.md, "The stash of parked bodies").
+  with up to 1,400 parked the repack is 0.005 ms a tick, and 0.05 to 0.07 ms of the
+  worst (DATA_LAYOUT.md, "The stash of parked bodies").
 
 ## What to look at first in Part 3
 
