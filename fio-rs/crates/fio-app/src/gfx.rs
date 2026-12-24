@@ -4609,7 +4609,6 @@ impl Gfx {
                 self.draw_stages(enc, slot, &view, &plan, Some(clear), None, &mut work);
                 if let (Some(edge), Some(filter)) = (&t.edge, &self.edge_filter) {
                     filter.draw(enc, edge, &t.view);
-                    work.passes += 1;
                 }
             }
         }
@@ -4807,7 +4806,6 @@ impl Gfx {
                 drop(pass);
                 if let (Some(m), Some(r)) = (resolve, &self.resolvers[usize::from(hd.is_some())]) {
                     r.resolve(enc, m, hd.map(|(x, _)| [&x.hdr, &x.data]), depth);
-                    work.passes += 1;
                 }
                 let split = split.unwrap_or_default();
                 if split.hooks {
