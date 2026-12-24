@@ -407,7 +407,7 @@ fn loop_cost() {
 
 /// What the tick after one thing came, and the tick after one went, cost
 /// more than a quiet one, stage by stage, on maps of 100, 800 and 8,192
-/// things (DATA_LAYOUT.md, "Rows that keep their place"):
+/// things and on the office map (DATA_LAYOUT.md, "Rows that keep their place"):
 /// `cargo test --release -p fio-sim --lib one_passes -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -418,7 +418,7 @@ fn one_passes() {
         v.sort_by(f64::total_cmp);
         v[v.len() / 2]
     };
-    for n in [100usize, 800, 8192] {
+    let made = |n: usize| {
         let mut doc = plain((n * 3 / 4).max(784), n / 20);
         // (As many props and lights as make up the number.)
         let things = doc.as_object_mut().unwrap().get_mut("things").unwrap();
@@ -434,6 +434,9 @@ fn one_passes() {
             things.push(fio_json::parse(&text).unwrap());
         }
         things.truncate(n);
+        doc
+    };
+    for doc in [made(100), made(800), made(8192), office(0)] {
         let mut w = load(&doc);
         let mut s = PlaySession::start(&mut w).unwrap();
         s.players[0].vitals.god_mode = true;
@@ -445,11 +448,12 @@ fn one_passes() {
         println!("{} things, {} brushes", w.things.len(), w.brushes.len());
         fio_prof::set_enabled(true);
         for kind in ["Light", "prop_physics", "Monster"] {
-            let mut took: [Took; 3] = Default::default();
+            // By what passed, and which of two ticks it was: the physics and
+            // the AI run in every second one.
+            let mut took: [[Took; 2]; 3] = Default::default();
             let mut passing = None;
-            for i in 0..240 {
-                // Comes, a quiet one, goes, a quiet one.
-                let at = [1, 0, 2, 0][i % 4];
+            for i in 0..500 {
+                let at = [1, 0, 2, 0, 0][i % 5];
                 fio_prof::take();
                 let from = Instant::now();
                 match at {
@@ -470,18 +474,25 @@ fn one_passes() {
                         (span.end_ns - span.start_ns) as f64 * 1e-3;
                 }
                 for (name, us) in one {
-                    took[at].entry(name).or_default().push(us);
+                    took[at][i % 2].entry(name).or_default().push(us);
                 }
             }
-            let [still, came, went] = &mut took;
-            println!("  {kind}: us in a quiet tick, when it came, when it went");
-            let names: std::collections::BTreeSet<_> =
-                came.keys().chain(went.keys()).copied().collect();
+            println!("  {kind}: us in a quiet tick, when it came, when it went (the worst)");
+            let names: std::collections::BTreeSet<&str> = took
+                .iter()
+                .flatten()
+                .flat_map(|t| t.keys().copied())
+                .collect();
             for name in names {
-                let mut of = |t: &mut Took| t.get_mut(name).map_or(0.0, middle);
-                let (a, b, c) = (of(still), of(came), of(went));
-                if (b - a).max(c - a) > 0.5 {
-                    println!("    {name:<34} {a:>9.2} {b:>9.2} {c:>9.2}");
+                // The mean of the two ticks' middles.
+                let [a, b, c] = took.each_mut().map(|two| {
+                    let of = two.iter_mut().map(|t| t.get_mut(name).map_or(0.0, middle));
+                    of.sum::<f64>() / 2.0
+                });
+                let last = |t: &Took| t.get(name).map_or(0.0, |v| v[v.len() - 1]);
+                let worst = took[1..].iter().flatten().map(last).fold(0.0, f64::max);
+                if (b - a).max(c - a) > 0.5 || worst > 100.0 {
+                    println!("    {name:<34} {a:>9.2} {b:>9.2} {c:>9.2} ({worst:.1})");
                 }
             }
         }
@@ -503,5 +514,68 @@ fn one_passes() {
                 middle(&mut took)
             );
         }
+    }
+}
+
+/// What is still read again when any thing comes or goes: every portal's row
+/// and every Effect's, among 8,192 things; beside it, only finding each one's
+/// row again (DATA_LAYOUT.md, "Rows that keep their place"):
+/// `cargo test --release -p fio-sim --lib rows_read_again -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn rows_read_again() {
+    for n in [2usize, 16, 64, 256] {
+        let things = (0..8192).map(|i| {
+            let kind = match i {
+                _ if i >= 2 * n => r#"light","properties":{"#.to_string(),
+                _ if i % 2 == 0 => r#"effect","properties":{"effect_type":"FIRE","#.to_string(),
+                _ => {
+                    // In pairs, each leading to the other.
+                    let to = ((i / 2) ^ 1) * 2 + 1;
+                    format!(r#"portal","properties":{{"portal_target":"T{to}","#)
+                }
+            };
+            format!(r#"{{"pos":[{i},0,0],"type":"{kind}"name":"T{i}"}}}}"#)
+        });
+        let things: Vec<String> = things.collect();
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{}]}}"#,
+            things.join(",")
+        );
+        let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let lamp = w.thing_record(8191);
+        let mut portals = crate::portals::Portals::default();
+        let mut effects = crate::explosions::effects::EffectStore::default();
+        let mut rng = fio_ai::rng::PyRandom::new(1);
+        portals.rebuild_links(&w);
+        effects.project(&w, &mut rng);
+        assert_eq!((portals.rows.len(), effects.rows.len()), (n, n));
+        let mut took: [Vec<f64>; 3] = Default::default();
+        for i in 0..400 {
+            if i % 2 == 0 {
+                w.add_thing_record(&lamp);
+            } else {
+                w.remove_thing(w.things.handle(w.things.len() - 1));
+            }
+            let us = |from: Instant| from.elapsed().as_secs_f64() * 1e6;
+            let from = Instant::now();
+            portals.rebuild_links(&w);
+            took[0].push(us(from));
+            let from = Instant::now();
+            effects.project(&w, &mut rng);
+            took[1].push(us(from));
+            let from = Instant::now();
+            for r in &portals.rows {
+                std::hint::black_box(w.things.row(r.handle));
+            }
+            took[2].push(us(from));
+        }
+        let [links, rows, found] = took.map(|mut v| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        });
+        println!(
+            "{n:>4} of each: portals {links:6.2} us, Effects {rows:6.2}, only found {found:6.2}"
+        );
     }
 }

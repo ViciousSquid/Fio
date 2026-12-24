@@ -552,6 +552,56 @@ fn what_the_loops_left_cost() {
             }
             still
         });
+        run("a decal comes, goes", &mut |ed, i| {
+            if i % 2 == 0 {
+                let rec = ed.world.thing_record(6);
+                ed.world.add_thing_record(&rec);
+            } else {
+                let last = ed.world.things.handle(ed.world.things.len() - 1);
+                ed.world.remove_thing(last);
+            }
+            still
+        });
+        run("the map's first thing goes, comes", &mut |ed, i| {
+            if i % 2 == 0 {
+                let first = ed.world.things.handle(0);
+                let rec = ed.world.remove_thing(first).unwrap();
+                ed.world.add_thing_record(&rec);
+            }
+            still
+        });
+        // As many gaps among the rows as there may be: some come in one
+        // frame and go in the next.
+        let some = fio_sim::entity_table::MOST_GAPS.max(things / 4) / 25;
+        let pass = |ed: &mut Editor, i: usize, some: usize| {
+            for _ in 0..some {
+                if i % 2 == 0 {
+                    let rec = ed.world.thing_record(0);
+                    ed.world.add_thing_record(&rec);
+                } else {
+                    let last = ed.world.things.handle(ed.world.things.len() - 1);
+                    ed.world.remove_thing(last);
+                }
+            }
+            still
+        };
+        run(&format!("{some} come, go"), &mut |ed, i| pass(ed, i, some));
+        run("the camera, with the gaps", &mut |_, i| {
+            [300.0 + i as f64, 50.0, 400.0]
+        });
+        let (rows, numbered) = (f.scene.entities.count(), f.scene.entities.rows_version());
+        let mut i = 0;
+        let last = loop {
+            pass(&mut f.ed, i, 1);
+            i += 1;
+            f.scene.sync(&mut f.ed.world, &[]);
+            let from = Instant::now();
+            f.scene.sync_entities(&f.ed.world, None, still);
+            if f.scene.entities.rows_version() != numbered {
+                break from.elapsed().as_secs_f64() * 1e6;
+            }
+        };
+        println!("  {rows} rows; the frame that squeezes the gaps out {last:8.1} us");
         // The shadow lights, and a pool of casters.
         let lights: Vec<ShadowLight> = f
             .scene
@@ -692,6 +742,49 @@ fn two_ways_of_the_loops_left() {
         });
         println!(
             "{n:>6} rows: within the view {all:7.2} us, by cell {filed:7.2}; their box {whole:7.2}, kept sorted {sorted:6.2}; lamps' light {lamps:7.2}"
+        );
+    }
+    // Glowing brushes and waters: one of them hidden or shown, and all their
+    // rows laid out again by slot, or its own row taken out or put in.
+    for n in [9usize, 100, 1024, 8192] {
+        type Row = ([f32; 16], f32);
+        let kept: std::collections::BTreeMap<u32, Row> = (0..n as u32)
+            .map(|i| (i * 3, ([i as f32; 16], 1.0)))
+            .collect();
+        let (mut now, mut rows) = (kept.clone(), Vec::<Row>::new());
+        let some = |i: usize| (i / 2 * 7 % n) as u32 * 3;
+        let whole = time(&mut |i| {
+            match i % 2 {
+                0 => now.remove(&some(i)),
+                _ => now.insert(some(i), kept[&some(i)]),
+            };
+            let fresh: Vec<Row> = now.values().copied().collect();
+            if fresh.len() != rows.len() || fresh.iter().zip(&rows).any(|(a, b)| a != b) {
+                rows = fresh;
+            }
+            black_box(rows.len());
+        });
+        let (mut now, mut rows) = (kept.clone(), kept.values().copied().collect::<Vec<_>>());
+        let mut ids: Vec<u32> = kept.keys().copied().collect();
+        let own = time(&mut |i| {
+            let slot = some(i);
+            match (i % 2, ids.binary_search(&slot)) {
+                (0, Ok(at)) => {
+                    now.remove(&slot);
+                    ids.remove(at);
+                    rows.remove(at);
+                }
+                (_, Err(at)) => {
+                    now.insert(slot, kept[&slot]);
+                    ids.insert(at, slot);
+                    rows.insert(at, kept[&slot]);
+                }
+                _ => unreachable!(),
+            }
+            black_box(rows.len());
+        });
+        println!(
+            "{n:>6} rows by slot, one comes or goes: all again {whole:7.2} us, its own {own:6.2}"
         );
     }
     // The Effects, each frame: explosions that are not playing.

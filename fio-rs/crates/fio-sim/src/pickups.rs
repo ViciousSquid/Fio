@@ -730,8 +730,13 @@ impl Pickups {
             forget_thing(players, h);
         }
         if !gone.is_empty() {
-            let gone: FastSet<Handle> = gone.into_iter().collect();
-            self.props.retain(|h| !gone.contains(h));
+            // (Most often one: quicker compared than looked up.)
+            if let [one] = gone[..] {
+                self.props.retain(|&h| h != one);
+            } else {
+                let gone: FastSet<Handle> = gone.iter().copied().collect();
+                self.props.retain(|h| !gone.contains(h));
+            }
             self.wide.retain(|w| !gone.contains(&w.0));
             let far = self.wide.iter().map(|w| w.1);
             self.max_reach = far.fold(DEFAULT_CARRY_REACH, f64::max);

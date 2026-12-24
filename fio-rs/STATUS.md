@@ -3370,3 +3370,9 @@ the table's rows change whenever one is parked.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+**Things come and go (2026-12-24):** the entity table's rows keep their place. One that goes leaves a gap, one that comes takes a
+new row after the others, and the gaps are squeezed out when they are many (`DATA_LAYOUT.md`, "Rows that keep their place"). So a
+table's row is **not** a row of `world.things`: go from one to the other with `EntityTable::row`, `handle` and `rank`. Only a table
+read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
+**A fault mended on the way:** when a thing went, every soldier after it in the map wore another's step for a frame.
