@@ -132,6 +132,10 @@ Dependency direction is strictly downward in the table above; no cycles.
   * Such a loop is a fault to be mended, whatever it costs on the maps at
     hand. Measuring says which to mend first and proves the mending; it does
     not excuse one.
+  * It covers the loops that were there before the rule as well as new ones.
+    One that remains is listed in DATA_LAYOUT.md by name: what it goes over,
+    what it was measured to cost, and why it cannot go yet. That it is cheap
+    is not a reason.
   * The World stays the one authority: a derived table has one writer and a
     check against a rebuild.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
