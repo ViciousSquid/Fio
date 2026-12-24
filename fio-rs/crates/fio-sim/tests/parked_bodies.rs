@@ -198,3 +198,68 @@ fn bodies_at_rest_near_the_player() {
         }
     }
 }
+
+/// What tells whether bodies stand on anything, over them all (Play start,
+/// and the step after a body comes): on the floor, in stacks of five, and
+/// hanging in the air. Middle of 15, milliseconds.
+#[test]
+#[ignore]
+fn who_stands_on_whom() {
+    use fio_physics::soma::BodyDesc;
+    println!("bodies |  on the floor  stacked  in the air");
+    for n in [100, 1000, 5000] {
+        let mut world = World::from_level(
+            &fio_json::parse(r#"{"version":5,"mass_unit":"kg","brushes":[{"pos":[0,-8,0],"size":[16384,16,16384],"id":"floor"}],"things":[]}"#).unwrap(),
+        )
+        .unwrap();
+        let mut grid = SpatialGrid::new();
+        grid.populate(&mut world, &Still, &GeoCache::new());
+        let cost = |high: usize, lift: f64| {
+            let mut soma = fio_physics::soma::Soma::new();
+            for k in 0..n {
+                let (c, y) = (k / high, k % high);
+                soma.register(&BodyDesc {
+                    origin: [
+                        (c % 70) as f64 * 32.0,
+                        8.0 + lift + 16.0 * y as f64,
+                        (c / 70) as f64 * 32.0,
+                    ],
+                    rotation: Some([0.0; 3]),
+                    local_centre: [0.0; 3],
+                    local_half: [8.0; 3],
+                    rolls: false,
+                    topples: false,
+                    round: false,
+                    mass: 5.0,
+                    bounciness: 0.0,
+                    falls: true,
+                    coarse: false,
+                    angular_damping: 0.0,
+                    drop_spin: [0.0; 3],
+                    friction: 0.5,
+                    linear_damping: 0.1,
+                    solid: true,
+                    physics_enabled: true,
+                    inactive: false,
+                    tier: 0,
+                    mesh: None,
+                    faces: None,
+                });
+            }
+            let mut awake = 0;
+            let rounds = (0..15).map(|_| {
+                soma.rows.awake.fill(false);
+                let t = Instant::now();
+                soma.wake_floating(&grid, None, None);
+                let ms = t.elapsed().as_secs_f64() * 1e3;
+                awake = soma.rows.awake.iter().filter(|&&a| a).count();
+                ms
+            });
+            let ms = median(rounds.collect());
+            assert_eq!(awake, if lift > 0.0 { n } else { 0 });
+            ms
+        };
+        let (floor, stacked, air) = (cost(1, 0.0), cost(5, 0.0), cost(1, 200.0));
+        println!("{n:>6} | {floor:>13.3} {stacked:>8.3} {air:>11.3}");
+    }
+}

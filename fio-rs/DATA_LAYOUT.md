@@ -312,42 +312,74 @@ By how many are parked (`fio-sim/tests/parked_bodies.rs`, microseconds of
 
 So it is the thing to build if a map parks some ten thousand bodies. `body
 flags` in `PLAY_SPANS` output is not by itself the sign: in the worst tick
-above it is 1.5 to 2.1 ms, and the largest part of that found (0.5 to 1.0 ms) is
-`Soma::wake_dependents`, called once for each body that is hidden and looking
-over every live one each time. That has nothing to do with the stash.
+above it was 1.5 to 2.1 ms, most of it other work (see the next part).
 
 ## Bodies at rest
 
 What a loose prop costs while it rests near the player (`fio-sim/tests/
-parked_bodies.rs`, `bodies_at_rest_near_the_player`; cloud container, one
-worker, middle of five runs, ms a tick). "Driven": a heavy body goes through
-them; 6 to 22 are awake at a time.
+parked_bodies.rs`; cloud container, one worker, two runs of five, the middle
+of each, ms a tick). "Driven": a heavy body goes through them; 6 to 22 are
+awake at a time. The bodies end the same to the last bit.
 
-| At rest | A tick, nothing moves | of it physics | Driven, before | Driven, now |
+| At rest | Nothing moves, before | now | Driven, before | now |
 |---|---|---|---|---|
-| 100 | 0.010 | 0.002 | 0.090 | 0.062 |
-| 1,000 | 0.03 to 0.04 | 0.004 to 0.006 | 0.35 | 0.24 |
-| 5,000 | 0.11 to 0.12 | 0.019 | 1.22 | 0.79 |
+| 100 | 0.010 to 0.011 | the same | 0.065 | 0.058 to 0.072 |
+| 1,000 | 0.028 to 0.032 | 0.024 | 0.28 to 0.29 | 0.18 |
+| 5,000 | 0.075 to 0.076 | 0.044 to 0.047 | 1.04 to 1.05 | 0.55 to 0.69 |
 
-* **Nothing moving, a prop costs 20 to 25 ns a tick**, about 4 of them in physics:
-  the step ends when no body is awake.
-* **Something moving, the cost was the broad phase**, which sorted every body
-  several times a step to find what the few that move could touch. Those
-  outside the box round all the moving ones are now left out before the sort
-  (`rigid::pairs::within_reach`). Pairs and their order are the same. It
-  does not show on the office map, whose times are within the spread.
-* **The scans of flags are not worth lists of the awake.** `fixed_step`'s
-  own passes over every row, with `after_solve` and `steer_held`, are 1.6% of
-  the benchmark's instructions (callgrind), where the rigid step is 54%; and
-  `awake` is written in about twenty-five places that would each have to keep
-  a list.
-* **`Soma::wake_floating` is quadratic in stacked bodies**, and runs over every
-  body in the step after any one is registered: 0.8 ms for 1,000 in stacks of
-  five, 13 ms for 5,000 (standing on the floor, 0.3 and 1.7). Left: a map with
-  thousands of stacked props that also spawns some would want it.
-* **Bodies made only when something comes near** would save set-up of about
-  6 µs a prop at Play start (some 30 ms for 5,000, all of the start counted)
-  and what a body's columns hold. Neither calls for it at the sizes maps have.
+Of 5,000 at rest, 0.008 to 0.009 ms is physics.
+
+* **The broad phase** sorted every body several times a step. Those outside
+  the box round all the moving ones are left out before the sort
+  (`rigid::pairs::within_reach`).
+* **No body is held against every other.** What a body in the air stands on is
+  looked for among those whose boxes can touch it, by the same broad phase
+  (`soma::beneath`), and is the same body as before. All of 5,000, ms:
+
+  | | On the floor | In stacks of five | In the air |
+  |---|---|---|---|
+  | Before | 1.8 to 3.1 | 13 to 18 | 35 to 43 |
+  | Now | 1.8 to 2.2 | 2.2 to 2.5 | 1.7 to 2.0 |
+
+* **What rests on bodies hidden together is woken once for all of them**
+  (`Soma::refresh_flags`), not by a look at every body for each.
+* **A thing's body is found from its slot** (`PropPhysics::place`): what the
+  journal names is looked up, where a table of every thing was made and every
+  body and every parked one gone through. A tick in which one flag changed, us:
+  3.5 to 4.3 before with 1,600 parked and 0.4 to 0.5 now; 20 and 0.6 with
+  10,000. A debug build checks the places against the lists.
+* **Who crossed a cell** is read from the rows whose origin was written
+  (`Soma::take_moved`), not by comparing every origin.
+* **The step turns and copies only the bodies it moves or meets**
+  (`Bodies::rotations_of`; `rest::balanced`, which filled 128 bytes a body).
+
+### Loops over every body that remain
+
+Run each tick or step with nothing awake, 5,000 bodies (`cargo test --release
+-p fio-physics --lib -- --ignored --nocapture loops_over`):
+
+| Loop | Goes over | Cost | The other way, and why it stays |
+|---|---|---|---|
+| `Soma::rows_in_box`, for `player_colliders` and `player_clear` (and `player_push`, walking) | the kept boxes | 5.5 us a call; 1.0 for 1,000; 0.15 for 100 | Sorted by x: 1.8, 0.8 and 0.36 us, so the loop wins below some 1,000. The sort would be made again after every step that moves a body. One grid of boxes kept from step to step would replace this and the broad phase's sort. |
+| `any_set` over `awake`, `recover`, `kinematic`, `held` | one flag each | 0.06 us each; 0.02 for 1,000 | A sorted list with 20 set: 0.04 and 0.016 us, so they are level at 1,000 and 0.02 us apart at 5,000. `awake` is written in some 25 places. |
+
+Not timed one by one, and not run each tick at rest: `Soma::ground_row` (while
+the player stands on a body), `first_body` (a shot), `row_of_brush`,
+`moving_rows` and `solid_rows` (monsters; the first ends at once with none
+awake), `wake_dependents` (a pass a level of the stack, once a batch).
+
+Run in a step only when a body is awake: the flags the solver is given,
+`settle_due`'s and `moving`'s filters and `was_awake` (`fixed.rs`),
+`after_solve`, `stand_meshes`, `ask_step_gravity` (with gravity volumes),
+the bounding boxes and masks of `need_near`, `substep` and `settle`, the
+counts of `held_by`, `recover` (when a body has just come to rest), and
+`world_boxes`, which makes every box again after a step that moved any: 35 us
+for 5,000. They are the 0.4 to 0.6 ms a tick of physics with one body driven
+through 5,000. **No list or kept column has been timed against them yet.** A
+kept grid of boxes, updated by the bodies that moved, would remove most.
+
+A repack (a body removed, parked or back) goes over every column, and
+`PropPhysics::renumbered` over every place, once a batch.
 
 ## Left, in the order they look worth doing
 
