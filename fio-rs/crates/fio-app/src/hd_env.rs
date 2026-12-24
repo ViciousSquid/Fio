@@ -13,7 +13,9 @@
 //! * The sky light volume (`_env_sky_light`, `fio_app::skylight`): built
 //!   from the standing shadow casters when one of them changes (at most
 //!   every `SKY_LIGHT_INTERVAL` while they keep changing), uploaded as a
-//!   3D texture of two numbers a cell. None without a sky.
+//!   3D texture of two numbers a cell. None without a sky. With the
+//!   console's `radiosity` a second one beside it, the light the surfaces
+//!   give back (`fio_app::radiosity`).
 //! * The sky's ambient (`_env_ambient`): the panorama's measured light
 //!   (`sky::panorama_irradiance`) times the gain; the reflections'
 //!   fallbacks (`_env_reflect_fallback`, `_env_indoor_colour`).
@@ -28,6 +30,7 @@ use std::sync::Arc;
 use fio_app::atmosphere::Atmosphere;
 use fio_app::clouds::Clouds;
 use fio_app::hd::{Look, Sky, PANORAMA_SKY_GAIN, TYPICAL_ALBEDO};
+use fio_app::radiosity;
 use fio_app::shadow_maps::Caster;
 use fio_app::skylight::{self, Grid};
 
@@ -97,6 +100,28 @@ enum EnvKey {
     },
 }
 
+/// What a volume is made from: its grid, the casters, and with `radiosity`
+/// how many bounces, and the sun the surfaces stand in.
+type VolumeKey = (Grid, Vec<Arc<Caster>>, Option<Bounces>);
+
+/// `radiosity` asked for: how many bounces, under which sun.
+pub type Bounces = (u8, Option<radiosity::Sun>);
+
+/// A volume worked out: its texels, those of `radiosity`, and the textures
+/// it found no colour of.
+struct Volume {
+    texels: Vec<u32>,
+    bounced: Option<radiosity::Bounced>,
+    colourless: Vec<u32>,
+}
+
+/// What `radiosity` adds to a volume: the bounces, and the casters' surfaces
+/// with the textures' mean colours (asked for only when one is made).
+pub struct Bounce<'a> {
+    pub bounces: Bounces,
+    pub surfaces: &'a dyn Fn() -> (Vec<Option<Arc<radiosity::Skin>>>, Vec<Option<[f64; 3]>>),
+}
+
 pub struct HdEnv {
     pub env_tex: wgpu::Texture,
     pub env_view: wgpu::TextureView,
@@ -124,18 +149,20 @@ pub struct HdEnv {
     grid: Option<Grid>,
     /// (The casters themselves and not their addresses, which a new one
     /// could be given again.)
-    vol_key: Option<(Grid, Vec<Arc<Caster>>)>,
+    vol_key: Option<VolumeKey>,
+    /// The light the surfaces give back (`radiosity`); one dark cell while
+    /// that is off, and whether there is any.
+    pub bounce_view: wgpu::TextureView,
+    bounced: bool,
+    /// The textures whose mean colour it was made without: they had none.
+    colourless: Vec<u32>,
     vol_built: f64,
     /// The casters' bounds the grid was laid over (`grid_for`).
     vol_box: Option<([f64; 3], [f64; 3])>,
     /// A rebuild waits for the interval, or is being worked out.
     pub pending: bool,
     /// The next volume, worked out on a thread, and what it is made from.
-    making: Option<(
-        std::sync::mpsc::Receiver<Vec<[f32; 2]>>,
-        Grid,
-        Vec<Arc<Caster>>,
-    )>,
+    making: Option<(std::sync::mpsc::Receiver<Volume>, VolumeKey)>,
     /// `_env_ambient` (sky, horizon, ground), `_env_ground`.
     ambient: [[f64; 3]; 3],
     ground: [f64; 3],
@@ -150,7 +177,7 @@ pub struct HdEnv {
     openness_at: Option<[f64; 3]>,
 }
 
-fn texture3d(device: &wgpu::Device, size: [u32; 3]) -> wgpu::Texture {
+fn texture3d(device: &wgpu::Device, size: [u32; 3], format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sky light volume"),
         size: wgpu::Extent3d {
@@ -161,7 +188,7 @@ fn texture3d(device: &wgpu::Device, size: [u32; 3]) -> wgpu::Texture {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D3,
-        format: wgpu::TextureFormat::Rg16Float,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     })
@@ -263,8 +290,9 @@ impl HdEnv {
         });
         let env_view = env_tex.create_view(&Default::default());
         // One open cell while there is no volume.
-        let vol = texture3d(device, [1, 1, 1]);
-        write_volume(queue, &vol, [1, 1, 1], &[[1.0, 1.0]]);
+        let vol = texture3d(device, [1, 1, 1], VOLUME_FORMAT);
+        write_volume(queue, &vol, [1, 1, 1], &[light_texel([1.0, 1.0])]);
+        let dark = dark_cell(device);
         let env = HdEnv {
             pipes: crate::passes::atmosphere::EnvPipes::new(device, env_tex.format()),
             env_tex,
@@ -281,6 +309,9 @@ impl HdEnv {
             env_key: None,
             grid: None,
             vol_key: None,
+            bounce_view: dark,
+            bounced: false,
+            colourless: Vec::new(),
             vol_built: f64::NEG_INFINITY,
             vol_box: None,
             pending: false,
@@ -565,14 +596,16 @@ impl HdEnv {
     }
 
     /// The sky light volume (`_env_sky_light`). `casters`: the standing
-    /// shadow casters. Returns whether the volume's texture was made again
-    /// (the light group must be).
+    /// shadow casters; `bounce`: with `radiosity` on. Returns whether the
+    /// volume's texture was made again (the light group must be).
+    #[allow(clippy::too_many_arguments)]
     pub fn sync_volume<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         sky: Sky,
         casters: impl Iterator<Item = &'a Arc<Caster>>,
+        bounce: Option<Bounce>,
         camera: [f64; 3],
         now: f64,
     ) -> bool {
@@ -602,10 +635,11 @@ impl HdEnv {
         let same = |k: &[Arc<Caster>]| {
             k.len() == casters.len() && k.iter().zip(&casters).all(|(a, b)| Arc::ptr_eq(a, b))
         };
+        let bounces = bounce.as_ref().map(|b| b.bounces);
         if self
             .vol_key
             .as_ref()
-            .is_some_and(|(g, k)| *g == grid && same(k))
+            .is_some_and(|(g, k, s)| *g == grid && *s == bounces && same(k))
         {
             self.pending = false;
             self.making = None;
@@ -613,27 +647,17 @@ impl HdEnv {
         }
         self.vol_box = Some((low, high));
         let own: Vec<Arc<Caster>> = casters.into_iter().cloned().collect();
-        let ids = own.clone();
-        let work = move || {
-            let solids: Vec<skylight::Solid> =
-                own.iter().filter_map(|c| skylight::solid_of(c)).collect();
-            let solid = skylight::voxelise(&solids, &grid);
-            let light = skylight::spread(&solid, &grid, skylight::SPREAD);
-            skylight::texels(&light, &solid)
-        };
+        let key = (grid, own.clone(), bounces);
         // The one there serves while the view is in it and the next is
         // worked out on a thread (tens of milliseconds, Python's frame
         // waits); none, or a view that left it, waits here.
         let serves = self
             .grid
             .is_some_and(|g| g.follows == grid.follows && (!g.follows || inside(&g, camera)));
-        let (grid, ids, texels) = if serves {
-            let done = self
-                .making
-                .as_ref()
-                .and_then(|(rx, _, _)| rx.try_recv().ok());
+        let (key, volume) = if serves {
+            let done = self.making.as_ref().and_then(|(rx, _)| rx.try_recv().ok());
             match (done, self.making.take()) {
-                (Some(t), Some((_, g, k))) => (g, k, t),
+                (Some(v), Some((_, k))) => (k, v),
                 (_, Some(m)) => {
                     self.making = Some(m);
                     self.pending = true;
@@ -643,30 +667,65 @@ impl HdEnv {
                     self.pending = true;
                     if now - self.vol_built >= SKY_LIGHT_INTERVAL {
                         let (tx, rx) = std::sync::mpsc::channel();
+                        let coloured = bounce.map(|b| (b.bounces, (b.surfaces)()));
                         std::thread::spawn(move || {
-                            let _ = tx.send(work());
+                            let _ = tx.send(make_volume(&grid, &own, coloured));
                         });
-                        self.making = Some((rx, grid, ids));
+                        self.making = Some((rx, key));
                     }
                     return false;
                 }
             }
         } else {
             self.making = None;
-            (grid, ids, work())
+            let coloured = bounce.map(|b| (b.bounces, (b.surfaces)()));
+            (key, make_volume(&grid, &own, coloured))
         };
+        let grid = key.0;
         // Looked at once more: what it was made from may have changed since.
         self.pending = serves;
         let size = grid.shape.map(|v| v as u32);
-        let tex = texture3d(device, size);
-        write_volume(queue, &tex, size, &texels);
+        self.colourless = volume.colourless;
+        self.bounce_view = match &volume.bounced {
+            Some(b) => {
+                let size = b.size.map(|v| v as u32);
+                let tex = texture3d(device, size, wgpu::TextureFormat::Rg11b10Ufloat);
+                write_volume(queue, &tex, size, &b.texels);
+                tex.create_view(&Default::default())
+            }
+            None if self.bounced => dark_cell(device),
+            None => self.bounce_view.clone(),
+        };
+        self.bounced = volume.bounced.is_some();
+        let tex = texture3d(device, size, VOLUME_FORMAT);
+        write_volume(queue, &tex, size, &volume.texels);
         self.vol_view = tex.create_view(&Default::default());
         self.grid = Some(grid);
-        self.vol_key = Some((grid, ids));
+        self.vol_key = Some(key);
         self.vol_built = now;
         self.bind_version += 1;
         self.version += 1;
         true
+    }
+
+    /// The volume was made while some of its surfaces' textures were still
+    /// loading, and now they are not: it is made again with their colours.
+    pub fn colours_came(&mut self, textures: &fio_app::textures::Textures) -> bool {
+        let came = !self.colourless.is_empty()
+            && !textures.loading()
+            && self.colourless.iter().any(|t| textures.mean(*t).is_some());
+        if came {
+            self.colourless.clear();
+            self.vol_key = None;
+        }
+        came
+    }
+
+    /// The sun for `radiosity`, against the sky the exposure goes by: a
+    /// sky cycle holds its first, so it does not have the volume remade.
+    pub fn bounce_sun(&self, look: &Look) -> Option<radiosity::Sun> {
+        look.sun
+            .and_then(|s| radiosity::Sun::new(s.dir, s.rgb, self.sky_up))
     }
 
     /// Whether the volume, a window on a large map, should follow the view
@@ -761,7 +820,7 @@ impl HdEnv {
             Some(g) => {
                 let e = g.extent();
                 (
-                    if g.follows { 2.0 } else { 1.0 },
+                    if g.follows { 2.0 } else { 1.0 } + if self.bounced { 4.0 } else { 0.0 },
                     [
                         g.origin[0],
                         g.origin[1],
@@ -948,11 +1007,62 @@ fn inside(g: &Grid, p: [f64; 3]) -> bool {
     })
 }
 
-fn write_volume(queue: &wgpu::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[[f32; 2]]) {
-    let data: Vec<u16> = texels
+const VOLUME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+
+/// Bound for the bounced light while there is none.
+fn dark_cell(device: &wgpu::Device) -> wgpu::TextureView {
+    let tex = texture3d(device, [1, 1, 1], wgpu::TextureFormat::Rg11b10Ufloat);
+    tex.create_view(&Default::default())
+}
+
+/// A cell of `Rg16Float`: its light and whether it is open.
+fn light_texel(t: [f32; 2]) -> u32 {
+    u32::from(f16_bits(t[0])) | u32::from(f16_bits(t[1])) << 16
+}
+
+/// The volume of `casters`; `coloured`: with `radiosity` on, the bounces and
+/// each caster's surfaces, with the textures' mean colours.
+#[allow(clippy::type_complexity)]
+fn make_volume(
+    grid: &Grid,
+    casters: &[Arc<Caster>],
+    coloured: Option<(
+        Bounces,
+        (Vec<Option<Arc<radiosity::Skin>>>, Vec<Option<[f64; 3]>>),
+    )>,
+) -> Volume {
+    let solids: Vec<(u32, skylight::Solid)> = casters
         .iter()
-        .flat_map(|t| [f16_bits(t[0]), f16_bits(t[1])])
+        .zip(0..)
+        .filter_map(|(c, row)| Some((row, skylight::solid_of(c)?)))
         .collect();
+    let texels = |solid: &[bool], light: &[f32]| {
+        let texels = skylight::texels(light, solid);
+        texels.into_iter().map(light_texel).collect()
+    };
+    let Some(((bounces, sun), (skins, means))) = coloured else {
+        let solid = skylight::voxelise(solids.iter().map(|s| &s.1), grid);
+        let light = skylight::spread(&solid, grid, skylight::SPREAD);
+        return Volume {
+            texels: texels(&solid, &light),
+            bounced: None,
+            colourless: Vec::new(),
+        };
+    };
+    let filled = skylight::voxelise_by(solids.iter().map(|s| (s.0, &s.1)), grid);
+    let solid: Vec<bool> = filled.iter().map(|f| *f != 0).collect();
+    let light = skylight::spread(&solid, grid, skylight::SPREAD);
+    let (colours, colourless) = radiosity::colours(skins.iter().map(Option::as_deref), &means);
+    Volume {
+        texels: texels(&solid, &light),
+        bounced: Some(radiosity::bounce(
+            &filled, &light, grid, &colours, sun, bounces,
+        )),
+        colourless,
+    }
+}
+
+fn write_volume(queue: &wgpu::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[u32]) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: tex,
@@ -960,7 +1070,7 @@ fn write_volume(queue: &wgpu::Queue, tex: &wgpu::Texture, size: [u32; 3], texels
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        bytemuck::cast_slice(&data),
+        bytemuck::cast_slice(texels),
         wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(size[0] * 4),
@@ -989,10 +1099,11 @@ mod tests {
     }
 }
 
-/// The light group's entries for the environment (bindings 10, 11 and 15),
-/// in Advanced's alone: the sky light volume, the environment map and the
+/// The light group's entries for the environment (bindings 10, 11, 15 and
+/// 16), in Advanced's alone: the sky light volume, the light bounced in it,
+/// the environment map and the
 /// noise.
-pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
     let tex = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -1007,5 +1118,10 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
         tex(10, wgpu::TextureViewDimension::D3),
         tex(11, wgpu::TextureViewDimension::D2),
         tex(15, wgpu::TextureViewDimension::D2),
+        tex(16, wgpu::TextureViewDimension::D3),
     ]
 }
+
+#[cfg(test)]
+#[path = "radiosity_tests.rs"]
+mod radiosity_tests;

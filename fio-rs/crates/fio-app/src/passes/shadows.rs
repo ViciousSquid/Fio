@@ -19,6 +19,7 @@
 //! group is rebuilt when its array is ([`Shadows::bind_version`]).
 
 use super::{ScenePass, Stage, Sync, View};
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::shadow_maps::{
     self as sm, CasterPool, Drawn, Picked, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS,
 };
@@ -389,6 +390,35 @@ impl Shadows {
         true
     }
 
+    /// How many shadows show in the view prepared last: one for each light
+    /// that has a map and whose packed row `lit` says is in view, and each
+    /// caster in its reach. The sun shines on all there is: one for each
+    /// object that its map is given, brushes and `sun_models`, where the view
+    /// shows the sun's shadows at all.
+    pub fn shown(&self, lit: impl Fn(usize) -> bool, sun_models: Option<usize>) -> u32 {
+        if !self.enabled {
+            return 0;
+        }
+        let mut n = 0;
+        if !self.lights.is_empty() {
+            for l in &self.picked.lights {
+                let slot = self.owners.owner.iter().position(|o| *o == Some(l.key));
+                if let (true, Some(s)) = (l.packed.is_some_and(&lit), slot) {
+                    n += self.drawn[s].as_ref().map_or(0, |(d, _)| d.shadows);
+                }
+            }
+        }
+        let sun = self.sun.as_ref();
+        if let (Some(models), Some(_), Some(_)) = (
+            sun_models,
+            sun.and_then(|s| s.want),
+            sun.and_then(|s| s.frame),
+        ) {
+            n += (self.pools[0].entries.len() + models) as u32;
+        }
+        n
+    }
+
     fn upload_pools(&mut self) -> usize {
         let mut n = 0;
         for (pool, buf) in self.pools.iter_mut().zip(&mut self.pool_bufs) {
@@ -445,9 +475,9 @@ struct Job {
     light: ShadowLight,
     size: u32,
     faces: [bool; 6],
-    /// Its draws in the frame's indirect buffer: first and count, of the
-    /// brushes and of the models.
-    draws: [(u32, u32); 2],
+    /// Its draws in the frame's indirect buffer: first and count, and their
+    /// triangles, of the brushes and of the models.
+    draws: [(u32, u32, u64); 2],
 }
 
 impl ScenePass for Shadows {
@@ -675,10 +705,12 @@ impl ScenePass for Shadows {
             let (brushes, models) = keys.split_at(keys.partition_point(|k| *k < sm::MODEL_KEY));
             let draws = [(0, brushes), (1, models)].map(|(p, keys): (usize, _)| {
                 let first = (args.len() / 4) as u32;
+                let mut tris = 0;
                 for r in self.pools[p].runs(keys) {
+                    tris += u64::from(r.end - r.start) / 3;
                     args.extend([r.end - r.start, 1, r.start, 0]);
                 }
-                (first, (args.len() / 4) as u32 - first)
+                (first, (args.len() / 4) as u32 - first, tris)
             });
             jobs.push(Job {
                 slot: s,
@@ -723,7 +755,7 @@ impl ScenePass for Shadows {
                     continue;
                 }
                 self.faces_drawn_last += 1;
-                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("shadow face"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -747,10 +779,10 @@ impl ScenePass for Shadows {
                     &self.face_bind,
                     &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32],
                 );
-                for (buf, (first, count)) in self.pool_bufs.iter().zip(job.draws) {
+                for (buf, (first, count, tris)) in self.pool_bufs.iter().zip(job.draws) {
                     if count > 0 {
                         pass.set_vertex_buffer(0, buf.slice(..));
-                        pass.multi_draw_indirect(&self.args_buf, first as u64 * 16, count);
+                        pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
                     }
                 }
             }

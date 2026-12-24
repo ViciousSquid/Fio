@@ -2790,7 +2790,21 @@ pub const PLAYER_START: &[Field] = &[
             },
         ],
     },
-    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle, Field::HdSky] },
+    Field::When {
+        cond: Cond::On("primary", false),
+        fields: &[
+            Field::SkyImage,
+            Field::SkyCycle,
+            Field::HdSky,
+            Field::Check {
+                key: fio_sim::hd_sky::RADIOSITY,
+                label: "Radiosity",
+                default: false,
+                invert: false,
+                tip: "Bounce lighting from the sky",
+            },
+        ],
+    },
 ];
 
 /// The Sky image presets: (shown, stored).

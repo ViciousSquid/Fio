@@ -618,6 +618,9 @@ pub const ACCEPTED: &[&str] = &[
     "r_parallax",
     "r_lodbias",
     "image_lodbias",
+    // Both renderers' edges (`antialias.rs`).
+    "antialiasing",
+    "aa",
     "r_shadows",
     "shadows",
     "r_wireframe",
@@ -638,6 +641,7 @@ pub const ACCEPTED: &[&str] = &[
     "r_waterquality",
     "waterquality",
     "reflections",
+    "radiosity",
     "decalfade",
     "sg",
     "hitboxes",
@@ -669,12 +673,16 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 /// Commands this console has that Python's does not: features of Rust Fio
 /// alone, added at the owner's request (each in [`ACCEPTED`] and worded in
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
-/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter); and
-/// sending a monster somewhere.
+/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter), and
+/// the bounces of its sky light (`radiosity`);
+/// antialiasing; and sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &[
     "r_parallax",
     "r_lodbias",
     "image_lodbias",
+    "antialiasing",
+    "aa",
+    "radiosity",
     "walkto",
     "give",
     "hurt",
@@ -928,6 +936,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_renderer"], "[name] - List the registered renderers, or switch to one live"),
         (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
         (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
+        (&["antialiasing", "aa"], "[0|1|2|4|8|default] - Smooth edges: 0 or off none, 1 an edge filter (what no number means), 2, 4 or 8 that many samples a pixel; default: Advanced 1, Classic 0 (saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (View > Display); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
@@ -973,6 +982,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["sg"], "- Toggle spatial grid visualisation"),
         (&["hitboxes"], "[1|0] - Outline monsters' actual hit spheres (pink)"),
         (&["reflections"], "[1|0] - All screen-space reflections (water, Advanced's surfaces) on or off"),
+        (&["radiosity"], "[1|0] - Advanced, under a sky: bounce lighting from the sky (off as Fio starts, unless the map has it on)"),
         (&["decalfade"], "[distance] - How far wet decals reflect (default 1536; 0 = never)"),
         (&["showcollision", "collisionvis", "collision", "collisions"], "[on|off|mesh|aabb|all] - Collision wireframes"),
         (&["god"], "- Toggle invincibility"),

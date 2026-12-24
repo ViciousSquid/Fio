@@ -764,7 +764,7 @@ pub(crate) struct PlayHud {
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
     /// Frames shown in the last second (`PresentStats::fps`).
-    pub(crate) fps: f64,
+    pub(crate) fps: Option<f64>,
     /// `_level_complete_btn_rect`, for the click.
     pub(crate) level_button: Option<Rect>,
     /// The Play view's middle (where the taken mouse is).
@@ -793,11 +793,17 @@ impl Default for PlayHud {
             messages: Messages::default(),
             images: Default::default(),
             pick_label: None,
-            fps: 0.0,
+            fps: None,
             level_button: None,
             view_centre: None,
         }
     }
+}
+
+/// The FPS counter's place in the view `rect`.
+pub(crate) fn fps_box(rect: Rect) -> Rect {
+    let x = rect.left() + rect.width().floor() - 100.0 - 5.0;
+    Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0))
 }
 
 impl PlayHud {
@@ -1133,17 +1139,14 @@ impl PlayHud {
 
     /// `_draw_fps_counter`.
     fn draw_fps(&self, painter: &Painter, rect: Rect) {
-        let x = rect.left() + rect.width().floor() - 100.0 - 5.0;
-        painter.rect_filled(
-            Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0)),
-            0.0,
-            Color32::from_black_alpha(128),
-        );
+        let at = fps_box(rect);
+        let x = at.left();
+        painter.rect_filled(at, 0.0, Color32::from_black_alpha(128));
         hud_text::text_at(
             painter,
             x + 5.0,
             rect.top() + 20.0,
-            &format!("FPS: {:.0}", self.fps),
+            &self.fps.map_or("FPS: -".into(), |n| format!("FPS: {n:.0}")),
             Font::pt(Face::Ui, 10.0),
             Color32::WHITE,
         );

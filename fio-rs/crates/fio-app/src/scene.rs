@@ -262,9 +262,16 @@ struct Item {
     home: Option<[f64; 3]>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
+    /// Where the triangles that a brush has in `spans[0]` begin and how many
+    /// vertices they are, as [`Pools::brush_chunks`] has it.
+    laid: Option<[u32; 2]>,
+    /// It is a brush's.
+    brush: bool,
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
     /// its geometry.
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
+    /// The colour of its sides, while the console's `radiosity` is on.
+    skin: Option<std::sync::Arc<crate::radiosity::Skin>>,
     /// In Play, `caster` where the brush's runtime transform has carried it.
     posed_caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
     /// The runtime transform `spans[0]` and `posed_caster` are at (`None`:
@@ -279,10 +286,24 @@ struct Item {
     shown: Option<Box<Item>>,
 }
 
+impl Item {
+    /// Its sides' colours worked out (`on`, `radiosity`: a brush that casts
+    /// has them), or dropped.
+    fn wear_skin(&mut self, on: bool) {
+        if !on {
+            self.skin = None;
+        } else if self.caster.is_some() && self.skin.is_none() {
+            self.skin = crate::radiosity::skin_of(&self.tris).map(std::sync::Arc::new);
+        }
+    }
+}
+
 /// The pools, apart from the item tables so an item can be written while
 /// its table is borrowed.
 pub struct Pools {
     pub tris: Pool<Vertex>,
+    /// Which brushes the chunks that the card culls are of.
+    pub brush_chunks: crate::cull::BrushChunks,
     pub fills: [Pool<Fill>; VIEWS],
     pub segs: [Pool<Seg>; VIEWS],
     /// The selected objects' outlines again, drawn last so a selection is
@@ -297,6 +318,7 @@ impl Pools {
     fn new() -> Self {
         Pools {
             tris: Pool::new([0.0; 16]),
+            brush_chunks: Default::default(),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
@@ -305,6 +327,7 @@ impl Pools {
     }
     fn clear(&mut self) {
         self.tris.clear();
+        self.brush_chunks.clear();
         self.fills.iter_mut().for_each(Pool::clear);
         self.segs.iter_mut().for_each(Pool::clear);
         self.overlay.iter_mut().for_each(Pool::clear);
@@ -345,6 +368,9 @@ impl Pools {
         if let Some(s) = it.spans[0] {
             self.tris.retire(s);
         }
+        if let Some([at, n]) = it.laid {
+            self.brush_chunks.remove(at, n);
+        }
         for v in 0..VIEWS {
             if let Some(s) = it.spans[1 + v] {
                 self.fills[v].retire(s);
@@ -355,6 +381,19 @@ impl Pools {
             if let Some(s) = it.spans[1 + 2 * VIEWS + v] {
                 self.overlay[v].retire(s);
             }
+        }
+    }
+    /// `it`'s triangles, `n` vertices of them, are in `spans[0]` now.
+    fn note_laid(&mut self, it: &mut Item, n: usize) {
+        let now = it.spans[0].map(|s| [s.start, n as u32]);
+        if !it.brush || it.laid == now {
+            return;
+        }
+        if let Some([at, n]) = std::mem::replace(&mut it.laid, now) {
+            self.brush_chunks.remove(at, n);
+        }
+        if let Some([at, n]) = now {
+            self.brush_chunks.add(at, n);
         }
     }
     /// Write `it` (tinted for its selection) into its spans.
@@ -370,6 +409,7 @@ impl Pools {
         it.spans[0] = self
             .tris
             .place(it.spans[0], &it.tris[..solid], |v| tint(v, lit));
+        self.note_laid(it, solid);
         for v in 0..VIEWS {
             let (fill, segs) = (
                 &it.fill[v][..some(it.fill[v].len())],
@@ -530,6 +570,11 @@ pub struct Scene {
     pub water_cheap: bool,
     /// `reflections off`: no screen-space reflections anywhere.
     pub no_reflections: bool,
+    /// `radiosity` ([`Scene::set_radiosity`]).
+    radiosity: bool,
+    /// The map's own ([`Scene::sync_radiosity`]), and the `starts_version`
+    /// it was read at.
+    map_radiosity: (Option<u64>, bool),
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -688,6 +733,8 @@ impl Scene {
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
+            radiosity: false,
+            map_radiosity: (None, false),
             thing_changes: Vec::new(),
             things_full: true,
             asked: false,
@@ -1416,7 +1463,8 @@ impl Scene {
             let sh = l
                 .and(live)
                 .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
-            if self.lights.set(s, l.map(|l| (l, sh))) {
+            let lamp = live.is_some_and(|(row, _)| &*world.things.kind[row] != "decal");
+            if self.lights.set(s, l.map(|l| (l, sh, lamp))) {
                 self.lights_version += 1;
             }
             let s = s as usize;
@@ -1538,12 +1586,15 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
+                if self.radiosity {
+                    fresh.wear_skin(true);
+                }
                 fresh.made_of = Some((world.brushes.revision[row], flags));
             }
             match old {
                 // The same object: keep its spans (rewritten in place if it fits).
                 Some(mut old) if old.gen == h.gen => {
-                    fresh.spans = old.spans;
+                    (fresh.spans, fresh.laid) = (old.spans, old.laid);
                     // Hidden, by nothing but its flags: kept for when it
                     // shows again. Hidden still, what was kept is.
                     let content = |it: &Item| it.made_of.map(|(content, _)| content);
@@ -1558,7 +1609,7 @@ impl Scene {
                         if hidden(&old) {
                             fresh.shown = old.shown.take();
                         } else {
-                            old.spans = [None; SPANS];
+                            (old.spans, old.laid) = ([None; SPANS], None);
                             (old.posed_caster, old.posed_at, old.shown) = (None, None, None);
                             fresh.shown = Some(Box::new(old));
                         }
@@ -2086,12 +2137,12 @@ impl Scene {
                 row[k] += d.shift[k] as f32;
                 row[8 + k] += d.shift[k] as f32;
             }
-            changed |= self.lights.set(h.slot, Some((row, of.shadow)));
+            changed |= self.lights.set(h.slot, Some((row, of.shadow, of.lamp)));
             self.lights_placed.insert(h.slot, (row, of));
         }
         for (slot, (drawn, of)) in was {
             if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
-                changed |= self.lights.set(slot, Some((of.row, of.shadow)));
+                changed |= self.lights.set(slot, Some((of.row, of.shadow, of.lamp)));
             }
         }
         self.lights_version += u64::from(changed);
@@ -2241,6 +2292,7 @@ impl Scene {
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
+            self.pools.note_laid(it, n);
             it.posed_at = Some(rt);
             mirrors |= it.mirror.is_some();
             self.caster_changes.note(slot);
@@ -2292,7 +2344,7 @@ impl Scene {
         let brushes = self.brushes.iter_mut().zip(0..);
         for (it, slot) in brushes.chain(self.things.iter_mut().zip(0..)) {
             let Some(it) = it else { continue };
-            it.spans = [None; SPANS];
+            (it.spans, it.laid) = ([None; SPANS], None);
             self.pools.write(it);
             if it.home.is_some() {
                 self.pose_due.push(slot);
@@ -2326,12 +2378,62 @@ impl Scene {
         (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
     }
 
-    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
-        let it = self.brushes.get(slot as usize)?.as_ref()?;
-        if it.filtered || it.parked || it.home.is_some() {
-            return None;
+    /// The console's `radiosity`: whether Advanced's sky light goes on from
+    /// the surfaces it meets (`crate::radiosity`).
+    pub fn radiosity(&self) -> bool {
+        self.radiosity
+    }
+
+    /// Set it: from off, every brush there has its sides' colours worked
+    /// out, and to off, dropped. While it is on a brush made or changed
+    /// brings its own.
+    pub fn set_radiosity(&mut self, on: bool) {
+        if std::mem::replace(&mut self.radiosity, on) == on {
+            return;
         }
-        it.caster.as_ref()
+        for it in self.brushes.iter_mut().flatten() {
+            // (A hidden one keeps what it was while it showed.)
+            if let Some(kept) = it.shown.as_deref_mut() {
+                kept.wear_skin(on);
+            }
+            it.wear_skin(on);
+        }
+    }
+
+    /// The map's own `radiosity`, its primary PlayerStart's
+    /// ([`fio_sim::hd_sky::map_radiosity`]). Read again only when a
+    /// PlayerStart changed, and taken only when it is another than it was, so
+    /// the console's stands until then. Call after [`Scene::sync`].
+    pub fn sync_radiosity(&mut self, world: &World) {
+        let (seen, was) = self.map_radiosity;
+        if seen == Some(self.starts_version) {
+            return;
+        }
+        let on = fio_sim::hd_sky::map_radiosity(world);
+        self.map_radiosity = (Some(self.starts_version), on);
+        if on != was {
+            self.set_radiosity(on);
+        }
+    }
+
+    /// The colours of [`Scene::standing_shadow_casters`], one for each.
+    pub fn standing_skins(
+        &self,
+    ) -> impl Iterator<Item = Option<&std::sync::Arc<crate::radiosity::Skin>>> + '_ {
+        (0..self.brushes.len() as u32)
+            .filter_map(|slot| self.standing(slot))
+            .map(|it| it.skin.as_ref())
+    }
+
+    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        self.standing(slot)?.caster.as_ref()
+    }
+
+    /// The brush at `slot`, if it casts and Play never moves it.
+    fn standing(&self, slot: u32) -> Option<&Item> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        let gone = it.filtered || it.parked || it.home.is_some();
+        (!gone && it.caster.is_some()).then_some(it)
     }
 
     /// [`Pools::stats`], then what the objects themselves keep to write the
@@ -2734,7 +2836,10 @@ fn empty_item() -> Item {
         tag: None,
         home: None,
         spans: [None; SPANS],
+        laid: None,
+        brush: false,
         caster: None,
+        skin: None,
         posed_caster: None,
         posed_at: None,
         made_of: None,
@@ -2779,6 +2884,7 @@ fn derive_brush(
     parked: bool,
 ) -> Item {
     let mut it = empty_item();
+    it.brush = true;
     let shown = crate::mapview::brush_drawn(rec, flags);
     let flat = (parked && shown && !solid)
         .then(|| flat_shape(rec, bounds))

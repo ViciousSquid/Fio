@@ -16,13 +16,19 @@ const TRIES: u32 = 3;
 
 impl App {
     /// `gfx` as the settings and this run want it, `renderer` asked for.
-    pub(crate) fn fit_gfx(&mut self, gfx: &mut Gfx, renderer: Renderer) {
+    /// Returns how it smooths edges, which is what the card can.
+    pub(crate) fn fit_gfx(
+        &mut self,
+        gfx: &mut Gfx,
+        renderer: Renderer,
+    ) -> fio_app::antialias::Antialias {
         let scripted = self.scripted();
         if scripted {
             // Scripted runs draw the same frame every time.
             gfx.wait_for_materials();
         }
         gfx.set_hd_preset(self.opts.hd_preset);
+        let antialias = gfx.set_antialias(self.ui.settings.antialias);
         gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
         gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
         // (Begun with it already, gfx_start.rs: what came of that stands.)
@@ -50,7 +56,9 @@ impl App {
             gfx.news = None;
         }
         self.renderer = gfx.wanted();
+        self.sysmon.memory = gfx.memory.source();
         self.view_ids = gfx.view_ids();
+        antialias
     }
 
     /// A run that ends by itself.

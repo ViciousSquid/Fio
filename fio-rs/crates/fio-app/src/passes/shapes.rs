@@ -13,7 +13,9 @@
 //! Buffers are written only when a brush they hold, the selection or the
 //! view's filters changed.
 
+use crate::multisample::Sampled;
 use fio_app::brush_shapes::{clip_uv, Display, Kind, GRAVITY_COLOUR, TRIGGER_COLOUR};
+use fio_app::drawn::{self, Draw as _};
 use fio_world::ObjectRef;
 
 use super::{Both, Build, ScenePass, Stage, Sync, View};
@@ -25,16 +27,18 @@ type Vert = [f32; FLOATS];
 /// `_SELECTED_COLOR`.
 const SELECTED: [f32; 3] = [1.0, 1.0, 0.0];
 
-fn pipeline(
+/// `make`s one of its description.
+fn pipeline<T>(
     b: &Build<'_>,
+    make: impl FnOnce(&crate::later::RenderPipelineDescriptor<'_>) -> T,
     module: &crate::later::ShaderModule,
     layout: &wgpu::PipelineLayout,
     [vs, fs]: [&str; 2],
     topology: wgpu::PrimitiveTopology,
     cull: Option<wgpu::Face>,
     opaque: bool,
-) -> crate::later::RenderPipeline {
-    b.device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+) -> T {
+    make(&crate::later::RenderPipelineDescriptor {
         label: Some("shapes"),
         layout: Some(layout),
         vertex: crate::later::VertexState {
@@ -57,7 +61,11 @@ fn pipeline(
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        primitive: wgpu::PrimitiveState { topology, cull_mode: cull, ..Default::default() },
+        primitive: wgpu::PrimitiveState {
+            topology,
+            cull_mode: cull,
+            ..Default::default()
+        },
         depth_stencil: Some(b.depth(opaque)),
         multisample: Default::default(),
         multiview_mask: None,
@@ -100,7 +108,16 @@ impl Verts {
         if let (Some(b), true) = (&self.buf, self.count > 0) {
             pass.set_pipeline(pipe);
             pass.set_vertex_buffer(0, b.slice(..));
-            pass.draw(0..self.count, 0..1);
+            pass.draw_list(0..self.count, 0..1);
+        }
+    }
+
+    /// The same of lines.
+    fn draw_lines(&self, pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline) {
+        if let (Some(b), true) = (&self.buf, self.count > 0) {
+            pass.set_pipeline(pipe);
+            pass.set_vertex_buffer(0, b.slice(..));
+            pass.draw_lines(0..self.count, 0..1);
         }
     }
 }
@@ -120,8 +137,11 @@ impl Pipes {
     fn new(b: &Build<'_>, own: &wgpu::BindGroupLayout) -> Pipes {
         let module = b.module("tool brushes", &format!("{SHADER}{TOOLS}"));
         let layout = b.layout("tool brushes", &[own]);
-        let pipe =
-            |vs, fs, topology, cull| pipeline(b, &module, &layout, [vs, fs], topology, cull, false);
+        let pipe = |vs, fs, topology, cull| {
+            let make =
+                |d: &crate::later::RenderPipelineDescriptor<'_>| b.device.create_render_pipeline(d);
+            pipeline(b, make, &module, &layout, [vs, fs], topology, cull, false)
+        };
         use wgpu::PrimitiveTopology::{LineList, TriangleList};
         let near = Some(wgpu::Face::Back);
         Pipes {
@@ -140,6 +160,8 @@ pub struct Tools {
     clips: Verts,
     /// The clip brushes' boxes: whether the eye is in one.
     boxes: Vec<([f32; 3], [f32; 3])>,
+    /// How many trigger and gravity brushes there are.
+    others: usize,
     /// The clip texture's id and the opacity (group 3).
     own: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -187,6 +209,7 @@ impl Tools {
             edges: Verts::default(),
             clips: Verts::default(),
             boxes: Vec::new(),
+            others: 0,
             own,
             bind,
             own_seen: None,
@@ -235,12 +258,14 @@ impl ScenePass for Tools {
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.boxes.clear();
+            self.others = 0;
             let (mut faces, mut edges, mut clips) = (Vec::new(), Vec::new(), Vec::new());
             for r in s.scene.tools.shapes.rows.values() {
                 let o = ObjectRef::Brush(r.handle);
                 if s.scene.filtered.contains(&o) {
                     continue;
                 }
+                self.others += usize::from(r.kind != Kind::Clip);
                 let picked = s.scene.is_selected(&o);
                 let vert = |v: &[f32; 6], c: [f32; 3], lit: f32, uv: [f32; 2]| -> Vert {
                     [
@@ -309,9 +334,11 @@ impl ScenePass for Tools {
         let p = self.pipes.of(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
         if stage == Stage::Blended {
+            drawn::brushes(self.others);
             self.faces.draw(pass, &p.volumes);
-            self.edges.draw(pass, &p.lines);
+            self.edges.draw_lines(pass, &p.lines);
         } else {
+            drawn::brushes(self.boxes.len());
             let e = view.cam.pos;
             let inside = self
                 .boxes
@@ -324,21 +351,25 @@ impl ScenePass for Tools {
 
 pub struct Wire {
     /// `[by distance, white]`.
-    pipes: Both<[crate::later::RenderPipeline; 2]>,
+    pipes: Both<[Sampled; 2]>,
     /// Whether the renderer draws the triangles of the Overlay display
     /// itself (`Features::POLYGON_MODE_LINE`); else the edges stand in.
     lines: bool,
     edges: Verts,
+    /// How many brushes those are of.
+    brushes: usize,
     seen: Option<Seen>,
     version: u64,
 }
 
-fn wires(b: &Build<'_>) -> [crate::later::RenderPipeline; 2] {
-    let module = b.module("brush edges", &format!("{SHADER}{WIRE}"));
+fn wires(b: &Build<'_>) -> [Sampled; 2] {
+    let wgsl = || format!("{SHADER}{WIRE}");
+    let module = b.module("brush edges", &wgsl());
     let layout = b.layout("brush edges", &[]);
     [("wire_fs", true), ("white_fs", false)].map(|(fs, opaque)| {
         pipeline(
             b,
+            |d| Sampled::new(b.device, b.again("brush edges", wgsl), d),
             &module,
             &layout,
             ["shape_vs", fs],
@@ -358,6 +389,7 @@ impl Wire {
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
             edges: Verts::default(),
+            brushes: 0,
             seen: None,
             version: 0,
         }
@@ -396,11 +428,13 @@ impl ScenePass for Wire {
         self.seen = Some(key);
         self.version += 1;
         let mut data: Vec<Vert> = Vec::new();
+        self.brushes = 0;
         for r in s.scene.edges.rows.values() {
             let o = ObjectRef::Brush(r.handle);
             if s.scene.filtered.contains(&o) {
                 continue;
             }
+            self.brushes += 1;
             // A selected brush in its colour, the rest by distance.
             let own = f32::from(u8::from(s.scene.is_selected(&o)));
             let [r0, g0, b0] = SELECTED;
@@ -421,11 +455,19 @@ impl ScenePass for Wire {
         &[Stage::Opaque]
     }
 
+    fn free_samples(&mut self) {
+        self.pipes.all_mut().flatten().for_each(Sampled::free);
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let [distance, white] = self.pipes.of(view.hd);
         match view.display {
-            Display::Wireframe => self.edges.draw(pass, distance),
-            Display::Overlay if !self.lines => self.edges.draw(pass, white),
+            Display::Wireframe => {
+                drawn::brushes(self.brushes);
+                self.edges.draw_lines(pass, distance.at(view.samples));
+            }
+            // (The same brushes again.)
+            Display::Overlay if !self.lines => self.edges.draw_lines(pass, white.at(view.samples)),
             _ => {}
         }
     }

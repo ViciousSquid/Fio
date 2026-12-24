@@ -7,7 +7,9 @@
 //! row, counted from the other side. Over the last quarter of its
 //! Fade Distance (the cull distance, or a lower one of its own) it fades to the plain glass the world pass drew under it.
 
+use crate::multisample::Sampled;
 use crate::passes::{Both, Build};
+use fio_app::drawn::Draw as _;
 use fio_app::mirror_views::{Mirror, Node, MAX_MIRRORS};
 
 pub const MIRROR_WGSL: &str = r#"
@@ -41,7 +43,7 @@ struct Drawn {
 
 pub struct MirrorPass {
     layout: wgpu::BindGroupLayout,
-    pipe: Both<crate::later::RenderPipeline>,
+    pipe: Both<Sampled>,
     vbuf: wgpu::Buffer,
     /// Each node's vertices in `vbuf`.
     ranges: Vec<std::ops::Range<u32>>,
@@ -57,7 +59,7 @@ fn vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
-fn pipe(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> crate::later::RenderPipeline {
+fn pipe(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> Sampled {
     let module = &b.module("mirrors", MIRROR_WGSL);
     let pl = b.layout("mirror", &[layout]);
     // Unclipped by the near plane, where the card can.
@@ -69,8 +71,11 @@ fn pipe(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> crate::later::RenderPi
         dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
         operation: wgpu::BlendOperation::Add,
     };
-    b.device
-        .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+    let again = b.again("mirrors", || MIRROR_WGSL.to_string());
+    Sampled::new(
+        b.device,
+        again,
+        &crate::later::RenderPipelineDescriptor {
             label: Some("mirror"),
             layout: Some(&pl),
             vertex: crate::later::VertexState {
@@ -115,7 +120,8 @@ fn pipe(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> crate::later::RenderPi
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        })
+        },
+    )
 }
 
 impl MirrorPass {
@@ -205,20 +211,24 @@ impl MirrorPass {
         }
     }
 
+    pub fn free_samples(&mut self) {
+        self.pipe.all_mut().for_each(Sampled::free);
+    }
+
     pub fn clear(&mut self) {
         self.drawn.clear();
     }
 
     /// The mirrors, at the end of the opaque stage (groups 0..2 bound).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool, samples: u32) {
         if self.drawn.is_empty() {
             return;
         }
-        pass.set_pipeline(self.pipe.of(hd));
+        pass.set_pipeline(self.pipe.of(hd).at(samples));
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         for d in &self.drawn {
             pass.set_bind_group(3, &d.bind, &[]);
-            pass.draw(d.vertices.clone(), 0..1);
+            pass.draw_list(d.vertices.clone(), 0..1);
         }
     }
 }

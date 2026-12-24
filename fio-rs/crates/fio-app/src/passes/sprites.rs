@@ -14,6 +14,7 @@
 //! simulation changed it.
 
 use super::{Both, Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 
 struct Pipes {
     blended: crate::later::RenderPipeline,
@@ -311,22 +312,22 @@ impl ScenePass for Sprites {
         if !rows.is_empty() {
             pass.set_pipeline(&p.blended);
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(0..4, rows);
+            pass.draw_strip(0..4, rows);
         }
         if self.mark_vertices > 0 {
             pass.set_pipeline(&p.mark);
             pass.set_vertex_buffer(0, self.mark_buf.slice(..));
-            pass.draw(0..self.mark_vertices, 0..1);
+            pass.draw_list(0..self.mark_vertices, 0..1);
         }
         if self.play_count > 0 {
             pass.set_vertex_buffer(0, self.play_buf.slice(..));
             if self.rockets > 0 {
                 pass.set_pipeline(&p.additive);
-                pass.draw(0..4, 0..self.rockets);
+                pass.draw_strip(0..4, 0..self.rockets);
             }
             if self.play_count > self.rockets {
                 pass.set_pipeline(&p.blended);
-                pass.draw(0..4, self.rockets..self.play_count);
+                pass.draw_strip(0..4, self.rockets..self.play_count);
             }
         }
     }

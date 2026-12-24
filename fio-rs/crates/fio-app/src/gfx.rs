@@ -4,8 +4,10 @@
 //! when its camera, its size or the scene changed: an idle editor frame
 //! re-renders no view and uploads nothing. Then egui onto the surface.
 
+use crate::multisample::{Multi, Resolver, Sampled};
 use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
+use fio_app::drawn::{self, Begin as _, Draw as _};
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,6 +113,7 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 // Advanced's environment (hd_env.rs): the sky light volume (r light, g
 // open) and the environment map (equirectangular, linear).
 @group(2) @binding(10) var sky_vol: texture_3d<f32>;
+@group(2) @binding(16) var bounce_vol: texture_3d<f32>;
 @group(2) @binding(11) var env_map: texture_2d<f32>;
 // Advanced's sun shadow map (passes/sun_map.rs), compared through
 // `shadow_cmp`.
@@ -583,6 +586,25 @@ fn env_brdf(f0: vec3<f32>, rough: f32, nov: f32) -> vec3<f32> {
 fn env_dir_uv(d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(atan2(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
 }
+// The light the surfaces about give back (the console's `radiosity`,
+// radiosity.rs) where `sky_visible` last looked, in `bounce_vol`: six blocks
+// of cells along z, what falls on a surface facing each way. A brush's flat
+// side is one read, a slanted one two or three.
+var<private> sky_bounce: vec3<f32> = vec3<f32>(0.0);
+fn bounced(q: vec3<f32>, ng: vec3<f32>) -> vec3<f32> {
+    let size = vec3<f32>(textureDimensions(bounce_vol)) * vec3<f32>(1.0, 1.0, 1.0 / 6.0);
+    let c = q * vec3<f32>(textureDimensions(sky_vol)) * 0.5;
+    let z = clamp(c.z, 0.5, size.z - 0.5);
+    var sum = vec4<f32>(0.0);
+    for (var a = 0; a < 3; a++) {
+        let w = ng[a] * ng[a];
+        if (w < 0.02) { continue; }
+        let side = f32(a * 2) + select(0.0, 1.0, ng[a] > 0.0);
+        let at = vec3<f32>(c.xy / size.xy, (side + z / size.z) / 6.0);
+        sum += vec4<f32>(textureSampleLevel(bounce_vol, frame_samp, at, 0.0).rgb, 1.0) * w;
+    }
+    return sum.rgb / sum.w * u.sky_up.rgb;
+}
 // fioSkyVisible: how much of the sky's light reaches a point (skylight.rs):
 // the point moved off its surface into the room it faces; the filtered
 // light over the filtered share of open cells.
@@ -592,9 +614,13 @@ fn sky_visible(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
     if (q.x <= 0.0 || q.x >= 1.0 || q.z <= 0.0 || q.z >= 1.0 || q.y >= 1.0) { return 1.0; }
     let s = textureSampleLevel(sky_vol, frame_samp, q, 0.0).rg;
     var open = clamp(s.r / max(s.g, 1e-4), 0.0, 1.0) * smoothstep(0.02, 0.2, s.g);
-    if (u.sky_up.w > 1.5) {
+    if (u.sky_up.w > 4.5) { sky_bounce = bounced(q, ng); }
+    if (u.sky_up.w == 2.0 || u.sky_up.w == 6.0) {
         let rim = min(q.xz, vec2<f32>(1.0) - q.xz);
-        open = mix(1.0, open, clamp(min(rim.x, rim.y) * 12.0, 0.0, 1.0));
+        let inner = clamp(min(rim.x, rim.y) * 12.0, 0.0, 1.0);
+        open = mix(1.0, open, inner);
+        // (From wider in: its light comes from farther off.)
+        sky_bounce *= clamp(min(rim.x, rim.y) * 6.0, 0.0, 1.0);
     }
     return open;
 }
@@ -643,7 +669,7 @@ fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f3
 fn sky_light(n: vec3<f32>, open: f32) -> vec3<f32> {
     var c: vec3<f32>;
     if (n.y >= 0.0) { c = mix(u.sky_side.rgb, u.sky_up.rgb, n.y); } else { c = mix(u.sky_side.rgb, u.sky_down.rgb, -n.y); }
-    return c * open;
+    return c * open + sky_bounce;
 }
 // What a surface too rough to show a picture reflects: the environment
 // map's, hidden under the horizon where walls would be, and indoors what
@@ -879,7 +905,17 @@ const TINT_SHADER: &str = r#"
 /// Advanced's has its own part, and its material maps and clouds; Classic's
 /// binds nothing it does not use (`passes::wgsl_for`).
 pub(crate) fn shader_3d(subgroups: bool, advanced: bool) -> String {
-    let mut all = crate::passes::wgsl_for(advanced, SHADER);
+    whole_shader(SHADER, subgroups, advanced)
+}
+
+/// [`shader_3d`] with the world's surfaces at `samples` a pixel.
+pub(crate) fn shader_3d_many(subgroups: bool, advanced: bool, samples: u32) -> String {
+    let surfaces = crate::multisample::cut_out_shader(SHADER, samples);
+    whole_shader(&surfaces, subgroups, advanced)
+}
+
+fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool) -> String {
+    let mut all = crate::passes::wgsl_for(advanced, surfaces);
     if advanced {
         all += crate::hd_material_gpu::WGSL;
         all += crate::passes::atmosphere::CLOUD_WGSL;
@@ -1228,6 +1264,10 @@ struct Target {
     /// Advanced's frame targets for this view (3D only, made on its first
     /// HD frame at this size).
     hd: Option<crate::hd_post::HdTarget>,
+    /// What Classic draws into before the edge filter (`Gfx::antialias`).
+    edge: Option<crate::hd_post::EdgeTarget>,
+    /// What the opaque world is drawn into at more samples a pixel.
+    multi: Option<Multi>,
     /// The copy of the frame the passes read (passes.rs `Read::COLOUR`;
     /// 3D only, made on the first frame that asks, at this size and the
     /// renderer's colour format).
@@ -1359,7 +1399,7 @@ struct PanelSurface {
 }
 
 pub struct Gfx {
-    /// The window's; None in a test, which has none and presents nothing.
+    /// `None`: no window (tests); its frames are refused.
     surface: Option<wgpu::Surface<'static>>,
     /// The windows of panels outside Fio's ([`Gfx::add_panel`]).
     panels: Vec<PanelSurface>,
@@ -1373,7 +1413,7 @@ pub struct Gfx {
     pub queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pub egui: egui_wgpu::Renderer,
-    pipeline: crate::later::RenderPipeline,
+    pipeline: Sampled,
     /// All that is Advanced's, once someone picks it (advanced.rs).
     advanced: Option<Box<advanced::Advanced>>,
     /// The renderer asked for, which [`Gfx::renderer`] is once it is made;
@@ -1403,6 +1443,11 @@ pub struct Gfx {
     shadow_bind_seen: u64,
     /// `hd_graphics.HD_HIGH`, or `--hd-preset`'s values for this run.
     hd_preset: fio_app::hd::HdPreset,
+    /// The console's `antialiasing`, and Classic's filter while it is on.
+    antialias: fio_app::antialias::Antialias,
+    edge_filter: Option<crate::hd_post::EdgeFilter>,
+    /// Classic's and Advanced's while it is samples.
+    resolvers: [Option<Resolver>; 2],
     /// The console's `reflections off` (`Scene::no_reflections`).
     no_reflections: bool,
     /// The last frame's time acquiring and presenting its image, in ms, and
@@ -1427,7 +1472,7 @@ pub struct Gfx {
     hd_sky: fio_app::hd::Sky,
     caster_boxes: Vec<Option<([f64; 3], [f64; 3])>>,
     caster_boxes_seen: Option<u64>,
-    env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
+    env_scene_seen: Option<(u64, fio_app::hd::Sky, Option<crate::hd_env::Bounces>)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
     /// The 3D view's eye when last drawn (at first: where it will be).
@@ -1529,7 +1574,7 @@ pub struct Gfx {
     /// View > Display's mode, as Play shows it while playing.
     pub display: Display,
     /// The Overlay display's pipeline.
-    line_pipe: Option<crate::later::RenderPipeline>,
+    line_pipe: Option<Sampled>,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
@@ -1537,18 +1582,24 @@ pub struct Gfx {
     pub views_drawn_last: usize,
     /// The last drawn 3D view's pass work (kept while nothing is drawn).
     pub view_work: ViewWork,
+    /// The lights as they were packed last, 16 floats each, and which of
+    /// them are Lights' and LightVolumes' (a bit each).
+    light_rows: Vec<f32>,
+    lamps: u128,
+    /// How much graphics memory is in use.
+    pub memory: fio_app::gpu_memory::Meter,
+    /// What each view's picture and the frame took (frame_figures.rs).
+    pub figures: crate::frame_figures::FrameFigures,
     /// The adapter in use (`--bench` reports it).
     pub adapter_info: wgpu::AdapterInfo,
 }
 
-/// What drawing a 3D view took: the render passes begun on its target
-/// (one, plus one each time the pass is ended mid-frame and begun again),
-/// the texture copies made of its colour and of its depth, and the work
+/// What drawing a 3D view took besides its passes and draws (`figures`): the
+/// texture copies made of its colour and of its depth, and the work
 /// done outside its pass between two stages (hooks, Advanced's resolve).
 /// `--frames` prints it for the last drawn view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ViewWork {
-    pub passes: u32,
     pub colour_copies: u32,
     pub depth_copies: u32,
     pub hooks: u32,
@@ -1628,7 +1679,9 @@ impl Cull {
         let args = buffer(
             device,
             (chunks * 16) as u64,
-            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
+            wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::INDIRECT
+                | wgpu::BufferUsages::COPY_SRC,
         );
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cull"),
@@ -2029,6 +2082,7 @@ fn light_bind_group(
         own(11, env.reflections());
         own(13, &sun.view);
         own(15, &env.clouds);
+        own(16, &env.bounce_view);
     }
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("lights"),
@@ -2097,7 +2151,7 @@ fn world_pipe(
     shader: &crate::later::ShaderModule,
     own: &[&wgpu::BindGroupLayout],
     lines: bool,
-) -> crate::later::RenderPipeline {
+) -> Sampled {
     const ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32x3];
     let surfaces = b.hd && !lines;
     let vs = match (lines, b.hd) {
@@ -2105,8 +2159,19 @@ fn world_pipe(
         (false, true) => "vs_hd",
         (false, false) => "vs",
     };
-    b.device
-        .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+    // At more samples a pixel, by a shader of its own (multisample.rs).
+    let (device, hd) = (wgpu::Device::clone(b.device), b.hd);
+    let subgroups = b.subgroups();
+    let many = move |samples| {
+        let label = Some("map, multisampled");
+        let source = wgpu::ShaderSource::Wgsl(shader_3d_many(subgroups, hd, samples).into());
+        crate::later::Device::new(&device)
+            .create_shader_module(wgpu::ShaderModuleDescriptor { label, source })
+    };
+    Sampled::new(
+        b.device,
+        many,
+        &crate::later::RenderPipelineDescriptor {
             label: Some(if lines { "triangle overlay" } else { "map" }),
             layout: Some(&b.layout("map", own)),
             vertex: crate::later::VertexState {
@@ -2165,7 +2230,8 @@ fn world_pipe(
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        })
+        },
+    )
 }
 
 /// The lights' group outside a split frame: Classic's, or Advanced's (`hd`).
@@ -2219,7 +2285,7 @@ fn begin_view<'e>(
         },
         stencil_ops: None,
     });
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+    enc.begin_counted(&wgpu::RenderPassDescriptor {
         label: Some("view"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: colour,
@@ -2330,7 +2396,9 @@ impl Card {
         // Overlay display.
         let like = wgpu::Features::SUBGROUP
             | wgpu::Features::DEPTH_CLIP_CONTROL
-            | wgpu::Features::POLYGON_MODE_LINE;
+            | wgpu::Features::POLYGON_MODE_LINE
+            // (2 and 8 samples a pixel, where its formats have them.)
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
         let has = as_if.map_or(adapter.features(), |_| wgpu::Features::empty());
         let limits = fio_app::card::asked(&as_if.map_or(adapter.limits(), |l| {
             l.clone().or_worse_values_from(&adapter.limits())
@@ -2427,6 +2495,15 @@ impl Gfx {
         let mut g = Self::make(card);
         g.sit(surface, config);
         Ok(g)
+    }
+
+    /// The first card, with no window: its views are drawn, its frames refused.
+    #[cfg(test)]
+    pub fn windowless(width: u32, height: u32) -> Option<Self> {
+        let mut g = Self::make(Card::open(wgpu::Instance::default(), None).ok()?);
+        (g.config.width, g.config.height) = (width, height);
+        g.later.make_all(4);
+        Some(g)
     }
 
     /// Its window's surface, configured, and what is made for it.
@@ -2692,6 +2769,7 @@ impl Gfx {
             view_formats: Vec::new(),
             color_space: Default::default(),
         };
+        let memory = fio_app::gpu_memory::Meter::new(&device, &adapter.get_info());
         let egui = egui_wgpu::Renderer::new(
             &device,
             config.format,
@@ -2727,6 +2805,9 @@ impl Gfx {
             view_layout: bgl,
             gui,
             hd_preset: Default::default(),
+            antialias: Default::default(),
+            edge_filter: None,
+            resolvers: [None, None],
             no_reflections: false,
             presented: None,
             started: std::time::Instant::now(),
@@ -2803,9 +2884,19 @@ impl Gfx {
             uploaded_last: 0,
             views_drawn_last: 0,
             view_work: ViewWork::default(),
+            light_rows: Vec::new(),
+            lamps: 0,
+            memory,
+            figures: Default::default(),
         };
         g.make_views();
         g
+    }
+
+    fn configure(&self) {
+        if let Some(s) = &self.surface {
+            s.configure(&self.device, &self.config);
+        }
     }
 
     /// The egui texture of each view target (0: 3D; 1..=3: the 2D views;
@@ -2886,7 +2977,7 @@ impl Gfx {
                 .update_buffers(&self.device, &self.queue, &mut enc, &f.prims, &sd);
             let view = frame.texture.create_view(&Default::default());
             {
-                let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("panel"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &view,
@@ -2899,7 +2990,13 @@ impl Gfx {
                     })],
                     ..Default::default()
                 });
-                self.egui.render(&mut pass.forget_lifetime(), &f.prims, &sd);
+                drawn::draw_ui(
+                    &self.egui,
+                    &mut pass.forget_lifetime(),
+                    &f.prims,
+                    &sd,
+                    self.figures.asked(),
+                );
             }
             self.queue.submit(user.into_iter().chain([enc.finish()]));
             self.queue.present(frame);
@@ -2913,12 +3010,6 @@ impl Gfx {
         self.config.width = w;
         self.config.height = h;
         self.configure();
-    }
-
-    fn configure(&self) {
-        if let Some(s) = &self.surface {
-            s.configure(&self.device, &self.config);
-        }
     }
 
     /// `[Display] vsync`: wait for the display's refresh or not, from the
@@ -2943,6 +3034,7 @@ impl Gfx {
     }
 
     pub fn apply(&mut self, scene: &mut Scene) {
+        let before = drawn::now();
         // (While Advanced is being made, or some of it still is.)
         if self.settling() {
             self.settle(scene.terrain.enabled());
@@ -3066,6 +3158,7 @@ impl Gfx {
                 .copied()
                 .collect();
             self.light_count = packed.len() / 16;
+            self.lamps = (own.iter().enumerate()).fold(0, |m, (k, l)| m | u128::from(l.lamp) << k);
             if lamps_moved {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
@@ -3119,6 +3212,7 @@ impl Gfx {
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;
             }
+            self.light_rows = packed;
         }
         for v in 0..3 {
             n += self.fills[v].sync(d, q, &mut p.fills[v]);
@@ -3179,6 +3273,7 @@ impl Gfx {
         if self.renderer == fio_app::renderers::Renderer::Advanced {
             self.sync_env(scene);
         }
+        self.figures.before_view(drawn::now().since(before));
     }
 
     /// Advanced's environment (hd_env.rs): the map and ambient of this
@@ -3230,17 +3325,34 @@ impl Gfx {
         }
         // The sky light's volume is of those that stand still.
         let mut rebind = false;
-        let key = (scene.standing_version, self.hd_sky);
+        // The console's `radiosity`: the light the surfaces give back.
+        let bounces = scene
+            .radiosity()
+            .then(|| (fio_app::radiosity::BOUNCES, env.bounce_sun(&self.look)));
+        let key = (scene.standing_version, self.hd_sky, bounces);
         let fresh = self.env_scene_seen != Some(key);
         if fresh {
             self.env_scene_seen = Some(key);
         }
-        if (fresh || env.pending || env.window_moved(self.last_cam))
+        let surfaces = || {
+            let means = scene.textures.as_ref().map(|t| t.means().to_vec());
+            (
+                scene.standing_skins().map(|s| s.cloned()).collect(),
+                means.unwrap_or_default(),
+            )
+        };
+        let bounce = bounces.map(|bounces| crate::hd_env::Bounce {
+            bounces,
+            surfaces: &surfaces,
+        });
+        let came = scene.textures.as_ref().is_some_and(|t| env.colours_came(t));
+        if (fresh || came || env.pending || env.window_moved(self.last_cam))
             && env.sync_volume(
                 &self.device,
                 &self.queue,
                 self.hd_sky,
                 scene.standing_shadow_casters(),
+                bounce,
                 self.last_cam,
                 self.clock,
             )
@@ -3348,6 +3460,8 @@ impl Gfx {
             id,
             drawn: None,
             hd: None,
+            edge: None,
+            multi: None,
             colour_copy: None,
             frame_bind: None,
         });
@@ -3416,6 +3530,49 @@ impl Gfx {
         }
     }
 
+    /// The console's `antialiasing`: as asked, or the next lower one the
+    /// graphics card can draw, which it returns.
+    pub fn set_antialias(
+        &mut self,
+        a: fio_app::antialias::Antialias,
+    ) -> fio_app::antialias::Antialias {
+        let formats = [
+            SCENE_FORMAT,
+            HDR_FORMAT,
+            crate::hd_post::DATA_FORMAT,
+            DEPTH_FORMAT,
+        ];
+        let a =
+            a.within(|n| crate::multisample::can_draw(&self.adapter, &self.device, &formats, n));
+        if self.antialias != a {
+            self.antialias = a;
+            self.free_antialias();
+            self.draw_again();
+        }
+        a
+    }
+
+    /// Let go of what one way of smoothing edges needed: the next frame
+    /// makes what it needs itself.
+    fn free_antialias(&mut self) {
+        self.edge_filter = None;
+        self.resolvers = [None, None];
+        for t in self.targets.iter_mut().flatten() {
+            (t.edge, t.multi) = (None, None);
+        }
+        self.pipeline.free();
+        self.line_pipe.iter_mut().for_each(Sampled::free);
+        if let Some(a) = &mut self.advanced {
+            a.pipeline.free();
+            a.line_pipe.iter_mut().for_each(Sampled::free);
+        }
+        self.portal.free_samples();
+        self.mirror.free_samples();
+        for p in &mut self.passes {
+            p.free_samples();
+        }
+    }
+
     /// `--bench`: render the 3D view offscreen at `w`x`h` from each camera,
     /// waiting for the GPU after each, and return each frame's time in ms
     /// (encode, submit and GPU work). With `shot`, the last frame is read
@@ -3473,6 +3630,42 @@ impl Gfx {
         t0.elapsed().as_secs_f64() * 1000.0
     }
 
+    /// The lights and the shadows in the 3D view just drawn, from the packed
+    /// lights and what the shadow pass holds.
+    fn count_lit(&mut self, cam: &Camera, size: [u32; 2], hd: bool) {
+        let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
+        let seen = fio_app::in_view::Seen::new(&vp, cam.pos, self.fog.far);
+        let rows = self.light_rows.as_chunks::<16>().0.iter().enumerate();
+        let lit = rows.fold(0u128, |m, (k, r)| m | u128::from(seen.lit_by(r)) << k);
+        let models = hd.then(|| self.passes.iter().map(|p| p.sun_casters()).sum());
+        let shadows = match self.display {
+            // Nothing is lit in it.
+            Display::Wireframe => 0,
+            _ => self.shadows.shown(|k| lit >> k & 1 == 1, models),
+        };
+        self.figures.lit((lit & self.lamps).count_ones(), shadows);
+    }
+
+    /// The figures of `views` drawn now into their targets, and waited for
+    /// (an export, the tests; never a frame).
+    pub(crate) fn figures_now(
+        &mut self,
+        views: &[ViewJob],
+        chunks: &fio_app::cull::BrushChunks,
+    ) -> Option<crate::frame_figures::Figures> {
+        self.figures.drop_reading();
+        self.figures.ask(0, chunks);
+        self.bench_views(views);
+        self.figures.sent(
+            &self.device,
+            &self.memory,
+            views.iter().map(ViewJob::slot),
+            Default::default(),
+        );
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        self.figures.read(&self.device)
+    }
+
     /// Read view target `slot` back (RGBA8).
     pub(crate) fn read_target(&self, slot: usize) -> Option<Capture> {
         let t = self.targets[slot].as_ref()?;
@@ -3520,6 +3713,7 @@ impl Gfx {
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
         self.views_drawn_last = 0;
+        let before = drawn::now();
         if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
             while let Some(i) = self.probes.next() {
                 self.take_probe(enc, i, cam);
@@ -3538,6 +3732,7 @@ impl Gfx {
                 }
             }
         }
+        self.figures.before_view(drawn::now().since(before));
         if self.shows_hd() {
             self.make_targets(views);
         }
@@ -3648,11 +3843,12 @@ impl Gfx {
             hash_f32(&mut h, &u);
             let key = h.finish();
             let t = self.targets[slot].as_mut().expect("target");
-            if t.drawn == Some(key) {
+            if t.drawn == Some(key) && !self.figures.wants(slot) {
                 continue;
             }
             t.drawn = Some(key);
             self.views_drawn_last += 1;
+            self.figures.begin_view(slot);
             if let ViewJob::Second(_) = job {
                 // The views share buffers: the first is drawn before the
                 // second writes them.
@@ -3674,11 +3870,22 @@ impl Gfx {
                     let [x, y, z] = cam.pos;
                     self.cull
                         .record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
+                    self.figures.culling(
+                        &self.device,
+                        enc,
+                        &self.cull.args,
+                        self.cull.chunks(),
+                        slot == 0,
+                    );
                 }
             }
+            self.figures.begin_own();
             let hd = is_3d(slot) && self.shows_hd();
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 self.draw_3d(enc, slot, cam, clear, hd);
+                if slot == 0 && self.figures.asked() {
+                    self.count_lit(cam, size, hd);
+                }
                 let drops = &self.lens_drops[usize::from(slot == SECOND_SLOT)];
                 if is_3d(slot) && !drops.is_empty() {
                     let t = self.targets[slot].as_ref().expect("target");
@@ -3687,6 +3894,7 @@ impl Gfx {
                     });
                     lens.draw(&self.device, &self.queue, enc, &t.view, drops);
                 }
+                self.figures.end_view();
                 continue;
             }
             let ViewJob::D2 { pool, u, .. } = job else {
@@ -3703,7 +3911,7 @@ impl Gfx {
             pass.set_bind_group(0, &self.binds[slot], &[]);
             if u.grid > 0.0 {
                 pass.set_pipeline(&self.grid_pipe);
-                pass.draw(0..3, 0..1);
+                pass.draw_list(0..3, 0..1);
             }
             self.marks
                 .draw_ground(&mut pass, &self.textures.bind, *pool);
@@ -3711,13 +3919,13 @@ impl Gfx {
             if f.len > 0 {
                 pass.set_pipeline(&self.fill_pipe);
                 pass.set_vertex_buffer(0, f.buf.slice(..));
-                pass.draw(0..f.len, 0..1);
+                pass.draw_list(0..f.len, 0..1);
             }
             for s in [&self.segs[*pool], &self.overlay[*pool]] {
                 if s.len > 0 {
                     pass.set_pipeline(&self.seg_pipe);
                     pass.set_vertex_buffer(0, s.buf.slice(..));
-                    pass.draw(0..6, 0..s.len);
+                    pass.draw_list(0..6, 0..s.len);
                 }
             }
             self.marks.draw(
@@ -3729,6 +3937,7 @@ impl Gfx {
                 u,
                 size,
             );
+            self.figures.end_view();
         }
         self.fog = first;
     }
@@ -3845,6 +4054,13 @@ impl Gfx {
             let [x, y, z] = cam.pos;
             self.cull
                 .record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
+            self.figures.culling(
+                &self.device,
+                enc,
+                &self.cull.args,
+                self.cull.chunks(),
+                false,
+            );
         }
         self.draw_3d(enc, slot, cam, clear, hd);
         let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
@@ -4021,6 +4237,8 @@ impl Gfx {
             id: egui::TextureId::User(u64::MAX - slot as u64),
             drawn: None,
             hd: None,
+            edge: None,
+            multi: None,
             colour_copy: None,
             frame_bind: None,
         });
@@ -4028,30 +4246,6 @@ impl Gfx {
 
     /// The 3D view's uniform (`U`) for `cam` on a target of `size`, and
     /// its clear colour.
-    /// The System Monitor's: the triangles in the table and in view of
-    /// `cam`, and the GPU memory in use and reserved (where the driver's
-    /// API tells).
-    pub fn sysmon_figures(&self, cam: &Camera) -> ([usize; 2], Option<[u64; 2]>) {
-        let size = self.targets[0].as_ref().map_or([1, 1], |t| t.size);
-        let far = self.fog.far;
-        let vp = cam.view_proj(size[0] as f32 / size[1] as f32, far);
-        let planes = fio_app::cull::planes_of(&vp);
-        let eye = [cam.pos[0], cam.pos[1], cam.pos[2], far];
-        let rows = &self.cull.cpu.rows;
-        let count = |seen: &dyn Fn(&&[f32; 8]) -> bool| {
-            rows.iter().filter(seen).map(|r| r[3] as usize / 3).sum()
-        };
-        let tris = [
-            count(&|_| true),
-            count(&|r| fio_app::cull::visible(r, &planes, eye)),
-        ];
-        let memory = self.device.generate_allocator_report();
-        (
-            tris,
-            memory.map(|m| [m.total_allocated_bytes, m.total_reserved_bytes]),
-        )
-    }
-
     fn view_uniform(&self, cam: &Camera, size: [u32; 2]) -> (Vec<f32>, wgpu::Color) {
         let aspect = size[0] as f32 / size[1] as f32;
         let fu = self.fog;
@@ -4174,6 +4368,33 @@ impl Gfx {
                 t.hd = Some(a.post.target(&self.device, t.size, depth));
             }
         }
+        // Classic's edge filter reads the finished frame from a target of
+        // its own. (Advanced's is the end of its post passes.)
+        if !hd && is_3d(slot) && self.antialias.filters(false) {
+            let filter = self
+                .edge_filter
+                .get_or_insert_with(|| crate::hd_post::EdgeFilter::new(&self.device, SCENE_FORMAT));
+            let t = self.targets[slot].as_mut().expect("target");
+            if t.edge.is_none() {
+                t.edge = Some(filter.target(&self.device, &self.queue, t.size));
+            }
+        }
+        // The opaque world at more samples a pixel: a player's own view alone.
+        let samples = if is_3d(slot) {
+            self.antialias.samples()
+        } else {
+            1
+        };
+        if samples > 1 {
+            let format = if hd { HDR_FORMAT } else { SCENE_FORMAT };
+            let resolver = self.resolvers[usize::from(hd)].get_or_insert_with(|| {
+                Resolver::new(&self.device, samples, [format, DEPTH_FORMAT], hd)
+            });
+            let t = self.targets[slot].as_mut().expect("target");
+            if !t.multi.as_ref().is_some_and(|m| m.fits(t.size, hd)) {
+                t.multi = Some(resolver.targets(&self.device, t.size));
+            }
+        }
         let size = self.targets[slot].as_ref().expect("target").size;
         let seen_from = match slot.checked_sub(MIRROR_SLOT) {
             Some(k) => self.mirror_slots.get(k).copied(),
@@ -4197,6 +4418,7 @@ impl Gfx {
                 sides: crate::passes::Sides::of(&vp),
                 probes: &self.probes,
                 size,
+                samples,
                 groups: [
                     &self.binds[slot],
                     &self.textures.bind,
@@ -4229,7 +4451,7 @@ impl Gfx {
                 .as_ref()
                 .filter(|_| self.shadows.sun_redrawn)
             {
-                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("sun shadow models"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -4293,6 +4515,9 @@ impl Gfx {
         }
         if let (Some(f), Some(a)) = (&frame, &mut self.advanced) {
             a.post.begin(&self.queue, f);
+            if let Some(m) = &self.targets[slot].as_ref().expect("target").multi {
+                m.begin(&self.queue, f.exposure);
+            }
         }
         let t = self.targets[slot].as_ref().expect("target");
         // The light group the passes see: with the frame's copy and depth
@@ -4310,6 +4535,7 @@ impl Gfx {
             sides,
             probes: &self.probes,
             size,
+            samples,
             far: self.fog.far,
             groups: [&self.binds[slot], &self.textures.bind, lights],
             device: &self.device,
@@ -4326,7 +4552,21 @@ impl Gfx {
         let mut work = ViewWork::default();
         match (&frame, t.hd.as_ref(), self.advanced.as_ref()) {
             (Some(frame), Some(x), Some(a)) => {
-                let depth = t.depth.as_ref().expect("the 3D view has depth");
+                let mut into = [
+                    &x.hdr,
+                    &x.data,
+                    t.depth.as_ref().expect("the 3D view has depth"),
+                ];
+                if let Some(Multi {
+                    colour,
+                    data: Some(data),
+                    depth,
+                    ..
+                }) = &t.multi
+                {
+                    into = [colour, data, depth];
+                }
+                let [colour, data, depth] = into;
                 {
                     // The world's surfaces, with their data (`_env_phase` 1).
                     let attach = |v, load| {
@@ -4340,11 +4580,11 @@ impl Gfx {
                             },
                         })
                     };
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                         label: Some("hd opaque"),
                         color_attachments: &[
-                            attach(&x.hdr, wgpu::LoadOp::Clear(clear)),
-                            attach(&x.data, wgpu::LoadOp::Clear(clear)),
+                            attach(colour, wgpu::LoadOp::Clear(clear)),
+                            attach(data, wgpu::LoadOp::Clear(clear)),
                         ],
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                             view: depth,
@@ -4365,10 +4605,10 @@ impl Gfx {
                     if self.tris.len > 0 && self.display != Display::Wireframe {
                         // The material maps (hd_material_gpu.rs).
                         pass.set_bind_group(3, &a.materials.bind, &[]);
-                        pass.set_pipeline(&a.pipeline);
+                        pass.set_pipeline(a.pipeline.at(samples));
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                         // The chunks the culling pass kept, in pool order.
-                        pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
+                        pass.draw_culled(&self.cull.args, self.cull.chunks());
                     }
                     // The passes' own opaque surfaces (models), with their
                     // data too, so the resolve reflects them.
@@ -4384,12 +4624,14 @@ impl Gfx {
                 // A portal view stays light (`x.hdr`, never resolved): the
                 // 3D view's finish grades it with the rest of its frame.
                 if slot < PORTAL_SLOT {
-                    work.passes += 1;
                     a.post.finish(enc, x, frame, resolved, &t.view);
                 }
             }
             _ => {
                 self.draw_stages(enc, slot, &view, &plan, Some(clear), None, &mut work);
+                if let (Some(edge), Some(filter)) = (&t.edge, &self.edge_filter) {
+                    filter.draw(enc, edge, &t.view);
+                }
             }
         }
         if slot < PORTAL_SLOT {
@@ -4402,6 +4644,7 @@ impl Gfx {
     fn hd_effects(&self) -> fio_app::hd::Effects {
         let mut fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
         fx.reflections &= !self.no_reflections;
+        fx.fxaa = self.antialias.filters(fx.fxaa);
         if self.display == Display::Wireframe {
             // Lines on black: nothing to occlude, reflect or bloom.
             (
@@ -4552,27 +4795,30 @@ impl Gfx {
         use crate::passes::{Reads, Stage};
         let t = self.targets[slot].as_ref().expect("target");
         let depth = t.depth.as_ref().expect("the 3D view has depth");
-        let mut colour = hd.map_or(&t.view, |(x, _)| &x.hdr);
+        let classic = t.edge.as_ref().map_or(&t.view, |e| &e.view);
+        let mut colour = hd.map_or(classic, |(x, _)| &x.hdr);
         let mut resolved = false;
         // The depth is kept past the first pass when a split follows (then
         // read-only, so kept), or Advanced's shafts read it at the finish.
         let keep = plan.splits() || hd.is_some_and(|(_, f)| f.sun().is_some());
-        let mut pass = begin_view(enc, colour, Some(depth), clear, DepthUse::Write { keep });
+        let mut pass = match &t.multi {
+            Some(m) => m.begin_view(enc, colour, clear),
+            None => begin_view(enc, colour, Some(depth), clear, DepthUse::Write { keep }),
+        };
         let part = self.view_part;
         if let Some([x, y, w, h]) = part {
             pass.set_scissor_rect(x, y, w, h);
         }
-        work.passes += 1;
         pass.set_bind_group(0, &self.binds[slot], &[]);
         pass.set_bind_group(1, &self.textures.bind, &[]);
         let mut lights = lights_of(&self.light_bind, &self.advanced, hd.is_some());
         pass.set_bind_group(2, lights, &[]);
         let wire = self.display == Display::Wireframe;
         if hd.is_none() && self.tris.len > 0 && !wire {
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(self.pipeline.at(view.samples));
             pass.set_vertex_buffer(0, self.tris.buf.slice(..));
             // The chunks the culling pass kept, in pool order.
-            pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
+            pass.draw_culled(&self.cull.args, self.cull.chunks());
         }
         let passes = &self.passes;
         for st in Stage::ALL {
@@ -4588,14 +4834,23 @@ impl Gfx {
                         b: c[2] as f64,
                         a: 1.0,
                     });
-                    pass.draw(0..3, 0..1);
+                    pass.draw_list(0..3, 0..1);
                 }
                 // The GUI screens over the scene (`_draw_gui_surfaces`).
                 self.gui
                     .draw(&mut pass, hd.is_some(), &self.textures.bind, lights);
             }
-            if let Some(split) = plan.at(st) {
+            let split = plan.at(st);
+            // The multisampled stages are over: from here on one sample a
+            // pixel, its depth written.
+            let resolve = t.multi.as_ref().filter(|_| st == Stage::Decals);
+            debug_assert!(t.multi.is_none() || st > Stage::Sky || split.is_none());
+            if split.is_some() || resolve.is_some() {
                 drop(pass);
+                if let (Some(m), Some(r)) = (resolve, &self.resolvers[usize::from(hd.is_some())]) {
+                    r.resolve(enc, m, hd.map(|(x, _)| [&x.hdr, &x.data]), depth);
+                }
+                let split = split.unwrap_or_default();
                 if split.hooks {
                     if let (Some((x, frame)), Stage::Decals, Some(a)) = (hd, st, &self.advanced) {
                         fio_prof::scope!("hd resolve");
@@ -4631,7 +4886,6 @@ impl Gfx {
                 if let Some([x, y, w, h]) = part {
                     pass.set_scissor_rect(x, y, w, h);
                 }
-                work.passes += 1;
                 lights = view.groups[2];
                 pass.set_bind_group(0, &self.binds[slot], &[]);
                 pass.set_bind_group(1, &self.textures.bind, &[]);
@@ -4652,18 +4906,19 @@ impl Gfx {
             };
             if let (Stage::Opaque, Display::Overlay, Some(lines)) = (st, self.display, line_pipe) {
                 if self.tris.len > 0 {
-                    pass.set_pipeline(lines);
+                    pass.set_pipeline(lines.at(view.samples));
                     pass.set_vertex_buffer(0, self.tris.buf.slice(..));
-                    pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
+                    pass.draw_culled(&self.cull.args, self.cull.chunks());
                 }
             }
             if is_3d(slot) && st == Stage::Opaque {
                 // The portal views over their apertures, the opaque world
                 // drawn: depth still written here.
-                self.portal.draw_views(&mut pass, hd.is_some());
+                self.portal
+                    .draw_views(&mut pass, hd.is_some(), view.samples);
             }
             if (is_3d(slot) || (MIRROR_SLOT..PROBE_SLOT).contains(&slot)) && st == Stage::Opaque {
-                self.mirror.draw(&mut pass, hd.is_some());
+                self.mirror.draw(&mut pass, hd.is_some(), view.samples);
             }
         }
         resolved
@@ -4715,9 +4970,11 @@ impl Gfx {
         self.pending.append(textures);
         self.presented = None;
         let acquire = std::time::Instant::now();
-        let frame = match self.surface.as_ref()?.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+        let frame = match self.surface.as_ref().map(|s| s.get_current_texture()) {
+            Some(
+                wgpu::CurrentSurfaceTexture::Success(f)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(f),
+            ) => f,
             _ => {
                 self.configure();
                 // (Minimised or covered: the panels' windows may not be.)
@@ -4741,6 +4998,7 @@ impl Gfx {
         self.take_textures(&textures);
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.draw_views(&mut enc, views, generation);
+        let after = drawn::now();
         let sd = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: ppp,
@@ -4760,7 +5018,7 @@ impl Gfx {
             window.clone()
         };
         {
-            let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: Some("ui"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -4773,7 +5031,13 @@ impl Gfx {
                 })],
                 ..Default::default()
             });
-            self.egui.render(&mut pass.forget_lifetime(), jobs, &sd);
+            drawn::draw_ui(
+                &self.egui,
+                &mut pass.forget_lifetime(),
+                jobs,
+                &sd,
+                self.figures.asked(),
+            );
         }
         if let (Some(g), Some(p)) = (grey, &self.grey) {
             p.draw(&self.queue, &mut enc, &window, g);
@@ -4810,6 +5074,12 @@ impl Gfx {
         // Only now: freeing destroys the texture, and this frame may have
         // drawn one it lets go of (the pause menu's backdrop, on Exit).
         self.draw_panels(&panels);
+        self.figures.sent(
+            &self.device,
+            &self.memory,
+            views.iter().map(ViewJob::slot),
+            drawn::now().since(after),
+        );
         self.free_textures(textures);
         panels
             .drain(..)

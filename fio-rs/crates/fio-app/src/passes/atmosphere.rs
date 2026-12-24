@@ -10,8 +10,10 @@
 //! on the world. They drift in Play and stand still in the editor, so that
 //! an idle view stays idle.
 
+use crate::multisample::Sampled;
 use fio_app::atmosphere::{Atmosphere, SUN_DISC};
 use fio_app::clouds::{self, Clouds};
+use fio_app::drawn::{Begin as _, Draw as _};
 
 use super::{Build, ScenePass, Stage, Sync, View};
 
@@ -214,7 +216,7 @@ pub struct Atmo {
 }
 
 struct Made {
-    pipe: crate::later::RenderPipeline,
+    pipe: Sampled,
     params: wgpu::Buffer,
     bind: wgpu::BindGroup,
 }
@@ -231,34 +233,39 @@ impl Made {
                 count: None,
             }],
         });
-        let module = b.module(
-            "atmosphere",
-            &format!(
+        let wgsl = || {
+            format!(
                 "@group(3) @binding(0) var<uniform> atmo: Atmo;\n{CLOUD_SKY_WGSL}{SKY_WGSL}{DRAW}"
-            ),
-        );
-        let pipe = d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-            label: Some("atmosphere"),
-            layout: Some(&b.layout("atmosphere", &[&own])),
-            vertex: crate::later::VertexState {
-                module: &module,
-                entry_point: Some("atmo_vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
+            )
+        };
+        let module = b.module("atmosphere", &wgsl());
+        let again = b.again("atmosphere", wgsl);
+        let pipe = Sampled::new(
+            d,
+            again,
+            &crate::later::RenderPipelineDescriptor {
+                label: Some("atmosphere"),
+                layout: Some(&b.layout("atmosphere", &[&own])),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("atmo_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some("atmo_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(b.format.into())],
+                }),
+                primitive: Default::default(),
+                // At the far plane, as the panorama.
+                depth_stencil: Some(b.depth(false)),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(crate::later::FragmentState {
-                module: &module,
-                entry_point: Some("atmo_fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(b.format.into())],
-            }),
-            primitive: Default::default(),
-            // At the far plane, as the panorama.
-            depth_stencil: Some(b.depth(false)),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let params = uniform(d);
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("atmosphere"),
@@ -309,13 +316,19 @@ impl ScenePass for Atmo {
         &[Stage::Sky]
     }
 
+    fn free_samples(&mut self) {
+        if let Some(m) = &mut self.made {
+            m.pipe.free();
+        }
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(made) = self.made.as_ref().filter(|_| self.on && view.hd) else {
             return;
         };
-        pass.set_pipeline(&made.pipe);
+        pass.set_pipeline(made.pipe.at(view.samples));
         pass.set_bind_group(3, &made.bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 
@@ -574,7 +587,7 @@ fn full(
     pipe: &wgpu::RenderPipeline,
     bind: &wgpu::BindGroup,
 ) {
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+    let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
         label: Some("environment map"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: to,
@@ -589,7 +602,7 @@ fn full(
     });
     pass.set_pipeline(pipe);
     pass.set_bind_group(0, bind, &[]);
-    pass.draw(0..3, 0..1);
+    pass.draw_list(0..3, 0..1);
 }
 
 const FULL_VS: &str = r#"

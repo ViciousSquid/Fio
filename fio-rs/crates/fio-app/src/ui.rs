@@ -48,6 +48,8 @@ pub(crate) enum Dialog {
         Box<crate::file_dialog::FileDialog>,
         crate::files_ui::FileFor,
     ),
+    /// Save As, as another game's `.map`.
+    Convert(Box<crate::convert_ui::Convert>),
     /// View > Reset Layout's question.
     ResetLayout,
     /// "You have unsaved changes." before New, Open or Exit.
@@ -1958,6 +1960,7 @@ impl App {
             Dialog::Bind { .. } => return self.bind_dialog(ctx),
             Dialog::BindOver { .. } => return self.bind_over_dialog(ctx),
             Dialog::File(..) => return self.file_dialog(ctx),
+            Dialog::Convert(_) => return self.convert_window(ctx),
             Dialog::Unsaved(then) => {
                 let then = then.clone();
                 let mut choice = None;

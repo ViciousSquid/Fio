@@ -801,6 +801,11 @@ impl Textures {
         self.means.get(id as usize).copied().flatten()
     }
 
+    /// [`Textures::mean`] of every texture, by id.
+    pub fn means(&self) -> &[Option<[f64; 3]>] {
+        &self.means
+    }
+
     /// What this machine can give, once it is known, or when it is less than
     /// was thought. (More, once a texture has been made smaller, is for the
     /// next start.)
@@ -815,6 +820,12 @@ impl Textures {
         if self.places.hold_to(most) {
             self.settle();
         }
+    }
+
+    /// Bytes: what the map's textures take, and Advanced's material maps. The
+    /// one count of textures' memory, by the budget's places.
+    pub fn held(&self) -> [u64; 2] {
+        [self.places.held(), self.maps_use.0]
     }
 
     /// How many there are, and how many are kept smaller than they are.

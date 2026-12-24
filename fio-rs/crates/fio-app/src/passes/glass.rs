@@ -15,6 +15,7 @@
 //! a glass brush or the view's filters change; each vertex carries its
 //! pane's colour and values, so a pane is one draw.
 
+use fio_app::drawn::{self, Draw as _};
 use std::ops::Range;
 
 use fio_world::ObjectRef;
@@ -191,6 +192,7 @@ impl ScenePass for Glass {
         if self.panes.is_empty() {
             return;
         }
+        drawn::brushes(self.panes.len());
         let pipes = self.pipes.of(view.hd);
         let mut bound = None;
         for &i in self.order.of(view.cam.pos, self.version) {
@@ -203,7 +205,7 @@ impl ScenePass for Glass {
                 }
                 bound = Some(convex);
             }
-            pass.draw(r.clone(), 0..1);
+            pass.draw_list(r.clone(), 0..1);
         }
     }
 }

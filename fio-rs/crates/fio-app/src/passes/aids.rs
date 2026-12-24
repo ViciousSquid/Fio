@@ -4,6 +4,7 @@
 //! nothing while there are none.
 
 use super::{Both, Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 use fio_app::view_marks::Line3;
 
 struct Pipes {
@@ -218,18 +219,18 @@ impl ScenePass for Aids {
         pass.set_bind_group(3, &self.bind, &[]);
         if self.grid_at[0] > 0.0 {
             pass.set_pipeline(&p.grid);
-            pass.draw(0..6, 0..1);
+            pass.draw_list(0..6, 0..1);
         }
         if self.corners > 0 {
             pass.set_pipeline(&p.face);
             pass.set_vertex_buffer(0, self.faces.slice(..));
-            pass.draw(0..self.corners, 0..1);
+            pass.draw_list(0..self.corners, 0..1);
         }
         pass.set_vertex_buffer(0, self.lines.slice(..));
         for (pipe, rows) in [(&p.line, 0..hidden), (&p.over, hidden..hidden + over)] {
             if !rows.is_empty() {
                 pass.set_pipeline(pipe);
-                pass.draw(0..9, rows);
+                pass.draw_list(0..9, rows);
             }
         }
     }

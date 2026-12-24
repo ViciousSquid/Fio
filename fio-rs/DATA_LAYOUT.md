@@ -279,6 +279,10 @@ About 74 MB in all; the pools' 28 MB are on the graphics card as well.
   tick.
 * **The caster's positions** repeat the triangles' at 12 bytes instead of 64.
   Shadow maps read nothing else and the sky light reads them too. Leave them.
+* **The colours of a brush's sides** (`Item::skin`, `radiosity.rs`) are there only while the
+  console's `radiosity` is on: worked out from its triangles when the brush is, or for every brush
+  once when it is switched on (8,947 brushes: 10 ms). The volume's thread is handed them with the
+  textures' mean colours (`Textures::means`, worked out at the decode) only when a volume is made.
 * **A thing's `Item` is as large as a brush's** and uses little of it: about
   5 MB on this map. Small, and left.
 
@@ -510,6 +514,17 @@ the editor's undo puts a thing back between others.
 * `entity_table.rs` (its tests) holds the table to one read whole in every frame, number
   for number, over 500 frames of random comings and goings; `frame_rows.rs`
   does so for what the renderer makes of it.
+
+* **Drawn between ticks** (`fio_sim::motion`): its rows are its own, found by
+  handle, and it tells the table by handle. `smooth_scene.rs`
+  (`a_gap_and_rows_numbered_anew_break_no_step`) has a lift, its lamp and stain
+  and loose drums on their way while things go before them and come after, and
+  the rows are numbered anew six times: every step is the thing's speed times
+  the frame's time, and what is kept is what a fresh scene makes.
+* Whoever holds a `Handle` asks the table for its row (`EntityTable::row`), and
+  whoever holds a row and wants the record asks the World by its `handle`. A
+  row number is good in one of the two only. In a packed table the two are
+  equal, so a mix-up shows in no test but one in which something went.
 
 ### What a thing that comes or goes costs now
 
@@ -1133,7 +1148,7 @@ moves:
 |---|---|---|---|
 | the rows, a tick and a frame | what is on its way | below | that is the work |
 | the lights, decals, Effects and table rows drawn on their way | the same, each looked up by slot | below, in "entities" | the same |
-| the moving brushes, for a monster that steps near one | brushes that moved this tick | 12 us a tick, with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick. A body is looked for in no list of brushes: the step says what went with which (`PropPhysics::rides`) |
+| the moving brushes, for a monster that steps near one | brushes that moved this tick | about 1 us a tick (0.2 to 2 over three runs), with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick. A body is looked for in no list of brushes: the step says what went with which (`PropPhysics::rides`) |
 | the panels of a screen that moved | that screen's | | the screens' buffer is uploaded whole: one `write_buffer` |
 | the table's rows and brushes, once | the map | things: 240 us on the office map, 83 with a Big World's 6,000 (`tick_at_rest`); brushes: 22 to 26 us on the office map | at Play's first tick or frame, after a saved game, and when a log was overrun: where each is |
 

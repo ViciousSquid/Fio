@@ -30,9 +30,9 @@ pub fn asked(has: &wgpu::Limits) -> wgpu::Limits {
 /// sizes of brush textures, the shadow maps, the light cookies, the copy of
 /// the frame and its depth.
 pub const CLASSIC_TEXTURES: u32 = 10;
-/// The same of Advanced's: the sky light's volume, the environment map, the
-/// sun's shadow map and the noise besides.
-pub const ADVANCED_TEXTURES: u32 = CLASSIC_TEXTURES + 4;
+/// The same of Advanced's: the sky light's volume and the light bounced in
+/// it, the environment map, the sun's shadow map and the noise besides.
+pub const ADVANCED_TEXTURES: u32 = CLASSIC_TEXTURES + 5;
 
 /// One need: what it is, how much of it, and how much a card has.
 pub struct Need {
@@ -326,11 +326,11 @@ mod tests {
         assert_eq!(unmet(&ADVANCED, &large), None);
         assert_eq!(unmet(&CLASSIC, &wgpu::Limits::downlevel_defaults()), None);
         let mut small = large.clone();
-        small.max_sampled_textures_per_shader_stage = 19;
+        small.max_sampled_textures_per_shader_stage = 20;
         let why = unmet(&ADVANCED, &small).unwrap();
         assert_eq!(
             why,
-            "it needs 20 textures read at once, and this one has 19"
+            "it needs 21 textures read at once, and this one has 20"
         );
         small = large.clone();
         small.max_texture_array_layers = 255;

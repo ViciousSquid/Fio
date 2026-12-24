@@ -8,6 +8,7 @@
 //! idle frame uploads nothing.
 
 use super::{Both, Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 
 /// Python's `_set_line_width(2.0)`, in pixels.
 const LINE_WIDTH: f32 = 2.0;
@@ -173,7 +174,7 @@ impl ScenePass for Collision {
         pass.set_pipeline(self.pipe.of(view.hd));
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(0, self.buf.slice(..));
-        pass.draw(0..6, 0..self.count);
+        pass.draw_list(0..6, 0..self.count);
     }
 }
 

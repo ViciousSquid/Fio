@@ -11,6 +11,7 @@
 //! never taken. It waits for the textures and models still loading, so that
 //! it holds no stand-ins (Python loads those before its first frame).
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::water_joins::Probe;
 
 /// `PROBE_FACE_SIZE`.
@@ -189,7 +190,7 @@ impl Probes {
                 },
             ],
         });
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("reflection probe"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &held.view,
@@ -204,7 +205,7 @@ impl Probes {
         });
         pass.set_pipeline(&gpu.pipe);
         pass.set_bind_group(0, &bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

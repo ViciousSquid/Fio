@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use fio_app::console::ToastLevel;
+use fio_app::quake_map::Game;
 use fio_app::user_paths;
 
 use crate::file_dialog::{Answer, FileDialog, FileKind};
@@ -64,7 +65,13 @@ impl App {
         let current = self.ed.path.as_deref();
         let folder = user_paths::map_dialog_dir(&self.root, current, true);
         let name = current.and_then(|p| p.file_name()).unwrap_or("untitled.json".as_ref());
-        let dialog = FileDialog::save("Save World As", &folder.join(name), &SAVE_MAP, self.map_places());
+        let mut kinds = SAVE_MAP.to_vec();
+        // Not where something waits on the save: a conversion does not keep
+        // all of the work.
+        if then.is_none() {
+            kinds.extend(Game::ALL.map(|g| FileKind { label: g.label(), extensions: &["map"] }));
+        }
+        let dialog = FileDialog::save("Save World As", &folder.join(name), &kinds, self.map_places());
         self.ask_file(dialog.with_kind(self.ed.minified as usize), FileFor::SaveMap(then));
     }
 
@@ -118,8 +125,14 @@ impl App {
 
     /// Draw the dialog open now, and carry out its answer.
     pub(crate) fn file_dialog(&mut self, ctx: &egui::Context) {
-        let Dialog::File(dialog, _) = &mut self.ui.dialog else { return };
-        let Some(answer) = dialog.show(ctx) else { return };
+        let Dialog::File(dialog, then) = &mut self.ui.dialog else { return };
+        let answer = dialog.show(ctx);
+        // A game picked: no file is asked for (`convert_ui.rs`).
+        let game = dialog.kind().checked_sub(SAVE_MAP.len()).and_then(|i| Game::ALL.get(i));
+        if let (Some(&game), FileFor::SaveMap(None), None | Some(Answer::Chosen(..))) = (game, then, &answer) {
+            return self.ask_convert(game);
+        }
+        let Some(answer) = answer else { return };
         let Dialog::File(_, then) = std::mem::replace(&mut self.ui.dialog, Dialog::None) else { return };
         if let Answer::Chosen(path, kind) = answer {
             self.file_chosen(path, kind, then);

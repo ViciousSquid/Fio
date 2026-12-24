@@ -29,6 +29,7 @@
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
 use super::{Both, Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -133,8 +134,11 @@ struct By {
     /// Opaque (depth writes), blended (none); Advanced's opaque one writes
     /// the surfaces' data as well.
     pipes: [crate::later::RenderPipeline; 2],
-    /// The Wireframe display's, made when first drawn.
-    wire: OnceLock<crate::later::RenderPipeline>,
+    /// The same at the view's samples a pixel, made when first drawn.
+    many: [OnceLock<crate::later::RenderPipeline>; 2],
+    /// The Wireframe display's, made when first drawn; at one sample a
+    /// pixel, at the view's.
+    wire: [OnceLock<crate::later::RenderPipeline>; 2],
     maker: Maker,
     layout: wgpu::BindGroupLayout,
     /// Made again when the rows' buffer or the material maps' textures are
@@ -147,11 +151,29 @@ struct Maker {
     module: crate::later::ShaderModule,
     layout: wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    hd: bool,
     /// Written; tested alone.
     depth: [wgpu::DepthStencilState; 2],
 }
 
 impl Maker {
+    /// The opaque groups', or the blended ones'. (Advanced's opaque rows are
+    /// drawn in the world's pass, `draw_surfaces`.)
+    fn surface(
+        &self,
+        device: &crate::later::Device,
+        blended: bool,
+        samples: u32,
+    ) -> crate::later::RenderPipeline {
+        let entry = match (self.hd, blended) {
+            (false, false) => "model_fs",
+            (false, true) => "model_fs_blend",
+            (true, false) => "model_fs_hd",
+            (true, true) => "model_fs_hd_blend",
+        };
+        self.pipe(device, entry, blended, self.hd && !blended, false, samples)
+    }
+
     /// `lines`: the triangles as lines, where the adapter has them.
     fn pipe(
         &self,
@@ -160,6 +182,7 @@ impl Maker {
         blended: bool,
         surface: bool,
         lines: bool,
+        samples: u32,
     ) -> crate::later::RenderPipeline {
         let lines = lines
             && device
@@ -210,7 +233,7 @@ impl Maker {
                 ..Default::default()
             },
             depth_stencil: Some(self.depth[usize::from(blended)].clone()),
-            multisample: Default::default(),
+            multisample: crate::multisample::state(samples),
             multiview_mask: None,
             cache: None,
         })
@@ -255,20 +278,13 @@ impl By {
             module,
             layout,
             format: b.format,
+            hd: b.hd,
             depth: [b.depth(true), b.depth(false)],
         };
-        let blend = match b.hd {
-            true => "model_fs_hd_blend",
-            false => "model_fs_blend",
-        };
         By {
-            pipes: [
-                // (Advanced's opaque rows are drawn in the world's pass:
-                // `draw_surfaces`.)
-                maker.pipe(b.device, &b.fs("model_fs"), false, b.hd, false),
-                maker.pipe(b.device, blend, true, false, false),
-            ],
-            wire: OnceLock::new(),
+            pipes: [false, true].map(|blended| maker.surface(b.device, blended, 1)),
+            many: Default::default(),
+            wire: Default::default(),
             maker,
             layout: own,
             bind: None,
@@ -343,8 +359,17 @@ impl Models {
         clear: bool,
     ) {
         let by = self.by.of(view.hd);
-        let (pipes, Some((_, rows))) = (&by.pipes, &by.bind) else {
+        let Some((_, rows)) = &by.bind else {
             return;
+        };
+        // (The fading rows are drawn after the sky.)
+        let samples = if fading { 1 } else { view.samples };
+        let pipe = |blended: usize| match samples {
+            1 => &by.pipes[blended],
+            _ => by.many[blended].get_or_init(|| {
+                let device = crate::later::Device::new(view.device);
+                by.maker.surface(&device, blended == 1, samples)
+            }),
         };
         let of = self.near_key(view);
         let Some(near) = self.near.views.iter().find(|n| n.of == of) else {
@@ -358,9 +383,9 @@ impl Models {
             } else {
                 "model_wire_fs"
             };
-            by.wire.get_or_init(|| {
+            by.wire[usize::from(samples > 1)].get_or_init(|| {
                 let device = crate::later::Device::new(view.device);
-                by.maker.pipe(&device, entry, false, false, true)
+                by.maker.pipe(&device, entry, false, false, true, samples)
             })
         });
         pass.set_bind_group(3, rows, &[]);
@@ -383,11 +408,11 @@ impl Models {
                 }
                 let p = usize::from(blended);
                 if bound != Some(p) {
-                    pass.set_pipeline(wire.unwrap_or(&pipes[p]));
+                    pass.set_pipeline(wire.unwrap_or_else(|| pipe(p)));
                     bound = Some(p);
                 }
                 for n in &near.ranges[ranges.clone()] {
-                    pass.draw(range.clone(), n.clone());
+                    pass.draw_list(range.clone(), n.clone());
                 }
             }
         }
@@ -637,8 +662,17 @@ impl ScenePass for Models {
                 continue;
             };
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(run.opaque.clone(), run.instances.clone());
+            pass.draw_list(run.opaque.clone(), run.instances.clone());
         }
+    }
+
+    fn sun_casters(&self) -> usize {
+        let drawn = |r: &&Run| {
+            let mesh = self.meshes.get(r.model as usize);
+            r.class != FADING && !r.opaque.is_empty() && mesh.is_some_and(Option::is_some)
+        };
+        let runs = self.runs.iter().filter(drawn);
+        runs.map(|r| r.instances.len()).sum()
     }
 
     fn sun_casters_key(&self) -> u64 {
@@ -667,6 +701,13 @@ impl ScenePass for Models {
         // world's pass (`draw_surfaces`); their clear ones are drawn here.
         let opaque = fading || !view.hd || view.display == Display::Wireframe;
         self.draw_runs(pass, view, fading, opaque, true);
+    }
+
+    fn free_samples(&mut self) {
+        for by in self.by.all_mut() {
+            by.many = Default::default();
+            by.wire[1] = Default::default();
+        }
     }
 
     fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {

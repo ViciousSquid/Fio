@@ -42,6 +42,12 @@
 //! read-only and the same texture is bound for sampling. **A pass drawing
 //! after `Opaque` must not write depth** (`Build::depth(false)`).
 //!
+//! With the console's `antialiasing 2`, 4 or 8 the stages up to `Sky` (and
+//! [`ScenePass::draw_surfaces`]) are drawn at that many samples a pixel
+//! ([`View::samples`], `multisample.rs`), resolved before `Decals`. Nothing
+//! may be read before `Decals`, and a pass drawing that early holds its
+//! pipelines as [`Sampled`](crate::multisample::Sampled).
+//!
 //! Every pass reads the frame through the view's group 2, the lights'
 //! group, whose layout holds the frame's bindings beside the lights (the
 //! prelude declares them):
@@ -117,6 +123,11 @@ impl<T> Both<T> {
 
     pub fn advanced_mut(&mut self) -> Option<&mut T> {
         self.advanced.as_mut()
+    }
+
+    /// Each there is.
+    pub fn all_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        std::iter::once(&mut self.classic).chain(&mut self.advanced)
     }
 
     pub fn classic_mut(&mut self) -> &mut T {
@@ -437,6 +448,29 @@ impl Build<'_> {
             })
     }
 
+    /// The same shader again, for a [`Sampled`](crate::multisample::Sampled).
+    pub fn again(
+        &self,
+        label: &'static str,
+        wgsl: fn() -> String,
+    ) -> impl Fn(u32) -> crate::later::ShaderModule {
+        let device = wgpu::Device::clone(self.device);
+        let (subgroups, hd) = (self.subgroups(), self.hd);
+        move |_| {
+            let prelude = crate::gfx::shader_3d(subgroups, hd);
+            let wgsl = format!("{prelude}\n{}", wgsl_for(hd, &wgsl()));
+            crate::later::Device::new(&device).create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+            })
+        }
+    }
+
+    /// Whether its shaders walk their lights once a subgroup.
+    pub fn subgroups(&self) -> bool {
+        self.prelude.contains("subgroupOr(")
+    }
+
     /// A pipeline layout of the view's three groups and the pass's own.
     pub fn layout(&self, label: &str, own: &[&wgpu::BindGroupLayout]) -> wgpu::PipelineLayout {
         let mut groups: Vec<Option<&wgpu::BindGroupLayout>> =
@@ -519,6 +553,9 @@ pub struct View<'a> {
     pub probes: &'a crate::probe_gfx::Probes,
     /// The target's size in pixels.
     pub size: [u32; 2],
+    /// How many samples a pixel the stages up to [`Stage::Sky`] are drawn
+    /// with (multisample.rs); the later ones always with 1.
+    pub samples: u32,
     /// The projection's far plane (the view distance).
     pub far: f32,
     /// The view's bind groups 0..2 (as [`Build::groups`]); group 2 with
@@ -566,6 +603,10 @@ pub trait ScenePass: Send {
     /// The stages it draws at.
     fn stages(&self) -> &'static [Stage];
 
+    /// Let go of the pipelines made for `View::samples` above 1: another
+    /// count, or none, was chosen. For a pass drawing up to [`Stage::Sky`].
+    fn free_samples(&mut self) {}
+
     /// Draw at `stage`. Groups 0..2 are bound when it is called; a pass
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
@@ -584,6 +625,11 @@ pub trait ScenePass: Send {
     /// (`model_obj::ModelVertex`), 1 its instances (`models::ModelInstance`);
     /// the pipeline and group 0 are bound. Nothing, the default.
     fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>) {}
+
+    /// How many objects `draw_sun_casters` draws.
+    fn sun_casters(&self) -> usize {
+        0
+    }
 
     /// Moves when what `draw_sun_casters` draws may have.
     fn sun_casters_key(&self) -> u64 {

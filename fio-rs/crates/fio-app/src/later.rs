@@ -171,12 +171,14 @@ pub struct RenderPipelineDescriptor<'a> {
     pub cache: Option<&'a wgpu::PipelineCache>,
 }
 
+#[derive(Clone)]
 struct Buffer {
     stride: u64,
     step: wgpu::VertexStepMode,
     attributes: Vec<wgpu::VertexAttribute>,
 }
 
+#[derive(Clone)]
 struct Stage<T> {
     module: ShaderModule,
     entry: Option<String>,
@@ -184,6 +186,7 @@ struct Stage<T> {
 }
 
 /// A [`RenderPipelineDescriptor`] that borrows nothing.
+#[derive(Clone)]
 struct Described {
     device: wgpu::Device,
     /// Of a checked device: where a refusal is noted.
@@ -233,6 +236,13 @@ impl Described {
             }),
             multiview_mask: d.multiview_mask,
             cache: d.cache.cloned(),
+        }
+    }
+
+    fn put(&mut self, module: &ShaderModule) {
+        self.vertex.module = module.clone();
+        if let Some(f) = &mut self.fragment {
+            f.module = module.clone();
         }
     }
 
@@ -294,6 +304,31 @@ impl Deref for RenderPipeline {
 
     fn deref(&self) -> &wgpu::RenderPipeline {
         self.0.get(Described::make)
+    }
+}
+
+/// What a pipeline is but for its shader: kept, to have the same one at more
+/// samples a pixel (multisample.rs). No thread is ever asked for those.
+pub struct Kept(Described);
+
+impl Kept {
+    pub fn new(device: &Device, d: &RenderPipelineDescriptor<'_>) -> Kept {
+        let mut kept = Described::new(&device.device, d);
+        // (The shader is let go, as its other pipelines let go of it.)
+        let none = Device::new(&device.device).create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl("".into()),
+        });
+        kept.put(&none);
+        Kept(kept)
+    }
+
+    /// At `samples` a pixel, of `module`: the same shader written again.
+    pub fn at(&self, samples: u32, module: &ShaderModule) -> RenderPipeline {
+        let mut d = self.0.clone();
+        d.multisample.count = samples;
+        d.put(module);
+        RenderPipeline(Arc::new(Slot::new(d)))
     }
 }
 

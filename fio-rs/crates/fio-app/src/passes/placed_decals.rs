@@ -10,6 +10,7 @@
 //! Every value a pixel's neighbours read (the surface's facing, the image's
 //! mip level) is worked out before the first `discard`, as in `decal.frag`.
 
+use fio_app::drawn::Draw as _;
 use fio_app::placed_decals::Row;
 
 use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
@@ -321,7 +322,7 @@ impl ScenePass for PlacedDecals {
                 pass.set_pipeline(pipe);
                 pass.set_bind_group(3, bind, &[]);
                 pass.set_vertex_buffer(0, self.rows.slice(..));
-                pass.draw(0..36, from..to);
+                pass.draw_list(0..36, from..to);
             }
         }
     }

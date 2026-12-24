@@ -93,6 +93,9 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "vsync"
                 | "waterquality"
                 | "reflections"
+                | "antialiasing"
+                | "aa"
+                | "radiosity"
                 | "decalfade"
                 | "debugsounds"
         )
@@ -289,6 +292,7 @@ impl App {
             "r_renderer" => self.cmd_renderer(a),
             "r_parallax" => self.cmd_parallax(a, from_map),
             "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a, from_map),
+            "antialiasing" | "aa" => self.cmd_antialiasing(&cmd, a, from_map),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
@@ -309,6 +313,7 @@ impl App {
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
+            "radiosity" => self.cmd_radiosity(a),
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
@@ -1466,6 +1471,40 @@ impl App {
             "Info",
             format!("Texture LOD bias: {}{advanced}", show(clamped)),
         );
+    }
+
+    /// `antialiasing [0|1|2|4|8|default]` / `aa` (owner addition): how both
+    /// renderers smooth edges ([`fio_app::antialias`]); no number is 1. A
+    /// count the graphics card cannot draw becomes the next lower one. Live
+    /// and saved as `[Renderer] antialiasing`; asked by a map, for its Play
+    /// alone.
+    fn cmd_antialiasing(&mut self, cmd: &str, a: &str, from_map: bool) {
+        use fio_app::antialias::Antialias;
+        let a = a.trim();
+        let Some(wanted) = Antialias::parse(if a.is_empty() { "1" } else { a }) else {
+            return self.log(
+                "Error",
+                format!("Usage: {cmd} [0|1|2|4|8|default]   (0 or off = none, 1 = edge filter, 2, 4, 8 = samples a pixel)"),
+            );
+        };
+        let now = self.gfx_home().map_or(wanted, |g| g.set_antialias(wanted));
+        if !from_map {
+            self.ui.settings.antialias = now;
+            if let Err(e) = self
+                .ui
+                .settings
+                .save_key("Renderer", "antialiasing", &now.word())
+            {
+                self.log("Warning", format!("Antialiasing not saved: {e}"));
+            }
+        }
+        self.request_redraw();
+        let said = if now == wanted {
+            format!("Antialiasing: {}", now.describe())
+        } else {
+            now.instead_of(wanted)
+        };
+        self.log("Info", said);
     }
 
     fn cmd_renderer(&mut self, a: &str) {

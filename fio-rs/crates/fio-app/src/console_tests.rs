@@ -1105,6 +1105,37 @@ fn renderer_switches_set_what_the_renderer_reads() {
         ["[Error] Usage: reflections [1|0]"]
     );
     assert!(!a.scene.no_reflections);
+    // Radiosity: off at first; it shows nowhere here (Classic, no sky).
+    let only = " (it shows only in the Advanced renderer, under a sky)";
+    assert!(!a.scene.radiosity());
+    assert_eq!(
+        run(&mut a, "radiosity"),
+        [format!("[Info] Radiosity: on{only}")]
+    );
+    a.renderer = fio_app::renderers::Renderer::Advanced;
+    a.scene.look.sky = fio_app::hd::Sky::Panorama;
+    // (Alone it is on each time, and never switches over.)
+    for (line, on) in [
+        ("radiosity", true),
+        ("radiosity off", false),
+        ("radiosity 1", true),
+        ("radiosity 0", false),
+        ("radiosity ON", true),
+    ] {
+        let says = format!("Radiosity: {}", if on { "on" } else { "off" });
+        assert_eq!(run(&mut a, line), [format!("[Info] {says}")]);
+        assert_eq!((a.scene.radiosity(), &a.ui.status), (on, &says));
+    }
+    // How many bounces is not to be chosen.
+    for line in ["radiosity 4", "radiosity -1", "radiosity much"] {
+        assert_eq!(run(&mut a, line), ["[Error] Usage: radiosity [1|0]"]);
+        assert!(a.scene.radiosity());
+    }
+    a.renderer = fio_app::renderers::Renderer::Classic;
+    assert_eq!(
+        run(&mut a, "radiosity off"),
+        [format!("[Info] Radiosity: off{only}")]
+    );
     assert_eq!(
         run(&mut a, "decalfade"),
         ["[Info] Decal reflection fade: 1536 units"]
@@ -2344,4 +2375,46 @@ fn sound_and_pause_are_the_games_own() {
     assert!(a.pause.is_some());
     run(&mut a, "pause");
     assert!(a.pause.is_none());
+}
+
+/// The primary PlayerStart's `radiosity`. No other start is asked.
+#[test]
+fn a_map_is_loaded_with_its_radiosity() {
+    let start = |id: &str, primary: bool, on: &str| {
+        format!(
+            r#",{{"type":"playerstart","pos":[0,48,0],"properties":{{"name":"{id}","id":"{id}","primary":{primary},"radiosity":{on}}}}}"#
+        )
+    };
+    let sync = |a: &mut App| {
+        a.scene.sync(&mut a.ed.world, &[]);
+        a.scene.sync_radiosity(&a.ed.world);
+        a.scene.radiosity()
+    };
+    let map = |tag: &str, first: &str, other: &str| {
+        let starts = start("s-1", true, first) + &start("s-2", false, other);
+        app_with(tag, &starts)
+    };
+    let mut a = map("rad-off", "false", "true");
+    assert!(!sync(&mut a), "only the primary start has a say");
+    let mut a = map("rad-on", "true", "false");
+    assert!(sync(&mut a));
+    // The console's word stands until another map, or another setting.
+    run(&mut a, "radiosity 0");
+    assert!(!sync(&mut a));
+    a.after_load();
+    assert!(sync(&mut a), "loaded again");
+    // What a map's own command says is for its Play alone.
+    a.toggle_play();
+    a.hold_view("radiosity 0", |a| a.cmd_radiosity("0"));
+    assert!(!a.scene.radiosity());
+    a.toggle_play();
+    assert!(sync(&mut a));
+    let ObjectRef::Thing(h) = thing(&a, "s-1") else {
+        panic!("a thing")
+    };
+    let r = a.ed.world.things.row(h).unwrap();
+    let mut p = a.ed.world.things.props[r].clone();
+    p.insert("radiosity", fio_json::Value::Bool(false));
+    a.ed.set_thing_props(h, "Radiosity", p);
+    assert!(!sync(&mut a), "the box unticked");
 }

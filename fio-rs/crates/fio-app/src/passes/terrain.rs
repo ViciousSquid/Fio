@@ -24,6 +24,7 @@
 //! ([`ScenePass::draw_surfaces`]), with the surfaces' data, so that water,
 //! occlusion and reflections see the ground as any other surface.
 
+use fio_app::drawn::Draw as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
@@ -457,7 +458,7 @@ struct Maker {
 }
 
 impl Maker {
-    fn pipes(&self, device: &crate::later::Device, style: Style) -> Pipes {
+    fn pipes(&self, device: &crate::later::Device, style: Style, samples: u32) -> Pipes {
         let hd = self.hd;
         let distance = style == Style::Distance;
         // Lines where the adapter draws them, else filled.
@@ -542,7 +543,7 @@ impl Maker {
                     ..Default::default()
                 },
                 depth_stencil: Some(self.depth[usize::from(weld)].clone()),
-                multisample: Default::default(),
+                multisample: crate::multisample::state(samples),
                 multiview_mask: None,
                 cache: None,
             })
@@ -573,8 +574,9 @@ impl Maker {
 
 /// What one renderer draws the ground with.
 struct By {
-    /// By [`Style`]; the line ones are made when first drawn.
-    pipes: [OnceLock<Pipes>; 3],
+    /// By [`Style`]; the line ones are made when first drawn. At one sample a
+    /// pixel, and at the view's: made when first drawn too.
+    pipes: [[OnceLock<Pipes>; 3]; 2],
     maker: Maker,
     layout: wgpu::BindGroupLayout,
     bind: Option<wgpu::BindGroup>,
@@ -698,8 +700,8 @@ impl By {
             hd: b.hd,
             depth: [b.depth(true), b.depth(false)],
         };
-        let pipes = [Style::Filled, Style::Lines, Style::Distance].map(|_| OnceLock::new());
-        let _ = pipes[Style::Filled as usize].set(maker.pipes(b.device, Style::Filled));
+        let pipes: [[OnceLock<Pipes>; 3]; 2] = Default::default();
+        let _ = pipes[0][Style::Filled as usize].set(maker.pipes(b.device, Style::Filled, 1));
         By {
             pipes,
             maker,
@@ -1065,8 +1067,10 @@ impl Terrain {
             .filter(|(_, i)| of_style(i))
             .collect();
         let by = self.by.of(view.hd);
-        let p = by.pipes[style as usize]
-            .get_or_init(|| (by.maker).pipes(&crate::later::Device::new(view.device), style));
+        let p = by.pipes[usize::from(view.samples > 1)][style as usize].get_or_init(|| {
+            let device = crate::later::Device::new(view.device);
+            by.maker.pipes(&device, style, view.samples)
+        });
         pass.set_bind_group(3, by.bind.as_ref(), &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
         let field = |pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline, weld: bool| {
@@ -1084,10 +1088,10 @@ impl Terrain {
                     if weld {
                         // In the passes' order: each blends over those before.
                         for r in i.rec + 1..=i.rec + i.welds {
-                            pass.draw_indexed(0..*n, 0, r..r + 1);
+                            pass.draw_list_indexed(0..*n, 0, r..r + 1);
                         }
                     } else {
-                        pass.draw_indexed(0..*n, 0, i.rec..i.rec + 1);
+                        pass.draw_list_indexed(0..*n, 0, i.rec..i.rec + 1);
                     }
                 }
             }
@@ -1100,10 +1104,10 @@ impl Terrain {
                 pass.set_vertex_buffer(0, buf.slice(..));
                 if weld {
                     for r in i.rec + 1..=i.rec + i.welds {
-                        pass.draw(0..n, r..r + 1);
+                        pass.draw_list(0..n, r..r + 1);
                     }
                 } else {
-                    pass.draw(0..n, i.rec..i.rec + 1);
+                    pass.draw_list(0..n, i.rec..i.rec + 1);
                 }
             }
         };
@@ -1119,7 +1123,7 @@ impl Terrain {
                 for (_, i) in seen.iter().filter(|(_, i)| i.cliffs > 0) {
                     let Some((buf, n)) = &i.blocks else { continue };
                     pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(n - i.cliffs..*n, i.rec..i.rec + 1);
+                    pass.draw_list(n - i.cliffs..*n, i.rec..i.rec + 1);
                 }
             }
         }
@@ -1131,7 +1135,7 @@ impl Terrain {
                 set = true;
             }
             let r = i.rec + 1 + i.welds;
-            pass.draw(0..2 * (i.res + 1), r..r + i.walls);
+            pass.draw_strip(0..2 * (i.res + 1), r..r + i.walls);
         }
         if let (true, Some(ground), Some(blocks)) = (any_weld, &p.ground_weld, &p.blocks_weld) {
             field(pass, ground, true);
@@ -1154,7 +1158,7 @@ impl Terrain {
             let far = u32::from(*d >= GRASS_NEAR * GRASS_NEAR);
             let first = (i.terrain as u32 * 2 + far) * 32;
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(first..first + GRASS_VERTICES[far as usize], 0..*n);
+            pass.draw_list(first..first + GRASS_VERTICES[far as usize], 0..*n);
         }
     }
 }
@@ -1304,6 +1308,12 @@ impl ScenePass for Terrain {
         // (Advanced's Wireframe display has no surfaces pass.)
         if !view.hd || view.display == Display::Wireframe {
             self.draw_all(pass, view);
+        }
+    }
+
+    fn free_samples(&mut self) {
+        for by in self.by.all_mut() {
+            by.pipes[1] = Default::default();
         }
     }
 

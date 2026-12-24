@@ -19,6 +19,7 @@
 //! Both fade into the distance fog and are not drawn past the view distance.
 //! While a volume is shown its clock moves every drawn frame, as water's.
 
+use fio_app::drawn::{self, Begin as _, Draw as _};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -549,7 +550,7 @@ impl ScenePass for FogVolumes {
                         },
                     })
                 };
-                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("fog bake"),
                     color_attachments: &[attach(&lit.views[0]), attach(&lit.views[1])],
                     ..Default::default()
@@ -560,13 +561,14 @@ impl ScenePass for FogVolumes {
                 }
                 pass.set_bind_group(3, bind, &[]);
                 let at = i as u32 * NZ as u32 + z;
-                pass.draw(0..3, at..at + 1);
+                pass.draw_list(0..3, at..at + 1);
             }
         }
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(verts) = &self.verts else { return };
+        drawn::brushes(self.volumes.len());
         pass.set_vertex_buffer(0, verts.slice(..));
         let p = self.pipes.of(view.hd);
         for &i in self.order.of(view.cam.pos, self.made) {
@@ -577,7 +579,7 @@ impl ScenePass for FogVolumes {
             } else {
                 &p.standard
             });
-            pass.draw(v.verts.clone(), i..i + 1);
+            pass.draw_list(v.verts.clone(), i..i + 1);
         }
     }
 }

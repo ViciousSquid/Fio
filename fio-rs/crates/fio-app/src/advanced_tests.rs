@@ -259,8 +259,8 @@ fn a_card_without_its_needs_is_not_given_advanced() {
         ..basic.clone()
     };
     for (limits, why) in [
-        (few(16), "20 textures read at once, and this one has 16"),
-        (few(19), "20 textures read at once, and this one has 19"),
+        (few(16), "21 textures read at once, and this one has 16"),
+        (few(20), "21 textures read at once, and this one has 20"),
         (
             wgpu::Limits {
                 max_texture_array_layers: 128,

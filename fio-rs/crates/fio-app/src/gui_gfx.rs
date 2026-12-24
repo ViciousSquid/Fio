@@ -13,6 +13,7 @@
 //! The shader is part of the 3D view's module (`GUI_WGSL` is appended to
 //! it): `u` (group 0) is the view's, group 3 is the screen's.
 
+use fio_app::drawn::Draw as _;
 use std::collections::HashMap;
 
 use crate::passes::{Both, Build};
@@ -493,7 +494,7 @@ impl GuiPass {
                 pass.set_vertex_buffer(0, if held { &self.flaps } else { &self.vbuf }.slice(..));
             }
             pass.set_bind_group(3, &h.bind, &[*offset]);
-            pass.draw(*first..*first + *count, 0..1);
+            pass.draw_list(*first..*first + *count, 0..1);
         }
     }
 }

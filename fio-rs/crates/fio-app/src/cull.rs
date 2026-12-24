@@ -53,14 +53,19 @@ impl ChunkBounds {
         for s in spans {
             let s = s.start.min(n)..s.end.min(n);
             for c in s.clone() {
-                self.rows[c] = Self::derive(&data[c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(data.len())]);
+                self.rows[c] =
+                    Self::derive(&data[c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(data.len())]);
             }
             if !s.is_empty() {
                 lo = lo.min(s.start);
                 hi = hi.max(s.end);
             }
         }
-        if lo < hi { lo..hi } else { 0..0 }
+        if lo < hi {
+            lo..hi
+        } else {
+            0..0
+        }
     }
 
     fn derive(verts: &[Vertex]) -> [f32; 8] {
@@ -76,8 +81,79 @@ impl ChunkBounds {
         if !any {
             return [0.0; 8];
         }
-        [lo[0], lo[1], lo[2], verts.len() as f32, hi[0], hi[1], hi[2], 0.0]
+        [
+            lo[0],
+            lo[1],
+            lo[2],
+            verts.len() as f32,
+            hi[0],
+            hi[1],
+            hi[2],
+            0.0,
+        ]
     }
+}
+
+/// Which brushes the chunks are of, kept as the pool is written: for each
+/// chunk how many brushes begin in it, and whether one goes on into it from
+/// the chunk before (one at most: a brush's triangles lie together). With
+/// what the culling kept, a walk over the chunks alone says how many brushes
+/// were drawn ([`BrushChunks::drawn`]).
+#[derive(Clone, Default)]
+pub struct BrushChunks {
+    rows: Vec<[u16; 2]>,
+}
+
+impl BrushChunks {
+    pub fn clear(&mut self) {
+        self.rows.clear();
+    }
+
+    /// The brush whose `n` vertices begin at `start` came...
+    pub fn add(&mut self, start: u32, n: u32) {
+        self.note(start, n, |v| *v += 1);
+    }
+
+    /// ... or went.
+    pub fn remove(&mut self, start: u32, n: u32) {
+        self.note(start, n, |v| *v -= 1);
+    }
+
+    fn note(&mut self, start: u32, n: u32, by: impl Fn(&mut u16)) {
+        let chunk = |v: u32| v as usize / CHUNK_VERTS;
+        let (first, last) = (chunk(start), chunk(start + n - 1));
+        if self.rows.len() <= last {
+            self.rows.resize(last + 1, [0; 2]);
+        }
+        by(&mut self.rows[first][0]);
+        for row in &mut self.rows[first + 1..=last] {
+            by(&mut row[1]);
+        }
+    }
+
+    /// How many brushes have a triangle in a chunk that was drawn, by the
+    /// draws the culling wrote (`[vertices, instances, first, 0]` a chunk).
+    pub fn drawn(&self, args: &[[u32; 4]]) -> u32 {
+        // Whether the brush that goes on into the chunk is counted already.
+        let (mut n, mut counted) = (0, false);
+        for (&[begin, goes_on], args) in self.rows.iter().zip(args) {
+            let (shown, goes_on) = (args[1] > 0, goes_on > 0);
+            if shown {
+                n += u32::from(begin) + u32::from(goes_on && !counted);
+            }
+            // The one that goes on from here: the last that begins here, or,
+            // when none does, the one that came in.
+            counted = shown || (begin == 0 && goes_on && counted);
+        }
+        n
+    }
+}
+
+/// The triangles of the chunks that were drawn, by the same draws.
+pub fn triangles_drawn(args: &[[u32; 4]]) -> u64 {
+    args.iter()
+        .map(|a| u64::from(a[0] / 3) * u64::from(a[1]))
+        .sum()
 }
 
 /// The six frustum planes `(n, d)` of a column-major view-projection with
@@ -88,7 +164,14 @@ pub fn planes_of(vp: &[f32; 16]) -> [[f32; 4]; 6] {
     let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
     let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
-    [add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), r2, sub(r3, r2)]
+    [
+        add(r3, r0),
+        sub(r3, r0),
+        add(r3, r1),
+        sub(r3, r1),
+        r2,
+        sub(r3, r2),
+    ]
 }
 
 /// The compute shader's test, on the CPU (tests): a chunk is drawn unless
@@ -155,7 +238,9 @@ mod tests {
 
     #[test]
     fn chunks_follow_dirty_ranges() {
-        let mut data: Vec<Vertex> = (0..CHUNK_VERTS * 3 - 10).map(|i| vert([i as f32, 0.0, 0.0])).collect();
+        let mut data: Vec<Vertex> = (0..CHUNK_VERTS * 3 - 10)
+            .map(|i| vert([i as f32, 0.0, 0.0]))
+            .collect();
         let mut b = ChunkBounds::default();
         assert_eq!(b.update(&data, &[0..data.len()]), 0..3);
         assert_eq!(b.rows[1][0], CHUNK_VERTS as f32);
@@ -177,28 +262,108 @@ mod tests {
         assert_eq!(b.update(&data, &[]), 0..0);
     }
 
+    /// Against a count that looks at every brush: spans of all lengths, some
+    /// gone, some come again, under every kind of answer of the culling.
+    #[test]
+    fn the_brushes_drawn_are_those_with_a_triangle_in_a_chunk_drawn() {
+        let mut seed = 7u32;
+        let mut roll = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        for round in 0..300 {
+            let (mut held, mut spans, mut end) = (BrushChunks::default(), Vec::new(), 0u32);
+            for _ in 0..roll(60) {
+                let n = 3 * (1 + if roll(5) == 0 { roll(400) } else { roll(20) });
+                held.add(end, n);
+                spans.push((end, n));
+                end += n + 3 * roll(3) * roll(40);
+            }
+            for _ in 0..roll(20) {
+                if spans.is_empty() {
+                    break;
+                }
+                let (at, n) = spans.swap_remove(roll(spans.len() as u32) as usize);
+                held.remove(at, n);
+                if roll(2) == 0 {
+                    // Another in its place, a little shorter.
+                    let n = (n - 3 * roll(4).min(n / 3 - 1)).max(3);
+                    held.add(at, n);
+                    spans.push((at, n));
+                }
+            }
+            let chunks = (end as usize).div_ceil(CHUNK_VERTS);
+            let args: Vec<[u32; 4]> = (0..chunks)
+                .map(|_| [CHUNK_VERTS as u32, u32::from(roll(4) < round % 5), 0, 0])
+                .collect();
+            let by_hand = spans.iter().filter(|(at, n)| {
+                let of = *at as usize / CHUNK_VERTS..=(at + n - 1) as usize / CHUNK_VERTS;
+                args[of].iter().any(|a| a[1] == 1)
+            });
+            assert_eq!(held.drawn(&args) as usize, by_hand.count(), "round {round}");
+            let shown = args.iter().filter(|a| a[1] == 1).count() as u64;
+            assert_eq!(triangles_drawn(&args), 64 * shown);
+        }
+    }
+
     #[test]
     fn frustum_keeps_what_is_in_view() {
         // At the origin looking down -Z, 90 degrees, near 0.1, far 4096.
         let (near, far) = (0.1f32, 4096.0f32);
         let vp = [
-            1.0, 0.0, 0.0, 0.0, //
-            0.0, 1.0, 0.0, 0.0, //
-            0.0, 0.0, far / (near - far), -1.0, //
-            0.0, 0.0, near * far / (near - far), 0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            1.0,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            far / (near - far),
+            -1.0, //
+            0.0,
+            0.0,
+            near * far / (near - far),
+            0.0,
         ];
         let pl = planes_of(&vp);
         const EYE: [f32; 4] = [0.0, 0.0, 0.0, 4096.0];
-        let boxed = |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
-        assert!(visible(&boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]), &pl, EYE));
-        assert!(!visible(&boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]), &pl, EYE)); // behind
-        assert!(!visible(&boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]), &pl, EYE)); // off to the right
-        assert!(!visible(&boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]), &pl, EYE)); // past far
-        assert!(visible(&boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]), &pl, EYE)); // around the eye
-        // Inside the far plane, but farther than the view distance: gone
-        // from the first corner past it, kept while any of it is nearer.
+        let boxed =
+            |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
+        assert!(visible(
+            &boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]),
+            &pl,
+            EYE
+        ));
+        assert!(!visible(
+            &boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]),
+            &pl,
+            EYE
+        )); // behind
+        assert!(!visible(
+            &boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]),
+            &pl,
+            EYE
+        )); // off to the right
+        assert!(!visible(
+            &boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]),
+            &pl,
+            EYE
+        )); // past far
+        assert!(visible(
+            &boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]),
+            &pl,
+            EYE
+        )); // around the eye
+            // Inside the far plane, but farther than the view distance: gone
+            // from the first corner past it, kept while any of it is nearer.
         let edge = |x: f32| boxed([x, -1.0, -4000.0], [x + 100.0, 1.0, -3990.0]);
-        assert!(!visible(&edge(3900.0), &pl, EYE) && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0]));
+        assert!(
+            !visible(&edge(3900.0), &pl, EYE)
+                && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0])
+        );
         assert!(visible(&edge(800.0), &pl, EYE));
         assert!(!visible(&[0.0; 8], &pl, EYE)); // empty
     }

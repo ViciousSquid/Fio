@@ -129,8 +129,9 @@ pub struct Snapshot {
 pub struct Extras {
     /// `renderer` (the registry name; `-` without a view).
     pub renderer: String,
-    pub draw_calls: u64,
-    pub visible_triangles: u64,
+    /// The last frame's, shadows and interface with it. `None`: not known.
+    pub draw_calls: Option<u64>,
+    pub visible_triangles: Option<u64>,
     /// `timings_ms` entries (`tick`, `paint`, ...), in order.
     pub timings: Vec<(String, f64)>,
     /// Rust's own PIPELINE lines (GPU pools, work counters), appended to
@@ -775,8 +776,8 @@ impl Snapshot {
         }
         s += &format!(
             "  draw calls {}   visible triangles {}\n\n",
-            commas(extras.draw_calls),
-            commas(extras.visible_triangles)
+            extras.draw_calls.map_or("-".into(), commas),
+            extras.visible_triangles.map_or("-".into(), commas)
         );
         s += &self.monster_lines();
         s += &self.portal_lines();
@@ -1093,6 +1094,11 @@ fn json(v: &Value) -> String {
     )
 }
 
+/// A figure of the renderer's: null while it is not known.
+fn known(figure: Option<u64>) -> Value {
+    figure.map_or(Value::Null, |n| Value::Int(n as i64))
+}
+
 /// `pipeline.json`.
 pub fn pipeline_json(snap: &Snapshot, extras: &Extras) -> Value {
     let unix = std::time::SystemTime::now()
@@ -1119,13 +1125,11 @@ pub fn pipeline_json(snap: &Snapshot, extras: &Extras) -> Value {
         ("render_capacity", int(r.map_or(0, capacity))),
         ("entity_rows", int(e.map_or(0, |t| t.count))),
         ("entity_capacity", int(e.map_or(0, capacity))),
-        ("render_draw_calls", Value::Int(extras.draw_calls as i64)),
+        ("render_draw_calls", known(extras.draw_calls)),
         ("batched_draws", int(0)),
-        ("shadow_draw_calls", int(0)),
-        (
-            "visible_triangles",
-            Value::Int(extras.visible_triangles as i64),
-        ),
+        // (Among the draw calls.)
+        ("shadow_draw_calls", Value::Null),
+        ("visible_triangles", known(extras.visible_triangles)),
         ("render_dense_bytes", int(r.map_or(0, Table::dense_bytes))),
         ("entity_dense_bytes", int(e.map_or(0, Table::dense_bytes))),
     ];

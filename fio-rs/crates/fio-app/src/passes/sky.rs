@@ -19,6 +19,8 @@
 //! where the map has none, and the clouds over it. The cube map's alpha is
 //! how much of the picture is sky: a skyline stands before them.
 
+use crate::multisample::Sampled;
+use fio_app::drawn::{Begin as _, Draw as _};
 use std::collections::HashMap;
 
 use fio_app::brush_shapes::Display;
@@ -41,7 +43,7 @@ pub struct Sky {
     pano_samp: wgpu::Sampler,
     /// The sky; and with the cloud layer, whose group has the clouds' noise
     /// too.
-    pipes: Both<[crate::later::RenderPipeline; 2]>,
+    pipes: Both<[Sampled; 2]>,
     cloud_layout: wgpu::BindGroupLayout,
     /// While there are clouds: what they are drawn with.
     cloud_bind: Option<wgpu::BindGroup>,
@@ -71,10 +73,13 @@ fn pipes(
     b: &Build<'_>,
     own_layout: &wgpu::BindGroupLayout,
     cloud_layout: &wgpu::BindGroupLayout,
-) -> [crate::later::RenderPipeline; 2] {
+) -> [Sampled; 2] {
     // (Advanced's prelude has the first already.)
-    let clouds = if b.hd { "" } else { CLOUD_WGSL };
-    let module = b.module("sky", &format!("{clouds}{CLOUD_SKY_WGSL}{SHADER}"));
+    let sky_wgsl: fn() -> String = match b.hd {
+        true => || format!("{CLOUD_SKY_WGSL}{SHADER}"),
+        false => || format!("{CLOUD_WGSL}{CLOUD_SKY_WGSL}{SHADER}"),
+    };
+    let module = b.module("sky", &sky_wgsl());
     let layout = b.layout("sky", &[own_layout]);
     // Without the lights' group: Classic keeps to 16 textures a shader.
     let over_layout = b
@@ -97,8 +102,10 @@ fn pipes(
         operation: wgpu::BlendOperation::Add,
     };
     [("sky_fs", &layout), ("clouds_fs", &over_layout)].map(|(entry, layout)| {
-        b.device
-            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+        Sampled::new(
+            b.device,
+            b.again("sky", sky_wgsl),
+            &crate::later::RenderPipelineDescriptor {
                 label: Some("sky"),
                 layout: Some(layout),
                 vertex: crate::later::VertexState {
@@ -127,7 +134,8 @@ fn pipes(
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
-            })
+            },
+        )
     })
 }
 
@@ -347,7 +355,7 @@ impl Sky {
                 array_layer_count: Some(1),
                 ..Default::default()
             });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: Some("sky cube face"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -362,7 +370,7 @@ impl Sky {
             });
             pass.set_pipeline(&self.face_pipe);
             pass.set_bind_group(0, &bind, &[]);
-            pass.draw(0..3, face..face + 1);
+            pass.draw_list(0..3, face..face + 1);
         }
         queue.submit([enc.finish()]);
         let cube = cube.create_view(&CUBE_VIEW);
@@ -553,6 +561,10 @@ impl ScenePass for Sky {
         &[Stage::Sky]
     }
 
+    fn free_samples(&mut self) {
+        self.pipes.all_mut().flatten().for_each(Sampled::free);
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         if view.hd && self.procedural {
             return;
@@ -567,7 +579,7 @@ impl ScenePass for Sky {
             (None, Some(bind)) => (sky, bind, self.opacity),
             (None, None) => return,
         };
-        pass.set_pipeline(pipe);
+        pass.set_pipeline(pipe.at(view.samples));
         let o = f64::from(opacity);
         pass.set_blend_constant(wgpu::Color {
             r: o,
@@ -576,7 +588,7 @@ impl ScenePass for Sky {
             a: o,
         });
         pass.set_bind_group(3, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

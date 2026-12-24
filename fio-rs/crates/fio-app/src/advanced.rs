@@ -31,8 +31,8 @@ use fio_app::renderers::Renderer;
 pub struct Advanced {
     /// What its pipelines are made with.
     pub later: crate::later::Device,
-    pub(super) pipeline: crate::later::RenderPipeline,
-    pub(super) line_pipe: Option<crate::later::RenderPipeline>,
+    pub(super) pipeline: Sampled,
+    pub(super) line_pipe: Option<Sampled>,
     /// Its material maps (normal, height, ORM), the parallax scale and the
     /// LOD bias: the surface pipeline's group 3.
     pub(super) materials: crate::hd_material_gpu::HdMaterials,
@@ -256,6 +256,7 @@ impl Gfx {
             .store(advanced || lost, Ordering::Release);
         if self.renderer != r {
             self.renderer = r;
+            self.free_antialias();
             // Each renderer's own anisotropy (Classic 2x..4x, Advanced 8x..16x).
             self.set_anisotropy(self.anisotropy_setting);
         }
