@@ -624,12 +624,12 @@ which were most of it, are now kept until a brush or the view moves.
 | `entity_table.rs` `begin_frame` | every thing, when one comes or goes | 10,300,000 | A table by slot, not by row (`fio-sim`) |
 | `streaming/editor.rs` `frame` | every thing's type, when one comes or goes | 9,500,000 | `ThingStore::kinds` in `switch_row`, which reads the type's text (`fio-sim`'s streaming, being changed by others) |
 | `gui_screens.rs` `pose` | every thing's place, when one comes or goes | 2,500,000 | Goes with the entity table's rows |
-| `collision_ui.rs` `sync_collision_overlay` | every thing's revision each frame, every model's lines at an edit, while `showcollision` is on | (0.45 ms; 4 ms) | The journals, and a span of the buffer for each |
+| `collision_ui.rs` `sync_collision_overlay` | every thing's revision each frame, every model's lines at an edit, while `showcollision` is on | (0.45 ms; 4 to 6 ms) | The journals, and a span of the buffer for each |
 | `view_links.rs` `wires_of`, `link.rs` `wires_of` | every record, once an object is picked | (9 ms) | `Links` and `Targets` know it; the words need the records of those alone |
 | `io_ui.rs` `all_entity_names`, `target_menu` | every record, when the connection dialog opens | not measured | The names from `filed`, once it lists them |
 | `logic_graph.rs` | every record, at an edit while its window is open | not measured | As the hierarchy |
 
-One thing deleted or put back is therefore a frame of 14 ms on this map.
+One thing deleted or put back is therefore a frame of 14 to 15 ms on this map.
 
 What a command says of the whole map goes over the whole map: Select All, Unhide
 All, Isolate, Select Inside, the reports, saving. So does the first look after a

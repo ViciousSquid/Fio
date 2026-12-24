@@ -543,8 +543,8 @@ and no renderer behind it, so **nothing drawn is in these figures**. ms:
 | The same, the hierarchy A to Z | 39.0 | 15 |
 | A letter typed in the hierarchy's search | 19.9 | 9.2 |
 | Another object selected | 18.8 | 2.0 |
-| A property written, `showcollision all` on | 30.8 | 4.8 |
-| A thing deleted, or that undone | not measured | 14 |
+| A property written, `showcollision all` on | 30.8 | 4.8 to 6.2 |
+| A thing deleted, or that undone | not measured | 14 to 15 |
 
 | One call | Before | After |
 |---|---|---|
