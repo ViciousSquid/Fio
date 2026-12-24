@@ -171,6 +171,39 @@ fn a_brush_hidden_in_play_leaves_the_grid_and_a_parked_one_stays() {
     assert_eq!(g.populations, times, "a thing is nothing to the grid");
 }
 
+/// A solid that stops being one in Play (a game's code or `setprop`), or that
+/// lets others through than it did, is filed as a grid made now files it, when
+/// the tick ends and with nothing else to have it filed again.
+#[test]
+fn a_solid_whose_kind_changes_in_play_is_filed_again() {
+    let clip = fio_json::parse(r#"{"south": "clip.jpg", "north": "clip.jpg", "west": "clip.jpg", "east": "clip.jpg", "down": "clip.jpg", "top": "clip.jpg"}"#).unwrap();
+    for (key, value) in [
+        ("is_trigger", t()),
+        ("is_fog", t()),
+        ("is_water", t()),
+        ("textures", clip),
+    ] {
+        let mut w = world_of(vec![
+            box_brush("wall", [0.0; 3], [64.0; 3], &[]),
+            box_brush("floor", [100.0, 0.0, 0.0], [64.0; 3], &[]),
+            box_brush("pool", [200.0, 0.0, 0.0], [64.0; 3], &[("is_water", t())]),
+        ]);
+        let mut g = grid_of(&mut w);
+        let (wall, pool, times) = (handle(&w, "wall"), handle(&w, "pool"), g.populations);
+        w.set_brush_field(wall, key, value);
+        g.sync(&mut w, &Still, &Solve);
+        assert_eq!(g.populations, times + 1, "{key}");
+        assert!(g.filing_dump() == grid_of(&mut w).filing_dump(), "{key}");
+        w.set_brush_field(pool, "is_water", Value::Bool(false));
+        g.sync(&mut w, &Still, &Solve);
+        assert!(g.filing_dump() == grid_of(&mut w).filing_dump(), "{key}");
+        let times = g.populations;
+        w.set_brush_field(wall, "note", Value::Int(1));
+        g.sync(&mut w, &Still, &Solve);
+        assert_eq!(g.populations, times, "{key}: once is enough");
+    }
+}
+
 // test_mesh_collision_brushes_are_indexed_by_their_mesh_bounds
 #[test]
 fn mesh_proxies_are_filed_by_mesh_bounds() {
@@ -232,12 +265,18 @@ fn runtime_flags_refresh_live_bits_without_refiling() {
     assert_eq!(g.populations, pops, "a flag write must not repopulate");
     assert!(!g.collider(g.row_of(h).unwrap()).blocks_player);
     w.set_brush_field(h, "disabled", Value::Bool(false));
+    // (One that is water now is another thing: seen by the player at once,
+    // and no solid once the tick has ended.)
     w.set_brush_field(h, "is_water", Value::Bool(true));
-    g.sync(&mut w, &Still, &Solve);
+    g.sync_in_tick(&mut w, &Still, &Solve);
+    assert_eq!(g.populations, pops);
     assert!(!g.collider(g.row_of(h).unwrap()).blocks_player);
+    g.sync(&mut w, &Still, &Solve);
+    assert!(g.row_of(h).is_none() && g.water().len() == 1);
     w.set_brush_field(h, "is_water", Value::Bool(false));
     g.sync(&mut w, &Still, &Solve);
     assert!(g.collider(g.row_of(h).unwrap()).blocks_player);
+    let pops = g.populations;
     // A size edit refiles.
     w.set_brush_field(h, "size", Value::vec3([2000.0, 64.0, 64.0]));
     g.sync(&mut w, &Still, &Solve);

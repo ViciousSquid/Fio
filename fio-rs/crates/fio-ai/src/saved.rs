@@ -312,6 +312,9 @@ impl MonsterAi {
         self.alerts.rebuild = true;
         self.chase_stuck.clear();
         self.knockback.clear();
+        // (Whose turn it is and what time is owed, from the start: a save
+        // loaded twice goes on alike both times.)
+        self.pace = Default::default();
         self.gravity_reset(world);
     }
 

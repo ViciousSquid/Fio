@@ -123,3 +123,58 @@ fn a_parked_monster_is_not_written_to_and_walks_on_when_it_is_near() {
     let walked = w.things.pos[row].x;
     assert!(walked > 50.0 && walked < 100.0, "{walked}");
 }
+
+/// A walker pushes a drum along while parked monsters are written to, as the
+/// streaming does when it parks them or puts them on the disk: that is nothing
+/// to the walker or to the drum.
+#[test]
+fn parked_monsters_do_not_stop_a_near_one_from_pushing() {
+    let push = |written: bool| {
+        let doc = r#"{"version":5,"mass_unit":"kg","brushes":[{"id":"floor","pos":[0,-8,0],"size":[65536,16,65536]}],"things":[
+            {"type":"playerstart","pos":[0,48,0],"properties":{"id":"start","primary":true}},
+            {"type":"bigworldsettings","pos":[0,32,0],"properties":{"id":"bw","enabled":true,"activation_radius":2048.0,"deactivation_radius":3072.0,"sim_near_radius":1024.0}},
+            {"type":"path_node","pos":[4000,96,-500],"properties":{"id":"n","name":"N"}},
+            {"type":"prop_physics","pos":[260,30,-500],"properties":{"id":"drum","name":"drum","type":"prop_physics","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"no_collision":false,"mass":20.0,"gravity":true}},
+            {"type":"monster","pos":[0,96,-500],"properties":{"id":"walker","name":"walker","wake_on_sight":false,"non_hostile":true,"patrol":true,"patrol_target":"N","sprite_width":128,"sprite_height":192}},
+            {"type":"monster","pos":[0,96,-20000],"properties":{"id":"parked","name":"parked"}}]}"#;
+        let mut w = World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+        let mut s = PlaySession::start_in(&mut w, std::path::Path::new(root)).unwrap();
+        let of = ["walker", "drum", "parked"].map(|name| walker(&w, name));
+        for t in 0..240 {
+            if written && t % 4 == 0 {
+                w.set_thing_property(of[2], "note", Value::Int(t));
+            }
+            s.tick_on(&mut w);
+        }
+        let x = |h| w.things.pos[w.things.row(h).unwrap()].x;
+        (x(of[0]), x(of[1]))
+    };
+    let alone = push(false);
+    assert!(alone.1 > 300.0, "the drum is pushed: {alone:?}");
+    assert_eq!(push(true), alone);
+}
+
+/// With `notarget` on, monsters still see each other.
+#[test]
+fn monsters_fight_each_other_with_notarget_on() {
+    let doc = r#"{"version":5,"brushes":[{"id":"floor","pos":[0,-8,0],"size":[32768,16,32768]}],"things":[
+        {"type":"playerstart","pos":[0,48,0],"properties":{"id":"start","primary":true}},
+        {"type":"monster","pos":[5000,96,0],"properties":{"id":"a","name":"a","team":"red","wake_on_sight":true,"sprite_width":128,"sprite_height":192}},
+        {"type":"monster","pos":[5400,96,0],"properties":{"id":"b","name":"b","team":"blue","wake_on_sight":true,"sprite_width":128,"sprite_height":192}}]}"#;
+    for notarget in [false, true] {
+        let mut w = World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.players[0].vitals.notarget = notarget;
+        for _ in 0..60 {
+            s.tick_on(&mut w);
+        }
+        for name in ["a", "b"] {
+            let awake = w.things.props[w.things.row(walker(&w, name)).unwrap()].get("awake");
+            assert!(
+                awake.is_some_and(Value::truthy),
+                "notarget {notarget}: {name}"
+            );
+        }
+    }
+}

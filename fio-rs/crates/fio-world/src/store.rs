@@ -230,8 +230,8 @@ impl BrushStore {
         old
     }
 
-    /// Moves with every write of row `r`'s record but those of its live
-    /// flags alone: what is made from the rest of the record (its geometry,
+    /// Moves with every write of row `r`'s record but the streaming's, of its
+    /// live flags alone (`commit_brush_live`): what is made from the rest of the record (its geometry,
     /// its colours) is still right while this and the [`flags`](Self::flags)
     /// it was made with are the same.
     pub fn content(&self, r: usize) -> u32 {

@@ -1231,10 +1231,23 @@ impl SpatialGrid {
                 return Change::Repopulate;
             }
             let blocks = classify::blocks_player(rec, self.passes[r] as u32);
+            // So does one that is no longer a solid (a trigger, fog, water)
+            // or lets others through than it did. (A record that is away
+            // was not written to, and says only whether it is hidden.)
+            let away = world
+                .brushes
+                .row(self.handles[r])
+                .is_some_and(|row| world.brushes.is_away(row));
+            let other = || {
+                !matches!(
+                    classify::filing(rec, self.opts.physics_bodies),
+                    Filing::Static | Filing::Moving
+                ) || kinds::passes_mask(rec) != self.passes[r] as u32
+            };
             Change::Live(
                 r,
                 if blocks { live::BLOCKS_PLAYER } else { 0 },
-                classify::authored_hidden(rec),
+                classify::authored_hidden(rec) || (!away && other()),
             )
         } else if let Some(&w) = self.water_of_slot.get(&slot) {
             match world.brushes.record(self.water[w].handle) {
@@ -1242,7 +1255,12 @@ impl SpatialGrid {
                     w,
                     rec.get("hidden").is_some_and(Value::truthy),
                     water_tint(rec),
-                    classify::authored_hidden(rec),
+                    classify::authored_hidden(rec)
+                        || (!world
+                            .brushes
+                            .slot_row(slot)
+                            .is_some_and(|r| world.brushes.is_away(r))
+                            && classify::filing(rec, self.opts.physics_bodies) != Filing::Water),
                 ),
                 _ => Change::Repopulate,
             }

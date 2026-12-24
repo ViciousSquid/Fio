@@ -33,7 +33,9 @@ const WALKED_UP_TO: f64 = 96.0;
 /// `x y z`, as [`WALK_TO`] and the console write a spot. Not one out of the
 /// world.
 pub fn place_of(text: &str) -> Option<[f64; 3]> {
-    let mut n = text.split_whitespace().map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite()));
+    let mut n = text
+        .split_whitespace()
+        .map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite()));
     let at = [n.next()??, n.next()??, n.next()??];
     (n.next().is_none() && fio_world::reach::in_world(at)).then_some(at)
 }
@@ -351,14 +353,32 @@ impl MonsterAi {
                 None => return, // the node is directly overhead
             }
         }
-        let factors = [MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster)), speed_mult, delta];
-        if self.step_towards(cx, monster, flying, m_pos, goal, direction, dist_to_node as f64, &factors, delta) {
-            self.states.get_mut(&monster).expect("state").patrol_blocked_count = 0;
+        let factors = [
+            MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster)),
+            speed_mult,
+            delta,
+        ];
+        if self.step_towards(
+            cx,
+            monster,
+            flying,
+            m_pos,
+            goal,
+            direction,
+            dist_to_node as f64,
+            &factors,
+            delta,
+        ) {
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_blocked_count = 0;
             return;
         }
+        let turns = self.pace.steps(delta);
         let blocked_count = {
             let st = self.states.get_mut(&monster).expect("state");
-            st.patrol_blocked_count += 1;
+            st.patrol_blocked_count += turns;
             st.patrol_blocked_count
         };
         if let Some((name, want)) = &portal_want {
@@ -421,15 +441,30 @@ impl MonsterAi {
             }
         }
         face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self.doors.wanted(cx, monster, self.gravity.current.is_some());
+        let door_work = self
+            .doors
+            .wanted(cx, monster, self.gravity.current.is_some());
         if door_work {
             let st = self.states.get_mut(&monster).expect("state");
-            if self.doors.before_step(cx, monster, st, m_pos, direction, dist, delta) {
+            if self
+                .doors
+                .before_step(cx, monster, st, m_pos, direction, dist, delta)
+            {
                 return true; // waiting for it to open
             }
         }
         let rec = self.states[&monster].sidestep;
-        let stepped = self.stuck_step(cx, monster, rec, m_pos, direction, factors, flying, dist);
+        let stepped = self.stuck_step(
+            cx,
+            monster,
+            rec,
+            m_pos,
+            direction,
+            factors,
+            flying,
+            dist,
+            self.pace.steps(delta),
+        );
         self.states.get_mut(&monster).expect("state").sidestep = stepped.rec;
         if let Some(moved) = stepped.moved {
             let moved = self.landed(cx, monster, flying, m_pos, moved);
@@ -450,7 +485,9 @@ impl MonsterAi {
         if let Some(at) = place_of(to) {
             return Some((Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32), None));
         }
-        let fio_world::ObjectRef::Thing(h) = cx.world.lookup_id(to)? else { return None };
+        let fio_world::ObjectRef::Thing(h) = cx.world.lookup_id(to)? else {
+            return None;
+        };
         let node = &*cx.world.things.kind[cx.world.things.row(h)?] == PATH_NODE_KIND;
         Some((pos32(cx.world, h), node.then_some(h)))
     }
@@ -468,7 +505,11 @@ impl MonsterAi {
             return false;
         };
         let here = pos32(cx.world, monster);
-        let way = if flying { target - here } else { self.ground_vec(target, here) };
+        let way = if flying {
+            target - here
+        } else {
+            self.ground_vec(target, here)
+        };
         let dist = glen(way);
         let near = match node {
             Some(n) => node_radius(props(cx.world, n)).clamp(1.0, WALKED_THERE),
@@ -491,7 +532,17 @@ impl MonsterAi {
             return true;
         };
         let speed = MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster));
-        self.step_towards(cx, monster, flying, here, target, direction, dist as f64, &[speed, delta], delta);
+        self.step_towards(
+            cx,
+            monster,
+            flying,
+            here,
+            target,
+            direction,
+            dist as f64,
+            &[speed, delta],
+            delta,
+        );
         true
     }
 

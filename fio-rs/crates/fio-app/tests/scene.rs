@@ -734,9 +734,9 @@ fn a_brush_at_rest_is_not_posed_again() {
     assert_eq!((lo[1], hi[1]), (0.0, 32.0));
 }
 
-/// A filter put on and off writes what it shows again after what was there:
-/// the pools are laid out tightly when half of them is what it hid, with no
-/// edit in between, and what is drawn is what a scene made now draws.
+/// A filter put on and off gives what it shows again the spans it retired:
+/// the pools hold no more than they did, and what is drawn is what a scene
+/// made now draws.
 #[test]
 fn filters_put_on_and_off_do_not_grow_the_pools() {
     let mut ed = editor("Office_Floor.json");

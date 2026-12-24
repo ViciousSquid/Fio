@@ -1986,7 +1986,7 @@ impl PlaySession {
             let _span = fio_prof::Scope::new("monster physics");
             let mut handles = std::mem::take(&mut self.meet_monsters);
             handles.clear();
-            handles.extend_from_slice(self.monsters.ai.about(self.monsters.handles()));
+            handles.extend_from_slice(self.monsters.handles());
             let (meet, physics) = (&mut self.meet, &mut self.props);
             let now = self.clock;
             judged!(
@@ -2033,7 +2033,7 @@ impl PlaySession {
                 }
                 if filed {
                     self.grid
-                        .sync(world, &self.gameplay.state.movers, &self.solver);
+                        .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
                 }
             }
             self.crossed = crossed;
@@ -2071,7 +2071,7 @@ impl PlaySession {
             }
             if switched {
                 self.grid
-                    .sync(world, &self.gameplay.state.movers, &self.solver);
+                    .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
             }
         }
         drop(_span);
@@ -2770,8 +2770,7 @@ impl PlaySession {
     /// ticks (`LogicRender.prepare_render_state` + publication). Also valid
     /// outside Play (`session` is `None`: the editor's frame).
     ///
-    /// Publishers are added here as they are ported; a column nobody writes
-    /// is simply absent from the frame.
+    /// Publishers are added here as they are ported.
     pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
         // The movers' and Soma's brushes' transforms (`runtime_of`).
         let play = session.map(|s| s.brush_runtime());

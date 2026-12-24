@@ -3358,5 +3358,10 @@ all monsters must ask `MonsterAi::about` which are in it, and `strides` how much
 `pace.rs`, and `fio-sim/tests/monster_pace.rs` (walkers of each tier get equally far). With every tier's step set to one, play is
 the same to the last bit as with the parked ones read (3 scripts, 1 and 8 workers).
 
-**A brush an input hides** leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
+**Counted in steps:** what the AI counts in steps (how long it is stuck, how
+long it goes round) counts a long step as the steps it covers (`Pace::steps`),
+and the meeting of monsters and bodies knows each monster by its handle, for
+the table's rows change whenever one is parked.
+
+**A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.

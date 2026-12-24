@@ -420,16 +420,10 @@ impl MonsterAi {
             self.walked.clear();
             return;
         }
-        let (tick, all) = (self.alerts.tick, self.alerts.rebuild);
+        let all = self.alerts.rebuild;
         self.pace.same = self.same_pace;
-        self.pace.choose(
-            cx.world,
-            monsters,
-            tick,
-            delta,
-            all,
-            &mut self.tick_monsters,
-        );
+        self.pace
+            .choose(cx.world, monsters, delta, all, &mut self.tick_monsters);
         self.settle_new(cx, monsters);
         if self.nav.is_some() {
             self.nav_tick(cx);
@@ -593,6 +587,13 @@ impl MonsterAi {
         let walked = |ai: &Self, h: Handle| !ai.walked.is_empty() && ai.walked.contains(&h);
         let turns = self.tick_monsters.iter().zip(&self.pace.sits);
         let mut held: Vec<bool> = turns.map(|(&h, &sits)| sits || walked(self, h)).collect();
+        if !self.walked.is_empty() {
+            for (row, h) in self.tick_monsters.iter().enumerate() {
+                if self.walked.contains(h) {
+                    self.pace.walked(row);
+                }
+            }
+        }
         for &row in gravity_rows {
             held[row] = true;
         }
@@ -600,13 +601,12 @@ impl MonsterAi {
             self.update_dense(cx, gathered, Some(&held));
         } else {
             self.table.rows_read = 0;
-            let monsters = std::mem::take(&mut self.tick_monsters);
-            for (i, &thing) in monsters.iter().enumerate() {
-                if !held[i] {
-                    self.update_monster(cx, thing, self.pace.delta[i]);
+            // (By index: each looks for its enemies among them all.)
+            for (i, held) in held.into_iter().enumerate() {
+                if !held {
+                    self.update_monster(cx, self.tick_monsters[i], self.pace.delta[i]);
                 }
             }
-            self.tick_monsters = monsters;
         }
         for &row in gravity_rows {
             if !self.pace.sits[row] && !walked(self, self.table.monsters[row]) {
@@ -1495,10 +1495,14 @@ impl MonsterAi {
             let Some(at) = self.chase_stuck.iter().position(|e| e.0 == key) else {
                 continue;
             };
-            let flying = self.table.flying[rows[m[i]]];
+            let row = rows[m[i]];
+            let (flying, turns) = (
+                self.table.flying[row],
+                self.pace.steps(self.pace.delta[row]),
+            );
             let rec = &mut self.chase_stuck[at].1;
             if sidestepping {
-                rec.sidestep -= 1;
+                rec.sidestep -= turns;
                 if !progressed[i] {
                     rec.side = (rec.side + 1) % (if flying { 4 } else { 2 });
                 }
@@ -1509,11 +1513,7 @@ impl MonsterAi {
                     rec.ticks = 0;
                 }
             } else {
-                rec.ticks += 1;
-                if rec.ticks >= MONSTER_SIDESTEP_AFTER {
-                    rec.ticks = 0;
-                    rec.sidestep = MONSTER_SIDESTEP_TICKS;
-                }
+                rec.blocked(turns);
             }
         }
         for i in 0..m.len() {
@@ -1521,12 +1521,13 @@ impl MonsterAi {
                 continue;
             }
             let h = self.table.monsters[rows[m[i]]];
-            let rec = StuckRec {
-                ticks: 1,
+            let mut rec = StuckRec {
+                ticks: 0,
                 sidestep: 0,
                 side: 0,
                 dist: (dist_sq[m[i]] as f64).sqrt(),
             };
+            rec.blocked(self.pace.steps(self.pace.delta[rows[m[i]]]));
             match self.chase_stuck.iter_mut().find(|e| e.0 == h) {
                 Some(e) => e.1 = rec,
                 None => self.chase_stuck.push((h, rec)),
@@ -1918,6 +1919,7 @@ impl MonsterAi {
                             &[MONSTER_MOVE_SPEED * pace, delta],
                             flying,
                             distance_sq.sqrt(),
+                            self.pace.steps(delta),
                         );
                         self.chase_stuck_pop(thing);
                         if let Some(rec) = out.rec {
@@ -2753,7 +2755,8 @@ impl MonsterAi {
     }
 
     /// `_stuck_step(store, key, pos, direction, factors, flyer, dist)` with
-    /// the store's record passed in and handed back.
+    /// the store's record passed in and handed back. `turns`: how many
+    /// steps' time this one covers (`Pace::steps`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn stuck_step(
         &self,
@@ -2765,6 +2768,7 @@ impl MonsterAi {
         factors: &[f64],
         flyer: bool,
         dist: f64,
+        turns: i64,
     ) -> Stepped {
         let sidestep = rec.is_some_and(|r| r.sidestep > 0);
         let way = match rec {
@@ -2813,7 +2817,7 @@ impl MonsterAi {
             }
             Some(mut r) => {
                 if sidestep {
-                    r.sidestep -= 1;
+                    r.sidestep -= turns;
                     if !progressed {
                         r.side = (r.side + 1) % (if flyer { 4 } else { 2 });
                     }
@@ -2840,11 +2844,7 @@ impl MonsterAi {
                 r
             }
         };
-        rec.ticks += 1;
-        if rec.ticks >= MONSTER_SIDESTEP_AFTER {
-            rec.ticks = 0;
-            rec.sidestep = MONSTER_SIDESTEP_TICKS;
-        }
+        rec.blocked(turns);
         Stepped {
             moved,
             free: false,

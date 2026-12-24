@@ -41,8 +41,8 @@ struct One {
     /// was read.
     seen: Option<(u32, bool)>,
     tier: u8,
-    /// Seconds it has sat out.
-    owed: f64,
+    /// Steps it has sat out.
+    owed: u32,
 }
 
 /// The pace of each monster, and this step's rows.
@@ -54,7 +54,10 @@ pub(crate) struct Pace {
     /// By row of the pass: its monster's place in the map's order, which the
     /// others' being parked does not change.
     pub place: Vec<u32>,
-    /// By row of the pass: the time its step covers.
+    /// By row of the pass: how many steps' time its own covers, this one
+    /// with it.
+    turns: Vec<u32>,
+    /// By row of the pass: that time.
     pub delta: Vec<f64>,
     /// By row of the pass: it does not step.
     pub sits: Vec<bool>,
@@ -62,9 +65,10 @@ pub(crate) struct Pace {
     pub any_sits: bool,
     /// All that are not parked step every time (`MonsterAi::same_pace`).
     pub same: bool,
-    /// The time of one AI step, and whether any row's covers more.
+    /// The time of one AI step.
     step: f64,
-    any_strides: bool,
+    /// AI steps chosen for so far.
+    tick: u64,
 }
 
 impl crate::MonsterAi {
@@ -79,10 +83,11 @@ impl crate::MonsterAi {
     }
 
     /// How many AI steps' time the last step of the table's `row` covered: 1
-    /// for a near monster. What it walked, it walked in that.
+    /// for a near monster, and for one that sat it out (what moved it then
+    /// was not its own walking). What it walked, it walked in that.
     pub fn strides(&self, row: usize) -> f64 {
-        match self.pace.delta.get(row) {
-            Some(delta) if self.pace.any_strides => delta / self.pace.step,
+        match (self.pace.turns.get(row), self.pace.sits.get(row)) {
+            (Some(&turns), Some(false)) => f64::from(turns),
             _ => 1.0,
         }
     }
@@ -90,12 +95,12 @@ impl crate::MonsterAi {
 
 impl Pace {
     /// This step's monsters into `out`, of `monsters` (the map's order).
-    /// `all`: the parked ones too, whatever is known of them.
+    /// `all`: the parked ones too, whatever is known of them. `delta`: the
+    /// time of one step.
     pub fn choose(
         &mut self,
         world: &World,
         monsters: &[Handle],
-        tick: u64,
         delta: f64,
         all: bool,
         out: &mut Vec<Handle>,
@@ -105,9 +110,12 @@ impl Pace {
         }
         out.clear();
         self.place.clear();
+        self.turns.clear();
         self.delta.clear();
         self.sits.clear();
-        (self.any_sits, self.any_strides, self.step) = (false, false, delta);
+        (self.any_sits, self.step) = (false, delta);
+        let tick = self.tick;
+        self.tick += 1;
         for (i, (one, &h)) in self.of.iter_mut().zip(monsters).enumerate() {
             let row = world.things.row(h);
             let now = row.map(|r| (world.things.revision[r], world.things.is_away(r)));
@@ -132,23 +140,33 @@ impl Pace {
             } else {
                 !self.same && (tick + i as u64) % EVERY[usize::from(one.tier)] != 0
             };
-            let owed = if one.tier < TIER_DORMANT {
-                one.owed
-            } else {
-                0.0
-            };
-            let time = owed + delta;
-            one.owed = if sits && one.tier < TIER_DORMANT {
-                time
-            } else {
-                0.0
-            };
+            // (Nothing is owed for being parked.)
+            let parked = one.tier >= TIER_DORMANT;
+            let turns = if parked { 1 } else { one.owed + 1 };
+            one.owed = if sits && !parked { turns } else { 0 };
             out.push(h);
             self.place.push(i as u32);
-            self.delta.push(time);
+            self.turns.push(turns);
+            self.delta.push(f64::from(turns) * delta);
             self.sits.push(sits);
             self.any_sits |= sits;
-            self.any_strides |= owed > 0.0;
+        }
+    }
+
+    /// A game's code walked the monster of `row` this step: it is not owed
+    /// this one, but still those it sat out before.
+    pub fn walked(&mut self, row: usize) {
+        let one = &mut self.of[self.place[row] as usize];
+        if one.tier < TIER_DORMANT {
+            one.owed = self.turns[row] - 1;
+        }
+    }
+
+    /// How many AI steps' time `delta` is, for what is counted in steps.
+    pub fn steps(&self, delta: f64) -> i64 {
+        match delta == self.step {
+            true => 1,
+            false => ((delta / self.step).round() as i64).max(1),
         }
     }
 
@@ -203,7 +221,7 @@ mod tests {
         let mut out = Vec::new();
         let mut had = vec![(0, 0.0); monsters.len()];
         for tick in ticks {
-            pace.choose(world, monsters, tick, STEP, tick == 0, &mut out);
+            pace.choose(world, monsters, STEP, tick == 0, &mut out);
             assert_eq!((out.len(), out.len()), (pace.delta.len(), pace.sits.len()));
             assert_eq!(pace.any_sits, pace.sits.contains(&true));
             for (row, h) in out.iter().enumerate().filter(|(row, _)| !pace.sits[*row]) {
@@ -231,8 +249,8 @@ mod tests {
     fn with_no_tiers_nobody_sits_and_the_time_is_the_steps_own() {
         let (world, monsters) = world(&[None; 5]);
         let (mut pace, mut out) = (Pace::default(), Vec::new());
-        for tick in 0..20 {
-            pace.choose(&world, &monsters, tick, STEP, false, &mut out);
+        for _ in 0..20 {
+            pace.choose(&world, &monsters, STEP, false, &mut out);
             assert_eq!(out, monsters);
             assert!(!pace.any_sits && pace.delta.iter().all(|&d| d == STEP));
         }
@@ -242,22 +260,22 @@ mod tests {
     fn a_parked_monster_is_looked_at_again_only_when_it_is_written_to() {
         let (mut world, monsters) = world(&[Some(3), Some(0)]);
         let (mut pace, mut out) = (Pace::default(), Vec::new());
-        let mut rows = |world: &World, tick| {
-            pace.choose(world, &monsters, tick, STEP, false, &mut out);
+        let mut rows = |world: &World| {
+            pace.choose(world, &monsters, STEP, false, &mut out);
             (out.len(), pace.sits.contains(&true))
         };
-        assert_eq!(rows(&world, 0), (2, false), "a last look");
-        assert_eq!(rows(&world, 1), (1, false));
+        assert_eq!(rows(&world), (2, false), "a last look");
+        assert_eq!(rows(&world), (1, false));
         world.set_thing_property(monsters[0], "is_shooting", Value::Bool(true));
-        assert_eq!(rows(&world, 2), (2, false));
-        assert_eq!(rows(&world, 3), (1, false));
+        assert_eq!(rows(&world), (2, false));
+        assert_eq!(rows(&world), (1, false));
         // Shown while it is parked: still it does nothing.
         world.set_thing_property(monsters[0], "hidden", Value::Bool(false));
-        assert_eq!(rows(&world, 4), (2, true));
-        assert_eq!(rows(&world, 5), (1, false));
+        assert_eq!(rows(&world), (2, true));
+        assert_eq!(rows(&world), (1, false));
         // Unparked, and near: at once, with no time owed.
         world.set_thing_property(monsters[0], SIM_TIER_KEY, Value::Int(0));
-        assert_eq!(rows(&world, 6), (2, false));
+        assert_eq!(rows(&world), (2, false));
         assert!(pace.delta.iter().all(|&d| d == STEP));
     }
 
@@ -265,9 +283,9 @@ mod tests {
     fn one_that_comes_near_steps_at_once_with_what_it_is_owed() {
         let (mut world, monsters) = world(&[Some(2)]);
         let (mut pace, mut out) = (Pace::default(), Vec::new());
-        for tick in 1..4 {
-            pace.choose(&world, &monsters, tick, STEP, false, &mut out);
-            assert!(pace.sits[0]);
+        for tick in 0..4 {
+            pace.choose(&world, &monsters, STEP, false, &mut out);
+            assert_eq!(pace.sits[0], tick > 0);
         }
         world.set_thing_property(monsters[0], SIM_TIER_KEY, Value::Int(0));
         // (Another monster comes meanwhile: what this one is owed stays.)
@@ -277,7 +295,23 @@ mod tests {
             monsters[0],
             world.add_thing_record(other.as_object().unwrap()),
         ];
-        pace.choose(&world, &more, 4, STEP, false, &mut out);
+        pace.choose(&world, &more, STEP, false, &mut out);
         assert!(!pace.sits[0] && (pace.delta[0] - 4.0 * STEP).abs() < 1e-12);
+    }
+
+    #[test]
+    fn what_a_game_walked_is_not_walked_again() {
+        let (world, monsters) = world(&[Some(2)]);
+        let (mut pace, mut out) = (Pace::default(), Vec::new());
+        // It steps at 0 and sits 1 to 5, walked by a game at 3, 4 and 5.
+        for tick in 0..7 {
+            pace.choose(&world, &monsters, STEP, false, &mut out);
+            assert_eq!(pace.sits[0], tick % 6 != 0);
+            if (3..6).contains(&tick) {
+                pace.walked(0);
+            }
+        }
+        assert_eq!(pace.turns, [3], "steps 1 and 2, and this one");
+        assert_eq!(pace.steps(pace.delta[0]), 3);
     }
 }

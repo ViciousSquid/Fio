@@ -3,7 +3,9 @@
 //! what each frame would upload, and what the view filters leave behind.
 //! Ignored by default: run with
 //! `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
-//! `FIO_MAP`: another map than Office_1970s; `FIO_FRAMES`: how many (1,200).
+//! `FIO_MAP`: another map than Office_1970s; `FIO_FRAMES`: how many (1,200);
+//! `FIO_DISK=1`: the far cells of a Big World are kept on the disk, as the
+//! app keeps them.
 
 use fio_app::scene::{Scene, Uploads};
 use fio_app::shadow_maps::CasterPool;
@@ -11,6 +13,8 @@ use fio_editor::Editor;
 use fio_entities::EntityContext;
 use fio_physics::MoverRuntime;
 use fio_sim::input::{Keys, TickInput};
+use fio_sim::streaming::page_store::StoreOptions;
+use fio_sim::streaming::paging::PagingOptions;
 use fio_sim::PlaySession;
 use std::time::Instant;
 
@@ -87,6 +91,14 @@ fn play_frames() {
     let _ = (uploads(&mut scene), casters.take_uploads());
     let mut session =
         PlaySession::start_prepared(&mut ed.world, &root(), &mut ed.grid_prep).expect("Play");
+    if std::env::var_os("FIO_DISK").is_some() {
+        let store = StoreOptions {
+            dir: std::env::temp_dir().join("fio-scene-cost"),
+            ..Default::default()
+        };
+        let on = session.stream_from_disk(&ed.world, &PagingOptions { store, map: None });
+        println!("the far cells are on the disk: {on}");
+    }
     let mut drawn = scene.generation;
     let stops: Vec<[f64; 3]> = ed.world.things.pos.iter().map(|p| p.to_array()).collect();
     let frames: usize = std::env::var("FIO_FRAMES").map_or(1200, |v| v.parse().unwrap());

@@ -78,8 +78,13 @@ pub struct MonsterPhysics {
     steps: Option<u64>,
     /// The time since the last pass (`elapsed`).
     elapsed: f64,
-    /// `_seen`: (table generation, positions) at the last pass.
-    seen: Option<(u64, Vec<[f64; 3]>)>,
+    /// `_seen`: the monsters the last pass was about and where they were.
+    seen: Vec<(Handle, [f64; 3])>,
+    /// Every monster of the map at the last pass; empty when there is no
+    /// last pass to count from.
+    known: Vec<Handle>,
+    /// What this pass is about ([`MonsterAi::about`]).
+    about: Vec<Handle>,
     /// `_touching`: (body row, monster) pairs in contact at the last pass,
     /// sorted.
     touching: Vec<(usize, Handle)>,
@@ -146,7 +151,7 @@ impl MonsterPhysics {
         self.elapsed = Soma::FIXED_DT * last.map_or(1, |l| steps.saturating_sub(l).max(1)) as f64;
         self.idle = !any_monsters || !soma.has_bodies();
         if self.idle {
-            self.seen = None;
+            self.known.clear();
             self.touching.clear();
             // Sideways-shoved monsters still slide on.
             return !self.slides.is_empty();
@@ -170,7 +175,12 @@ impl MonsterPhysics {
         if self.idle {
             return;
         }
+        // Not the parked ones.
+        let mut about = std::mem::take(&mut self.about);
+        about.clear();
+        about.extend_from_slice(ai.about(monsters));
         {
+            let monsters = &about[..];
             let t = &mut ai.table;
             if monsters.len() != t.count || monsters != &t.monsters[..] {
                 t.gather(cx.world, monsters);
@@ -186,21 +196,36 @@ impl MonsterPhysics {
         }
         let n = ai.table.count;
         let t = &ai.table;
-        // How far each monster walked since the last pass.
+        // How far each monster walked since the last pass: none did, by
+        // Python's count, when a monster came or went. One parked or back
+        // since is no such thing: the others' walking goes on.
         self.step.clear();
-        match &self.seen {
-            Some((generation, before)) if *generation == t.generation => {
-                self.step.extend((0..n).map(|i| {
-                    let (p, b) = (t.pos[i], before[i]);
+        if self.known == monsters {
+            // (Both lists are in the map's order.)
+            let mut before = self.seen.iter();
+            self.step.extend((0..n).map(|i| {
+                let same = before.as_slice().first().is_some_and(|b| b.0 == about[i]);
+                let from = match same {
+                    true => before.next(),
+                    false => {
+                        let at = before.as_slice().iter().position(|b| b.0 == about[i]);
+                        at.and_then(|at| before.nth(at))
+                    }
+                };
+                from.map_or([0.0; 3], |(_, b)| {
+                    let p = t.pos[i];
                     [p[0] - b[0], p[1] - b[1], p[2] - b[2]]
-                }));
-            }
-            _ => self.step.resize(n, [0.0; 3]),
+                })
+            }));
+        } else {
+            self.step.resize(n, [0.0; 3]);
+            self.known.clear();
+            self.known.extend_from_slice(monsters);
         }
-        let mut seen = self.seen.take().map_or_else(Vec::new, |s| s.1);
-        seen.clear();
-        seen.extend_from_slice(&t.pos[..n]);
-        self.seen = Some((t.generation, seen));
+        self.seen.clear();
+        self.seen
+            .extend(about.iter().copied().zip(t.pos[..n].iter().copied()));
+        self.about = about;
         self.live.clear();
         self.live
             .extend((0..n).map(|i| !(t.dead[i] || t.hidden[i] || t.disabled[i])));
@@ -225,7 +250,8 @@ impl MonsterPhysics {
             } else {
                 det::hypot(s[0], s[2])
             };
-            self.live[i] && by > WALK_MIN && by < reach
+            // (One far away takes a long step now and then.)
+            self.live[i] && by > WALK_MIN && by < reach * ai.strides(i)
         }));
         let any_walked = self.walked.iter().any(|&w| w);
         let soma = &mut physics.soma;
@@ -288,7 +314,6 @@ impl MonsterPhysics {
                     continue;
                 }
                 let s = self.step[row];
-                // (One far away takes a long step now and then.)
                 let time = elapsed * ai.strides(row);
                 let mvel = [s[0] / time, s[1] / time, s[2] / time];
                 let (mass, flying, extent) =

@@ -1938,7 +1938,7 @@ impl Scene {
     }
 
     /// [`compact`](Self::compact) once more than half of what the pools
-    /// hold is retired: after every write that may retire spans.
+    /// hold is retired: after every sync, which may have retired spans.
     fn tidy(&mut self) {
         let (retired, len) = self.pools.retired_and_len();
         if retired > 4096 && retired * 2 > len {

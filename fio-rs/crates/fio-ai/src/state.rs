@@ -3,6 +3,8 @@
 //! The Python keeps a plain dict (savegames store it); a key that is absent
 //! there is a `None`/empty field here. Field names follow the dict keys.
 
+use crate::constants::{MONSTER_SIDESTEP_AFTER, MONSTER_SIDESTEP_TICKS};
+
 /// What an investigation is about (`monster_alert` kinds).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -31,7 +33,10 @@ impl Kind {
     }
     /// `NOTICED_KINDS`: start with the 'alert' phase.
     pub fn noticed(self) -> bool {
-        matches!(self, Kind::Heard | Kind::Shout | Kind::Body | Kind::Hurt | Kind::Death | Kind::Shot)
+        matches!(
+            self,
+            Kind::Heard | Kind::Shout | Kind::Body | Kind::Hurt | Kind::Death | Kind::Shot
+        )
     }
     /// `AWAKE_KINDS`: a sleeping monster never notices these.
     pub fn awake_only(self) -> bool {
@@ -130,6 +135,18 @@ pub struct StuckRec {
     pub sidestep: i64,
     pub side: i64,
     pub dist: f64,
+}
+
+impl StuckRec {
+    /// Held where it is for `turns` steps' time: long enough, and it goes
+    /// round.
+    pub fn blocked(&mut self, turns: i64) {
+        self.ticks += turns;
+        if self.ticks >= MONSTER_SIDESTEP_AFTER {
+            self.ticks = 0;
+            self.sidestep = MONSTER_SIDESTEP_TICKS;
+        }
+    }
 }
 
 /// `state['chasing']`.
@@ -243,7 +260,11 @@ impl MonsterState {
 
     /// `_certain(st)`: its target in sight, or hunting a glance.
     pub fn certain(&self) -> bool {
-        self.in_sight || self.investigation.as_ref().is_some_and(|i| i.phase == Phase::Hunt)
+        self.in_sight
+            || self
+                .investigation
+                .as_ref()
+                .is_some_and(|i| i.phase == Phase::Hunt)
     }
 
     /// `seen_icon` truthy.

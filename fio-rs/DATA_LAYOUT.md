@@ -57,7 +57,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_world::journal` | which slots changed, and how | an append-only log, one cursor a reader | every derived store | keep; trimming fixed |
 | `fio_sim::writes::WriteLog` | what Play wrote and what was there before | a map from object to its changed keys | Stop, saves | keep; typed and bulk paths added |
 | `fio_sim::entity_table` | what the renderer draws of each thing | dense columns for filters, one 32-byte row for sprites, `matrix` alone, shared `Look`s | sprites, models, lights | **changed** |
-| `fio_sim::brush_table` | where each brush is now | one `Row` a brush | scene, debug tables | **changed** |
+| `fio_sim::brush_table` | where each brush is now | one `Row` a brush | debug tables, the parity harness (shadows resolve a row by the same rule) | **changed** |
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
@@ -132,7 +132,8 @@ hidden them:
 * **A brush an input hid stayed solid to loose bodies** until some *thing* came
   or went and had the grid filed again. It now leaves the grid when the tick
   ends, as in Python (`SpatialGrid::read_change`); one the streaming parked
-  stays filed.
+  stays filed. The same goes for a solid that a game's code makes a trigger,
+  fog or water, or a clip brush that lets others through.
 * **A hidden monster's shot was taken down without telling anyone**
   (`is_shooting` removed from the record in place), so its picture could go on
   shooting. The removal goes through the World now.
@@ -216,9 +217,11 @@ changed uploads nothing. Two faults were found around them, and one gap:
 * **The Scene could not tell "shown again" from "changed"** (fixed). Streaming
   hides and shows a cell's brushes by three flags in their records, and each
   one's geometry was solved again on the main thread, up to 6,601 brushes in a
-  frame. `BrushStore::content` now moves with every write *but* those of live
-  flags, and a hidden brush keeps its item for when it shows. What must be
-  derived is derived on every core once there are 64 of them.
+  frame. `BrushStore::content` now moves with every write *but* the streaming's of
+  those flags, and a brush it hides keeps its item for when it shows. (One
+  hidden by an input or in the editor is derived again when shown, and so is
+  one whose record has been on the disk: its item goes with the record.) What
+  must be derived is derived on every core once there are 64 of them.
 * **Retired spans were never used again** (fixed). A brush hidden and shown
   got a new span at the end, so the pools grew until more than half was
   retired, and then all ten pools were laid out and uploaded again. Most brushes
@@ -293,7 +296,7 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
    compaction from the others'. Measure on a real card first.
 3. **Streaming's flags as columns.** Switching cells is what is left of the
    worst ticks, and it is record writes: `hidden`, `disabled`, `bw_active` and
-   three parking keys on each object, logged for Stop. A typed "live" column
+   one parking key a brush and three a thing, logged for Stop. A typed "live" column
    that readers ask instead would make it a few bytes an object. It reaches
    every reader of `hidden`, in the simulation and out of it, and the trace
    format, so it is a project of its own.
@@ -317,7 +320,7 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
   from several stores at once and is slow for it. It would put the lossless
   record, the session's log and the renderer's rows under one lifetime.
 * **Bodies as one struct each.** See above.
-* **Dropping the 2D pools in Play.** They cost memory (about 8 MB with their
+* **Dropping the 2D pools in Play.** They cost memory (about 17 MB with their
   items) but nothing a frame, and the editor's 2D views stay live in Play.
 * **Cell switching always in bulk.** Slower on one core by about a fifth; kept
   for several cores only.

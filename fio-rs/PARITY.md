@@ -537,17 +537,19 @@ monster is near and nothing here applies.
 | dormant (parked) | read every step, found hidden, left | not read at all |
 
 * A monster that sits a step out gets its time with the next: it walks as far,
-  falls as long and shoots as often. It is still seen, heard and shot at, and
-  one that comes near steps at once. Because its steps are longer, where an
-  active or distant monster stands can differ from Python's by one step (6 or
-  18 units of walking).
+  falls as long, and gives up on a way that is blocked after as long. It is
+  still seen, heard and shot at, and one that comes near steps at once.
+  Because its steps are longer, where an active or distant monster stands can
+  differ from Python's by a step (6 or 18 units of walking), by more once it
+  has had something to go round, and it shoots on its own steps: a distant one
+  every 1.6 s where a near one does every 1.5.
 * Python paces monsters only under an overhead camera, the ones off the
   screen, five steps a second. That is not ported apart: under an overhead
   camera the tiers themselves are fitted to the screen.
 * Which monster steps when follows from its place in the map and the count of
   steps, so play is the same on any number of cores and with the far cells on
-  the disk. The time a monster is owed (at most a fifth of a second) is not in
-  a save.
+  the disk. The time a monster is owed (at most a fifth of a second) and whose
+  turn it is are not in a save: after a load they start from nothing.
 * A parked monster shown by the map stays where it is until its cell is in.
 * The trace fixtures are compared with every resident monster stepping every
   time (`MonsterAi::same_pace`), and are then Python's still.
