@@ -1811,7 +1811,7 @@ impl Scene {
         );
         let motion = session.map(|s| &s.motion);
         self.placed.place(motion);
-        self.place_lights(motion);
+        self.place_lights(world, session);
         self.sync_probes(world);
         self.things_full = false;
         self.thing_changes.clear();
@@ -2118,27 +2118,29 @@ impl Scene {
     }
 
     /// The Lights that move (on a path, on a mover, with an actor) shine from
-    /// where [`fio_sim::motion`] has them, and those that have come from
-    /// where they are.
-    fn place_lights(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+    /// where [`fio_sim::motion`] has them, those on their way to another
+    /// colour in what they have come to ([`fio_sim::colour_fades`]), and those
+    /// that have come from where they are, as they are.
+    fn place_lights(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         let mut was = std::mem::take(&mut self.lights_placed);
         let mut changed = false;
-        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
-            let Some(&now) = self.lights.get(h.slot) else {
+        for (h, d) in session.into_iter().flat_map(|s| s.motion.things()) {
+            changed |= self.draw_light(&mut was, h.slot, |row| {
+                for k in 0..3 {
+                    row[k] += d.shift[k] as f32;
+                    row[8 + k] += d.shift[k] as f32;
+                }
+            });
+        }
+        for (h, from, part) in session.into_iter().flat_map(|s| s.colour_fades()) {
+            if world.things.row(h).is_none() {
                 continue;
-            };
-            // (One read again since is where it is already.)
-            let of = match was.remove(&h.slot) {
-                Some((drawn, of)) if drawn == now.row => of,
-                _ => now,
-            };
-            let mut row = of.row;
-            for k in 0..3 {
-                row[k] += d.shift[k] as f32;
-                row[8 + k] += d.shift[k] as f32;
             }
-            changed |= self.lights.set(h.slot, Some((row, of.shadow, of.lamp)));
-            self.lights_placed.insert(h.slot, (row, of));
+            changed |= self.draw_light(&mut was, h.slot, |row| {
+                for k in 0..3 {
+                    row[4 + k] = from[k] + (row[4 + k] - from[k]) * part;
+                }
+            });
         }
         for (slot, (drawn, of)) in was {
             if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
@@ -2146,6 +2148,31 @@ impl Scene {
             }
         }
         self.lights_version += u64::from(changed);
+    }
+
+    /// Draw the light in `slot` as `how` makes its row, on top of what this
+    /// frame has made of it already; `was`: the last frame's
+    /// [`Scene::lights_placed`]. Returns whether it is drawn otherwise.
+    fn draw_light(
+        &mut self,
+        was: &mut BTreeMap<u32, (LightRow, crate::light_table::Light)>,
+        slot: u32,
+        how: impl FnOnce(&mut LightRow),
+    ) -> bool {
+        let Some(&now) = self.lights.get(slot) else {
+            return false;
+        };
+        let (mut row, of) = match self.lights_placed.get(&slot) {
+            Some(&placed) => placed,
+            // (One read again since is as it is already.)
+            None => match was.remove(&slot) {
+                Some((drawn, of)) if drawn == now.row => (of.row, of),
+                _ => (now.row, now),
+            },
+        };
+        how(&mut row);
+        self.lights_placed.insert(slot, (row, of));
+        self.lights.set(slot, Some((row, of.shadow, of.lamp)))
     }
 
     /// Play's portals for this frame (`EntityTable`'s portal columns):

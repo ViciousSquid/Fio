@@ -164,6 +164,8 @@ pub struct GameState {
     /// Bodies to wake before the next physics step (`_wake_physics_body`,
     /// the `Wake` input).
     pub bodies_woken: Vec<Handle>,
+    /// The Lights on their way to another colour, as they are drawn.
+    pub colour_fades: crate::colour_fades::ColourFades,
     /// The Rotate animations of the session's model Props
     /// (`prop_runtime.rotations`).
     pub rotations: crate::model_rotate::Rotations,
@@ -639,6 +641,11 @@ impl<'a> IoHost for Host<'a> {
     fn written_timers(&mut self, out: &mut Vec<EntityRef>) -> bool {
         let watch = &mut self.state.watch;
         watch.timers(self.world, self.index, self.writes, out)
+    }
+    fn light_colour_was(&mut self, e: EntityRef, had: [f32; 3]) {
+        if let Some(h) = self.index.thing_handle(e) {
+            self.state.colour_fades.begin(h, had);
+        }
     }
     fn wake_physics_body(&mut self, e: EntityRef) {
         if let Some(h) = self.index.thing_handle(e) {

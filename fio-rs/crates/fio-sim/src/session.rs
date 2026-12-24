@@ -1941,6 +1941,7 @@ impl PlaySession {
                 Some(&self.gameplay.state.gravity),
             );
             self.ticks += 1;
+            self.gameplay.state.colour_fades.step();
             self.clock += TICK_DT;
             self.explosions
                 .effects
@@ -1983,6 +1984,7 @@ impl PlaySession {
         self.players.act_as(0);
         self.keep_players_in_world();
         self.ticks += 1;
+        self.gameplay.state.colour_fades.step();
         self.clock += TICK_DT;
         for p in self.players.iter_mut().filter(|p| !p.vitals.dead) {
             let state = &mut self.gameplay.state;
@@ -3191,6 +3193,13 @@ impl PlaySession {
     /// The unspent part of a tick, 0 to 1.
     pub(crate) fn tick_part(&self) -> f64 {
         (self.accumulator / TICK_DT).clamp(0.0, 1.0)
+    }
+
+    /// The Lights on their way to another colour this frame: the colour each
+    /// had, and how far it is from there to its own (`colour_fades`).
+    pub fn colour_fades(&self) -> impl Iterator<Item = (Handle, [f32; 3], f32)> + '_ {
+        let part = self.tick_part() as f32;
+        self.gameplay.state.colour_fades.drawn(part)
     }
 
     /// Whether this frame had more ticks due than it may run: the time left

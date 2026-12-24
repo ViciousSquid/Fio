@@ -552,3 +552,54 @@ fn a_gap_and_rows_numbered_anew_break_no_step() {
         "{anew} {gaps} {passed}"
     );
 }
+
+/// `SetColor` on a Light: the new colour is the map's at once, and comes in
+/// the picture over 0.3 seconds, also on a light that moves.
+#[test]
+fn a_light_fades_into_the_colour_it_is_set_to() {
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"id":"floor","pos":[0,-8,0],"size":[8192,16,8192]}},{}],"things":[
+        {{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","primary":true}}}},
+        {{"type":"light","pos":[600,80,0],"properties":{{"id":"rider","name":"rider","colour":[255,0,0],"parent_mover":"lift"}}}},
+        {{"type":"light","pos":[0,80,200],"properties":{{"id":"lamp","name":"lamp","colour":[255,0,0]}}}}]}}"#,
+        brush("lift", 600.0, ""),
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let mut scene = Scene::new();
+    s.fire_input(&mut w, "lift", "Open", "");
+    let ids = ["lamp", "rider"].map(|id| (id, thing(&w, id)));
+    let mut colours = |s: &mut PlaySession, w: &mut World| {
+        s.place_things(w);
+        scene.sync(w, &[]);
+        scene.sync_entities(w, Some(&*s), [0.0; 3]);
+        ids.map(|(_, h)| {
+            let row = scene.lights.get(h.slot).expect("lit").row;
+            [row[4], row[5], row[6]]
+        })
+    };
+    s.tick(&mut w, Held::default());
+    assert_eq!(colours(&mut s, &mut w), [[1.0, 0.0, 0.0]; 2]);
+    for (id, h) in ids {
+        s.fire_input(&mut w, id, "SetColor", "0 0 255");
+        let row = w.things.row(h).unwrap();
+        let now = w.things.props[row].get("colour");
+        assert_eq!(now, Some(&fio_json::parse("[0,0,255]").unwrap()));
+    }
+    let mut last = 0.0;
+    for tick in 0..=18 {
+        let [lamp, rider] = colours(&mut s, &mut w);
+        assert_eq!(lamp, rider, "one that moves fades the same");
+        let blue = tick as f32 / 18.0;
+        assert!((lamp[2] - blue).abs() < 1e-5, "{lamp:?} after {tick} ticks");
+        assert!(
+            (lamp[0] - (1.0 - blue)).abs() < 1e-5,
+            "{lamp:?} after {tick} ticks"
+        );
+        assert!(tick == 0 || lamp[2] > last);
+        last = lamp[2];
+        s.tick(&mut w, Held::default());
+    }
+    assert_eq!(s.colour_fades().count(), 0);
+    assert_eq!(colours(&mut s, &mut w), [[0.0, 0.0, 1.0]; 2]);
+}
