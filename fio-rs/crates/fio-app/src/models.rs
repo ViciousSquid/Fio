@@ -386,9 +386,8 @@ fn loader(
             fio_par::map_owned(files, 1, |(id, file)| {
                 let mesh = file.and_then(|file| {
                     let lock = || readers.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut assets = lock()
-                        .pop()
-                        .unwrap_or_else(|| fio_sim::assets::Assets::new(&root));
+                    let kept = lock().pop();
+                    let mut assets = kept.unwrap_or_else(|| fio_sim::assets::Assets::new(&root));
                     let mesh = load_file(&mut assets, &file);
                     lock().push(assets);
                     mesh
