@@ -2,6 +2,7 @@
 //! in memory or on the disk (`fio_sim::streaming::paging`), after the ticks'
 //! changes and from a scene built anew.
 
+use fio_app::mapview::Vertex;
 use fio_app::scene::Scene;
 use fio_editor::Editor;
 use fio_entities::EntityContext;
@@ -69,7 +70,7 @@ fn same(at: &str, a: &Side, b: &Side, x: &Scene, y: &Scene) {
     // The same triangles, wherever in the tables they lie: a brush hidden in
     // memory keeps its place there, and one gone to the disk gives it up.
     let bits = |s: &Scene| -> Vec<Vec<u32>> {
-        let bits = |t: &[_; 3]| t.iter().flatten().map(|f: &f32| f.to_bits()).collect();
+        let bits = |t: &[Vertex; 3]| t.iter().flatten().map(|f| f.to_bits()).collect();
         let mut all: Vec<Vec<u32>> = s.triangles().iter().map(bits).collect();
         all.sort_unstable();
         all
