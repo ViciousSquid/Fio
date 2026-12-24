@@ -18,6 +18,10 @@ Fio, so they are left out (see "Not measured").
   commands and the Play tick, `fio_sim::runner`), the renderer
   (`fio-app/src/render_thread.rs`), audio output, and two `fio_par` pools: the
   work pool (all cores) and the background pool (`fio-bg`, cores - 1).
+* A job given to the background pool must end by itself. A thread that waits
+  for the pool runs whatever job is queued, so one that loops until it is told
+  to stop (the screen lights' worker did) keeps a loader for good. Such a loop
+  has a thread of its own and asks the pool for one piece of work at a time.
 * In Play on a Big World map, `fio-paging` (`fio-sim::streaming::page_store`):
   writes parked objects' records to its file and reads them back, decoding on
   the background pool. The tick only sends and receives; what it needs and

@@ -63,7 +63,9 @@ map's tick is microseconds, and these changes do not show on it.
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
 | `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
-| `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
+| `gfx::GpuPool`, `CasterPool` (the brushes', the models') | the same on the graphics card | vertex buffers | the GPU | keep; the casters are patched from the logs, filed by ground square |
+| `fio_world::rowlog::RowLog` | which rows of a derived table were written, and when | an append-only list, whose length is the version | everything made from the table | **new** |
+| `fio_app::cells::Cells` | rows of a list by the ground square (512 units) they stand in | a map from square to rows | sprites, models, shadow casters | **new** |
 
 ### Why physics keeps its columns
 
@@ -161,7 +163,7 @@ them.
 | `Pool::data` | a mirror of the GPU's buffer | the item, coloured for the selection, placed by its runtime transform, or nulled by a filter | rewritten with the item |
 | `Span`, dirty ranges, retired spans | bookkeeping of the mirror | | |
 | `GpuPool` | the buffer drawn | `Pool::data` | dirty ranges |
-| `CasterPool` (CPU and GPU) | positions alone, for shadow maps | `Item::caster` | the caster's `Arc` |
+| `CasterPool` (CPU and GPU), one of brushes and one of models | positions alone, for shadow maps | `Item::caster`; the entity table's model rows | `Scene::caster_changes`, `EntityTable::changes_since`; the caster's `Arc` says whether a named one is another |
 | The collision grid's boxes and planes | derived, by the simulation | the same record | its own journal cursor |
 
 ### Where data is copied or transformed
@@ -270,6 +272,84 @@ lies where it lay, and not at the end beside the others (see "Left", 2).
 
 A filter put on and off ten times held 6,699,660 elements in the pools
 before, and 609,060, which is what it began with, after.
+
+## What a frame looks at
+
+Every stage of a frame, in Play and in the 3D view, in the order they run, by
+the rule "No reaching back" (ARCHITECTURE.md). *Row* is a row of a dense table,
+*record* a look into a thing's or a brush's `Map`. The stages have the names
+`fio_prof::count` counts them under.
+
+The counts are held by a test, `frame_count_tests.rs`: `Office_1970s` with a
+few fittings it lacks, and the same with a second office 40,000 units off, in
+the editor and in Play, in Classic and Advanced, while nothing moves, while the
+camera does, and while one prop, light, monster or brush does. No stage may
+count more on the larger map unless `UNMENDED` lists it with a reason, and one
+listed that no longer grows fails the test too, so the list only shrinks.
+Counting costs nothing in a release build.
+
+| Stage | Goes over, each frame | Records | Told by |
+|---|---|---|---|
+| play cameras, sound, navigation shown | the players; the sounds the ticks queued | none | |
+| hud | what is on screen | **each Logic Timer's** (unmended) | |
+| editor streaming | the cells near the camera; the edited slots | the edited ones | the journal |
+| scene | the slots written | those, once each | the journal, `BrushStore::content` |
+| brush poses | in Play, once anything is written: **every brush** (unmended) | none | |
+| terrain | the chunks about the eye | none | the terrain's version |
+| portals | **the simulation's list of portals**, a row each (unmended) | a portal's look, when it was written | the entity table's log |
+| mirrors | the mirrors not parked | none | the scene's items |
+| entity table | the slots written, those animating, **the Rotates** (unmended) | the slots written | the journal; the ticks' lists |
+| placed decals | the picked | those written | the journal |
+| pickup lights | the lit slots and lit pickups | none | the table's log |
+| sprites | the rows written; with the eye moved, the squares within the view distance; the walkers | none | the table's log |
+| models (scene) | the rows written | none | the table's log |
+| probes | the rows written | those of probes | the table's log |
+| marks, aids | the marks written; **the links, all, when an end moves** (unmended) | the ends written | the journal |
+| effects | the Effects not parked | those written | the table's log |
+| gui screens | the screens; of values, those of near or light-giving faces | a face's, when stale or bound to a value that changes by itself | the journal, the state's version |
+| gui pictures made | as many as there is time for | none | the screens' stamps |
+| uploads and lights | dirty ranges; the lit slots | none | the pools' dirty ranges, `lights_version` |
+| shadow maps | the casters written; for a light that is due, the squares it reaches | none | `Scene::caster_changes`, the table's log |
+| sky light | the standing casters, **when one of them changed** (unmended; on its own thread) | none | `Scene::standing_version` |
+| aux lights | the emissive faces and films in view, when one changed | none | their versions |
+| models | the runs; the instances in the squares within the view distance | none | the plan's version |
+| draw | passes and runs; **the reflection probes** (unmended) | none | |
+
+**What bounds the culling.** It reads boxes by its nature; what matters is
+which.
+
+* *Brushes*: on the graphics card, by chunks of 64 triangles. The processor
+  does nothing for each. A parked brush has no triangles in the pool.
+* *Models*: the instances of the live rows only (not parked, not hidden, with
+  a model), filed by ground square; a frame tests the spheres of the squares
+  within the view distance.
+* *Sprites*: the same squares, from the distance the view *asks* for, which the
+  view may shorten and never lengthens. Parked things are in no square.
+* *Shadows*: a light tests the casters of the squares it reaches, and the few
+  wide ones that are in no square.
+* *Openness* (Advanced's `sky_share`) is the exception: it reads the box of every caster
+  not parked while the camera moves.
+
+**Checked against a rebuild.** Debug builds hold what is kept by patches to
+what the whole gives, every 97th frame (`Scene::check_tables`,
+`CasterPool::check`), and `fio-app/tests/frame_tables.rs` does so after each of
+600 steps of random edits.
+
+**Counted**, Advanced: rows, records' keys and handles looked at in one frame,
+the dearest of four alike. Debug assertions on, in a cloud container with
+software graphics; in brackets the map with a second office.
+
+| Frame | Before | After |
+|---|---|---|
+| Editor, nothing moves | 56,669 (88,212) | 6,912 (6,913) |
+| Editor, a prop moves | 161,497 (281,423) | 7,053 (7,054) |
+| Editor, a light moves | 191,833 (338,062) | 17,517 (23,481) |
+| Play, nothing moves | 38,188 (51,050) | 8,581 (8,612) |
+| Play, a prop moves | 153,495 (264,833) | 18,313 (28,028) |
+| Play, a light moves | 181,746 (329,516) | 25,532 (41,169) |
+
+What still grows is in `UNMENDED`: in Play mostly `sync_brush_poses`, and with a
+light the links' marks.
 
 ## The stash of parked bodies
 
