@@ -91,6 +91,16 @@ mod on {
         });
     }
 
+    /// The stage before, when anything is counted.
+    pub fn within(name: &'static str) -> Option<&'static str> {
+        if !ON.get() {
+            return None;
+        }
+        let was = SEEN.with_borrow(|s| s[NOW.get()].0);
+        stage(name);
+        Some(was)
+    }
+
     pub fn begin() {
         SEEN.with_borrow_mut(|s| *s = vec![("", Looked::default())]);
         NOW.set(0);
@@ -117,6 +127,32 @@ mod on {
 pub fn stage(_name: &'static str) {
     #[cfg(debug_assertions)]
     on::stage(_name);
+}
+
+/// What is looked at while this is held is its stage's; then it is again that
+/// of the stage before.
+#[must_use]
+pub struct Within {
+    #[cfg(debug_assertions)]
+    was: Option<&'static str>,
+}
+
+/// [`stage`] until the guard goes: for stages within one another (a frame's).
+#[inline(always)]
+pub fn within(_name: &'static str) -> Within {
+    Within {
+        #[cfg(debug_assertions)]
+        was: on::within(_name),
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Drop for Within {
+    fn drop(&mut self) {
+        if let Some(was) = self.was {
+            on::stage(was);
+        }
+    }
 }
 
 /// `n` rows are gone over.
@@ -167,4 +203,27 @@ pub fn take() -> Vec<(&'static str, Looked)> {
     return on::take();
     #[cfg(not(debug_assertions))]
     Vec::new()
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stage_within_another_gives_it_back() {
+        begin();
+        stage("a");
+        {
+            let _b = within("b");
+            rows(2);
+            let _c = within("c");
+            rows(3);
+        }
+        rows(1);
+        let seen: Vec<_> = take().into_iter().map(|(n, l)| (n, l.rows)).collect();
+        assert_eq!(seen, [("a", 1), ("b", 2), ("c", 3)]);
+        // Not counting: nothing is kept, and nothing is given back.
+        drop(within("d"));
+        assert!(take().is_empty());
+    }
 }
