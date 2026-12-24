@@ -431,15 +431,24 @@ impl Monsters {
             let Some(r) = world.things.row(h) else {
                 continue;
             };
-            let before = world.things.props[r].clone();
-            for key in ["is_shooting", "alert_icon", "_vel_y", "dead"] {
+            const RUNTIME: [&str; 4] = ["is_shooting", "alert_icon", "_vel_y", "dead"];
+            let before = &world.things.props[r];
+            let triggered = before.get("triggered").is_some_and(Value::truthy);
+            let wake_sight = before.get("wake_on_sight").map_or(true, Value::truthy);
+            let awake = Value::Bool(!(triggered || wake_sight));
+            // One that is as it is to be already, as after a Stop: nothing.
+            if before.get("awake") == Some(&awake)
+                && !RUNTIME.iter().any(|key| before.contains_key(key))
+            {
+                continue;
+            }
+            let before = before.clone();
+            for key in RUNTIME {
                 if before.contains_key(key) {
                     world.remove_thing_property(h, key);
                 }
             }
-            let triggered = before.get("triggered").is_some_and(Value::truthy);
-            let wake_sight = before.get("wake_on_sight").map_or(true, Value::truthy);
-            world.set_thing_property(h, "awake", Value::Bool(!(triggered || wake_sight)));
+            world.set_thing_property(h, "awake", awake);
             log.record_direct(world, ObjectRef::Thing(h), &before, false);
         }
         let mut m = Monsters {

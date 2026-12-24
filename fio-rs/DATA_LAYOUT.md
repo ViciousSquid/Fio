@@ -172,9 +172,15 @@ on purpose.
 16. **A brush hidden, shown or moved is put in its place in the grid**
     (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
     which entries were made anew. More than sixteen, or anything but a solid
-    that never moves, and all are filed as before.
+    that never moves, and all are filed as before; so they are, once, for the
+    first brush after scenery was added on a Big World's approach (number 18).
 17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
     mover of the map.
+18. **What a Big World has yet to make waits in lists by cell**
+    (`fio-sim/src/approach.rs`): physics bodies, and scenery whose collision
+    comes from its model. The cells in reach are looked up when a player
+    crosses a border; what else came in is the streaming's own list
+    (`Streaming::take_entered`). Nothing goes over what waits elsewhere.
 
 Numbers 14 to 17 leave play as it was to the last bit. Each kept column and
 list has one writer, and is compared with one made from the records: in every

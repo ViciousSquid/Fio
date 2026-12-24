@@ -231,7 +231,13 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   activation radius of the player are activated; objects spanning several cells
   are reference counted. Afterwards a tick costs one cell comparison until the player
   crosses a cell border; a crossing costs the cells entering and leaving the
-  radius and the objects in them. Parked is a flag of the object's column
+  radius and the objects in them. What is parked at the start is not set up
+  either (`fio-sim/src/approach.rs`): physics bodies, and the collision of
+  scenery that is made from its model's file, wait in lists by cell and are
+  made as a player (or a cutscene's camera) comes near, a few a tick, before
+  their cell is switched on; what is brought in some other way (a portal's far
+  side, a thing put beside the player) is made on that tick. Which are made in
+  a tick follows from where everything is, never from time taken. Parked is a flag of the object's column
   (`World::park_brushes`, `park_things`; `BrushStore::hidden`,
   `ThingStore::is_off` say what comes of it), and its cell's tier (near,
   active, distant, dormant) is a column too: no record is written, so a

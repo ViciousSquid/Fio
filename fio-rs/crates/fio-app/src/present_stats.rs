@@ -25,6 +25,55 @@ pub struct Frame {
 #[derive(Default)]
 pub struct PresentStats {
     frames: VecDeque<Frame>,
+    rate: Rate,
+}
+
+/// The one count behind every FPS that Fio shows: frames that reached the
+/// window, by when they did. Not frames begun, nor how often the UI was laid
+/// out: the window may refuse a frame, and one frame may lay it out twice.
+#[derive(Default)]
+struct Rate {
+    /// When the first was presented.
+    first: Option<f64>,
+    /// Those of the last second, and the one before them.
+    at: VecDeque<f64>,
+    /// The number as shown, and since when.
+    shown: Option<(f64, f64)>,
+}
+
+/// How long a number shown stays, to be read: five a second.
+const REFRESH: f64 = 0.2;
+
+impl Rate {
+    fn presented(&mut self, at: f64) {
+        self.first.get_or_insert(at);
+        self.at.push_back(at);
+        while self.at.get(1).is_some_and(|&t| t <= at - 1.0) {
+            self.at.pop_front();
+        }
+        if self.shown.is_none_or(|(_, since)| at - since >= REFRESH) {
+            self.shown = Some((self.fps(), at));
+        }
+    }
+
+    /// Frames presented in the second up to the last one. In the first second
+    /// there was, and where a frame takes longer than one, by the time between.
+    fn fps(&self) -> f64 {
+        let (Some(first), Some(&last)) = (self.first, self.at.back()) else {
+            return 0.0;
+        };
+        let within = self.at.iter().filter(|&&t| t > last - 1.0).count();
+        let (gaps, time) = match within {
+            _ if last - first < 1.0 => (within - 1, last - first),
+            1 => (1, last - self.at[0]),
+            n => return n as f64,
+        };
+        if time > 0.0 {
+            gaps as f64 / time
+        } else {
+            0.0
+        }
+    }
 }
 
 /// `_pct(values, q)`: of sorted values; 0 of none.
@@ -42,6 +91,18 @@ impl PresentStats {
             self.frames.pop_front();
         }
         self.frames.push_back(f);
+        self.rate.presented(f.at);
+    }
+
+    /// Frames shown in the last second.
+    pub fn fps(&self) -> f64 {
+        self.rate.fps()
+    }
+
+    /// That number as the FPS counter and the System Monitor show it: taken
+    /// anew five times a second, so that it can be read.
+    pub fn fps_shown(&self) -> f64 {
+        self.rate.shown.map_or(0.0, |(fps, _)| fps)
     }
 
     pub fn clear(&mut self) {
@@ -62,8 +123,17 @@ impl PresentStats {
         let mut gaps: Vec<f64> = pairs().map(|(a, b)| (b.at - a.at) * 1000.0).collect();
         gaps.sort_by(f64::total_cmp);
         let median = pct(&gaps, 0.5);
-        let doubled = gaps.iter().filter(|g| median > 0.0 && **g > 1.5 * median).count();
-        let fps = if median > 0.0 { 1000.0 / median } else { 0.0 };
+        let doubled = gaps
+            .iter()
+            .filter(|g| median > 0.0 && **g > 1.5 * median)
+            .count();
+        // Of all that are kept: their number by the time they took.
+        let time = self.frames[self.frames.len() - 1].at - self.frames[0].at;
+        let fps = if time > 0.0 {
+            (self.frames.len() - 1) as f64 / time
+        } else {
+            0.0
+        };
         // Play's ticks between frames: the same one shown twice, or passed by.
         let (mut same, mut skipped) = (0u64, 0u64);
         for (a, b) in pairs().filter(|(a, b)| a.serial > 0 && b.serial > 0) {
@@ -72,7 +142,11 @@ impl PresentStats {
                 n => skipped += n - 1,
             }
         }
-        let (render, present, latency) = (sorted(&|f| f.render_ms), sorted(&|f| f.present_ms), sorted(&|f| f.latency_ms));
+        let (render, present, latency) = (
+            sorted(&|f| f.render_ms),
+            sorted(&|f| f.present_ms),
+            sorted(&|f| f.latency_ms),
+        );
         format!(
             "{name:<6}  {:4} frames  {fps:5.1} fps  interval p50 {median:.2} p99 {:.2} ms  doubled {doubled}  render {:.2} ms  present p50 {:.2} p95 {:.2} ms  latency p50 {:.2} ms  duplicates {same}  skipped {skipped}",
             self.frames.len(),
@@ -94,17 +168,73 @@ mod tests {
         let mut s = PresentStats::default();
         assert_eq!(s.report("window"), "window  no frames recorded");
         for (at, serial) in [(0.0, 1), (0.01, 1), (0.02, 2), (0.05, 5)] {
-            s.record(Frame { at, render_ms: 4.0, present_ms: 1.0, latency_ms: 8.0, serial });
+            s.record(Frame {
+                at,
+                render_ms: 4.0,
+                present_ms: 1.0,
+                latency_ms: 8.0,
+                serial,
+            });
         }
         assert_eq!(
             s.report("window"),
-            "window     4 frames  100.0 fps  interval p50 10.00 p99 30.00 ms  doubled 1  render 4.00 ms  present p50 1.00 p95 1.00 ms  latency p50 8.00 ms  duplicates 1  skipped 2"
+            "window     4 frames   60.0 fps  interval p50 10.00 p99 30.00 ms  doubled 1  render 4.00 ms  present p50 1.00 p95 1.00 ms  latency p50 8.00 ms  duplicates 1  skipped 2"
         );
         for i in 0..KEPT + 5 {
-            s.record(Frame { at: i as f64, ..Default::default() });
+            s.record(Frame {
+                at: i as f64,
+                ..Default::default()
+            });
         }
         assert!(s.report("window").contains("1200 frames"));
         s.clear();
         assert_eq!(s.report("window"), "window  no frames recorded");
+    }
+
+    /// The FPS is the number of frames presented, counted here anew: at an
+    /// even rate, an uneven one, through a stall, and over a thousand a second.
+    #[test]
+    fn the_fps_is_the_number_of_frames_presented() {
+        let even = |fps: f64, n: usize| (0..n).map(move |i| (i as f64 + 0.25) / fps);
+        let uneven = (0..900).scan(0.0, |t, i| {
+            *t += [0.004, 0.031, 0.0167, 0.009][i * 7 % 4];
+            Some(*t)
+        });
+        let stalled = even(144.0, 500).map(|t| if t > 2.0 { t + 0.7 } else { t });
+        let runs: [Vec<f64>; 5] = [
+            even(60.0, 400).collect(),
+            uneven.collect(),
+            stalled.collect(),
+            even(3000.0, 9000).collect(),
+            even(5.0, 30).collect(),
+        ];
+        for (run, times) in runs.iter().enumerate() {
+            let mut s = PresentStats::default();
+            for (i, &at) in times.iter().enumerate() {
+                let shown = s.fps_shown();
+                s.record(Frame {
+                    at,
+                    ..Default::default()
+                });
+                assert!(s.fps_shown() == shown || s.fps_shown() == s.fps());
+                if at - times[0] >= 1.0 {
+                    let counted = times[..=i].iter().filter(|&&t| t > at - 1.0).count();
+                    assert_eq!(s.fps(), counted as f64, "run {run}, frame {i}");
+                }
+            }
+        }
+        // Before a second has gone by, and with frames longer than one.
+        let mut s = PresentStats::default();
+        assert_eq!(s.fps(), 0.0);
+        for (at, fps) in [(5.0, 0.0), (5.1, 10.0), (5.2, 10.0), (7.7, 0.4), (9.7, 0.5)] {
+            s.record(Frame {
+                at,
+                ..Default::default()
+            });
+            assert!((s.fps() - fps).abs() < 1e-9, "{at}: {}", s.fps());
+        }
+        // `r_presentation reset` clears its own figures alone.
+        s.clear();
+        assert!(s.fps() > 0.0);
     }
 }

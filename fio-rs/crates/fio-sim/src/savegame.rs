@@ -1097,6 +1097,7 @@ impl PlaySession {
                 }
             }
         }
+        self.make_moved_bodies(world, &placed);
         self.restore_saved_placements(world, &placed);
         let live: HashMap<String, Handle> = world
             .brushes
