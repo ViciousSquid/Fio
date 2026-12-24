@@ -5,6 +5,7 @@
 use crate::editor::Editor;
 use crate::grid::ViewKind;
 use crate::pick;
+use fio_math::DVec3;
 use fio_world::ObjectRef;
 
 /// The base 2D tool (`MainWindow.tool_mode`).
@@ -66,7 +67,7 @@ impl Editor {
     ) -> Pressed {
         self.gesture = None;
         let tol = THING_PICK_PX / zoom.max(1e-6);
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let cands = {
             let mut idx = std::mem::take(&mut self.bounds);
             let c = pick::candidates_2d_indexed(
@@ -154,7 +155,7 @@ impl Editor {
         current: [f64; 2],
         enclosed: bool,
     ) -> Vec<ObjectRef> {
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let mut idx = std::mem::take(&mut self.bounds);
         let hits = pick::objects_in_rect_indexed(
             &self.world,
@@ -214,18 +215,34 @@ impl Editor {
         }
     }
 
+    /// The nearest object a world ray meets, of what the 3D view shows.
+    pub fn along(&mut self, o: DVec3, d: DVec3) -> Option<(ObjectRef, f64)> {
+        self.refresh_bounds();
+        pick::pick_ray_indexed(&self.world, &mut self.bounds, o, d, |o| {
+            self.view_hidden.contains(&o)
+        })
+    }
+
+    /// The face it meets first.
+    pub fn face_along(&mut self, o: DVec3, d: DVec3) -> Option<(fio_world::Handle, String)> {
+        self.refresh_bounds();
+        pick::pick_face_indexed(&self.world, &mut self.bounds, o, d, |o| {
+            self.view_hidden.contains(&o)
+        })
+    }
+
     /// The nearest object under the pixel `at` of the 3D view, and how far.
     pub fn nearest_3d(
         &mut self,
         cam: &crate::gizmo::Camera,
         at: [f64; 2],
     ) -> Option<(ObjectRef, f64)> {
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let (o, d) = cam.ray(at);
         let mut best: Option<(ObjectRef, f64)> = None;
         pick::ray_hits(
             &self.world,
-            &self.bounds,
+            &mut self.bounds,
             o,
             d,
             Some((cam, at)),
@@ -247,9 +264,9 @@ impl Editor {
         at: [f64; 2],
         cycle: bool,
     ) -> Option<ObjectRef> {
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let (o, d) = cam.ray(at);
-        let found = pick::drill_ray(&self.world, &self.bounds, o, d, Some((cam, at)), |o| {
+        let found = pick::drill_ray(&self.world, &mut self.bounds, o, d, Some((cam, at)), |o| {
             self.view_hidden.contains(&o)
         });
         if cycle {

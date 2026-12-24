@@ -310,7 +310,11 @@ impl Films {
             .is_some_and(|s| s.films.iter().any(waits))
     }
 
-    #[cfg(test)]
+    /// Whether nothing is on its way.
+    pub fn idle(&self) -> bool {
+        self.busy.is_empty() && !self.any_decoding()
+    }
+
     pub fn any_decoding(&self) -> bool {
         self.screens.keys().any(|k| self.decoding(k))
     }

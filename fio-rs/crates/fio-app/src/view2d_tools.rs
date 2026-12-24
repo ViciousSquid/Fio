@@ -78,6 +78,7 @@ impl App {
             || told.models.is_empty() && cache.wires.iter().any(Option::is_some);
         if self.ui.shapes_seen != seen || fresh {
             self.ui.shapes_seen = seen;
+            self.ed.shapes.version += 1;
             self.ed.shapes.icons.clone_from(icons);
             self.ed.shapes.models = cache
                 .paths()

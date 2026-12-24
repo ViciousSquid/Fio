@@ -16,9 +16,18 @@ use fio_app::placed_decals::FOLDER;
 use fio_editor::decal_edit::{self as de, Frame, HandleId};
 use fio_json::Map;
 use fio_math::DVec3;
+use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::Handle;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
+
+/// The entities drawn as a model, by slot, each with the radius of a ball
+/// about its place that holds it: read again when the journal names it.
+#[derive(Default)]
+struct ModelBalls {
+    cursor: Option<Cursor>,
+    radius: BTreeMap<u32, f64>,
+}
 
 /// A press on a selected decal in the 3D view, dragging the selection.
 struct Drag {
@@ -50,6 +59,8 @@ pub(crate) struct DecalTool {
     /// The image selected last, whose size the settings took.
     image: Option<String>,
     raise: bool,
+    /// What the surface under the cursor asks of the models on show.
+    models: ModelBalls,
     /// Model meshes' bounds, by path, for the surface under the cursor.
     bounds: HashMap<String, Option<([f64; 3], [f64; 3])>>,
 }
@@ -66,6 +77,7 @@ impl Default for DecalTool {
             panel: Run::default(),
             image: None,
             raise: false,
+            models: ModelBalls::default(),
             bounds: HashMap::new(),
         }
     }
@@ -214,54 +226,13 @@ impl App {
     /// looked for.
     fn model_surface(&mut self, o: DVec3, d: DVec3, within: f64) -> Option<(f64, DVec3)> {
         use fio_app::collision::Record;
-        let mut bounds = std::mem::take(&mut self.ui.decal.bounds);
-        let mut best: Option<(f64, DVec3)> = None;
-        for r in 0..self.ed.world.things.len() {
+        // (Of two as near, the earlier entity's.)
+        let mut best: Option<(f64, usize, DVec3)> = None;
+        self.follow_models();
+        let balls = std::mem::take(&mut self.ui.decal.models);
+        for (&slot, &radius) in &balls.radius {
             let t = &self.ed.world.things;
-            let p = &t.props[r];
-            let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
-            if !matches!(&*t.kind[r], "prop" | "propphysics") {
-                continue;
-            }
-            let path = text("model_path");
-            if path.is_empty()
-                || text("render_mode") == "billboard"
-                || t.hidden(r)
-                || self.scene.filtered.contains(&ObjectRef::Thing(t.handle(r)))
-            {
-                continue;
-            }
-            let local = match bounds.get(path) {
-                Some(b) => *b,
-                None => {
-                    let path = path.to_string();
-                    let b = self.models().model_mesh(&path).map(|mesh| {
-                        let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
-                        for v in &mesh.vertices {
-                            for k in 0..3 {
-                                b.0[k] = b.0[k].min(v[k]);
-                                b.1[k] = b.1[k].max(v[k]);
-                            }
-                        }
-                        b
-                    });
-                    *bounds.entry(path).or_insert(b)
-                }
-            };
-            let t = &self.ed.world.things;
-            let p = &t.props[r];
-            // A ball that holds the turned, scaled model.
-            let Some((lo, hi)) = local else { continue };
-            let scale = match p.get("scale") {
-                Some(Value::Array(a)) => a
-                    .iter()
-                    .filter_map(Value::as_f64)
-                    .fold(0.0, |m: f64, v| m.max(v.abs())),
-                Some(v) => v.as_f64().unwrap_or(1.0).abs(),
-                None => 1.0,
-            };
-            let far: f64 = (0..3).map(|k| lo[k].abs().max(hi[k].abs()).powi(2)).sum();
-            let radius = far.sqrt() * scale + 1.0;
+            let Some(r) = t.slot_row(slot) else { continue };
             let at = t.pos[r];
             if (at - o).length() > radius {
                 // Beside the ray, or behind what it has met.
@@ -271,6 +242,11 @@ impl App {
                     continue;
                 }
             }
+            let gone = self.scene.filtered.contains(&ObjectRef::Thing(t.handle(r)));
+            if t.hidden(r) || gone {
+                continue;
+            }
+            let p = &t.props[r];
             let (kind, pos) = (t.kind[r].to_string(), vec3(at));
             // As it is drawn: its own triangles, whatever it collides as.
             let mut p = p.clone();
@@ -285,15 +261,86 @@ impl App {
                     let [a, b, c] = c.map(|v| DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64));
                     if let Some(t) = fio_geometry::convex::ray_triangle(o, d, a, b, c, 1e-9) {
                         let n = (b - a).cross(c - a);
-                        if t > 0.0 && n.length() > 1e-12 && best.is_none_or(|(b, _)| t < b) {
-                            best = Some((t, n / n.length()));
+                        if t > 0.0
+                            && n.length() > 1e-12
+                            && best.is_none_or(|(b, row, _)| t < b || (t == b && r < row))
+                        {
+                            best = Some((t, r, n / n.length()));
                         }
                     }
                 }
             }
         }
-        self.ui.decal.bounds = bounds;
-        best
+        self.ui.decal.models = balls;
+        best.map(|(t, _, n)| (t, n))
+    }
+
+    /// Bring [`ModelBalls`] up to date with the World.
+    fn follow_models(&mut self) {
+        let w = &mut self.ed.world;
+        let known = self.ui.decal.models.cursor;
+        let known = known.filter(|&c| w.owns_thing_cursor(c));
+        let cursor = known.unwrap_or_else(|| w.subscribe_things(STATE));
+        let slots: Vec<u32> = match w.drain_things(cursor) {
+            Drained::Rows(rows) if known.is_some() => rows.into_iter().map(|r| r.0).collect(),
+            _ => {
+                self.ui.decal.models.radius.clear();
+                let t = &w.things;
+                (0..t.len()).map(|r| t.handle(r).slot).collect()
+            }
+        };
+        // (With records on the disk it is not all here: read whole each time.)
+        let whole = known.is_some() || w.away() == 0;
+        if !whole {
+            w.unsubscribe_things(cursor);
+        }
+        self.ui.decal.models.cursor = whole.then_some(cursor);
+        for slot in slots {
+            let row = self.ed.world.things.slot_row(slot);
+            match row.and_then(|r| self.model_radius(r)) {
+                Some(radius) => self.ui.decal.models.radius.insert(slot, radius),
+                None => self.ui.decal.models.radius.remove(&slot),
+            };
+        }
+    }
+
+    /// The radius of a ball that holds the turned, scaled model of the
+    /// entity in row `r`, if it is drawn as one.
+    fn model_radius(&mut self, r: usize) -> Option<f64> {
+        let t = &self.ed.world.things;
+        if !matches!(&*t.kind[r], "prop" | "propphysics") {
+            return None;
+        }
+        let p = &t.props[r];
+        let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
+        let path = text("model_path").to_string();
+        if path.is_empty() || text("render_mode") == "billboard" {
+            return None;
+        }
+        let scale = match p.get("scale") {
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(Value::as_f64)
+                .fold(0.0, |m: f64, v| m.max(v.abs())),
+            Some(v) => v.as_f64().unwrap_or(1.0).abs(),
+            None => 1.0,
+        };
+        if !self.ui.decal.bounds.contains_key(&path) {
+            let b = self.models().model_mesh(&path).map(|mesh| {
+                let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
+                for v in &mesh.vertices {
+                    for k in 0..3 {
+                        b.0[k] = b.0[k].min(v[k]);
+                        b.1[k] = b.1[k].max(v[k]);
+                    }
+                }
+                b
+            });
+            self.ui.decal.bounds.insert(path.clone(), b);
+        }
+        let (lo, hi) = self.ui.decal.bounds[&path]?;
+        let far: f64 = (0..3).map(|k| lo[k].abs().max(hi[k].abs()).powi(2)).sum();
+        Some(far.sqrt() * scale + 1.0)
     }
 
     // -- placing --------------------------------------------------------------

@@ -13,9 +13,10 @@
 //! functions, which the tests compare against.
 
 use crate::grid::ViewKind;
+use crate::marks::Shapes;
 use crate::pick::brush_bounds;
 use fio_math::DVec3;
-use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
+use fio_world::journal::{Cursor, Drained, ALL, STATE, VISIBILITY};
 use fio_world::{Handle, World};
 use std::collections::HashMap;
 
@@ -47,6 +48,10 @@ pub struct BoundsIndex {
     /// Dedupe stamps per slot for queries.
     stamp: Vec<u32>,
     stamp_now: u32,
+    /// By slot, how far from its place in the 2D views an entity can be hit
+    /// for its shape ([`crate::marks::reach`]); its icon's pixels come to that.
+    reach: Vec<f64>,
+    things: Option<(Cursor, (u64, usize))>,
     /// Slots recomputed by the last refresh (and in total).
     pub refreshed_last: usize,
     pub refreshed_total: usize,
@@ -98,6 +103,43 @@ impl BoundsIndex {
             },
         }
         self.refreshed_total += self.refreshed_last;
+    }
+
+    /// Bring what the entities reach up to date with `world` and the models
+    /// decoded.
+    pub fn refresh_things(&mut self, world: &mut World, shapes: &Shapes) {
+        let known = self.things.filter(|&(c, _)| world.owns_thing_cursor(c));
+        let cursor = known.map_or_else(|| world.subscribe_things(STATE), |k| k.0);
+        let drained = world.drain_things(cursor);
+        // (A model put in by hand counts too.)
+        let decoded = (shapes.version, shapes.models.len());
+        self.things = Some((cursor, decoded));
+        let t = &world.things;
+        let mut read = |slot: u32, r: usize| {
+            let s = slot as usize;
+            if self.reach.len() <= s {
+                self.reach.resize(s + 1, f64::INFINITY);
+            }
+            self.reach[s] = crate::marks::reach(&t.kind[r], &t.props[r], shapes);
+        };
+        match drained {
+            Drained::Rows(rows) if known.is_some_and(|k| k.1 == decoded) => {
+                for (slot, _) in rows {
+                    if let Some(r) = t.slot_row(slot) {
+                        read(slot, r);
+                    }
+                }
+            }
+            _ => (0..t.len()).for_each(|r| read(t.handle(r).slot, r)),
+        }
+    }
+
+    /// Whether a click at `d` from the place of the entity in `slot` may be
+    /// on it, `px` being a pixel in world units.
+    pub(crate) fn may_hit(&self, slot: u32, d: [f64; 2], px: f64) -> bool {
+        let reach = self.reach.get(slot as usize).copied();
+        let far = reach.unwrap_or(f64::INFINITY) * (1.0 + 1e-9) + crate::marks::REACH_PX * px;
+        d[0].abs() <= far && d[1].abs() <= far
     }
 
     fn rebuild(&mut self, world: &World) {

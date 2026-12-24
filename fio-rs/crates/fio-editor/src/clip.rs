@@ -169,11 +169,6 @@ impl Editor {
             return 0;
         }
         self.begin(if split { "Split" } else { "Clip" });
-        let mut taken = if split {
-            self.all_names()
-        } else {
-            Default::default()
-        };
         let mut pieces = Vec::new();
         let mut count = 0;
         for h in brushes {
@@ -213,7 +208,7 @@ impl Editor {
                     .and_then(Value::as_str)
                     .filter(|n| !n.is_empty())
                 {
-                    let n = Self::copy_name(n, &mut taken);
+                    let n = self.copy_name(n);
                     other.insert("name", Value::Str(n));
                 }
                 let row = self.world.brushes.row(h).unwrap() + 1;

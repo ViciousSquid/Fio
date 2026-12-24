@@ -257,6 +257,9 @@ pub struct GuiScreens {
     /// The screens with GIFs on them, and whether one in view plays.
     films: Films,
     pub animating: bool,
+    /// Where the editor last looked from, once nothing was left to do there:
+    /// until something changes there is nothing to look at.
+    settled: Option<([f64; 3], Option<[f64; 3]>, f64)>,
     /// Which showing of a full image each screen is at, and when it began.
     began: HashMap<PictureKey, (i64, f64)>,
     /// Pictures no screen shows any more, for the renderer to free.
@@ -277,6 +280,7 @@ impl GuiScreens {
         GuiScreens {
             films: Films::new(baker.sharing()),
             animating: false,
+            settled: None,
             began: HashMap::new(),
             eye2: None,
             brush_cursor: None,
@@ -695,6 +699,10 @@ impl GuiScreens {
                     .map(|r| r as &dyn fio_physics::MoverRuntime),
             )
         };
+        let place = (eye, self.eye2, near);
+        if !play && !changed && self.settled == Some(place) {
+            return;
+        }
         let world: &World = world;
         let clock = now;
         let board_eye = eye;
@@ -867,6 +875,7 @@ impl GuiScreens {
             baked_any = true;
         }
         self.animating = false;
+        let mut all_baked = true;
         for i in order {
             let w = &list[i];
             // A full image's GIF plays from when it was shown (or from when
@@ -912,6 +921,7 @@ impl GuiScreens {
                 continue;
             }
             if baked_any && started.elapsed() >= BAKE_BUDGET {
+                all_baked = false;
                 break;
             }
             let pictures = Arc::new(self.baker.pictures(&w.layout, &w.views, false));
@@ -1078,6 +1088,8 @@ impl GuiScreens {
             self.draws = draws;
             self.version += 1;
         }
+        let done = !play && all_baked && !self.animating && self.films.idle();
+        self.settled = done.then_some(place);
     }
 }
 

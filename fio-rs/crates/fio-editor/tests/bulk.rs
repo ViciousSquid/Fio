@@ -171,6 +171,87 @@ fn many_at_once_are_the_same_as_one_after_another() {
     }
 }
 
+/// Who has a name, a group or a type, kept over any edits, is who a look at
+/// every object finds.
+#[test]
+fn what_is_filed_is_what_every_record_says() {
+    let mut rng = Rng(5);
+    let mut w = World::from_level(&doc(40, true)).unwrap();
+    let words = ["", "a", " a", "b", "c "];
+    for step in 0..3000 {
+        let word = |n: usize| match n {
+            5 => Value::Int(7),
+            6 => Value::Null,
+            n => Value::Str(words[n].into()),
+        };
+        let b = (!w.brushes.is_empty()).then(|| w.brushes.handle(rng.below(w.brushes.len())));
+        let t = (!w.things.is_empty()).then(|| w.things.handle(rng.below(w.things.len())));
+        let key = ["name", "brush_group", "lock", "hidden"][rng.below(4)];
+        let v = word(rng.below(7));
+        match (rng.below(8), b, t) {
+            (0, Some(h), _) => drop(w.remove_brush_field(h, key)),
+            (1, _, Some(h)) => drop(w.remove_thing_property(h, key)),
+            (2, Some(h), _) if rng.below(3) == 0 => drop(w.remove_brushes(&[h])),
+            (3, _, Some(h)) if rng.below(3) == 0 => drop(w.remove_things(&[h])),
+            (4, ..) => {
+                let kind = ["light", "path_node", "monster"][rng.below(3)];
+                let text = format!(
+                    r#"{{"type":"{kind}","pos":[0,0,0],"properties":{{"name":"a","lock":true}}}}"#
+                );
+                let Value::Object(rec) = fio_json::parse(&text).unwrap() else {
+                    unreachable!()
+                };
+                match t.filter(|_| rng.below(2) == 0) {
+                    Some(h) => drop(w.replace_thing_record(h, &rec)),
+                    None => drop(w.insert_thing_record_at(rng.below(50), &rec)),
+                }
+                w.insert_brush_at(rng.below(50), rec);
+            }
+            (5, Some(h), _) => drop(w.set_brush_field(h, key, v)),
+            (_, _, Some(h)) => drop(w.set_thing_property(h, key, v)),
+            _ => {}
+        }
+        let named = |r: &Map, n: &str| r.get("name").and_then(Value::as_str) == Some(n);
+        let truthy = |r: &Map, k: &str| r.get(k).is_some_and(Value::truthy);
+        let (bs, ts) = (&w.brushes, &w.things);
+        for n in ["a", "b", "c ", " a", "zz"] {
+            let rows = |all: &[Map]| -> Vec<usize> {
+                (0..all.len()).filter(|&r| named(&all[r], n)).collect()
+            };
+            assert_eq!(bs.named(n), rows(&bs.records), "{step} {n}");
+            assert_eq!(ts.named(n), rows(&ts.props), "{step} {n}");
+            // (With those whose group is no text.)
+            let n = n.trim();
+            let of = |r: &Map| match r.get("brush_group") {
+                Some(Value::Str(s)) => s.trim() == n,
+                v => v.is_some_and(Value::truthy),
+            };
+            let rows =
+                |all: &[Map]| -> Vec<usize> { (0..all.len()).filter(|&r| of(&all[r])).collect() };
+            assert_eq!(bs.grouped(n), rows(&bs.records), "{step} {n}");
+            assert_eq!(ts.grouped(n), rows(&ts.props), "{step} {n}");
+        }
+        for k in ["light", "pathnode", "monster", "door"] {
+            let rows: Vec<usize> = (0..ts.len()).filter(|&r| *ts.kind[r] == *k).collect();
+            assert_eq!(ts.of_kind(k), rows, "{step} {k}");
+        }
+        for r in 0..bs.len() {
+            let rec = &bs.records[r];
+            assert_eq!(
+                (bs.locked(r), bs.hidden_itself(r)),
+                (truthy(rec, "lock"), truthy(rec, "hidden"))
+            );
+        }
+        for r in 0..ts.len() {
+            let rec = &ts.props[r];
+            assert_eq!(
+                (ts.locked(r), ts.hidden_itself(r)),
+                (truthy(rec, "lock"), truthy(rec, "hidden"))
+            );
+        }
+    }
+}
+
 /// Deleting any objects is one step that undo and redo take whole, the
 /// selection with it.
 #[test]

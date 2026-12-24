@@ -873,22 +873,16 @@ impl App {
             return None;
         }
         let w = &self.ed.world;
-        let b = (0..w.brushes.len())
-            .find(|&r| &*w.brushes.ids[r] == id)
-            .map(|r| {
-                w.brushes.records[r]
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-            });
-        let t = || {
-            (0..w.things.len())
-                .find(|&r| &*w.things.ids[r] == id)
-                .map(|r| &*w.things.names[r])
+        let name = match w.lookup_id(id) {
+            Some(ObjectRef::Brush(h)) => w
+                .brushes
+                .record(h)
+                .map(|r| r.get("name").and_then(Value::as_str).unwrap_or("")),
+            Some(ObjectRef::Thing(h)) => w.things.row(h).map(|r| &*w.things.names[r]),
+            None => None,
         };
         Some(
-            b.or_else(t)
-                .map_or("(gone)", |n| if n.is_empty() { "unnamed" } else { n })
+            name.map_or("(gone)", |n| if n.is_empty() { "unnamed" } else { n })
                 .to_string(),
         )
     }

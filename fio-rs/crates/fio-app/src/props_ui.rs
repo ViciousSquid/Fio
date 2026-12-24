@@ -339,9 +339,8 @@ impl App {
         // "Select ->": the portal of that name.
         if let Some(name) = self.page.form.select.take() {
             let w = &self.ed.world;
-            let found = (0..w.things.len()).find(|&r| {
-                &*w.things.kind[r] == "portal"
-                    && !name.is_empty()
+            let found = w.things.of_kind("portal").into_iter().find(|&r| {
+                !name.is_empty()
                     && w.things.props[r].get("name").map(py_str).as_deref() == Some(name.as_str())
             });
             if let Some(r) = found {
@@ -573,8 +572,8 @@ impl App {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
                 if class == props::Class::Portal {
-                    page.form.portals = (0..w.things.len())
-                        .filter(|&o| o != r && &*w.things.kind[o] == "portal")
+                    page.form.portals = (w.things.of_kind("portal").into_iter())
+                        .filter(|&o| o != r)
                         .map(|o| {
                             w.things.props[o]
                                 .get("name")

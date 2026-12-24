@@ -189,29 +189,20 @@ impl Editor {
         among: impl Fn(Handle) -> bool,
     ) -> Option<Handle> {
         let (i1, i2) = view.axes();
-        let num = |v: Option<&Value>, i: usize| match v {
-            Some(Value::Array(a)) => a.get(i).and_then(Value::as_f64).unwrap_or(0.0),
-            _ => 0.0,
-        };
-        (0..self.world.brushes.len()).rev().find_map(|r| {
-            let rec = &self.world.brushes.records[r];
-            let h = self.world.brushes.handle(r);
-            if !among(h)
-                || truthy(rec, "hidden")
-                || self.view_hidden.contains(&ObjectRef::Brush(h))
-                || (self.locked_not_selectable_2d && truthy(rec, "lock"))
-            {
+        let b = &self.world.brushes;
+        (0..b.len()).rev().find_map(|r| {
+            let inside = |i: usize, q: f64| {
+                let (p, half) = (b.pos[r][i], b.size[r][i] / 2.0);
+                (p - half).min(p + half) <= q && q <= (p - half).max(p + half)
+            };
+            if !inside(i1, p[0]) || !inside(i2, p[1]) {
                 return None;
             }
-            let (pos, size) = (rec.get("pos"), rec.get("size"));
-            let inside = |i: usize, q: f64| {
-                let (a, b) = (
-                    num(pos, i) - num(size, i) / 2.0,
-                    num(pos, i) + num(size, i) / 2.0,
-                );
-                a.min(b) <= q && q <= a.max(b)
-            };
-            (inside(i1, p[0]) && inside(i2, p[1])).then_some(h)
+            let h = b.handle(r);
+            let gone = b.hidden_itself(r)
+                || self.view_hidden.contains(&ObjectRef::Brush(h))
+                || (self.locked_not_selectable_2d && b.locked(r));
+            (!gone && among(h)).then_some(h)
         })
     }
 
@@ -223,7 +214,7 @@ impl Editor {
         zoom: f64,
     ) -> Option<ObjectRef> {
         let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let mut idx = std::mem::take(&mut self.bounds);
         let c = crate::pick::candidates_2d_indexed(
             &self.world,

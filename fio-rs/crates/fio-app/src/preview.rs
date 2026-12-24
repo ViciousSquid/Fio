@@ -316,10 +316,10 @@ impl BrushPreview {
 fn chain(world: &World, rec: &Map) -> Option<Vec<Node>> {
     let things = &world.things;
     let named = |name: &str| {
-        (0..things.len()).find(|&r| {
-            &*things.kind[r] == "pathnode"
-                && things.props[r].get("name").and_then(Value::as_str) == Some(name)
-        })
+        things
+            .of_kind("pathnode")
+            .into_iter()
+            .find(|&r| things.props[r].get("name").and_then(Value::as_str) == Some(name))
     };
     let mut rows: Vec<usize> = Vec::new();
     let mut next = rec

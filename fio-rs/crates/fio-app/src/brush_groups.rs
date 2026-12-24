@@ -51,14 +51,14 @@ pub fn group_of(w: &World, o: ObjectRef) -> String {
 /// first appear, brushes before entities.
 pub fn groups(w: &World) -> Vec<(String, Vec<ObjectRef>)> {
     let mut out: Vec<(String, Vec<ObjectRef>)> = Vec::new();
-    let every = (0..w.brushes.len())
+    let every = (w.brushes.in_groups().into_iter())
         .map(|r| {
             (
                 ObjectRef::Brush(w.brushes.handle(r)),
                 w.brushes.records[r].get(GROUP_KEY),
             )
         })
-        .chain((0..w.things.len()).map(|r| {
+        .chain(w.things.in_groups().into_iter().map(|r| {
             (
                 ObjectRef::Thing(w.things.handle(r)),
                 w.things.props[r].get(GROUP_KEY),

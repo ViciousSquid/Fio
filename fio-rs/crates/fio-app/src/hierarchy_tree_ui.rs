@@ -30,6 +30,8 @@ pub(crate) struct Outline {
     cursors: Option<(Cursor, Cursor)>,
     objects: Objects,
     nodes: Vec<Node>,
+    /// The node of each object: of the brushes, and of the things, by slot.
+    at: [Vec<u32>; 2],
     rows: Vec<u32>,
     open: Open,
     pub sort: Sort,
@@ -82,10 +84,8 @@ impl Outline {
                 if of.len() <= FEW && asked.0.is_empty() && asked.1 == Sort::Default =>
             {
                 for o in of {
-                    let node = self.nodes.iter_mut().find(|n| n.item == Item::Object(o));
-                    let label = hierarchy::label(w, o);
-                    if let Some((node, label)) = node.zip(label) {
-                        node.label = label;
+                    if let Some((at, label)) = self.node_of(o).zip(hierarchy::label(w, o)) {
+                        self.nodes[at].label = label;
                     }
                 }
                 return;
@@ -99,6 +99,16 @@ impl Outline {
                 .collect()
         });
         self.nodes = tree::build(&self.objects, w, self.sort, &asked.3, found.as_ref());
+        self.at.iter_mut().for_each(Vec::clear);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let Item::Object(o) = n.item else { continue };
+            let (table, slot) = slot_of(o);
+            let of = &mut self.at[table];
+            if of.len() <= slot {
+                of.resize(slot + 1, u32::MAX);
+            }
+            of[slot] = i as u32;
+        }
         self.built = Some(asked);
         self.chosen_at = None;
         self.rebuilt += 1;
@@ -111,18 +121,18 @@ impl Outline {
         self.chosen_at = None;
     }
 
+    /// The node of `o`, if the tree shows it.
+    fn node_of(&self, o: ObjectRef) -> Option<usize> {
+        let (table, slot) = slot_of(o);
+        let i = *self.at[table].get(slot)? as usize;
+        (self.nodes.get(i)?.item == Item::Object(o)).then_some(i)
+    }
+
     fn find_chosen(&mut self) {
         if self.chosen_at.is_none() {
-            let (chosen, nodes) = (&self.chosen, &self.nodes);
-            let is = |n: &Node| matches!(n.item, Item::Object(o) if chosen.contains(&o));
-            let at = if chosen.is_empty() {
-                Vec::new()
-            } else {
-                (0..nodes.len())
-                    .filter(|&i| is(&nodes[i]))
-                    .map(|i| i as u32)
-                    .collect()
-            };
+            let at = self.chosen.iter().filter_map(|&o| self.node_of(o));
+            let mut at: Vec<u32> = at.map(|i| i as u32).collect();
+            at.sort_unstable();
             self.chosen_at = Some(at);
         }
     }
@@ -171,6 +181,14 @@ impl Outline {
             (Some(a), Some(b)) => drawn().skip(a.min(b)).take(a.abs_diff(b) + 1).collect(),
             _ => vec![to],
         }
+    }
+}
+
+/// Which table of an object's, and its place there.
+fn slot_of(o: ObjectRef) -> (usize, usize) {
+    match o {
+        ObjectRef::Brush(h) => (0, h.slot as usize),
+        ObjectRef::Thing(h) => (1, h.slot as usize),
     }
 }
 
@@ -282,7 +300,7 @@ impl App {
             o.choose(&self.ed.selection);
             // Chosen in a view: open its folder and show its row.
             if let Some(&last) = o.seen.last().filter(|_| !playing) {
-                if let Some(at) = o.nodes.iter().position(|n| n.item == Item::Object(last)) {
+                if let Some(at) = o.node_of(last) {
                     if !o.searching() && o.open.reveal(&o.nodes, at) {
                         o.show_rows();
                     }

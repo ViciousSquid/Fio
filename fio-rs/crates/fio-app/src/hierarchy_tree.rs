@@ -39,6 +39,8 @@ pub struct Node {
     pub held: u32,
     /// One past its last descendant.
     pub end: u32,
+    /// The row it is under; a section's is its own.
+    pub up: u32,
 }
 
 impl Node {
@@ -206,9 +208,10 @@ pub fn build(
             "section/terrain",
             TERRAIN,
             0,
+            None,
         );
         for (i, name) in terrains.iter().enumerate() {
-            leaf(&mut out, Item::Terrain(i), name.clone(), TERRAIN, 1);
+            leaf(&mut out, Item::Terrain(i), name.clone(), TERRAIN, at);
         }
         close(&mut out, at, terrains.len());
     }
@@ -226,7 +229,9 @@ fn open(
     key: &str,
     colour: [f32; 3],
     depth: u8,
+    up: Option<usize>,
 ) -> usize {
+    let up = up.unwrap_or(out.len()) as u32;
     out.push(Node {
         item,
         label: label.to_string(),
@@ -235,11 +240,13 @@ fn open(
         depth,
         held: 0,
         end: 0,
+        up,
     });
     out.len() - 1
 }
 
-fn leaf(out: &mut Vec<Node>, item: Item, label: String, colour: [f32; 3], depth: u8) {
+fn leaf(out: &mut Vec<Node>, item: Item, label: String, colour: [f32; 3], up: usize) {
+    let depth = out[up].depth + 1;
     let end = out.len() as u32 + 1;
     out.push(Node {
         item,
@@ -249,6 +256,7 @@ fn leaf(out: &mut Vec<Node>, item: Item, label: String, colour: [f32; 3], depth:
         depth,
         held: 1,
         end,
+        up: up as u32,
     });
 }
 
@@ -275,6 +283,7 @@ fn section(
         &format!("section/{title}"),
         BRUSH,
         0,
+        None,
     );
     let (many, single): (Vec<Folder>, Vec<Folder>) = folders
         .into_iter()
@@ -286,15 +295,15 @@ fn section(
         } else {
             f.label
         };
-        let folder = open(out, f.item, &label, &f.key, f.colour, 1);
+        let folder = open(out, f.item, &label, &f.key, f.colour, 1, Some(at));
         let held = f.rows.len();
         for (o, label, colour) in f.rows {
-            leaf(out, Item::Object(o), label, colour, 2);
+            leaf(out, Item::Object(o), label, colour, folder);
         }
         close(out, folder, held);
     }
     for (o, label, colour) in single.into_iter().flat_map(|f| f.rows).chain(loose) {
-        leaf(out, Item::Object(o), label, colour, 1);
+        leaf(out, Item::Object(o), label, colour, at);
     }
     close(out, at, held);
 }
@@ -319,10 +328,9 @@ impl Open {
     /// Open every row above row `at`.
     pub fn reveal(&mut self, nodes: &[Node], at: usize) -> bool {
         let mut moved = false;
-        for n in nodes[..at]
-            .iter()
-            .filter(|n| n.opens() && n.end as usize > at)
-        {
+        let mut n = &nodes[at];
+        while n.depth > 0 {
+            n = &nodes[n.up as usize];
             if !self.is_open(n) {
                 self.toggle(n);
                 moved = true;

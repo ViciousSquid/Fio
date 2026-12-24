@@ -62,20 +62,26 @@ pub fn pieces_of(w: &World, id: &str) -> Vec<Handle> {
     if id.is_empty() {
         return Vec::new();
     }
-    (0..w.brushes.len())
+    pieces(w)
         .filter(|&r| cf::is_piece(&w.brushes.records[r], Some(id)))
         .map(|r| w.brushes.handle(r))
         .collect()
+}
+
+/// The rows of the brushes that are pieces of any Prop.
+fn pieces(w: &World) -> impl Iterator<Item = usize> + '_ {
+    let flags = w.brushes.flags.iter().enumerate();
+    flags
+        .filter(|(_, f)| *f & fio_world::store::brush_flags::PIECE != 0)
+        .map(|(r, _)| r)
 }
 
 /// The ids of the Props whose collision is being edited (the build of the
 /// model collision skips a Simplified Prop among them: its pieces collide
 /// instead).
 pub fn edited_props(w: &World) -> HashSet<String> {
-    w.brushes
-        .records
-        .iter()
-        .filter_map(|b| b.get(PIECE_KEY).filter(|v| v.truthy()).map(fio_logic_str))
+    pieces(w)
+        .filter_map(|r| w.brushes.records[r].get(PIECE_KEY).map(fio_logic_str))
         .collect()
 }
 
@@ -85,9 +91,8 @@ pub fn owner_of(w: &World, brush: &Map) -> Option<Handle> {
         .get(PIECE_KEY)
         .filter(|v| v.truthy())
         .map(fio_logic_str)?;
-    (0..w.things.len())
-        .find(|&r| prop_id(&w.things.props[r]) == key)
-        .map(|r| w.things.handle(r))
+    let row = w.things.ids.iter().position(|id| **id == *key);
+    row.map(|r| w.things.handle(r))
 }
 
 /// `save_pieces`' names: the collision file of the model at `resolved`

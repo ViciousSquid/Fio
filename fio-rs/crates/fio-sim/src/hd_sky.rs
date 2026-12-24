@@ -397,8 +397,8 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
 pub fn map_sky(world: &fio_world::World) -> HdSky {
     let t = &world.things;
     let primary = crate::session::pick_start(world).map(|s| s.row);
-    let others: Vec<&Map> = (0..t.len())
-        .filter(|&r| Some(r) != primary && &*t.kind[r] == "playerstart")
+    let others: Vec<&Map> = (t.of_kind("playerstart").into_iter())
+        .filter(|&r| Some(r) != primary)
         .map(|r| &t.props[r])
         .collect();
     let primary_props = primary.map(|r| &t.props[r]);

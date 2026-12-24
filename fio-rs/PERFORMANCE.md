@@ -497,32 +497,37 @@ Not measured: whole-program memory, file loading, and anything drawn.
 
 Editor code that went through every object of the map to act on a few of
 them. Same container (4 cores, software graphics), `Office_1970s` (9,406
-brushes, 10,165 things), release builds without LTO, old and new turn about,
+brushes, 10,165 things), release builds without LTO,
 the middle of three runs. The whole window is laid out by egui with no window
 and no renderer behind it, so **nothing drawn is in these figures**. ms:
 
 | A frame of the editor | Before | After |
 |---|---|---|
-| At rest; flying the camera | 0.48; 0.48 | 0.48; 0.48 |
-| Dragging a brush, each mouse move | 23.0 | 1.6 |
-| Dragging 200 things | 25.2 | 3.2 |
-| A property written | 23.7 | 1.8 |
-| The same, of the object selected | 40.6 | 2.1 |
-| The same, with the console on show | 31.1 | 1.8 |
-| The same, with a search typed in the hierarchy | 19.8 | 1.7 |
-| A name written | 32.4 | 1.8 |
-| The same, the hierarchy A to Z | 39.0 | 16.4 |
-| A letter typed in the hierarchy's search | 19.9 | 9.3 |
-| Another object selected | 18.8 | 3.7 |
-| A property written, `showcollision all` on | 30.8 | 7.8 |
+| At rest; flying the camera | 0.48; 0.48 | 0.36; 0.43 |
+| Dragging a brush, each mouse move | 23.0 | 0.93 |
+| Dragging 200 things | 25.2 | 2.4 |
+| A property written | 23.7 | 0.84 |
+| The same, of the object selected | 40.6 | 1.5 |
+| The same, with the console on show | 31.1 | 1.1 |
+| The same, with a search typed in the hierarchy | 19.8 | 1.1 |
+| A name written | 32.4 | 0.81 |
+| The same, the hierarchy A to Z | 39.0 | 18 |
+| A letter typed in the hierarchy's search | 19.9 | 13 |
+| Another object selected | 18.8 | 3.1 |
+| A property written, `showcollision all` on | 30.8 | 12 |
+| A thing deleted, or that undone | not measured | 21 |
 
 | One call | Before | After |
 |---|---|---|
-| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.63 |
-| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.49, 0.07, 0.05 |
-| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.6, 2.4, 1.4 |
-| Delete, undo, redo of 1,000 things | 140, 137, 138 | 6.1, 3.3, 4.5 |
-| Delete, undo, redo of 4,000 things | 387, 410, 377 | 29, 16, 30 |
+| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.03 |
+| What a 2D click may take | 1.19 | 0.04 |
+| The nearest object of a 3D click | 0.95 | 0.11 |
+| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.20, 0.10, 0.06 |
+| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.8, 3.3, 2.0 |
+| Delete, undo, redo of 1,000 things | 140, 137, 138 | 11, 6.2, 8.4 |
+
+"After" is of a later sitting, in which the container was slower: solving every
+brush, which has not changed, took 3.1 ms and not 2.4.
 
 What was done, each held by a test that makes edits at random and compares
 with everything read anew (or, for the stores, with one after another):
@@ -545,10 +550,14 @@ with everything read anew (or, for the stores, with one after another):
 * **Movers** are posed from a list of the brushes that can move. This hardly
   shows: 0.018 against 0.026 to 0.041 ms in the 99th of 100 Play frames.
 
-Looked at and left: a 2D click (1.2 ms) and a 3D one (0.9 ms) go through every
-thing once a click; Play's `pick` reads every wire once a pick (8 ms);
-`showcollision` makes its one buffer of lines anew at an edit; a rename in A to
-Z order and a search build the tree again.
+* **Names, groups and types** are looked up in the stores (`named`, `grouped`,
+  `of_kind`): the GUI screens' conditions, a copy's new name, the PlayerStarts
+  asked for five times an edit, what moves with a group.
+* **Picking** goes by the bounds index and dense columns; a record is opened of
+  what is hit.
+* **The 2D views' type labels** are laid out again when one, or the view, moved.
+
+Every loop that is left, and why: DATA_LAYOUT.md, "The editor's loops".
 
 `cargo test --release -p fio-app --bin fio-app editor_cost -- --ignored
 --nocapture --test-threads=1`.

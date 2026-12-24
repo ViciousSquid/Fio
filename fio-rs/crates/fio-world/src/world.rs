@@ -300,6 +300,7 @@ impl World {
         self.brushes.away[r] = false;
         self.away -= 1;
         self.brushes.records[r] = rec;
+        self.brushes.file(r);
         true
     }
 
@@ -326,6 +327,7 @@ impl World {
         self.away -= 1;
         self.things.props[r] = props;
         self.things.shape[r] = shape;
+        self.things.file(r);
         true
     }
 

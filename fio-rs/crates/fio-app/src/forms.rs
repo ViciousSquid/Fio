@@ -625,15 +625,11 @@ pub fn colour_of(b: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
 /// The path node names (`_pathnode_combo`), `(none)` first.
 pub fn path_nodes(world: &fio_world::World) -> Vec<String> {
     let mut out = vec!["(none)".to_string()];
-    for (r, kind) in world.things.kind.iter().enumerate() {
-        if &**kind == "pathnode" {
-            let n = world.things.props[r]
-                .get("name")
-                .map(py_str)
-                .unwrap_or_default();
-            if !n.is_empty() {
-                out.push(n);
-            }
+    for r in world.things.of_kind("pathnode") {
+        let n = world.things.props[r].get("name");
+        let n = n.map(py_str).unwrap_or_default();
+        if !n.is_empty() {
+            out.push(n);
         }
     }
     out
@@ -933,19 +929,17 @@ pub struct Lists {
 impl Lists {
     pub fn of(world: &fio_world::World, root: &std::path::Path, cutscenes: bool) -> Lists {
         let mut nodes = Vec::new();
-        for (r, kind) in world.things.kind.iter().enumerate() {
-            if &**kind == "pathnode" {
-                let p = &world.things.props[r];
-                let n = p.get("name").map(py_str).unwrap_or_default();
-                if !n.is_empty() {
-                    let a = text_of(p, "affects_type", "both").trim().to_lowercase();
-                    let a = if matches!(a.as_str(), "human" | "flying" | "both") {
-                        a
-                    } else {
-                        "both".into()
-                    };
-                    nodes.push((n, a));
-                }
+        for r in world.things.of_kind("pathnode") {
+            let p = &world.things.props[r];
+            let n = p.get("name").map(py_str).unwrap_or_default();
+            if !n.is_empty() {
+                let a = text_of(p, "affects_type", "both").trim().to_lowercase();
+                let a = if matches!(a.as_str(), "human" | "flying" | "both") {
+                    a
+                } else {
+                    "both".into()
+                };
+                nodes.push((n, a));
             }
         }
         let mut files = Vec::new();
@@ -960,9 +954,12 @@ impl Lists {
             files.sort();
         }
         let mut movers = Vec::new();
-        for (r, b) in world.brushes.records.iter().enumerate() {
-            if world.brushes.flags[r] & fio_world::store::brush_flags::MOVER != 0 {
-                let n = b.get("name").map(py_str).unwrap_or_default();
+        for (r, flags) in world.brushes.flags.iter().enumerate() {
+            if flags & fio_world::store::brush_flags::MOVER != 0 {
+                let n = world.brushes.records[r]
+                    .get("name")
+                    .map(py_str)
+                    .unwrap_or_default();
                 if !n.is_empty() {
                     let p = world.brushes.pos[r];
                     movers.push((n, [p.x, p.y, p.z]));
@@ -2910,7 +2907,7 @@ pub fn shimmer_of(p: &Map) -> usize {
 /// to be made): the rows of every portal linked to it, in things order.
 pub fn portal_group_with(world: &fio_world::World, row: usize, target: &str) -> Vec<usize> {
     let t = &world.things;
-    let portals: Vec<usize> = (0..t.len()).filter(|&r| &*t.kind[r] == "portal").collect();
+    let portals: Vec<usize> = t.of_kind("portal");
     let Some(me) = portals.iter().position(|&r| r == row) else {
         return vec![row];
     };

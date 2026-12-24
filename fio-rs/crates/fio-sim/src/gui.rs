@@ -2018,10 +2018,7 @@ pub struct WorldLookup<'a> {
 impl WorldLookup<'_> {
     fn authored_store(&self, store: &str, key: &str) -> Option<Option<StateValue>> {
         let things = &self.world.things;
-        for r in 0..things.len() {
-            if &*things.kind[r] != "logicstate" {
-                continue;
-            }
+        for r in things.of_kind("logicstate") {
             let p = &things.props[r];
             let name = match p.get("store_name") {
                 Some(v) if v.truthy() => py_str(v),
@@ -2048,15 +2045,11 @@ impl WorldLookup<'_> {
             return names.find_by_name(name).and_then(|e| names.object(e));
         }
         let w = self.world;
-        for r in 0..w.things.len() {
-            if w.things.props[r].get("name").and_then(Value::as_str) == Some(name) {
-                return Some(ObjectRef::Thing(w.things.handle(r)));
-            }
+        if let Some(&r) = w.things.named(name).first() {
+            return Some(ObjectRef::Thing(w.things.handle(r)));
         }
-        for r in 0..w.brushes.len() {
-            if w.brushes.records[r].get("name").and_then(Value::as_str) == Some(name) {
-                return Some(ObjectRef::Brush(w.brushes.handle(r)));
-            }
+        if let Some(&r) = w.brushes.named(name).first() {
+            return Some(ObjectRef::Brush(w.brushes.handle(r)));
         }
         None
     }

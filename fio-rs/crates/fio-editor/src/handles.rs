@@ -399,7 +399,7 @@ impl Editor {
             self.clip_press(view, p);
             return Some(Outcome::Done);
         }
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let (a1, a2) = view.axes();
         let tol = COMPONENT_GRAB_PX / zoom.max(1e-6);
         let mode = self.manip.mode;
@@ -584,7 +584,7 @@ impl Editor {
     /// `get_object_at` without cycling.
     pub fn hit_2d(&mut self, view: ViewKind, p: [f64; 2], zoom: f64) -> Option<ObjectRef> {
         let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let mut idx = std::mem::take(&mut self.bounds);
         let c = crate::pick::candidates_2d_indexed(
             &self.world,
@@ -966,27 +966,29 @@ impl Editor {
         let (i1, i2) = view.axes();
         let mut best = CONNECT_PX;
         let mut found = None;
-        let mut offer = |o: ObjectRef, q: [f64; 2]| {
-            let d = det::hypot(p[0] - q[0], p[1] - q[1]) * zoom;
+        let (brushes, things) = (&self.world.brushes, &self.world.things);
+        let far = |q: DVec3| det::hypot(p[0] - q[i1], p[1] - q[i2]) * zoom;
+        // (Where it is first: what else is asked of the few that are near.)
+        for (r, &q) in brushes.pos.iter().enumerate() {
+            let d = far(q);
             if d < best {
-                best = d;
-                found = Some((o, q));
-            }
-        };
-        let hidden = |m: &Map| m.get("hidden").is_some_and(Value::truthy);
-        for (r, rec) in self.world.brushes.records.iter().enumerate() {
-            let h = self.world.brushes.handle(r);
-            if h == source || hidden(rec) || self.view_hidden.contains(&ObjectRef::Brush(h)) {
-                continue;
-            }
-            if let Some(q) = num3(rec.get("pos")) {
-                offer(ObjectRef::Brush(h), [q[i1], q[i2]]);
+                let h = brushes.handle(r);
+                let gone =
+                    brushes.hidden_itself(r) || self.view_hidden.contains(&ObjectRef::Brush(h));
+                if h != source && !gone && num3(brushes.records[r].get("pos")).is_some() {
+                    best = d;
+                    found = Some((ObjectRef::Brush(h), [q[i1], q[i2]]));
+                }
             }
         }
-        for (r, q) in self.world.things.pos.iter().enumerate() {
-            let o = ObjectRef::Thing(self.world.things.handle(r));
-            if !hidden(&self.world.things.props[r]) && !self.view_hidden.contains(&o) {
-                offer(o, [q[i1], q[i2]]);
+        for (r, &q) in things.pos.iter().enumerate() {
+            let d = far(q);
+            if d < best {
+                let o = ObjectRef::Thing(things.handle(r));
+                if !things.hidden_itself(r) && !self.view_hidden.contains(&o) {
+                    best = d;
+                    found = Some((o, [q[i1], q[i2]]));
+                }
             }
         }
         found
@@ -1016,10 +1018,9 @@ impl Editor {
         if let Some(n) = held {
             return n;
         }
-        let taken = self.all_names();
         let name = (1..)
             .map(|n| format!("{base}_{n}"))
-            .find(|n| !taken.contains(n))
+            .find(|n| !self.name_taken(n))
             .unwrap();
         let v = Value::Str(name.clone());
         match o {

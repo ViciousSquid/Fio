@@ -213,10 +213,12 @@ impl PlacedDecals {
         let Some(textures) = textures else { return };
         let mut touched: Vec<u32> = if full {
             self.entries.clear();
-            (0..world.things.len())
-                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND)
-                .map(|r| world.things.handle(r).slot)
-                .collect()
+            (world
+                .things
+                .of_kind(fio_editor::decal_edit::KIND)
+                .into_iter())
+            .map(|r| world.things.handle(r).slot)
+            .collect()
         } else {
             changes
         };

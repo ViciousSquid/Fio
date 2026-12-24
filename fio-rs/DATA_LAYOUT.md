@@ -129,11 +129,8 @@ on purpose.
     slower steps do, and are listed in PARITY.md ("Monsters by tier").
 
 11. **The editor's lists follow the journals object by object**, and many
-    objects are removed or put back in one pass over the columns. The
-    hierarchy, "Targeted by" and the console's links were each made from the
-    whole map whenever a journal named anything. What each keeps is by slot,
-    so that a row that moves costs it nothing. See PERFORMANCE.md, "The editor
-    over a large map".
+    objects are removed or put back in one pass over the columns. See "The
+    editor's loops", and PERFORMANCE.md, "The editor over a large map".
 
 Two faults of the port showed on the way, because the accidental work had
 hidden them:
@@ -299,6 +296,96 @@ It would turn a return from *all that are parked* into *those that return*. It
 is **not built**, because after the batched repack the stash does not show in
 the ticks that matter. It is the thing to build if a map parks many thousands
 of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
+
+## The editor's loops
+
+The rule is ARCHITECTURE.md's "No reaching back". Which loops there are was not
+read out of the code but counted: each interaction was run under callgrind on
+`Office_1970s` (9,406 brushes, 10,165 things) and on a quarter of it, and what
+grew was looked into (`editor_counted` in `editor_cost_tests.rs`). A frame at
+rest is 3.3 million instructions; 1.21 million of them grew with the map, and
+0.025 million do now, with what is on the screen.
+
+What the editor looks things up in, each with one writer and a test against a
+look at every record over random edits:
+
+| Table | Written by | Says |
+|---|---|---|
+| `named`, `grouped`, `of_kind` of the stores (`fio_world::filed`) | the stores' own writes, once somebody has asked | who has a name, a group, a type |
+| `flags`: `HIDDEN_ITSELF`, `LOCKED`, `PIECE`, `MOVER` | the stores' own writes | what a pick or a list leaves out or takes |
+| `BoundsIndex` (`bounds`, cells, `reach`) | its `refresh`, by the journals | where a brush is; how far from its place an entity can be hit |
+| `hierarchy::Objects`, the `Outline`'s node of each slot | `Outline::refresh` | the tree |
+| `props::Targets`, `console_text::LinkedNames`, `view_links::Links` | their own `sync`, by the journals | what is wired to what |
+| `ModelBalls` | `follow_models` | the ball round each drawn model |
+
+### Those that stay
+
+"Instructions" are of one frame or one call, on the office map, with nothing
+else changed. A loop over a dense column was timed against keeping a list
+(`editor_cost_loops`, slowest of the sittings), us:
+
+| Objects | Near a point: every place | By cells, and a move | Of a kind: every flag | A list, and a write |
+|---|---|---|---|---|
+| 1,000 | 2.2 | 0.30, 0.08 | 0.60 | 0.20, 0.05 |
+| 10,000 | 22 | 0.64, 0.14 | 5.4 | 1.3, 0.13 |
+| 100,000 | 226 | 2.8, 0.23 | 42 | 7.6, 0.16 |
+
+The list is the quicker to ask and is paid for at every write or move, in Play
+too. The loops below are asked once a click. At 10,000 objects the list pays
+only where fewer than about 150 moves (30 writes) come between two clicks. The
+largest map that ships has 10,165 things and 9,406
+brushes.
+
+**Kept because the loop is the better way (dense columns, once a click):**
+
+| Where | Goes over | Rows | When |
+|---|---|---|---|
+| `pick.rs` `candidates_2d_indexed` | places and `reach` of the things | 10,165 | a 2D click |
+| `pick.rs` `objects_in_rect_indexed` | places of the things | 10,165 | a marquee let go |
+| `pick.rs` `ray_hits` | types and places of the things | 10,165 | a 3D click |
+| `handles.rs` `snap_target` | places | 19,571 | each move while a wire is drawn (Ctrl+K) |
+| `convert.rs` `brush_at_2d_of` | places and sizes of the brushes | 9,406 | a right click in a 2D view |
+| `collision_edit.rs` `pieces`; `forms.rs` `Lists::of`; `paths.rs` `walkers` | `flags` of the brushes | 9,406 | a page made; the paths read again |
+
+`snap_target` is asked at each move, not each click; at about 45 us a move (worked out
+from the table, not timed) it is the of these to go by cells.
+
+**Go over what is on show, or wired, not over the map:**
+
+| Where | Goes over | Rows | Instructions |
+|---|---|---|---|
+| `marks_ui.rs` `labels` | entities' words, each view, each frame | 20 | 92,000 |
+| `view_overlay_ui.rs` `link_words` | links drawn, each view, each frame | 1,971 | 22,000 |
+| `view_aids.rs` `Aids::sync` | links' and marks' 3D lines, when a brush is selected or dragged | 1,971 | 650,000 to 710,000 |
+| `view_marks.rs` `move_links` | links drawn, when an end of one moved | 1,971 | in 1,070,000 for the marks |
+| `gui_runtime.rs` `GuiViews::refresh` | GUI screens, when a carrier of one was written | 44 | 2,080,000 |
+| `decal_tool_ui.rs` `model_surface` | balls round the drawn models | 1,588 | (0.03 ms the whole surface) |
+
+They have not been timed against a list of what changed. `Aids::sync` makes the
+one buffer the 3D view draws its lines from; the selection's own would have to
+be a buffer beside it, in `marks_gfx.rs`. Words are placed anew each frame
+because egui is told all it draws each frame; the brushes' 302 type labels,
+which were most of it, are now kept until a brush or the view moves.
+
+**Not mended yet, and they break the rule:**
+
+| Where | Goes over | Instructions | What would remove it |
+|---|---|---|---|
+| `hierarchy_tree.rs` `build` | every object, from the kept entries, when one comes or goes, at a letter of a search, or a rename in A to Z order | 33,500,000 | Put the one row in or out. A brush with no name is called by its row ("Brush 12"), so the number must be put in as the row is drawn, and the rows' ends counted by folder |
+| `entity_table.rs` `begin_frame` | every thing, when one comes or goes | 10,300,000 | A table by slot, not by row (`fio-sim`) |
+| `streaming/editor.rs` `frame` | every thing's type, when one comes or goes | 9,500,000 | The World's own list of a type, `of_kind`, in `switch_row` (`fio-sim`'s streaming, being changed by others) |
+| `gui_screens.rs` `pose` | every thing's place, when one comes or goes | 2,500,000 | Goes with the entity table's rows |
+| `collision_ui.rs` `sync_collision_overlay` | every thing's revision each frame, every model's lines at an edit, while `showcollision` is on | (0.6 ms; 7 to 11 ms) | The journals, and a span of the buffer for each |
+| `view_links.rs` `wires_of`, `link.rs` `wires_of` | every record, once an object is picked | (9 to 13 ms) | `Links` and `Targets` know it; the words need the records of those alone |
+| `io_ui.rs` `all_entity_names`, `target_menu` | every record, when the connection dialog opens | not measured | The names from `filed`, once it lists them |
+| `logic_graph.rs` | every record, at an edit while its window is open | not measured | As the hierarchy |
+| `scene.rs` `shadow_casters` | every brush's item, in a frame that changed the scene | not measured (it needs the renderer) | The scene's own list of what changed |
+
+One thing deleted or put back is therefore a frame of 21 ms on this map.
+
+What a command says of the whole map goes over the whole map: Select All, Unhide
+All, Isolate, Select Inside, the reports, saving. So does the first look after a
+map is opened, or after a journal ran over.
 
 ## Left, in the order they look worth doing
 

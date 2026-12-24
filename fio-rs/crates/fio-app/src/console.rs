@@ -6,7 +6,6 @@
 //! Console" tab, and an overlay in Play) and runs the commands.
 
 use crate::console_text::{says_empty, Hide, ToastFades};
-use fio_json::Value;
 use fio_world::{ObjectRef, World};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -1083,18 +1082,16 @@ pub fn find_by_name(world: &World, name: &str) -> Option<ObjectRef> {
     if name.is_empty() {
         return None;
     }
-    let is = |v: Option<&Value>| v.and_then(Value::as_str) == Some(name);
-    for r in 0..world.brushes.len() {
-        if is(world.brushes.records[r].get("name")) {
-            return Some(ObjectRef::Brush(world.brushes.handle(r)));
-        }
-    }
-    for r in 0..world.things.len() {
-        if is(world.things.props[r].get("name")) {
-            return Some(ObjectRef::Thing(world.things.handle(r)));
-        }
-    }
-    None
+    let brush = world
+        .brushes
+        .named(name)
+        .first()
+        .map(|&r| ObjectRef::Brush(world.brushes.handle(r)));
+    brush.or_else(|| {
+        Some(ObjectRef::Thing(
+            world.things.handle(*world.things.named(name).first()?),
+        ))
+    })
 }
 
 /// The object `word` means: by its name, else by its UUID (Rust only).

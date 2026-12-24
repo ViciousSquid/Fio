@@ -36,8 +36,9 @@ impl Editor {
         self.connections_of(ObjectRef::Thing(thing))
             .iter()
             .find_map(|c| {
-                (0..t.len())
-                    .find(|&r| &*t.kind[r] == "logicspawner" && leads_to(c, &t.props[r]))
+                t.of_kind("logicspawner")
+                    .into_iter()
+                    .find(|&r| leads_to(c, &t.props[r]))
                     .map(|r| t.handle(r))
             })
     }
@@ -56,10 +57,9 @@ impl Editor {
             n if n.is_empty() => "explosion_fires".to_string(),
             n => format!("{n}_fires"),
         };
-        let taken = self.all_names();
         let name = std::iter::once(base.clone())
             .chain((2..).map(|n| format!("{base}_{n}")))
-            .find(|n| !taken.contains(n))
+            .find(|n| !self.name_taken(n))
             .unwrap_or(base);
         // The fires stand on what the explosion stands on: an EXPLOSION, and
         // a Prop, is placed by its base, any other Effect by its middle.

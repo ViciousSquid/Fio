@@ -750,16 +750,26 @@ fn movers_are_posed_as_in_a_scene_made_anew() {
     let mut w = fio_world::World::new();
     let mut s = Scene::new();
     let mut rt = RuntimeTable::default();
-    let mut posed = 0;
+    let (mut posed, mut wired) = (0, 0);
     for step in 0..600 {
         let any = (!w.brushes.is_empty()).then(|| w.brushes.handle(below(w.brushes.len())));
         let mut chosen = Vec::new();
-        match (below(8), any) {
+        match (below(9), any) {
             (0 | 1, _) => {
                 let door = ["", r#","is_door":true"#, r#","is_physics":true"#][below(3)];
                 let text = format!(r#"{{"pos":[{},0,0],"size":[8,8,8]{door}}}"#, below(900));
                 let rec = fio_json::parse(&text).unwrap().as_object().unwrap().clone();
                 w.insert_brush_at(below(30), rec);
+            }
+            (7, Some(h)) => {
+                let tag = fio_json::parse(["null", "[9,8,7]"][below(2)]).unwrap();
+                w.set_brush_field(h, "color", tag);
+                let wire = format!(r#"[{{"output":"O","target":"n{}","input":"I"}}]"#, below(6));
+                w.set_brush_field(h, "io_connections", fio_json::parse(&wire).unwrap());
+                let name = fio_json::Value::Str(format!("n{}", below(6)));
+                w.set_brush_field(h, "name", name);
+                let x = below(700) as f64;
+                w.set_brush_field(h, "pos", fio_json::Value::vec3([x, 0.0, 0.0]));
             }
             (2, Some(h)) if w.brushes.len() > 8 => {
                 let _ = w.remove_brush(h);
@@ -791,9 +801,21 @@ fn movers_are_posed_as_in_a_scene_made_anew() {
                 .collect()
         };
         assert_eq!(casters(&s), casters(&fresh), "{step}");
+        // The 2D views' words, and the lines of what is wired to what.
+        let words = |s: &mut Scene| {
+            let (labels, tags) = s.labels_2d();
+            (labels.to_vec(), tags.to_vec())
+        };
+        assert_eq!(words(&mut s), words(&mut fresh), "{step}");
+        s.sync_marks(&mut w, &[], 0);
+        fresh.sync_marks(&mut w, &[], 0);
+        assert_eq!(s.marks.drawn, fresh.marks.drawn, "{step}");
+        assert_eq!(s.marks.links_pool.data, fresh.marks.links_pool.data);
+        assert_eq!(s.brushes_drawn(), fresh.brushes_drawn());
+        wired += s.marks.drawn.len();
         posed += usize::from(play);
     }
-    assert!(posed > 300);
+    assert!(posed > 300 && wired > 300, "{posed} {wired}");
 }
 
 /// A filter put on and off gives what it shows again the spans it retired:

@@ -23,7 +23,7 @@ use fio_world::journal;
 /// `brush_groups.GROUP_KEY`.
 pub(crate) const GROUP_KEY: &str = "brush_group";
 use fio_world::{Handle, ObjectRef, World};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use std::path::{Path, PathBuf};
 
@@ -260,6 +260,7 @@ impl Editor {
     /// Bring the bounds index up to date (call once per frame in an app).
     pub fn refresh_bounds(&mut self) {
         self.bounds.refresh(&mut self.world);
+        self.bounds.refresh_things(&mut self.world, &self.shapes);
     }
 
     /// Bring the collision grid's per-brush data up to date: the brushes
@@ -1237,19 +1238,10 @@ impl Editor {
     }
 
     pub fn is_locked(&self, o: ObjectRef) -> bool {
+        let (b, t) = (&self.world.brushes, &self.world.things);
         match o {
-            ObjectRef::Brush(h) => self
-                .world
-                .brushes
-                .record(h)
-                .and_then(|r| r.get("lock"))
-                .is_some_and(Value::truthy),
-            ObjectRef::Thing(h) => self
-                .world
-                .things
-                .row(h)
-                .and_then(|r| self.world.things.props[r].get("lock"))
-                .is_some_and(Value::truthy),
+            ObjectRef::Brush(h) => b.row(h).is_some_and(|r| b.locked(r)),
+            ObjectRef::Thing(h) => t.row(h).is_some_and(|r| t.locked(r)),
         }
     }
 
@@ -1408,9 +1400,14 @@ impl Editor {
         }
         let mut seen: HashSet<ObjectRef> = out.iter().copied().collect();
         let w = &self.world;
-        let every = (0..w.brushes.len())
+        let rows = |of: &dyn Fn(&str) -> Vec<usize>| -> BTreeSet<usize> {
+            names.iter().flat_map(|n| of(n)).collect()
+        };
+        let brushes = rows(&|n| w.brushes.grouped(n)).into_iter();
+        let things = rows(&|n| w.things.grouped(n)).into_iter();
+        let every = brushes
             .map(|r| ObjectRef::Brush(w.brushes.handle(r)))
-            .chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))));
+            .chain(things.map(|r| ObjectRef::Thing(w.things.handle(r))));
         for o in every {
             if !seen.contains(&o) && names.contains(&self.group_of(o)) {
                 seen.insert(o);
@@ -1650,16 +1647,20 @@ impl Editor {
         brushes.len() + things.len()
     }
 
-    /// `MainWindow._copy_name(base, taken)`.
-    pub fn copy_name(base: &str, taken: &mut HashSet<String>) -> String {
+    /// `MainWindow._copy_name(base, taken)`: taken is every name of the map.
+    pub fn copy_name(&self, base: &str) -> String {
         let mut name = format!("{base} (copy)");
         let mut counter = 2;
-        while taken.contains(&name) {
+        while self.name_taken(&name) {
             name = format!("{base} (copy {counter})");
             counter += 1;
         }
-        taken.insert(name.clone());
         name
+    }
+
+    /// Whether a brush or an entity has this name.
+    pub fn name_taken(&self, name: &str) -> bool {
+        !self.world.brushes.named(name).is_empty() || !self.world.things.named(name).is_empty()
     }
 
     /// Whether a copy of an entity of type `ty` is to be left out: the map
@@ -1697,7 +1698,6 @@ impl Editor {
             delta[a] = self.grid.value();
             delta[b] = self.grid.value();
         }
-        let mut taken = self.all_names();
         let mut clones = Vec::new();
         for src in sources {
             let new_obj = match src {
@@ -1706,7 +1706,7 @@ impl Editor {
                     rec.insert("id", Value::Str(self.new_id()));
                     if let Some(Value::Str(n)) = rec.get("name").cloned() {
                         if !n.is_empty() {
-                            rec.insert("name", Value::Str(Self::copy_name(&n, &mut taken)));
+                            rec.insert("name", Value::Str(self.copy_name(&n)));
                         }
                     }
                     let row = self.world.brushes.len();
@@ -1720,10 +1720,10 @@ impl Editor {
                     else {
                         continue;
                     };
-                    let dup = thing.duplicate(taken.iter(), &mut *self.cx.ids);
-                    if let Some(Value::Str(n)) = dup.properties.get("name") {
-                        taken.insert(n.clone());
-                    }
+                    let w = &self.world;
+                    let taken =
+                        |n: &str| !w.brushes.named(n).is_empty() || !w.things.named(n).is_empty();
+                    let dup = thing.duplicate_named(taken, &mut *self.cx.ids);
                     let Value::Object(m) = dup.to_dict() else {
                         continue;
                     };
@@ -1812,7 +1812,6 @@ impl Editor {
         self.begin("Paste");
         let g = self.grid.value();
         let delta = [g.clone(), Value::Float(0.0), g];
-        let mut taken = self.all_names();
         let mut out = Vec::new();
         for c in sources {
             match c {
@@ -1824,7 +1823,7 @@ impl Editor {
                         None => "Brush".into(),
                     };
                     if !base.is_empty() {
-                        rec.insert("name", Value::Str(Self::copy_name(&base, &mut taken)));
+                        rec.insert("name", Value::Str(self.copy_name(&base)));
                     }
                     if fio_geometry::brush::brush_has_geometry(&rec) {
                         let d =
@@ -1850,7 +1849,7 @@ impl Editor {
                             Some(other) => fio_entities::pyval::py_str(other),
                             None => "Entity".into(),
                         };
-                        p.insert("name", Value::Str(Self::copy_name(&base, &mut taken)));
+                        p.insert("name", Value::Str(self.copy_name(&base)));
                         p.remove("_io_connections");
                         p.remove("io_connections");
                     }
@@ -1889,6 +1888,15 @@ impl Editor {
         }
     }
 
+    /// Whether an object is in the group `name`.
+    fn group_taken(&self, name: &str) -> bool {
+        let w = &self.world;
+        let brush = |r| self.group_of(ObjectRef::Brush(w.brushes.handle(r))) == name;
+        let thing = |r| self.group_of(ObjectRef::Thing(w.things.handle(r))) == name;
+        w.brushes.grouped(name).into_iter().any(brush)
+            || w.things.grouped(name).into_iter().any(thing)
+    }
+
     /// `brush_groups.regroup_copies(copies, scene)`: fresh copies (a clone,
     /// a paste) leave their originals' groups, or they would be attached to
     /// the originals (moved with them, carried by their mover in Play).
@@ -1910,25 +1918,15 @@ impl Editor {
         if by_group.is_empty() {
             return;
         }
-        let scene = (0..self.world.brushes.len())
-            .map(|r| ObjectRef::Brush(self.world.brushes.handle(r)))
-            .chain(
-                (0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r))),
-            );
-        let mut taken: HashSet<String> = scene
-            .map(|o| self.group_of(o))
-            .filter(|n| !n.is_empty())
-            .collect();
         for (name, copied) in by_group {
             let new = if copied.len() < 2 {
                 String::new()
             } else {
                 let (mut new, mut number) = (format!("{name} (copy)"), 2);
-                while taken.contains(&new) {
+                while self.group_taken(&new) {
                     new = format!("{name} (copy {number})");
                     number += 1;
                 }
-                taken.insert(new.clone());
                 new
             };
             for o in copied {
@@ -2313,9 +2311,7 @@ impl Editor {
 
     /// Rows of the PlayerStarts, in list order (`state.player_starts()`).
     fn start_rows(&self) -> Vec<usize> {
-        (0..self.world.things.len())
-            .filter(|&r| &*self.world.things.kind[r] == "playerstart")
-            .collect()
+        self.world.things.of_kind("playerstart")
     }
 
     /// `resolve_player_start()`: the primary start (`pick_start(..., None)`).
@@ -2604,9 +2600,7 @@ impl Editor {
     /// `settle_player_starts()` inside the open operation: unique
     /// `creation_index`, exactly one `primary` (`engine/player_starts.py::settle`).
     fn settle_player_starts(&mut self) {
-        let rows: Vec<usize> = (0..self.world.things.len())
-            .filter(|&r| &*self.world.things.kind[r] == "playerstart")
-            .collect();
+        let rows = self.start_rows();
         if rows.is_empty() {
             return;
         }

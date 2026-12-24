@@ -87,7 +87,7 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
         let d = t - o;
         assert_eq!(
             pick::pick_ray(&ed.world, o, d, |_| false),
-            pick::pick_ray_indexed(&ed.world, &ed.bounds, o, d, |_| false),
+            pick::pick_ray_indexed(&ed.world, &mut ed.bounds, o, d, |_| false),
             "ray {o:?} {d:?}"
         );
         // The surface a ray meets: across the map, along an axis, from far
@@ -120,6 +120,11 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
                 fio_editor::decal_edit::brush_surface_indexed(&ed.world, &mut idx, o, d, skip),
                 "surface {o:?} {d:?}"
             );
+            assert_eq!(
+                pick::pick_face(&ed.world, o, d, skip),
+                pick::pick_face_indexed(&ed.world, &mut idx, o, d, skip),
+                "face {o:?} {d:?}"
+            );
         }
     }
 }
@@ -134,6 +139,21 @@ fn indexed_picking_equals_brute_force() {
     ] {
         let mut ed = editor(map);
         let mut rng = Rng(0x9E3779B97F4A7C15);
+        check(&mut ed, &mut rng, 40);
+        // Models decoded: an entity is hit over all its model covers.
+        for p in &ed.world.things.props {
+            let Some(path) = p.get("model_path").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let points = (0..5).map(|_| [0; 3].map(|_| (rng.f() * 300.0 - 90.0) as f32));
+            let shape = fio_editor::marks::ModelShape {
+                points: points.collect(),
+            };
+            ed.shapes
+                .models
+                .insert(path.into(), Some(std::sync::Arc::new(shape)));
+        }
+        ed.shapes.version += 1;
         check(&mut ed, &mut rng, 40);
         // Edit: draw, nudge, delete, undo, redo; the index follows.
         ed.press_2d(

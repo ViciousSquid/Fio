@@ -130,11 +130,10 @@ pub fn keep_aspect(props: &Map, height_set: bool, value: f64) -> (f64, f64) {
 /// `decal_at`: the last decal whose box holds `p` (hidden and filtered ones
 /// passed over).
 pub fn decal_at(world: &World, p: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<Handle> {
-    (0..world.things.len()).rev().find_map(|r| {
+    world.things.of_kind(KIND).into_iter().rev().find_map(|r| {
         let h = world.things.handle(r);
         let props = &world.things.props[r];
-        let hit = &*world.things.kind[r] == KIND
-            && !props.get("hidden").is_some_and(Value::truthy)
+        let hit = !world.things.hidden_itself(r)
             && !skip(ObjectRef::Thing(h))
             && Frame::of(world.things.pos[r], props).is_some_and(|f| f.contains(p));
         hit.then_some(h)

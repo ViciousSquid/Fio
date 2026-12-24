@@ -285,7 +285,7 @@ const NO_LINK: &str =
 /// linked to it, in things order.
 pub fn portal_group(w: &World, row: usize) -> Vec<usize> {
     let t = &w.things;
-    let portals: Vec<usize> = (0..t.len()).filter(|&r| &*t.kind[r] == "portal").collect();
+    let portals: Vec<usize> = t.of_kind("portal");
     let names: Vec<(String, String)> = portals
         .iter()
         .map(|&r| {

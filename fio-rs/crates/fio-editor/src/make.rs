@@ -138,26 +138,19 @@ impl Editor {
         };
         let (c1, c2) = (ends(rec, i1), ends(rec, i2));
         let within = |a: (f64, f64), c: (f64, f64)| a.0 >= c.0 && a.1 <= c.1;
-        let hidden = |o: ObjectRef, m: &Map| {
-            m.get("hidden").is_some_and(Value::truthy) || self.view_hidden.contains(&o)
-        };
         let mut found = Vec::new();
         for (r, rec) in self.world.brushes.records.iter().enumerate() {
             let h = self.world.brushes.handle(r);
-            if h != container
-                && !hidden(ObjectRef::Brush(h), rec)
-                && within(ends(rec, i1), c1)
-                && within(ends(rec, i2), c2)
-            {
+            let hidden = self.world.brushes.hidden_itself(r)
+                || self.view_hidden.contains(&ObjectRef::Brush(h));
+            if h != container && !hidden && within(ends(rec, i1), c1) && within(ends(rec, i2), c2) {
                 found.push(ObjectRef::Brush(h));
             }
         }
         for (r, p) in self.world.things.pos.iter().enumerate() {
             let o = ObjectRef::Thing(self.world.things.handle(r));
-            if !hidden(o, &self.world.things.props[r])
-                && within((p[i1], p[i1]), c1)
-                && within((p[i2], p[i2]), c2)
-            {
+            let hidden = self.world.things.hidden_itself(r) || self.view_hidden.contains(&o);
+            if !hidden && within((p[i1], p[i1]), c1) && within((p[i2], p[i2]), c2) {
                 found.push(o);
             }
         }
@@ -198,8 +191,7 @@ impl Editor {
             pair.push(t);
         }
         // Each keeps the name it was made with.
-        let mut taken = self.all_names();
-        let mut names = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         for t in &mut pair {
             let held = t
                 .properties
@@ -210,12 +202,11 @@ impl Editor {
             let name = held.unwrap_or_else(|| {
                 let n = (1..)
                     .map(|n| format!("portal_{n}"))
-                    .find(|n| !taken.contains(n))
+                    .find(|n| !self.name_taken(n) && !names.contains(n))
                     .unwrap();
                 t.set_property("name", Value::Str(n.clone()));
                 n
             });
-            taken.insert(name.clone());
             names.push(name);
         }
         let mut recs = Vec::new();

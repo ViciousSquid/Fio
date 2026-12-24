@@ -158,18 +158,7 @@ fn io_type_of(w: &World, o: ObjectRef) -> String {
 
 /// `state.find_entity_by_name(name)`: brushes first, then entities.
 fn find_by_name(w: &World, name: &str) -> Option<ObjectRef> {
-    if name.is_empty() {
-        return None;
-    }
-    let is = |p: &Map| matches!(p.get("name"), Some(Value::Str(s)) if s == name);
-    if let Some(r) = w.brushes.records.iter().position(is) {
-        return Some(ObjectRef::Brush(w.brushes.handle(r)));
-    }
-    w.things
-        .props
-        .iter()
-        .position(is)
-        .map(|r| ObjectRef::Thing(w.things.handle(r)))
+    fio_app::console::find_by_name(w, name)
 }
 
 /// `state.find_entity_by_id(entity_id)`.

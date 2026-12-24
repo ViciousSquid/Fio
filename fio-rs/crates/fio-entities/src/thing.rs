@@ -132,6 +132,15 @@ impl Thing {
         existing_names: impl IntoIterator<Item = S>,
         ids: &mut dyn IdGen,
     ) -> Thing {
+        let taken: HashSet<String> = existing_names
+            .into_iter()
+            .map(|s| s.as_ref().to_string())
+            .collect();
+        self.duplicate_named(|n| taken.contains(n), ids)
+    }
+
+    /// [`Thing::duplicate`], `taken` saying which names there are.
+    pub fn duplicate_named(&self, taken: impl Fn(&str) -> bool, ids: &mut dyn IdGen) -> Thing {
         let mut clone = self.clone();
         if let Value::Array(p) = &self.pos {
             if p.len() >= 3 {
@@ -145,13 +154,9 @@ impl Thing {
         clone.set_property("id", Value::Str(ids.new_id()));
         if let Some(base) = self.properties.get("name").filter(|v| v.truthy()) {
             let base = py_str(base);
-            let taken: HashSet<String> = existing_names
-                .into_iter()
-                .map(|s| s.as_ref().to_string())
-                .collect();
             let mut name = format!("{base} (copy)");
             let mut counter = 2;
-            while taken.contains(&name) {
+            while taken(&name) {
                 name = format!("{base} (copy {counter})");
                 counter += 1;
             }

@@ -54,6 +54,8 @@ impl ModelShape {
 pub struct Shapes {
     pub models: HashMap<Box<str>, Option<Arc<ModelShape>>>,
     pub icons: HashMap<Box<str>, [f64; 2]>,
+    /// Moves when either is another.
+    pub version: u64,
 }
 
 fn text<'a>(p: &'a Map, k: &str) -> &'a str {
@@ -205,6 +207,42 @@ pub fn icon_half(shapes: &Shapes, icon: Option<&str>) -> [f64; 2] {
             [w * s / 2.0, h * s / 2.0]
         }
         None => [12.0; 2],
+    }
+}
+
+/// The most pixels an entity is hit beyond its [`reach`]: half an icon, and
+/// the margins of a portal's and a light volume's shapes.
+pub(crate) const REACH_PX: f64 = ICON_PX / 2.0;
+
+/// How far from its place an entity's shape goes, along any axis and in any
+/// view: beyond that and [`REACH_PX`] pixels no click is on it.
+pub(crate) fn reach(kind: &str, props: &Map, shapes: &Shapes) -> f64 {
+    let far = |v: [f64; 3]| v.into_iter().fold(0.0, |a: f64, b| a.max(b.abs()));
+    match kind {
+        "portal" => {
+            let (_, w, h) = portal_size(props);
+            w.max(h) / 2.0
+        }
+        "lightvolume" => {
+            let (lo, hi) = crate::pick::light_volume_box([0.0; 3], props);
+            let source = crate::pick::light_volume_source([0.0; 3], props);
+            far(lo).max(far(hi)).max(far(source))
+        }
+        _ => {
+            let Some((path, scale, rotation)) = drawn_model(kind, props) else {
+                return 0.0;
+            };
+            let Some(Some(shape)) = shapes.models.get(path) else {
+                return 0.0;
+            };
+            let rects = ViewKind::ALL.map(|v| model_rect(shape, scale, rotation, v.axes()));
+            let ends = rects
+                .into_iter()
+                .flatten()
+                .flat_map(|(lo, hi)| [lo, hi])
+                .flatten();
+            ends.fold(0.0, |a: f64, b| a.max(b.abs()))
+        }
     }
 }
 

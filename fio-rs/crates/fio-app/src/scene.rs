@@ -411,7 +411,6 @@ pub struct Scene {
     /// Objects whose geometry was re-derived by the last `sync` / in total.
     pub rebuilt_last: usize,
     pub rebuilt_total: usize,
-    pub brushes_drawn: usize,
     /// World bounds of the drawn brush geometry (camera framing).
     pub bounds: ([f64; 3], [f64; 3]),
     /// The selection is to be tinted again; the hidden lights read again,
@@ -494,6 +493,11 @@ pub struct Scene {
     /// The slots of the brushes with a `home` (and, until the next look, of
     /// some that had one): all that [`Scene::sync_brush_poses`] looks at.
     moving_slots: std::collections::BTreeSet<u32>,
+    /// The slots of the brushes with a type label, and of the tagged brushes
+    /// and things (some may have lost theirs since): what the 2D views'
+    /// words are made of.
+    label_slots: std::collections::BTreeSet<u32>,
+    tag_slots: [std::collections::BTreeSet<u32>; 2],
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
@@ -560,7 +564,11 @@ pub struct Scene {
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
     tags: Vec<Tag2D>,
-    labels_gen: Option<u64>,
+    /// What the labels and tags were gathered at: `filtered_version`; `None`
+    /// once an object with one changed.
+    labels_seen: Option<u64>,
+    /// Moves when [`Scene::labels_2d`] gives others.
+    pub labels_version: u64,
     /// Brush slots drawn away from where they were authored (Play's
     /// runtime transforms), and the (runtime generation, scene generation)
     /// they were last posed at ([`Scene::sync_brush_poses`]).
@@ -604,7 +612,6 @@ impl Scene {
             generation: 0,
             rebuilt_last: 0,
             rebuilt_total: 0,
-            brushes_drawn: 0,
             bounds: ([f64::MAX; 3], [f64::MIN; 3]),
             filter_mask: 0,
             filter_ids: Default::default(),
@@ -642,6 +649,8 @@ impl Scene {
             mirrors: Default::default(),
             mirror_slots: Default::default(),
             moving_slots: Default::default(),
+            label_slots: Default::default(),
+            tag_slots: Default::default(),
             collision: Default::default(),
             seams: Default::default(),
             marks: Default::default(),
@@ -672,7 +681,8 @@ impl Scene {
             sky_map: (None, String::new()),
             labels: Vec::new(),
             tags: Vec::new(),
-            labels_gen: None,
+            labels_seen: None,
+            labels_version: 0,
             posed: HashSet::new(),
             pose_seen: None,
         };
@@ -1049,18 +1059,14 @@ impl Scene {
         }
         self.rebuilt_total += self.rebuilt_last;
         self.tidy();
-        self.recount();
         self.generation += 1;
         true
     }
 
-    fn recount(&mut self) {
-        self.brushes_drawn = self
-            .brushes
-            .iter()
-            .flatten()
-            .filter(|i| !i.tris.is_empty() && !i.parked)
-            .count();
+    /// How many brushes are drawn, counted.
+    pub fn brushes_drawn(&self) -> usize {
+        let drawn = |i: &&Item| !i.tris.is_empty() && !i.parked;
+        self.brushes.iter().flatten().filter(drawn).count()
     }
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
@@ -1068,6 +1074,9 @@ impl Scene {
         self.posed.clear();
         self.mirror_slots.clear();
         self.moving_slots.clear();
+        self.label_slots.clear();
+        self.labels_seen = None;
+        self.tag_slots.iter_mut().for_each(|t| t.clear());
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -1116,7 +1125,6 @@ impl Scene {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
         self.rebuilt_total += self.rebuilt_last;
-        self.recount();
     }
 
     /// The items of the brushes in `rows`, each derived from its own record,
@@ -1195,6 +1203,13 @@ impl Scene {
     /// `update`, with the brush's item already derived (`rebuild_all`
     /// derives them on every core).
     fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
+        let had = match k {
+            Key::Brush(s) => self.label_slots.contains(&s) || self.tag_slots[0].contains(&s),
+            Key::Thing(s) => self.tag_slots[1].contains(&s),
+        };
+        if had {
+            self.labels_seen = None;
+        }
         let live = match k {
             Key::Brush(s) => world
                 .brushes
@@ -1452,6 +1467,14 @@ impl Scene {
         }
         if it.home.is_some() {
             self.moving_slots.insert(h.slot);
+        }
+        if it.label.is_some() {
+            self.label_slots.insert(h.slot);
+            self.labels_seen = None;
+        }
+        if it.tag.is_some() {
+            self.tag_slots[usize::from(matches!(k, Key::Thing(_)))].insert(h.slot);
+            self.labels_seen = None;
         }
         it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
@@ -2107,15 +2130,30 @@ impl Scene {
     /// gathered again only after the scene changed: a view places them
     /// each frame, it does not derive them.
     pub fn labels_2d(&mut self) -> (&[Label2D], &[Tag2D]) {
-        if self.labels_gen != Some(self.generation) {
-            self.labels_gen = Some(self.generation);
-            self.labels = self
-                .brushes
-                .iter()
-                .flatten()
-                .filter(|it| !it.filtered)
-                .filter_map(|it| it.label.as_deref().cloned())
-                .collect();
+        if self.labels_seen != Some(self.filtered_version) {
+            self.labels_seen = Some(self.filtered_version);
+            let was = (
+                std::mem::take(&mut self.labels),
+                std::mem::take(&mut self.tags),
+            );
+            fn held<'a>(
+                table: &'a [Option<Item>],
+                slots: &'a mut std::collections::BTreeSet<u32>,
+                has: fn(&Item) -> bool,
+            ) -> impl Iterator<Item = &'a Item> {
+                let of = |s: u32| table.get(s as usize).and_then(Option::as_ref);
+                slots.retain(|&s| of(s).is_some_and(has));
+                slots
+                    .iter()
+                    .filter_map(move |&s| of(s))
+                    .filter(|it| !it.filtered)
+            }
+            self.labels = held(&self.brushes, &mut self.label_slots, |it| {
+                it.label.is_some()
+            })
+            .filter_map(|it| it.label.as_deref().cloned())
+            .collect();
+            let [brushes, things] = &mut self.tag_slots;
             let tag = |it: &Item, thing| {
                 it.tag.map(|colour| Tag2D {
                     lo: it.lo,
@@ -2124,21 +2162,15 @@ impl Scene {
                     thing,
                 })
             };
-            let drawn = |i: &&Item| !i.filtered;
-            self.tags = (self
-                .brushes
-                .iter()
-                .flatten()
-                .filter(drawn)
-                .filter_map(|i| tag(i, false)))
-            .chain(
-                self.things
-                    .iter()
-                    .flatten()
-                    .filter(drawn)
-                    .filter_map(|i| tag(i, true)),
-            )
-            .collect();
+            self.tags = held(&self.brushes, brushes, |it| it.tag.is_some())
+                .filter_map(|it| tag(it, false))
+                .chain(
+                    held(&self.things, things, |it| it.tag.is_some())
+                        .filter_map(|it| tag(it, true)),
+                )
+                .collect();
+            let other = was.0 != self.labels || was.1 != self.tags;
+            self.labels_version += u64::from(other);
         }
         (&self.labels, &self.tags)
     }

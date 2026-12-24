@@ -81,10 +81,22 @@ fn fields(w: &World, o: ObjectRef) -> Option<&Map> {
     }
 }
 
-fn objects(w: &World) -> Vec<ObjectRef> {
-    let brushes = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r)));
+/// What may start for a stop ([`start_key`]) or lead to one, in the World's
+/// order.
+fn walkers(w: &World) -> Vec<ObjectRef> {
+    let mover = fio_world::store::brush_flags::MOVER;
+    let brushes = (w.brushes.flags.iter().enumerate()).filter(|(_, f)| *f & mover != 0);
+    let brushes = brushes.map(|(r, _)| ObjectRef::Brush(w.brushes.handle(r)));
+    let mut rows: Vec<usize> = ["monster", "light", "logiccamera", "pathnode"]
+        .iter()
+        .flat_map(|k| w.things.of_kind(k))
+        .collect();
+    rows.sort_unstable();
     brushes
-        .chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))))
+        .chain(
+            rows.into_iter()
+                .map(|r| ObjectRef::Thing(w.things.handle(r))),
+        )
         .collect()
 }
 
@@ -131,9 +143,7 @@ struct Found {
 /// that leads nowhere and is led to by nothing (a teleport's end) is none.
 pub fn paths(w: &World) -> Vec<Path> {
     let t = &w.things;
-    let nodes: Vec<usize> = (0..t.len())
-        .filter(|&r| &*t.kind[r] == "pathnode")
-        .collect();
+    let nodes: Vec<usize> = t.of_kind("pathnode");
     if nodes.is_empty() {
         return Vec::new();
     }
@@ -159,7 +169,7 @@ pub fn paths(w: &World) -> Vec<Path> {
         (rows, None)
     };
     let mut starts: Vec<(PathKind, usize, Vec<ObjectRef>)> = Vec::new();
-    for o in objects(w) {
+    for o in walkers(w) {
         let Some((kind, name)) = starts_for(w, o) else {
             continue;
         };
@@ -271,8 +281,9 @@ impl PathEdit {
 impl Editor {
     fn stop(&self, id: &str) -> Option<Handle> {
         let t = &self.world.things;
-        (0..t.len())
-            .find(|&r| &*t.ids[r] == id && &*t.kind[r] == "pathnode")
+        t.of_kind("pathnode")
+            .into_iter()
+            .find(|&r| &*t.ids[r] == id)
             .map(|r| t.handle(r))
     }
 
@@ -301,8 +312,7 @@ impl Editor {
         if !name.is_empty() && holders == 1 {
             return name;
         }
-        let mut taken = self.all_names();
-        let new = Editor::copy_name(if name.is_empty() { "PathNode" } else { &name }, &mut taken);
+        let new = self.copy_name(if name.is_empty() { "PathNode" } else { &name });
         self.put_word(ObjectRef::Thing(h), "name", &new);
         new
     }
@@ -420,7 +430,7 @@ impl Editor {
                 let last = *all.last()?;
                 let names: Vec<String> = all.iter().map(|h| self.own_name(*h)).collect();
                 let back = self.word_of(last, "next_node") == names[0];
-                let users: Vec<ObjectRef> = objects(&self.world);
+                let users: Vec<ObjectRef> = walkers(&self.world);
                 let users: Vec<ObjectRef> = users
                     .into_iter()
                     .filter(|o| starts_for(&self.world, *o).is_some_and(|(_, n)| n == names[0]))
@@ -466,7 +476,7 @@ impl Editor {
         };
         let w = &self.world;
         let mut puts: Vec<(ObjectRef, &'static str, String)> = Vec::new();
-        for o in objects(w) {
+        for o in walkers(w) {
             let Some(p) = fields(w, o) else { continue };
             let node = matches!(o, ObjectRef::Thing(h) if w.things.row(h).is_some_and(|r| &*w.things.kind[r] == "pathnode") && !gone.contains(&h));
             let key = if node {

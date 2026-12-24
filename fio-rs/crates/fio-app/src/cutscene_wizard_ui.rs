@@ -355,8 +355,7 @@ impl App {
         };
         self.ui.cutscene.saved = self.cutscene_signature();
         let w = &self.ed.world;
-        let file = (0..w.things.len())
-            .filter(|&r| &*w.things.kind[r] == "logiccamera")
+        let file = (w.things.of_kind("logiccamera").into_iter())
             .map(|r| {
                 text(&w.things.props[r], "cutscene_file")
                     .replace('\\', "/")

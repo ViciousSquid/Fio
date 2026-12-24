@@ -6,6 +6,7 @@
 //! the fields the engine reads every tick (position, size, flags), kept in
 //! step by [`BrushStore::set`] / [`ThingStore::set`], the only write paths.
 
+use crate::filed::Filed;
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
 use crate::reach::{hold, in_world, into_world};
 use crate::slots::{place_last, take_rows, Handle, Slots};
@@ -30,7 +31,27 @@ pub mod brush_flags {
     pub const PARKED: u16 = 1 << 8;
     /// Its record says `hidden`.
     pub const HIDDEN_ITSELF: u16 = 1 << 9;
+    /// Its record says `lock`.
+    pub const LOCKED: u16 = 1 << 10;
+    /// A piece of a model's collision being edited (`collision_of`).
+    pub const PIECE: u16 = 1 << 11;
 }
+
+/// The word `rec` has under `key`, as it is filed: a text's, with no space
+/// round a group's. A value that is no text is filed under [`ODD`].
+fn word<'a>(rec: &'a Map, key: &str) -> &'a str {
+    match rec.get(key) {
+        Some(Value::Str(s)) if key == GROUP => s.trim(),
+        Some(Value::Str(s)) => s,
+        Some(v) if v.truthy() => ODD,
+        _ => "",
+    }
+}
+
+/// The key of an object's group (`brush_groups.GROUP_KEY`).
+const GROUP: &str = "brush_group";
+/// Where names and groups that are no text are filed.
+const ODD: &str = "\0";
 
 fn flag(rec: &Map, key: &str) -> bool {
     rec.get(key).map(Value::truthy).unwrap_or(false)
@@ -42,6 +63,12 @@ pub fn brush_flags_of(rec: &Map) -> u16 {
     let mut f = 0;
     if flag(rec, "hidden") {
         f |= HIDDEN | HIDDEN_ITSELF;
+    }
+    if flag(rec, "lock") {
+        f |= LOCKED;
+    }
+    if flag(rec, "collision_of") {
+        f |= PIECE;
     }
     if flag(rec, "disabled") {
         f |= DISABLED;
@@ -109,9 +136,53 @@ pub struct BrushStore {
     /// The record is away (`World::page_out_brush`): `records[row]` is a
     /// stand-in, and the columns still say what the whole record says.
     pub(crate) away: Vec<bool>,
+    names: Filed,
+    groups: Filed,
 }
 
 impl BrushStore {
+    /// Its record says `hidden` ([`BrushStore::hidden`]: or it is parked).
+    pub fn hidden_itself(&self, row: usize) -> bool {
+        self.flags[row] & brush_flags::HIDDEN_ITSELF != 0
+    }
+    /// Its record says `lock`.
+    pub fn locked(&self, row: usize) -> bool {
+        self.flags[row] & brush_flags::LOCKED != 0
+    }
+    /// The rows named `name`, ascending.
+    pub fn named(&self, name: &str) -> Vec<usize> {
+        self.under(&self.names, "name", name)
+    }
+    /// The rows in the group `group`, ascending, and any whose group is no
+    /// text: for the caller to look at.
+    pub fn grouped(&self, group: &str) -> Vec<usize> {
+        let mut rows = self.under(&self.groups, GROUP, group);
+        rows.extend(self.under(&self.groups, GROUP, ODD));
+        rows.sort_unstable();
+        rows
+    }
+    /// The rows in any group, ascending.
+    pub fn in_groups(&self) -> Vec<usize> {
+        let all = self.records.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, GROUP)));
+        self.rows_of(self.groups.any(all))
+    }
+    fn under(&self, filed: &Filed, key: &str, name: &str) -> Vec<usize> {
+        let all = self.records.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, key)));
+        self.rows_of(filed.under(name, all))
+    }
+    fn rows_of(&self, slots: impl Iterator<Item = u32>) -> Vec<usize> {
+        let mut rows: Vec<usize> = slots.filter_map(|s| self.slot_row(s)).collect();
+        rows.sort_unstable();
+        rows
+    }
+    /// Row `r`'s words after a write.
+    pub(crate) fn file(&mut self, r: usize) {
+        let (slot, rec) = (self.slots.handle(r).slot, &self.records[r]);
+        self.names.note(slot, || word(rec, "name"));
+        self.groups.note(slot, || word(rec, GROUP));
+    }
     /// Out of the running world: hidden by its record, or parked.
     pub fn hidden(&self, row: usize) -> bool {
         self.flags[row] & brush_flags::HIDDEN != 0
@@ -176,6 +247,7 @@ impl BrushStore {
         self.revision.push(0);
         self.away.push(false);
         self.records.push(record);
+        self.file(self.records.len() - 1);
         journal.record(h.slot, STATE | MOVED);
         h
     }
@@ -189,6 +261,10 @@ impl BrushStore {
         rows: &[usize],
         journal: &mut Journal,
     ) -> Vec<Map> {
+        for h in hs {
+            self.names.note(h.slot, || "");
+            self.groups.note(h.slot, || "");
+        }
         self.slots.free_rows(hs, rows);
         take_rows(&mut self.ids, rows);
         take_rows(&mut self.pos, rows);
@@ -267,6 +343,7 @@ impl BrushStore {
         self.hold_place(r);
         let parked = self.is_parked(r);
         self.flags[r] = brush_parked(brush_flags_of(&self.records[r]), parked);
+        self.file(r);
     }
 
     /// Where the record puts row `r`; put out of the world, it stays where
@@ -312,6 +389,8 @@ pub mod thing_flags {
     /// Its record says `hidden`, `disabled`.
     pub const HIDDEN_ITSELF: u16 = 1 << 5;
     pub const DISABLED_ITSELF: u16 = 1 << 6;
+    /// Its record says `lock`.
+    pub const LOCKED: u16 = 1 << 7;
 }
 
 /// How the streaming has switched a thing off.
@@ -334,6 +413,9 @@ pub fn thing_flags_of(props: &Map) -> u16 {
     }
     if flag(props, "disabled") {
         f |= DISABLED | DISABLED_ITSELF;
+    }
+    if flag(props, "lock") {
+        f |= LOCKED;
     }
     if props.get("io_enabled").map(Value::truthy).unwrap_or(true) {
         f |= IO_ENABLED;
@@ -383,6 +465,9 @@ pub struct ThingStore {
     pub tier: Vec<u8>,
     /// Bumped on every write of the record; parking and tiers write none.
     pub revision: Vec<u32>,
+    kinds: Filed,
+    named: Filed,
+    groups: Filed,
     /// The record's own layout: its keys in file order with `properties` /
     /// `io_connections` as placeholders, the authored `type` and `pos`
     /// spellings, and any extra keys. Used only to write the record back.
@@ -397,6 +482,57 @@ pub fn type_token(t: &str) -> String {
 }
 
 impl ThingStore {
+    /// Its record says `hidden` ([`ThingStore::hidden`]: or it is parked).
+    pub fn hidden_itself(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::HIDDEN_ITSELF != 0
+    }
+    /// Its record says `lock`.
+    pub fn locked(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::LOCKED != 0
+    }
+    /// The rows named `name`, ascending.
+    pub fn named(&self, name: &str) -> Vec<usize> {
+        self.under(&self.named, "name", name)
+    }
+    /// The rows in the group `group`, ascending, and any whose group is no
+    /// text: for the caller to look at.
+    pub fn grouped(&self, group: &str) -> Vec<usize> {
+        let mut rows = self.under(&self.groups, GROUP, group);
+        rows.extend(self.under(&self.groups, GROUP, ODD));
+        rows.sort_unstable();
+        rows
+    }
+    /// The rows in any group, ascending.
+    pub fn in_groups(&self) -> Vec<usize> {
+        let all = self.props.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, GROUP)));
+        self.rows_of(self.groups.any(all))
+    }
+    fn under(&self, filed: &Filed, key: &str, name: &str) -> Vec<usize> {
+        let all = self.props.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, key)));
+        self.rows_of(filed.under(name, all))
+    }
+    fn rows_of(&self, slots: impl Iterator<Item = u32>) -> Vec<usize> {
+        let mut rows: Vec<usize> = slots.filter_map(|s| self.slot_row(s)).collect();
+        rows.sort_unstable();
+        rows
+    }
+    /// Row `r`'s words after a write.
+    pub(crate) fn file(&mut self, r: usize) {
+        let (slot, rec) = (self.slots.handle(r).slot, &self.props[r]);
+        self.named.note(slot, || word(rec, "name"));
+        self.groups.note(slot, || word(rec, GROUP));
+        let kind = &self.kind[r];
+        self.kinds.note(slot, || kind);
+    }
+    /// The rows of the type `kind` (as [`ThingStore::kind`] has it),
+    /// ascending.
+    pub fn of_kind(&self, kind: &str) -> Vec<usize> {
+        let all = self.kind.iter().enumerate();
+        let all = all.map(|(r, k)| (self.slots.handle(r).slot, &**k));
+        self.rows_of(self.kinds.under(kind, all))
+    }
     /// Out of the running world: hidden by its record, or parked.
     pub fn hidden(&self, row: usize) -> bool {
         self.flags[row] & thing_flags::HIDDEN != 0
@@ -511,6 +647,7 @@ impl ThingStore {
         self.revision.push(0);
         self.props.push(props);
         self.io.push(io);
+        self.file(self.props.len() - 1);
         journal.record(h.slot, STATE | MOVED);
         h
     }
@@ -534,6 +671,11 @@ impl ThingStore {
     /// [`BrushStore::remove_rows`]; the caller has already read the records
     /// it needs.
     pub(crate) fn remove_rows(&mut self, hs: &[Handle], rows: &[usize], journal: &mut Journal) {
+        for h in hs {
+            self.kinds.note(h.slot, || "");
+            self.named.note(h.slot, || "");
+            self.groups.note(h.slot, || "");
+        }
         self.slots.free_rows(hs, rows);
         take_rows(&mut self.shape, rows);
         take_rows(&mut self.away, rows);
@@ -581,6 +723,7 @@ impl ThingStore {
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = self.flags_now(r);
+        self.file(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, flags);
         true
@@ -602,6 +745,7 @@ impl ThingStore {
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = self.flags_now(r);
+        self.file(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         true
@@ -617,6 +761,7 @@ impl ThingStore {
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = self.flags_now(r);
+        self.file(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         Some(old)

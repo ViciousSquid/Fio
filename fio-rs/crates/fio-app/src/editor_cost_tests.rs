@@ -50,6 +50,17 @@ impl Bench {
         for _ in 0..20 {
             b.frame(vec![]);
         }
+        // How long the lists are that its loops go over.
+        let (w, scene) = (&b.app.ed.world, &mut b.app.scene);
+        let kept = [
+            ("links drawn", scene.marks.drawn.len()),
+            ("entities' words", scene.marks.labels().count()),
+            ("entities' 3D lines", scene.marks.lines().0.len()),
+            ("brush labels", scene.labels_2d().0.len()),
+            ("GUI screens", b.app.gui_screens.len()),
+            ("starts", w.things.of_kind("playerstart").len()),
+        ];
+        println!("{kept:?}");
         b
     }
 
@@ -240,6 +251,16 @@ fn editor_cost_frames() {
         });
         b.app.ed.drag_end();
     }
+    b.run("a thing deleted, or that undone, a frame", 40, |b, i| {
+        if i % 2 == 0 {
+            let t = b.app.ed.world.things.handle(9);
+            b.app.edit(Command::Select(vec![ObjectRef::Thing(t)]));
+            b.app.edit(Command::Delete);
+        } else {
+            b.app.edit(Command::Undo);
+        }
+        vec![]
+    });
     b.app.edit(Command::Select(vec![]));
     b.run("the pointer over the window", 200, |_, i| {
         vec![Event::PointerMoved(pos2(
@@ -292,7 +313,7 @@ fn editor_cost_calls() {
         let (o, d) = ray(i);
         std::hint::black_box(fio_editor::pick::pick_ray_indexed(
             &b.app.ed.world,
-            &b.app.ed.bounds,
+            &mut b.app.ed.bounds,
             o,
             d,
             |_| false,
@@ -339,4 +360,218 @@ fn editor_cost_calls() {
             assert!(ed.undo());
         }
     }
+}
+
+/// The loops over a dense column that stay, against keeping a list: what each
+/// costs over so many objects (DATA_LAYOUT.md, "The editor's loops").
+#[test]
+#[ignore = "a measurement"]
+fn editor_cost_loops() {
+    use std::collections::{BTreeSet, HashMap};
+    use std::hint::black_box;
+    let us = |n: usize, f: &mut dyn FnMut()| {
+        let mut v: Vec<f64> = (0..9)
+            .map(|_| {
+                let at = Instant::now();
+                (0..n).for_each(|_| f());
+                at.elapsed().as_secs_f64() * 1e6 / n as f64
+            })
+            .collect();
+        v.sort_by(f64::total_cmp);
+        v[4]
+    };
+    for n in [1_000usize, 10_000, 100_000] {
+        let at = |i: usize| {
+            DVec3::new(
+                (i * 7919 % 16_384) as f64,
+                0.0,
+                (i * 104_729 % 16_384) as f64,
+            )
+        };
+        let pos: Vec<DVec3> = (0..n).map(at).collect();
+        let reach: Vec<f64> = (0..n).map(|i| (i % 40) as f64).collect();
+        let flags: Vec<u16> = (0..n).map(|i| u16::from(i % 60 == 0)).collect();
+        let cell = |p: DVec3| ((p.x / 512.0) as i32, (p.z / 512.0) as i32);
+        let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (i, p) in pos.iter().enumerate() {
+            grid.entry(cell(*p)).or_default().push(i as u32);
+        }
+        let q = DVec3::new(8000.0, 0.0, 8000.0);
+        let near = |i: usize| {
+            let far = reach[i] + 32.0;
+            (pos[i].x - q.x).abs() <= far && (pos[i].z - q.z).abs() <= far
+        };
+        let whole = us(20, &mut || {
+            black_box((0..n).filter(|&i| near(i)).count());
+        });
+        let cells = us(200, &mut || {
+            let (x, y) = cell(q);
+            let mut c = 0;
+            for k in (x - 1..=x + 1).flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y))) {
+                c += grid
+                    .get(&k)
+                    .into_iter()
+                    .flatten()
+                    .filter(|&&i| near(i as usize))
+                    .count();
+            }
+            black_box(c);
+        });
+        let mut i = 0;
+        let moved = us(200, &mut || {
+            i = (i + 77) % n;
+            let old = grid.get_mut(&cell(pos[i])).unwrap();
+            let k = old.iter().position(|s| *s == i as u32).unwrap();
+            old.swap_remove(k);
+            grid.entry(cell(pos[i])).or_default().push(i as u32);
+        });
+        let scan = us(20, &mut || {
+            black_box(
+                flags
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| **f & 1 != 0)
+                    .map(|(r, _)| r)
+                    .sum::<usize>(),
+            );
+        });
+        let mut kept: BTreeSet<u32> = (0..n)
+            .filter(|i| flags[*i] != 0)
+            .map(|i| i as u32)
+            .collect();
+        let list = us(200, &mut || {
+            let mut rows: Vec<u32> = kept.iter().copied().collect();
+            rows.sort_unstable();
+            black_box(rows);
+        });
+        let note = us(200, &mut || {
+            i = (i + 77) % n;
+            black_box(kept.insert(i as u32) && kept.remove(&(i as u32)));
+        });
+        println!("{n:7} objects: near a point, every place {whole:.2} us; by cells {cells:.2}, and {moved:.3} a move");
+        println!("                 of a kind, every flag {scan:.2} us; a list {list:.2}, and {note:.3} a write");
+    }
+}
+
+/// One interaction's frames, for a profiler that counts between this
+/// function's start and end (`callgrind --toggle-collect=*counted_frames*`):
+/// run on the map and on a quarter of it, what grows goes over every object.
+#[inline(never)]
+fn counted_frames(b: &mut Bench, n: usize, f: &mut dyn FnMut(&mut Bench, usize) -> Vec<Event>) {
+    for i in 0..n {
+        let events = f(b, i);
+        b.frame(events);
+    }
+}
+
+/// `FIO_SCENE`: which interaction; `FIO_QUARTER=1`: on a quarter of the map.
+#[test]
+#[ignore = "for a profiler"]
+fn editor_counted() {
+    let mut b = Bench::new();
+    let ed = &b.app.ed;
+    let free = |r: &usize| !ed.is_locked(ObjectRef::Brush(ed.world.brushes.handle(*r)));
+    let row = (0..ed.world.brushes.len()).rev().find(free).unwrap();
+    let h = b.brush(row);
+    let t = b.app.ed.world.things.handle(4);
+    if std::env::var_os("FIO_QUARTER").is_some() {
+        let w = &mut b.app.ed.world;
+        let gone: Vec<_> = (0..w.brushes.len())
+            .filter(|r| r % 4 != 0)
+            .map(|r| w.brushes.handle(r))
+            .filter(|o| *o != h)
+            .collect();
+        w.remove_brushes(&gone);
+        let gone: Vec<_> = (0..w.things.len())
+            .filter(|r| r % 4 != 0)
+            .map(|r| w.things.handle(r))
+            .filter(|o| *o != t)
+            .collect();
+        w.remove_things(&gone);
+    }
+    b.app.ui.console_tab = false;
+    let p = b.app.ed.world.brushes.pos[b.app.ed.world.brushes.row(h).unwrap()];
+    let scene = std::env::var("FIO_SCENE").unwrap_or("rest".into());
+    let mut f: Box<dyn FnMut(&mut Bench, usize) -> Vec<Event>> = match &*scene {
+        "rest" => Box::new(|_, _| vec![]),
+        "fly" => Box::new(|b, _| {
+            b.app.cam.pos[0] += 20.0;
+            b.app.cam.yaw += 0.02;
+            vec![]
+        }),
+        "hover" => Box::new(|_, i| {
+            vec![Event::PointerMoved(pos2(
+                500.0 + 37.0 * i as f32,
+                200.0 + 41.0 * i as f32,
+            ))]
+        }),
+        "select" => Box::new(move |b, i| {
+            b.app.edit(Command::Select(vec![if i % 2 == 0 {
+                ObjectRef::Brush(h)
+            } else {
+                ObjectRef::Thing(t)
+            }]));
+            vec![]
+        }),
+        "edit" => Box::new(move |b, i| {
+            b.app.edit(Command::SetBrushField {
+                brush: h,
+                key: "note".into(),
+                value: Value::Int(i as i64),
+            });
+            vec![]
+        }),
+        "drag" => {
+            b.app.edit(Command::Select(vec![ObjectRef::Brush(h)]));
+            b.frame(vec![]);
+            assert!(b
+                .app
+                .ed
+                .drag_begin(ViewKind::Top, ObjectRef::Brush(h), [p.x, p.z]));
+            Box::new(move |b, i| {
+                b.app.ed.drag_to([p.x + 16.0 * i as f64, p.z]);
+                vec![]
+            })
+        }
+        "click2d" => Box::new(move |b, i| {
+            let zoom = 0.5;
+            let at = [p.x + 40.0 * i as f64, p.z];
+            let mods = fio_editor::Mods::default();
+            b.app
+                .ed
+                .press_2d(ViewKind::Top, fio_editor::Tool::Select, at, mods, zoom);
+            b.app.ed.release_2d(mods, zoom);
+            vec![]
+        }),
+        "click3d" => Box::new(move |b, i| {
+            let o = DVec3::new(p.x + 300.0, p.y + 200.0, p.z + 30.0 * i as f64);
+            std::hint::black_box(b.app.ed.along(o, p - o));
+            std::hint::black_box(b.app.ed.face_along(o, p - o));
+            vec![]
+        }),
+        "delete" => Box::new(move |b, i| {
+            if i % 2 == 0 {
+                b.app.edit(Command::Select(vec![ObjectRef::Thing(
+                    b.app.ed.world.things.handle(9),
+                )]));
+                b.app.edit(Command::Delete);
+            } else {
+                b.app.edit(Command::Undo);
+            }
+            vec![]
+        }),
+        "copy" => Box::new(move |b, _| {
+            b.app.edit(Command::Select(vec![ObjectRef::Thing(t)]));
+            b.app.edit(Command::Clone {
+                view: Some(ViewKind::Top),
+            });
+            vec![]
+        }),
+        _ => panic!("{scene}"),
+    };
+    for i in 0..6 {
+        let events = f(&mut b, i);
+        b.frame(events);
+    }
+    counted_frames(&mut b, 4, &mut *f);
 }

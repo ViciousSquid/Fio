@@ -87,6 +87,8 @@ pub struct Links {
     /// Every name and id a link was looked for by: nothing else an object is
     /// called makes, moves or ends one.
     sought: HashSet<Box<str>>,
+    /// The ends that moved, since [`Links::take_moved`].
+    moved: HashSet<(bool, u32)>,
     /// How often the links were matched up.
     pub resolved: usize,
     /// Moves when `links` changes, or an end of one moves.
@@ -208,6 +210,14 @@ fn thing_entry(kind: &str, p: &Map, io: &[Value], gen: u32) -> Entry {
     e
 }
 
+/// Whether an object is a brush, and its slot.
+pub(crate) fn end_of(o: ObjectRef) -> (bool, u32) {
+    match o {
+        ObjectRef::Brush(h) => (true, h.slot),
+        ObjectRef::Thing(h) => (false, h.slot),
+    }
+}
+
 /// The World's names, ids and groups, as the runtime's caches hold them.
 struct Finder<'a> {
     /// Brushes, then things, in the World's order.
@@ -266,7 +276,8 @@ impl Links {
     /// visgroups may have changed.
     pub fn sync(&mut self, world: &mut World, groups: u64) -> bool {
         let mut full = false;
-        let (mut stale, mut moved) = (self.groups_seen != Some(groups), false);
+        let mut stale = self.groups_seen != Some(groups);
+        let mut moved = false;
         self.groups_seen = Some(groups);
         let (b, t) = match self.cursors {
             None => {
@@ -319,7 +330,10 @@ impl Links {
                 )
             });
             stale |= put(&mut self.brushes, slot, now, &self.sought);
-            moved |= what & MOVED != 0 && self.ends.contains(&(true, slot));
+            if what & MOVED != 0 && self.ends.contains(&(true, slot)) {
+                self.moved.insert((true, slot));
+                moved = true;
+            }
         }
         for (slot, what) in t {
             let w = &world.things;
@@ -327,7 +341,10 @@ impl Links {
                 .slot_row(slot)
                 .map(|r| thing_entry(&w.kind[r], &w.props[r], &w.io[r], w.handle(r).gen));
             stale |= put(&mut self.things, slot, now, &self.sought);
-            moved |= what & MOVED != 0 && self.ends.contains(&(false, slot));
+            if what & MOVED != 0 && self.ends.contains(&(false, slot)) {
+                self.moved.insert((false, slot));
+                moved = true;
+            }
         }
         if stale {
             self.resolve(world);
@@ -400,17 +417,18 @@ impl Links {
             }
         }
         sought.remove("");
-        let slot = |o: ObjectRef| match o {
-            ObjectRef::Brush(h) => (true, h.slot),
-            ObjectRef::Thing(h) => (false, h.slot),
-        };
         self.ends = links
             .iter()
-            .flat_map(|l| [slot(l.from), slot(l.to)])
+            .flat_map(|l| [end_of(l.from), end_of(l.to)])
             .collect();
         self.sought = sought;
         self.links = links;
         self.resolved += 1;
+    }
+
+    /// The ends that have moved since this was last asked ([`end_of`]).
+    pub(crate) fn take_moved(&mut self) -> HashSet<(bool, u32)> {
+        std::mem::take(&mut self.moved)
     }
 
     fn finder<'a>(&'a self, world: &World, visgroups: &'a [Visgroup]) -> Finder<'a> {
