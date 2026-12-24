@@ -171,3 +171,45 @@ fn a_scene_renders_offline() {
         std::fs::write(PathBuf::from(dir).join("scene.wav"), wav).unwrap();
     }
 }
+
+#[test]
+fn a_loop_out_of_earshot_has_no_voice_and_comes_in_where_it_would_be() {
+    let (mut view, mut mixer) = AudioView::offline(&root(), MIX_RATE);
+    let at = |x: f32| Listener {
+        pos: [x, 0.0, 0.0],
+        front: front_from_yaw_pitch(-90.0, 0.0),
+    };
+    // Five hundred speakers along the X axis, a thousand units apart: more
+    // than there are voices.
+    let place = |i: u64| Some([i as f64 * 1000.0, 0.0, -50.0]);
+    let all: Vec<Request> = (0..500)
+        .map(|i| play("Drone_Loop01.wav", Some(i), place(i), true))
+        .collect();
+    let mut out = vec![0.0f32; 1024];
+    view.frame(all, &at(0.0));
+    mixer.render(&mut out);
+    assert_eq!((view.tracked(), view.playing()), (500, 1));
+    // Standing still, nothing is looked at; walking, those near alone.
+    let looked = view.looked;
+    for _ in 0..10 {
+        view.frame([], &at(0.0));
+    }
+    assert_eq!(view.looked, looked);
+    view.frame([], &at(200_000.0));
+    assert!(view.looked - looked <= 3, "{}", view.looked - looked);
+    // The one there has played 512 frames that nobody heard.
+    mixer.render(&mut out);
+    assert_eq!(view.playing(), 1);
+    let pcm = view.library.get("Drone_Loop01.wav").unwrap();
+    let l = at(200_000.0);
+    let gains = channel_volume(&l, place(200), 512.0, false, 1.0, 1.0).gains();
+    for f in 0..512 {
+        assert_eq!(
+            out[2 * f],
+            (pcm.samples[2 * (512 + f)] * gains[0]).clamp(-1.0, 1.0)
+        );
+    }
+    view.frame([Request::Stop { owner: 200 }], &l);
+    mixer.render(&mut out);
+    assert_eq!((view.tracked(), view.playing()), (499, 0));
+}

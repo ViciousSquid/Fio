@@ -12,7 +12,7 @@
 //! over one buffer, not a step (no click when a looping speaker's volume
 //! follows the camera).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
 
@@ -27,10 +27,12 @@ pub type VoiceId = u64;
 
 /// What the control side asks of the mixer.
 pub enum Command {
-    /// Start `pcm` now (`Sound.play(loops)`), at `gains` (left, right).
+    /// Start `pcm` now (`Sound.play(loops)`), at `gains` (left, right),
+    /// `from` that many of its frames.
     Play {
         id: VoiceId,
         pcm: Arc<Pcm>,
+        from: f64,
         looping: bool,
         gains: [f32; 2],
     },
@@ -61,6 +63,8 @@ pub struct Mixer {
     commands: Receiver<Command>,
     retired: SyncSender<(VoiceId, Arc<Pcm>)>,
     playing: Arc<AtomicUsize>,
+    /// How many frames at [`MIX_RATE`] have been rendered (`f64` bits).
+    clock: Arc<AtomicU64>,
     /// Plays refused for want of a free voice.
     pub refused: u64,
 }
@@ -70,6 +74,7 @@ pub struct MixerHandle {
     commands: SyncSender<Command>,
     retired: Receiver<(VoiceId, Arc<Pcm>)>,
     playing: Arc<AtomicUsize>,
+    clock: Arc<AtomicU64>,
     next: VoiceId,
     /// Voices that ended (by themselves, stopped or refused) since the
     /// last [`MixerHandle::take_ended`].
@@ -83,6 +88,7 @@ pub fn mixer(rate: u32) -> (MixerHandle, Mixer) {
     // the callback never has to drop a sound itself.
     let (rtx, rrx) = sync_channel(MAX_VOICES + COMMANDS);
     let playing = Arc::new(AtomicUsize::new(0));
+    let clock = Arc::new(AtomicU64::new(0));
     let mut m = Mixer {
         rate: MIX_RATE,
         step: 1.0,
@@ -90,6 +96,7 @@ pub fn mixer(rate: u32) -> (MixerHandle, Mixer) {
         commands: crx,
         retired: rtx,
         playing: playing.clone(),
+        clock: clock.clone(),
         refused: 0,
     };
     m.set_rate(rate);
@@ -98,6 +105,7 @@ pub fn mixer(rate: u32) -> (MixerHandle, Mixer) {
             commands: ctx,
             retired: rrx,
             playing,
+            clock,
             next: 1,
             ended: Vec::new(),
         },
@@ -110,11 +118,28 @@ impl MixerHandle {
     /// the queue is full (the request is dropped, as pygame drops a sound
     /// with no free channel).
     pub fn play(&mut self, pcm: Arc<Pcm>, looping: bool, gains: [f32; 2]) -> Option<VoiceId> {
+        self.play_from(pcm, 0.0, looping, gains)
+    }
+
+    /// How far the mix has come, in frames at [`MIX_RATE`].
+    pub fn clock(&self) -> f64 {
+        f64::from_bits(self.clock.load(Ordering::Relaxed))
+    }
+
+    /// [`MixerHandle::play`], `from` that many frames into the sound.
+    pub fn play_from(
+        &mut self,
+        pcm: Arc<Pcm>,
+        from: f64,
+        looping: bool,
+        gains: [f32; 2],
+    ) -> Option<VoiceId> {
         let id = self.next;
         self.next += 1;
         self.send(Command::Play {
             id,
             pcm,
+            from,
             looping,
             gains,
         })
@@ -186,6 +211,7 @@ impl Mixer {
             Command::Play {
                 id,
                 pcm,
+                from,
                 looping,
                 gains,
             } => {
@@ -194,10 +220,14 @@ impl Mixer {
                     let _ = self.retired.try_send((id, pcm));
                     return;
                 }
+                // (Within the sound, whatever was asked.)
+                let pos = Some(from % pcm.frames() as f64)
+                    .filter(|p| *p >= 0.0)
+                    .unwrap_or(0.0);
                 self.voices.push(Voice {
                     id,
                     pcm,
-                    pos: 0.0,
+                    pos,
                     looping,
                     gains,
                     target: gains,
@@ -292,6 +322,8 @@ impl Mixer {
             *s = s.clamp(-1.0, 1.0);
         }
         self.playing.store(self.voices.len(), Ordering::Relaxed);
+        let clock = f64::from_bits(self.clock.load(Ordering::Relaxed)) + frames as f64 * step;
+        self.clock.store(clock.to_bits(), Ordering::Relaxed);
     }
 }
 

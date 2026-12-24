@@ -16,7 +16,11 @@
 //! Then every tracked loop is mixed again for where the listener is now.
 //! Better than Python: a loop's new volumes go to the mixer only when they
 //! changed (Python set them on every channel every frame), and they ramp
-//! over one buffer.
+//! over one buffer. A loop out of earshot has no voice, so a map may have any
+//! number of them: they are filed by the cells they are heard in, the
+//! listeners' cells alone are looked at, and one that comes into earshot is
+//! where it would be had it played all along. While nothing moves, nothing is
+//! looked at.
 //!
 //! Like Python, pausing play does not stop sounds; leaving Play does
 //! ([`AudioView::stop_all`]).
@@ -68,10 +72,90 @@ struct Meta {
     music: bool,
 }
 
+impl Meta {
+    /// `volumes`: of sounds, and of music.
+    fn gains(&self, listeners: &[Listener], volumes: [f64; 2]) -> [f32; 2] {
+        let l = nearest(listeners, self.position);
+        channel_volume(
+            l,
+            self.position,
+            self.radius,
+            self.global,
+            self.volume,
+            volumes[usize::from(self.music)],
+        )
+        .gains()
+    }
+}
+
 struct Tracked {
-    voice: VoiceId,
+    /// `None`: out of earshot.
+    voice: Option<VoiceId>,
+    pcm: Arc<Pcm>,
+    /// [`MixerHandle::clock`] when it was asked for.
+    began: f64,
     meta: Meta,
     gains: [f32; 2],
+}
+
+/// The cells the loops are filed in, in world units.
+const CELL: f64 = 512.0;
+/// One heard in more cells than this is filed as heard everywhere.
+const WIDE: i64 = 256;
+
+type Cell = (i64, i64);
+
+fn cell_of(x: f64, z: f64) -> Cell {
+    ((x / CELL).floor() as i64, (z / CELL).floor() as i64)
+}
+
+/// The loops, by where they are heard.
+#[derive(Default)]
+struct Places {
+    cells: HashMap<Cell, Vec<u64>>,
+    everywhere: Vec<u64>,
+}
+
+impl Places {
+    /// The first and the last cell; `None`: everywhere.
+    fn span(meta: &Meta) -> Option<(Cell, Cell)> {
+        let [x, _, z] = meta.position.filter(|_| !meta.global)?;
+        // (A unit more: distances are measured in `f32`.)
+        let r = meta.radius.max(0.0) * 1.001 + 1.0;
+        let (a, b) = (cell_of(x - r, z - r), cell_of(x + r, z + r));
+        let many = |a: i64, b: i64| b.saturating_sub(a).saturating_add(1);
+        let n = many(a.0, b.0).saturating_mul(many(a.1, b.1));
+        (x.is_finite() && z.is_finite() && n <= WIDE).then_some((a, b))
+    }
+
+    fn each(&mut self, meta: &Meta, mut f: impl FnMut(&mut Vec<u64>)) {
+        match Self::span(meta) {
+            None => f(&mut self.everywhere),
+            Some((a, b)) => {
+                for cell in (a.0..=b.0).flat_map(|x| (a.1..=b.1).map(move |z| (x, z))) {
+                    f(self.cells.entry(cell).or_default());
+                }
+            }
+        }
+    }
+
+    fn add(&mut self, owner: u64, meta: &Meta) {
+        self.each(meta, |list| list.push(owner));
+    }
+
+    fn remove(&mut self, owner: u64, meta: &Meta) {
+        self.each(meta, |list| list.retain(|o| *o != owner));
+        self.cells.retain(|_, list| !list.is_empty());
+    }
+
+    /// Those that may be heard by one of `listeners`.
+    fn near(&self, listeners: &[Listener], out: &mut Vec<u64>) {
+        out.extend(&self.everywhere);
+        for l in listeners {
+            let here = self.cells.get(&cell_of(l.pos[0].into(), l.pos[2].into()));
+            out.extend(here.into_iter().flatten());
+        }
+    }
 }
 
 pub struct AudioView {
@@ -83,6 +167,14 @@ pub struct AudioView {
     /// `[Audio] music_volume`, 0..1: files from `assets/music`.
     pub music_volume: f64,
     tracked: HashMap<u64, Tracked>,
+    places: Places,
+    /// The owners of the loops with a voice.
+    heard: Vec<u64>,
+    /// What the loops were last mixed for: the listeners and the two volumes.
+    /// `None`: a loop has come since.
+    mixed: Option<(Vec<Listener>, [f64; 2])>,
+    /// How many loops have been looked at.
+    pub looked: u64,
     /// One-shots (and untracked loops) still playing, for a
     /// [`AudioView::stop_all`] that spares the preview.
     one_shots: Vec<VoiceId>,
@@ -120,6 +212,10 @@ impl AudioView {
             sound_volume: 1.0,
             music_volume: 1.0,
             tracked: HashMap::new(),
+            places: Places::default(),
+            heard: Vec::new(),
+            mixed: None,
+            looked: 0,
             one_shots: Vec::new(),
             preview: None,
             skipped_offline: 0,
@@ -161,13 +257,15 @@ impl AudioView {
             for voice in self
                 .tracked
                 .values()
-                .map(|t| t.voice)
+                .filter_map(|t| t.voice)
                 .chain(self.one_shots.iter().copied())
             {
                 self.mixer.stop(voice);
             }
         }
         self.tracked.clear();
+        self.places = Places::default();
+        self.heard.clear();
         self.one_shots.clear();
     }
 
@@ -188,32 +286,70 @@ impl AudioView {
         for request in requests {
             match request {
                 Request::Stop { owner } => {
-                    if let Some(t) = self.tracked.remove(&owner) {
-                        self.mixer.stop(t.voice);
-                    }
+                    self.untrack(owner);
                 }
                 Request::Play(p) => self.play(p, listeners),
             }
         }
-        let (sound, music) = (self.sound_volume, self.music_volume);
-        for t in self.tracked.values_mut() {
-            let m = &t.meta;
-            let kind = if m.music { music } else { sound };
-            let gains = channel_volume(
-                nearest(listeners, m.position),
-                m.position,
-                m.radius,
-                m.global,
-                m.volume,
-                kind,
-            )
-            .gains();
-            if gains != t.gains {
-                t.gains = gains;
-                self.mixer.set_gains(t.voice, gains);
-            }
-        }
+        self.mix_loops(listeners);
         self.poll_preview();
+    }
+
+    /// The owner's loop stops and is forgotten.
+    fn untrack(&mut self, owner: u64) {
+        let Some(t) = self.tracked.remove(&owner) else {
+            return;
+        };
+        self.places.remove(owner, &t.meta);
+        self.heard.retain(|o| *o != owner);
+        if let Some(voice) = t.voice {
+            self.mixer.stop(voice);
+        }
+    }
+
+    fn mix_loops(&mut self, listeners: &[Listener]) {
+        let volumes = [self.sound_volume, self.music_volume];
+        if self
+            .mixed
+            .as_ref()
+            .is_some_and(|(l, v)| l == listeners && *v == volumes)
+        {
+            return;
+        }
+        self.mixed = Some((listeners.to_vec(), volumes));
+        let mut near = std::mem::take(&mut self.heard);
+        self.places.near(listeners, &mut near);
+        near.sort_unstable();
+        near.dedup();
+        self.looked += near.len() as u64;
+        near.retain(|owner| {
+            let Some(t) = self.tracked.get_mut(owner) else {
+                return false;
+            };
+            let gains = t.meta.gains(listeners, volumes);
+            if gains == [0.0; 2] {
+                if let Some(voice) = t.voice.take() {
+                    self.mixer.stop(voice);
+                }
+                t.gains = gains;
+                return false;
+            }
+            match t.voice {
+                None => {
+                    t.voice = self.mixer.play_from(
+                        t.pcm.clone(),
+                        self.mixer.clock() - t.began,
+                        true,
+                        gains,
+                    )
+                }
+                Some(voice) if gains != t.gains => self.mixer.set_gains(voice, gains),
+                _ => {}
+            }
+            t.gains = gains;
+            t.voice.is_some()
+        });
+        self.heard = near;
     }
 
     fn play(&mut self, p: Play, listeners: &[Listener]) {
@@ -230,9 +366,7 @@ impl AudioView {
             return;
         };
         if let Some(owner) = p.owner {
-            if let Some(t) = self.tracked.remove(&owner) {
-                self.mixer.stop(t.voice);
-            }
+            self.untrack(owner);
         }
         let meta = Meta {
             position: p.position,
@@ -241,28 +375,28 @@ impl AudioView {
             volume: p.volume,
             music: is_music(&p.file),
         };
-        let kind = if meta.music {
-            self.music_volume
-        } else {
-            self.sound_volume
-        };
-        let gains = channel_volume(
-            nearest(listeners, meta.position),
-            meta.position,
-            meta.radius,
-            meta.global,
-            meta.volume,
-            kind,
-        )
-        .gains();
-        let Some(voice) = self.mixer.play(pcm, p.looping, gains) else {
-            return;
-        };
         match p.owner {
             Some(owner) if p.looping => {
-                self.tracked.insert(owner, Tracked { voice, meta, gains });
+                // Its voice is given where the loops are mixed, below.
+                self.places.add(owner, &meta);
+                let began = self.mixer.clock();
+                self.tracked.insert(
+                    owner,
+                    Tracked {
+                        voice: None,
+                        pcm,
+                        began,
+                        meta,
+                        gains: [0.0; 2],
+                    },
+                );
+                self.mixed = None;
             }
-            _ => self.one_shots.push(voice),
+            _ => {
+                let gains = meta.gains(listeners, [self.sound_volume, self.music_volume]);
+                self.one_shots
+                    .extend(self.mixer.play(pcm, p.looping, gains));
+            }
         }
     }
 
@@ -328,7 +462,10 @@ impl AudioView {
             self.one_shots.retain(|&v| v != id);
             // A loop the mixer had no voice for (pygame: no channel) is
             // not tracked.
-            self.tracked.retain(|_, t| t.voice != id);
+            let lost = |o: &&u64| self.tracked.get(*o).is_some_and(|t| t.voice == Some(id));
+            if let Some(owner) = self.heard.iter().find(lost).copied() {
+                self.untrack(owner);
+            }
         }
     }
 }
