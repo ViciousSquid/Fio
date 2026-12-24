@@ -1,0 +1,406 @@
+//! What the play code that asks "which of all of them?" costs on a map with
+//! thousands of brushes and hundreds of monsters.
+//!
+//! `cargo test --release -p fio-sim --lib loop_cost -- --ignored --nocapture`
+//! prints microseconds a call, the middle of many. `LOOP_MAPS` picks among
+//! `plain` (6,000 brushes and 800 monsters, no Big World) and `office` (the
+//! office map with 800 monsters added).
+
+use std::time::Instant;
+
+use fio_json::Value;
+use fio_math::Vec3;
+use fio_world::{Handle, World};
+
+use crate::brush_bodies::PlayRuntime;
+use crate::combat::Walls;
+use crate::input::TickInput;
+use crate::session::PlaySession;
+
+/// A small generator of its own: the same worlds and rays every time.
+pub(crate) struct Dice(pub u64);
+
+impl Dice {
+    pub fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    pub fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+    pub fn within(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + self.unit() * (hi - lo)
+    }
+    pub fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+fn root() -> std::path::PathBuf {
+    crate::assets::default_project_root()
+}
+
+pub(crate) fn load(doc: &Value) -> World {
+    let mut reg = fio_entities::Registry::core(fio_entities::EntityEnv::default());
+    fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();
+    let mut cx = fio_entities::EntityContext::deterministic();
+    let mut ids = fio_format::ids::OsUuids;
+    let now = || "1970-01-01T00:00:00".into();
+    fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, now)
+        .unwrap()
+        .0
+}
+
+fn monster(i: usize, at: [f64; 3]) -> String {
+    format!(
+        r#"{{"type":"Monster","pos":[{},{},{}],"properties":{{"id":"{:08x}-0001-4000-8000-000000000000","name":"M{i}","health":100}}}}"#,
+        at[0], at[1], at[2], i
+    )
+}
+
+/// `brushes` brushes over a floor 14,000 units square, `monsters` monsters
+/// on it, some props and Effects; no Big World.
+pub(crate) fn plain(brushes: usize, monsters: usize) -> Value {
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let mut all = Vec::new();
+    for x in 0..28 {
+        for z in 0..28 {
+            let (x, z) = (x * 512 - 6912, z * 512 - 6912);
+            all.push(format!(r#"{{"pos":[{x},-8,{z}],"size":[512,16,512]}}"#));
+        }
+    }
+    while all.len() < brushes {
+        let mut at = || dice.within(-7000.0, 7000.0).round();
+        let (x, z) = (at(), at());
+        let (w, d) = if dice.below(2) == 0 {
+            (160, 16)
+        } else {
+            (16, 160)
+        };
+        let more = match dice.below(40) {
+            0 => r#","is_mover":true,"target_pos":[0,64,0]"#,
+            1 => r#","is_door":true"#,
+            2 => r#","is_trigger":true"#,
+            _ => "",
+        };
+        all.push(format!(
+            r#"{{"pos":[{x},96,{z}],"size":[{w},192,{d}]{more}}}"#
+        ));
+    }
+    let mut things = vec![r#"{"type":"PlayerStart","pos":[0,64,0],"properties":{}}"#.to_string()];
+    for i in 0..monsters {
+        let at = |v: f64| v.round();
+        let (x, z) = (dice.within(-6900.0, 6900.0), dice.within(-6900.0, 6900.0));
+        things.push(monster(i, [at(x), 64.0, at(z)]));
+    }
+    for i in 0..200 {
+        let (x, z) = (dice.within(-6900.0, 6900.0), dice.within(-6900.0, 6900.0));
+        let kind = if i % 4 == 0 { "Effect" } else { "prop_physics" };
+        things.push(format!(
+            r#"{{"type":"{kind}","pos":[{x},40,{z}],"properties":{{"name":"P{i}"}}}}"#
+        ));
+    }
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+        all.join(","),
+        things.join(",")
+    );
+    fio_json::parse(&doc).unwrap()
+}
+
+/// The office map with `monsters` more monsters, beside what it has.
+fn office(monsters: usize) -> Value {
+    let maps = fio_format::pack_maps::files(&root().join("maps"));
+    let map = maps.iter().find(|m| m.ends_with("Office_1970s.json"));
+    let text = fio_format::pack_maps::read(map.expect("the office map")).unwrap();
+    let mut doc = fio_json::parse_bytes(&text).unwrap();
+    let things = doc.as_object_mut().unwrap().get_mut("things").unwrap();
+    let things = things.as_array_mut().unwrap();
+    let at: Vec<[f64; 3]> = things
+        .iter()
+        .filter_map(|t| t.get("pos").and_then(Value::as_vec3))
+        .collect();
+    for i in 0..monsters {
+        let [x, y, z] = at[i * at.len() / monsters];
+        let m = monster(i, [x + 40.0, y + 40.0, z + 40.0]);
+        things.push(fio_json::parse(&m).unwrap());
+    }
+    doc
+}
+
+/// The middle and the worst of `n` calls, in microseconds.
+fn time(what: &str, n: usize, mut f: impl FnMut(usize)) {
+    let mut took: Vec<f64> = (0..n)
+        .map(|i| {
+            let t = Instant::now();
+            f(i);
+            t.elapsed().as_secs_f64() * 1e6
+        })
+        .collect();
+    took.sort_by(f64::total_cmp);
+    println!(
+        "    {what:<44} {:>10.2} us  (worst {:.1})",
+        took[n / 2],
+        took[n - 1]
+    );
+}
+
+pub(crate) fn walls<'a>(s: &'a PlaySession, w: &'a World) -> Walls<'a> {
+    Walls {
+        world: w,
+        solver: &s.solver,
+        runtime: PlayRuntime {
+            movers: &s.gameplay.state.movers,
+            bodies: &s.props.brush_poses,
+        },
+        meshes: &s.meshes,
+        grid: &s.grid,
+    }
+}
+
+fn way(d: &mut Dice) -> [f64; 3] {
+    let (a, y) = (d.within(0.0, std::f64::consts::TAU), d.within(-0.2, 0.2));
+    let flat = (1.0 - y * y).sqrt();
+    [a.cos() * flat, y, a.sin() * flat]
+}
+
+/// A thing of `kind` comes, as a session's do.
+fn come(s: &mut PlaySession, w: &mut World, kind: &str) -> Handle {
+    let rec = format!(
+        r#"{{"type":"{kind}","pos":[10,40,10],"properties":{{"name":"Passing","id":""}}}}"#
+    );
+    let rec = fio_json::parse(&rec).unwrap();
+    let h = w.add_thing_record(rec.as_object().unwrap());
+    s.index.added(w, h);
+    h
+}
+
+/// And goes again.
+fn go(s: &mut PlaySession, w: &mut World, h: Handle) {
+    s.index.remove_things(w, &s.write_log, &[h]);
+}
+
+fn cost(name: &str, doc: &Value) {
+    let mut w = load(doc);
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.players[0].vitals.god_mode = true;
+    let quiet = TickInput::default();
+    for _ in 0..60 {
+        s.step(&mut w, &quiet);
+        s.step_monster_ai(&mut w);
+    }
+    let monsters = s.monsters.handles().len();
+    println!(
+        "{name}: {} brushes, {} things, {monsters} monsters, {} proxies",
+        w.brushes.len(),
+        w.things.len(),
+        s.meshes.proxies.len()
+    );
+    let from = s.players[0].pos();
+    let mut dice = Dice(77);
+    let v3 = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+    let near = |d: &mut Dice| {
+        let r = 400.0;
+        std::array::from_fn(|k| from[k] + d.within(-r, r) * if k == 1 { 0.1 } else { 1.0 })
+    };
+    time("a pellet's ray, 10,000 units", 2000, |_| {
+        let (at, d) = (near(&mut dice), way(&mut dice));
+        std::hint::black_box(walls(&s, &w).trace(v3(at), v3(d), 10_000.0));
+    });
+    time("a projectile's tick: in a wall?", 2000, |_| {
+        let at = near(&mut dice);
+        std::hint::black_box(walls(&s, &w).hold(at));
+    });
+    time("a projectile's tick: the first wall", 2000, |_| {
+        let (at, d) = (near(&mut dice), way(&mut dice));
+        std::hint::black_box(walls(&s, &w).first(at, d, 64.0));
+    });
+    time("a screen aimed at: anything between?", 2000, |_| {
+        let (at, d) = (near(&mut dice), way(&mut dice));
+        let scene = crate::gui_runtime::Scene {
+            world: &w,
+            solver: &s.solver,
+            movers: &s.gameplay.state.movers,
+            portals: &s.portals,
+            meshes: &s.meshes,
+            rotations: &s.gameplay.state.rotations,
+            grid: &s.grid,
+            scenery: &s.scenery,
+            physics: &s.props,
+        };
+        std::hint::black_box(crate::gui_runtime::blocked(&scene, None, at, d, 300.0));
+    });
+    time("the monsters listed (a blast, a fire)", 500, |_| {
+        std::hint::black_box(s.monsters.listed(&w));
+    });
+    // One thing comes and goes: a blast's debris, a dropped weapon.
+    let mut gone = Vec::new();
+    time("the index: a thing has come", 200, |_| {
+        gone.push(come(&mut s, &mut w, "Light"));
+    });
+    time("the index: a thing has gone", 200, |_| {
+        let h = gone.pop().unwrap();
+        go(&mut s, &mut w, h);
+    });
+    // One wall hidden and shown by I/O.
+    let wall = (0..w.brushes.len())
+        .filter(|&r| !w.brushes.hidden(r))
+        .find(|&r| s.grid.row_of(w.brushes.handle(r)).is_some())
+        .map(|r| w.brushes.handle(r))
+        .unwrap();
+    time("the grid: a brush hidden or shown", 60, |i| {
+        w.set_brush_field(wall, "hidden", Value::Bool(i % 2 == 0));
+        s.grid.sync(&mut w, &s.gameplay.state.movers, &s.solver);
+    });
+    let at = w.brushes.record(wall).unwrap().get("pos").cloned().unwrap();
+    time("the grid: a brush moved", 60, |i| {
+        let mut p = at.as_vec3().unwrap();
+        p[1] += (i % 2) as f64;
+        w.set_brush_field(wall, "pos", Value::vec3(p));
+        s.grid.sync(&mut w, &s.gameplay.state.movers, &s.solver);
+    });
+    w.set_brush_field(wall, "pos", at);
+    s.grid.sync(&mut w, &s.gameplay.state.movers, &s.solver);
+    // What looks again when things come or go.
+    let mut passing = None;
+    let mut swap = |s: &mut PlaySession, w: &mut World| match passing.take() {
+        None => passing = Some(come(s, w, "Light")),
+        Some(h) => go(s, w, h),
+    };
+    macro_rules! after_a_change {
+        ($what:expr, $run:expr) => {{
+            let mut took = Vec::new();
+            for _ in 0..100 {
+                swap(&mut s, &mut w);
+                let t = Instant::now();
+                #[allow(clippy::redundant_closure_call)]
+                ($run)(&mut s, &mut w);
+                took.push(t.elapsed().as_secs_f64() * 1e6);
+            }
+            took.sort_by(f64::total_cmp);
+            println!(
+                "    {:<44} {:>10.2} us  (worst {:.1})",
+                $what, took[50], took[99]
+            );
+        }};
+    }
+    after_a_change!(
+        "a thing came or went: portals linked",
+        |s: &mut PlaySession, w: &mut World| s.portals.rebuild_links(w)
+    );
+    after_a_change!(
+        "a thing came or went: screens listed",
+        |s: &mut PlaySession, w: &mut World| {
+            s.gui.carriers(w);
+        }
+    );
+    after_a_change!(
+        "a thing came or went: a gate's inputs counted",
+        |s: &mut PlaySession, w: &mut World| {
+            use fio_logic::manager::IoHost;
+            s.logic(w).0.count_incoming_connections("x", "", "Input");
+        }
+    );
+    after_a_change!(
+        "a thing came or went: Effects' rows",
+        |s: &mut PlaySession, w: &mut World| s
+            .explosions
+            .effects
+            .project(w, &mut s.monsters.combat.rng)
+    );
+    let mut drawn = crate::effect_render::EffectTable::new(0.0);
+    after_a_change!(
+        "a thing came or went: Effects drawn",
+        |s: &mut PlaySession, w: &mut World| {
+            drawn.sync(w, Some(&s.explosions.effects), Some(&[]));
+        }
+    );
+    after_a_change!(
+        "a thing came or went: props listed",
+        |s: &mut PlaySession, w: &mut World| s.pickups.refresh(w, &mut s.players)
+    );
+    time("a quiet tick: props listed", 200, |_| {
+        s.pickups.refresh(&w, &mut s.players)
+    });
+    after_a_change!(
+        "a thing came or went: the streaming's cells",
+        |s: &mut PlaySession, w: &mut World| {
+            let (at, n) = s.players.positions();
+            if let Some(streaming) = s.streaming.as_mut() {
+                streaming.tick(w, &mut s.write_log, &at[..n]);
+            }
+        }
+    );
+    // Whole ticks. (`LOOP_SPANS=1`: what each stage took, and how often.)
+    let spans = std::env::var("LOOP_SPANS").is_ok();
+    fio_prof::set_enabled(spans);
+    let stages = || {
+        if !spans {
+            return;
+        }
+        let mut all: std::collections::BTreeMap<&str, (f64, u32)> = Default::default();
+        for s in fio_prof::take().iter().flat_map(|t| &t.spans) {
+            let of = all.entry(s.name).or_default();
+            *of = (of.0 + (s.end_ns - s.start_ns) as f64 * 1e-3, of.1 + 1);
+        }
+        let mut all: Vec<_> = all.into_iter().collect();
+        all.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+        for (name, (took, n)) in all.iter().take(12) {
+            println!("        {name:<40} {took:>10.0} us in {n}");
+        }
+    };
+    for _ in 0..30 {
+        s.step(&mut w, &quiet);
+        s.step_monster_ai(&mut w);
+    }
+    fio_prof::take();
+    time("a quiet tick", 200, |_| {
+        s.step(&mut w, &quiet);
+    });
+    stages();
+    time("a tick in which a thing comes or goes", 200, |_| {
+        swap(&mut s, &mut w);
+        s.step(&mut w, &quiet);
+    });
+    stages();
+    for (slot, what) in [(1, "shotgun"), (2, "third gun")] {
+        s.players[0].arms.give_weapon(slot, true);
+        for _ in 0..60 {
+            s.step(&mut w, &quiet);
+        }
+        let mut fire = TickInput::default();
+        fire.shoot = true;
+        time(&format!("a tick with the {what} fired"), 100, |_| {
+            s.players[0].arms.ammo = 50;
+            s.players[0].arms.last_shot = -1e9;
+            s.step(&mut w, &fire);
+        });
+        stages();
+    }
+    // Forty of them in the air.
+    time("a tick with 40 projectiles in the air", 100, |_| {
+        s.monsters.combat.projectiles.clear();
+        for _ in 0..40 {
+            let (at, d) = (near(&mut dice), way(&mut dice));
+            let v = d.map(|v| v * 900.0);
+            s.monsters.combat.projectiles.add(at, v, -1, 0.0, 5.0);
+        }
+        s.step(&mut w, &quiet);
+    });
+    stages();
+}
+
+#[test]
+#[ignore]
+fn loop_cost() {
+    let maps = std::env::var("LOOP_MAPS").unwrap_or("plain,office".into());
+    for name in maps.split(',') {
+        let doc = match name {
+            "plain" => plain(6000, 800),
+            _ => office(800),
+        };
+        cost(name, &doc);
+    }
+}

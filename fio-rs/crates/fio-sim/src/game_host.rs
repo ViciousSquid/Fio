@@ -504,7 +504,10 @@ impl PlaySession {
     }
 
     /// The I/O system's view of the session, and its manager.
-    fn logic<'a>(&'a mut self, world: &'a mut World) -> (LogicHost<'a>, &'a mut IoManager) {
+    pub(crate) fn logic<'a>(
+        &'a mut self,
+        world: &'a mut World,
+    ) -> (LogicHost<'a>, &'a mut IoManager) {
         let parts = Parts {
             world,
             index: &mut self.index,
