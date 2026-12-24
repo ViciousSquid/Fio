@@ -560,8 +560,8 @@ fn a_light_fades_into_the_colour_it_is_set_to() {
     let doc = format!(
         r#"{{"version":5,"brushes":[{{"id":"floor","pos":[0,-8,0],"size":[8192,16,8192]}},{}],"things":[
         {{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","primary":true}}}},
-        {{"type":"light","pos":[600,80,0],"properties":{{"id":"rider","name":"rider","colour":[255,0,0],"parent_mover":"lift"}}}},
-        {{"type":"light","pos":[0,80,200],"properties":{{"id":"lamp","name":"lamp","colour":[255,0,0]}}}}]}}"#,
+        {{"type":"light","pos":[600,80,0],"properties":{{"type":"light","id":"rider","name":"rider","colour":[255,0,0],"parent_mover":"lift"}}}},
+        {{"type":"light","pos":[0,80,200],"properties":{{"type":"light","id":"lamp","name":"lamp","colour":[255,0,0]}}}}]}}"#,
         brush("lift", 600.0, ""),
     );
     let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
