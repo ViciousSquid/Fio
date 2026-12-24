@@ -122,9 +122,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-    # The owner's Mac only for a run started by hand: this repository is
-    # public, and a pull request's code must not run on it.
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    # The owner's Mac (anthracite) for a push and a run started by hand; not
+    # for a pull request: this repository is public, and a stranger's code must
+    # not run on it. One machine: its jobs wait for each other, and for it.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 90
     steps:
       # Maps and fixtures exactly as committed (no CRLF on Windows).
@@ -193,8 +194,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
-    # The owner's Mac as above, for a run started by hand only.
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    # The owner's Mac as above.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 45
     steps: &package-steps
       - run: git config --global core.autocrlf false
@@ -269,7 +270,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
-    # The owner's Mac as above, for a run started by hand only.
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    # The owner's Mac as above.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 45
     steps: *package-steps

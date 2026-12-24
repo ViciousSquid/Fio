@@ -127,8 +127,9 @@ jobs:
 
   macos:
     name: macOS (universal DMG)
-    # As in rust-workspace.yml: the owner's Mac only when started by hand.
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
+    # As in rust-workspace.yml: the owner's Mac (this never runs for a pull
+    # request).
+    runs-on: ${{ github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"

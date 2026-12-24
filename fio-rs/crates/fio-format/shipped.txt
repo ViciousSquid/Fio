@@ -1,6 +1,6 @@
 0a9f745c assets/2test_1.png
 fa747ff8 assets/R.png
-82ee1a22 assets/README.md
+6627547a assets/README.md
 d306b2d5 assets/S.png
 eceaa4e7 assets/Untitled.png
 06b71a3f assets/b_applytex.png
@@ -48,7 +48,7 @@ ce52fbe8 assets/editor/keys/f12.png
 00000000 assets/fonts/.gitkeep
 1185d442 assets/fonts/HornetDisplay-Regular.ttf
 7cebbb45 assets/fonts/LCDAT&TPhoneTimeDate.ttf
-dd5ec4c9 assets/fonts/LICENSES.md
+d7fb0682 assets/fonts/LICENSES.md
 3b079438 assets/fonts/O.K.Retro.otf
 a9296136 assets/fonts/Rushfordclean-rgz89.otf
 574531b4 assets/fonts/VT323-OFL.txt
@@ -1070,7 +1070,7 @@ a7f3a869 assets/sprites/player.png
 6163bdfe assets/sprites/rocket.png
 493ccf68 assets/sprites/shake.png
 ab182d51 assets/sprites/speaker.png
-ab86af51 assets/sprites/topdown/README.md
+0d642e2e assets/sprites/topdown/README.md
 3be516d0 assets/sprites/topdown/player1.png
 02bc15fa assets/sprites/topdown/player1_g.png
 d1a21420 assets/sprites/topdown/player2.png
