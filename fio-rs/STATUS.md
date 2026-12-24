@@ -2461,7 +2461,7 @@ capture is time-based, not tick-aligned).
   Advanced frame has no break there. Advanced's depth is now kept when its shafts
   read it at the finish (it was discarded when nothing split).
 * Tools: `--view-shot FILE.ppm` (the 3D target, no UI), `ViewWork` counters printed
-  by `--frames` ("render passes, colour copies, depth copies, hooks"), scripted
+  by `--frames` ("render passes, draws, colour copies, depth copies, hooks"), scripted
   render clocks (`fio_app::clock`; Advanced's frame clock read on the main thread)
   so captures repeat exactly.
 * Checked (Xvfb, lavapipe; `mesa-vulkan-drivers` had to be installed): before vs

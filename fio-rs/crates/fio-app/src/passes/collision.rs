@@ -30,57 +30,47 @@ pub struct Collision {
 impl Collision {
     pub fn new(b: &Build<'_>) -> Collision {
         let module = b.module("collision", SHADER);
-        let own = b
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("collision"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            });
+        let own = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("collision"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
         let layout = b.layout("collision", &[&own]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
         let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("collision"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("collision_vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: 36,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &attrs,
-                        })],
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        topology: wgpu::PrimitiveTopology::TriangleList,
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(b.depth(false)),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
+            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("collision"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("collision_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 36,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attrs,
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+                depth_stencil: Some(b.depth(false)),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
         };
         let ubuf = b.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("collision"),
@@ -91,10 +81,7 @@ impl Collision {
         let bind = b.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("collision"),
             layout: &own,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: ubuf.as_entire_binding(),
-            }],
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
         });
         Collision {
             classic: pipe("collision_fs", b.scene_format),
@@ -153,8 +140,7 @@ impl ScenePass for Collision {
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         if self.count > 0 {
             let u = [view.size[0] as f32, view.size[1] as f32, LINE_WIDTH, 0.0];
-            self.queue
-                .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
+            self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
         }
     }
 

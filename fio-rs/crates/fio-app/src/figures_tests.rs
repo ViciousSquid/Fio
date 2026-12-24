@@ -42,7 +42,6 @@ impl Stage {
         let mut models = fio_app::models::Models::new(&fio_sim::assets::default_project_root());
         models.blocking = true;
         app.scene.models = Some(models);
-        app.scene.terrain.wait = true;
         app.ui.ground_grid = false;
         gfx.wait_for_materials();
         gfx.fog = app.ui.view_distance.uniform();
@@ -55,7 +54,15 @@ impl Stage {
 
     fn show(&mut self, renderer: Renderer, map: &str) {
         self.app.ed = open(&self.dir, map);
+        let cam = self.app.cam;
+        self.app.after_load();
+        self.app.cam = cam;
         self.app.renderer = renderer;
+        // (A map's terrain is made in the background.)
+        while self.app.scene.terrain.loading() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.app.sync_scene();
+        }
     }
 
     /// The figures of the 3D view, drawn now.
@@ -134,7 +141,7 @@ fn the_figures_are_those_counted_by_hand() {
     };
     let light = r#"{"type": "light", "pos": [0, 60, -400], "properties": {"type": "light", "name": "l", "id": "l", "casts_shadows": true, "radius": 1000, "state": "on"}}"#;
     let ball = r#"{"type": "prop", "pos": [0, 60, -300], "properties": {"type": "prop", "name": "m", "id": "m", "render_mode": "model", "model_path": "assets/models/ball.obj"}}"#;
-    let terrain = r#", "terrain_data": {"enabled": true, "biome": "Rocky Mountains", "chunk_size": 256.0, "min_chunk_x": 0, "max_chunk_x": 0, "min_chunk_z": -2, "max_chunk_z": 1, "offset_y": -100.0, "grass_enabled": false, "appearance": {"skirt": false}}"#;
+    let terrain = r#", "terrain_data": {"enabled": true, "biome": "Rocky Mountains", "chunk_size": 256.0, "min_chunk_x": 0, "max_chunk_x": 0, "min_chunk_z": -2, "max_chunk_z": 1, "offset_y": -100.0, "grass_enabled": false, "appearance": {"strata": false}}"#;
     for r in BOTH {
         // In view, behind the eye, and hidden: hidden ones exist, and are
         // in no table.
@@ -165,7 +172,6 @@ fn the_figures_are_those_counted_by_hand() {
         // in reach in each; once, for nothing moves.
         s.show(r, &map(&row(-500), &[light.into()], ""));
         let first = s.drawn();
-        eprintln!("{:?} {:?} {:?}", first, s.drawn(), s.drawn());
         let again = s.drawn();
         is(r, again, 1, ROW, 32, "a shadow map that stands");
         assert_eq!(first.passes, again.passes + 6, "{}", r.name());
@@ -185,14 +191,13 @@ fn the_figures_are_those_counted_by_hand() {
         d.passes -= 1;
         is(r, d, 2, ROW + 12, 33, "glass");
 
-        // Terrain: the chunks before the eye, two triangles a square.
+        // Terrain: two of four chunks before the eye, two triangles a square.
         s.show(r, &map(&row(-500), &[], terrain));
         let d = s.drawn();
         let chunks = &s.app.scene.terrain.ground.tables[0].chunks;
         assert_eq!(chunks.len(), 4);
-        let before = chunks.iter().filter(|(at, _)| at.1 < 0);
-        let tris: u64 = before.map(|(_, c)| 2 * u64::from(c.res).pow(2)).sum();
-        assert!(tris > 0);
+        assert!(chunks.values().all(|c| c.res == 48));
+        let tris = 2 * (2 * 48 * 48);
         is(r, d, 1 + 2, ROW + tris, 32, "terrain");
     }
 }

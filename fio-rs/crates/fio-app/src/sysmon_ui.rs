@@ -64,11 +64,11 @@ impl App {
     /// The World is home, as the next frame shows it: how long its stores
     /// are, and whether it is the one the figures shown are of.
     pub(crate) fn count_for_sysmon(&mut self) {
-        let tables = std::mem::replace(&mut self.sysmon.tables, self.ui.show_tables);
+        let was = std::mem::replace(&mut self.sysmon.tables, self.ui.show_tables);
         if !self.sysmon.open() {
             return;
         }
-        if self.sysmon.tables && !tables {
+        if self.sysmon.tables && !was {
             self.sysmon.monitor.anew();
         }
         let w = &self.ed.world;

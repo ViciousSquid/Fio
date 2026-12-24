@@ -65,14 +65,15 @@ mod debug_tables_ui;
 mod edit_tools;
 #[cfg(test)]
 mod example_game_tests;
+#[cfg(test)]
+mod figures_tests;
 mod file_dialog;
 #[cfg(test)]
 mod files_tests;
 mod files_ui;
 mod focus_ui;
 mod forms_ui;
-#[cfg(test)]
-mod figures_tests;
+mod frame_figures;
 #[cfg(test)]
 mod frame_rate_tests;
 #[cfg(test)]
@@ -84,7 +85,6 @@ mod game_input_tests;
 mod game_saves;
 #[cfg(test)]
 mod game_saves_tests;
-mod frame_figures;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;

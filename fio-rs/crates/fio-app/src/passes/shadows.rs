@@ -18,8 +18,8 @@
 //! `passes::all`: the world's surfaces read what it makes, so the light
 //! group is rebuilt when its array is ([`Shadows::bind_version`]).
 
-use fio_app::drawn::{Begin as _, Draw as _};
 use super::{ScenePass, Stage, Sync, View};
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::shadow_maps::{
     self as sm, CasterPool, Drawn, Picked, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS,
 };

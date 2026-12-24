@@ -38,68 +38,45 @@ fn vertices(d: &wgpu::Device, size: u64) -> wgpu::Buffer {
 impl Aids {
     pub fn new(b: &Build<'_>) -> Aids {
         let module = b.module("aids", SHADER);
-        let own = b
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("aids"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            });
+        let own = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aids"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            }],
+        });
         let layout = b.layout("aids", &[&own]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
         let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-        let line_rows = [Some(wgpu::VertexBufferLayout {
-            array_stride: 64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &attrs,
-        })];
-        let corner_rows = [Some(wgpu::VertexBufferLayout {
-            array_stride: 28,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &corner,
-        })];
-        let pipe = |vs: &str,
-                    fs: [&str; 2],
-                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
-                    compare: wgpu::CompareFunction|
-         -> Pair {
+        let line_rows = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs })];
+        let corner_rows = [Some(wgpu::VertexBufferLayout { array_stride: 28, step_mode: wgpu::VertexStepMode::Vertex, attributes: &corner })];
+        let pipe = |vs: &str, fs: [&str; 2], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], compare: wgpu::CompareFunction| -> Pair {
             [(b.scene_format, fs[0]), (b.hdr_format, fs[1])].map(|(format, entry)| {
                 let mut depth = b.depth(false);
                 depth.depth_compare = Some(compare);
-                b.device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some("aids"),
-                        layout: Some(&layout),
-                        vertex: wgpu::VertexState {
-                            module: &module,
-                            entry_point: Some(vs),
-                            compilation_options: Default::default(),
-                            buffers,
-                        },
-                        fragment: Some(wgpu::FragmentState {
-                            module: &module,
-                            entry_point: Some(entry),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend: Some(super::mark_blend(b, format)),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        primitive: Default::default(),
-                        depth_stencil: Some(depth),
-                        multisample: Default::default(),
-                        multiview_mask: None,
-                        cache: None,
-                    })
+                b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("aids"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some(vs),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format, blend: Some(super::mark_blend(b, format)), write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil: Some(depth),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
             })
         };
         let ubuf = b.device.create_buffer(&wgpu::BufferDescriptor {
@@ -111,27 +88,14 @@ impl Aids {
         let bind = b.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aids"),
             layout: &own,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: ubuf.as_entire_binding(),
-            }],
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
         });
         let fs = ["aid_fs", "aid_fs_hd"];
         Aids {
             line: pipe("aid_vs", fs, &line_rows, wgpu::CompareFunction::LessEqual),
             over: pipe("aid_vs", fs, &line_rows, wgpu::CompareFunction::Always),
-            grid: pipe(
-                "aid_grid_vs",
-                ["aid_grid_fs", "aid_grid_fs_hd"],
-                &[],
-                wgpu::CompareFunction::LessEqual,
-            ),
-            face: pipe(
-                "aid_face_vs",
-                fs,
-                &corner_rows,
-                wgpu::CompareFunction::LessEqual,
-            ),
+            grid: pipe("aid_grid_vs", ["aid_grid_fs", "aid_grid_fs_hd"], &[], wgpu::CompareFunction::LessEqual),
+            face: pipe("aid_face_vs", fs, &corner_rows, wgpu::CompareFunction::LessEqual),
             faces: vertices(b.device, 28),
             corners: 0,
             lines: vertices(b.device, 64),
@@ -166,15 +130,7 @@ impl ScenePass for Aids {
                 s.queue.write_buffer(&self.lines, 0, data);
             }
             s.uploaded += data.len();
-            let corners: Vec<[f32; 7]> = a
-                .faces
-                .iter()
-                .flat_map(|f| {
-                    f.corners
-                        .iter()
-                        .map(|&[x, y, z]| [x, y, z, f.fill[0], f.fill[1], f.fill[2], f.fill[3]])
-                })
-                .collect();
+            let corners: Vec<[f32; 7]> = a.faces.iter().flat_map(|f| f.corners.iter().map(|&[x, y, z]| [x, y, z, f.fill[0], f.fill[1], f.fill[2], f.fill[3]])).collect();
             self.corners = corners.len() as u32;
             let data: &[u8] = bytemuck::cast_slice(&corners);
             if data.len() as u64 > self.faces.size() {
@@ -193,14 +149,8 @@ impl ScenePass for Aids {
     }
 
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
-        let u = [
-            view.size[0] as f32,
-            view.size[1] as f32,
-            self.grid_at[0],
-            self.grid_at[1],
-        ];
-        view.queue
-            .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
+        let u = [view.size[0] as f32, view.size[1] as f32, self.grid_at[0], self.grid_at[1]];
+        view.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -209,8 +159,7 @@ impl ScenePass for Aids {
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let [hidden, over] = self.counts;
-        if view.seen_from.is_some() || (self.grid_at[0] == 0.0 && hidden + over + self.corners == 0)
-        {
+        if view.seen_from.is_some() || (self.grid_at[0] == 0.0 && hidden + over + self.corners == 0) {
             return;
         }
         let hd = usize::from(view.hd);

@@ -28,8 +28,8 @@
 //! smooth one is reflected by the resolve as Python's surface programs
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
-use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 use std::ops::Range;
 use std::sync::OnceLock;
 

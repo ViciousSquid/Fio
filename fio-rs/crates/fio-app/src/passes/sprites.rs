@@ -13,8 +13,8 @@
 //! projectiles (blended billboards), each list uploaded only when the
 //! simulation changed it.
 
-use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 
 pub struct Sprites {
     classic: wgpu::RenderPipeline,

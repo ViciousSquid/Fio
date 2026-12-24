@@ -4,8 +4,8 @@
 //! when its camera, its size or the scene changed: an idle editor frame
 //! re-renders no view and uploads nothing. Then egui onto the surface.
 
-use fio_app::drawn::{self, Begin as _, Draw as _};
 use fio_app::brush_shapes::Display;
+use fio_app::drawn::{self, Begin as _, Draw as _};
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;

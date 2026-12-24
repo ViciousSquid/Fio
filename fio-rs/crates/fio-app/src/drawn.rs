@@ -5,7 +5,8 @@
 //! What each number means:
 //!
 //! * a pass is one `begin_render_pass`, whatever it draws, also when it only
-//!   clears. Compute passes and copies are not render passes;
+//!   clears. Compute passes and copies are not render passes, nor are those
+//!   counted that wgpu begins of its own to clear a new texture;
 //! * a draw is one draw command recorded; an indirect one of many draws
 //!   counts one;
 //! * a triangle is one that a draw command gives the card, in view or not:
