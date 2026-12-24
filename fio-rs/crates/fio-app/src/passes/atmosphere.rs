@@ -164,7 +164,7 @@ const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
 
 /// The sky behind the world.
 pub struct Atmo {
-    pipe: wgpu::RenderPipeline,
+    pipe: crate::later::RenderPipeline,
     params: wgpu::Buffer,
     bind: wgpu::BindGroup,
     seen: Option<[f32; 28]>,
@@ -185,16 +185,16 @@ impl Atmo {
             }],
         });
         let module = b.module("atmosphere", &format!("@group(3) @binding(0) var<uniform> atmo: Atmo;\n{SKY_WGSL}{DRAW}"));
-        let pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("atmosphere"),
             layout: Some(&b.layout("atmosphere", &[&own])),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &module,
                 entry_point: Some("atmo_vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &module,
                 entry_point: Some("atmo_fs"),
                 compilation_options: Default::default(),

@@ -83,6 +83,7 @@ mod game_saves;
 #[cfg(test)]
 mod game_saves_tests;
 mod gfx;
+mod gfx_start;
 mod gui_editor_canvas;
 mod gui_editor_form;
 mod gui_editor_ui;
@@ -102,6 +103,7 @@ mod io_ui;
 mod items_ui;
 mod key_hud;
 mod kiosk;
+mod later;
 mod lens_gfx;
 mod level_change;
 #[cfg(test)]
@@ -336,6 +338,8 @@ pub(crate) struct App {
     /// A Big World map streamed round the 3D view's camera while it is
     /// edited (View > Camera > Editor > Streaming).
     pub(crate) editor_stream: fio_sim::streaming::editor::EditorStream,
+    /// The renderer, begun before there was a window (gfx_start.rs).
+    start: Option<gfx_start::Start>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
     /// The start in greys, Play alone in colour.
@@ -455,6 +459,9 @@ impl App {
         }
         self.sim_home();
         self.render_home();
+        if let Some(g) = &self.gfx {
+            g.later.stop();
+        }
         self.save_layout();
         self.saves.finish();
         self.wait_for_autosave();
@@ -1484,6 +1491,9 @@ impl App {
                 }),
                 panels,
             };
+            if self.frames == 2 {
+                gfx_start::rest(&g);
+            }
             self.last_views.clone_from(&frame.views);
             self.frame_sent(now);
             self.render.send(g, frame);
@@ -1642,7 +1652,7 @@ impl ApplicationHandler for App {
         if let Some(s) = &mut self.splash {
             s.progress(86, "Starting the graphics card");
         }
-        let mut gfx = Gfx::new(window.clone());
+        let mut gfx = gfx_start::finish(self.start.take(), &window);
         if let Some(s) = &mut self.splash {
             s.progress(
                 92,
@@ -1658,6 +1668,11 @@ impl ApplicationHandler for App {
         if self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some() {
             // Scripted runs draw the same frame every time.
             gfx.wait_for_materials();
+        }
+        if scripted || self.audit.is_some() {
+            gfx_start::all(&gfx);
+        } else {
+            gfx_start::for_map(&gfx, self.scene.terrain.enabled());
         }
         let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
         gfx.set_shadows(on, size);
@@ -2252,6 +2267,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         inspectors: Default::default(),
         big_world: None,
         editor_stream: Default::default(),
+        start: None,
         splash: None,
         grey: Default::default(),
         sysmon: Default::default(),
@@ -2501,6 +2517,19 @@ fn main() {
             s.progress(percent, what);
         }
     };
+    // The graphics card's own work, beside the map's: not where a script
+    // measures the map's, or draws nothing.
+    let measured = bench.is_some() || suite_out.is_some() || audit_seconds.is_some();
+    let draws = ticks.is_none() && (dt_export.is_none() || max_frames.is_some());
+    let start = (draws && !measured)
+        .then(|| {
+            let renderer = renderer.unwrap_or_else(|| {
+                let path = fio_app::settings::Settings::default_path(&root);
+                fio_app::renderers::from_settings(&fio_app::settings::read_ini(&path))
+            });
+            gfx_start::Start::begin(renderer)
+        })
+        .flatten();
     // Fio opens with no map, unless one is asked for: a double-clicked one is
     // opened below. (A script that names none is given a small one.)
     let empty = !map_given && !scripted && max_frames.is_none() && !play;
@@ -2794,6 +2823,7 @@ fn main() {
         inspectors: Default::default(),
         big_world: None,
         editor_stream: Default::default(),
+        start,
         splash,
         grey: Default::default(),
         sysmon,

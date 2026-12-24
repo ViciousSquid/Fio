@@ -114,8 +114,8 @@ struct Held {
 /// The GPU side of [`GuiScreens`]: a texture per picture, the screens'
 /// triangles, one uniform slot per screen drawn.
 pub struct GuiPass {
-    pipe: wgpu::RenderPipeline,
-    pipe_hd: wgpu::RenderPipeline,
+    pipe: crate::later::RenderPipeline,
+    pipe_hd: crate::later::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// The animated elements': they wrap round.
@@ -167,8 +167,8 @@ fn mip_chain(p: &Picture) -> Vec<(u32, u32, Vec<u8>)> {
 impl GuiPass {
     /// `module` holds [`GUI_WGSL`]; `groups` are the 3D view's groups 0..2.
     pub fn new(
-        device: &wgpu::Device,
-        module: &wgpu::ShaderModule,
+        device: &crate::later::Device,
+        module: &crate::later::ShaderModule,
         groups: [&wgpu::BindGroupLayout; 3],
         scene_format: wgpu::TextureFormat,
         hdr_format: wgpu::TextureFormat,
@@ -212,10 +212,10 @@ impl GuiPass {
         });
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32];
         let pipe_for = |entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("gui screens"),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module,
                     entry_point: Some("gui_vs"),
                     compilation_options: Default::default(),
@@ -225,7 +225,7 @@ impl GuiPass {
                         attributes: &attrs,
                     })],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),

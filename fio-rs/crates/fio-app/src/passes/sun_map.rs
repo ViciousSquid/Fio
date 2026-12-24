@@ -32,9 +32,9 @@ pub struct SunMap {
     tex: wgpu::Texture,
     pub view: wgpu::TextureView,
     size: u32,
-    brush_pipe: wgpu::RenderPipeline,
+    brush_pipe: crate::later::RenderPipeline,
     /// The models pass's meshes (`ScenePass::draw_sun_casters`).
-    pub mesh_pipe: wgpu::RenderPipeline,
+    pub mesh_pipe: crate::later::RenderPipeline,
     pub bind: wgpu::BindGroup,
     ubuf: wgpu::Buffer,
     /// The standing casters' box (whole units), with the scene it is of.
@@ -78,7 +78,7 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
 }
 
 impl SunMap {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> SunMap {
+    pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> SunMap {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun depth"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -98,10 +98,10 @@ impl SunMap {
             immediate_size: 0,
         });
         let pipe = |cull: Option<wgpu::Face>, constant: i32, slope_scale: f32| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("sun depth"),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("sun_vs"),
                     compilation_options: Default::default(),
@@ -129,10 +129,10 @@ impl SunMap {
         // toward the sun are the front ones.
         let brush_pipe = pipe(Some(wgpu::Face::Front), 1, 1.0);
         // Models need not be closed: both sides, pushed back more.
-        let mesh_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mesh_pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("sun depth models"),
             layout: Some(&pl),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &module,
                 entry_point: Some("sun_mesh_vs"),
                 compilation_options: Default::default(),
@@ -175,7 +175,7 @@ impl SunMap {
         });
         let (tex, view) = depth_tex(device, 1);
         SunMap {
-            device: device.clone(),
+            device: wgpu::Device::clone(device),
             queue: queue.clone(),
             want: None,
             tex,

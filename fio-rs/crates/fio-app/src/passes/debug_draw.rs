@@ -9,7 +9,7 @@ use super::{Build, ScenePass, Stage, Sync, View};
 const LINE_WIDTH: f32 = 1.5;
 
 /// One pipeline per target format: Classic's, Advanced's.
-type Pair = [wgpu::RenderPipeline; 2];
+type Pair = [crate::later::RenderPipeline; 2];
 
 pub struct DebugDraw {
     fill: Pair,
@@ -70,10 +70,10 @@ impl DebugDraw {
                 if !hidden {
                     depth.depth_compare = Some(wgpu::CompareFunction::Always);
                 }
-                b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                b.device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("debug draw"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some(if lines { "debug_line_vs" } else { "debug_fill_vs" }),
                         compilation_options: Default::default(),
@@ -83,7 +83,7 @@ impl DebugDraw {
                             attributes: if lines { &line_attrs } else { &fill_attrs },
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),

@@ -13,8 +13,8 @@ use super::{Build, ScenePass, Stage, Sync, View};
 const LINE_WIDTH: f32 = 2.0;
 
 pub struct Collision {
-    classic: wgpu::RenderPipeline,
-    hd: wgpu::RenderPipeline,
+    classic: crate::later::RenderPipeline,
+    hd: crate::later::RenderPipeline,
     buf: wgpu::Buffer,
     count: u32,
     /// The view's size and the line width (group 3), written before a view
@@ -45,10 +45,10 @@ impl Collision {
         let layout = b.layout("collision", &[&own]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
         let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            b.device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("collision"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("collision_vs"),
                     compilation_options: Default::default(),
@@ -58,7 +58,7 @@ impl Collision {
                         attributes: &attrs,
                     })],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),

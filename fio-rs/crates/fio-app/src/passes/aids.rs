@@ -7,7 +7,7 @@ use super::{Build, ScenePass, Stage, Sync, View};
 use fio_app::view_marks::Line3;
 
 /// One pipeline per target format: Classic's, Advanced's.
-type Pair = [wgpu::RenderPipeline; 2];
+type Pair = [crate::later::RenderPipeline; 2];
 
 pub struct Aids {
     line: Pair,
@@ -55,16 +55,16 @@ impl Aids {
             [(b.scene_format, fs[0]), (b.hdr_format, fs[1])].map(|(format, entry)| {
                 let mut depth = b.depth(false);
                 depth.depth_compare = Some(compare);
-                b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                b.device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("aids"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some(vs),
                         compilation_options: Default::default(),
                         buffers,
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),

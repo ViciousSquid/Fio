@@ -103,19 +103,20 @@ fn setup() -> Option<Setup> {
     });
     let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
-    let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
+    let later = crate::later::Device::new(&device);
+    let shadows = crate::passes::shadows::Shadows::new(&later, &queue);
     let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
     let env = crate::hd_env::HdEnv::new(&device, &queue);
     let cookies = crate::cookies::Cookies::new(&device);
     let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp, &env, &cookies);
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("map"),
         source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),
     });
     let gui = crate::gui_gfx::GuiPass::new(
-        &device,
+        &later,
         &shader,
         [&bgl, &tex_layout, &light_layout],
         SCENE_FORMAT,

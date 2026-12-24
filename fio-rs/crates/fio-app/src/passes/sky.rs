@@ -26,11 +26,11 @@ struct Held {
 }
 
 pub struct Sky {
-    face_pipe: wgpu::RenderPipeline,
+    face_pipe: crate::later::RenderPipeline,
     face_layout: wgpu::BindGroupLayout,
     pano_samp: wgpu::Sampler,
-    classic: wgpu::RenderPipeline,
-    hd: wgpu::RenderPipeline,
+    classic: crate::later::RenderPipeline,
+    hd: crate::later::RenderPipeline,
     own_layout: wgpu::BindGroupLayout,
     cube_samp: wgpu::Sampler,
     params: wgpu::Buffer,
@@ -78,20 +78,20 @@ impl Sky {
             label: Some("sky face"),
             source: wgpu::ShaderSource::Wgsl(FACE_SHADER.into()),
         });
-        let face_pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let face_pipe = d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("sky face"),
             layout: Some(&d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("sky face"),
                 bind_group_layouts: &[Some(&face_layout)],
                 immediate_size: 0,
             })),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &face_module,
                 entry_point: Some("face_vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &face_module,
                 entry_point: Some("face_fs"),
                 compilation_options: Default::default(),
@@ -168,16 +168,16 @@ impl Sky {
             operation: wgpu::BlendOperation::Add,
         };
         let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("sky"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("sky_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),

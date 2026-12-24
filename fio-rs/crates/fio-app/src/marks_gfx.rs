@@ -26,8 +26,8 @@ struct Placed {
 }
 
 pub struct Marks2D {
-    pipe: wgpu::RenderPipeline,
-    wire_pipe: wgpu::RenderPipeline,
+    pipe: crate::later::RenderPipeline,
+    wire_pipe: crate::later::RenderPipeline,
     layers: [GpuPool; 3],
     links: GpuPool,
     pairs: GpuPool,
@@ -44,7 +44,7 @@ pub struct Marks2D {
     pub travel: Option<f32>,
     /// The ground each view shows, with the version it was uploaded at.
     ground: [(wgpu::Buffer, u32, u64); 3],
-    travel_pipe: wgpu::RenderPipeline,
+    travel_pipe: crate::later::RenderPipeline,
     version: u64,
 }
 
@@ -59,7 +59,7 @@ fn vertices(d: &wgpu::Device, size: u64) -> wgpu::Buffer {
 
 impl Marks2D {
     /// `groups`: the view's uniform, the texture arrays.
-    pub fn new(d: &wgpu::Device, groups: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat) -> Marks2D {
+    pub fn new(d: &crate::later::Device, groups: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat) -> Marks2D {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("marks"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("marks"),
@@ -68,11 +68,11 @@ impl Marks2D {
         });
         let target = [Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
         let pipe = |vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout>], topology| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("marks"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers },
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &target }),
+                vertex: crate::later::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers },
+                fragment: Some(crate::later::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &target }),
                 primitive: wgpu::PrimitiveState { topology, ..Default::default() },
                 depth_stencil: None,
                 multisample: Default::default(),

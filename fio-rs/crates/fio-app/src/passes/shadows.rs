@@ -61,7 +61,7 @@ pub struct Shadows {
     sampler: wgpu::Sampler,
     block_buf: wgpu::Buffer,
     block: Vec<u8>,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: crate::later::RenderPipeline,
     face_buf: wgpu::Buffer,
     face_bind: wgpu::BindGroup,
     args_buf: wgpu::Buffer,
@@ -152,7 +152,7 @@ fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsag
 }
 
 impl Shadows {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Shadows {
+    pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> Shadows {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("depth_cube"),
             source: wgpu::ShaderSource::Wgsl(DEPTH_SHADER.into()),
@@ -175,10 +175,10 @@ impl Shadows {
             bind_group_layouts: &[Some(&face_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("depth_cube"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &module,
                 entry_point: Some("depth_vs"),
                 compilation_options: Default::default(),
@@ -188,7 +188,7 @@ impl Shadows {
                     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
                 })],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &module,
                 entry_point: Some("depth_fs"),
                 compilation_options: Default::default(),
@@ -240,7 +240,7 @@ impl Shadows {
         let block = initial_block();
         queue.write_buffer(&block_buf, 0, &block);
         Shadows {
-            device: device.clone(),
+            device: wgpu::Device::clone(device),
             queue: queue.clone(),
             enabled: true,
             default_size: sm::SHADOW_MAP_SIZE,
