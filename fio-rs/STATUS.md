@@ -376,8 +376,9 @@ generated for textures without any, models' and terrain's maps.
 * World streaming (`fio-sim/src/streaming.rs`), not ported: the overhead
   camera fit and visual-horizon widening (headless Python keeps the authored
   radii, which is what the traces exercise), deferred model collision, `sync_world`
-  for objects created during Play, the debug overlay, terrain chunk
-  streaming, and aliasing of duplicate ids. The streaming tick runs after
+  for objects created during Play, the debug overlay, and terrain chunk
+  streaming. (Python's aliasing of duplicate ids has nothing to do here: no
+  two objects share one.) The streaming tick runs after
   the portal update inside `PlaySession::step`; Python runs it between
   triggers and portals. No trace distinguishes the two yet.
 * Terrain (`fio-sim/src/terrain.rs` and `terrain/`) is what Python's

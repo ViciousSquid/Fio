@@ -1,9 +1,10 @@
 //! Every brush and entity of a map is known by a UUID (`id`) of its own,
 //! given as it is made and never changed, which connections go by (owner).
-//! The World itself holds an id for good (`store::hold_id`: whatever writes to
-//! an object). [`mend`] puts right a map as it opens (one written by hand, or
-//! by a script, may break the rule), and [`own`] a record that joins one in the
-//! editor. Rust only.
+//! No two objects ever share one: the World takes in none whose id another
+//! has, but gives it one of its own (`World::own_id`), and holds an id for good
+//! (`store::hold_id`: whatever writes to an object). [`mend`] puts right a map
+//! as it opens (one written by hand, or by a script, may break the rule), and
+//! [`own`] a record that joins one in the editor. Rust only.
 
 use fio_format::ids::{is_official, official};
 use fio_json::{Map, Value};
@@ -33,6 +34,18 @@ fn uuid_of(text: &str, n: u32) -> String {
         d >> 48,
         d & 0xffff_ffff_ffff
     )
+}
+
+/// A UUID made from `text`, the first from the `n`th on that nobody has.
+pub(crate) fn free(text: &str, n: u32, taken: impl Fn(&str) -> bool) -> String {
+    let mut n = n;
+    loop {
+        let id = uuid_of(text, n);
+        if !taken(&id) {
+            return id;
+        }
+        n = n.wrapping_add(1);
+    }
 }
 
 /// What [`mend`] changed.
@@ -86,10 +99,7 @@ pub fn mend(level: &mut Map) -> Mended {
             else {
                 // (By its place: the same until the map is saved with it.)
                 let place = format!("{key} {row}");
-                let id = (0..)
-                    .map(|n| uuid_of(&place, n))
-                    .find(|id| !taken.contains(id))
-                    .unwrap();
+                let id = free(&place, 0, |id| taken.contains(id));
                 taken.insert(id.clone());
                 o.insert("id", Value::Str(id));
                 continue;
@@ -100,7 +110,10 @@ pub fn mend(level: &mut Map) -> Mended {
             if real && *n == 1 {
                 continue;
             }
-            let id = uuid_of(&old, *n);
+            // (The file may carry the UUID made from this text already: the map
+            // was saved with it, and the object copied into it again since.)
+            let id = free(&old, *n, |id| taken.contains(id));
+            taken.insert(id.clone());
             count += 1;
             o.insert("id", Value::Str(id.clone()));
             changed.push((old.clone(), id.clone()));
@@ -110,6 +123,7 @@ pub fn mend(level: &mut Map) -> Mended {
             }
         }
     }
+    count += grounds(level, &mut taken);
     follow(level, &changed);
     spelled.append(&mut changed);
     let mended = Mended {
@@ -144,6 +158,39 @@ pub fn mend(level: &mut Map) -> Mended {
         }
     }
     mended
+}
+
+/// Give a terrain, or a stamp on one, whose UUID is `taken` one of its own.
+/// Nothing goes by a terrain's id but itself. How many.
+fn grounds(level: &mut Map, taken: &mut HashSet<String>) -> usize {
+    fn own(o: &mut Map, taken: &mut HashSet<String>) -> usize {
+        let Some(id) = o.get("id").and_then(Value::as_str).filter(|i| !i.is_empty()) else {
+            return 0;
+        };
+        if taken.insert(id.to_string()) {
+            return 0;
+        }
+        let new = free(id, 1, |id| taken.contains(id));
+        taken.insert(new.clone());
+        o.insert("id", Value::Str(new));
+        1
+    }
+    let mut count = 0;
+    for key in ["terrain_data", "additional_terrains"] {
+        let all = match level.get_mut(key) {
+            Some(Value::Array(a)) => a.iter_mut().collect(),
+            Some(one) => vec![one],
+            None => Vec::new(),
+        };
+        for t in all.into_iter().filter_map(Value::as_object_mut) {
+            count += own(t, taken);
+            let stamps = t.get_mut("paint_stamps").and_then(Value::as_array_mut);
+            for s in stamps.into_iter().flatten().filter_map(Value::as_object_mut) {
+                count += own(s, taken);
+            }
+        }
+    }
+    count
 }
 
 /// Every id an object of `level` carries, as text.
@@ -590,7 +637,8 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        assert_eq!(mend(&mut m).wrong, 0, "none was wrong");
+        // (The terrain and a stamp on it had the brush's: they have their own.)
+        assert_eq!(mend(&mut m).wrong, 2);
         let now = fio_json::dumps_compact(&Value::Object(m.clone()));
         assert!(
             !now.contains(&a)
@@ -599,7 +647,7 @@ mod tests {
                 && !now.contains("\"hill\""),
             "{now}"
         );
-        assert_eq!(now.matches(A).count(), 7, "{now}");
+        assert_eq!(now.matches(A).count(), 5, "{now}");
         let was = m.clone();
         mend(&mut m);
         assert_eq!(was, m);

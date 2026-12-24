@@ -54,3 +54,38 @@ fn an_id_given_by_place_is_never_one_another_object_has() {
         assert_eq!(got[1], first, "{key}: the object that had the id keeps it");
     }
 }
+
+/// A map was saved with the UUID made from an object's text, or for the second
+/// of two that shared one, and the same object is copied into it by hand again:
+/// what the newcomer is given is not what the first was. Terrains too.
+#[test]
+fn an_object_copied_in_by_hand_again_gets_an_id_nobody_has() {
+    let a = "0a1b2c3d-0000-4000-8000-00000000abcd";
+    for text in ["wall_1", a] {
+        let brush = |id: &str| format!(r#"{{"id":"{id}","pos":[0,0,0],"size":[8,8,8]}}"#);
+        let mut rows = vec![brush(text)];
+        // Copied in, opened and saved, five times, at either end.
+        for time in 0..5 {
+            let at = if time % 2 == 0 { rows.len() } else { 0 };
+            rows.insert(at, brush(text));
+            let doc = format!(r#"{{"brushes":[{}],"things":[]}}"#, rows.join(","));
+            let mut level = fio_json::parse(&doc).unwrap().as_object().unwrap().clone();
+            fio_world::ids::mend(&mut level);
+            let got = ids(&level, "brushes");
+            let apart: std::collections::HashSet<_> = got.iter().collect();
+            assert_eq!(apart.len(), got.len(), "{text}, copy {time}: {got:?}");
+            rows = got.iter().map(|id| brush(id)).collect();
+        }
+    }
+    let ground = |id: &str| format!(r#"{{"id":"{id}","paint_stamps":[{{"id":"{a}"}},{{"id":"{a}"}}]}}"#);
+    let doc = format!(
+        r#"{{"brushes":[{{"id":"{a}","pos":[0,0,0],"size":[8,8,8]}}],"things":[],"terrain_data":{g},"additional_terrains":[{g},{g}]}}"#,
+        g = ground(a)
+    );
+    let mut level = fio_json::parse(&doc).unwrap().as_object().unwrap().clone();
+    let wrong = fio_world::ids::mend(&mut level).wrong;
+    assert_eq!(wrong, 9, "three terrains with two stamps each");
+    let text = fio_json::dumps_compact(&fio_json::Value::Object(level.clone()));
+    assert_eq!(text.matches(a).count(), 1, "the brush's alone: {text}");
+    assert_eq!(fio_world::ids::mend(&mut level).wrong, 0, "and then all is well");
+}
