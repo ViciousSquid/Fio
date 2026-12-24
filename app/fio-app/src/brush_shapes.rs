@@ -1,5 +1,5 @@
 //! Brushes as plain shapes, for what draws them other than as surfaces:
-//! the trigger, gravity and clip volumes the editor shows see-through
+//! the trigger, gravity, section and clip volumes the editor shows see-through
 //! (`draw_lit_brushes_optimized(is_transparent_pass=True)`,
 //! `overlay_geometry.clip_triangles`), and every brush's true edges for the
 //! Wireframe display (`renderer/forward/wireframe/edges.py`).
@@ -65,6 +65,7 @@ impl Display {
 pub enum Kind {
     Trigger,
     Gravity,
+    Section,
     Clip,
     /// Any other brush that is drawn: water and glass too, fog not.
     Body,
@@ -74,6 +75,8 @@ pub enum Kind {
 /// `_GRAVITY_COLOR`).
 pub const TRIGGER_COLOUR: [f32; 3] = [0.0, 1.0, 1.0];
 pub const GRAVITY_COLOUR: [f32; 3] = [0.62, 0.32, 1.0];
+/// A section's (the native editor's own).
+pub const SECTION_COLOUR: [f32; 3] = [1.0, 0.47, 0.75];
 
 /// World units one repeat of the clip texture covers.
 pub const CLIP_TILE: f32 = 128.0;
@@ -101,6 +104,9 @@ pub fn kind(rec: &Map, flags: u16) -> Option<Kind> {
     // which come before a trigger.
     if kinds::is_gravity_volume(rec) {
         return Some(Kind::Gravity);
+    }
+    if kinds::is_section(rec) {
+        return Some(Kind::Section);
     }
     if kinds::is_fog(rec) {
         return None;
@@ -388,6 +394,7 @@ mod tests {
             ),
             Some(Kind::Gravity)
         );
+        assert_eq!(k(r#"{"is_section": true}"#, 0), Some(Kind::Section));
         assert_eq!(k("{}", bf::HIDDEN), None);
         assert_eq!(k(r#"{"shader": "Glass"}"#, t), Some(Kind::Body));
         let glow = |off| k(&format!(r#"{{"shader": "Glow", "glow_off": {off}}}"#), t);

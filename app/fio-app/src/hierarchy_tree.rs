@@ -4,7 +4,7 @@
 //! Rust-only shape (owner's request, 2026-12-22): Python lists every object
 //! flat under Terrain, Brushes, Curves and Things. Names, orders and the
 //! search are Python's ([`crate::hierarchy`]). An object stands in one place:
-//! its group's, else its kind's.
+//! its group's, else its kind's; a section always under Sections.
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,7 +15,7 @@ use crate::hierarchy::{Is, Objects, Sort};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// A heading: Terrain, Things, Groups, Brushes, Curves.
+    /// A heading: Terrain, Things, Groups, Sections, Brushes, Curves.
     Section,
     /// The objects of one kind.
     Kind,
@@ -54,7 +54,7 @@ const CURVE: [f32; 3] = [0.55, 0.78, 0.95];
 const TERRAIN: [f32; 3] = [0.43, 0.75, 0.43];
 
 /// The kinds of brush with a folder of their own: flag, name, colour.
-const BRUSH_KINDS: [(&str, &str, [f32; 3]); 8] = [
+const BRUSH_KINDS: [(&str, &str, [f32; 3]); 9] = [
     ("is_trigger", "Triggers", [0.0, 0.85, 0.85]),
     ("is_door", "Doors", [0.94, 0.62, 0.35]),
     ("is_mover", "Movers", [0.25, 0.55, 1.0]),
@@ -63,7 +63,14 @@ const BRUSH_KINDS: [(&str, &str, [f32; 3]); 8] = [
     ("is_physics", "Physics", [0.24, 0.86, 0.35]),
     ("is_gravity_volume", "Gravity Volumes", [0.67, 0.43, 1.0]),
     ("is_clip", "Clip", [0.9, 0.24, 0.24]),
+    (
+        "is_section",
+        "Sections",
+        crate::brush_shapes::SECTION_COLOUR,
+    ),
 ];
+/// Sections have a heading of their own, not a folder among the brushes.
+const SECTIONS: usize = 8;
 
 /// `light_volume` as `Light Volume`.
 fn type_name(raw: &str) -> String {
@@ -143,6 +150,7 @@ pub fn build(
         .collect();
     let mut plain = Vec::new();
     let mut curves = Vec::new();
+    let mut sections = Vec::new();
     for row in rows
         .things
         .into_iter()
@@ -161,6 +169,18 @@ pub fn build(
             Is::Brush { curve, .. } => [BRUSH, CURVE][usize::from(*curve)],
         };
         let entry = (row.object, row.label, colour);
+        // A section stands under its heading, in a group or not: the heading
+        // is there while the map has any.
+        if matches!(
+            &e.is,
+            Is::Brush {
+                folder: Some(SECTIONS),
+                ..
+            }
+        ) {
+            sections.push(entry);
+            continue;
+        }
         // To its group if it has one.
         if let Some(c) = row.group {
             let at = *group_at.entry(&e.group).or_insert_with(|| {
@@ -217,6 +237,7 @@ pub fn build(
     }
     section(&mut out, "Things", types, Vec::new());
     section(&mut out, "Groups", groups, Vec::new());
+    section(&mut out, "Sections", Vec::new(), sections);
     section(&mut out, "Brushes", kinds, plain);
     section(&mut out, "Curves", Vec::new(), curves);
     out
@@ -432,6 +453,37 @@ mod tests {
         let exit = nodes.iter().position(|n| n.label == "Exit").unwrap();
         assert!(open.reveal(&nodes, exit) && !open.reveal(&nodes, exit));
         assert!(drawn(&nodes, &open, false).contains(&"    Exit".to_string()));
+    }
+
+    #[test]
+    fn sections_have_a_heading_while_the_map_has_any() {
+        let mut w = world();
+        let tree = |w: &World| {
+            drawn(
+                &build(&Objects::read(w), w, Sort::Default, &[], None),
+                &Open::default(),
+                false,
+            )
+        };
+        assert!(!tree(&w).iter().any(|l| l.contains("Section")));
+        // The one in the group Table, and a trigger with a name.
+        let set = |w: &mut World, r: usize, on: bool| {
+            let h = w.brushes.handle(r);
+            assert!(w.set_brush_field(h, "is_section", Value::Bool(on)));
+        };
+        set(&mut w, 3, true);
+        let one = tree(&w);
+        let at = one
+            .iter()
+            .position(|l| l == "Sections 1")
+            .expect("a heading");
+        assert_eq!(one[at + 1], "  Section 4");
+        assert!(one.contains(&"  Table 1".to_string()), "{one:?}");
+        set(&mut w, 0, true);
+        assert!(tree(&w).contains(&"Sections 2".to_string()));
+        set(&mut w, 0, false);
+        set(&mut w, 3, false);
+        assert!(!tree(&w).iter().any(|l| l.contains("Section")));
     }
 
     #[test]

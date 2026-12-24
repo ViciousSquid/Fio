@@ -19,13 +19,14 @@ fn groups_match_the_oracle_for_every_map() {
         .iter()
         .map(|k| k.as_str().unwrap())
         .collect();
-    // Python's groups, and the native editor's own Tool brushes and Nodraw.
+    // Python's groups, and the native editor's own Tool brushes, Nodraw and
+    // Sections.
     assert_eq!(
         keys,
         FILTERS
             .iter()
             .map(|f| f.0)
-            .filter(|k| !["tools", "nodraw"].contains(k))
+            .filter(|k| !["tools", "nodraw", "sections"].contains(k))
             .collect::<Vec<_>>()
     );
     let registry = fio_editor::default_registry(None);

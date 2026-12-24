@@ -1,7 +1,8 @@
 //! Visgroups & Cordon (`editor/visgroups_window.py`): Hammer's Visgroups and
 //! Cordon tool in one window, opened from the toolbar's eye and View >
-//! Visgroups / Cordon. Four tabs: User (named visgroups), Groups (brush
-//! groups), Auto (the Filter menu's kinds) and Cordon. Everything is
+//! Visgroups / Cordon. Five tabs: User (named visgroups), Groups (brush
+//! groups), Auto (the Filter menu's kinds), Sections (`sections.rs`, which
+//! no file remembers) and Cordon. The rest is
 //! `ViewFilters` state: it hides objects from the editor's views, never from
 //! Play, and visgroups and the cordon are saved with the map (written back
 //! by `App::write_view_filters` on the next sync). The padlock keeps the
@@ -13,9 +14,12 @@ use crate::App;
 use egui::{vec2, Color32, Id, Sense};
 use fio_app::brush_groups;
 use fio_app::filters::FILTERS;
-use fio_world::ObjectRef;
+use fio_editor::Command;
+use fio_geometry::kinds;
+use fio_json::Value;
+use fio_world::{Handle, ObjectRef};
 
-const TABS: [&str; 4] = ["User", "Groups", "Auto", "Cordon"];
+const TABS: [&str; 5] = ["User", "Groups", "Auto", "Sections", "Cordon"];
 /// Python's 320, and room for the padlock beside the tabs.
 const W: f32 = 350.0;
 const ROW_H: f32 = 24.0;
@@ -36,6 +40,9 @@ pub(crate) struct VisgroupsWin {
     brush_group: Option<String>,
     /// A brush group name being edited: (old, text, focus asked).
     group_renaming: Option<(String, String, bool)>,
+    /// The chosen section, and the name of one being edited.
+    section: Option<Handle>,
+    section_renaming: Option<(Handle, String, bool)>,
     pub on_top: bool,
     /// Live member counts and the brush groups, rebuilt only when the world
     /// or the visgroups change: `(world revision, level_version)`.
@@ -80,6 +87,13 @@ impl App {
                 w.renaming = Some((g.id.clone(), g.name.clone(), false));
             }
         }
+    }
+
+    /// The window open on its Sections tab.
+    #[cfg(test)]
+    pub(crate) fn show_sections(&mut self) {
+        self.set_visgroups_open(true);
+        self.ui.visgroups.tab = 3;
     }
 
     /// The UUIDs of the selected brushes and entities.
@@ -158,6 +172,7 @@ impl App {
                     0 => self.visgroups_user_tab(ui),
                     1 => self.visgroups_groups_tab(ui),
                     2 => self.visgroups_auto_tab(ui),
+                    3 => self.visgroups_sections_tab(ui),
                     _ => self.visgroups_cordon_tab(ui),
                 }
             });
@@ -782,6 +797,220 @@ impl App {
         }
     }
 
+    // -- Sections tab -----------------------------------------------------
+
+    fn visgroups_sections_tab(&mut self, ui: &mut egui::Ui) {
+        self.ui.sections.count();
+        Self::header(ui, ["Section", "Objects"]);
+        // Room for what is set of the chosen one.
+        let list_h = LIST_H - 3.0 * ROW_H - 6.0;
+        let playing = self.playing();
+        let mut toggle = None;
+        let mut rename_done = None;
+        egui::ScrollArea::vertical()
+            .id_salt("visgroups_sections")
+            .max_height(list_h)
+            .min_scrolled_height(list_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let w = &mut self.ui.visgroups;
+                for s in self.ui.sections.rows() {
+                    let (r, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                    let chosen = w.section == Some(s.brush);
+                    if chosen {
+                        ui.painter().rect_filled(r, 0.0, qt::p().accent);
+                    } else if resp.hovered() {
+                        ui.painter()
+                            .rect_filled(r, 0.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
+                    }
+                    let split = r.min.x + (r.width() - 70.0).max(120.0);
+                    let mut shown = s.shown;
+                    let cb = egui::Rect::from_min_size(r.min + vec2(4.0, 3.0), vec2(18.0, 18.0));
+                    if qt::check(ui, cb, sid(("section_shown", s.brush)), &mut shown, "").clicked()
+                    {
+                        toggle = Some((s.brush, shown));
+                    }
+                    let name_r = egui::Rect::from_min_max(
+                        egui::pos2(cb.max.x + 8.0, r.min.y),
+                        egui::pos2(split - 4.0, r.max.y),
+                    );
+                    let colour = if chosen { Color32::BLACK } else { qt::p().text };
+                    match &mut w.section_renaming {
+                        Some((h, text, focused)) if *h == s.brush => {
+                            let te = ui.put(
+                                name_r,
+                                egui::TextEdit::singleline(text).id(sid("section_rename")),
+                            );
+                            if !*focused {
+                                te.request_focus();
+                                *focused = true;
+                            }
+                            if te.lost_focus() {
+                                let keep = !ui.input(|i| i.key_pressed(egui::Key::Escape));
+                                rename_done = Some((s.brush, keep.then(|| text.clone())));
+                            }
+                        }
+                        _ => {
+                            ui.painter().text(
+                                name_r.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                &s.name,
+                                qt::font(ui),
+                                colour,
+                            );
+                        }
+                    }
+                    ui.painter().text(
+                        egui::pos2(split + 6.0, r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        (s.brushes + s.things).to_string(),
+                        qt::font(ui),
+                        colour,
+                    );
+                    let resp = resp.on_hover_text(
+                        "The tick shows or hides the section in the editor only.\n\
+                         I/O can target it: TurnOn, TurnOff and Toggle.",
+                    );
+                    if resp.clicked() {
+                        w.section = Some(s.brush);
+                    }
+                    if resp.double_clicked() {
+                        w.section_renaming = Some((s.brush, s.name.clone(), false));
+                    }
+                }
+            });
+        if let Some((h, shown)) = toggle {
+            if playing {
+                self.ui.status = "Stop Play to show or hide a section".into();
+            } else {
+                self.ui.sections.show(h, shown);
+            }
+        }
+        if let Some((h, name)) = rename_done {
+            self.ui.visgroups.section_renaming = None;
+            if let Some(name) = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
+                self.edit_now(set_field(h, "name", name.into()));
+            }
+        }
+
+        let chosen = self.ui.visgroups.section;
+        let current = self
+            .ui
+            .sections
+            .rows()
+            .iter()
+            .find(|s| Some(s.brush) == chosen);
+        let current = current.cloned();
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+        let says = match &current {
+            Some(s) => {
+                let brushes = if s.brushes == 1 { "brush" } else { "brushes" };
+                let things = if s.things == 1 { "thing" } else { "things" };
+                format!("{} {brushes}, {} {things}", s.brushes, s.things)
+            }
+            None if self.ui.sections.rows().is_empty() => {
+                "Select a box brush round a part of the map".into()
+            }
+            None => String::new(),
+        };
+        ui.painter().text(
+            r.left_center() + vec2(6.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            says,
+            qt::font(ui),
+            qt::p().text,
+        );
+        let ticks = [
+            (
+                kinds::SECTION_ON,
+                "On at start",
+                "Whether the section is there when Play starts",
+                current.as_ref().map(|s| s.at_start),
+            ),
+            (
+                kinds::SECTION_AUTO,
+                "Only while a player is inside",
+                "On while a player is inside the box, off when nobody is",
+                current.as_ref().map(|s| s.auto),
+            ),
+        ];
+        for (key, text, tip, is) in ticks {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+            let (Some(mut on), Some(h)) = (is, chosen) else {
+                continue;
+            };
+            let box_r = r.translate(vec2(4.0, 0.0));
+            let resp = qt::check(ui, box_r, sid(("section_tick", key)), &mut on, text);
+            if resp.on_hover_text(tip).clicked() {
+                self.edit_now(set_field(h, key, Value::Bool(on)));
+            }
+        }
+
+        let has = current.is_some();
+        // The selected brushes that are none yet.
+        let plain: Vec<Handle> = (self.ed.selection.iter())
+            .filter_map(|&o| match o {
+                ObjectRef::Brush(h) => Some(h),
+                ObjectRef::Thing(_) => None,
+            })
+            .filter(|&h| {
+                let rec = self.ed.world.brushes.record(h);
+                rec.is_some_and(|r| !kinds::is_section(r))
+            })
+            .collect();
+        ui.add_space(6.0);
+        if Self::button_row(
+            ui,
+            &[(
+                "New from Selection",
+                "Make the selected box brush a section: everything it touches belongs to it",
+                !plain.is_empty(),
+            )],
+        )
+        .is_some()
+        {
+            self.ui.visgroups.section = plain.first().copied();
+            self.edit_now(Command::ToggleSections(plain));
+        }
+        match Self::button_row(
+            ui,
+            &[
+                ("Select", "Select the section's box in the views", has),
+                (
+                    "Select Members",
+                    "Select every object that belongs to this section",
+                    has && !playing,
+                ),
+            ],
+        ) {
+            Some(0) => self.ed.set_selection(chosen.map(ObjectRef::Brush)),
+            Some(_) => {
+                let members = chosen.map(|h| self.ui.sections.members(h));
+                self.ed.set_selection(members.unwrap_or_default());
+            }
+            None => {}
+        }
+        match Self::button_row(
+            ui,
+            &[
+                (
+                    "Make Plain Brush",
+                    "Turn this section back into a plain brush (what belongs to it stays)",
+                    has,
+                ),
+                ("Show All", "Show every section in the editor", !playing),
+            ],
+        ) {
+            Some(0) => {
+                self.edit_now(Command::ToggleSections(chosen.into_iter().collect()));
+                self.ui.visgroups.section = None;
+            }
+            Some(_) => self.ui.sections.show_all(),
+            None => {}
+        }
+    }
+
     // -- Cordon tab -------------------------------------------------------
 
     fn visgroups_cordon_tab(&mut self, ui: &mut egui::Ui) {
@@ -905,6 +1134,11 @@ impl App {
             .view_filters
             .set_cordon(Some(true), Some(lo), Some(hi));
     }
+}
+
+fn set_field(brush: Handle, key: &str, value: Value) -> Command {
+    let key = key.to_string();
+    Command::SetBrushField { brush, key, value }
 }
 
 /// A window's padlock at `r`, on or off; whether it was clicked.

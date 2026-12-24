@@ -109,6 +109,8 @@ fn brush_word(p: &Map) -> &'static str {
         "Trigger"
     } else if on(p, "is_gravity_volume") {
         "Gravity Volume"
+    } else if on(p, "is_section") {
+        "Section"
     } else if fio_geometry::brush::is_curve(p) {
         "Curve"
     } else {
@@ -238,6 +240,7 @@ impl Entry {
             ("is_fog", "fog"),
             ("is_physics", "prop_physics physics"),
             ("is_gravity_volume", "gravity volume gravity_volume"),
+            ("is_section", "section"),
         ] {
             if on(p, flag) {
                 add(words);

@@ -312,9 +312,14 @@ impl Editor {
             .filter(|&r| {
                 let b = &records[r];
                 b.get("operation").and_then(Value::as_str) != Some("subtract")
-                    && !["is_trigger", "is_fog", "is_gravity_volume"]
-                        .iter()
-                        .any(|k| py::truthy(b, k))
+                    && ![
+                        "is_trigger",
+                        "is_fog",
+                        "is_gravity_volume",
+                        kinds::SECTION_FLAG,
+                    ]
+                    .iter()
+                    .any(|k| py::truthy(b, k))
             })
             .collect();
         let slabs: Vec<Slab> = solid.iter().map(|&r| Slab::of(&records[r])).collect();

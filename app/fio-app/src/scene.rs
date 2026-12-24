@@ -242,6 +242,9 @@ struct Item {
     group: u8,
     /// Left out by the view filters: its spans hold nothing.
     filtered: bool,
+    /// While editing: its sections are all switched off ([`crate::sections`]),
+    /// which hides it as a filter does.
+    off: bool,
     /// While editing, switched off by the streaming: not in the 3D view
     /// ([`Pools::on_3d`]), and in the 2D views as ever
     /// ([`Scene::set_editing`]).
@@ -904,7 +907,7 @@ pub struct Scene {
     pub epoch: u64,
     /// The water's version and `filtered_version` it was worked out at.
     caustics_seen: Option<(u64, u64, bool)>,
-    /// The trigger, gravity and clip volumes the editor shows.
+    /// The trigger, gravity, section and clip volumes the editor shows.
     pub tools: crate::brush_shapes::Tools,
     /// Every brush's edges, followed only while a display mode draws them
     /// ([`Scene::wants_edges`]).
@@ -1125,7 +1128,8 @@ impl Scene {
 
     /// Whether the map is being edited. What the streaming has switched off
     /// is then out of the 3D view and of its lights and shadows alone: the
-    /// 2D views show the whole map. In Play it is hidden everywhere.
+    /// 2D views show the whole map, but for what a section switched off
+    /// hides. In Play it is hidden everywhere.
     /// Nothing may be parked when this changes.
     pub fn set_editing(&mut self, on: bool) {
         self.editing = on;
@@ -1862,14 +1866,17 @@ impl Scene {
             Key::Thing(_) => ObjectRef::Thing(h),
         };
         // What it is drawn by: while editing, its own flags, parked or not.
+        let off;
         let (parked, own_hidden, flags) = match k {
             Key::Brush(_) => {
                 let parked = self.editing && world.brushes.is_parked(row);
+                off = self.editing && world.brushes.is_section_off(row);
                 (parked, false, drawn_flags(world, row, self.editing))
             }
             Key::Thing(_) => {
                 use fio_world::store::thing_flags::HIDDEN_ITSELF;
                 let parked = self.editing && world.things.is_parked(row);
+                off = self.editing && world.things.is_section_off(row);
                 let own = world.things.flags[row] & HIDDEN_ITSELF != 0;
                 (parked, own, 0)
             }
@@ -2017,6 +2024,7 @@ impl Scene {
         };
         it.selected = self.selected.contains(&obj);
         it.parked = parked;
+        it.off = off;
         if matches!(k, Key::Brush(_)) && it.mirror.is_some() {
             self.mirror_slots.insert(h.slot);
         }
@@ -3110,6 +3118,8 @@ pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
         look([255, 105, 97, 255], [74, 4, 4, 20])
     } else if flag(rec, "is_gravity_volume") {
         look([170, 110, 255, 190], [150, 80, 255, 34])
+    } else if flag(rec, "is_section") {
+        look([255, 120, 190, 190], [255, 120, 190, 14])
     } else if flag(rec, "is_trigger") {
         look([0, 255, 255, 150], [0, 255, 255, 30])
     } else if let Some(tool) = faces::solid_tool_kind(rec) {
@@ -3153,7 +3163,7 @@ fn cell_of(world: &World, row: usize) -> spatial::Cell {
 /// The flags the brush in `row` is drawn by: while editing, its own.
 fn drawn_flags(world: &World, row: usize, editing: bool) -> u16 {
     let flags = world.brushes.flags[row];
-    if !editing || flags & bf::PARKED == 0 {
+    if !editing || !world.brushes.is_parked(row) {
         return flags;
     }
     let own = if flags & bf::HIDDEN_ITSELF != 0 {
@@ -3161,7 +3171,7 @@ fn drawn_flags(world: &World, row: usize, editing: bool) -> u16 {
     } else {
         0
     };
-    flags & !(bf::PARKED | bf::HIDDEN) | own
+    flags & !(bf::PARKED | bf::SECTION_OFF | bf::HIDDEN) | own
 }
 
 /// An entity that lights and is hidden: out of the running world, so it
@@ -3324,8 +3334,8 @@ pub fn cookie_code(id: usize, floor: f32) -> f32 {
 
 /// Whether the view filters in `mask` leave `it` out: its group, or (a
 /// brush of nothing but nodraw faces) Filter > Nodraw.
-/// `ViewFilters.hides_brush` / `hides_thing`: its filter group, a hidden
-/// visgroup holding it, or outside the cordon (a brush reaching into the
+/// `ViewFilters.hides_brush` / `hides_thing`: its filter group, its
+/// sections switched off, a hidden visgroup holding it, or outside the cordon (a brush reaching into the
 /// box shows; an entity must stand in it).
 fn hidden_by(
     mask: u32,
@@ -3334,7 +3344,8 @@ fn hidden_by(
     it: &Item,
 ) -> bool {
     use crate::filters::{group, hides};
-    hides(mask, it.group)
+    it.off
+        || hides(mask, it.group)
         || (it.all_nodraw && hides(mask, group::NODRAW))
         || (!ids.is_empty() && !it.id.is_empty() && ids.contains(&*it.id))
         || cordon.is_some_and(|(lo, hi)| !(0..3).all(|i| it.hi[i] >= lo[i] && it.lo[i] <= hi[i]))
@@ -3346,6 +3357,7 @@ fn empty_item() -> Item {
         selected: false,
         group: 0,
         filtered: false,
+        off: false,
         parked: false,
         all_nodraw: false,
         flat: false,
@@ -3473,7 +3485,7 @@ fn derive_brush(
         }
         return it;
     }
-    // A trigger's, fog's or gravity volume's pen is dashed while unselected
+    // A trigger's, fog's, section's or gravity volume's pen is dashed while unselected
     // (a negative width; the selected pen is solid); a mover door is filled
     // half mover blue, half door orange.
     let width = if crate::type_labels::dashed(rec) {

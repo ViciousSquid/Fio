@@ -156,10 +156,12 @@ pub struct ConvertTargets {
     /// Whether that brush is locked (its Terrain entry is not offered).
     pub brush_locked: bool,
     /// `selected_brushes()`, when no curve is among them: "Gravity
-    /// Volume", or back to plain brushes.
+    /// Volume" and "Section", or back to plain brushes.
     pub gravity: Vec<Handle>,
     /// All of `gravity` are gravity volumes.
     pub all_gravity: bool,
+    /// All of `gravity` are sections.
+    pub all_sections: bool,
     /// `prop_conversion_targets`: the selected Props, else the Prop under
     /// the cursor.
     pub props: Vec<Handle>,
@@ -254,6 +256,8 @@ impl Editor {
         if !records().any(fio_geometry::patch::is_curve) {
             t.all_gravity = !selected_brushes.is_empty()
                 && records().all(fio_geometry::kinds::is_gravity_volume);
+            t.all_sections =
+                !selected_brushes.is_empty() && records().all(fio_geometry::kinds::is_section);
             t.gravity = selected_brushes.clone();
         }
         // Python asks only the last brush there, so a floor made later hid a

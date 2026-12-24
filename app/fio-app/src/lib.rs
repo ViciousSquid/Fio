@@ -100,6 +100,7 @@ pub mod radiosity;
 pub mod renderers;
 pub mod resample;
 pub mod scene;
+pub mod sections;
 pub mod see_through;
 pub mod settings;
 pub mod shadow_maps;

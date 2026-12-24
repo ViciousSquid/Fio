@@ -158,7 +158,7 @@ impl EditorStream {
     pub fn stop(&mut self, world: &mut World) -> bool {
         let ran = self.drop_run(world);
         if ran {
-            world.unpark_all();
+            world.unpark_streamed();
         }
         ran
     }

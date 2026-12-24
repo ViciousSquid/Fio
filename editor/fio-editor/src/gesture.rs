@@ -248,7 +248,7 @@ impl Editor {
             Some((cam, at)),
             |o| self.view_hidden.contains(&o),
             |o, t| {
-                if best.is_none_or(|b| t < b.1) {
+                if best.is_none_or(|b| pick::goes_first(&self.world, (o, t), b)) {
                     best = Some((o, t));
                 }
             },

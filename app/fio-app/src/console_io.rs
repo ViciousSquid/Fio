@@ -398,6 +398,8 @@ impl App {
             let text = |k: &str| b.get(k).map(py_str).unwrap_or_default();
             let effective = if flag("is_gravity_volume") {
                 "gravityvolume".to_string()
+            } else if flag("is_section") {
+                "section".into()
             } else if flag("is_trigger") {
                 "trigger".into()
             } else if flag("is_mover") {

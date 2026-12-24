@@ -1,6 +1,7 @@
 //! The 2D views' brush descriptions (`View2D.draw_brushes`): the type label
 //! drawn inside a door, mover, trigger, physics, gravity, clip or nodraw
-//! brush (TRIGGER / MOVER / DOOR / PHYSICS / GRAVITY DOWN / CLIP ...),
+//! brush (TRIGGER / MOVER / DOOR / PHYSICS / GRAVITY DOWN / CLIP ...) and a
+//! section with its name,
 //! running along the brush's long side and turned with it, kept upright,
 //! with a tiny arrow beside a mover's or door's label for the way it
 //! travels; and the mover door's fill, half mover blue and half door orange
@@ -56,12 +57,22 @@ pub fn gravity_label(rec: &Map) -> String {
     }
 }
 
+/// SECTION and its name, " (OFF)" when Play starts with it off.
+pub fn section_label(rec: &Map) -> String {
+    let name = rec.get("name").filter(|v| v.truthy()).map(fio_logic::pystr::py_str).unwrap_or_default();
+    let off = rec.get("section_on").is_some_and(|v| !v.truthy());
+    format!("SECTION {name}").trim_end().to_string() + if off { " (OFF)" } else { "" }
+}
+
 /// The brush's type label, as `View2D.draw_brushes` joins it
 /// (" / " between the kinds it is), or None for a plain brush.
 pub fn label_text(rec: &Map) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     if flag(rec, "is_gravity_volume") {
         parts.push(gravity_label(rec));
+    }
+    if flag(rec, "is_section") {
+        parts.push(section_label(rec));
     }
     if flag(rec, "is_trigger") {
         parts.push("TRIGGER".into());
@@ -155,16 +166,17 @@ pub fn is_mover_door(rec: &Map) -> bool {
         && flag(rec, "is_door")
         && !flag(rec, "lock")
         && !flag(rec, "is_gravity_volume")
+        && !flag(rec, "is_section")
         && !flag(rec, "is_trigger")
         && fio_geometry::faces::solid_tool_kind(rec).is_none()
         && rec.get("operation").and_then(Value::as_str) != Some("subtract")
         && !flag(rec, "is_fog")
 }
 
-/// Whether the outline is dashed while unselected (a trigger, fog or
-/// gravity volume).
+/// Whether the outline is dashed while unselected (a trigger, fog,
+/// gravity volume or section).
 pub fn dashed(rec: &Map) -> bool {
-    flag(rec, "is_trigger") || flag(rec, "is_fog") || flag(rec, "is_gravity_volume")
+    flag(rec, "is_trigger") || flag(rec, "is_fog") || flag(rec, "is_gravity_volume") || flag(rec, "is_section")
 }
 
 /// -1 where the view's screen y runs against its second world axis
@@ -421,6 +433,8 @@ mod tests {
         assert_eq!(gravity_label(&rec(r#"{"gravity_strength": 0}"#)), "GRAVITY ZERO-G");
         assert_eq!(gravity_label(&rec(r#"{"gravity_enabled": "off", "gravity_direction": "up"}"#)), "GRAVITY UP (OFF)");
         assert_eq!(gravity_label(&rec(r#"{"gravity_direction": "sideways"}"#)), "GRAVITY DOWN");
+        assert_eq!(label_text(&rec(r#"{"is_section": true, "name": "Basement"}"#)).as_deref(), Some("SECTION Basement"));
+        assert_eq!(section_label(&rec(r#"{"section_on": false}"#)), "SECTION (OFF)");
     }
 
     #[test]

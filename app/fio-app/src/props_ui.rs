@@ -899,13 +899,18 @@ impl App {
             {
                 Edit::Refused(MAX_MOVERS_MESSAGE.into())
             }
-            Ok(rec) => {
+            Ok(mut rec) => {
+                // A section is listed and wired by its name: it gets one.
+                if on && key == "is_section" && !rec.get("name").is_some_and(Value::truthy) {
+                    rec.insert("name", Value::Str(self.ed.free_section_name()));
+                }
                 let to = match (key, on) {
                     ("is_trigger", true) => Some("Trigger"),
                     ("is_mover", true) => Some("Mover"),
                     ("is_door", true) => Some("Door"),
                     ("is_physics", true) => Some("Physics"),
                     ("is_gravity_volume", true) => Some("Gravity"),
+                    ("is_section", true) => Some("Section"),
                     _ => None,
                 };
                 Edit::Record(format!("Set {key}"), rec, to)

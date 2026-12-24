@@ -125,6 +125,8 @@ pub enum Command {
     LightVolumeFromBrush(Handle),
     /// Convert To > Gravity Volume, or back to plain brushes.
     ToggleGravityVolumes(Vec<Handle>),
+    /// Convert To > Section, or back to plain brushes.
+    ToggleSections(Vec<Handle>),
     /// Select Inside: what is in the box, and the box goes.
     SelectInside {
         brush: Handle,
@@ -570,6 +572,7 @@ impl Editor {
             C::CloneCarry { view } => Outcome::Made(self.carry_clones(*view)),
             C::LightVolumeFromBrush(h) => Outcome::Converted(self.light_volume_from_brush(*h)),
             C::ToggleGravityVolumes(b) => Outcome::Converted(self.toggle_gravity_volumes(b)),
+            C::ToggleSections(b) => Outcome::Converted(self.toggle_sections(b)),
             C::SelectInside { brush, view } => Outcome::Toast(self.select_inside(*brush, *view)),
             C::PlacePortalPair { view, at } => {
                 Outcome::Placed(self.place_portal_pair(*view, *at).map_err(err))

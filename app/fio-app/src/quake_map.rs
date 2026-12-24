@@ -5,7 +5,7 @@
 //!   a turn, so nothing is mirrored. One unit is one unit.
 //! * **Brushes** are written face by face: three of its corners (Quake,
 //!   Half-Life, Quake 3) or its plane (Doom 3). Triggers, clip, water, fog and
-//!   gravity brushes are left out, and those hidden or switched off.
+//!   gravity and section brushes are left out, and those hidden or switched off.
 //! * **Textures** lie as Fio draws them (`mapview::face_uvs`). Half-Life's and
 //!   Doom 3's formats say that exactly. Quake's and Quake 3's put a texture on
 //!   along an axis: exact on faces square to one, and on a slope without the
@@ -106,6 +106,7 @@ fn part(rec: &Map) -> Part {
         .any(|k| truthy(rec, k))
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
+        || kinds::is_section(rec)
         || kinds::is_clip(rec)
     {
         Part::LeftOut

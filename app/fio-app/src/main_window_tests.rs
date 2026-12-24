@@ -274,3 +274,56 @@ fn the_pinned_panel_shows_a_logicstates_live_values() {
     w.app.sim_home();
     assert_eq!(w.app.ed.world.to_level(), before);
 }
+
+/// Visgroups & Cordon > Sections: made from the selected brush, hidden with
+/// its tick, ticked and made plain again.
+#[test]
+fn the_sections_tab_lists_hides_and_makes_them() {
+    let mut w = Window::new("sections");
+    let click = |w: &mut Window, p: egui::Pos2| {
+        w.frame(vec![Event::PointerMoved(p)]);
+        for pressed in [true, false] {
+            w.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+        }
+        w.frame(vec![]);
+    };
+    // Where the widget with this salt was last drawn.
+    fn at(w: &Window, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Pos2 {
+        let id = egui::Id::NULL.with(egui::IdSalt::new(salt));
+        let r = w.ctx.read_response(id).expect("drawn").rect;
+        pos2(r.min.x + 10.0, r.center().y)
+    }
+    let near = w.brush(0);
+    w.app.show_sections();
+    w.frame(vec![]);
+    w.frame(vec![]);
+    assert!(w.app.ui.sections.rows().is_empty());
+    w.app.edit(Command::Select(vec![ObjectRef::Brush(near)]));
+    w.app.edit(Command::SetBrushField { brush: near, key: "size".into(), value: fio_json::parse("[256, 256, 2000]").unwrap() });
+    w.frame(vec![]);
+    let p = at(&w, ("visgroups_button", "New from Selection"));
+    click(&mut w, p);
+    let rows = w.app.ui.sections.rows().to_vec();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].brush, rows[0].brushes, rows[0].things), (near, 1, 0));
+    // Its tick hides what belongs to it; the box itself stays.
+    let text = w.app.ed.map_text(false).unwrap().0;
+    let p = at(&w, ("section_shown", near));
+    click(&mut w, p);
+    assert_eq!(w.app.ed.view_hidden, [ObjectRef::Brush(w.brush(1))].into());
+    assert_eq!(w.app.ed.map_text(false).unwrap().0, text, "nothing written");
+    let p = at(&w, ("visgroups_button", "Show All"));
+    click(&mut w, p);
+    assert!(w.app.ed.view_hidden.is_empty());
+    // What it is in Play goes into its record.
+    let p = at(&w, ("section_tick", "section_auto"));
+    click(&mut w, p);
+    let auto = |w: &Window| fio_geometry::kinds::section_auto(w.app.ed.world.brushes.record(near).unwrap());
+    assert!(auto(&w));
+    let p = at(&w, ("visgroups_button", "Select Members"));
+    click(&mut w, p);
+    assert_eq!(w.app.ed.selection, [ObjectRef::Brush(w.brush(1))]);
+    let p = at(&w, ("visgroups_button", "Make Plain Brush"));
+    click(&mut w, p);
+    assert!(w.app.ui.sections.rows().is_empty() && w.app.ed.world.brushes.sections() == 0);
+}

@@ -359,7 +359,12 @@ impl App {
                 let p = ui.painter_at(r);
                 let c = r.left_center();
                 let (hidden, locked, tag) = match n.item {
-                    Item::Object(ob) => status(&self.ed, ob),
+                    Item::Object(ob) => {
+                        let (hidden, locked, tag) = status(&self.ed, ob);
+                        // A section switched off in the Sections tab.
+                        let off = matches!(ob, ObjectRef::Brush(h) if self.ui.sections.hides(h));
+                        (hidden || off, locked, tag)
+                    }
                     Item::Terrain(t) => (false, terrains.get(t).is_some_and(|t| t.1), None),
                     _ => (false, false, None),
                 };

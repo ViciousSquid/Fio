@@ -245,10 +245,10 @@ pub enum Kind {
     Fog,
 }
 
-/// `_brush_class_bits`' order: a gravity volume is neither, water before
+/// `_brush_class_bits`' order: a gravity volume or a section is neither, water before
 /// fog, fog before glass.
 pub fn kind(rec: &Map) -> Option<Kind> {
-    if kinds::is_gravity_volume(rec) {
+    if kinds::is_gravity_volume(rec) || kinds::is_section(rec) {
         None
     } else if kinds::is_water_brush(rec) {
         Some(Kind::Water)

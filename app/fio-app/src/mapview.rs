@@ -54,6 +54,7 @@ pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
     !(flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
+        || kinds::is_section(rec)
         || faces::is_clip(rec)
         // Glass has its own pass in Python (the scene behind, refracted):
         // not drawn until that is ported, rather than drawn opaque.

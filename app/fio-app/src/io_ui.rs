@@ -968,21 +968,28 @@ fn all_entity_names(w: &World) -> Vec<String> {
     names
 }
 
-/// `_show_target_dropdown`'s menu: door and mover brushes, every entity,
-/// then the groups, each sorted by what it shows.
+/// `_show_target_dropdown`'s menu: door and mover brushes, the sections,
+/// every entity, then the groups, each sorted by what it shows.
 fn target_menu(w: &World) -> Vec<MenuLine> {
     let mut doors: Vec<(String, ObjectRef, &str)> = Vec::new();
+    let mut sections: Vec<(String, ObjectRef, &str)> = Vec::new();
     for (r, b) in w.brushes.records.iter().enumerate() {
         let flag = |k: &str| b.get(k).is_some_and(Value::truthy);
-        if flag("is_door") || flag("is_mover") {
-            let kind = if flag("is_door") { "door" } else { "mover" };
+        let section = flag("is_section");
+        if section || flag("is_door") || flag("is_mover") {
+            let kind = match (section, flag("is_door")) {
+                (true, _) => "section",
+                (_, true) => "door",
+                _ => "mover",
+            };
             let name = text_of(b, "name");
             let shown = if name.is_empty() {
                 format!("<unnamed {kind}>")
             } else {
                 name
             };
-            doors.push((shown, ObjectRef::Brush(w.brushes.handle(r)), kind));
+            let of = if section { &mut sections } else { &mut doors };
+            of.push((shown, ObjectRef::Brush(w.brushes.handle(r)), kind));
         }
     }
     let mut things: Vec<(String, ObjectRef, String)> = Vec::new();
@@ -1000,18 +1007,25 @@ fn target_menu(w: &World) -> Vec<MenuLine> {
         things.push((shown, ObjectRef::Thing(w.things.handle(r)), kind));
     }
     doors.sort_by_key(|d| d.0.to_lowercase());
+    sections.sort_by_key(|s| s.0.to_lowercase());
     things.sort_by_key(|t| t.0.to_lowercase());
     let mut menu = Vec::new();
-    if !doors.is_empty() {
-        menu.push(MenuLine::Section("DOOR / MOVER BRUSHES"));
-        for (shown, object, kind) in &doors {
+    for (title, brushes) in [("DOOR / MOVER BRUSHES", &doors), ("SECTIONS", &sections)] {
+        if brushes.is_empty() {
+            continue;
+        }
+        if !menu.is_empty() {
+            menu.push(MenuLine::Separator);
+        }
+        menu.push(MenuLine::Section(title));
+        for (shown, object, kind) in brushes {
             menu.push(MenuLine::Entity {
                 label: format!("{shown}  [{kind}]"),
                 object: *object,
             });
         }
     }
-    if !doors.is_empty() && !things.is_empty() {
+    if !menu.is_empty() && !things.is_empty() {
         menu.push(MenuLine::Separator);
     }
     if !things.is_empty() {
