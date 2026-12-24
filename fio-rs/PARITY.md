@@ -342,6 +342,9 @@ Deliberate differences of picture or method; everything else is meant to match.
   Advanced's sky light goes on from the surfaces it meets, up to 5 times. Off, the picture is as it was.
   A map says with its primary PlayerStart's `radiosity` (a box under the sky's rows) whether it is loaded
   with it on. No other start is asked.
+* **A Light's `SetColor`** (owner; Python changes at once): the light fades into the new colour over 0.3
+  seconds as it is drawn. Its `colour` is the new one at once, so what reads it, saves and recordings
+  are as Python's (`fio-sim::colour_fades`).
 * **Wide or tall pictures** lie in square layers: their detail levels are averaged and chosen by the
   picture's own texels, as Python's are for its own shape (close, not equal to the pixel).
 * **Occlusion queries are not ported.** Python asks the card which 512-unit cells are hidden, to

@@ -3447,6 +3447,12 @@ otherwise than in Python, and the two recordings in which bodies ride (`play_inp
 `PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
 whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
 
+## A light's colour fades (owner, 2026-12-24)
+
+`SetColor` on a Light: it shines from the colour it had into the new one over 0.3 seconds (18 ticks), in both renderers.
+Only the drawing fades (`fio-sim::colour_fades`, a row for each light on its way; `Scene::place_lights`). Set again on its
+way, it goes on from where it has come. On, off and brightness are as they were. Test: `smooth_scene.rs`.
+
 ## Radiosity (owner, 2026-12-24)
 
 Console command `radiosity [1|0]`: Advanced's sky light goes on from the surfaces it meets, in their colours, up to 5 times
