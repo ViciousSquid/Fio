@@ -578,8 +578,8 @@ pub struct Scene {
     tags: Vec<Tag2D>,
     labels_gen: Option<u64>,
     /// Brush slots drawn away from where they were authored (Play's
-    /// runtime transforms), and the (runtime generation, scene generation)
-    /// they were last posed at ([`Scene::sync_brush_poses`]).
+    /// runtime transforms), and how far [`Scene::sync_brush_poses`] has
+    /// followed what moves.
     posed: HashSet<u32>,
     pose_seen: Following,
     /// The slots of the brushes Play may move that were written as authored
@@ -2021,10 +2021,11 @@ impl Scene {
     /// and brush body's triangles carried from its authored centre to its
     /// runtime transform (`runtime`: `None` while editing), as Python's
     /// renderer draws a render-table row from its `bounds` centre and `rot`
-    /// (`model_matrices`: `centre + R (p - home)`). Only when the runtime's
-    /// generation or the scene moved; of the dynamic brushes only those
-    /// whose transform changed are written, and a brush back home (Stop) is drawn as authored again. Returns
-    /// whether anything was written. Call after [`Scene::sync`].
+    /// (`model_matrices`: `centre + R (p - home)`). Those the runtime names
+    /// as moved since the last call are looked at, and those written since as
+    /// authored; no other. A brush back home (Stop) is drawn as authored
+    /// again. Returns whether anything was written. Call after
+    /// [`Scene::sync`].
     pub fn sync_brush_poses(
         &mut self,
         world: &World,

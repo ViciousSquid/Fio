@@ -519,8 +519,8 @@ the tables as a tick leaves them, and so does a frame that falls just on a tick
   ticks before, as they did.
 * Of a jump of 64 units or more a tick nothing is drawn between, nor of a
   teleport, a portal, a respawn or a save, however short.
-* What a sound is heard from is where the tick had it: a tick of movement is
-  far below what can be heard.
+* What a thing on its way gives out is heard from where the thing is drawn.
+  (A loop stays where it began, in both.)
 * A lift that starts at once, not easing in, is a tick or two ahead of what
   stands on it, as in the simulation; what stands on it is then drawn catching
   up over two ticks.

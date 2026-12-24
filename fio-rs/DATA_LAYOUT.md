@@ -403,11 +403,10 @@ were timed where there are two (us, median):
 * **A prop with a Rotate animation:** each is turned every frame of Play, seen
   or not (hidden ones not). About 1 us each; 12 at most on a shipped map. The
   view distance is not known where the table is made.
-* **A mover moved:** each pane and glowing brush that Play may move is asked
-  where it is, and `Scene::sync_brush_poses` goes over every brush (22 to 26 us
-  on the office map, 140 on a map of 9,461 loaded brushes). The runtime can
-  now say which (`MoverRuntime::moved_since`, number 17 above); the renderer
-  does not ask it yet.
+* **Play begins:** `Scene::sync_brush_poses`, the panes, glowing brushes and
+  screens ask every brush of theirs where it is, once; and again should more
+  have moved than the log of it keeps. (A mover that moved is one brush for
+  each of them now: see "Drawn between ticks".)
 * **A decal that comes or goes, a water that changes, a glowing brush that
   does:** all of that kind, laid out again (0.2 ms with 1,024 decals). The most
   on a shipped map: 9, 1 and 9.
@@ -530,39 +529,7 @@ A repack (a body removed, parked or back) goes over every column, and
 
 ## Drawn between ticks
 
-`fio_sim::motion` (2026-12-24). Its one writer is the end of the tick, from the
-lists the tick leaves: the mover table's published rows
-(`MoverTable::take_moved`), Soma's `stepped`, the things journal. A row goes
-when its thing has stood a step. With nothing moving a tick looks at three empty
-lists and a frame at none, and no reader is told of a change. The loops in it:
-
-| Loop | Over | Why it stays |
-|---|---|---|
-| the rows, a tick and a frame | what is on its way | that is the work |
-| the Rotate animations, a tick | every rotating model | the tick has just stepped each of them, in that order |
-| the moving brushes, for a thing that steps near one | brushes that moved this tick | only inside the box round them all |
-| every thing, once | the map | at Play's first tick and after a saved game: where each is |
-
-Measured (`smooth_motion many_at_once`, release, the 4-core Xeon container) with
-650 on their way, 500 props, 100 monsters and 50 lifts: 0.041 ms a tick, of a
-tick of 0.19 ms, and 0.024 ms a frame.
-
-What a frame costs beyond that is its readers', who now have something to do at
-every frame in which something moves and not only at every tick (`scene_cost`,
-`FIO_HZ`, with and without `FIO_STEPS`; the office map, mean ms a frame):
-
-| | 60 Hz, before | 60 Hz | 144 Hz, before | 144 Hz |
-|---|---|---|---|---|
-| place | 0 | 0.000 | 0 | 0.000 |
-| brush poses | 0.007 | 0.007 | 0.003 | 0.004 |
-| entities | 0.082 | 0.085 | 0.039 | 0.074 |
-| shadow casters | 0.097 | 0.100 | 0.048 | 0.052 |
-
-A shadow map's faces are drawn again when a caster or the light in them is
-drawn elsewhere. That was once a tick for a moving brush or light, and is now
-once a frame: the same at 60 Hz, up to 2.4 times as often at 144 Hz, and for as
-long as it moves. It is not held back to the ticks, for a shadow that steps
-under a lift that glides is the fault this is there to mend.
+@@DRAWN@@
 
 ## Left, in the order they look worth doing
 
