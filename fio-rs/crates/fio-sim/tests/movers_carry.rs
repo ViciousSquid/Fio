@@ -1131,3 +1131,48 @@ fn a_load_into_a_new_session_throws_nothing() {
     p.tell("lift", "Open");
     p.rides(&["crate", "over"], 60, 80.0);
 }
+
+/// A lift that went up hidden does not take up, once it is shown, the crate
+/// it left behind.
+#[test]
+fn a_lift_that_rose_hidden_leaves_its_crate_below() {
+    for still_goes in [false, true] {
+        let b = [
+            brush("ledge", [40.0, -8.0, 0.0], [48.0, 16.0, 96.0], ""),
+            lift([-32.0, 0.0, 0.0], [0, 1, 0], 400.0, 80.0, ""),
+        ];
+        // (Its middle over the lift, its edge on the ledge beside.)
+        let mut p = play(&b, &[a_crate("crate", [10.0, 8.0, 0.0])]);
+        p.run(120);
+        let was = p.at("crate");
+        p.tell("lift", "Hide");
+        p.tell("lift", "Open");
+        p.run(if still_goes { 200 } else { 900 });
+        let up = p.mover("lift")[1];
+        assert!(up > 40.0, "{up}");
+        p.tell("lift", "Show");
+        for t in 0..200 {
+            p.run(1);
+            let at = p.at("crate");
+            assert!(at[1] <= was[1] + 0.1, "{still_goes} {t}: {was:?} {at:?}");
+        }
+    }
+}
+
+/// Put higher up, a lift leaves what lies between the two places where it is.
+#[test]
+fn what_lies_between_where_a_lift_was_and_is_put_stays() {
+    let b = [
+        brush("ledge", [64.0, 192.0, 0.0], [96.0, 16.0, 96.0], ""),
+        lift([0.0; 3], [0, 1, 0], 400.0, 80.0, ""),
+    ];
+    // (On a ledge that sticks out over the edge of the lift.)
+    let mut p = play(&b, &[a_crate("between", [30.0, 208.0, 0.0])]);
+    p.run(120);
+    let was = p.at("between");
+    for to in ["1", "0", "1"] {
+        p.s.fire_input(&mut p.w, "lift", "SetPosition", to);
+        p.run(60);
+        assert_eq!(p.at("between"), was, "put at {to}");
+    }
+}
