@@ -25,7 +25,7 @@
 //! [`Soma::own_up`]; whoever calls `hold`, `set_kinematic` or `tipped`
 //! runs [`Soma::gravity_ready`] for the row first (`soma::gravity`).
 
-use super::Soma;
+use super::{any_set, Soma};
 use crate::rigid::{self, Quat};
 use fio_math::det;
 
@@ -171,7 +171,7 @@ impl Soma {
             return;
         }
         self.rows.orientation[row] = q;
-        self.origin[row] = origin;
+        self.set_origin(row, origin);
         let t = super::query::gemv3(&rigid::qmat(q), self.offset[row]);
         self.rows.position[row] = [origin[0] + t[0], origin[1] + t[1], origin[2] + t[2]];
     }
@@ -330,7 +330,7 @@ impl Soma {
     /// the hands. Called at the top of each fixed step.
     pub fn steer_held(&mut self) {
         let dt = Self::FIXED_DT * 0.0f64.max(self.time_scale);
-        if !(dt > 0.0) {
+        if !(dt > 0.0) || !any_set(&self.held) {
             return;
         }
         for i in 0..self.len() {

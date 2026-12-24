@@ -189,7 +189,7 @@ impl ScenePass for PlacedDecals {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let p = &s.scene.placed;
+        let p = &mut s.scene.placed;
         self.fade = if s.scene.no_reflections {
             0.0
         } else {
@@ -198,8 +198,12 @@ impl ScenePass for PlacedDecals {
         if p.version != self.seen {
             self.seen = p.version;
             self.counts = p.counts;
+            // Those written since; all into a new buffer.
+            let mut changed = p.take_changed();
+            let size = std::mem::size_of::<fio_app::placed_decals::Row>();
             let bytes: &[u8] = bytemuck::cast_slice(&p.rows);
             if bytes.len() as u64 > self.rows.size() {
+                changed = 0..p.rows.len();
                 self.rows = s.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("placed decals"),
                     size: (bytes.len() as u64).next_power_of_two(),
@@ -207,8 +211,10 @@ impl ScenePass for PlacedDecals {
                     mapped_at_creation: false,
                 });
             }
+            let bytes = &bytes[changed.start * size..changed.end * size];
             if !bytes.is_empty() {
-                s.queue.write_buffer(&self.rows, 0, bytes);
+                s.queue
+                    .write_buffer(&self.rows, (changed.start * size) as u64, bytes);
             }
             s.uploaded += bytes.len();
         }

@@ -53,8 +53,12 @@ pub(crate) struct Prepared {
     /// `classify::filing(rec, physics_bodies)` for `physics_bodies` false
     /// and true.
     pub filing: [Filing; 2],
+    /// A body of Soma's by its record: no row, where there are any.
+    pub body: bool,
     /// `kinds::passes_mask(rec)`.
     pub passes: u32,
+    /// `classify::shots(rec)`.
+    pub shots: u8,
     /// What the filing (with `physics_bodies` false) files.
     pub data: Data,
     /// `bake_angled`'s triangles: `None` when the brush is not baked,
@@ -78,6 +82,9 @@ pub(crate) enum Data {
     },
 }
 
+/// More renewed entries than this are not told apart from all of them.
+const MOST_RENEWED: usize = 1024;
+
 /// The grid's per-brush data for one world (module docs).
 #[derive(Default)]
 pub struct BrushPrep {
@@ -87,6 +94,11 @@ pub struct BrushPrep {
     /// Solves the brushes' shapes (content-keyed, so a shape shared by many
     /// brushes is solved once).
     solver: GeoCache,
+    /// `World::brush_epoch` at the last refresh.
+    epoch: u64,
+    /// The slots of the entries made anew since [`take_renewed`]
+    /// (Self::take_renewed); `None`: all may be.
+    renewed: Option<Vec<u32>>,
     /// Entries worked out since this prep was made (tests, measurements).
     pub made: u64,
 }
@@ -108,32 +120,55 @@ impl BrushPrep {
     /// Bring every brush of `world` up to date: drain the journal, forget
     /// what changed, work out what is missing (on every core).
     pub fn refresh(&mut self, world: &mut World) {
+        let mut lost: Vec<u32> = Vec::new();
         match self.cursor.filter(|&c| world.owns_brush_cursor(c)) {
             None => {
                 // First use, or another world: start over on this one.
                 self.rows.clear();
+                self.renewed = None;
                 self.cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
             }
             Some(c) => match world.drain_brushes(c) {
                 // A brush whose record is away has not changed since its
                 // entry was settled ([`BrushPrep::settle`]).
-                Drained::Overflow => self.rows.retain(|&slot, _| away(world, slot)),
+                Drained::Overflow => {
+                    self.rows.retain(|&slot, _| away(world, slot));
+                    self.renewed = None;
+                }
                 Drained::Rows(rows) => {
                     for (slot, _) in rows {
                         if !away(world, slot) {
                             self.rows.remove(&slot);
+                            lost.push(slot);
                         }
                     }
                 }
             },
         }
         let store = &world.brushes;
+        // The same brushes as there were: what is missing is what changed.
+        let same = self.epoch == world.brush_epoch();
+        self.epoch = world.brush_epoch();
+        if let Some(renewed) = &mut self.renewed {
+            renewed.extend(&lost);
+        }
+        if self
+            .renewed
+            .as_ref()
+            .is_some_and(|r| r.len() > MOST_RENEWED)
+        {
+            self.renewed = None;
+        }
         if self.rows.len() == store.len() {
             return;
         }
-        let missing: Vec<usize> = (0..store.len())
-            .filter(|&r| !self.rows.contains_key(&store.handle(r).slot))
-            .collect();
+        let absent = |r: &usize| !self.rows.contains_key(&store.handle(*r).slot);
+        let missing: Vec<usize> = if same && self.renewed.is_some() {
+            let rows = lost.iter().filter_map(|&slot| store.slot_row(slot));
+            rows.filter(absent).collect()
+        } else {
+            (0..store.len()).filter(absent).collect()
+        };
         let solver = &self.solver;
         let made = fio_par::map(&missing, PREP_PARALLEL_MIN, |&r| {
             let h = store.handle(r);
@@ -155,7 +190,20 @@ impl BrushPrep {
         if !self.rows.get(&h.slot).is_some_and(made) {
             self.rows
                 .insert(h.slot, prepare(h, rec, revision, &self.solver));
+            if let Some(renewed) = &mut self.renewed {
+                renewed.push(h.slot);
+            }
         }
+    }
+
+    /// The slots whose entries were made anew since this was last asked, each
+    /// once (`None`: all may be): who files from the entries need look at no
+    /// others.
+    pub(crate) fn take_renewed(&mut self) -> Option<Vec<u32>> {
+        let mut renewed = self.renewed.replace(Vec::new())?;
+        renewed.sort_unstable();
+        renewed.dedup();
+        Some(renewed)
     }
 
     /// Whether every brush's entry is current: refreshed, and nothing
@@ -175,6 +223,7 @@ impl BrushPrep {
         if let Some(c) = self.cursor.take() {
             world.unsubscribe_brushes(c);
         }
+        self.renewed = None;
         self.rows.clear();
     }
 }
@@ -209,7 +258,9 @@ pub(crate) fn prepare(h: Handle, rec: &Map, revision: u32, solver: &dyn Solver) 
         gen: h.gen,
         revision,
         filing,
+        body: classify::is_body(rec),
         passes,
+        shots: classify::shots(rec),
         data,
         baked: baked(rec, solver),
     }

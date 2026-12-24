@@ -17,7 +17,8 @@ use fio_json::Value;
 use fio_logic::values::{load_json_value, StateValue};
 use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_math::{DVec3, Vec3};
-use fio_world::{ObjectRef, World};
+use fio_world::store::ThingStore;
+use fio_world::{Kind, ObjectRef, World};
 
 use fio_ai::constants::{monster_eye_rise, monster_sprite_height, MONSTER_WALL_MARGIN};
 use fio_geometry::kinds::PASS_MONSTERS;
@@ -44,19 +45,22 @@ pub(crate) fn kind_word(kind: &str) -> String {
 pub(crate) fn eyes_of(world: &World, o: ObjectRef) -> f64 {
     let ObjectRef::Thing(h) = o else { return 0.0 };
     match world.things.row(h) {
-        Some(row) if &*world.things.kind[row] == "monster" => {
+        Some(row) if world.things.kinds[row] == Kind::Monster => {
             monster_eye_rise(&world.things.props[row])
         }
         _ => 0.0,
     }
 }
 
-/// Whether [`kind_word`] of `kind` is `word`.
-pub(crate) fn is_kind(kind: &str, word: &str) -> bool {
-    kind.chars()
-        .filter(|c| *c != '_')
-        .flat_map(char::to_lowercase)
-        .eq(word.chars())
+/// Whether the thing of a row is of the kind [`kind_word`] made `word` of:
+/// by number, and by its text only when the engine has no name for it.
+pub(crate) fn kind_test<'a>(t: &'a ThingStore, word: &'a str) -> impl Fn(usize) -> bool + 'a {
+    let kind = Kind::of(word);
+    let same = |text: &str| {
+        let letters = text.chars().filter(|c| *c != '_');
+        letters.flat_map(char::to_lowercase).eq(word.chars())
+    };
+    move |r| t.kinds[r] == kind && (kind != Kind::Other || same(&t.kind[r]))
 }
 
 fn gone(world: &World, r: usize) -> bool {
@@ -103,8 +107,8 @@ impl Host<'_> {
             }
             ObjectRef::Thing(h) => {
                 let row = self.world.things.row(h)?;
-                let half_height = match &*self.world.things.kind[row] {
-                    "monster" => monster_sprite_height(&self.world.things.props[row]) / 2.0,
+                let half_height = match self.world.things.kinds[row] {
+                    Kind::Monster => monster_sprite_height(&self.world.things.props[row]) / 2.0,
                     _ => 0.0,
                 };
                 Some(Body {
@@ -157,16 +161,13 @@ impl Host<'_> {
             "nearest" if !of.is_empty() => {
                 let (at, kind) = (me(self)?.at, kind_word(of));
                 let t = &self.world.things;
+                let is = kind_test(t, &kind);
                 let mut near: Option<(f64, usize)> = None;
                 for r in 0..t.len() {
                     let far = (t.pos[r] - at).length_squared();
                     // (The place first: few are nearer than all before.)
                     let nearer = near.is_none_or(|(least, _)| far.total_cmp(&least).is_lt());
-                    if nearer
-                        && is_kind(&t.kind[r], &kind)
-                        && *t.ids[r] != *who
-                        && !gone(self.world, r)
-                    {
+                    if nearer && is(r) && *t.ids[r] != *who && !gone(self.world, r) {
                         near = Some((far, r));
                     }
                 }

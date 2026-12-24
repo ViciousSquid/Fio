@@ -40,8 +40,13 @@ concurrency:
 jobs:
   # 24.04 for its glibc (2.39), which the fixtures were recorded with: a newer
   # one rounds hypot and others differently in the last bit.
+  # Two halves side by side: the comparisons with Python, and all the rest.
   test:
-    name: Format, compile and test (Ubuntu)
+    name: ${{ matrix.half == 'python' && 'Python comparisons (Ubuntu)' || 'Format, compile and test (Ubuntu)' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [rest, python]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -70,11 +75,13 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: fio-rs -> target
+          key: ${{ matrix.half }}
 
       # The existing Rust tree contains pre-existing rustfmt drift. Keep this
       # gate incremental so this integration PR does not reformat the entire
       # engine; each changed Rust file must be formatted.
       - name: Check formatting of changed Rust files
+        if: ${{ matrix.half == 'rest' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -104,6 +111,7 @@ jobs:
             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
 
       - name: Compile every crate, target and test target
+        if: ${{ matrix.half == 'rest' }}
         working-directory: fio-rs
         run: cargo check --workspace --all-targets
 
@@ -112,13 +120,20 @@ jobs:
       # Python did, on this runner's glibc 2.39), so the parity tests run bit-exact.
       # The simulation's SVML kernels no longer depend on the CPU (fio-physics
       # rigid/svml.rs), so the committed fixtures need no regenerating.
-      - name: Run every workspace test (Python parity with glibc's rounding)
+      - name: Compare with Python (glibc's rounding)
+        if: ${{ matrix.half == 'python' }}
         working-directory: fio-rs
-        run: cargo test --workspace --all-targets --no-fail-fast --features fio-diff/platform-libm
+        run: cargo test -p fio-diff --all-targets --no-fail-fast --features platform-libm
+
+      - name: Run every other workspace test
+        if: ${{ matrix.half == 'rest' }}
+        working-directory: fio-rs
+        run: cargo test --workspace --exclude fio-diff --all-targets --no-fail-fast
 
       # The shipped maths (fio_math::det, correctly rounded): the same
       # digests here as on the macOS and Windows runners below.
       - name: Run the portable-maths tests and simulation digests
+        if: ${{ matrix.half == 'python' }}
         working-directory: fio-rs
         run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
 
@@ -150,12 +165,17 @@ jobs:
           sparse-checkout-cone-mode: true
 
       # The owner's Mac: Rust in a folder of the runner's own, so neither its
-      # Rust nor its settings are touched.
+      # Rust nor its settings are touched. What is built stays there, outside
+      # the checkout (which is cleaned each time), so that the next run only
+      # builds what has changed.
       - name: Rust's folder (own Mac)
         if: ${{ runner.environment == 'self-hosted' }}
         run: |
           echo "CARGO_HOME=$RUNNER_WORKSPACE/rust/cargo" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$RUNNER_WORKSPACE/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/rust/target" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_TEST_DEBUG=0" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -171,7 +191,9 @@ jobs:
 
       # What a game's own code and a stranger's files may do, monsters finding
       # their way, and a whole match of the example game from its package.
+      # (On the owner's Mac among all the others, below.)
       - name: Test the sandbox, files and paths, navigation and the example game
+        if: ${{ runner.environment == 'github-hosted' }}
         working-directory: fio-rs
         # (PowerShell goes on past a command that failed.)
         shell: bash
@@ -182,15 +204,26 @@ jobs:
           cargo test --no-fail-fast -p fio-app --bins --lib || bad=1
           exit $bad
 
+      # Quicker there than on GitHub's machines, and drawn by a real graphics
+      # chip.
+      - name: Run every workspace test but the comparisons with Python (own Mac)
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        working-directory: fio-rs
+        run: cargo test --workspace --exclude fio-diff --all-targets --no-fail-fast
+
       # The system's menu bar, driven on the main thread (native_menu.rs).
       - name: Test the macOS menu bar
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         working-directory: fio-rs
         run: cargo test -p fio-app --test macos_menu
 
-      - name: Leave no build files (own Mac)
+      # Old builds pile up: past 15 GB it starts anew.
+      - name: Keep the build files small (own Mac)
         if: ${{ always() && runner.environment == 'self-hosted' }}
-        run: rm -rf "$GITHUB_WORKSPACE/fio-rs/target"
+        run: |
+          size="$(du -sk "$CARGO_TARGET_DIR" | cut -f1)"
+          echo "$((size / 1024)) MB of build files"
+          if [ "$size" -gt 15728640 ]; then rm -rf "$RUNNER_WORKSPACE/rust/target"; fi
 
   # A world exported on one system is, and plays, the same on the others:
   # every one makes packages and says how they play, then plays everyone's.
@@ -227,6 +260,9 @@ jobs:
         run: |
           echo "CARGO_HOME=$RUNNER_WORKSPACE/rust/cargo" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$RUNNER_WORKSPACE/rust/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/rust/target" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_TEST_DEBUG=0" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -265,9 +301,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Leave no build files (own Mac)
+      # Old builds pile up: past 15 GB it starts anew.
+      - name: Keep the build files small (own Mac)
         if: ${{ always() && runner.environment == 'self-hosted' }}
-        run: rm -rf "$GITHUB_WORKSPACE/fio-rs/target"
+        run: |
+          size="$(du -sk "$CARGO_TARGET_DIR" | cut -f1)"
+          echo "$((size / 1024)) MB of build files"
+          if [ "$size" -gt 15728640 ]; then rm -rf "$RUNNER_WORKSPACE/rust/target"; fi
 
   package-in:
     name: Play every system's .fiopak on ${{ matrix.os }}

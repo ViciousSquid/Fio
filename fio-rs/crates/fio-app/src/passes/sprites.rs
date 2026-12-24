@@ -208,15 +208,29 @@ impl ScenePass for Sprites {
         );
         if self.seen != Some(version) {
             self.seen = Some(version);
-            let instances = std::mem::take(&mut s.scene.sprites.instances);
-            upload(
-                s,
-                &mut self.buf,
-                "sprites",
-                bytemuck::cast_slice(&instances),
-            );
+            let sprites = &mut s.scene.sprites;
+            let changed = sprites.take_changed();
+            let instances = sprites.instances();
             self.count = instances.len() as u32;
-            s.scene.sprites.instances = instances;
+            let data: &[u8] = bytemuck::cast_slice(instances);
+            let size = std::mem::size_of::<fio_app::sprites::SpriteInstance>();
+            let whole = data.len() as u64 > self.buf.size();
+            if whole {
+                self.buf =
+                    vertex_buffer(s.device, "sprites", (data.len() as u64).next_power_of_two());
+            }
+            // Those written since; all into a new buffer.
+            let (a, b) = match whole {
+                true => (0, data.len()),
+                false => (
+                    changed.start.min(instances.len()) * size,
+                    changed.end.min(instances.len()) * size,
+                ),
+            };
+            if a < b {
+                s.queue.write_buffer(&self.buf, a as u64, &data[a..b]);
+                s.uploaded += b - a;
+            }
         }
         let mirrored = s.scene.sprites.mirrored_version;
         if self.mirror_seen != Some(mirrored) {

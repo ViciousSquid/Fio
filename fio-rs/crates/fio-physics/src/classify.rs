@@ -10,7 +10,7 @@
 //! These read the record, so they run when a row is filed or when the
 //! world's journal says the row changed -- never per query.
 
-use fio_geometry::kinds::{self, PASS_PLAYER};
+use fio_geometry::kinds::{self, PASS_PLAYER, PASS_SHOTS};
 use fio_json::{Map, Value};
 
 #[inline]
@@ -62,6 +62,42 @@ pub fn blocks_player(rec: &Map, passes: u32) -> bool {
         return false;
     }
     is_solid_world_brush(rec)
+}
+
+/// `_blocks_hitscan(brush)`.
+pub fn blocks_hitscan(rec: &Map) -> bool {
+    !(t(rec, "is_trigger")
+        || t(rec, "hidden")
+        || t(rec, "is_gravity_volume")
+        || is_curve(rec)
+        || kinds::is_water_brush(rec)
+        || t(rec, "is_fog")
+        || t(rec, "_passes_through")
+        || kinds::passes_mask(rec) & PASS_SHOTS != 0)
+}
+
+/// `_stops_shots(brush)`: a solid world brush that is not a clip brush.
+pub fn stops_shots(rec: &Map) -> bool {
+    is_solid_world_brush(rec) && kinds::passes_mask(rec) & PASS_SHOTS == 0
+}
+
+/// What a shot asks of a brush, as the grid keeps it for each of its rows.
+pub mod shots {
+    /// It stops a ray ([`blocks_hitscan`](super::blocks_hitscan)).
+    pub const RAY: u8 = 1;
+    /// It stops a projectile ([`stops_shots`](super::stops_shots)).
+    pub const PROJECTILE: u8 = 2;
+    /// It is a plain box: square, unless its mover has turned it.
+    pub const SQUARE: u8 = 4;
+}
+
+/// The [`shots`] of a brush.
+pub fn shots(rec: &Map) -> u8 {
+    let bit = |on: bool, bit: u8| if on { bit } else { 0 };
+    let square = !rec.contains_key("geometry") && !rec.contains_key("_mesh_bounds");
+    bit(blocks_hitscan(rec), shots::RAY)
+        | bit(stops_shots(rec), shots::PROJECTILE)
+        | bit(square, shots::SQUARE)
 }
 
 /// The pass mask a record carries without a grid having marked it
@@ -121,6 +157,11 @@ pub fn filing(rec: &Map, physics_bodies: bool) -> Filing {
     } else {
         Filing::Static
     }
+}
+
+/// Whether a brush is, or would be, one of Soma's bodies.
+pub fn is_body(rec: &Map) -> bool {
+    t(rec, "_physics_body") || t(rec, kinds::PHYSICS_FLAG)
 }
 
 /// `add_static` refuses these kinds (only `populate` files them).
