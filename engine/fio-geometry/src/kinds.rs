@@ -12,6 +12,13 @@ use crate::tool_textures;
 
 pub const GRAVITY_FLAG: &str = "is_gravity_volume";
 pub const PHYSICS_FLAG: &str = "is_physics";
+/// A section (Rust-only): a box round a part of the map, which is parked and
+/// brought back as one (`fio_sim::sections`).
+pub const SECTION_FLAG: &str = "is_section";
+/// Whether a section is on when Play starts (on, when it does not say).
+pub const SECTION_ON: &str = "section_on";
+/// Whether a section is on only while a player is inside it.
+pub const SECTION_AUTO: &str = "section_auto";
 pub const GRAVITY_TEXTURE: &str = tool_textures::GRAVITY;
 pub const VOLUME_TEXTURE: &str = tool_textures::TRIGGER;
 
@@ -35,9 +42,13 @@ pub const NOT_WATER_FOG: &str = "A trigger, prop_physics or gravity volume brush
 pub const NOT_COLOUR: &str = "A trigger or gravity volume has no colour";
 pub const NOT_LIGHT_VOLUME: &str = "A trigger, mover, door, prop_physics or gravity volume brush cannot be a light volume";
 pub const NOT_CLIP: &str = "A clip or nodraw brush is always a plain solid brush: no behaviour, shader, colour or tint";
+pub const NOT_SECTION: &str =
+    "A trigger, mover, door, prop_physics, water, fog or gravity volume brush cannot be a section";
+pub const NOT_IN_SECTION: &str = "A section is only a box round a part of the map: no other behaviour, shader or colour";
 pub const NOT_CURVE: &str = "A curve is a surface: it cannot have a behaviour or a shader";
 
-pub const BEHAVIOUR_FLAGS: [&str; 5] = ["is_trigger", "is_mover", "is_door", PHYSICS_FLAG, GRAVITY_FLAG];
+pub const BEHAVIOUR_FLAGS: [&str; 6] =
+    ["is_trigger", "is_mover", "is_door", PHYSICS_FLAG, GRAVITY_FLAG, SECTION_FLAG];
 pub const TRIGGER_KEYS: [&str; 17] = [
     "trigger_type", "trigger_filters", "trigger_poll_interval", "trigger_activation", "trigger_action",
     "trigger_save", "use_label", "target_node", "show_aabb_bounds", "hurt", "hurt_amount", "dolly_zoom",
@@ -48,7 +59,7 @@ pub const DOOR_KEYS: [&str; 13] = [
     "door_direction", "door_distance", "door_lip", "door_speed", "door_auto_open", "door_locked", "door_needs_key",
     "door_key_name", "door_link", "door_mode", "door_hinge", "door_swing_angle", "door_swing_side",
 ];
-/// What each face showed before a trigger / gravity volume retextured it.
+/// What each face showed before a trigger / gravity volume / section retextured it.
 pub const STASH_KEY: &str = "plain_face_textures";
 pub const CLIP_FILTERS_KEY: &str = "clip_filters";
 
@@ -64,6 +75,11 @@ pub fn gravity_defaults() -> Vec<(&'static str, Value)> {
         ("gravity_affects_monsters", Value::Bool(true)),
         ("gravity_affects_physics", Value::Bool(true)),
     ]
+}
+
+/// The settings of a new section, in order.
+pub fn section_defaults() -> [(&'static str, Value); 2] {
+    [(SECTION_ON, Value::Bool(true)), (SECTION_AUTO, Value::Bool(false))]
 }
 
 /// `engine.physics.brush_body.DEFAULTS` keys.
@@ -167,6 +183,17 @@ pub fn is_water_or_fog(brush: &Map) -> bool {
 pub fn is_gravity_volume(brush: &Map) -> bool {
     truthy(brush, GRAVITY_FLAG)
 }
+pub fn is_section(brush: &Map) -> bool {
+    truthy(brush, SECTION_FLAG)
+}
+/// Whether the section `brush` is on when Play starts.
+pub fn section_on(brush: &Map) -> bool {
+    brush.get(SECTION_ON).is_none_or(Value::truthy)
+}
+/// Whether the section `brush` is on only while a player is inside.
+pub fn section_auto(brush: &Map) -> bool {
+    truthy(brush, SECTION_AUTO)
+}
 pub fn is_physics(brush: &Map) -> bool {
     truthy(brush, PHYSICS_FLAG)
 }
@@ -198,6 +225,7 @@ pub fn has_behaviour(brush: &Map) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind<'a> {
     Gravity,
+    Section,
     Physics,
     Trigger,
     Mover,
@@ -222,7 +250,15 @@ pub fn refusal(brush: &Map, kind: Kind<'_>) -> Option<&'static str> {
             _ => Some(NOT_CLIP),
         };
     }
+    if is_section(brush) {
+        return match kind {
+            Kind::Section => None,
+            Kind::Shader(s) if no_shader(s) => None,
+            _ => Some(NOT_IN_SECTION),
+        };
+    }
     match kind {
+        Kind::Section => (has_behaviour(brush) || is_water_or_fog(brush)).then_some(NOT_SECTION),
         Kind::LightVolume => has_behaviour(brush).then_some(NOT_LIGHT_VOLUME),
         Kind::Gravity => (truthy(brush, "is_trigger") || mover_or_door(brush) || is_physics(brush) || is_water_or_fog(brush))
             .then_some(NOT_GRAVITY),
@@ -289,7 +325,7 @@ fn shader_word(brush: &Map) -> String {
 }
 
 fn behaviour_words(brush: &Map) -> Vec<String> {
-    [("is_trigger", "trigger"), ("is_mover", "mover"), ("is_door", "door"), (PHYSICS_FLAG, "prop_physics"), (GRAVITY_FLAG, "gravity volume")]
+    [("is_trigger", "trigger"), ("is_mover", "mover"), ("is_door", "door"), (PHYSICS_FLAG, "prop_physics"), (GRAVITY_FLAG, "gravity volume"), (SECTION_FLAG, "section")]
         .iter()
         .filter(|(k, _)| truthy(brush, k))
         .map(|(_, w)| w.to_string())
@@ -338,7 +374,7 @@ fn strip_kinds(brush: &mut Map) {
         }
         brush.remove(key);
     }
-    for (k, _) in gravity_defaults() {
+    for (k, _) in gravity_defaults().into_iter().chain(section_defaults()) {
         brush.remove(k);
     }
     brush.remove(STASH_KEY);
@@ -386,7 +422,17 @@ pub fn conflicts(brush: &Map) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let shader_other = has_shader(brush) && !shader_is(brush, "Water") && !shader_is(brush, "Fog");
     let has_colour_key = COLOUR_KEYS.iter().any(|k| brush.contains_key(k));
-    if is_gravity_volume(brush) {
+    if is_section(brush) {
+        found = behaviour_words(brush);
+        found.retain(|w| w != "section");
+        look_words(brush, &mut found);
+        if is_water_brush(brush) && !found.iter().any(|w| w == "water") {
+            found.push("water".into());
+        }
+        if has_colour_key {
+            found.push("colour".into());
+        }
+    } else if is_gravity_volume(brush) {
         for (k, w) in [("is_trigger", "trigger"), ("is_mover", "mover"), ("is_door", "door"), (PHYSICS_FLAG, "prop_physics")] {
             if truthy(brush, k) {
                 found.push(w.into());
@@ -486,14 +532,17 @@ pub fn sanitise(brush: &mut Map) -> Vec<String> {
     if is_clip(brush) {
         return make_clip(brush);
     }
-    if !(truthy(brush, GRAVITY_FLAG) || truthy(brush, PHYSICS_FLAG) || truthy(brush, "is_trigger")) {
+    let main = [SECTION_FLAG, GRAVITY_FLAG, PHYSICS_FLAG, "is_trigger"];
+    if !main.iter().any(|k| truthy(brush, k)) {
         return Vec::new();
     }
     let dropped = conflicts(brush);
     if dropped.is_empty() {
         return dropped;
     }
-    if is_gravity_volume(brush) {
+    if is_section(brush) {
+        strip_for_section(brush);
+    } else if is_gravity_volume(brush) {
         for k in ["is_trigger", "is_mover", "is_door"] {
             brush.remove(k);
         }
@@ -566,6 +615,43 @@ pub fn unmake_gravity_volume(brush: &mut Map) {
     settle_face_textures(brush);
 }
 
+/// What a section cannot be, gone from `brush`.
+fn strip_for_section(brush: &mut Map) {
+    for k in ["is_trigger", "is_mover", "is_door", GRAVITY_FLAG] {
+        brush.remove(k);
+    }
+    if truthy(brush, PHYSICS_FLAG) {
+        unmake_physics(brush);
+    }
+    clear_for_volume(brush);
+}
+
+/// Make `brush` a section: a box round a part of the map, on when Play
+/// starts and not automatic. Its faces show the trigger tool texture.
+pub fn make_section(brush: &mut Map) {
+    stash_face_textures(brush);
+    brush.insert(SECTION_FLAG, Value::Bool(true));
+    for (k, v) in section_defaults() {
+        if !brush.contains_key(k) {
+            brush.insert(k, v);
+        }
+    }
+    strip_for_section(brush);
+    subtract_to_add(brush);
+    for face in faces::face_keys(brush) {
+        faces::set_face_material(brush, &face, &MaterialEdit::default().texture(VOLUME_TEXTURE));
+    }
+}
+
+/// A plain brush again, its faces as they were.
+pub fn unmake_section(brush: &mut Map) {
+    brush.remove(SECTION_FLAG);
+    for (k, _) in section_defaults() {
+        brush.remove(k);
+    }
+    settle_face_textures(brush);
+}
+
 /// `stash_face_textures(brush)`.
 pub fn stash_face_textures(brush: &mut Map) {
     if matches!(brush.get(STASH_KEY), Some(Value::Object(_))) {
@@ -581,7 +667,7 @@ pub fn stash_face_textures(brush: &mut Map) {
 
 /// `settle_face_textures(brush)`.
 pub fn settle_face_textures(brush: &mut Map) {
-    if truthy(brush, "is_trigger") || truthy(brush, GRAVITY_FLAG) {
+    if truthy(brush, "is_trigger") || truthy(brush, GRAVITY_FLAG) || is_section(brush) {
         return;
     }
     let stash = match brush.remove(STASH_KEY) {

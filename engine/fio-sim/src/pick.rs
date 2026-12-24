@@ -53,6 +53,7 @@ fn hides(rec: &Map) -> bool {
     !(on("authored_hidden")
         || on("is_trigger")
         || kinds::is_gravity_volume(rec)
+        || kinds::is_section(rec)
         || kinds::is_water_or_fog(rec)
         || is("shader", "Fog")
         || is("shader", "Glass")

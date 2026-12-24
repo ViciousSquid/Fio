@@ -440,7 +440,9 @@ pub fn manager_entity_type(
                 return k.to_string();
             }
             let flag = |k: &str| p.get(k).map(Value::truthy).unwrap_or(false);
-            if flag("is_gravity_volume") {
+            if flag("is_section") {
+                "section"
+            } else if flag("is_gravity_volume") {
                 "gravity"
             } else if flag("is_trigger") {
                 "trigger"
@@ -479,7 +481,9 @@ pub fn entity_type_for_io(
                 return k.to_string();
             }
             let flag = |k: &str| p.get(k).map(Value::truthy).unwrap_or(false);
-            if flag("is_gravity_volume") {
+            if flag("is_section") {
+                "section"
+            } else if flag("is_gravity_volume") {
                 "gravity"
             } else if flag("is_trigger") {
                 "trigger"

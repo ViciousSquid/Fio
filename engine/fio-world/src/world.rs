@@ -839,8 +839,47 @@ impl World {
         }
     }
 
-    /// The streaming has stopped: everything is live, and has no tier.
+    /// The sections of these brushes are all off, or one is on again: beside
+    /// what the streaming says of them, which stays as it is
+    /// ([`World::park_brushes`]). No record is read or written.
+    pub fn section_brushes(&mut self, rows: impl IntoIterator<Item = usize>, off: bool) {
+        for r in rows {
+            self.brushes.section(r, off, &mut self.brush_journal);
+        }
+    }
+
+    /// [`World::section_brushes`] for things. One that is off is DORMANT,
+    /// whatever tier the streaming gives it.
+    pub fn section_things(&mut self, rows: impl IntoIterator<Item = usize>, off: Parked) {
+        for r in rows {
+            self.things.section(r, off, &mut self.thing_journal);
+        }
+    }
+
+    /// How many objects are parked by their sections.
+    pub fn section_off(&self) -> usize {
+        self.brushes.section_off() + self.things.section_off()
+    }
+
+    /// Nothing is parked by its sections any more. A compare when nothing was.
+    pub fn unpark_sections(&mut self) {
+        if self.brushes.section_off() > 0 {
+            self.section_brushes(0..self.brushes.len(), false);
+        }
+        if self.things.section_off() > 0 {
+            self.section_things(0..self.things.len(), Parked::No);
+        }
+    }
+
+    /// Everything is live, whoever parked it, and has no tier.
     pub fn unpark_all(&mut self) {
+        self.unpark_sections();
+        self.unpark_streamed();
+    }
+
+    /// The streaming has stopped: what it parked is live, and has no tier.
+    /// (What its sections have off stays so.)
+    pub fn unpark_streamed(&mut self) {
         self.park_brushes(0..self.brushes.len(), false);
         self.park_things(0..self.things.len(), Parked::No);
         for r in 0..self.things.len() {

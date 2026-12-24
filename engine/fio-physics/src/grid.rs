@@ -2664,7 +2664,12 @@ pub(crate) fn angled_brush_is_solid(rec: &Map) -> bool {
     if rec.get("operation").and_then(Value::as_str) == Some("subtract") {
         return false;
     }
-    if t("is_mover") || t("is_door") || t("is_trigger") || t("is_gravity_volume") {
+    if t("is_mover")
+        || t("is_door")
+        || t("is_trigger")
+        || t("is_gravity_volume")
+        || kinds::is_section(rec)
+    {
         return false;
     }
     !classify::is_curve(rec)

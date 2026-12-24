@@ -40,7 +40,7 @@ pub fn is_solid_world_brush(rec: &Map) -> bool {
     if is_curve(rec) {
         return false;
     }
-    if t(rec, "is_gravity_volume") {
+    if t(rec, "is_gravity_volume") || kinds::is_section(rec) {
         return false;
     }
     if t(rec, "is_trigger") && !is_mover_or_door(rec) {
@@ -69,6 +69,7 @@ pub fn blocks_hitscan(rec: &Map) -> bool {
     !(t(rec, "is_trigger")
         || t(rec, "hidden")
         || t(rec, "is_gravity_volume")
+        || kinds::is_section(rec)
         || is_curve(rec)
         || kinds::is_water_brush(rec)
         || t(rec, "is_fog")
@@ -113,7 +114,7 @@ pub fn record_passes(rec: &Map) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filing {
     /// Not part of the grid (authored-hidden, fog, a physics body, a plain
-    /// trigger, a curve's own brush, an unplayable gravity volume).
+    /// trigger, a section, a curve's own brush, an unplayable gravity volume).
     Skip,
     /// Not solid: a gravity volume, filed in its own index.
     Gravity,
@@ -133,6 +134,9 @@ pub fn filing(rec: &Map, physics_bodies: bool) -> Filing {
         return Filing::Skip;
     }
     if t(rec, "_physics_body") || (physics_bodies && t(rec, kinds::PHYSICS_FLAG)) {
+        return Filing::Skip;
+    }
+    if kinds::is_section(rec) {
         return Filing::Skip;
     }
     if t(rec, "is_gravity_volume") {
@@ -167,6 +171,7 @@ pub fn is_body(rec: &Map) -> bool {
 /// `add_static` refuses these kinds (only `populate` files them).
 pub fn add_static_refuses(rec: &Map) -> bool {
     t(rec, "is_gravity_volume")
+        || kinds::is_section(rec)
         || kinds::is_water_brush(rec)
         || is_mover_or_door(rec)
         || t(rec, "is_trigger")
@@ -194,6 +199,7 @@ mod tests {
             (r#", "is_water": true"#, false),
             (r#", "shader": "Water""#, false),
             (r#", "is_trigger": true"#, false),
+            (r#", "is_section": true"#, false),
             (r#", "is_trigger": true, "is_mover": true"#, true),
             (r#", "is_trigger": true, "is_door": true"#, true),
             (r#", "_physics_body": true"#, false),
@@ -219,6 +225,7 @@ mod tests {
         assert_eq!(filing(&rec(r#"{"hidden": true}"#), false), Filing::Skip);
         assert_eq!(filing(&rec(r#"{"is_fog": true}"#), false), Filing::Skip);
         assert_eq!(filing(&rec(r#"{"is_trigger": true}"#), false), Filing::Skip);
+        assert_eq!(filing(&rec(r#"{"is_section": true}"#), false), Filing::Skip);
         assert_eq!(
             filing(&rec(r#"{"is_trigger": true, "is_mover": true}"#), false),
             Filing::Moving
