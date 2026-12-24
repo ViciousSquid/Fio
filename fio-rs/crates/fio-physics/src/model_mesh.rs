@@ -4,9 +4,8 @@
 //! Python reference: `engine/logic_collision.py::LogicCollision.
 //! _read_model_file_mesh` (the OBJ origin repair, the GLB arrays, dropping
 //! triangles that name a vertex that is not there), `engine/obj_loader.py`
-//! (`OBJLoader.load_text`, `_resolve_index`, `up_axis_tag`, `scale_tag`,
-//! `detect_up_axis`, `obj_collision_mesh`: the bulk reader gives what the
-//! full loader gives for every file it accepts) and `engine/glb_loader.py`
+//! (`obj_collision_mesh`: the bulk reader gives what the full loader gives
+//! for every file it accepts) and `engine/glb_loader.py`
 //! (`_parse_glb`, `_read_accessor`, `_parse_primitive`, `_apply_scale_tag`,
 //! `get_flattened_vertices` / `get_flattened_triangles`).
 //!
@@ -18,15 +17,14 @@
 //! a far-off import origin is subtracted in `float32`; GLB positions are
 //! `float32` (scaled in `float32`). Both are widened to `f64` at the end.
 //!
-//! GLB parsing is `fio_format::gltf` (shared with the renderer); a caller
+//! OBJ parsing is [`crate::obj`] and GLB parsing `fio_format::gltf`, both
+//! shared with the renderer; a caller
 //! that can read the model's neighbours passes them to [`glb_mesh_with`],
 //! otherwise buffers outside the file read as empty.
 
 use crate::collision_simplify::{SimpleMesh, V3};
-
-/// `MAX_OBJ_TRIANGLES`, `MAX_OBJ_VERTEX_RECORDS`.
-pub const MAX_OBJ_TRIANGLES: usize = 4_000_000;
-pub const MAX_OBJ_VERTEX_RECORDS: usize = 6_000_000;
+use crate::obj::{self, Obj};
+use fio_format::gltf::Gltf;
 
 /// A model's collision geometry: vertices and triangles (vertex indices,
 /// every one in range).
@@ -36,186 +34,29 @@ pub struct ModelMesh {
     pub triangles: Vec<[i64; 3]>,
 }
 
-/// `up_axis_tag(comment)`.
-pub fn up_axis_tag(comment: &str) -> Option<char> {
-    let text: String = comment
-        .trim_start_matches('#')
-        .trim()
-        .to_lowercase()
-        .replace(' ', "");
-    let value = text.strip_prefix("fio:up=")?.chars().next()?;
-    matches!(value, 'y' | 'z').then_some(value)
-}
-
-/// `scale_tag(comment)`: `[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?` at the start.
-pub fn scale_tag(comment: &str) -> Option<f64> {
-    let text: String = comment
-        .trim_start_matches('#')
-        .trim()
-        .to_lowercase()
-        .replace(' ', "");
-    let rest = text.strip_prefix("fio:scale=")?.as_bytes();
-    let digits = |from: usize| {
-        rest[from.min(rest.len())..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count()
-    };
-    let int = digits(0);
-    let mut end = int;
-    if rest.get(int) == Some(&b'.') && digits(int + 1) > 0 {
-        end = int + 1 + digits(int + 1);
-    } else if int == 0 {
-        return None;
-    }
-    if matches!(rest.get(end), Some(b'e' | b'E')) {
-        let sign = usize::from(matches!(rest.get(end + 1), Some(b'+' | b'-')));
-        let exp = digits(end + 1 + sign);
-        if exp > 0 {
-            end += 1 + sign + exp;
-        }
-    }
-    let value: f64 = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
-    (0.0 < value && value < 1e6 && value.is_finite()).then_some(value)
-}
-
-/// `detect_up_axis(vertices, tag) == 'z'`.
-pub fn is_z_up(vertices: &[V3], tag: Option<char>) -> bool {
-    if let Some(t) = tag {
-        return t == 'z';
-    }
-    if vertices.is_empty() {
-        return false;
-    }
-    let (mut ylo, mut yhi, mut zlo, mut zhi) = (
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-    );
-    for v in vertices {
-        ylo = ylo.min(v[1]);
-        yhi = yhi.max(v[1]);
-        zlo = zlo.min(v[2]);
-        zhi = zhi.max(v[2]);
-    }
-    let (y_size, z_size) = (yhi - ylo, zhi - zlo);
-    if z_size <= 0.0 || y_size <= 0.0 {
-        return false;
-    }
-    let stands_on_z = zlo.abs() <= 0.01 * z_size;
-    let stands_on_y = ylo.abs() <= 0.01 * y_size;
-    let hangs_below_y = ylo < -0.01 * y_size;
-    let deep_along_z = z_size >= 0.5 * y_size;
-    stands_on_z && !stands_on_y && hangs_below_y && deep_along_z
-}
-
-/// `OBJLoader._resolve_index(value, length)`: 0-based, `-1` when missing,
-/// zero or out of range.
-fn resolve_index(value: &str, length: usize) -> i64 {
-    let Some(index) = fio_geometry::py::py_int_str(value) else {
-        return -1;
-    };
-    let length = length as i64;
-    let index = if index > 0 {
-        index - 1
-    } else if index < 0 {
-        length + index
-    } else {
-        return -1;
-    };
-    if 0 <= index && index < length {
-        index
-    } else {
-        -1
-    }
-}
-
 /// An OBJ's text as `OBJLoader.load_text` reads it for collision: its
 /// vertices (tags applied, `f64`) and each face fanned into triangles of
 /// resolved indices (`-1` where an index does not resolve). `None` past
 /// the caps.
 pub fn obj_faces(text: &str) -> Option<(Vec<V3>, Vec<[i64; 3]>)> {
-    let mut vertices: Vec<V3> = Vec::new();
-    let mut tris: Vec<[i64; 3]> = Vec::new();
-    let (mut n_vt, mut n_vn) = (0usize, 0usize);
-    let mut records = 0usize;
-    let mut triangles = 0usize;
-    let (mut up_tag, mut scale) = (None, None);
-    let mut corners: Vec<i64> = Vec::new();
-    // newline=None: \n, \r\n and \r all end a line.
-    for raw in text.split('\n').flat_map(|l| l.split('\r')) {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('#') {
-            up_tag = up_axis_tag(line).or(up_tag);
-            scale = scale_tag(line).or(scale);
-            continue;
-        }
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        let Some(&keyword) = parts.first() else {
-            continue;
-        };
-        if matches!(keyword, "v" | "vt" | "vn") {
-            records += 1;
-            if records > MAX_OBJ_VERTEX_RECORDS {
-                return None;
-            }
-        }
-        // "nan", "inf" and what is too large for the mesh are 0 (Rust only).
-        let finite = |v: f64| if (v as f32).is_finite() { v } else { 0.0 };
-        let float = |s: &str| fio_geometry::py::py_float_str(s).map(finite);
-        match keyword {
-            "v" if parts.len() >= 4 => {
-                vertices.push(match (float(parts[1]), float(parts[2]), float(parts[3])) {
-                    (Some(x), Some(y), Some(z)) => [x, y, z],
-                    _ => [0.0; 3],
-                });
-            }
-            "vt" if parts.len() >= 3 => n_vt += 1,
-            "vn" if parts.len() >= 4 => n_vn += 1,
-            "f" if parts.len() >= 4 => {
-                triangles += parts.len() - 3;
-                if triangles > MAX_OBJ_TRIANGLES {
-                    return None;
-                }
-                corners.clear();
-                for fp in &parts[1..] {
-                    let first = fp.split('/').next().unwrap_or("");
-                    corners.push(resolve_index(first, vertices.len()));
-                }
-                for k in 1..corners.len() - 1 {
-                    tris.push([corners[0], corners[k], corners[k + 1]]);
-                }
-            }
-            _ => {}
-        }
-    }
-    let _ = (n_vt, n_vn);
-    if is_z_up(&vertices, up_tag) {
-        for v in vertices.iter_mut() {
-            *v = [v[0], v[2], -v[1]];
-        }
-    }
-    if let Some(s) = scale.filter(|s| *s != 1.0) {
-        for v in vertices.iter_mut() {
-            *v = [v[0] * s, v[1] * s, v[2] * s];
-        }
-    }
-    Some((vertices, tris))
+    let d = obj::parse(text)?;
+    let triangles = d.vertex_triangles();
+    Some((d.vertices, triangles))
 }
 
-/// `_read_model_file_mesh` for an OBJ's text: the vertices narrowed to
+/// [`mesh_of_obj`] of an OBJ's text; `None` past the caps too.
+pub fn obj_mesh(text: &str) -> Option<ModelMesh> {
+    mesh_of_obj(&obj::parse(text)?)
+}
+
+/// `_read_model_file_mesh` for an OBJ already read: the vertices narrowed to
 /// `float32` with a far-off import origin removed, triangles naming no
 /// vertex dropped; `None` for no geometry.
-pub fn obj_mesh(text: &str) -> Option<ModelMesh> {
-    let (source, tris) = obj_faces(text)?;
-    if source.is_empty() {
+pub fn mesh_of_obj(d: &Obj) -> Option<ModelMesh> {
+    if d.vertices.is_empty() {
         return None;
     }
-    let src: Vec<[f32; 3]> = source.iter().map(|v| v.map(|c| c as f32)).collect();
+    let src: Vec<[f32; 3]> = d.vertices.iter().map(|v| v.map(|c| c as f32)).collect();
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
     for v in &src {
@@ -259,7 +100,7 @@ pub fn obj_mesh(text: &str) -> Option<ModelMesh> {
                 ]
             })
             .collect(),
-        tris,
+        d.vertex_triangles(),
     )
 }
 
@@ -294,7 +135,11 @@ pub fn glb_mesh_with(
     source: &str,
     external: &mut dyn fio_format::gltf::External,
 ) -> Option<ModelMesh> {
-    let g = fio_format::gltf::load(data, source, external).ok()?;
+    mesh_of_gltf(&fio_format::gltf::load(data, source, external).ok()?)
+}
+
+/// [`glb_mesh`] for a glTF already read.
+pub fn mesh_of_gltf(g: &Gltf) -> Option<ModelMesh> {
     let vertices = g
         .vertex_array()
         .into_iter()
@@ -303,8 +148,16 @@ pub fn glb_mesh_with(
     finish(vertices, g.triangle_array())
 }
 
+/// Whether a file at `model_path` has collision geometry, by its extension
+/// (`.obj`, `.glb` or `.gltf`; anything else has none).
+pub fn is_model(model_path: &str) -> bool {
+    model_path
+        .rsplit_once('.')
+        .is_some_and(|(_, e)| matches!(e.to_lowercase().as_str(), "obj" | "glb" | "gltf"))
+}
+
 /// `_read_model_file_mesh(model_path)` on the file's bytes, by the path's
-/// extension (`.obj` or `.glb`; anything else has none).
+/// extension ([`is_model`]).
 pub fn model_mesh(model_path: &str, data: &[u8]) -> Option<ModelMesh> {
     let ext = model_path
         .rsplit_once('.')

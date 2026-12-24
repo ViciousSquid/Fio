@@ -936,6 +936,10 @@ impl App {
         self.rest_waits = self.waits_for_loads();
         if self.rest_waits {
             self.show_first();
+        } else {
+            // (Before the scene asks for the models it draws: their files
+            // are then parsed once for both.)
+            self.warm_collision();
         }
         self.sync_scene();
         if self.ui.settings.prefs.preload_assets {
@@ -952,7 +956,6 @@ impl App {
         self.nav_map_changed();
         if !self.rest_waits {
             self.scan_missing_files();
-            self.warm_collision();
         }
         // Its textures and thumbnails are new: the caches held to their size.
         self.prune_caches();

@@ -29,6 +29,10 @@ smooth_scene.rs` holds each pass to it. The passes that follow what changed look
 rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
 steps it is put back.
 
+**One parse of a model (2026-12-24):** a model file is opened and parsed once for drawing, bounds and collision
+(`fio_sim::model_file`, `fio_physics::obj`), not two or three times. Office_1970s is open and playing sooner, for
+a third less processor time; every bound, triangle and drawn vertex is the same bits. THREADING.md has the numbers.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,

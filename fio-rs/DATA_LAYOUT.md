@@ -789,9 +789,8 @@ The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
    compaction from the others'. Measure on a real card first.
 3. **Streaming's flags as columns.** Done (number 6 above).
 4. **The AI's shadow copies.** Done (number 9 above).
-5. **One parse of a model for drawing, bounds and collision.** An OBJ with mesh
-   collision is read three times at the first F5. This is loading, not layout,
-   but it is the largest repeated work found.
+5. **One parse of a model for drawing, bounds and collision.** Done
+   (`fio_sim::model_file`; THREADING.md, "One parse of a model").
 6. **The slot stash** above, if a map ever parks some ten thousand bodies.
 7. **Items of brushes on the disk.** They are dropped with the record, so on a
    Big World map as the app plays it a brush that comes back is still solved
