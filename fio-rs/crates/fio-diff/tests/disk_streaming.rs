@@ -795,9 +795,8 @@ fn damaged_in_play(tag: &str, open: impl Fn(&mut Value)) {
                 .unwrap_or(a)
                 .get("id")
                 .and_then(Value::as_str);
-            // What has no id cannot be found in the file, and one of two
-            // with the same id may get the other's record.
-            if !matches!(id, None | Some("same" | "far-12")) {
+            // What has no id cannot be found in the file.
+            if id.is_some() {
                 assert_eq!(a, b);
             }
         }

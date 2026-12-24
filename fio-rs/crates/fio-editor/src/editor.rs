@@ -1167,39 +1167,15 @@ impl Editor {
         self.selection_entries_raw()
     }
 
-    /// `_restore_selection`: by id (the first object holding it), else by row.
+    /// `_restore_selection`: by id, else by row.
     pub fn restore_selection(&mut self, entries: &[SelEntry]) {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        let (brushes, things) = (&self.world.brushes, &self.world.things);
-        // The first row with each id asked for, where ids are shared: the
-        // rows are gone through once, however many were selected.
-        let mut first: HashMap<(Kind, &str), Option<usize>> = HashMap::new();
-        if !self.world.ids_are_unique() {
-            first = entries.iter().map(|e| ((e.kind, &*e.id), None)).collect();
-            for (kind, ids) in [(Kind::Brush, &brushes.ids), (Kind::Thing, &things.ids)] {
-                for (r, id) in ids.iter().enumerate() {
-                    if let Some(row) = first.get_mut(&(kind, &**id)) {
-                        row.get_or_insert(r);
-                    }
-                }
-            }
-        }
         for e in entries {
-            let by_id = if e.id.is_empty() {
-                None
-            } else if self.world.ids_are_unique() {
-                self.world.lookup_id(&e.id).filter(|o| match o {
-                    ObjectRef::Brush(_) => e.kind == Kind::Brush,
-                    ObjectRef::Thing(_) => e.kind == Kind::Thing,
-                })
-            } else {
-                let row = first.get(&(e.kind, &*e.id)).copied().flatten();
-                row.map(|r| match e.kind {
-                    Kind::Brush => ObjectRef::Brush(brushes.handle(r)),
-                    Kind::Thing => ObjectRef::Thing(things.handle(r)),
-                })
-            };
+            let by_id = self.world.lookup_id(&e.id).filter(|o| match o {
+                ObjectRef::Brush(_) => e.kind == Kind::Brush,
+                ObjectRef::Thing(_) => e.kind == Kind::Thing,
+            });
             let found = by_id.or_else(|| match e.kind {
                 Kind::Brush => (e.row < self.world.brushes.len())
                     .then(|| ObjectRef::Brush(self.world.brushes.handle(e.row))),

@@ -39,8 +39,8 @@ The gate this file held was: every row done, the whole test suite passing with
 the recordings of Python, the two engines timed against each other, and the
 documents about Rust. At the deletion:
 
-* **One row was partial**: Big World counts two objects that share an id as
-  two.
+* **One row was partial**: Big World counted two objects that share an id as
+  two. Closed: no two can share one (2026-12-24, `World::own_id`).
 * **The two engines had not been timed scenario by scenario.** What there is:
   the monster arenas of STATUS.md (a Play tick 19 times as fast with 48
   monsters, 5.8 times with 1,024). The harness, `bench/run.py`, is in
@@ -179,7 +179,7 @@ is equivalent within a session and also catches stale references.
 | Drag-link, logic graph, logic and cutscene wizards (write `target_id`) | `entity_linking.py`, `logic_graph_widget.py`, wizards | `fio-editor::link`, `fio-app::{logic_graph, logic_wizard, cutscene_wizard}` | done | the graph and both wizards write `target_id` as Python does (fixtures above). Ctrl+K drags a connection between two objects in the 2D and 3D views (`fio-editor::link`, fixture `link_entities`) |
 | Visgroups (member UUIDs, hide by id, prune dead ids) | `view_filters.py` | `fio_app::filters`, `Scene::set_filters` | done | written into the map's top level while used; `filters` + `scene` tests |
 | Savegame: state captured and restored per UUID | `savegame.py` | `fio-format::savegame`, `fio-sim::savegame` | done | see "Savegames in detail" |
-| BigWorld: index, parking and restore keyed by UUID | `plugins/bigworld/manager.py` | `fio-sim::streaming` (by handle) | partial | equivalent within a session; two objects sharing an id count as two |
+| BigWorld: index, parking and restore keyed by UUID | `plugins/bigworld/manager.py` | `fio-sim::streaming` (by handle) | done | equivalent within a session. Python had a rule for two objects that share an id; here none ever do: the World gives the second one of its own (`fio-world/src/world.rs`, `own_id`) |
 | BigWorld cell deltas, disk streaming | `persistence.py`, `streaming.py`, `runtime.py` | `fio-sim::streaming::{paging, page_store}`, `fio-sim::savegame`, `fio-format::savegame` | done (Rust's own design) | per-cell saves load both ways; far objects' records leave memory in Play: "Disk streaming in detail" |
 | BigWorld `sync_world` | `runtime.py` | `fio-sim::streaming` | done | what comes (a spawner, the console, debris, a pickup) is filed in its cell, parked when far and tiered, what goes is let go and what wandered is filed again, as the world's epoch moves: one integer compared on any other tick. Fixture `streaming/spawned` against `BigWorldSession`. Deviation: a cutscene's own actors are not parked when far from the player |
 | BigWorld editor streaming (resident set, merge back by UUID) | `editor_streaming.py` | `fio-sim::streaming::editor` | different on purpose | the editor holds the whole world and parks what is far from the 3D view's camera, by Play's own streaming, so nothing has to be merged back. On whenever a Big World map is opened (Python remembered the last choice); the 2D views show the whole map; what is drawn when it is selected stays drawn while it is, wherever it is dragged |
