@@ -318,7 +318,6 @@ fn chain(world: &World, rec: &Map) -> Option<Vec<Node>> {
     let named = |name: &str| {
         things
             .of_kind(Kind::PathNode)
-            .into_iter()
             .find(|&r| things.props[r].get("name").and_then(Value::as_str) == Some(name))
     };
     let mut rows: Vec<usize> = Vec::new();
@@ -352,6 +351,12 @@ impl MoverRuntime for BrushPreview {
 
     fn generation(&self) -> u64 {
         self.generation
+    }
+
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        // (Its own, by the number it started with.)
+        let own = generation >> 32 == self.generation >> 32;
+        own.then(|| vec![self.brush])
     }
 }
 

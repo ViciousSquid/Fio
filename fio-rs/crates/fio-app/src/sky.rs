@@ -147,12 +147,27 @@ impl SkyFade {
 
 /// One decoded panorama: RGBA8, top row first (straight up), and what the
 /// Advanced renderer measures of it (`_sky_measure`).
+#[derive(Clone)]
 pub struct Panorama {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
     /// `(up, side, down, mean)` linear sky light ([`panorama_irradiance`]).
     pub light: [[f64; 3]; 4],
+    /// The light its clouds have, once clouds are wanted over it: then its
+    /// alpha is where it is sky ([`crate::clouds::measure`]).
+    pub clouds: Option<crate::clouds::Light>,
+}
+
+impl Panorama {
+    fn measured(mut self) -> Panorama {
+        self.clouds = Some(crate::clouds::measure(
+            &mut self.rgba,
+            self.width,
+            self.height,
+        ));
+        self
+    }
 }
 
 enum Slot {
@@ -170,6 +185,11 @@ pub struct Panoramas {
     rx: mpsc::Receiver<(String, Option<Panorama>)>,
     /// Decode where asked (scripted runs: every run draws the same frame).
     pub wait: bool,
+    /// Clouds are drawn over them: each is measured for that, on the same
+    /// thread (nothing is while there are none).
+    pub measure: bool,
+    /// The one decoded before that and now being measured.
+    measuring: Option<String>,
     /// Bumped when a panorama arrives or is let go.
     pub version: u64,
 }
@@ -183,6 +203,8 @@ impl Default for Panoramas {
             tx,
             rx,
             wait: false,
+            measure: false,
+            measuring: None,
             version: 0,
         }
     }
@@ -212,7 +234,7 @@ impl Panoramas {
 
     /// Whether any decode is still running.
     pub fn loading(&self) -> bool {
-        self.slots.values().any(|s| matches!(s, Slot::Decoding))
+        self.measuring.is_some() || self.slots.values().any(|s| matches!(s, Slot::Decoding))
     }
 
     /// Keep exactly the panoramas in `wanted`, starting the decodes not yet
@@ -237,22 +259,29 @@ impl Panoramas {
                 continue;
             };
             self.slots.insert(path.to_string(), Slot::Decoding);
-            if self.wait {
-                let _ = self.tx.send((path.to_string(), decode(&bytes)));
-            } else {
-                let tx = self.tx.clone();
-                let p = path.to_string();
-                std::thread::Builder::new()
-                    .name("fio-sky-decode".into())
-                    .spawn(move || {
-                        let _ = tx.send((p, decode(&bytes)));
-                    })
-                    .expect("spawn the sky decoder");
+            let measure = self.measure;
+            self.work(path, move || decode(&bytes, measure));
+        }
+        // Clouds switched on over a picture that is here already.
+        if self.measure && self.measuring.is_none() {
+            let bare = self.slots.iter().find_map(|(path, s)| match s {
+                Slot::Ready(p) if p.clouds.is_none() => Some((path.clone(), p.clone())),
+                _ => None,
+            });
+            if let Some((path, p)) = bare {
+                self.work(&path, move || Some(Panorama::clone(&p).measured()));
+                self.measuring = Some(path);
             }
         }
         while let Ok((path, got)) = self.rx.try_recv() {
-            if !matches!(self.slots.get(&path), Some(Slot::Decoding)) {
-                continue;
+            let measured = self.measuring.as_ref() == Some(&path);
+            if measured {
+                self.measuring = None;
+            }
+            match self.slots.get(&path) {
+                Some(Slot::Decoding) => {}
+                Some(Slot::Ready(_)) if measured => {}
+                _ => continue,
             }
             let slot = match got {
                 Some(p) => Slot::Ready(Arc::new(p)),
@@ -269,6 +298,22 @@ impl Panoramas {
         }
     }
 
+    /// Have `make` make panorama `path`: on a thread of its own, or here
+    /// where runs are scripted.
+    fn work(&self, path: &str, make: impl FnOnce() -> Option<Panorama> + Send + 'static) {
+        let (tx, path) = (self.tx.clone(), path.to_string());
+        if self.wait {
+            let _ = tx.send((path, make()));
+            return;
+        }
+        std::thread::Builder::new()
+            .name("fio-sky-decode".into())
+            .spawn(move || {
+                let _ = tx.send((path, make()));
+            })
+            .expect("spawn the sky decoder");
+    }
+
     /// The bytes of `path` (`sky_source`): a file of the project. (Python
     /// also reads one elsewhere on the disk: a map from a stranger could
     /// have named it, and nobody else has it.)
@@ -281,18 +326,21 @@ impl Panoramas {
     }
 }
 
-/// Decode a panorama (`Image.open(source).convert("RGBA")`) and measure it.
-fn decode(bytes: &[u8]) -> Option<Panorama> {
+/// Decode a panorama (`Image.open(source).convert("RGBA")`) and measure it,
+/// for `clouds` over it too.
+fn decode(bytes: &[u8], clouds: bool) -> Option<Panorama> {
     let img = fio_sim::pictures::load(bytes).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     let rgba = img.into_raw();
     let light = panorama_irradiance(&rgba, width, height);
-    Some(Panorama {
+    let p = Panorama {
         width,
         height,
         rgba,
         light,
-    })
+        clouds: None,
+    };
+    Some(if clouds { p.measured() } else { p })
 }
 
 /// `hd_graphics.panorama_irradiance` of the panorama as `_sky_measure`
@@ -504,6 +552,8 @@ pub struct SkyFrame {
 pub struct SkyView {
     pub fade: SkyFade,
     pub panoramas: Panoramas,
+    /// The clouds' noise, for the renderer to take.
+    pub noise: crate::clouds::Making,
     /// `[Renderer] sky_cubemap_size` (0: [`CUBE_SIZE`]).
     pub cube_size: u32,
     pub frame: SkyFrame,
@@ -527,7 +577,7 @@ impl SkyView {
     /// Whether the sky is still changing on its own (a fade, a decode):
     /// the view is drawn again until it settles.
     pub fn animating(&self) -> bool {
-        !self.fade.steady() || self.panoramas.loading()
+        !self.fade.steady() || self.panoramas.loading() || self.noise.busy()
     }
 
     /// The frame's sky, from the map and, in Play, its sky cycle. A few

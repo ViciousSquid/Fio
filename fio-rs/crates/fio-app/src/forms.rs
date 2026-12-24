@@ -982,7 +982,7 @@ impl Lists {
     pub fn places(world: &fio_world::World) -> Vec<String> {
         let t = &world.things;
         let named = (0..t.len())
-            .filter(|&r| &*t.kind[r] != "pathnode")
+            .filter(|&r| crate::props::token(&t.kind[r]) != "pathnode")
             .map(|r| t.names[r].to_string());
         let mut names: Vec<String> = named.filter(|n| !n.is_empty()).collect();
         names.sort();
@@ -2796,7 +2796,7 @@ pub const PLAYER_START: &[Field] = &[
 /// The Sky image presets: (shown, stored).
 pub const SKY_PRESETS: [(&str, &str); 3] = [
     ("None", ""),
-    ("Clouds", "assets/backgrounds/cloudy-sky-panorama.webp"),
+    ("Cloudy sky", "assets/backgrounds/cloudy-sky-panorama.webp"),
     ("Space", "assets/backgrounds/void-panorama-q80.webp"),
 ];
 
@@ -4321,6 +4321,22 @@ mod tests {
     /// No class Python has a panel for shows its bare keys: it has its own
     /// fields here, or the rows its class lists. The rest are plugins'
     /// classes, whose keys Python lists bare too.
+    /// The pictures offered as a sky: none is called as the Clouds setting
+    /// is, a map keeps the path it has, and each comes with Fio.
+    #[test]
+    fn the_sky_images_offered_are_fios_own() {
+        let names = SKY_PRESETS.map(|(name, _)| name);
+        assert_eq!(names, ["None", "Cloudy sky", "Space"]);
+        assert_eq!(
+            SKY_PRESETS[1].1,
+            "assets/backgrounds/cloudy-sky-panorama.webp"
+        );
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for (name, path) in &SKY_PRESETS[1..] {
+            assert!(root.join(path).is_file(), "{name}: {path}");
+        }
+    }
+
     #[test]
     fn no_class_with_a_panel_shows_bare_keys() {
         use crate::props::{primary_properties, token};

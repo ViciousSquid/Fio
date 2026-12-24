@@ -40,15 +40,48 @@ pub const PLAY_STATE_KEYS: [&str; 3] = ["original_pos", "_rot_angle", "rotation_
 /// brush record before it is saved (renderer caches, `GEO_RUNTIME_KEYS`,
 /// `AABB_RUNTIME_KEYS`, `PLAY_STATE_KEYS`, placement caches, physics keys).
 pub const RENDERER_PRIVATE_KEYS: &[&str] = &[
-    "_mat_cache_key", "_mat_cache", "_nmat_cache_key", "_nmat_cache", "_render_mesh", "_render_sig",
-    "_geo_cache", "_geo_cache_sig", "_geo_epoch", "_world_cache", "_collision_mode",
-    "_mesh_triangles", "_mesh_bounds", "_mesh_planes", "_mesh_columns", "_mesh_columns_turned",
-    "_mesh_arrays", "_triangle_bounds", "_turned_mesh", "_world_planes", "_ball_planes",
-    "_curve_planes", "_collision_simple", "_passes", "_patch_mesh", "_box_shape", "_box_shape_sig",
-    "_aabb_sig", "_aabb_bounds", "_aabb_box", "_aabb_runtime", "_world_bounds", "_aabb_turn",
-    "original_pos", "_rot_angle", "rotation_yaw",
-    "_collision_entry", "_collision_box", "_travel_filed",
-    "_physics_body", "_physics_entity", "_body_geometry",
+    "_mat_cache_key",
+    "_mat_cache",
+    "_nmat_cache_key",
+    "_nmat_cache",
+    "_render_mesh",
+    "_render_sig",
+    "_geo_cache",
+    "_geo_cache_sig",
+    "_geo_epoch",
+    "_world_cache",
+    "_collision_mode",
+    "_mesh_triangles",
+    "_mesh_bounds",
+    "_mesh_planes",
+    "_mesh_columns",
+    "_mesh_columns_turned",
+    "_mesh_arrays",
+    "_triangle_bounds",
+    "_turned_mesh",
+    "_world_planes",
+    "_ball_planes",
+    "_curve_planes",
+    "_collision_simple",
+    "_passes",
+    "_patch_mesh",
+    "_box_shape",
+    "_box_shape_sig",
+    "_aabb_sig",
+    "_aabb_bounds",
+    "_aabb_box",
+    "_aabb_runtime",
+    "_world_bounds",
+    "_aabb_turn",
+    "original_pos",
+    "_rot_angle",
+    "rotation_yaw",
+    "_collision_entry",
+    "_collision_box",
+    "_travel_filed",
+    "_physics_body",
+    "_physics_entity",
+    "_body_geometry",
 ];
 
 // ---------------------------------------------------------------------------
@@ -153,11 +186,14 @@ impl Level {
 
     /// Thing records that are objects, with their type and properties.
     pub fn thing_records(&self) -> impl Iterator<Item = ThingRef<'_>> {
-        self.things().iter().filter_map(Value::as_object).map(|record| ThingRef {
-            record,
-            kind: record.get("type"),
-            properties: record.get("properties").and_then(Value::as_object),
-        })
+        self.things()
+            .iter()
+            .filter_map(Value::as_object)
+            .map(|record| ThingRef {
+                record,
+                kind: record.get("type"),
+                properties: record.get("properties").and_then(Value::as_object),
+            })
     }
 
     pub fn things_mut(&mut self) -> Option<&mut Vec<Value>> {
@@ -168,13 +204,26 @@ impl Level {
     pub fn terrains(&self) -> Vec<&Map> {
         // level_terrains takes a Value; avoid cloning by matching its rules.
         let mut out = Vec::new();
-        if let Some(first) = self.doc.get(terrain_set::FIRST_KEY).and_then(Value::as_object) {
+        if let Some(first) = self
+            .doc
+            .get(terrain_set::FIRST_KEY)
+            .and_then(Value::as_object)
+        {
             if !first.is_empty() {
                 out.push(first);
             }
         }
-        if let Some(others) = self.doc.get(terrain_set::ADDITIONAL_KEY).and_then(Value::as_array) {
-            out.extend(others.iter().filter_map(Value::as_object).filter(|m| !m.is_empty()));
+        if let Some(others) = self
+            .doc
+            .get(terrain_set::ADDITIONAL_KEY)
+            .and_then(Value::as_array)
+        {
+            out.extend(
+                others
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .filter(|m| !m.is_empty()),
+            );
         }
         out.truncate(terrain_set::MAX_TERRAINS);
         out
@@ -294,11 +343,15 @@ pub fn masses_are_kg(doc: &Value) -> bool {
 /// kilograms. Only numbers (and numeric strings, which `float()` reads)
 /// that are finite are changed. Returns whether a mass changed.
 pub fn migrate_legacy_mass(props: &mut Map) -> bool {
-    let Some(value) = props.get("mass") else { return false };
+    let Some(value) = props.get("mass") else {
+        return false;
+    };
     if matches!(value, Value::Bool(_)) {
         return false;
     }
-    let Ok(number) = py_float(value) else { return false };
+    let Ok(number) = py_float(value) else {
+        return false;
+    };
     if !number.is_finite() {
         return false;
     }
@@ -310,7 +363,11 @@ pub fn migrate_legacy_mass(props: &mut Map) -> bool {
 /// record itself (cloned) when it stores none.
 pub fn legacy_record_in_kg(record: &Value) -> Value {
     let mut out = record.clone();
-    if let Some(props) = out.as_object_mut().and_then(|r| r.get_mut("properties")).and_then(Value::as_object_mut) {
+    if let Some(props) = out
+        .as_object_mut()
+        .and_then(|r| r.get_mut("properties"))
+        .and_then(Value::as_object_mut)
+    {
         if props.contains_key("mass") {
             migrate_legacy_mass(props);
         }
@@ -321,10 +378,16 @@ pub fn legacy_record_in_kg(record: &Value) -> Value {
 /// `migrate_legacy_records(records)`: in place over a `things` list;
 /// returns how many masses changed.
 pub fn migrate_legacy_records(records: Option<&mut Value>) -> usize {
-    let Some(Value::Array(list)) = records else { return 0 };
+    let Some(Value::Array(list)) = records else {
+        return 0;
+    };
     let mut n = 0;
     for r in list {
-        if let Some(props) = r.as_object_mut().and_then(|r| r.get_mut("properties")).and_then(Value::as_object_mut) {
+        if let Some(props) = r
+            .as_object_mut()
+            .and_then(|r| r.get_mut("properties"))
+            .and_then(Value::as_object_mut)
+        {
             if migrate_legacy_mass(props) {
                 n += 1;
             }
@@ -349,7 +412,11 @@ pub fn migrate_legacy_records(records: Option<&mut Value>) -> usize {
 /// * an object `original_pos`: Python raises `KeyError` (not caught); both
 ///   Rust versions leave `pos`.
 pub fn drop_play_state(brush: &mut Map) -> Vec<&'static str> {
-    let found: Vec<&'static str> = PLAY_STATE_KEYS.iter().copied().filter(|k| brush.contains_key(k)).collect();
+    let found: Vec<&'static str> = PLAY_STATE_KEYS
+        .iter()
+        .copied()
+        .filter(|k| brush.contains_key(k))
+        .collect();
     if found.is_empty() {
         return found;
     }
@@ -361,7 +428,10 @@ pub fn drop_play_state(brush: &mut Map) -> Vec<&'static str> {
                 if a.len() >= 3 {
                     let xyz: Result<Vec<f64>, PyExc> = a[..3].iter().map(py_float).collect();
                     if let Ok(xyz) = xyz {
-                        brush.insert("pos", Value::Array(xyz.into_iter().map(Value::Float).collect()));
+                        brush.insert(
+                            "pos",
+                            Value::Array(xyz.into_iter().map(Value::Float).collect()),
+                        );
                     }
                 }
             }
@@ -436,7 +506,11 @@ pub struct Cordon {
 
 impl Default for Cordon {
     fn default() -> Self {
-        Cordon { enabled: false, lo: vec![-512.0; 3], hi: vec![512.0; 3] }
+        Cordon {
+            enabled: false,
+            lo: vec![-512.0; 3],
+            hi: vec![512.0; 3],
+        }
     }
 }
 
@@ -515,7 +589,11 @@ fn id_key(v: Option<&Value>) -> IdKey {
 /// `EditorState._dedupe_loaded_ids`: every object after the first sharing
 /// an id gets a fresh UUID. Brushes first, then things' `properties.id`
 /// (things without an id are skipped), one shared set.
-pub fn dedupe_loaded_ids(brushes: &mut [LoadedBrush], things: &mut [Map], uuids: &mut dyn UuidSource) {
+pub fn dedupe_loaded_ids(
+    brushes: &mut [LoadedBrush],
+    things: &mut [Map],
+    uuids: &mut dyn UuidSource,
+) {
     let mut seen = std::collections::HashSet::new();
     for b in brushes.iter_mut() {
         let mut key = id_key(b.record.get("id"));
@@ -527,7 +605,9 @@ pub fn dedupe_loaded_ids(brushes: &mut [LoadedBrush], things: &mut [Map], uuids:
         seen.insert(key);
     }
     for t in things.iter_mut() {
-        let Some(props) = t.get_mut("properties").and_then(Value::as_object_mut) else { continue };
+        let Some(props) = t.get_mut("properties").and_then(Value::as_object_mut) else {
+            continue;
+        };
         let key = id_key(props.get("id"));
         if key == IdKey::None {
             continue;
@@ -545,14 +625,28 @@ pub fn dedupe_loaded_ids(brushes: &mut [LoadedBrush], things: &mut [Map], uuids:
 
 fn load_visgroups(level: &Map, uuids: &mut dyn UuidSource) -> Vec<Visgroup> {
     let mut out = Vec::new();
-    let Some(list) = level.get("visgroups").filter(|v| v.truthy()) else { return out };
-    let Some(list) = list.as_array() else { return out };
+    let Some(list) = level.get("visgroups").filter(|v| v.truthy()) else {
+        return out;
+    };
+    let Some(list) = list.as_array() else {
+        return out;
+    };
     for data in list {
         let Some(d) = data.as_object() else { continue };
-        let Some(name) = d.get("name").filter(|v| v.truthy()) else { continue };
+        let Some(name) = d.get("name").filter(|v| v.truthy()) else {
+            continue;
+        };
         let mut ids: Vec<String> = match d.get("ids").filter(|v| v.truthy()) {
-            Some(Value::Array(a)) => a.iter().filter(|v| v.truthy()).map(pycompat::str_of).collect(),
-            Some(Value::Object(m)) => m.keys().filter(|k| !k.is_empty()).map(|k| k.to_string()).collect(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter(|v| v.truthy())
+                .map(pycompat::str_of)
+                .collect(),
+            Some(Value::Object(m)) => m
+                .keys()
+                .filter(|k| !k.is_empty())
+                .map(|k| k.to_string())
+                .collect(),
             Some(Value::Str(s)) => s.chars().map(|c| c.to_string()).collect(),
             _ => Vec::new(),
         };
@@ -563,7 +657,12 @@ fn load_visgroups(level: &Map, uuids: &mut dyn UuidSource) -> Vec<Visgroup> {
             Some(v) => pycompat::str_of(v),
             None => uuids.uuid4(),
         };
-        out.push(Visgroup { id, name: pycompat::str_of(name), visible, ids });
+        out.push(Visgroup {
+            id,
+            name: pycompat::str_of(name),
+            visible,
+            ids,
+        });
     }
     out
 }
@@ -580,12 +679,20 @@ fn load_cordon(level: &Map) -> Cordon {
         match cordon.get(key) {
             None => Some(vec![if key == "min" { -512.0 } else { 512.0 }; 3]),
             Some(Value::Array(a)) => a.iter().map(|v| py_float(v).ok()).collect(),
-            Some(Value::Str(s)) => s.chars().map(|c| py_float(&Value::Str(c.to_string())).ok()).collect(),
-            Some(Value::Object(m)) => m.keys().map(|k| py_float(&Value::Str(k.to_string())).ok()).collect(),
+            Some(Value::Str(s)) => s
+                .chars()
+                .map(|c| py_float(&Value::Str(c.to_string())).ok())
+                .collect(),
+            Some(Value::Object(m)) => m
+                .keys()
+                .map(|k| py_float(&Value::Str(k.to_string())).ok())
+                .collect(),
             Some(_) => None,
         }
     };
-    let (Some(lo), Some(hi)) = (floats("min"), floats("max")) else { return Cordon::default() };
+    let (Some(lo), Some(hi)) = (floats("min"), floats("max")) else {
+        return Cordon::default();
+    };
     // min()/max() of two floats as Python evaluates them (NaN-sensitive).
     let pymin = |a: f64, b: f64| if b < a { b } else { a };
     let pymax = |a: f64, b: f64| if b > a { b } else { a };
@@ -622,7 +729,9 @@ pub fn load_level_data_owned(
         validate_level_data(&level).map_err(LoadError::Invalid)?;
     }
     let Some(doc) = level.as_object() else {
-        return Err(LoadError::Invalid(ValidationError::value("a map must be a JSON object")));
+        return Err(LoadError::Invalid(ValidationError::value(
+            "a map must be a JSON object",
+        )));
     };
     let flags = LayoutFlags {
         legacy_faces: is_legacy_face_layout(doc).map_err(LoadError::Version)?,
@@ -651,7 +760,9 @@ pub fn load_level_data_owned(
     let mut warnings = Vec::new();
     let mut brushes = Vec::new();
     for b in brush_list {
-        let Value::Object(mut brush) = b else { continue };
+        let Value::Object(mut brush) = b else {
+            continue;
+        };
         if !brush.contains_key("id") {
             brush.insert("id", Value::Str(uuids.uuid4()));
         }
@@ -661,18 +772,28 @@ pub fn load_level_data_owned(
             Some(Value::Array(a)) => a,
             _ => Vec::new(),
         };
-        brushes.push(LoadedBrush { record: brush, io_connections: io });
+        brushes.push(LoadedBrush {
+            record: brush,
+            io_connections: io,
+        });
     }
     let mut things = Vec::new();
     for t in thing_list {
-        let t = if flags.legacy_mass { legacy_record_in_kg(&t) } else { t };
+        let t = if flags.legacy_mass {
+            legacy_record_in_kg(&t)
+        } else {
+            t
+        };
         if let Value::Object(m) = t {
             things.push(m);
         }
     }
     dedupe_loaded_ids(&mut brushes, &mut things, uuids);
 
-    let terrains: Vec<Map> = terrain_set::level_terrains(level).into_iter().cloned().collect();
+    let terrains: Vec<Map> = terrain_set::level_terrains(level)
+        .into_iter()
+        .cloned()
+        .collect();
     let visgroups = load_visgroups(doc, uuids);
     let cordon = load_cordon(doc);
 
@@ -684,7 +805,10 @@ pub fn load_level_data_owned(
             }
         }
     }
-    let created = doc.get("created").cloned().unwrap_or_else(|| Value::Str(String::new()));
+    let created = doc
+        .get("created")
+        .cloned()
+        .unwrap_or_else(|| Value::Str(String::new()));
     let logic_graph_positions = match doc.get("logic_graph") {
         None => Map::new(),
         Some(Value::Object(lg)) => match lg.get("node_positions") {
@@ -693,7 +817,10 @@ pub fn load_level_data_owned(
         },
         Some(_) => Map::new(),
     };
-    let lightmap_scene_hash = doc.get("lightmap_scene_hash").filter(|v| v.truthy()).cloned();
+    let lightmap_scene_hash = doc
+        .get("lightmap_scene_hash")
+        .filter(|v| v.truthy())
+        .cloned();
     let unknown = doc
         .iter()
         .filter(|(k, _)| !LEVEL_KEYS.contains(&k.as_str()))
@@ -717,19 +844,38 @@ pub fn load_level_data_owned(
 
 /// The top-level keys of a map this build reads and writes itself.
 const LEVEL_KEYS: [&str; 12] = [
-    "version", "mass_unit", "brushes", "things", "created", "items", "terrain_data", "additional_terrains",
-    "visgroups", "cordon", "lightmap_scene_hash", "logic_graph",
+    "version",
+    "mass_unit",
+    "brushes",
+    "things",
+    "created",
+    "items",
+    "terrain_data",
+    "additional_terrains",
+    "visgroups",
+    "cordon",
+    "lightmap_scene_hash",
+    "logic_graph",
 ];
 
 /// `_serialize_brushes` for one brush: runtime keys stripped, a non-empty
 /// I/O list written back as the record's last key.
 pub fn serialize_brush(b: &LoadedBrush) -> Map {
-    let mut copy = b.record.clone();
-    copy.retain(|k, _| !RENDERER_PRIVATE_KEYS.contains(&k) && k != "_io_connections");
+    serialize_owned(b.clone())
+}
+
+fn serialize_owned(b: LoadedBrush) -> Map {
+    let mut record = b.record;
+    // (All of them start so, and hardly any other key does.)
+    let private = |k: &str| {
+        k.starts_with(['_', 'o', 'r'])
+            && (RENDERER_PRIVATE_KEYS.contains(&k) || k == "_io_connections")
+    };
+    record.retain(|k, _| !private(k));
     if !b.io_connections.is_empty() {
-        copy.insert("io_connections", Value::Array(b.io_connections.clone()));
+        record.insert("io_connections", Value::Array(b.io_connections));
     }
-    copy
+    record
 }
 
 fn is_cutscene_temporary(thing: &Map) -> bool {
@@ -749,26 +895,60 @@ impl LoadedLevel {
     /// `now` gives the ISO timestamp (`datetime.now().isoformat(timespec=
     /// 'seconds')`) used, and kept, when the map has no `created` yet.
     pub fn to_level_data(&mut self, now: impl FnOnce() -> String) -> Map {
+        let (brushes, things) = (self.brushes.clone(), self.things.clone());
+        self.document(brushes, things, now)
+    }
+
+    /// [`LoadedLevel::to_level_data`] of a level nobody needs again: its
+    /// records move into the document.
+    pub fn into_level_data(mut self, now: impl FnOnce() -> String) -> Map {
+        let (brushes, things) = (
+            std::mem::take(&mut self.brushes),
+            std::mem::take(&mut self.things),
+        );
+        self.document(brushes, things, now)
+    }
+
+    fn document(
+        &mut self,
+        brushes: Vec<LoadedBrush>,
+        things: Vec<Map>,
+        now: impl FnOnce() -> String,
+    ) -> Map {
         let mut data = Map::new();
         data.insert("version", Value::Int(MAP_VERSION));
         data.insert(MASS_UNIT_KEY, Value::Str(MASS_UNIT_KG.into()));
-        let brushes: Vec<Value> = self.brushes.iter().map(|b| Value::Object(serialize_brush(b))).collect();
+        let brushes: Vec<Value> = brushes
+            .into_iter()
+            .map(|b| Value::Object(serialize_owned(b)))
+            .collect();
         data.insert("brushes", Value::Array(brushes));
-        let things: Vec<Value> =
-            self.things.iter().filter(|t| !is_cutscene_temporary(t)).cloned().map(Value::Object).collect();
+        let things: Vec<Value> = things
+            .into_iter()
+            .filter(|t| !is_cutscene_temporary(t))
+            .map(Value::Object)
+            .collect();
         data.insert("things", Value::Array(things));
         if !self.created.truthy() {
             self.created = Value::Str(now());
         }
         data.insert("created", self.created.clone());
         if !self.items.is_empty() {
-            let items: Map = self.items.iter().map(|(k, v)| (k.clone(), Value::Object(v.clone()))).collect();
+            let items: Map = self
+                .items
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::Object(v.clone())))
+                .collect();
             data.insert("items", Value::Object(items));
         }
         if self.terrains.first().is_some_and(|t| !t.is_empty()) {
             terrain_set::set_level_terrains(
                 &mut data,
-                self.terrains.iter().filter(|t| !t.is_empty()).cloned().map(Value::Object),
+                self.terrains
+                    .iter()
+                    .filter(|t| !t.is_empty())
+                    .cloned()
+                    .map(Value::Object),
             );
         }
         if !self.visgroups.is_empty() || self.cordon.enabled {
@@ -779,7 +959,11 @@ impl LoadedLevel {
                 }
             }
             for t in data.get("things").and_then(Value::as_array).unwrap() {
-                if let Some(id) = t.get("properties").and_then(|p| p.get("id")).filter(|v| v.truthy()) {
+                if let Some(id) = t
+                    .get("properties")
+                    .and_then(|p| p.get("id"))
+                    .filter(|v| v.truthy())
+                {
                     live.insert(pycompat::str_of(id));
                 }
             }
@@ -791,7 +975,12 @@ impl LoadedLevel {
                     m.insert("id", Value::Str(g.id.clone()));
                     m.insert("name", Value::Str(g.name.clone()));
                     m.insert("visible", Value::Bool(g.visible));
-                    let ids = g.ids.iter().filter(|i| live.contains(*i)).map(|i| Value::Str(i.clone())).collect();
+                    let ids = g
+                        .ids
+                        .iter()
+                        .filter(|i| live.contains(*i))
+                        .map(|i| Value::Str(i.clone()))
+                        .collect();
                     m.insert("ids", Value::Array(ids));
                     Value::Object(m)
                 })
@@ -799,8 +988,14 @@ impl LoadedLevel {
             data.insert("visgroups", Value::Array(groups));
             let mut c = Map::new();
             c.insert("enabled", Value::Bool(self.cordon.enabled));
-            c.insert("min", Value::Array(self.cordon.lo.iter().map(|x| Value::Float(*x)).collect()));
-            c.insert("max", Value::Array(self.cordon.hi.iter().map(|x| Value::Float(*x)).collect()));
+            c.insert(
+                "min",
+                Value::Array(self.cordon.lo.iter().map(|x| Value::Float(*x)).collect()),
+            );
+            c.insert(
+                "max",
+                Value::Array(self.cordon.hi.iter().map(|x| Value::Float(*x)).collect()),
+            );
             data.insert("cordon", Value::Object(c));
         }
         if let Some(h) = &self.lightmap_scene_hash {
@@ -808,7 +1003,10 @@ impl LoadedLevel {
         }
         if !self.logic_graph_positions.is_empty() {
             let mut lg = Map::new();
-            lg.insert("node_positions", Value::Object(self.logic_graph_positions.clone()));
+            lg.insert(
+                "node_positions",
+                Value::Object(self.logic_graph_positions.clone()),
+            );
             data.insert("logic_graph", Value::Object(lg));
         }
         for (k, v) in self.unknown.iter() {

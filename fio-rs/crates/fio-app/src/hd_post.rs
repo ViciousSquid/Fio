@@ -255,7 +255,11 @@ impl Frame {
                 (512f64.log2() - if self.probe > 0.0 { 3.0 } else { 2.0 }) as f32,
                 (fio_app::hd::REFLECTION_MAX_LOD as f64).min(levels) as f32,
             ],
-            if self.probe > 0.0 { [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0] } else { [0.0, fx.ssr_steps as f32, 1.0, 0.0] },
+            if self.probe > 0.0 {
+                [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0]
+            } else {
+                [0.0, fx.ssr_steps as f32, 1.0, 0.0]
+            },
             [indoor[0], indoor[1], indoor[2], 0.0],
             [fallback[0], fallback[1], fallback[2], 0.0],
             [thr as f32, (thr * 0.5).max(1e-3) as f32, 0.0, 0.0],
@@ -299,18 +303,18 @@ impl Frame {
 }
 
 struct Pipes {
-    ao: wgpu::RenderPipeline,
-    ao_blur: wgpu::RenderPipeline,
-    mip0: wgpu::RenderPipeline,
-    mip: wgpu::RenderPipeline,
-    resolve: wgpu::RenderPipeline,
-    bloom_down0: wgpu::RenderPipeline,
-    bloom_down: wgpu::RenderPipeline,
-    bloom_up: wgpu::RenderPipeline,
-    shafts: wgpu::RenderPipeline,
-    compose_ldr: wgpu::RenderPipeline,
-    compose_out: wgpu::RenderPipeline,
-    fxaa: wgpu::RenderPipeline,
+    ao: crate::later::RenderPipeline,
+    ao_blur: crate::later::RenderPipeline,
+    mip0: crate::later::RenderPipeline,
+    mip: crate::later::RenderPipeline,
+    resolve: crate::later::RenderPipeline,
+    bloom_down0: crate::later::RenderPipeline,
+    bloom_down: crate::later::RenderPipeline,
+    bloom_up: crate::later::RenderPipeline,
+    shafts: crate::later::RenderPipeline,
+    compose_ldr: crate::later::RenderPipeline,
+    compose_out: crate::later::RenderPipeline,
+    fxaa: crate::later::RenderPipeline,
 }
 
 /// Advanced's full-screen passes and what they share.
@@ -363,7 +367,7 @@ fn level_view(t: &wgpu::Texture, level: u32) -> wgpu::TextureView {
 
 impl Post {
     pub fn new(
-        device: &wgpu::Device,
+        device: &crate::later::Device,
         hdr_format: wgpu::TextureFormat,
         out_format: wgpu::TextureFormat,
         env: wgpu::TextureView,
@@ -435,16 +439,16 @@ impl Post {
             immediate_size: 0,
         });
         let pipe = |fs: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("full_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
@@ -985,7 +989,14 @@ mod tests {
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
-        let mut post = Post::new(&device, HDR, OUT, env, crate::hd_env::noise_texture(&device, &queue));
+        let later = crate::later::Device::new(&device);
+        let mut post = Post::new(
+            &later,
+            HDR,
+            OUT,
+            env,
+            crate::hd_env::noise_texture(&device, &queue),
+        );
         let all = Effects::new(&fio_app::hd::Look::default(), &fio_app::hd::HD_HIGH);
         let none = Effects {
             bloom: 0.0,
