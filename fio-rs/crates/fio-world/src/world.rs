@@ -65,31 +65,23 @@ pub struct World {
 /// A raw entity record taken apart into the store's columns: type, pos,
 /// properties, io_connections, and the record's own layout (key order, pos
 /// spelling, extra keys) with `properties`/`io_connections` as placeholders.
-fn split_thing_record(rec: &Map) -> (&str, DVec3, Map, Vec<Value>, Map) {
-    let kind = rec.get("type").and_then(Value::as_str).unwrap_or("");
+fn split_thing_record(mut rec: Map) -> (String, DVec3, Map, Vec<Value>, Map) {
+    let kind = rec.get("type").and_then(Value::as_str).unwrap_or("").to_string();
     let pos = rec
         .get("pos")
         .and_then(Value::as_vec3)
         .map(DVec3::from_array)
         .unwrap_or(DVec3::ZERO);
-    let props = rec
-        .get("properties")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let io = rec
-        .get("io_connections")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let shape: Map = rec
-        .iter()
-        .map(|(k, v)| match k.as_str() {
-            "properties" | "io_connections" => (k.clone(), Value::Null),
-            _ => (k.clone(), v.clone()),
-        })
-        .collect();
-    (kind, pos, props, io, shape)
+    let mut take = |key: &str| rec.get_mut(key).map(std::mem::take);
+    let props = match take("properties") {
+        Some(Value::Object(p)) => p,
+        _ => Map::new(),
+    };
+    let io = match take("io_connections") {
+        Some(Value::Array(io)) => io,
+        _ => Vec::new(),
+    };
+    (kind, pos, props, io, rec)
 }
 
 const BRUSHES: &str = "brushes";
@@ -166,7 +158,7 @@ impl World {
                         if let Some(p) = rec.get_mut("properties").and_then(Value::as_object_mut) {
                             crate::spatial::forget_streaming(p);
                         }
-                        w.add_thing_record(&rec);
+                        w.add_thing(rec);
                     }
                     w.level_extra.insert(THINGS, Value::Null);
                 }
@@ -279,7 +271,7 @@ impl World {
     /// A thing's raw record taken apart as [`World::page_out_thing`] gives
     /// it: its properties, and its layout.
     pub fn split_record(rec: &Map) -> (Map, Map) {
-        let (_, _, props, _, shape) = split_thing_record(rec);
+        let (_, _, props, _, shape) = split_thing_record(rec.clone());
         (props, shape)
     }
 
@@ -367,11 +359,16 @@ impl World {
 
     /// Add an entity from its raw map record (`type`/`pos`/`properties`/...).
     pub fn add_thing_record(&mut self, rec: &Map) -> Handle {
+        self.add_thing(rec.clone())
+    }
+
+    /// [`World::add_thing_record`] taking the record.
+    pub fn add_thing(&mut self, rec: Map) -> Handle {
         let (kind, pos, props, io, shape) = split_thing_record(rec);
         let id: Option<Box<str>> = props.get("id").and_then(Value::as_str).map(Into::into);
         let h = self
             .things
-            .push(kind, pos, props, io, shape, &mut self.thing_journal);
+            .push(&kind, pos, props, io, shape, &mut self.thing_journal);
         if let Some(id) = id {
             self.file_id(&id, ObjectRef::Thing(h));
         }
@@ -433,9 +430,9 @@ impl World {
         };
         assert!(!self.things.away[r], "the thing's record is away");
         let given = self.things.ids[r].is_empty();
-        let (kind, pos, props, io, shape) = split_thing_record(rec);
+        let (kind, pos, props, io, shape) = split_thing_record(rec.clone());
         let t = &mut self.things;
-        t.kind[r] = crate::store::type_token(kind).into();
+        t.kind[r] = crate::store::type_token(&kind).into();
         t.pos[r] = DVec3::from_array(crate::reach::into_world(pos.to_array()));
         t.props[r] = props;
         t.io[r] = io;

@@ -724,12 +724,18 @@ const LEVEL_KEYS: [&str; 12] = [
 /// `_serialize_brushes` for one brush: runtime keys stripped, a non-empty
 /// I/O list written back as the record's last key.
 pub fn serialize_brush(b: &LoadedBrush) -> Map {
-    let mut copy = b.record.clone();
-    copy.retain(|k, _| !RENDERER_PRIVATE_KEYS.contains(&k) && k != "_io_connections");
+    serialize_owned(b.clone())
+}
+
+fn serialize_owned(b: LoadedBrush) -> Map {
+    let mut record = b.record;
+    // (All of them start so, and hardly any other key does.)
+    let private = |k: &str| k.starts_with(['_', 'o', 'r']) && (RENDERER_PRIVATE_KEYS.contains(&k) || k == "_io_connections");
+    record.retain(|k, _| !private(k));
     if !b.io_connections.is_empty() {
-        copy.insert("io_connections", Value::Array(b.io_connections.clone()));
+        record.insert("io_connections", Value::Array(b.io_connections));
     }
-    copy
+    record
 }
 
 fn is_cutscene_temporary(thing: &Map) -> bool {
@@ -749,13 +755,24 @@ impl LoadedLevel {
     /// `now` gives the ISO timestamp (`datetime.now().isoformat(timespec=
     /// 'seconds')`) used, and kept, when the map has no `created` yet.
     pub fn to_level_data(&mut self, now: impl FnOnce() -> String) -> Map {
+        let (brushes, things) = (self.brushes.clone(), self.things.clone());
+        self.document(brushes, things, now)
+    }
+
+    /// [`LoadedLevel::to_level_data`] of a level nobody needs again: its
+    /// records move into the document.
+    pub fn into_level_data(mut self, now: impl FnOnce() -> String) -> Map {
+        let (brushes, things) = (std::mem::take(&mut self.brushes), std::mem::take(&mut self.things));
+        self.document(brushes, things, now)
+    }
+
+    fn document(&mut self, brushes: Vec<LoadedBrush>, things: Vec<Map>, now: impl FnOnce() -> String) -> Map {
         let mut data = Map::new();
         data.insert("version", Value::Int(MAP_VERSION));
         data.insert(MASS_UNIT_KEY, Value::Str(MASS_UNIT_KG.into()));
-        let brushes: Vec<Value> = self.brushes.iter().map(|b| Value::Object(serialize_brush(b))).collect();
+        let brushes: Vec<Value> = brushes.into_iter().map(|b| Value::Object(serialize_owned(b))).collect();
         data.insert("brushes", Value::Array(brushes));
-        let things: Vec<Value> =
-            self.things.iter().filter(|t| !is_cutscene_temporary(t)).cloned().map(Value::Object).collect();
+        let things: Vec<Value> = things.into_iter().filter(|t| !is_cutscene_temporary(t)).map(Value::Object).collect();
         data.insert("things", Value::Array(things));
         if !self.created.truthy() {
             self.created = Value::Str(now());
