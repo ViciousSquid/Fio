@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 use fio_app::atmosphere::Atmosphere;
 use fio_app::hd::{Look, Sky, PANORAMA_SKY_GAIN, TYPICAL_ALBEDO};
+use fio_app::scene::Scene;
 use fio_app::shadow_maps::Caster;
 use fio_app::skylight::{self, Grid};
 
@@ -116,20 +117,15 @@ pub struct HdEnv {
     env_key: Option<EnvKey>,
     /// The volume's grid and what it was built from; when.
     grid: Option<Grid>,
-    /// (The casters themselves and not their addresses, which a new one
-    /// could be given again.)
-    vol_key: Option<(Grid, Vec<Arc<Caster>>)>,
+    /// (The casters by `Scene::standing_version`.)
+    vol_key: Option<(Grid, u64)>,
     vol_built: f64,
     /// The casters' bounds the grid was laid over (`grid_for`).
     vol_box: Option<([f64; 3], [f64; 3])>,
     /// A rebuild waits for the interval, or is being worked out.
     pub pending: bool,
     /// The next volume, worked out on a thread, and what it is made from.
-    making: Option<(
-        std::sync::mpsc::Receiver<Vec<[f32; 2]>>,
-        Grid,
-        Vec<Arc<Caster>>,
-    )>,
+    making: Option<(std::sync::mpsc::Receiver<Vec<[f32; 2]>>, Grid, u64)>,
     /// `_env_ambient` (sky, horizon, ground), `_env_ground`.
     ambient: [[f64; 3]; 3],
     ground: [f64; 3],
@@ -505,15 +501,15 @@ impl HdEnv {
         }
     }
 
-    /// The sky light volume (`_env_sky_light`). `casters`: the standing
-    /// shadow casters. Returns whether the volume's texture was made again
-    /// (the light group must be).
-    pub fn sync_volume<'a>(
+    /// The sky light volume (`_env_sky_light`), of the scene's standing
+    /// shadow casters: gone over only when it is to be worked out. Returns
+    /// whether the volume's texture was made again (the light group must be).
+    pub fn sync_volume(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         sky: Sky,
-        casters: impl Iterator<Item = &'a Arc<Caster>>,
+        scene: &mut Scene,
         camera: [f64; 3],
         now: f64,
     ) -> bool {
@@ -524,38 +520,24 @@ impl HdEnv {
             self.vol_key = None;
             return false;
         }
-        let casters: Vec<&Arc<Caster>> = casters.collect();
-        if casters.is_empty() {
+        let (low, high) = scene.standing_box();
+        let (low, high) = (low.map(f64::from), high.map(f64::from));
+        if low[0] > high[0] {
             if self.grid.take().is_some() {
                 self.version += 1;
             }
             return false;
         }
-        let mut low = [f64::INFINITY; 3];
-        let mut high = [f64::NEG_INFINITY; 3];
-        for c in &casters {
-            for a in 0..3 {
-                low[a] = low[a].min(f64::from(c.lo[a]));
-                high[a] = high[a].max(f64::from(c.hi[a]));
-            }
-        }
         let grid = skylight::grid_for(low.map(f64::floor), high.map(f64::ceil), Some(camera));
-        let same = |k: &[Arc<Caster>]| {
-            k.len() == casters.len() && k.iter().zip(&casters).all(|(a, b)| Arc::ptr_eq(a, b))
-        };
-        if self
-            .vol_key
-            .as_ref()
-            .is_some_and(|(g, k)| *g == grid && same(k))
-        {
+        let of = scene.standing_version();
+        if self.vol_key == Some((grid, of)) {
             self.pending = false;
             self.making = None;
             return false;
         }
         self.vol_box = Some((low, high));
-        let own: Vec<Arc<Caster>> = casters.into_iter().cloned().collect();
-        let ids = own.clone();
-        let work = move || {
+        let own = || -> Vec<Arc<Caster>> { scene.standing_shadow_casters().cloned().collect() };
+        let work = move |own: Vec<Arc<Caster>>| {
             let solids: Vec<skylight::Solid> =
                 own.iter().filter_map(|c| skylight::solid_of(c)).collect();
             let solid = skylight::voxelise(&solids, &grid);
@@ -568,7 +550,7 @@ impl HdEnv {
         let serves = self
             .grid
             .is_some_and(|g| g.follows == grid.follows && (!g.follows || inside(&g, camera)));
-        let (grid, ids, texels) = if serves {
+        let (grid, of, texels) = if serves {
             let done = self
                 .making
                 .as_ref()
@@ -584,17 +566,18 @@ impl HdEnv {
                     self.pending = true;
                     if now - self.vol_built >= SKY_LIGHT_INTERVAL {
                         let (tx, rx) = std::sync::mpsc::channel();
+                        let own = own();
                         std::thread::spawn(move || {
-                            let _ = tx.send(work());
+                            let _ = tx.send(work(own));
                         });
-                        self.making = Some((rx, grid, ids));
+                        self.making = Some((rx, grid, of));
                     }
                     return false;
                 }
             }
         } else {
             self.making = None;
-            (grid, ids, work())
+            (grid, of, work(own()))
         };
         // Looked at once more: what it was made from may have changed since.
         self.pending = serves;
@@ -603,7 +586,7 @@ impl HdEnv {
         write_volume(queue, &tex, size, &texels);
         self.vol_view = tex.create_view(&Default::default());
         self.grid = Some(grid);
-        self.vol_key = Some((grid, ids));
+        self.vol_key = Some((grid, of));
         self.vol_built = now;
         self.bind_version += 1;
         self.version += 1;
@@ -626,7 +609,7 @@ impl HdEnv {
     pub fn openness(
         &mut self,
         sky: Sky,
-        boxes: impl FnOnce() -> Vec<([f64; 3], [f64; 3])>,
+        boxes: &[([f64; 3], [f64; 3])],
         camera: [f64; 3],
         now: f64,
     ) -> f64 {
@@ -638,7 +621,8 @@ impl HdEnv {
             self.openness_frame = 0;
             if self.openness_at != Some(camera) || self.openness.is_none() {
                 self.openness_at = Some(camera);
-                self.openness_target = skylight::sky_share(&boxes(), camera);
+                fio_prof::count::rows(boxes.len());
+                self.openness_target = skylight::sky_share(boxes, camera);
             }
         }
         match (self.openness, self.openness_time) {

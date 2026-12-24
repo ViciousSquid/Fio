@@ -23,6 +23,7 @@ use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
 use fio_sim::play_camera::Body;
 use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::rowlog::RowLog;
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
 use std::collections::HashSet;
@@ -392,6 +393,25 @@ impl Pools {
     }
 }
 
+/// A box: its low corner, its high one.
+pub type Aabb32 = ([f32; 3], [f32; 3]);
+
+/// The box about both.
+fn around(a: Aabb32, b: Aabb32) -> Aabb32 {
+    (
+        std::array::from_fn(|i| a.0[i].min(b.0[i])),
+        std::array::from_fn(|i| a.1[i].max(b.1[i])),
+    )
+}
+
+/// What others are told of a brush: whether it is drawn, stands still for
+/// good, and its shadow caster.
+struct Told {
+    drawn: bool,
+    standing: bool,
+    caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Key {
     Brush(u32),
@@ -564,6 +584,14 @@ pub struct Scene {
     /// runtime transforms), and the (runtime generation, scene generation)
     /// they were last posed at ([`Scene::sync_brush_poses`]).
     posed: HashSet<u32>,
+    /// The brush slots whose shadow caster came, went or changed
+    /// ([`Scene::caster_changes`]); the box about those that stand still
+    /// (`None`: to be worked out again) and a version that moves with them.
+    casters: RowLog,
+    standing_box: Option<Aabb32>,
+    standing_version: u64,
+    /// The hidden brushes that keep the item they showed (`Item::shown`).
+    kept: std::collections::BTreeSet<u32>,
     pose_seen: Option<(Option<u64>, u64)>,
 }
 
@@ -673,6 +701,10 @@ impl Scene {
             tags: Vec::new(),
             labels_gen: None,
             posed: HashSet::new(),
+            casters: Default::default(),
+            standing_box: None,
+            standing_version: 0,
+            kept: Default::default(),
             pose_seen: None,
         };
         scene.count_afresh();
@@ -728,9 +760,11 @@ impl Scene {
             &mut self.caustics.version,
             &mut self.tools.shapes.version,
             &mut self.edges.version,
+            &mut self.standing_version,
         ] {
             *version = at;
         }
+        self.casters.count_from(at);
     }
 
     /// What the settings ask of the 3D view: whether a selected brush is
@@ -847,6 +881,11 @@ impl Scene {
                 }
                 it.filtered = f;
                 self.pools.write(it);
+                if brush {
+                    self.casters.note(slot as u32);
+                    self.standing_version += u64::from(it.home.is_none());
+                    self.standing_box = None;
+                }
                 let h = fio_world::Handle {
                     slot: slot as u32,
                     gen: it.gen,
@@ -919,6 +958,7 @@ impl Scene {
             self.edges.stop(world);
         }
         self.rebuilt_last = 0;
+        self.casters.begin(self.brushes.len());
         // (object, geometry changed): journal rows re-derive; selection
         // flips only re-tint.
         let mut touched: Vec<(Key, bool)> = Vec::new();
@@ -1041,35 +1081,30 @@ impl Scene {
         }
         if world.away() > 0 {
             // What is on the disk is parked far away: its geometry goes too.
-            fio_prof::count::rows(self.brushes.len());
-            for (slot, it) in self.brushes.iter_mut().enumerate() {
-                if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
-                    let row = world.brushes.slot_row(slot as u32);
-                    if row.is_none_or(|r| world.brushes.is_away(r)) {
-                        it.shown = None;
-                    }
+            fio_prof::count::rows(self.kept.len());
+            let brushes = &mut self.brushes;
+            self.kept.retain(|&slot| {
+                let row = world.brushes.slot_row(slot);
+                let away = row.is_none_or(|r| world.brushes.is_away(r));
+                if let (true, Some(it)) = (away, &mut brushes[slot as usize]) {
+                    it.shown = None;
                 }
-            }
+                !away
+            });
         }
         self.rebuilt_total += self.rebuilt_last;
         self.tidy();
-        self.recount();
         self.generation += 1;
         true
     }
 
-    fn recount(&mut self) {
-        fio_prof::count::rows(self.brushes.len());
-        self.brushes_drawn = self
-            .brushes
-            .iter()
-            .flatten()
-            .filter(|i| !i.tris.is_empty() && !i.parked)
-            .count();
-    }
-
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
         self.epoch += 1;
+        self.casters.all();
+        self.standing_version += 1;
+        self.standing_box = None;
+        self.kept.clear();
+        self.brushes_drawn = 0;
         self.posed.clear();
         self.mirror_slots.clear();
         self.brushes.clear();
@@ -1120,7 +1155,6 @@ impl Scene {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
         self.rebuilt_total += self.rebuilt_last;
-        self.recount();
     }
 
     /// The items of the brushes in `rows`, each derived from its own record,
@@ -1204,8 +1238,102 @@ impl Scene {
     }
 
     /// `update`, with the brush's item already derived (`rebuild_all`
-    /// derives them on every core).
+    /// derives them on every core); and what is told of the brush besides its
+    /// pools.
     fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
+        let Key::Brush(slot) = k else {
+            return self.write_item(world, k, geometry, pre);
+        };
+        let was = self.told_of(slot);
+        self.write_item(world, k, geometry, pre);
+        let now = self.told_of(slot);
+        self.brushes_drawn += usize::from(now.drawn);
+        self.brushes_drawn -= usize::from(was.drawn);
+        self.tell_caster(slot, was, now);
+        let item = self.brushes.get(slot as usize).and_then(Option::as_ref);
+        if item.is_some_and(|it| it.shown.is_some()) {
+            self.kept.insert(slot);
+        } else {
+            self.kept.remove(&slot);
+        }
+    }
+
+    fn told_of(&self, slot: u32) -> Told {
+        let it = self.brushes.get(slot as usize).and_then(Option::as_ref);
+        Told {
+            drawn: it.is_some_and(|it| !it.tris.is_empty() && !it.parked),
+            standing: it.is_some_and(|it| it.home.is_none()),
+            caster: self.caster(slot).cloned(),
+        }
+    }
+
+    /// Note the caster of `slot`, if it is another; and what that makes of
+    /// the box about those that stand still.
+    fn tell_caster(&mut self, slot: u32, was: Told, now: Told) {
+        use std::sync::Arc;
+        let same = match (&was.caster, &now.caster) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) && was.standing == now.standing,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.casters.note(slot);
+        let of = |t: &Told| {
+            let c = t.caster.as_ref().filter(|_| t.standing)?;
+            Some((c.lo, c.hi))
+        };
+        let (gone, come) = (of(&was), of(&now));
+        self.standing_version += u64::from(gone.is_some() || come.is_some());
+        let Some(all) = self.standing_box.as_mut() else {
+            return;
+        };
+        // One that reached the edge leaves it to be found again.
+        let edge = |b: &Aabb32| (0..3).any(|a| b.0[a] <= all.0[a] || b.1[a] >= all.1[a]);
+        if gone.as_ref().is_some_and(edge) {
+            self.standing_box = None;
+        } else if let Some(b) = come {
+            *all = around(*all, b);
+        }
+    }
+
+    /// The caster of the brush in `slot`, where it is now: `None` when it
+    /// casts no shadow or is not drawn.
+    pub fn caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        if it.filtered || it.parked {
+            return None;
+        }
+        it.posed_caster.as_ref().or(it.caster.as_ref())
+    }
+
+    /// Moves when a brush's caster comes, goes or changes, and which slots'
+    /// have since `version` (`None`: look at every one).
+    pub fn casters_version(&self) -> u64 {
+        self.casters.version()
+    }
+
+    pub fn caster_changes(&self, version: u64) -> Option<&[u32]> {
+        self.casters.since(version)
+    }
+
+    /// Moves when a caster that stands still does; and the box about them
+    /// all (low corner above the high one: there are none).
+    pub fn standing_version(&self) -> u64 {
+        self.standing_version
+    }
+
+    pub fn standing_box(&mut self) -> Aabb32 {
+        if self.standing_box.is_none() {
+            let none = ([f32::MAX; 3], [f32::MIN; 3]);
+            let all = self.standing_shadow_casters();
+            self.standing_box = Some(all.fold(none, |b, c| around(b, (c.lo, c.hi))));
+        }
+        self.standing_box.expect("made above")
+    }
+
+    fn write_item(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
         let live = match k {
             Key::Brush(s) => world
                 .brushes
@@ -1963,6 +2091,7 @@ impl Scene {
                 if self.posed.remove(&slot) {
                     // Back where it was authored.
                     it.posed_caster = None;
+                    self.casters.note(slot);
                     self.pools.write(it);
                     wrote = true;
                 }
@@ -1992,6 +2121,7 @@ impl Scene {
                 .caster
                 .as_ref()
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
+            self.casters.note(slot);
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             it.posed_at = Some(rt);
@@ -2046,16 +2176,7 @@ impl Scene {
         &self,
     ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
         fio_prof::count::rows(self.brushes.len());
-        self.brushes.iter().enumerate().filter_map(|(slot, it)| {
-            let it = it.as_ref()?;
-            if it.filtered || it.parked {
-                return None;
-            }
-            Some((
-                slot as u32,
-                it.posed_caster.as_ref().or(it.caster.as_ref())?,
-            ))
-        })
+        (0..self.brushes.len() as u32).filter_map(|slot| Some((slot, self.caster(slot)?)))
     }
 
     /// [`Scene::shadow_casters`] that Play never moves (`_env_split_casters`'

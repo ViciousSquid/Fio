@@ -39,7 +39,10 @@ pub struct Shadows {
     default_size: u32,
     pool: CasterPool,
     pool_buf: wgpu::Buffer,
-    /// What the pool and the lights were last taken at.
+    /// The models' casters, apart: the sun takes the brushes' whole.
+    models: CasterPool,
+    model_buf: wgpu::Buffer,
+    /// What the pools and the lights were last taken at.
     scene_seen: Option<u64>,
     entities_seen: Option<u64>,
     lights_seen: Option<u64>,
@@ -50,11 +53,11 @@ pub struct Shadows {
     /// The view key's part: moves when what the maps hold may have.
     version: u64,
     owners: SlotOwners,
-    /// What each slot's map holds, and what it was found from (the pool's
-    /// version, the light, the size): a slot whose inputs stand is not
+    /// What each slot's map holds, and what it was found from (the pools'
+    /// versions, the light, the size): a slot whose inputs stand is not
     /// looked at again.
     drawn: [Option<Drawn>; MAX_SHADOW_LIGHTS],
-    reach: [Option<(u64, [u32; 4], u32)>; MAX_SHADOW_LIGHTS],
+    reach: [Option<([u64; 2], [u32; 4], u32)>; MAX_SHADOW_LIGHTS],
     array: wgpu::Texture,
     array_size: u32,
     array_slots: u32,
@@ -266,6 +269,8 @@ impl Shadows {
             default_size: sm::SHADOW_MAP_SIZE,
             pool: CasterPool::default(),
             pool_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
+            models: CasterPool::default(),
+            model_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
             scene_seen: None,
             entities_seen: None,
             lights_seen: None,
@@ -364,38 +369,42 @@ impl Shadows {
         true
     }
 
-    fn upload_pool(&mut self) -> usize {
-        let need = (self.pool.data.len() * 12) as u64;
-        if need > self.pool_buf.size() {
-            self.pool_buf = buffer(
-                &self.device,
-                "shadow casters",
-                need.next_power_of_two(),
-                wgpu::BufferUsages::VERTEX,
-            );
-            self.pool.upload_all();
-        }
-        let uploads = self.pool.take_uploads();
-        let data: &[u8] = bytemuck::cast_slice(&self.pool.data);
-        match uploads {
-            None => 0,
-            Some(r) if r.is_empty() => {
-                if !data.is_empty() {
-                    self.queue.write_buffer(&self.pool_buf, 0, data);
-                }
-                data.len()
+    fn upload_pools(&mut self) -> usize {
+        let mut n = 0;
+        for (pool, buf) in [
+            (&mut self.pool, &mut self.pool_buf),
+            (&mut self.models, &mut self.model_buf),
+        ] {
+            let need = (pool.data.len() * 12) as u64;
+            if need > buf.size() {
+                *buf = buffer(
+                    &self.device,
+                    "shadow casters",
+                    need.next_power_of_two(),
+                    wgpu::BufferUsages::VERTEX,
+                );
+                pool.upload_all();
             }
-            Some(ranges) => {
-                let mut n = 0;
-                for r in ranges {
-                    let b = &data[r.start * 12..r.end * 12];
-                    self.queue
-                        .write_buffer(&self.pool_buf, (r.start * 12) as u64, b);
-                    n += b.len();
+            let uploads = pool.take_uploads();
+            let data: &[u8] = bytemuck::cast_slice(&pool.data);
+            match uploads {
+                None => {}
+                Some(r) if r.is_empty() => {
+                    if !data.is_empty() {
+                        self.queue.write_buffer(buf, 0, data);
+                    }
+                    n += data.len();
                 }
-                n
+                Some(ranges) => {
+                    for r in ranges {
+                        let b = &data[r.start * 12..r.end * 12];
+                        self.queue.write_buffer(buf, (r.start * 12) as u64, b);
+                        n += b.len();
+                    }
+                }
             }
         }
+        n
     }
 }
 
@@ -419,9 +428,9 @@ struct Job {
     light: ShadowLight,
     size: u32,
     faces: [bool; 6],
-    /// Its draws in the frame's indirect buffer: first and count.
-    first: u32,
-    count: u32,
+    /// Its draws in the frame's indirect buffer, the brushes' and the
+    /// models': first and count.
+    draws: [(u32, u32); 2],
 }
 
 impl ScenePass for Shadows {
@@ -446,10 +455,8 @@ impl ScenePass for Shadows {
             self.lights_seen = Some(scene.lights_version);
             self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
             let mut packed = 0;
-            fio_prof::count::rows(scene.lights.len());
             self.lights.clear();
-            for (slot, row) in scene.lights.iter().enumerate() {
-                let Some(row) = row else { continue };
+            for (slot, row) in scene.lit() {
                 let k = sm::packed_place(packed, &self.fx_seen, slot);
                 packed += 1;
                 let Some(filter) = scene.light_shadows.get(slot).copied().flatten() else {
@@ -466,55 +473,50 @@ impl ScenePass for Shadows {
             self.version += 1;
         }
         let sun = self.sun.want.is_some();
-        if sun && self.sun_box_seen != Some(scene.generation) {
+        if sun && self.sun_box_seen != Some(scene.standing_version()) {
             // The box the map frames: the casters that stand still, whole
             // units (`_env_caster_box`).
-            self.sun_box_seen = Some(scene.generation);
-            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-            for c in scene.standing_shadow_casters() {
-                for i in 0..3 {
-                    lo[i] = lo[i].min(c.lo[i] as f64);
-                    hi[i] = hi[i].max(c.hi[i] as f64);
-                }
-            }
+            self.sun_box_seen = Some(scene.standing_version());
+            let (lo, hi) = s.scene.standing_box();
+            let (lo, hi) = (lo.map(f64::from), hi.map(f64::from));
             self.sun.frame_box = (lo[0] <= hi[0]).then(|| (lo.map(f64::floor), hi.map(f64::ceil)));
         }
         if !self.enabled || (self.lights.is_empty() && !sun) {
             return;
         }
-        let before = self.pool.version;
-        if self.scene_seen != Some(scene.generation) {
-            self.scene_seen = Some(scene.generation);
-            self.pool.sync_brushes(scene.shadow_casters());
+        let scene = &*s.scene;
+        let before = (self.pool.version, self.models.version);
+        // The casters that changed since the last look; every one where that
+        // cannot be told.
+        match self.scene_seen.and_then(|v| scene.caster_changes(v)) {
+            Some(slots) => {
+                fio_prof::count::rows(slots.len());
+                let now = slots.iter().map(|&slot| (slot, scene.caster(slot)));
+                self.pool.patch_brushes(now);
+            }
+            None => self.pool.sync_brushes(scene.shadow_casters()),
         }
+        self.scene_seen = Some(scene.casters_version());
         let t = &scene.entities;
-        if self.entities_seen != Some(t.version()) {
-            self.entities_seen = Some(t.version());
-            use fio_sim::entity_rows::ENT_MONSTER;
-            fio_prof::count::rows(t.count());
-            self.pool.sync_models((0..t.count()).filter_map(|slot| {
-                let bits = t.class_bits(slot);
-                sm::is_model_caster(bits, t.hidden(slot)).then(|| {
-                    // The marker box the 3D view draws for it (scene::thing_half).
-                    let half = if bits & ENT_MONSTER != 0 {
-                        [25.0, 50.0, 25.0]
-                    } else {
-                        [8.0; 3]
-                    };
-                    (
-                        slot as u32,
-                        t.pos(slot),
-                        t.model_recipe_id(slot),
-                        t.model_base_matrix(slot),
-                        half,
-                    )
-                })
-            }));
+        match self.entities_seen.and_then(|v| t.changes_since(v)) {
+            Some(rows) => {
+                fio_prof::count::rows(rows.len());
+                let now = rows
+                    .iter()
+                    .map(|&row| (row, sm::model_caster(t, row as usize)));
+                self.models.patch_models(now);
+            }
+            None => {
+                fio_prof::count::rows(t.count());
+                let all = (0..t.count()).filter_map(|row| sm::model_caster(t, row));
+                self.models.sync_models(all);
+            }
         }
-        if self.pool.version != before {
+        self.entities_seen = Some(t.version());
+        if (self.pool.version, self.models.version) != before {
             self.version += 1;
         }
-        s.uploaded += self.upload_pool();
+        s.uploaded += self.upload_pools();
     }
 
     fn key(&self) -> u64 {
@@ -595,16 +597,18 @@ impl ScenePass for Shadows {
                 l.pos[2].to_bits(),
                 l.radius.to_bits(),
             ];
-            let inputs = (self.pool.version, bits, size);
+            let inputs = ([self.pool.version, self.models.version], bits, size);
             if self.drawn[s].is_some() && self.reach[s] == Some(inputs) {
                 continue;
             }
             self.reach[s] = Some(inputs);
             let reach = l.far() as f64;
-            let casters = self
-                .pool
-                .in_reach([0, 1, 2].map(|a| l.pos[a] as f64), reach);
-            let next = Drawn::of(&self.pool, &l, size, &casters);
+            let pools = [&self.pool, &self.models];
+            let casters = pools.map(|p| p.in_reach([0, 1, 2].map(|a| l.pos[a] as f64), reach));
+            // (By key: every model's is after every brush's.)
+            let mut next = Drawn::of(pools[0], &l, size, &casters[0]);
+            let models = Drawn::of(pools[1], &l, size, &casters[1]);
+            next.casters.extend(models.casters);
             let faces = match &self.drawn[s] {
                 None => [true; 6],
                 Some(d) => d.faces_to(&next, &l),
@@ -613,18 +617,20 @@ impl ScenePass for Shadows {
             if !faces.contains(&true) {
                 continue;
             }
-            let runs = self.pool.runs(&casters);
-            let first = (args.len() / 4) as u32;
-            for r in &runs {
-                args.extend([r.end - r.start, 1, r.start, 0]);
-            }
+            let draws = [0, 1].map(|k| {
+                let runs = pools[k].runs(&casters[k]);
+                let first = (args.len() / 4) as u32;
+                for r in &runs {
+                    args.extend([r.end - r.start, 1, r.start, 0]);
+                }
+                (first, runs.len() as u32)
+            });
             jobs.push(Job {
                 slot: s,
                 light: l,
                 size,
                 faces,
-                first,
-                count: runs.len() as u32,
+                draws,
             });
         }
         if jobs.is_empty() {
@@ -675,7 +681,7 @@ impl ScenePass for Shadows {
                     }),
                     ..Default::default()
                 });
-                if job.count == 0 {
+                if job.draws == [0, 1].map(|k| (job.draws[k].0, 0)) {
                     continue;
                 }
                 pass.set_viewport(0.0, 0.0, job.size as f32, job.size as f32, 0.0, 1.0);
@@ -686,8 +692,14 @@ impl ScenePass for Shadows {
                     &self.face_bind,
                     &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32],
                 );
-                pass.set_vertex_buffer(0, self.pool_buf.slice(..));
-                pass.multi_draw_indirect(&self.args_buf, job.first as u64 * 16, job.count);
+                for (buf, (first, count)) in
+                    [&self.pool_buf, &self.model_buf].into_iter().zip(job.draws)
+                {
+                    if count > 0 {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.multi_draw_indirect(&self.args_buf, first as u64 * 16, count);
+                    }
+                }
             }
         }
     }

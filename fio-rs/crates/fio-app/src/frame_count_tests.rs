@@ -26,8 +26,6 @@ const UNMENDED: &[(&str, &str, &str)] = &[
     ("placed decals", "", "as it was found"),
     ("portals", "", "as it was found"),
     ("probes", "", "as it was found"),
-    ("scene", "", "as it was found"),
-    ("shadow maps", "", "as it was found"),
     ("sky light", "", "as it was found"),
     ("uploads and lights", "", "as it was found"),
     (

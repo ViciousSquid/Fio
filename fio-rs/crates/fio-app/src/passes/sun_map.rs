@@ -265,15 +265,6 @@ impl SunMap {
         self.version += 1;
         self.queue
             .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
-        // A model's entry in the pool is its marker box (the lamps' maps);
-        // the sun takes its mesh instead.
-        fio_prof::count::rows(pool.entries.len());
-        let brushes: Vec<_> = pool
-            .entries
-            .iter()
-            .filter(|(_, e)| !e.model)
-            .map(|(k, _)| *k)
-            .collect();
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
@@ -287,15 +278,14 @@ impl SunMap {
             }),
             ..Default::default()
         });
-        if pool.data.is_empty() || brushes.is_empty() {
+        if pool.entries.is_empty() {
             return true;
         }
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, pool_buf.slice(..));
         pass.set_pipeline(&self.brush_pipe);
-        for r in pool.runs(&brushes) {
-            pass.draw(r, 0..1);
-        }
+        // (All of it, the retired spans too: they are triangles of nothing.)
+        pass.draw(0..pool.data.len() as u32, 0..1);
         true
     }
 

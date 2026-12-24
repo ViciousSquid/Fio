@@ -1397,7 +1397,7 @@ pub struct Gfx {
     hd_env: crate::hd_env::HdEnv,
     hd_outdoor_exposure: f64,
     hd_sky: fio_app::hd::Sky,
-    caster_boxes: Vec<([f64; 3], [f64; 3])>,
+    caster_boxes: fio_app::shadow_maps::CasterBoxes,
     env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
@@ -2488,7 +2488,7 @@ impl Gfx {
             cookies,
             hd_outdoor_exposure: 1.0,
             hd_sky: Default::default(),
-            caster_boxes: Vec::new(),
+            caster_boxes: Default::default(),
             env_scene_seen: None,
             last_cam: [0.0; 3],
             look: Default::default(),
@@ -2865,19 +2865,19 @@ impl Gfx {
     /// Advanced's environment (hd_env.rs): the map and ambient of this
     /// frame's sky, every caster's box (the openness) and the sky light
     /// volume when the scene or the sky changed.
-    fn sync_env(&mut self, scene: &Scene) {
+    fn sync_env(&mut self, scene: &mut Scene) {
         let _stage = fio_prof::count::stage("sky light");
         self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
         let ambient = self.fog.ambient.map(f64::from);
         self.hd_env.sync_map(&self.device, &self.queue, self.sky_time, self.last_cam, &self.look, &scene.sky, ambient);
-        let key = (scene.generation, self.hd_sky);
+        self.caster_boxes.follow(scene);
+        let key = (scene.standing_version(), self.hd_sky);
         let fresh = self.env_scene_seen != Some(key);
         if fresh {
             self.env_scene_seen = Some(key);
-            self.caster_boxes = scene.shadow_casters().map(|(_, c)| (c.lo.map(f64::from), c.hi.map(f64::from))).collect();
         }
         if (fresh || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
-            && self.hd_env.sync_volume(&self.device, &self.queue, self.hd_sky, scene.standing_shadow_casters(), self.last_cam, self.clock)
+            && self.hd_env.sync_volume(&self.device, &self.queue, self.hd_sky, scene, self.last_cam, self.clock)
         {
             self.rebind_lights();
         }
@@ -2893,11 +2893,7 @@ impl Gfx {
         let base = if self.hd_sky == fio_app::hd::Sky::None {
             self.hd_base_exposure
         } else {
-            let boxes = &self.caster_boxes;
-            let boxes = || {
-                fio_prof::count::rows(boxes.len());
-                boxes.clone()
-            };
+            let boxes = &self.caster_boxes.boxes;
             let open = self.hd_env.openness(self.hd_sky, boxes, eye, self.clock);
             fio_app::hd::open_exposure(self.hd_base_exposure, self.hd_outdoor_exposure, open)
         };

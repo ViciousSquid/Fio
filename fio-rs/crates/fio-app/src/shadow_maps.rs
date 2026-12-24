@@ -24,6 +24,7 @@
 //!   object, rewritten in place when an object changes (as the scene's
 //!   pools are); a light's map draws the spans of the casters in its reach.
 
+use crate::cells::{cell_of, Cell, Cells, SIDE};
 use fio_json::{Map, Value};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -466,6 +467,8 @@ pub struct Entry {
     pub start: u32,
     pub len: u32,
     cap: u32,
+    /// Where it is filed ([`CasterPool::in_reach`]; `None`: with the wide).
+    cell: Option<Cell>,
     /// What it was made from: a brush's caster, a model's pose.
     source: Source,
 }
@@ -492,12 +495,93 @@ impl PartialEq for Source {
 /// A caster's key: a brush slot, or a model's thing slot with the high bit.
 pub type CasterKey = u64;
 pub const MODEL_KEY: u64 = 1 << 32;
+/// A model caster: its thing slot, where it stands, its recipe, its base
+/// matrix and its marker box's half.
+pub type ModelCaster = (u32, [f64; 3], i32, [f32; 16], [f64; 3]);
+
+/// The caster of the entity table's row `row`, if it is one.
+pub fn model_caster(t: &fio_sim::entity_table::EntityTable, row: usize) -> Option<ModelCaster> {
+    let bits = t.class_bits(row);
+    is_model_caster(bits, t.hidden(row)).then(|| {
+        // The marker box the 3D view draws for it (scene::thing_half).
+        let half = match bits & fio_sim::entity_rows::ENT_MONSTER {
+            0 => [8.0; 3],
+            _ => [25.0, 50.0, 25.0],
+        };
+        let matrix = t.model_base_matrix(row);
+        (row as u32, t.pos(row), t.model_recipe_id(row), matrix, half)
+    })
+}
+
+/// The boxes of every brush caster, on end (Advanced's openness reads them
+/// all), patched as the scene's change.
+#[derive(Default)]
+pub struct CasterBoxes {
+    pub boxes: Vec<([f64; 3], [f64; 3])>,
+    /// The brush slot of each, and where each slot's is (`u32::MAX`: none).
+    slots: Vec<u32>,
+    at: Vec<u32>,
+    seen: Option<u64>,
+}
+
+impl CasterBoxes {
+    pub fn follow(&mut self, scene: &crate::scene::Scene) {
+        let changes = self.seen.and_then(|v| scene.caster_changes(v));
+        self.seen = Some(scene.casters_version());
+        match changes {
+            Some(slots) => {
+                fio_prof::count::rows(slots.len());
+                for &slot in slots {
+                    self.set(slot, scene.caster(slot).map(|c| (c.lo, c.hi)));
+                }
+            }
+            None => {
+                self.boxes.clear();
+                self.slots.clear();
+                self.at.clear();
+                for (slot, c) in scene.shadow_casters() {
+                    self.set(slot, Some((c.lo, c.hi)));
+                }
+            }
+        }
+    }
+
+    fn set(&mut self, slot: u32, now: Option<([f32; 3], [f32; 3])>) {
+        let s = slot as usize;
+        if self.at.len() <= s {
+            self.at.resize(s + 1, u32::MAX);
+        }
+        let now = now.map(|(lo, hi)| (lo.map(f64::from), hi.map(f64::from)));
+        match (self.at[s], now) {
+            (u32::MAX, None) => {}
+            (u32::MAX, Some(b)) => {
+                self.at[s] = self.boxes.len() as u32;
+                self.boxes.push(b);
+                self.slots.push(slot);
+            }
+            (at, Some(b)) => self.boxes[at as usize] = b,
+            (at, None) => {
+                self.boxes.swap_remove(at as usize);
+                self.slots.swap_remove(at as usize);
+                if let Some(&moved) = self.slots.get(at as usize) {
+                    self.at[moved as usize] = at;
+                }
+                self.at[s] = u32::MAX;
+            }
+        }
+    }
+}
 
 /// Every caster's triangles in one array, by object (see the module docs).
+/// The brushes' and the models' are a pool each.
 #[derive(Default)]
 pub struct CasterPool {
     pub data: Vec<[f32; 3]>,
     pub entries: HashMap<CasterKey, Entry>,
+    /// The casters by the square their centre is in; those wider than one
+    /// apart.
+    cells: Cells<CasterKey>,
+    wide: Vec<CasterKey>,
     /// Bumped when any entry comes, goes or changes.
     pub version: u64,
     stamps: u64,
@@ -523,6 +607,14 @@ impl CasterPool {
         self.stamps += 1;
         let stamp = self.stamps;
         let old = self.entries.remove(&key);
+        if let Some(e) = &old {
+            self.unfile(key, e.cell);
+        }
+        let cell = (half <= SIDE).then(|| cell_of(center[0], center[2]));
+        match cell {
+            Some(c) => self.cells.insert(c, key),
+            None => self.wide.push(key),
+        }
         let (start, cap) = match old {
             Some(e) if n <= e.cap => (e.start, e.cap),
             old => {
@@ -552,6 +644,7 @@ impl CasterPool {
                 start,
                 len: n,
                 cap,
+                cell,
                 source,
             },
         );
@@ -567,8 +660,16 @@ impl CasterPool {
         }
     }
 
+    fn unfile(&mut self, key: CasterKey, cell: Option<Cell>) {
+        match cell {
+            Some(c) => self.cells.remove(c, key),
+            None => self.wide.retain(|k| *k != key),
+        }
+    }
+
     fn remove(&mut self, key: CasterKey) {
         if let Some(e) = self.entries.remove(&key) {
+            self.unfile(key, e.cell);
             self.retire(e.start, e.cap);
             self.version += 1;
         }
@@ -579,53 +680,77 @@ impl CasterPool {
     pub fn sync_brushes<'a>(&mut self, casters: impl Iterator<Item = (u32, &'a Arc<Caster>)>) {
         self.seen.clear();
         for (slot, c) in casters {
-            let key = slot as u64;
-            self.seen.push(key);
-            let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
-            if self.entries.get(&key).is_some_and(held) {
-                continue;
-            }
-            self.place(
-                key,
-                c.center,
-                c.reach,
-                false,
-                &c.tris,
-                Source::Brush(Arc::clone(c)),
-            );
+            self.seen.push(slot as u64);
+            self.take_brush(slot, c);
         }
         self.sweep(false);
+    }
+
+    /// The brushes in `slots` alone: the caster each has now, if any.
+    pub fn patch_brushes<'a>(
+        &mut self,
+        slots: impl Iterator<Item = (u32, Option<&'a Arc<Caster>>)>,
+    ) {
+        for (slot, c) in slots {
+            match c {
+                Some(c) => self.take_brush(slot, c),
+                None => self.remove(slot as u64),
+            }
+        }
+        self.tidy();
+    }
+
+    fn take_brush(&mut self, slot: u32, c: &Arc<Caster>) {
+        let key = slot as u64;
+        let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
+        if self.entries.get(&key).is_some_and(held) {
+            return;
+        }
+        let source = Source::Brush(Arc::clone(c));
+        self.place(key, c.center, c.reach, false, &c.tris, source);
     }
 
     /// Take the model casters (`(thing slot, pos, recipe, base matrix,
     /// box half)`): each casts its marker box, as the 3D view draws it
     /// until models are drawn.
-    pub fn sync_models(
-        &mut self,
-        models: impl Iterator<Item = (u32, [f64; 3], i32, [f32; 16], [f64; 3])>,
-    ) {
+    pub fn sync_models(&mut self, models: impl Iterator<Item = ModelCaster>) {
         self.seen.clear();
-        for (slot, pos, recipe, base, half) in models {
-            let key = MODEL_KEY | slot as u64;
-            self.seen.push(key);
-            let src = Source::Model(
-                [
-                    pos[0].to_bits(),
-                    pos[1].to_bits(),
-                    pos[2].to_bits(),
-                    half[0].to_bits()
-                        ^ half[1].to_bits().rotate_left(21)
-                        ^ half[2].to_bits().rotate_left(42),
-                ],
-                recipe,
-                base.map(f32::to_bits),
-            );
-            if self.entries.get(&key).is_some_and(|e| e.source == src) {
-                continue;
-            }
-            self.place(key, pos, 0.0, true, &box_tris(pos, half), src);
+        for m in models {
+            self.seen.push(MODEL_KEY | m.0 as u64);
+            self.take_model(m);
         }
         self.sweep(true);
+    }
+
+    /// The things in `slots` alone: the caster each has now, if any.
+    pub fn patch_models(&mut self, slots: impl Iterator<Item = (u32, Option<ModelCaster>)>) {
+        for (slot, m) in slots {
+            match m {
+                Some(m) => self.take_model(m),
+                None => self.remove(MODEL_KEY | slot as u64),
+            }
+        }
+        self.tidy();
+    }
+
+    fn take_model(&mut self, (slot, pos, recipe, base, half): ModelCaster) {
+        let key = MODEL_KEY | slot as u64;
+        let src = Source::Model(
+            [
+                pos[0].to_bits(),
+                pos[1].to_bits(),
+                pos[2].to_bits(),
+                half[0].to_bits()
+                    ^ half[1].to_bits().rotate_left(21)
+                    ^ half[2].to_bits().rotate_left(42),
+            ],
+            recipe,
+            base.map(f32::to_bits),
+        );
+        if self.entries.get(&key).is_some_and(|e| e.source == src) {
+            return;
+        }
+        self.place(key, pos, 0.0, true, &box_tris(pos, half), src);
     }
 
     /// Drop the entries of one kind the last scan did not see.
@@ -641,6 +766,26 @@ impl CasterPool {
         for k in gone {
             self.remove(k);
         }
+        self.tidy();
+    }
+
+    /// The pool against `now`, every caster there is by its slot.
+    #[cfg(debug_assertions)]
+    pub fn check(&self, now: impl Iterator<Item = (CasterKey, [f64; 3])>) {
+        let mut n = 0;
+        for (key, center) in now {
+            let e = self.entries.get(&key).expect("a caster is not in the pool");
+            assert_eq!(e.center, center, "caster {key:#x} is elsewhere");
+            n += 1;
+        }
+        assert_eq!(
+            self.entries.len(),
+            n,
+            "the pool holds casters that are gone"
+        );
+    }
+
+    fn tidy(&mut self) {
         // Lay everything out again once half the pool is retired.
         if self.retired > 4096 && self.retired * 2 > self.data.len() {
             self.compact();
@@ -695,19 +840,19 @@ impl CasterPool {
 
     /// The casters a light at `l` reaching `reach` takes, sorted by key.
     pub fn in_reach(&self, l: [f64; 3], reach: f64) -> Vec<CasterKey> {
-        fio_prof::count::rows(self.entries.len());
-        let mut out: Vec<CasterKey> = self
-            .entries
-            .iter()
-            .filter(|(_, e)| {
-                if e.model {
-                    model_in_reach(e.center, l, reach)
-                } else {
-                    brush_in_reach(e.center, e.half, l, reach)
-                }
-            })
-            .map(|(k, _)| *k)
-            .collect();
+        let mut out = self.wide.clone();
+        fio_prof::count::rows(out.len());
+        // As far as a model may be, or a brush of the widest filed.
+        let far = (reach * 2.0).max(reach + SIDE);
+        self.cells.near(l[0], l[2], far, &mut out);
+        out.retain(|k| {
+            let e = &self.entries[k];
+            if e.model {
+                model_in_reach(e.center, l, reach)
+            } else {
+                brush_in_reach(e.center, e.half, l, reach)
+            }
+        });
         out.sort_unstable();
         out
     }
