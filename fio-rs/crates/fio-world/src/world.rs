@@ -260,6 +260,7 @@ impl World {
         }
         t.away[r] = true;
         self.away += 1;
+        self.thing_journal.record(h.slot, crate::journal::AWAY);
         let props = std::mem::replace(&mut t.props[r], stand_in);
         Some((props, std::mem::take(&mut t.shape[r])))
     }
@@ -271,6 +272,7 @@ impl World {
         };
         self.things.away[r] = false;
         self.away -= 1;
+        self.thing_journal.record(h.slot, crate::journal::AWAY);
         self.things.props[r] = props;
         self.things.shape[r] = shape;
         true

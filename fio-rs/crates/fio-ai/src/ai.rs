@@ -251,6 +251,10 @@ pub struct MonsterAi {
     /// This tick's monsters: `world_runtime.monster_things` without the
     /// parked ones.
     pub(crate) tick_monsters: Vec<Handle>,
+    /// What is known to have happened to the monsters since the last step
+    /// (`None`: nobody says, and they are gone over to find out). Its places
+    /// are used up by the step.
+    pub news: Option<crate::pace::News>,
     /// Which of them step, and for how long (`crate::pace`).
     pub(crate) pace: crate::pace::Pace,
     /// Every monster that is not parked steps every time, whatever its tier:
@@ -296,6 +300,8 @@ pub struct MonsterAi {
     pub(crate) walked: HashSet<Handle>,
     /// The monsters looked at so far for the terrain (`crate::terrain`).
     pub(crate) settled: Vec<Handle>,
+    /// The number of that list, if it had one (`crate::pace::News`).
+    pub(crate) settled_list: Option<u64>,
     /// The map's navigation, if it has one (`crate::nav`).
     pub nav: Option<Box<crate::nav::Nav>>,
 }
@@ -433,8 +439,18 @@ impl MonsterAi {
         }
         let all = self.alerts.rebuild;
         self.pace.same = self.same_pace;
-        self.pace
-            .choose(cx.world, monsters, delta, all, &mut self.tick_monsters);
+        self.pace.choose(
+            cx.world,
+            monsters,
+            delta,
+            all,
+            self.news.as_ref(),
+            &mut self.tick_monsters,
+        );
+        if let Some(news) = self.news.as_mut() {
+            news.places.clear();
+            news.all = false;
+        }
         self.settle_new(cx, monsters);
         let stage = fio_prof::Scope::new("ai: alerts");
         if self.nav.is_some() {

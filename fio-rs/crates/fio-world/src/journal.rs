@@ -36,6 +36,10 @@ pub const SHAPE: u8 = 32;
 /// A thing's simulation tier changed: nothing it is drawn or told by, so not
 /// in [`ALL`].
 pub const TIER: u8 = 64;
+/// A thing's record went to the disk or came back (`World::page_out_thing`):
+/// nothing about the thing changed, so not in [`ALL`]. For who keeps what it
+/// read of the record.
+pub const AWAY: u8 = 128;
 pub const ALL: u8 = MOVED | STATE | VISIBILITY | FACING | TURNED | SHAPE;
 
 /// A lagging consumer is capped at this many pending entries, then refreshed.

@@ -156,8 +156,6 @@ pub(crate) struct Paging {
     arrived: FastMap<ObjectRef, Paged>,
     /// Objects away that differ from how they were authored.
     changed: FastSet<ObjectRef>,
-    /// Monsters were taken out or brought back since the AI was last told.
-    monsters: bool,
     notices: Vec<String>,
     /// The disk refused: everything comes back and stays.
     failed: bool,
@@ -387,7 +385,6 @@ impl Paging {
             queue: VecDeque::new(),
             arrived: FastMap::default(),
             changed: FastSet::default(),
-            monsters: false,
             notices: Vec::new(),
             failed: false,
             counts: PagingCounts::default(),
@@ -799,9 +796,6 @@ impl Paging {
                             &LIGHT_KEEPS
                         },
                     );
-                    if monster {
-                        self.monsters = true;
-                    }
                     world
                         .page_out_thing(h, stand_in)
                         .map(|(p, shape)| (p, Some(shape)))
@@ -869,10 +863,6 @@ impl Paging {
                 world.page_in_brush(h, paged.rec);
             }
             ObjectRef::Thing(h) => {
-                self.monsters |= world
-                    .things
-                    .row(h)
-                    .is_some_and(|r| &*world.things.kind[r] == fio_ai::host::MONSTER_KIND);
                 world.page_in_thing(h, paged.rec, paged.shape.unwrap_or_default());
             }
         }
@@ -1003,11 +993,6 @@ impl Paging {
 
     pub fn failed(&self) -> bool {
         self.failed
-    }
-
-    /// Whether monsters went or came since this was last asked.
-    pub fn take_monsters(&mut self) -> bool {
-        std::mem::take(&mut self.monsters)
     }
 
     pub fn take_notices(&mut self) -> Vec<String> {

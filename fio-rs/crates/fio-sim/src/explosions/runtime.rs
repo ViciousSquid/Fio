@@ -1173,10 +1173,11 @@ impl Explosions {
                     );
                 }
             }
+            let monsters = cx.monsters.listed_now(cx.parts.world);
             let parts = cx.parts.reborrow();
             cx.monsters
                 .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
-                    for m in fio_ai::host::monster_handles(ax.world) {
+                    for &m in monsters.iter() {
                         let Some(r) = ax.world.things.row(m) else {
                             continue;
                         };
@@ -1753,10 +1754,11 @@ impl Explosions {
 
         // Monsters.
         let gibbed = &mut self.gibbed;
+        let monsters = cx.monsters.listed_now(cx.parts.world);
         let parts = cx.parts.reborrow();
         cx.monsters
             .with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
-                for m in fio_ai::host::monster_handles(ax.world) {
+                for &m in monsters.iter() {
                     let Some(r) = ax.world.things.row(m) else {
                         continue;
                     };
