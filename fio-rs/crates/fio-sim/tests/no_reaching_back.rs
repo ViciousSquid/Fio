@@ -201,8 +201,9 @@ fn what_moves_costs_no_more_on_a_larger_map() {
     };
     println!("on their way: {:?}", motion(&small));
     assert!(motion(&small).rows > 0);
-    // (Six on their way: each told of, looked up by its handle, and a row.)
-    assert!(motion(&large).total() <= 60 * 6 * 6, "{large:?}");
+    // (The map's things say their type, so each input above sets one going:
+    // each is told of, looked up by its handle, and a row.)
+    assert!(motion(&large).total() <= 60 * 8 * 6, "{large:?}");
     let found = growing("Big World, some of it moving", 0, [small, large]);
     let wrong: Vec<_> = found
         .iter()
