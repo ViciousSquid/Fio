@@ -47,8 +47,8 @@ use fio_world::fasthash::FastSet as HashSet;
 use fio_world::spatial::filed_in;
 use fio_world::{Handle, World};
 
-use crate::ai::{glen, pop_prop, pos32, pos64, props, set_pos, v3, Cx, MonsterAi};
-use crate::constants::{monster_eye_rise, MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN};
+use crate::ai::{glen, pop_prop, pos32, pos64, set_pos, v3, Cx, MonsterAi};
+use crate::constants::{MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN};
 use crate::portal_sight::Mouths;
 use crate::portals::{portal_point, Wall};
 use crate::table::MonsterTable;
@@ -219,6 +219,8 @@ pub struct MonsterGravity {
     enabled: Option<Vec<bool>>,
     /// Every row is to be placed again.
     fresh: bool,
+    /// The rows in a volume, or in a cell that holds one.
+    about: Vec<u32>,
     lo: Vec<[f64; 3]>,
     hi: Vec<[f64; 3]>,
     size: Vec<f64>,
@@ -239,6 +241,7 @@ impl Default for MonsterGravity {
             list: None,
             enabled: None,
             fresh: true,
+            about: Vec::new(),
             lo: Vec::new(),
             hi: Vec::new(),
             size: Vec::new(),
@@ -267,6 +270,12 @@ impl MonsterGravity {
     /// let go of.
     pub fn wanted(&self, volumes: Option<&GravityVolumes>) -> bool {
         volumes.is_some_and(|v| v.active && v.affects & AFFECTS_MONSTERS != 0) || self.any_active
+    }
+
+    /// Nothing pulls anybody: should something again, all are asked about.
+    pub(crate) fn idle(&mut self, table: &mut MonsterTable) {
+        self.fresh = true;
+        table.gathered.clear();
     }
 
     /// `_read_volumes(runtime)`.
@@ -353,8 +362,8 @@ impl MonsterAi {
             if self.gravity.any_active {
                 let rows: Vec<usize> = (0..n).filter(|&r| self.table.g[r].active).collect();
                 self.gravity_release(cx.world, &rows);
-                for g in &mut self.table.g[..n] {
-                    g.active = false;
+                for &row in &rows {
+                    self.table.g[row].active = false;
                 }
                 self.gravity.any_active = false;
             }
@@ -368,13 +377,31 @@ impl MonsterAi {
         if n == 0 {
             return None;
         }
+        // Those the last tick left in a volume, or in a cell with one, and those
+        // written to since (or walked, which may be off): nothing pulls the
+        // others. All of them, when it is the volumes that changed.
+        let fresh = self.gravity.fresh;
+        let mut rows = std::mem::take(&mut self.gravity.about);
+        rows.append(&mut self.table.gathered);
+        rows.extend(
+            self.walked
+                .iter()
+                .filter_map(|&h| self.roll.row(h))
+                .map(|r| r as u32),
+        );
+        if fresh {
+            rows.clear();
+            rows.extend(0..n as u32);
+        }
+        rows.sort_unstable();
+        rows.dedup();
         let gv = &self.gravity;
         let t = &mut self.table;
-        let fresh = gv.fresh;
-        for row in 0..n {
+        for &row in &rows {
+            let row = row as usize;
             // (One that is off, and a game's code walks, is pulled too.)
             let walked = || self.walked.contains(&t.monsters[row]);
-            let live = !(t.hidden[row] || (t.disabled[row] && !walked()));
+            let live = !(t.parked[row] || t.hidden[row] || (t.disabled[row] && !walked()));
             let pos = t.pos[row];
             let g = &mut t.g[row];
             let (cx_, cz_) = (
@@ -417,21 +444,26 @@ impl MonsterAi {
         }
         self.gravity.fresh = false;
         // Under a volume's gravity, unless it pulls just as the world does.
-        let mut active = vec![false; n];
+        let mut active = Vec::new();
         let mut started = Vec::new();
         let mut stopped = Vec::new();
-        for (row, a) in active.iter_mut().enumerate() {
+        for &row in &rows {
+            let row = row as usize;
             let g = &mut self.table.g[row];
+            let mut pulled = false;
             if g.volume >= 0 {
                 let v = g.volume as usize;
                 g.axis = self.gravity.axis[v];
                 g.scale = self.gravity.scale[v];
-                *a = g.axis != 0 || g.scale != 1.0;
+                pulled = g.axis != 0 || g.scale != 1.0;
             }
-            if *a && !g.active {
+            if pulled && !g.active {
                 started.push(row);
-            } else if g.active && !*a {
+            } else if g.active && !pulled {
                 stopped.push(row);
+            }
+            if pulled {
+                active.push(row);
             }
         }
         if !stopped.is_empty() {
@@ -440,14 +472,23 @@ impl MonsterAi {
         if !started.is_empty() {
             self.gravity_take(&started);
         }
-        for (g, &a) in self.table.g[..n].iter_mut().zip(&active) {
-            g.active = a;
+        for &row in &stopped {
+            self.table.g[row].active = false;
         }
-        self.gravity.any_active = active.iter().any(|&a| a);
-        if !self.gravity.any_active {
-            return None;
+        for &row in &active {
+            self.table.g[row].active = true;
         }
-        Some((0..n).filter(|&r| active[r]).collect())
+        // (One it lets go of, or takes, is at rest no more.)
+        for &row in stopped.iter().chain(&started) {
+            self.pace.stir(row);
+        }
+        self.gravity.any_active = !active.is_empty();
+        rows.retain(|&row| {
+            let g = &self.table.g[row as usize];
+            g.volume >= 0 || g.cellvol
+        });
+        self.gravity.about = rows;
+        (!active.is_empty()).then_some(active)
     }
 
     /// `_take(rows)`: rows come under a volume's gravity; their fall so far
@@ -504,6 +545,7 @@ impl MonsterAi {
     /// moving again, its sprite upright until its next tick says otherwise.
     pub(crate) fn gravity_reset(&mut self, world: &mut World) {
         self.gravity_drop_sprites(world);
+        self.stir_all();
         for g in &mut self.table.g {
             g.volume = -1;
             g.grace = 0.0;
@@ -574,7 +616,7 @@ impl MonsterAi {
         let h = self.table.monsters[row];
         self.gravity_turn(cx, row);
         if self.table.dead[row] {
-            pop_prop(cx.world, h, "is_shooting");
+            self.holds_fire(cx.world, h);
             self.gravity_fall(cx, row, delta, true);
             return;
         }
@@ -914,7 +956,9 @@ impl MonsterAi {
         let new = pos + step;
         let wall = self.gravity_wall_v(grid, row, new);
         let half = self.table.sprite_height[row] * 0.5;
-        let hill = |to: Vec3| self.table.g[row].axis == 0 && crate::terrain::too_steep(grid, half, pos, to);
+        let hill = |to: Vec3| {
+            self.table.g[row].axis == 0 && crate::terrain::too_steep(grid, half, pos, to)
+        };
         if !wall.blocked && !hill(new) {
             return (Some(new), false);
         }
@@ -951,7 +995,7 @@ impl MonsterAi {
     ) -> (Vec3, Vec3) {
         let [ux, uy, uz] = self.g_up(row);
         let pos = pos32(cx.world, thing);
-        let rise = monster_eye_rise(props(cx.world, thing));
+        let rise = self.fact(cx.world, thing).eye_rise;
         let eye = v3(
             pos.x as f64 + ux * rise,
             pos.y as f64 + uy * rise,
@@ -960,7 +1004,7 @@ impl MonsterAi {
         let target = match aggro {
             Some(a) => {
                 let [ax, ay, az] = self.g_up_of(a);
-                let r = monster_eye_rise(props(cx.world, a));
+                let r = self.fact(cx.world, a).eye_rise;
                 v3(
                     target_pos.x as f64 + ax * r,
                     target_pos.y as f64 + ay * r,
@@ -1015,7 +1059,7 @@ impl MonsterAi {
         let up = self.g_up(row);
         let other = match (named, aggro) {
             (Some(n), _) => {
-                if self.table.row_of.contains_key(&n) {
+                if self.tabled(n).is_some() {
                     self.g_up_of(n)
                 } else {
                     up

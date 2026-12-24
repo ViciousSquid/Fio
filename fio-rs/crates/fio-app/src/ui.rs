@@ -431,12 +431,11 @@ pub(crate) const CAMERA_TIP: &str =
 and above. Overhead: a top-down view (GTA 1 / Alien Swarm style). In Play, the\n\
 console's cam command switches it (cam 1, cam 2, cam 3).";
 
-pub(crate) const RENDERER_TIP: &str =
-    "The renderer (also Settings > Display > Renderer). Classic is Fio's \
+pub(crate) const RENDERER_TIP: &str = "The renderer (also Settings > Advanced). Classic is Fio's \
 original renderer; Advanced is physically based (sun, sky, HDR);\n\
 any other renderer added to Fio is listed here too.\n\
 Changes at once; a renderer that cannot start or draw leaves the \
-current one drawing.\nLow-power Mode always draws with Classic.\n\
+current one drawing.\n\
 F11 switches to the next one.";
 
 pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
@@ -929,7 +928,10 @@ impl App {
             m
         });
         let sky = std::mem::take(&mut self.scene.sky);
+        // (And what Settings > Advanced says.)
+        let graphics = self.scene.graphics;
         self.scene = fio_app::scene::Scene::new();
+        self.scene.set_graphics(graphics);
         self.scene.textures = textures;
         self.scene.models = models;
         self.scene.sky = sky;
@@ -1058,8 +1060,13 @@ impl App {
         self.set_renderer(r, None);
         let there = self.gfx.as_ref().is_none_or(|g| !g.settling());
         match self.ui.settings.save_renderer(r) {
-            Ok(()) if there => self.ui.status = format!("Renderer: {}", r.name()),
-            Ok(()) => self.ui.status = format!("Starting the {} renderer", r.name()),
+            Ok(()) => {
+                self.ui.status = match there {
+                    true => format!("Renderer: {}", r.name()),
+                    false => format!("Starting the {} renderer", r.name()),
+                };
+                self.share_texture_memory();
+            }
             Err(e) => self.ui.status = format!("Renderer setting not saved: {e}"),
         }
     }

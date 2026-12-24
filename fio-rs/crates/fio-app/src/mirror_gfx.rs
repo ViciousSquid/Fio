@@ -158,7 +158,7 @@ impl MirrorPass {
     pub fn upload(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         near: &[Mirror],
         nodes: &[Node],
     ) {

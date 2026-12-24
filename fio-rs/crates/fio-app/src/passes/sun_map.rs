@@ -29,7 +29,7 @@ pub struct SunWant {
 
 pub struct SunMap {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     pub want: Option<SunWant>,
     tex: wgpu::Texture,
     pub view: wgpu::TextureView,
@@ -98,7 +98,17 @@ pub fn reaches(frame: &[f32; 16], centre: [f32; 3], half: [f32; 3]) -> bool {
 }
 
 impl SunMap {
-    pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> SunMap {
+    /// No sun casts a shadow: its map's memory is given back.
+    pub fn let_go(&mut self) {
+        if self.size > 1 {
+            (self.tex, self.view) = depth_tex(&self.device, 1);
+            self.size = 1;
+            self.bind_version += 1;
+            self.drawn = None;
+        }
+    }
+
+    pub fn new(device: &crate::later::Device, queue: &crate::uploads::Queue) -> SunMap {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun depth"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),

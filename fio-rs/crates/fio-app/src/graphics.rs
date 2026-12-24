@@ -1,233 +1,742 @@
-//! The renderer as the app has it: made ready for its window, what became of
-//! Advanced told in one line, the graphics made again with Classic when the
-//! card gives up under Advanced, and the end when there are none at all.
+//! What the renderers draw and how finely, as Settings > Advanced shows it
+//! and `[Renderer]` in settings.ini keeps it: one table ([`ROWS`]), one entry
+//! a row. An entry is all a row needs: the window draws it, the settings
+//! file keeps it, "Reset All" resets it and [`Graphics`] holds
+//! what it comes to. `fio-rs/GRAPHICS.md` lists every feature, those without
+//! a row too, and what they cost.
+//!
+//! **To add a row**: one entry in `rows!`, and read its value where the
+//! feature is drawn, `graphics.get(Knob::Name)`.
+//!
+//! A row stands at Automatic (its key is missing, or `auto`) or at what the
+//! user picked. Automatic is Advanced's full quality on every machine; in
+//! Classic it is less on a low-power one. What was picked by hand counts
+//! everywhere, in both directions.
+//!
+//! [`Graphics`] is worked out when the settings are read, and when they
+//! change, never per frame: a dense table of numbers the passes read.
 
-use fio_app::console::ToastLevel;
-use fio_app::renderers::Renderer;
-use winit::event::WindowEvent;
-use winit::event_loop::ActiveEventLoop;
+use crate::renderers::Renderer;
+use crate::settings::{anisotropy, get_ini, parse_bool};
 
-use crate::gfx::Gfx;
-use crate::App;
+/// The Automatic of a switch that is as the map or the console has it.
+pub const FOLLOWS: f32 = -1.0;
+/// The section of every row's key.
+pub const SECTION: &str = "Renderer";
+/// The stored word for "Fio chooses".
+pub const AUTO: &str = "auto";
+/// `[Renderer] lowpower_mode`: `True`, `False`, or Fio finds out.
+pub const LOW_POWER_KEY: &str = "lowpower_mode";
 
-/// How often the graphics are made again for Classic before Fio gives up: a
-/// card that is lost each time will be lost again.
-const TRIES: u32 = 3;
+/// Whether Low-power Mode is on: as the user set it (`stored`), or else as
+/// the `machine` is (`machine::low_power`).
+pub fn low_power(stored: &str, machine: bool) -> bool {
+    parse_bool(stored).unwrap_or(machine)
+}
 
-impl App {
-    /// `gfx` as the settings and this run want it, `renderer` asked for.
-    /// Returns how it smooths edges, which is what the card can.
-    pub(crate) fn fit_gfx(
-        &mut self,
-        gfx: &mut Gfx,
-        renderer: Renderer,
-    ) -> fio_app::antialias::Antialias {
-        let scripted = self.scripted();
-        if scripted {
-            // Scripted runs draw the same frame every time.
-            gfx.wait_for_materials();
-        }
-        gfx.set_hd_preset(self.opts.hd_preset);
-        let antialias = gfx.set_antialias(self.ui.settings.antialias);
-        gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
-        gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
-        // (Begun with it already, gfx_start.rs: what came of that stands.)
-        if gfx.news.is_none() {
-            gfx.set_renderer(renderer);
-        }
-        gfx.set_anisotropy(self.ui.settings.anisotropy);
-        let ground = self.scene.terrain.enabled();
-        if scripted || self.audit.is_some() {
-            crate::gfx_start::all(gfx);
-        } else {
-            self.scene.sync_look(&self.ed.world, self.session.as_ref());
-            self.scene.want_clouds(gfx.wanted() == Renderer::Advanced);
-            let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
-            crate::gfx_start::for_map(gfx, ground, clouds);
-        }
-        gfx.finish_advanced(ground);
-        let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
-        gfx.set_shadows(on, size);
-        gfx.set_vsync(self.ui.settings.vsync());
-        gfx.marks.show_links = self.ui.settings.prefs.show_connections;
-        gfx.fog = self.ui.view_distance.uniform();
-        // (It is what the settings say: nothing to tell.)
-        if let Some(Ok(())) = gfx.news {
-            gfx.news = None;
-        }
-        self.renderer = gfx.wanted();
-        self.sysmon.memory = gfx.memory.source();
-        self.view_ids = gfx.view_ids();
-        antialias
-    }
-
-    /// A run that ends by itself.
-    pub(crate) fn scripted(&self) -> bool {
-        self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some()
-    }
-
-    /// Whether Advanced can be chosen; if not, its reason is told.
-    pub(crate) fn offers(&mut self, r: Renderer) -> bool {
-        match fio_app::renderers::advanced_here() {
-            Err(why) if r == Renderer::Advanced => {
-                self.tell_renderer(ToastLevel::Error, why);
-                false
-            }
-            _ => true,
-        }
-    }
-
-    pub(crate) fn tell_renderer(&mut self, level: ToastLevel, text: String) {
-        if level == ToastLevel::Error {
-            eprintln!("fio-app: {text}");
-        }
-        self.ui.console.toast(level, text, Some("Renderer"));
-    }
-
-    /// What came of making Advanced: it draws from now on, or cannot, and
-    /// Classic goes on. (The saved setting is the user's: a failure does not
-    /// write it.)
-    pub(crate) fn hear_of_advanced(&mut self, news: Result<(), String>) {
-        match news {
-            Ok(()) => {
-                let text = format!("Renderer: {}", Renderer::Advanced.name());
-                self.tell_renderer(ToastLevel::Success, text);
-            }
-            Err(why) => {
-                self.renderer = Renderer::Classic;
-                self.tell_renderer(ToastLevel::Error, why);
-            }
-        }
-    }
-
-    /// The graphics card gave up, or refused what Advanced asked of it while
-    /// it drew: everything on it made anew from the map and the files, as
-    /// when Fio starts, with Classic. The world, the editor and Play are not
-    /// touched.
-    pub(crate) fn graphics_again(&mut self, why: &str) {
-        let Some(window) = self.window.clone() else {
-            return;
-        };
-        // (Lost to it, or while it drew.)
-        let advanced = self.renderer == Renderer::Advanced
-            || self.gfx.as_ref().is_some_and(|g| g.lost_to_advanced);
-        // (Not by Classic: whoever picks Advanced again may have it stop again.)
-        self.graphics_lost += u32::from(!advanced);
-        if self.graphics_lost > TRIES {
-            return self.no_graphics(&format!("The graphics card failed again and again: {why}"));
-        }
-        self.sim_home();
-        // (A window has one surface: the old one goes first.)
-        self.gfx = None;
-        let mut gfx = match Gfx::new(window) {
-            Ok(gfx) => gfx,
-            Err(e) => return self.no_graphics(&e),
-        };
-        self.fit_gfx(&mut gfx, Renderer::Classic);
-        for p in &self.panels {
-            gfx.add_panel(p.id, p.window.clone());
-        }
-        // The letters' picture, whole; the interface's other pictures are
-        // loaded again as they are next shown.
-        let letters = self.egui_ctx.fonts(|f| f.image());
-        let options = egui::epaint::textures::TextureOptions::LINEAR;
-        gfx.keep_texture(
-            egui::TextureId::default(),
-            egui::epaint::ImageDelta::full(letters, options),
-        );
-        self.forget_pictures();
-        self.gfx = Some(gfx);
-        self.scene_anew();
-        // (What wgpu said of a refusal is for the log.)
-        eprintln!("fio-app: the graphics were made again: {why}");
-        let plain = why == crate::later::FULL || why.starts_with(crate::gfx::LOST);
-        let why = match plain {
-            true => why,
-            false => "the graphics card or its driver refused a part of it",
-        };
-        self.tell_renderer(
-            ToastLevel::Error,
-            match advanced {
-                true => format!("The Advanced renderer stopped: {why}. Classic is used."),
-                false => format!("The graphics were started again: {why}."),
-            },
-        );
-    }
-
-    /// The scene from the world again, its textures and models from their
-    /// files: what the card had of them is gone, and only it had them.
-    fn scene_anew(&mut self) {
-        let scripted = self.scripted();
-        let old = std::mem::take(&mut self.scene);
-        let mut textures = fio_app::textures::Textures::new(&self.root);
-        if let Some(t) = old.textures {
-            textures.set_budget(t.budget);
-        }
-        self.scene.textures = Some(textures);
-        let mut models = fio_app::models::Models::new(&self.root);
-        models.blocking = scripted;
-        self.scene.models = Some(models);
-        self.scene.terrain.wait = scripted;
-        self.scene.sky.panoramas.set_root(&self.root);
-        self.scene.sky.panoramas.wait = scripted;
-        self.scene.sky.cube_size = old.sky.cube_size;
-        self.scene.water_cheap = old.water_cheap;
-        self.scene.no_reflections = old.no_reflections;
-        self.scene.looks = old.looks;
-        self.gui_screens = fio_app::gui_screens::GuiScreens::new(&self.root);
-        self.ui.filtered_seen = None;
-        self.sync_scene();
-        if let Some(t) = self.scene.textures.as_mut().filter(|_| scripted) {
-            t.wait();
-            t.gifs.wait = true;
-        }
-    }
-
-    /// The interface's pictures were the old renderer's.
-    fn forget_pictures(&mut self) {
-        self.ui.icons = Default::default();
-        self.ui.assets.forget_pictures();
-        if let Some(items) = &mut self.ui.items {
-            items.forget_pictures();
-        }
-        if let Some(w) = &mut self.ui.settings_win {
-            w.forget_pictures();
-        }
-        self.key_hud.forget_pictures();
-        self.split.key_hud.forget_pictures();
-        self.play_hud.forget_pictures();
-        self.split.hud.forget_pictures();
-        self.gui_over = Default::default();
-        self.pause_fx.backdrop = None;
-    }
-
-    /// No graphics, or none any more: said where it can be read (the splash
-    /// is drawn without a card), and Fio ends at a key or a click.
-    pub(crate) fn no_graphics(&mut self, why: &str) {
-        eprintln!("fio-app: {why}");
-        self.gfx = None;
-        self.keep_unsaved_work();
-        self.ended = Some(format!(
-            "{why}\n\nFio cannot go on without graphics. Press a key to close it."
-        ));
-    }
-
-    /// Fio has ended with a message: it stays till a key or a click.
-    pub(crate) fn end_shown(&mut self, el: &ActiveEventLoop, ev: Option<&WindowEvent>) {
-        let Some(why) = &self.ended else { return };
-        let done = match ev {
-            Some(WindowEvent::CloseRequested) => true,
-            Some(WindowEvent::KeyboardInput { event, .. }) => event.state.is_pressed(),
-            Some(WindowEvent::MouseInput { state, .. }) => state.is_pressed(),
-            _ => false,
-        };
-        if self.splash.is_none() {
-            self.splash = crate::splash::Splash::in_loop(el, &self.root);
-        }
-        let stays = !done && !self.scripted();
-        match &mut self.splash {
-            Some(s) if stays => s.say(why),
-            _ => el.exit(),
-        }
+/// Which of a row's Automatics counts ([`Row::auto`]).
+pub fn column(renderer: Renderer, low_power: bool) -> usize {
+    match renderer {
+        Renderer::Classic => usize::from(low_power),
+        Renderer::Advanced => 2,
     }
 }
+
+/// One value a row can be set to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Choice {
+    /// As settings.ini holds it.
+    pub stored: &'static str,
+    pub label: &'static str,
+    pub value: f32,
+}
+
+const fn to(stored: &'static str, label: &'static str, value: f32) -> Choice {
+    Choice {
+        stored,
+        label,
+        value,
+    }
+}
+
+/// Where the window shows a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// "Quality": a drop-down.
+    Quality,
+    /// "Features": a checkbox. Ticked is anything but 0; ticking it by hand
+    /// is the full value (`auto[0]`, or on).
+    Feature,
+    /// Above those, in a box of its own.
+    Own,
+    /// Only in the file.
+    File,
+}
+
+/// One row of the table.
+#[derive(Clone, Copy, Debug)]
+pub struct Row {
+    pub knob: Knob,
+    pub place: Place,
+    pub label: &'static str,
+    /// Its key in `[Renderer]`.
+    pub key: &'static str,
+    pub choices: &'static [Choice],
+    /// Automatic: in Classic, in Classic on a low-power machine, in Advanced.
+    pub auto: [f32; 3],
+    /// Automatic goes with Shadow quality instead: at Low, Medium, High and
+    /// Very High.
+    pub with_shadows: Option<[f32; 4]>,
+    /// Any number between these may stand in the file (the console writes
+    /// them); without, only what `choices` lists.
+    pub between: Option<(f32, f32)>,
+    /// Classic has it. (Advanced has all.) The window shows no other row.
+    pub in_classic: bool,
+    /// The fragment shaders only this feature draws with: not made ahead of
+    /// need while it is off (0).
+    pub shaders: &'static [&'static str],
+    pub tip: &'static str,
+}
+
+/// A row's fields that most leave alone.
+const PLAIN: Row = Row {
+    knob: Knob::RenderScale,
+    place: Place::Feature,
+    label: "",
+    key: "",
+    choices: SWITCH,
+    auto: [1.0; 3],
+    with_shadows: None,
+    between: None,
+    in_classic: true,
+    shaders: &[],
+    tip: "",
+};
+
+const SWITCH: &[Choice] = &[to("True", "On", 1.0), to("False", "Off", 0.0)];
+
+macro_rules! rows {
+    ($($knob:ident { $($field:ident: $value:expr),* $(,)? })*) => {
+        /// The rows by name: a [`Graphics`]' index.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Knob { $($knob),* }
+
+        /// Every row, in the window's order within its place.
+        pub const ROWS: &[Row] = &[$(Row { knob: Knob::$knob, $($field: $value,)* ..PLAIN }),*];
+    };
+}
+
+rows! {
+    // -- A box of its own -----------------------------------------------------
+    Anisotropy {
+        place: Place::Own,
+        label: "Anisotropy:",
+        key: "anisotropy",
+        choices: &[
+            // (No choice of its own: 0 is what the file calls Automatic.)
+            to("", "Default (Classic 2x, Advanced 8x)", 0.0),
+            to("2", "2x", 2.0),
+            to("4", "4x", 4.0),
+            to("8", "8x", 8.0),
+            to("16", "16x", 16.0),
+        ],
+        auto: [0.0; 3],
+        tip: "How sharp textures stay on floors and walls seen at a slant. Classic stops at 4x.",
+    }
+
+    // -- Quality --------------------------------------------------------------
+    // (Texture memory, before these, is `texture_budget.rs`'s, which reads
+    // the next one's key too.)
+    SmallestTexture {
+        place: Place::Quality,
+        label: "Smallest texture:",
+        key: "texture_smallest",
+        choices: &[
+            to("64", "64 px", 64.0),
+            to("128", "128 px", 128.0),
+            to("256", "256 px", 256.0),
+            to("512", "512 px", 512.0),
+            to("1024", "1024 px", 1024.0),
+        ],
+        auto: [256.0; 3],
+        tip: "When the texture memory is full the largest textures are shrunk first, step by step, to no less than this.",
+    }
+    RenderScale {
+        place: Place::Quality,
+        label: "Render scale:",
+        key: "render_scale",
+        choices: &[
+            to("50", "50%", 50.0),
+            to("67", "67%", 67.0),
+            to("75", "75%", 75.0),
+            to("100", "100%", 100.0),
+            to("150", "150%", 150.0),
+            to("200", "200%", 200.0),
+        ],
+        auto: [100.0, 75.0, 100.0],
+        tip: "How many pixels the 3D view is drawn with before it is fitted to the window. Text and menus stay sharp.\n\
+              The surest gain of all: 50% draws a quarter of the pixels, 200% four times as many.",
+    }
+    // (On or off is Enable Dynamic Shadows, and the user's alone.)
+    ShadowSize {
+        place: Place::Quality,
+        label: "Shadow quality:",
+        key: "shadow_map_size",
+        choices: &[
+            to("256", "Low", 256.0),
+            to("512", "Medium", 512.0),
+            to("1024", "High", 1024.0),
+            to("2048", "Very High", 2048.0),
+        ],
+        auto: [1024.0, 512.0, 1024.0],
+        between: Some((256.0, 2048.0)),
+        tip: "The size of a lamp's shadow picture (256 to 2048 pixels), how soft its edges are, and the size of the sun's.\n\
+              Each step up is four times the memory (High: 24 MB a lamp) and more to draw when something in its light moves.",
+    }
+    ShadowLamps {
+        place: Place::Quality,
+        label: "Shadowed lights:",
+        key: "shadow_lamps",
+        choices: &[
+            to("1", "1", 1.0),
+            to("2", "2", 2.0),
+            to("4", "4", 4.0),
+            to("8", "8", 8.0),
+        ],
+        auto: [8.0; 3],
+        tip: "How many lamps cast shadows at once, the nearest first. The others still give light, through walls.\n\
+              Every lamp costs its picture's memory, and time whenever something in its light moves.",
+    }
+    Water {
+        place: Place::Quality,
+        label: "Water quality:",
+        key: "water_detail",
+        choices: &[
+            to("0", "Low", 0.0),
+            to("1", "Medium", 1.0),
+            to("2", "High", 2.0),
+        ],
+        auto: [2.0, 1.0, 2.0],
+        tip: "High: each water as its map made it. Medium: none reflects what is on the screen or fades with depth.\n\
+              Low: nor does it bend what is behind it, which saves a copy of the picture too.",
+    }
+    Reflections {
+        place: Place::Quality,
+        label: "Reflections:",
+        key: "reflections",
+        choices: &[
+            to("8", "Low", 8.0),
+            to("16", "Medium", 16.0),
+            to("32", "High", 32.0),
+            to("48", "Very High", 48.0),
+        ],
+        auto: [32.0; 3],
+        in_classic: false,
+        tip: "How far each shiny pixel feels its way across the picture for what it mirrors. Screen reflections, below, switches it off.",
+    }
+    SkySize {
+        place: Place::Quality,
+        label: "Sky quality:",
+        key: "sky_cubemap_size",
+        choices: &[
+            to("128", "Low", 128.0),
+            to("256", "Medium", 256.0),
+            to("384", "High", 384.0),
+            to("512", "Very High", 512.0),
+            to("1024", "Ultra", 1024.0),
+            to("2048", "Highest", 2048.0),
+        ],
+        auto: [384.0, 256.0, 384.0],
+        between: Some((64.0, 2048.0)),
+        tip: "The width of each side of the box a sky picture is drawn on, 128 to 2048 pixels.\n\
+              A finer one takes memory (Very High: 6 MB, Highest: 96 MB), hardly any time.",
+    }
+    ModelDistance {
+        place: Place::Quality,
+        label: "Object distance:",
+        key: "model_distance",
+        choices: &[
+            to("25", "25%", 25.0),
+            to("50", "50%", 50.0),
+            to("75", "75%", 75.0),
+            to("100", "100%", 100.0),
+        ],
+        auto: [100.0, 75.0, 100.0],
+        tip: "How far off models are drawn, of the map's view distance. Nearer saves their triangles; they appear closer by.",
+    }
+    FrameLimit {
+        place: Place::Quality,
+        label: "Frame rate limit:",
+        key: "frame_limit",
+        choices: &[
+            to("0", "None", 0.0),
+            to("30", "30", 30.0),
+            to("60", "60", 60.0),
+            to("75", "75", 75.0),
+            to("120", "120", 120.0),
+            to("144", "144", 144.0),
+            to("240", "240", 240.0),
+        ],
+        auto: [0.0; 3],
+        tip: "Fio waits rather than draw more pictures a second than this. Costs nothing; saves power, heat and fan noise.",
+    }
+    // The console's `antialiasing X` (`antialias.rs` reads it).
+    Antialiasing {
+        place: Place::Quality,
+        label: "Antialiasing:",
+        key: "antialiasing",
+        choices: &[
+            to("0", "Off", 0.0),
+            to("1", "Edge filter", 1.0),
+            to("2", "2 samples", 2.0),
+            to("4", "4 samples", 4.0),
+            to("8", "8 samples", 8.0),
+        ],
+        auto: [0.0, 0.0, 1.0],
+        tip: "How edges are smoothed: a filter over the finished picture, or that many samples in each pixel.",
+    }
+
+    // -- Features -------------------------------------------------------------
+    AmbientOcclusion {
+        label: "Ambient occlusion",
+        key: "ambient_occlusion",
+        choices: &[
+            to("0", "Off", 0.0),
+            to("6", "Coarse", 6.0),
+            to("12", "Normal", 12.0),
+            to("16", "Fine", 16.0),
+        ],
+        auto: [12.0; 3],
+        in_classic: false,
+        shaders: &["ao_fs", "ao_blur_fs"],
+        tip: "The soft dark where things meet. Two passes at half size.",
+    }
+    Bloom {
+        label: "Bloom",
+        key: "bloom",
+        in_classic: false,
+        shaders: &["bloom_down0_fs", "bloom_down_fs", "bloom_up_fs"],
+        tip: "The glow round what is very bright, as strong as the map asks. Nine small passes.",
+    }
+    SunShafts {
+        label: "Sun shafts",
+        key: "sun_shafts",
+        in_classic: false,
+        shaders: &["shafts_fs"],
+        tip: "The rays past an edge that hides the sun. One pass at half size, only while the sun is in or near the picture.",
+    }
+    SunShadows {
+        label: "Sun shadows",
+        key: "sun_shadows",
+        in_classic: false,
+        tip: "The shadows the sun casts, where the map has a sun. Its picture (16 MB) is drawn again when something in it moves.",
+    }
+    ScreenReflections {
+        label: "Screen reflections",
+        key: "screen_reflections",
+        auto: [1.0, 0.0, 1.0],
+        shaders: &["mip0_fs", "mip_fs"],
+        tip: "What is on the screen, mirrored in polished floors (Advanced), water and wet patches (both).\n\
+              Among Advanced's dearest: every shiny pixel feels its way across the picture.",
+    }
+    Probes {
+        label: "Reflection probes",
+        key: "reflection_probes",
+        tip: "The surroundings a map's Reflection Probes picture, for shiny things and water. Off, those show the sky.\n\
+              Each is six small views drawn once, when a map opens and when Play starts, and 0.5 MB.",
+    }
+    Mirrors {
+        label: "Mirrors",
+        key: "mirrors",
+        choices: &[
+            to("0", "Off", 0.0),
+            to("1", "1", 1.0),
+            to("2", "2", 2.0),
+            to("4", "4", 4.0),
+            to("8", "8", 8.0),
+        ],
+        auto: [8.0, 2.0, 8.0],
+        tip: "Off, a mirror is a dark pane. Each in view draws the world once more, over the part of the view it fills.\n\
+              Up to eight at once; two in Classic's low-power Automatic.",
+    }
+    Parallax {
+        label: "Surface depth",
+        key: "parallax",
+        choices: &[
+            to("0", "Off", 0.0),
+            to("0.5", "Half", 0.5),
+            to("1", "Normal", 1.0),
+            to("2", "Double", 2.0),
+        ],
+        between: Some((0.0, crate::hd_material::PARALLAX_MAX)),
+        in_classic: false,
+        tip: "How deep bricks and tiles look (parallax; the console's r_parallax). Up to 20 look-ups in each near pixel.",
+    }
+    Cookies {
+        label: "Light cookies",
+        key: "light_cookies",
+        tip: "The pictures lamps project (a window's bars, a fan's blades). Off, such a lamp shines evenly.\n\
+              Each takes 1.3 MB, and one look-up in every pixel its lamp reaches.",
+    }
+    FogVolumes {
+        label: "Fog volumes",
+        key: "fog_volumes",
+        choices: &[
+            to("0", "Off", 0.0),
+            to("1", "Flat", 1.0),
+            to("2", "Half the steps", 2.0),
+            to("3", "Full", 3.0),
+        ],
+        auto: [3.0, 2.0, 3.0],
+        shaders: &["fog_fs", "march_fs", "fog_bake_fs"],
+        tip: "The fog brushes of a map: up to 56 steps through each in every pixel of it (half in Classic's low-power Automatic).\n\
+              A map's distance fog is not touched.",
+    }
+    HeatHaze {
+        label: "Heat haze",
+        key: "heat_haze",
+        auto: [1.0, 0.0, 1.0],
+        shaders: &["heat_haze_fs", "explosion_haze_fs"],
+        tip: "The shimmer over fires and explosions. Costs a copy of the picture while one is lit.",
+    }
+    Clouds {
+        label: "Clouds",
+        key: "clouds",
+        shaders: &["clouds_fs"],
+        tip: "Off, no map has moving clouds. Whether a map has any is its own setting.\n\
+              One look-up in each pixel of sky, and 1.4 MB.",
+    }
+    Caustics {
+        label: "Water caustics",
+        key: "water_caustics",
+        auto: [1.0, 0.0, 1.0],
+        tip: "The dancing light water casts on what is round it, where the map asks for it.\n\
+              Each water counts as one more lamp, with a pattern worked out in every pixel it reaches.",
+    }
+    Ripples {
+        label: "Water ripples",
+        key: "water_ripples",
+        tip: "The small ripples on every water; its waves stay. Three look-ups in each pixel of water, and their picture's memory.",
+    }
+    LensWater {
+        label: "Water on the lens",
+        key: "lens_water",
+        auto: [1.0, 0.0, 1.0],
+        tip: "The drops left on the view on coming out of water. One pass and a copy of the picture while it is wet.",
+    }
+    Particles {
+        label: "Particles",
+        key: "particles",
+        choices: &[
+            to("0", "Off", 0.0),
+            to("25", "A quarter", 25.0),
+            to("50", "Half", 50.0),
+            to("100", "All", 100.0),
+        ],
+        auto: [100.0, 50.0, 100.0],
+        shaders: &["particle_fs"],
+        tip: "The smoke, steam, sparks and mist of a map's Effects. Many big ones on top of one another are dear.\n\
+              Fires and explosions stay. Half as many in Classic's low-power Automatic.",
+    }
+    FilmGrain {
+        label: "Film grain",
+        key: "film_grain",
+        in_classic: false,
+        tip: "The fine noise laid over the picture, as strong as the map asks. Costs next to nothing either way.",
+    }
+    Vignette {
+        label: "Vignette",
+        key: "vignette",
+        in_classic: false,
+        tip: "The picture's darker corners, as strong as the map asks. Costs next to nothing either way.",
+    }
+
+    // Never touched, it follows the map's or the console's (`Scene`).
+    Radiosity {
+        label: "Radiosity",
+        key: "radiosity",
+        auto: [FOLLOWS; 3],
+        in_classic: false,
+        tip: "Bounce lighting from the sky",
+    }
+
+    // -- Only in the file -----------------------------------------------------
+    ShadowLimit {
+        place: Place::File,
+        label: "Lamps' own shadow sizes, at most",
+        key: "shadow_map_limit",
+        choices: &[
+            to("4096", "As the map says", 4096.0),
+            to("2048", "2048", 2048.0),
+            to("1024", "1024", 1024.0),
+            to("512", "512", 512.0),
+        ],
+        with_shadows: Some([512.0, 1024.0, 4096.0, 4096.0]),
+        tip: "One lamp at 4096 takes 384 MB, and every other lamp's picture then has that size too.",
+    }
+    ShadowEdges {
+        place: Place::File,
+        label: "Shadow edges",
+        key: "shadow_edges",
+        choices: &[to("2", "Soft", 2.0), to("1", "Less soft", 1.0), to("0", "Hard", 0.0)],
+        with_shadows: Some([0.0, 1.0, 2.0, 2.0]),
+        tip: "How often each pixel looks at a lamp's shadow picture: soft 20 times in Classic and 9 in Advanced, less soft 4 times, hard once.",
+    }
+    SunShadowSize {
+        place: Place::File,
+        label: "Sun shadow size",
+        key: "sun_shadow_size",
+        choices: &[
+            to("1024", "1024", 1024.0),
+            to("2048", "2048", 2048.0),
+            to("4096", "4096", 4096.0),
+        ],
+        with_shadows: Some([1024.0, 1024.0, 2048.0, 4096.0]),
+        in_classic: false,
+        tip: "The size of the sun's shadow picture. 2048 takes 16 MB, 4096 takes 64 MB.",
+    }
+    CloudShadows {
+        place: Place::File,
+        label: "Cloud shadows",
+        key: "cloud_shadows",
+        in_classic: false,
+        tip: "The shadows a procedural sky's clouds draw over the ground. Two look-ups in each sunlit pixel.",
+    }
+    MaterialMaps {
+        place: Place::File,
+        label: "Surface relief",
+        key: "material_maps",
+        in_classic: false,
+        tip: "The bumps, gloss and metal of a texture, which Fio works out for those that come without.",
+    }
+    LodBias {
+        place: Place::File,
+        label: "Texture sharpness",
+        key: "lodbias",
+        choices: &[
+            to("-1", "Sharper", -1.0),
+            to("0", "Normal", 0.0),
+            to("1", "Softer", 1.0),
+            to("2", "Softest", 2.0),
+        ],
+        auto: [0.0; 3],
+        between: Some((-crate::hd_material::LOD_BIAS_MAX, crate::hd_material::LOD_BIAS_MAX)),
+        in_classic: false,
+        tip: "Which size of a texture is taken at a distance (the console's r_lodbias).",
+    }
+    Grass {
+        place: Place::File,
+        label: "Grass",
+        key: "grass",
+        choices: &[
+            to("100", "All", 100.0),
+            to("50", "The near half", 50.0),
+            to("0", "Off", 0.0),
+        ],
+        auto: [100.0, 50.0, 100.0],
+        shaders: &["grass_fs"],
+        tip: "The blades on a terrain. Off also lets a view with grass in it rest while nothing else moves.",
+    }
+    Decals {
+        place: Place::File,
+        label: "Decals",
+        key: "decals",
+        shaders: &["decal_fs", "blood_spec_fs", "stain_fs", "emissive_fs", "wet_fs"],
+        tip: "Posters, stains and wet patches a map places, scorch marks and blood.",
+    }
+}
+
+/// The rows the window shows in `place` while `renderer` draws.
+pub fn shown(place: Place, renderer: Renderer) -> impl Iterator<Item = &'static Row> {
+    ROWS.iter()
+        .filter(move |r| r.place == place && (r.in_classic || renderer != Renderer::Classic))
+}
+
+/// How many rows there are.
+pub const COUNT: usize = ROWS.len();
+
+/// What a stored word sets a row to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick {
+    Auto,
+    /// One of `choices`, by its place.
+    Listed(usize),
+    /// A number of the file's own, in the row's range.
+    Own(f32),
+}
+
+impl Row {
+    /// What `stored` means: Automatic when missing, unknown or 0 where 0 is
+    /// no choice (`anisotropy`).
+    pub fn pick(&self, stored: &str) -> Pick {
+        // (Its own rule: what is between two of its steps is the lower.)
+        let filter = (self.knob == Knob::Anisotropy).then(|| anisotropy(stored).to_string());
+        let stored = filter.as_deref().unwrap_or(stored).trim();
+        let same = |c: &Choice| !c.stored.is_empty() && c.stored.eq_ignore_ascii_case(stored);
+        if let Some(i) = self.choices.iter().position(same) {
+            return Pick::Listed(i);
+        }
+        let number = stored.parse::<f32>().ok().filter(|v| v.is_finite());
+        let number = match (number, parse_bool(stored)) {
+            // (`on` and `off`, whatever the row's own words are.)
+            (None, Some(false)) => Some(0.0),
+            (_, Some(on)) if self.choices[0].stored == "True" => Some(f32::from(u8::from(on))),
+            (n, _) => n,
+        };
+        let Some(mut v) = number else {
+            return Pick::Auto;
+        };
+        if let Some((low, high)) = self.between {
+            v = v.clamp(low, high);
+        }
+        let listed = |c: &Choice| !c.stored.is_empty() && c.value == v;
+        match (self.choices.iter().position(listed), self.between) {
+            (Some(i), _) => Pick::Listed(i),
+            (None, Some(_)) => Pick::Own(v),
+            (None, None) => Pick::Auto,
+        }
+    }
+
+    /// The stored word a checkbox writes.
+    pub fn switched(&self, on: bool) -> &'static str {
+        let full = match self.auto[0] {
+            FOLLOWS => 1.0,
+            v => v,
+        };
+        let v = if on { full } else { 0.0 };
+        let listed = self.choices.iter().find(|c| c.value == v);
+        listed.map_or(AUTO, |c| c.stored)
+    }
+
+    pub fn value(&self, stored: &str, auto: f32) -> f32 {
+        match self.pick(stored) {
+            Pick::Auto => auto,
+            Pick::Listed(i) => self.choices[i].value,
+            Pick::Own(v) => v,
+        }
+    }
+
+    /// `v` in the row's words.
+    pub fn name_of(&self, v: f32) -> String {
+        let listed = self.choices.iter().find(|c| c.value == v);
+        listed.map_or_else(|| crate::hd_material::show(v), |c| c.label.to_string())
+    }
+}
+
+/// Every row's value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Graphics([f32; COUNT]);
+
+impl Default for Graphics {
+    /// All Automatic, in Classic on a machine that is not low-power.
+    fn default() -> Graphics {
+        Graphics::new(|_| None, 0)
+    }
+}
+
+impl Graphics {
+    /// `column`: which Automatics ([`column`]).
+    fn new(stored: impl Fn(&Row) -> Option<String>, column: usize) -> Graphics {
+        let mut g = Graphics([0.0; COUNT]);
+        for r in ROWS.iter() {
+            // (Shadow quality comes before what goes with it.)
+            let step = [512.0, 1024.0, 2048.0].map(|least| g.get(Knob::ShadowSize) >= least);
+            let step = step.into_iter().filter(|s| *s).count();
+            let auto = r.with_shadows.map_or(r.auto[column], |by| by[step]);
+            g.set(r.knob, r.value(&stored(r).unwrap_or_default(), auto));
+        }
+        g
+    }
+
+    /// As settings.ini's `text` has them, on this computer: while Classic
+    /// draws, and while Advanced does (`[renderer as usize]`).
+    pub fn read(text: &str) -> [Graphics; 2] {
+        Graphics::read_on(text, crate::machine::low_power().low_power)
+    }
+
+    /// The same on a computer that is a low-power one, or not.
+    pub fn read_on(text: &str, machine: bool) -> [Graphics; 2] {
+        let word = get_ini(text, SECTION, LOW_POWER_KEY).unwrap_or_default();
+        let low = low_power(&word, machine);
+        crate::renderers::RENDERERS
+            .map(|r| Graphics::new(|row| get_ini(text, SECTION, row.key), column(r, low)))
+    }
+
+    pub fn get(&self, knob: Knob) -> f32 {
+        self.0[knob as usize]
+    }
+
+    pub fn on(&self, knob: Knob) -> bool {
+        self.get(knob) > 0.0
+    }
+
+    /// A value for the run alone (tests, the console).
+    pub fn set(&mut self, knob: Knob, value: f32) {
+        self.0[knob as usize] = value;
+    }
+
+    /// Whether the pipeline of fragment shader `name` is one of a feature
+    /// that is off: nobody makes it ahead of need.
+    pub fn leaves_out(&self, name: &str) -> bool {
+        let name = name.strip_suffix("_hd").unwrap_or(name);
+        ROWS.iter()
+            .any(|r| !self.on(r.knob) && r.shaders.contains(&name))
+    }
+
+    /// Advanced's preset with what is switched off, or set finer or coarser.
+    /// (Whatever of `preset` is not Fio's own stays: `--hd-preset`.)
+    pub fn limit(&self, preset: crate::hd::HdPreset) -> crate::hd::HdPreset {
+        let own = crate::hd::HD_HIGH;
+        let mut p = preset;
+        let scale = |v: f64, knob: Knob| if self.on(knob) { v } else { 0.0 };
+        p.bloom = scale(p.bloom, Knob::Bloom);
+        p.sun_shafts = scale(p.sun_shafts, Knob::SunShafts);
+        p.cloud_shadows = scale(p.cloud_shadows, Knob::CloudShadows);
+        p.ambient_occlusion = scale(p.ambient_occlusion, Knob::AmbientOcclusion);
+        if p.ao_taps == own.ao_taps && self.on(Knob::AmbientOcclusion) {
+            p.ao_taps = self.get(Knob::AmbientOcclusion) as u32;
+        }
+        p.reflections &= self.on(Knob::ScreenReflections);
+        if p.ssr_steps == own.ssr_steps {
+            p.ssr_steps = self.get(Knob::Reflections) as u32;
+        }
+        if p.shadow_size == own.shadow_size {
+            p.shadow_size = self.get(Knob::SunShadowSize) as u32;
+        }
+        if !self.on(Knob::SunShadows) {
+            p.shadow_size = 0;
+        }
+        p
+    }
+
+    /// The map's look without what is switched off in its last pass.
+    pub fn look(&self, look: crate::hd::Look) -> crate::hd::Look {
+        let kept = |v: f32, knob: Knob| if self.on(knob) { v } else { 0.0 };
+        crate::hd::Look {
+            grain: kept(look.grain, Knob::FilmGrain),
+            vignette: kept(look.vignette, Knob::Vignette),
+            ..look
+        }
+    }
+
+    /// A view of `size` pixels as it is drawn.
+    pub fn drawn_size(&self, size: [u32; 2]) -> [u32; 2] {
+        let k = self.get(Knob::RenderScale);
+        if k == 100.0 {
+            return size;
+        }
+        // (Every card takes 8192.)
+        let k = (f64::from(k) / 100.0).min(8192.0 / f64::from(size[0].max(size[1]).max(1)));
+        size.map(|v| ((f64::from(v) * k).round() as u32).max(1))
+    }
+
+    /// The least time between two pictures.
+    pub fn frame_time(&self) -> Option<std::time::Duration> {
+        let v = self.get(Knob::FrameLimit);
+        (v > 0.0).then(|| std::time::Duration::from_secs_f64(1.0 / f64::from(v)))
+    }
+}
+
+#[cfg(test)]
+#[path = "graphics_tests.rs"]
+mod tests;

@@ -13,24 +13,37 @@ fn angle_of(world: &World, h: Handle) -> Option<f64> {
 }
 
 fn write_if_turned(world: &mut World, h: Handle, angle: f64) -> bool {
-    let Some(previous) = angle_of(world, h) else {
-        return false;
-    };
-    if (py_mod(angle - previous + 180.0, 360.0) - 180.0).abs() > 1e-4 {
+    let turned = angle_of(world, h).is_some_and(|previous| differs(previous, angle));
+    if turned {
         world.set_thing_property(h, "angle", Value::Float(angle));
-        return true;
     }
-    false
+    turned
+}
+
+fn differs(previous: f64, angle: f64) -> bool {
+    (py_mod(angle - previous + 180.0, 360.0) - 180.0).abs() > 1e-4
+}
+
+/// The heading of the vector (`x`, `z`), if it has one.
+fn heading(x: f64, z: f64) -> Option<f64> {
+    let none = !(x.is_finite() && z.is_finite()) || x * x + z * z < 1e-12;
+    (!none).then(|| py_mod(degrees(det::atan2(x, z)), 360.0))
+}
+
+/// The angle [`face_direction`] writes for a monster at `previous`, if any.
+pub(crate) fn turned_to(previous: f64, x: f64, z: f64) -> Option<f64> {
+    heading(x, z).filter(|&angle| differs(previous, angle))
 }
 
 /// `face_direction(thing, direction)`: face a horizontal vector, keeping the
 /// heading at rest. `x`, `z` are the vector's components as Python floats.
 pub fn face_direction(world: &mut World, h: Handle, x: f64, z: f64) -> bool {
-    if !(x.is_finite() && z.is_finite()) || x * x + z * z < 1e-12 {
-        return false;
-    }
-    let angle = py_mod(degrees(det::atan2(x, z)), 360.0);
-    write_if_turned(world, h, angle)
+    heading(x, z).is_some_and(|angle| write_if_turned(world, h, angle))
+}
+
+/// The angle [`set_angle`] writes, likewise.
+pub(crate) fn turned(previous: f64, angle: f64) -> Option<f64> {
+    Some(py_mod(angle, 360.0)).filter(|&angle| differs(previous, angle))
 }
 
 /// `set_angle(monster, angle)`.

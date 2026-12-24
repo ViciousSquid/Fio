@@ -63,9 +63,11 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
+| `fio_ai::roll::Roll` | every monster of the map, and what its record says of it, as numbers | a `Fact` a monster, in the map's order; current by the journal | the AI, shots, blasts | **new**; see "The monsters" |
+| `fio_ai::crowd::Crowd` | where the living monsters stand | cells of 256 units, each a list of place, row and side | whoever asks who is near | **new** |
+| `fio_ai::MonsterTable` | what the monsters were as the tick's pass began, and what the pass made of them | parallel columns, a row a monster, written when it changed | the AI, bodies that meet monsters | **changed**: it stands |
 | `fio_sim::watch::Watch` | which stages have a row for a thing, and which things were written | a word a slot, a list a stage | the stages of the tick | new: "The stages between the player and the physics" |
 | `fio_sim::movers::MoverTable`, `fio_logic::timing`, `fio_logic::manager`'s queue | movers and doors; timers; delayed inputs | rows, and the list of those awake or a heap of times | the tick | keep; what is idle is not gone over |
-| `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
 | `fio_sim::targets` | what a shot or an aim asks of each monster | a row a monster, by the record's revision | player shots, the third-person camera | **changed** |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
@@ -166,7 +168,7 @@ on purpose.
     (`Journal::pending`).
 15. **Who came and went is kept** (`World::things_since`): the last 256, one
     for each step of `thing_epoch`. The name index, the pick-ups, the monsters
-    listed for a shot or a blast, the portals, the screens, the Effects, the
+    listed for a shot, the portals, the screens, the Effects, the
     streaming's cells and the wires a LogicGate counts take those few and look
     at no other thing. Further behind than that, or after a thing was put in
     between others, they look at all. (The Effects' drawn rows, `EffectTable`,
@@ -192,6 +194,10 @@ on purpose.
     object read several others for the columns made from them. The stores
     look at the key written, and the session's log hands on which keys it
     found changed (`World::commit_thing_keys`, `commit_brush_keys`).
+21. **The monsters' table stands** (`fio_ai::roll`, `crowd`, `rest`). See
+    "The monsters". Play is the same to the last bit (six faults said otherwise
+    until `play_digest` was run: PARITY.md), but for what PARITY.md lists
+    under "Monsters at rest".
 
 Numbers 14 to 17 leave play as it was to the last bit. Each kept column and
 list has one writer, and is compared with one made from the records: in every
@@ -210,6 +216,131 @@ hidden them:
   (`is_shooting` removed from the record in place), so its picture could go on
   shooting. The removal goes through the World now.
 
+## The monsters
+
+`MonsterTable` was read afresh each AI step: every monster's record was asked
+for its revision, and a dozen more loops went over all the rows. Now nothing
+goes over all of them.
+
+* **The roll** (`fio-ai/src/roll.rs`). One journal cursor. What it names is read
+  again, if its revision moved; the AI's own writes (heading, `is_shooting`,
+  `awake`, damage, ...) are noted as they are made (`Roll::write`) and are not
+  read back. Whoever hangs on changes has a queue of the rows that changed.
+  What is no number, the names it goes by and what it carries, is the row's `Kit`
+  (`supplies.rs`), read when the `Fact` is.
+* **A parked monster keeps its row.** A row is a monster's place in the map's
+  order, so a cell crossed moves none. The price is memory, 557 bytes a row (and
+  its words), parked or not, and a longer listing when a monster comes or goes:
+  with 100 awake beside 0, 800, 3,000 or 10,000 parked, 20, 113, 424 or 1,526 us
+  (an unlikely number; 800 is `monster_scale`'s). A step costs nothing for them:
+  18 us with any of those numbers.
+  **Who is in the table is asked of `MonsterAi::tabled`**, never of whether there
+  is a row: Python's table has no parked ones, and what it says of who is missing
+  (a chase forgets where one was stuck, who had turned on it is ticked on its own)
+  goes for them.
+* **PathNodes** (`nodes.rs`) are rows as well, each read again when its record's
+  revision is another: an output fired in the midst of a tick may have written it.
+* **The table** is written from one of those queues, at the moment it used to be
+  read (`MonsterAi::gather`): Python's tick sees the monsters as they were when
+  it began, so the columns are not simply what the World says now. The rows that
+  are not where the table has them are a queue of their own (`Displaced`), which
+  is why the crowd can answer for the table as well as for the World.
+* **Who steps** (`pace.rs`). Lists by whose turn it is: the near, the active for
+  each step in two, the distant for each in six. A step takes three of them.
+  What a monster is owed is worked out from the count of steps.
+* **Who rests** (`rest.rs`). A monster the next step would do nothing with is on
+  no list: hidden, off, waiting for its trigger, asleep, dead where it fell. A
+  write to it, or a move, puts it back. What else may concern one looks for it:
+  a player or an enemy that moved asks who sleeps near, a new noise who sleeps in
+  its reach, and ground that is gone, or a mover off its travel
+  (`SpatialGrid::ground_stamp`), stirs the dead. (Bystanders, awake with nothing
+  to do, rested for a while and do so no more: who dies or shouts in the midst of
+  a step is heard of by those whose turn comes later in it, and one at rest heard
+  a step late.)
+* **Whom each is after, of several players** (`choose_quarries`): a dense column
+  gone over each step, asleep or not, as whom one is after hangs on whom it was
+  after. With 10, 100, 800 and 3,000 asleep the step takes 0.5, 1.0, 4.2 and 15 us;
+  with one player there is no such loop.
+* **Who is ticked on its own** (`MonsterAi::is_alone`), not in the batch, which
+  only knows how to go for an enemy, shoot it and search:
+
+  | Who | Why |
+  |---|---|
+  | nobody's enemy (`non_hostile`) | it has no target; its tick is a patrol, a walk or an investigation |
+  | told whom to fight (`target_name`) | whom it is after is found by name each step |
+  | counts its shots, has weapons, seeks pickups | errands, choosing a weapon, backing away when dry. With nothing of that at hand the batch could have it, but **it would fight worse**: on its own it aims at who is still alive at its turn, the batch aims for all at once and wastes shots on the dying. Of 800 in `monster_scale`'s `supplies`, 337 are left after 600 ticks as it is and 484 if the batch has them; of `arms`, 89 and 326. (Plain ones differ as much: `battle` leaves 398, or 179 with each on its own.) Left as it was: which it should be is a choice about the game |
+  | goes by a navigation mesh | the way is its own |
+  | just woken, `_kill`, turned on somebody gone | one step |
+  | in a gravity volume; all of them under `notarget` | another up; Python's own path |
+
+  There is no list of them kept: the batch goes over the awake ones of the step
+  in any case, and the answer is in the fact it reads there.
+* **Who is near** (`crowd.rs`): the nearest enemy, a shot's way, a shout, a death
+  and its witnesses, projectiles, blasts, portals, and bodies that meet monsters.
+
+The writers are one each: `MonsterAi::sync` the roll and the crowd,
+`MonsterAi::gather` the table (and the AI's pass, `MonsterTable::put`). A debug
+build compares 64 rows a step of all three with the records, and goes over the
+resting ones to see that nothing would have woken them.
+`fio-ai/src/standing_tests.rs` counts (10 monsters at rest, or 3,000: no record
+read, no row gone over; those ticked on their own open none but to write to it)
+and asks each question of random crowds beside a loop
+over all of them.
+
+### Against going over all of them
+
+A step's lists are not dearer when monsters are few: the AI, ms a tick, before
+(3c0d3f2) and now, the middle of three runs, one worker, same hashes:
+
+| Monsters | battle | horde | asleep | office |
+|---|---|---|---|---|
+| 10 | 0.005, 0.003 | 0.002, 0.002 | 0.001, 0.000 | 0.012, 0.012 |
+| 40 | 0.015, 0.013 | 0.006, 0.006 | 0.001, 0.000 | 0.026, 0.024 |
+| 100 | 0.033, 0.023 | 0.012, 0.010 | 0.003, 0.000 | 0.048, 0.043 |
+
+One question, "who is within 100 units of here" (a projectile's tick), is
+another matter (`near_cost` in `standing_tests.rs`), us:
+
+| Monsters | A loop over their places | Cells |
+|---|---|---|
+| 10 | 0.03 | 0.13 |
+| 40 | 0.11 | 0.19 |
+| 100 | 0.28 | 0.27 |
+| 800 | 2.2 | 1.0 |
+| 3,000 | 8.3 | 2.1 |
+
+So the loop is the faster below some 100. The cells are kept for all: places
+stand in the cells and nowhere else, so a loop would want a second column of
+them kept, to save 0.1 us a projectile.
+
+### Loops over monsters that remain
+
+Measured in the cloud container, one thread, release without LTO.
+`standing_cost` in `standing_tests.rs` and `monster_scale` print them.
+
+| Loop | Goes over | Costs | Why it is still there |
+|---|---|---|---|
+| `step_rows`, `chase` | the awake monsters whose step it is | 0.13 ms a step for 800 standing about (0.16 us each) | each measures how far off whom it goes for is, and its clocks run: for one that walks or fights they change every step. One standing about with nobody near could rest as a sleeper does. In the way is `body_t`, its clock for looking at bodies, which runs while a body lies anywhere, shows in when it finds one, and is counted up step by step |
+| `update_monster` and what it calls (`patrol`, `supplies`, `inventory`, `doors`, `portals`, `nav`) | those ticked on their own, above | 0.19 ms a step for 800 that seek pickups (0.24 us each), 0.59 before | each has something of its own to do. No record is opened. (Two thirds of what it was: a line of sight to a player however far off, cast now when there is a shot to be had) |
+| `alerts_tick`, `apply_knockback`, `chase_stuck` | those showing "!" or alert, shoved, stuck | within "ai: alerts", 0.002 ms a tick in the battle | a clock or a speed of every row changes each step |
+| `MonsterPhysics::pass` | the bodies that move and, when a monster walked, every solid body | 0.058 ms a tick in the office (1,588 bodies, 800 monsters), 0.105 before | the lists of bodies are Soma's (`moving_rows`, `solid_rows`), which has no cells of bodies to ask; the monsters are no longer gone over |
+| `Pickups::monsters_take` | those that can use some pickup now, a list kept by what is written to them (`MonsterAi::needy`), 60 times a second | below | a pickup may have come to where it stands. What lies near is measured first; its record is opened within reach |
+| `Targets::refresh`, for a player's shot and each frame in third person | every monster's row | below | one compare of a revision a monster, no record opened |
+| `MonsterAi::enlist` | every monster (and thing, for their kinds) | 0.12 ms for 800 | when a monster comes or goes, a save is put back or the journal overflows. The map's order is the row, so the rows after it move. Only a record that changed is read |
+| `nav_tick` | those that follow a way, in a step after one that ran out of work | below, with the alerts' tick | who has waited longest goes first |
+
+By how many monsters, us (`monster_cost` in `fio-sim/src/loop_cost.rs`; before is
+`afcf2ab`; the pickups' are a tick of `props`, all of the monsters taking health):
+
+| | 10 | 100 | 800 | 3,000 |
+|---|---|---|---|---|
+| `Targets::refresh`, nothing changed (as it was) | 0.04 | 0.13 | 0.8 | 3.3 |
+| `monsters_take`, all whole | 2.8 → 0.5 | 17 → 0.3 | 205 → 0.3 | 977 → 0.3 |
+| `monsters_take`, all hurt | 7.8 → 1.5 | 76 → 11 | 776 → 94 | 3,650 → 473 |
+| `push_monsters_from_exit` | 0.6 → 0.2 | 5.5 → 0.2 | 45 → 0.7 | 307 → 2.3 |
+| `nav_tick` | 0.1 | 1.2 → 0.4 | 3.5 → 3.3 | 13 → 8.9 |
+| the AI's step, all going by a mesh | 19 → 17 | 254 → 150 | 730 → 604 | 1,887 → 970 |
+
 ## The Scene's storage
 
 `fio-app/src/scene.rs` and what it feeds. The question was whether its pools,
@@ -225,8 +356,9 @@ them.
 | Data | Is | Made from | Current by |
 |---|---|---|---|
 | `World` records and columns | authoritative | the map, edits, Play | |
-| `Item` (triangles, fills, segments, caster, bounds, label) | derived, kept | one record: windings solved, faces triangulated, textures looked up | the journal, `BrushStore::content`, seams |
-| `Pool::data` | a mirror of the GPU's buffer | the item, coloured for the selection, placed by its runtime transform, or nulled by a filter | rewritten with the item |
+| `Item` (fills, segments, caster, bounds, label) | derived, kept | one record: windings solved, faces triangulated, textures looked up | the journal, `BrushStore::content`, seams |
+| The 3D tables (`Pools::tris`, `faces`, `objects`) | derived, kept: a mirror of the GPU's buffers, and the only copy of the triangles | the same solve, once; the object's row from its colour, selection, filter, and runtime transform | corners and faces when the brush is derived; its row when it changes |
+| `Pool::data` of the 2D views | a mirror of the GPU's buffer | the item, coloured for the selection, or nulled by a filter | rewritten with the item |
 | `Span`, dirty ranges, retired spans | bookkeeping of the mirror | | |
 | `GpuPool` | the buffer drawn | `Pool::data` | dirty ranges |
 | `CasterPool` (CPU and GPU) | positions alone, for shadow maps | `Item::caster` | the caster's `Arc` |
@@ -236,14 +368,29 @@ them.
 ### Where data is copied or transformed
 
 ```
-World record ──derive──▶ Item.tris ──colour, place, filter──▶ Pool.data ──dirty ranges──▶ GPU buffer
-                │             └─ positions ─▶ Item.caster ──place──▶ CasterPool.data ───▶ GPU buffer
+World record ──derive──▶ corners, faces ──place──▶ 3D tables ──dirty ranges──▶ GPU buffers
+                │   selection, filter, transform ──▶ a row of 3D objects ───▶ GPU buffer
+                ├──▶ Item.caster ──place──▶ CasterPool.data ───▶ GPU buffer
                 ├──▶ Item.fill  ×3 views ──colour──▶ Pool ───▶ GPU buffer
                 └──▶ Item.segs  ×3 views ──colour──▶ Pool ───▶ GPU buffer
 ```
 
-The first arrow is the dear one (solving a brush). The second is a copy with
-arithmetic. The rest are plain copies.
+The first arrow is the dear one (solving a brush). The rest are copies.
+
+The 3D tables (`mesh_table.rs`) are read one through the other by the vertex
+shader:
+
+| Table | A row | Bytes |
+|---|---|---|
+| `tris` | a corner: its place as authored, its UV, its face | 24 |
+| `faces` | a face: its normal, texture and axes, its object | 32 |
+| `objects` | an object: its colour (tinted while selected), whether it is shown, where its transform is | 16 |
+| `objects` | a runtime transform, for a brush Play has moved | 4 × 16 |
+
+So selecting, filtering, hiding, showing and moving an object write its rows
+and no corners. An object that is not shown keeps its corners, and the culling
+chunks leave them out: a chunk draws from its first shown corner to its last,
+and one with none is not drawn.
 
 ### What it weighs
 
@@ -251,33 +398,27 @@ arithmetic. The rest are plain copies.
 
 | Held on the CPU | Elements | MB |
 |---|---|---|
-| 3D pool (triangle corners, 64 bytes) | 326,880 | 19.95 |
+| 3D tables: triangle corners | 326,880 | 7.48 |
+| 3D tables: faces | 54,481 | 1.66 |
+| 3D tables: objects | 9,081 | 0.14 |
 | 2D pools, three views: fills | 169,308 | 3.88 |
 | 2D pools, three views: segments | 112,872 | 3.87 |
-| Brush items themselves | 9,406 | 4.66 |
-| Brush items: triangles | 326,232 | 19.91 |
+| Brush items themselves | 9,406 | 5.45 |
 | Brush items: fills, segments | 338,616 | 9.05 |
 | Brush items: casters | 577,664 | 7.30 |
-| Thing items, with their triangles | 10,165 | 5.08 |
+| Thing items themselves | 10,165 | 5.89 |
 
-About 74 MB in all; the pools' 28 MB are on the graphics card as well.
+About 45 MB in all; the tables' and pools' 17 MB are on the graphics card as
+well. (With a 64-byte corner that held everything, and the items' own copy of
+the triangles, it was 74 MB and 28 MB.)
 
 ### Is anything redundant?
 
-* **`Item.tris` and `Pool::data` hold the same triangles twice** on the CPU
-  (about 20 MB each on this map). They are not the same data: the pool's are
-  coloured, placed and filtered, and the item's are what they are made from
-  when a selection, a filter or a mover changes. *They could be one* if the
-  colour, the filter bit and the transform went to the shader as a row per
-  object. Then only the record of an object would be uploaded when it moved,
-  and the item's copy could go. That is worth doing, but it changes every 3D
-  pass and must be judged on a real graphics card, so it is **recommended, not
-  done** (see "Left", 1).
 * **Two sets of boxes and planes**, the Scene's and the collision grid's.
   Leave them: they differ (textures and seams against clip brushes and travel
   boxes), they are on different threads, and sharing would tie a frame to a
   tick.
-* **The caster's positions** repeat the triangles' at 12 bytes instead of 64.
+* **The caster's positions** repeat the triangles' at 12 bytes instead of 24.
   Shadow maps read nothing else and the sky light reads them too. Leave them.
 * **The colours of a brush's sides** (`Item::skin`, `radiosity.rs`) are there only while the
   console's `radiosity` is on: worked out from its triangles when the brush is, or for every brush
@@ -301,20 +442,29 @@ changed uploads nothing. Two faults were found around them, and one gap:
   must be derived is derived on every core once there are 64 of them.
 * **Retired spans were never used again** (fixed). A brush hidden and shown
   got a new span at the end, so the pools grew until more than half was
-  retired, and then all ten pools were laid out and uploaded again. Most brushes
-  are boxes and their spans are all of one length, so a retired span is now
-  given to the next object of just its length.
+  retired, and then all ten pools were laid out and uploaded again. What is
+  free in a pool is now joined where it touches and filled in a row
+  (`holes.rs`), and a cell's brushes are put in together, so they lie side by
+  side and are one range when they go.
+* **A brush that went to the disk had its corners blanked** (fixed). Its row
+  says that it is not shown, which is enough: its corners stay, free to be
+  written over, and its faces and its row are given to nobody until the last
+  of them is. One that comes back to find them as they were is shown by its
+  row alone.
 * **A brush standing where it stood was placed again** whenever anything else
   in the scene changed, its caster made anew and its shadows redrawn (fixed:
   `Item::posed_at`). The shadow maps told casters apart by *address*, so a new
   caster made where an old one had been could have passed for it (fixed: they
   hold the `Arc`).
-* **Ranges that nearly touch are written one by one.** Each is a
-  `write_buffer` call. Whether merging across small gaps pays depends on the
-  driver, so it needs a graphics card to answer (see "Left", 2).
+* **Ranges that nearly touch were written one by one** (fixed). Ranges less
+  than 1 KB apart are one write, and a frame's small writes go through one
+  mapped chunk and one encoder (`uploads.rs`), not a staging buffer each.
+* **Whoever followed the Scene looked at every item to see what had changed**
+  (fixed). The brushes that moved, the casters that changed and the records
+  that went to the disk are lists (`fio_world::change_log`), read from where the
+  reader left off.
 
-Compaction is one decision for all ten pools. That was wasteful when it was
-frequent. With spans used again it is rare, so it is left as it is.
+The 3D tables are compacted apart from the 2D views' pools.
 
 ### Measured
 
@@ -335,14 +485,31 @@ the disk" is how the app plays a Big World map:
 | Writes a frame, mean | 2.6 | 5.5 | 5.5 |
 | The frame after Stop | 117 ms | 42 ms | 46 ms |
 
+(Those are of the work on streaming, before the 3D tables. What the tables
+changed is below.)
+
 So as the app plays, most of the gain is the deriving on every core, and less
 of it the keeping: what goes to the disk loses its item (see "Left", 7).
 
-There are more writes than before, and they are smaller: a span used again
-lies where it lay, and not at the end beside the others (see "Left", 2).
-
 A filter put on and off ten times held 6,699,660 elements in the pools
 before, and 609,060, which is what it began with, after.
+
+The 3D tables, against the build before them: the same 1,200 frames in the
+container. The counts are exact, and a write is one range of one pool. (Times
+there are too rough to give: the cores were shared.)
+
+| | In memory, before | After | On the disk, before | After |
+|---|---|---|---|---|
+| Writes a frame, mean | 5.5 | 2.6 | 5.5 | 2.3 |
+| Writes in one frame, most | 1,265 | 464 | 1,265 | 388 |
+| The same with near ranges joined, as they are written: mean / most | | 0.5 / 99 | | 0.8 / 141 |
+| Written a frame, mean | 61 KB | 17 KB | 61 KB | 37 KB |
+| Written in one frame, most | 13.4 MB | 3.2 MB | 13.4 MB | 6.5 MB |
+| Corners in the player's view, mean | 34,882 | 28,424 | 34,882 | 27,564 |
+
+The frames that write the most are those where the pools are laid out again.
+All brushes filtered out and in again wrote 28.4 MB, and write 8.1 MB, nearly
+all of it the 2D views'.
 
 ## The renderer's rows
 
@@ -569,19 +736,19 @@ runs.
   passed or not; over 1,200 ticks of the office map it took 3.2 ms in all.
   Nothing to mend.
 * **Parented lights and decals** find their movers once, as Play starts, and do
-  nothing when a thing passes. What they look at in each tick is mended on
-  `agent/sweep-world`.
+  nothing when a thing passes. In a tick they look at those whose mover moved
+  (`Parenting::lights_due`, `decals_due`), and groups likewise (`Groups::due`).
 
 ### What is left of it
 
-`no_reaching_back.rs` (`PASSING_STAYS`) holds the first three to a limit; the
-first two were timed by `rows_read_again` (`loop_cost.rs`), among 8,192 things.
+`no_reaching_back.rs` (`PASSING_STAYS`) holds the first two to a limit; they
+were timed by `rows_read_again` (`loop_cost.rs`), among 8,192 things.
 
 | Goes over | Cost, us | The other way | Most on a shipped map | Holds |
 |---|---|---|---|---|
 | every portal's row, read again | 0.3 to 0.4 of 2, 1.4 to 4.1 of 16, 5.8 to 8.5 of 64, 24 to 46 of 256 | only finding its row again: 0.05, 0.06 to 0.16, 0.16 to 0.24, 0.35 to 0.78. Not taken: what the tick knows of the bodies by a portal starts afresh with the links, and play would not be the same | 2 (in `maps/`) | to some 64 |
 | every Effect's row: place and lifetime | 0.1 of 2, 0.2 to 0.7 of 16, 0.6 to 0.8 of 64, 1.3 to 2.8 of 256 | as for the portals. Not taken: Python's reconcile takes them from the record then, and an Effect moved untold is put right by it | 5 | to some 64 |
-| the monsters that take pick-ups, those that drop things, the AI's list | 8 to 40 with 400 monsters | listed as they change: built on `agent/sweep-ai`, and not twice | 40 | until that is merged |
+| the monsters that take pick-ups, those that drop things, the AI's list | 8 to 40 with 400 monsters | kept by what is written to a monster; read again when a monster comes or goes, not for another thing | none | "The monsters" |
 | the World's rows after one that goes, a block a column | 28 to 40 for the first of 10,000; about 1 for one Play made | steady rows in the World as well: every saved map, write log and digest goes by its order, and each reader would have to skip gaps | | to some 10,000 things: only a person or a console takes one from the front |
 | the run a model joins or leaves | 4.4 with 1,024 in it | gaps in the run: drawn as instances | | as above, "The loops that are left" |
 | every row, when the gaps are squeezed out | 540 with 800 things, 3,500 to 7,100 with 8,192 | squeezed out a few at a time: each reader renumbers what it keeps each time | | while a map's Play loses fewer than some thousand things a minute |
@@ -616,7 +783,9 @@ and shadow maps are not counted.
 | **it does not say what it is** | the less of that and of the shared table | |
 
 Low-power graphics (`machine.rs`: Intel's HD and UHD, an SQ3's) with shared
-memory have a sixth of it too, and 4 GB at the most however much there is.
+memory have a sixth of it too, and 4 GB at the most however much there is,
+while Classic draws. Advanced's share is no less for the machine being a
+low-power one (`Budget::auto` has both).
 
 *Why a sixth:* the system, the browser, the map, its models and the frame itself
 live in the same memory, and a picture passes through it while it is decoded.
@@ -670,8 +839,8 @@ they may take half the computer's memory, which is no less than any card will be
 given, and are fitted once more when it is known, before the first is uploaded.
 
 **Settings.** `[Renderer] texture_memory` = `auto` or a number of MB, which has
-the last word, and `texture_smallest`; both on Settings > Advanced, with what the
-open map uses. A change is in force with OK, but detail that was given up comes
+the last word, and `texture_smallest`; both under Quality on Settings > Advanced,
+with what the open map uses. A change is in force with OK, but detail that was given up comes
 back only at the next start.
 
 **Left:** textures stay until Fio closes, so opening one map after another adds
@@ -1029,7 +1198,9 @@ larger. What a loop costs is that growth: about what the smaller map's share
 of it is, in instructions a tick. With `FIO_COMES=1` a light comes or goes
 before every tick. It then plays 60 ticks each of shots, doors, crossed cells,
 a fight and blasts beside the player, and names what grows beyond that. Lines
-in the first two tables are commit 3c0d3f27's.
+in the first two tables are commit 3c0d3f27's. (The monsters' were `Pace::choose`,
+37,300, and the lists of who drops and takes things, 4,100 and about 140,000 when
+a thing came or went; they are gone: "The monsters".)
 
 A tick at rest, in instructions, and on the doubled map: Big World 255,900 and
 490,900, the office 153,900 and 170,000. (Before the player's own loop was
@@ -1045,8 +1216,6 @@ the script is what finds a new one of those.
 
 | Loop | Goes over | How often | Big World | Office | Stays, or who mends it |
 |---|---|---|---|---|---|
-| `Pace::choose`, `pace::seen` pace.rs:135, 43 | every monster | an AI step | 37,300 | 0 | agent/sweep-ai |
-| `Monsters::left_behind`, `takers` monsters.rs:511, 487; `Pickups::monsters_take` pickups.rs:1118 | every monster that drops or takes things, its record opened | a tick | 4,100 and the records | 0 | agent/sweep-ai |
 | `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
 | `Triggers::sample_use_prompt` triggers.rs:714 | the triggers that wait for the use key, a row each | a tick, a player | 0 | 1,230 | for now: 0.11 us for 50, and the office has 40, the most of any shipped map. By cell it is 0.010, faster from 10 on (0.023 against 0.009), but for those that go with a mover. To be filed with the GUI carriers |
 | `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
@@ -1057,8 +1226,7 @@ the script is what finds a new one of those.
 
 | Loop | Goes over | Big World | Office | Stays, or who mends it |
 |---|---|---|---|---|
-| `monster_handles` host.rs:547 | every thing's kind | 31,300 | 34,400 | agent/sweep-ai |
-| `Monsters::relist`, `takers`, `left_behind` monsters.rs:487, 511 | every monster's record | about 140,000 | 0 | agent/sweep-ai |
+| `monster_handles` host.rs | every thing's kind, when what came or went is a monster | not run again | not run again | stays: "Loops over monsters that remain" |
 | `Portals::keep_links` | every portal, read again | 4,200 | 0 | stays: a row a portal, when things come or go |
 
 `Portals::rebuild_links` went over every thing for the portals, again for each
@@ -1073,18 +1241,15 @@ What grows beyond a tick at rest, spread over the 60 ticks of each action (10
 shots; a door opened and shut and a lift sent off; 10 crossings; one monster
 awake; 6 barrels blown up).
 
-| When | Loop | Goes over | Big World | Office | Who mends it |
+| When | Loop | Goes over | Big World | Office | Why it stays |
 |---|---|---|---|---|---|
-| a mover has moved, and from then on | `MoverTable::runtime` movers.rs:432, for `Parenting::update_lights`, `update_decals`, `Groups::update` | every parented light and decal and every group, looked up by handle | 13,700 | 2,500 | agent/sweep-world, with those three above |
-| a shot | `Targets::refresh`, `living` targets.rs:107, 124 | every monster, a dense row | 4,600 | 900 | agent/sweep-ai |
-| a shot | `Explosions::trace`, `model_box` explosions/runtime.rs:590, 452 | every explosive Prop, its record opened | 2,500 | 0 | agent/sweep-world |
+| a shot | `Targets::refresh`, `living` targets.rs:107, 124 | every monster, a dense row | 4,600 | 900 | stays: 0.8 us for 800 ("Loops over monsters that remain") |
+| a shot | `Explosions::trace`, `model_box` explosions/runtime.rs | every explosive Prop still standing, its record opened | 2,500 | 0 | stays: some 15,000 instructions a shot on that map, none between shots. One shipped map has any, and it has one |
 | a cell crossed | `Tiers::update`, `Cells::update`, `cells_within` streaming.rs | the cells within the radii | 1,500 | 600 | stays: it is the crossing's own work, and grows with what is near |
-| a cell crossed | `Soma::retain_rows`, from `stow` and `unstow` | every body in the arrays | under 200 | 1,200 of 136,500 | agent/sweep-world. It hardly grows with the map, but it is a fifth of the office's tick |
+| a cell crossed | `Soma::retain_rows`, from `stow` and `unstow` | every body in the arrays | under 200 | 1,200 of 136,500 | stays: one repack a crossing, 0.12 to 0.15 ms of a tick that has one ("The stash of parked bodies") |
 | a monster awake | `PortalSight::aim` portal_sight.rs:59 | every open pair, a dense row | 1,500 | 0 | stays: no shipped map has more than one pair |
-| a blast | `Monsters::relist`, `monster_handles`, then `takers`, `left_behind` monsters.rs:572 | every thing's kind; every monster's record | about 50,000 | 5,800 | agent/sweep-ai |
 | a blast | `PropPhysics::refresh_flags`, `Journal::drain` | what was written since the last step, once | 32,600 | under 200 | stays: a list of what changed, read when something first moves |
 | a blast | `Soma::portal_candidates` query.rs:411 | the kept boxes, for each portal | 9,600 | 0 | stays with the portals |
-| a blast | `MonsterPhysics::pass`, `MonsterAi::about` | every monster | 8,100 | 0 | agent/sweep-ai |
 
 `Player::canonical` went over every mover and door for each of them, and
 `update_in` looked each up by handle, twice a move. The list is kept now
@@ -1210,12 +1375,12 @@ The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
 
 ## Left, in the order they look worth doing
 
-1. **Colour, filter and transform out of the 3D vertices** and into a row per
-   object. Saves the second CPU copy of the triangles (about 20 MB on the
-   office map) and most uploads for movers and selection. Touches every 3D
-   pass; needs a real graphics card.
-2. **Fewer, larger uploads.** Merge ranges across small gaps; split a pool's
-   compaction from the others'. Measure on a real card first.
+1. **The entity table by a list of changes.** `EntityTable`, and the model
+   casters of the shadow maps after it, go over every thing when any has
+   changed (about 0.1 ms a frame on the office map).
+2. **Movers' shadow casters by their transform.** A door that moves still has
+   its caster's positions (12 bytes a corner) written again; the shadow pass
+   could read the 3D tables' transform.
 3. **Streaming's flags as columns.** Done (number 6 above).
 4. **The AI's shadow copies.** Done (number 9 above).
 5. **One parse of a model for drawing, bounds and collision.** Done
@@ -1225,9 +1390,8 @@ The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
    Big World map as the app plays it a brush that comes back is still solved
    again. Keeping them would save most of what is left of the Scene's sync,
    for about the memory the disk was meant to save. Weigh the two first.
-8. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
-   every core as on one, on the M5 as in the container; 2,048 gain. The
-   threshold wants moving up. Maps that ship have at most 40.
+8. **Awake monsters with nobody near**, at rest like the sleeping ones (first
+   row of "Loops over monsters that remain").
 
 ## Looked at and turned down
 

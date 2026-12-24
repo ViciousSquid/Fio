@@ -11,6 +11,7 @@ mod base64;
 pub mod body_transit;
 pub mod brush_bodies;
 pub mod brush_table;
+pub mod colour_fades;
 pub mod cutscene;
 pub mod cutscene_images;
 pub mod debug_tables;

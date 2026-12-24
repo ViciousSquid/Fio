@@ -379,8 +379,6 @@ pub struct PlaySession {
     /// Where bodies and monsters meet after each Soma step
     /// (`monster_ai.physics`, `crate::monster_physics`).
     pub meet: crate::monster_physics::MonsterPhysics,
-    /// Scratch: the monsters the meeting pass is given.
-    meet_monsters: Vec<fio_world::Handle>,
     /// Scratch: the bodies that crossed a cell on the last step, and the
     /// physics Props among them.
     crossed_bodies: Vec<ObjectRef>,
@@ -704,7 +702,6 @@ impl PlaySession {
             cutscene: Default::default(),
             props: Default::default(),
             meet: Default::default(),
-            meet_monsters: Vec::new(),
             crossed_bodies: Vec::new(),
             crossed: Vec::new(),
             body_colliders: Vec::new(),
@@ -1024,7 +1021,6 @@ impl PlaySession {
             Some(o) => paging.bring(world, &mut self.write_log, &streaming.cells, &o),
             None => paging.bring_all(world, &mut self.write_log, &streaming.cells),
         }
-        self.monsters.paged(paging.take_monsters());
     }
 
     /// Every player lets go of a Zoom screen at once.
@@ -1211,6 +1207,7 @@ impl PlaySession {
         // The session's own journal cursors go with it.
         self.grid.detach(world);
         self.props.detach(world);
+        self.monsters.detach(world);
         self.motion.detach(world);
         self.gui.detach(world);
         if let Some(streaming) = self.streaming.as_mut() {
@@ -1535,17 +1532,19 @@ impl PlaySession {
     /// `_push_from_exit`'s monsters: each live, shown, enabled monster whose
     /// box meets the hull's `lo..hi` at the exit is queued for the monster
     /// AI to be pushed by `push` (`portal_exit_push`).
-    fn push_monsters_from_exit(
+    pub(crate) fn push_monsters_from_exit(
         &mut self,
-        world: &World,
+        world: &mut World,
         portal: Handle,
         lo: [f64; 3],
         hi: [f64; 3],
         push: [f64; 3],
     ) {
         use fio_ai::props::{py_float, truthy};
+        let (from, to) = ([lo[0], lo[2]], [hi[0], hi[2]]);
+        let near = self.monsters.ai.bodies_in(world, from, to);
         let t = &world.things;
-        for &m in self.monsters.handles() {
+        for m in near.iter().map(|b| b.monster) {
             let Some(r) = t.row(m) else { continue };
             let mp = &t.props[r];
             if t.is_off(r) || truthy(mp, "dead") {
@@ -1808,7 +1807,6 @@ impl PlaySession {
                 &self.monsters,
                 &self.root,
             );
-            self.monsters.paged(paging.take_monsters());
         }
     }
 
@@ -1941,6 +1939,7 @@ impl PlaySession {
                 Some(&self.gameplay.state.gravity),
             );
             self.ticks += 1;
+            self.gameplay.state.colour_fades.step();
             self.clock += TICK_DT;
             self.explosions
                 .effects
@@ -1983,6 +1982,7 @@ impl PlaySession {
         self.players.act_as(0);
         self.keep_players_in_world();
         self.ticks += 1;
+        self.gameplay.state.colour_fades.step();
         self.clock += TICK_DT;
         for p in self.players.iter_mut().filter(|p| !p.vitals.dead) {
             let state = &mut self.gameplay.state;
@@ -2026,10 +2026,7 @@ impl PlaySession {
                 }),
             };
             self.pickups.tick(&mut cx, TICK_DT);
-            let (takers, reaching) = self.monsters.takers(cx.parts.world);
-            if !takers.is_empty() {
-                self.pickups.monsters_take(&mut cx, takers, reaching);
-            }
+            self.pickups.monsters_take(&mut cx, &mut self.monsters);
         }
         tally::stage("monsters: left behind");
         // What the monsters that have died carried, for this session.
@@ -2112,9 +2109,6 @@ impl PlaySession {
         // monsters.
         if !self.monsters.handles().is_empty() && self.meet.begin(&self.props.soma, true) {
             let _span = fio_prof::Scope::new("monster physics");
-            let mut handles = std::mem::take(&mut self.meet_monsters);
-            handles.clear();
-            handles.extend_from_slice(self.monsters.handles());
             let (meet, physics) = (&mut self.meet, &mut self.props);
             let now = self.clock;
             judged!(
@@ -2124,11 +2118,10 @@ impl PlaySession {
                     &mut self.gameplay,
                     &self.grid,
                     now,
-                    |ai, cx| meet.pass(ai, cx, &handles, physics),
+                    |ai, cx| meet.pass(ai, cx, physics),
                 )
             );
             self.props.flush_writes(world, &mut self.write_log);
-            self.meet_monsters = handles;
         }
         tally::stage("crossed cells");
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
@@ -3191,6 +3184,13 @@ impl PlaySession {
     /// The unspent part of a tick, 0 to 1.
     pub(crate) fn tick_part(&self) -> f64 {
         (self.accumulator / TICK_DT).clamp(0.0, 1.0)
+    }
+
+    /// The Lights on their way to another colour this frame: the colour each
+    /// had, and how far it is from there to its own (`colour_fades`).
+    pub fn colour_fades(&self) -> impl Iterator<Item = (Handle, [f32; 3], f32)> + '_ {
+        let part = self.tick_part() as f32;
+        self.gameplay.state.colour_fades.drawn(part)
     }
 
     /// Whether this frame had more ticks due than it may run: the time left

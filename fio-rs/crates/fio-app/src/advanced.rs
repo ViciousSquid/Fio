@@ -361,8 +361,9 @@ impl Gfx {
             // Room for the 3D view's frame, the most memory it takes at once.
             // (A start does not know its size yet: `make_targets`.)
             let post = &self.advanced.as_ref().expect("just made").post;
+            let preset = &self.hd_preset;
             if let Some(t) = self.targets[0].as_mut().filter(|t| t.size != [1, 1]) {
-                t.hd = (t.depth.as_ref()).map(|depth| post.target(&device, t.size, depth));
+                t.hd = (t.depth.as_ref()).map(|depth| post.target(&device, t.size, depth, preset));
             }
         });
         if let Err(why) = made {
@@ -467,7 +468,7 @@ impl Gfx {
                 continue;
             };
             made = crate::later::asked(&self.device, || {
-                t.hd = Some(a.post.target(&self.device, t.size, depth))
+                t.hd = Some(a.post.target(&self.device, t.size, depth, &self.hd_preset))
             });
             if made.is_err() {
                 break;

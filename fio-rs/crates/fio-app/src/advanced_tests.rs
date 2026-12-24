@@ -38,6 +38,8 @@ fn picture(a: &mut crate::App) -> Vec<u8> {
 fn picture_from(a: &mut crate::App, cam: impl Fn(&fio_app::scene::Scene) -> Camera) -> Vec<u8> {
     a.sync_scene();
     a.scene.textures.as_mut().unwrap().wait();
+    // (The look again, where the settings' rows are another renderer's now.)
+    a.sync_scene();
     // (No film grain: it moves with the clock.)
     if a.scene.look.grain != 0.0 {
         a.scene.look.grain = 0.0;
@@ -59,6 +61,14 @@ fn open(as_if: Option<&wgpu::Limits>) -> Option<Gfx> {
             eprintln!("no adapter, skipped: {e}");
             None
         }
+    }
+}
+
+/// A basic card's limits, with the one more buffer that Classic needs.
+fn basic() -> wgpu::Limits {
+    wgpu::Limits {
+        max_storage_buffers_per_shader_stage: 5,
+        ..wgpu::Limits::downlevel_defaults()
     }
 }
 
@@ -92,7 +102,7 @@ fn nothing_of_advanced_is_made_before_it_is_picked() {
     let mut a = app("adv-none", MAP, g);
     picture(&mut a);
     let g = a.gfx.as_mut().unwrap();
-    g.later.make_all(2);
+    g.later.make_all(2, |_| true);
     assert!(!g.has_advanced() && g.shadows.sun.is_none());
     assert!(!g.later.names().iter().any(|n| n.contains("_hd")));
     let classic = held(g);
@@ -253,7 +263,7 @@ fn classic_goes_on_on_a_card_that_was_lost() {
 fn a_card_without_its_needs_is_not_given_advanced() {
     let Some(g) = open(None) else { return };
     let want = picture(&mut app("adv-large", MAP, g));
-    let basic = wgpu::Limits::downlevel_defaults();
+    let basic = basic();
     let few = |n| wgpu::Limits {
         max_sampled_textures_per_shader_stage: n,
         ..basic.clone()
@@ -278,6 +288,34 @@ fn a_card_without_its_needs_is_not_given_advanced() {
         assert!(said[0].contains(why), "{said:?}");
         same(&picture(&mut a), &want, why);
     }
+}
+
+/// A card with exactly what Advanced needs draws with it (`card::ADVANCED`
+/// asks for no less than its shaders take), a terrain and water too.
+#[test]
+fn advanced_draws_on_a_card_that_just_meets_its_needs() {
+    let limits = wgpu::Limits {
+        max_sampled_textures_per_shader_stage: 21,
+        max_color_attachments: 2,
+        ..basic()
+    };
+    assert_eq!(
+        fio_app::card::unmet(&fio_app::card::ADVANCED, &limits),
+        None
+    );
+    let Some(mut g) = open(Some(&limits)) else {
+        return;
+    };
+    g.wait_for_materials();
+    g.set_renderer(Renderer::Advanced);
+    g.finish_advanced(true);
+    assert_eq!(g.renderer(), Renderer::Advanced, "{:?}", g.news);
+    let mut a = app("adv-least", "_SHOWCASE", g);
+    a.renderer = Renderer::Advanced;
+    picture(&mut a);
+    let g = a.gfx.as_ref().unwrap();
+    assert_eq!(g.renderer(), Renderer::Advanced);
+    assert_eq!(g.trouble.said(), None);
 }
 
 /// Switched to while running, Advanced draws what it draws from the start,
@@ -314,7 +352,7 @@ fn a_switch_draws_what_a_start_does() {
 /// without wgpu refusing anything (it would panic).
 #[test]
 fn classic_draws_on_small_cards() {
-    let basic = wgpu::Limits::downlevel_defaults();
+    let basic = basic();
     let card = |textures, layers| wgpu::Limits {
         max_sampled_textures_per_shader_stage: textures,
         max_texture_array_layers: layers,
@@ -349,7 +387,7 @@ fn classic_draws_on_small_cards() {
                         ),
                         (textures, layers)
                     );
-                    g.later.make_all(1);
+                    g.later.make_all(1, |_| true);
                     let mut a = app(&format!("small-{textures}-{layers}"), "_SHOWCASE", g);
                     let p = picture(&mut a);
                     let first = &p[..4];
@@ -419,7 +457,7 @@ fn the_first_switch_to_advanced_timed() {
     for _ in 0..5 {
         frame(&mut a);
     }
-    a.gfx.as_ref().unwrap().later.make_all(2);
+    a.gfx.as_ref().unwrap().later.make_all(2, |_| true);
     // (As though the first picture were long out.)
     a.gfx.as_mut().unwrap().presented = Some((0.0, std::time::Instant::now()));
     let middle = |mut v: Vec<f64>| {

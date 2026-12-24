@@ -280,6 +280,12 @@ What it comes to in `fio-app`:
   | fires, explosions, blood | 15 | 19 | 20 |
   | water | 16 | 20 | 21 |
 
+  Of storage buffers a vertex shader reads five at the most, a terrain's, in
+  either renderer: its own two, the 3D view's faces and objects
+  (`mesh_table.rs`) and the textures' places. A card needs that many for Fio
+  to run; WebGPU's least is four.
+* **Settings > Advanced's rows go with what draws** (`App::rows_for`): Classic
+  keeps its own while Advanced is being made, and after a failure.
 * **A limit is asked for as the lesser of what is wanted and what the card
   has** (`card::asked`, over the whole of `wgpu::Limits`), with no least value.
   What Classic does with less is one table, on `card::Classic`, with one line

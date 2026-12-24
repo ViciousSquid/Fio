@@ -478,7 +478,7 @@ const SHADER: &str = r#"
 @vertex fn shape_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>,
                     @location(3) uv: vec2<f32>) -> VO {
     // The world's vertex: white (texture 0), bits 0.
-    var o = vs_common(p, n, c.rgb, 0.0, uv, 0.0);
+    var o = vs_common(Placed(p, n, c.rgb, 0u, 0u, vec3<u32>(0u), true), uv);
     o.unlit = select(1u, 0u, c.a > 0.5);
     return o;
 }
@@ -498,7 +498,7 @@ fn volume(i: VO) -> vec4<f32> {
 }
 @vertex fn clip_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>,
                    @location(3) uv: vec2<f32>) -> VO {
-    return vs_common(p, n, c.rgb, 0.0, uv, f32(tool.clip));
+    return vs_common(Placed(p, n, c.rgb, 0u, tool.clip, vec3<u32>(0u), true), uv);
 }
 fn clip_colour(i: VO) -> vec4<f32> {
     let t = texel(i.uv, i.tex_id, dpdx(i.uv), dpdy(i.uv));

@@ -378,6 +378,15 @@ fn light_set_brightness(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef
     let v = if m > 0.0 { m } else { 0.0 };
     set(host, e, "intensity", Value::Float(v))
 }
+/// The colour a Light shines in, 0 to 1.
+fn lit_colour(p: Option<&Map>) -> [f32; 3] {
+    match p.and_then(|p| p.get("colour")).and_then(Value::as_array) {
+        Some(a) if a.len() >= 3 => {
+            [0, 1, 2].map(|i| (a[i].as_f64().unwrap_or(255.0) / 255.0).clamp(0.0, 1.0) as f32)
+        }
+        _ => [1.0; 3],
+    }
+}
 fn light_set_color(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     let parts = split_ws(p);
     if parts.len() >= 3 {
@@ -388,7 +397,11 @@ fn light_set_color(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: 
         ) else {
             return Ok(());
         };
+        let had = lit_colour(host.props(e));
         set(host, e, "colour", Value::Array(vec![r, g, b]))?;
+        if lit_colour(host.props(e)) != had {
+            host.light_colour_was(e, had);
+        }
     }
     Ok(())
 }

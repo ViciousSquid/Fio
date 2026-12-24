@@ -13,8 +13,11 @@ use crate::App;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_app::monster_looks::{Look, CHARACTERS};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
-use fio_app::texture_budget::{by_hand, size, Budget, MB};
 use fio_entities::core_types::{helmets_of, HELMETS};
+
+#[path = "settings_advanced.rs"]
+mod advanced;
+use advanced::{advanced_tab, TextureUse};
 
 /// The Python window's size (618 x 553), plus the Layout group.
 const W: f32 = 618.0;
@@ -24,9 +27,8 @@ const COMBO_H: f32 = 30.0;
 const SPIN_H: f32 = 28.0;
 const CHECK_H: f32 = 22.0;
 const NOTE_H: f32 = 18.0;
-/// "Texture Memory": two boxes and two lines.
-const TEXTURES_H: f32 = 2.0 * COMBO_H + 2.0 * NOTE_H + 3.0 * 6.0;
 const CACHE_BORDER: Color32 = Color32::from_rgb(0xC8, 0x50, 0x3C);
+
 /// One change Auto-Detect suggests: `value` for `[Renderer] key`.
 #[derive(Clone)]
 struct Offer {
@@ -61,6 +63,8 @@ pub(crate) struct SettingsWin {
     player: usize,
     looks: [Option<(Look, egui::TextureHandle)>; 11],
     prompt: Option<Prompt>,
+    /// Whether this computer can run Advanced, or why not.
+    pub advanced: Result<(), String>,
 }
 
 impl SettingsWin {
@@ -77,6 +81,7 @@ impl SettingsWin {
             player: 0,
             looks: Default::default(),
             prompt: None,
+            advanced: fio_app::renderers::advanced_here(),
         }
     }
 }
@@ -184,12 +189,7 @@ impl Bound<'_> {
         let Field::Choice { options, .. } = *field(section, key) else {
             unreachable!()
         };
-        let mut stored = self.form.get(section, key).to_string();
-        // A renderer stored under another name (Advanced's old `HD_High`,
-        // Classic's `Forward`) shows as the renderer it names.
-        if (section, key) == ("Renderer", "renderer") {
-            stored = fio_app::renderers::normalise(&stored).name().to_string();
-        }
+        let stored = self.form.get(section, key);
         let mut i = options.iter().position(|(o, _)| *o == stored).unwrap_or(0);
         let labels: Vec<&str> = options.iter().map(|o| o.1).collect();
         let id = self.id(section, key);
@@ -282,7 +282,8 @@ impl App {
                     4 => appearance_tab(ui, page, &mut win, &self.root),
                     _ => {
                         let textures = self.scene.textures.as_ref().map(TextureUse::of);
-                        advanced_tab(ui, page, &mut win, textures.as_ref());
+                        let radiosity = self.scene.radiosity_followed();
+                        advanced_tab(ui, pane, page, &mut win, textures.as_ref(), radiosity);
                     }
                 }
                 let cancel = Rect::from_min_size(
@@ -345,9 +346,7 @@ impl App {
                 self.apply_audio_volumes();
                 self.apply_kiosk_window();
                 self.apply_vsync();
-                if let Some(t) = self.scene.textures.as_mut() {
-                    t.set_budget(t.budget.chosen(&self.ui.settings.read_text()));
-                }
+                self.share_texture_memory();
                 self.apply_prefs();
                 self.read_autosave_settings();
                 let text = self.ui.settings.read_text();
@@ -360,6 +359,13 @@ impl App {
                 }
             }
             Err(e) => self.ui.status = format!("Settings not saved: {e}"),
+        }
+    }
+
+    /// What textures may take, as settings.ini has it now.
+    pub(crate) fn share_texture_memory(&mut self) {
+        if let Some(t) = self.scene.textures.as_mut() {
+            t.set_budget(t.budget.chosen(&self.ui.settings.read_text()));
         }
     }
 
@@ -1045,323 +1051,7 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin, root: &s
     b.spin(c[1], "Controls", "p2_turn_sensitivity", 1);
 }
 
-/// What the Advanced tab tells of the textures' memory.
-struct TextureUse {
-    budget: Budget,
-    /// Bytes: the map's textures, and Advanced's material maps.
-    held: [u64; 2],
-    /// Textures and material maps, and those kept smaller than they are.
-    count: usize,
-    smaller: [usize; 2],
-}
-
-impl TextureUse {
-    fn of(t: &fio_app::textures::Textures) -> TextureUse {
-        let (count, smaller) = t.how_many();
-        TextureUse {
-            budget: t.budget.clone(),
-            held: t.held(),
-            count,
-            smaller: [smaller, t.maps_use.1],
-        }
-    }
-
-    fn line(&self) -> String {
-        let ([textures, maps], [small, maps_small]) = (self.held, self.smaller);
-        let mut line = format!("In use: {}", size(textures));
-        if maps > 0 {
-            line += &format!(", material maps {}", size(maps));
-        }
-        line += &format!(". Shrunk: {small} of {} textures", self.count);
-        if maps_small > 0 {
-            line += &format!(", {maps_small} maps");
-        }
-        line + "."
-    }
-}
-
-/// The sizes offered, in MB.
-const BUDGETS: [u64; 9] = [256, 512, 1024, 1536, 2048, 3072, 4096, 6144, 8192];
-
-/// The budget's choices, as stored and as shown: automatic, some sizes, and
-/// the one in the file if it is another.
-fn budgets(stored: &str, budget: Option<&Budget>) -> Vec<(String, String)> {
-    let auto = match budget {
-        Some(b) => format!("Automatic: {} ({})", size(b.auto), b.found),
-        None => "Automatic".to_string(),
-    };
-    let mut sizes = BUDGETS.to_vec();
-    if let Some(bytes) = by_hand(stored) {
-        sizes.push(bytes / MB);
-        sizes.sort_unstable();
-        sizes.dedup();
-    }
-    let sizes = sizes.into_iter().map(|mb| (mb.to_string(), size(mb * MB)));
-    std::iter::once(("auto".to_string(), auto))
-        .chain(sizes)
-        .collect()
-}
-
-/// The place in `choices` of the budget `stored`.
-fn budget_at(choices: &[(String, String)], stored: &str) -> usize {
-    let mb = by_hand(stored).map(|b| (b / MB).to_string());
-    let at = choices.iter().position(|(v, _)| Some(v) == mb.as_ref());
-    at.unwrap_or(0)
-}
-
-/// "Texture Memory": the budget, how small textures may get for it, and what
-/// the open map makes of it.
-fn texture_memory_group(b: &mut Bound, g: Rect, textures: Option<&TextureUse>) {
-    group_frame(b.ui, g, "Texture Memory", qt::p().border);
-    let mut r = Rows::new(inner(g), 6.0);
-    let smallest = "Shrink to no less than:";
-    let lw = b.text_w(smallest) + 6.0;
-    let rest = b.form_row(r.row(COMBO_H), lw, "Budget:");
-    let stored = b.form.get("Renderer", "texture_memory").to_string();
-    let choices = budgets(&stored, textures.map(|t| &t.budget));
-    let mut i = budget_at(&choices, &stored);
-    let labels: Vec<&str> = choices.iter().map(|c| c.1.as_str()).collect();
-    let id = b.id("Renderer", "texture_memory");
-    if qt::combo(b.ui, rest, id, &mut i, &labels) {
-        b.form
-            .set("Renderer", "texture_memory", choices[i].0.clone());
-    }
-    let rest = b.form_row(r.row(COMBO_H), lw, smallest);
-    b.combo(rest, "Renderer", "texture_smallest");
-    let Some(t) = textures else { return };
-    qt::label(b.ui, r.row(NOTE_H), &t.line(), qt::p().text);
-    // Detail that is gone is read again only at the next start.
-    let ini = format!(
-        "[Renderer]\ntexture_memory = {}\ntexture_smallest = {}\n",
-        b.form.get("Renderer", "texture_memory"),
-        b.form.get("Renderer", "texture_smallest"),
-    );
-    let new = t.budget.chosen(&ini);
-    let more = new.total > t.budget.total || new.smallest > t.budget.smallest;
-    let (note, colour) = if more && t.smaller != [0, 0] {
-        (
-            "What is shrunk now gets its detail back when Fio is started again.",
-            Color32::from_rgb(0xFF, 0xA5, 0x00),
-        )
-    } else {
-        (
-            "When the budget is full the largest textures are shrunk first, step by step.",
-            qt::p().text,
-        )
-    };
-    qt::label(b.ui, r.row(NOTE_H), note, colour);
-}
-
-fn advanced_tab(
-    ui: &mut egui::Ui,
-    page: Rect,
-    win: &mut SettingsWin,
-    textures: Option<&TextureUse>,
-) {
-    let mut rows = Rows::new(page, 8.0);
-    let (low_power, reason) = st::detect_low_power();
-    let mut b = Bound {
-        ui,
-        form: &mut win.form,
-    };
-    let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Texture Filtering", qt::p().border);
-    let lw = b.text_w("Anisotropy:") + 6.0;
-    let rest = b.form_row(inner(g), lw, "Anisotropy:");
-    b.combo(rest, "Renderer", "anisotropy");
-
-    let g = rows.row(group_h(TEXTURES_H));
-    texture_memory_group(&mut b, g, textures);
-
-    let row = rows.row(CHECK_H);
-    b.check(row, "Display", "vsync");
-
-    let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);
-    let lw = b.text_w("Display Mode:") + 6.0;
-    let rest = b.form_row(inner(g), lw, "Display Mode:");
-    b.combo(rest, "Kiosk", "window_mode");
-
-    if b.form.get("Kiosk", "window_mode") == "Windowed" {
-        let g = rows.row(group_h(SPIN_H * 2.0 + 6.0));
-        group_frame(b.ui, g, "Resolution (Windowed Only)", qt::p().border);
-        let mut r = Rows::new(inner(g), 6.0);
-        let lw = b.text_w("Height:") + 6.0;
-        let rest = b.form_row(r.row(SPIN_H), lw, "Width:");
-        b.spin(rest, "Kiosk", "res_width", 1);
-        let rest = b.form_row(r.row(SPIN_H), lw, "Height:");
-        b.spin(rest, "Kiosk", "res_height", 1);
-    }
-
-    let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Renderer", qt::p().border);
-    let lw = b.text_w("Default renderer:") + 6.0;
-    let rest = b.form_row(inner(g), lw, "Default renderer:");
-    b.combo(rest, "Renderer", "renderer");
-
-    let g = rows.row(group_h(20.0 + 6.0 + CHECK_H + 6.0 + 29.0));
-    group_frame(b.ui, g, "Renderer Performance", qt::p().border);
-    let mut r = Rows::new(inner(g), 6.0);
-    // Python's "✓ reason" / "⚠️ reason - optimizations recommended"; the
-    // bundled font has neither glyph, so the mark is drawn.
-    let (text, colour) = if low_power {
-        (
-            format!("{reason} - optimizations recommended"),
-            Color32::from_rgb(0xFF, 0xA5, 0x00),
-        )
-    } else {
-        (reason.to_string(), Color32::from_rgb(0x90, 0xEE, 0x90))
-    };
-    let row = r.row(20.0);
-    let m = pos2(row.min.x + 6.0, row.center().y);
-    let mark = if low_power {
-        vec![
-            m + vec2(0.0, -6.0),
-            m + vec2(6.0, 5.0),
-            m + vec2(-6.0, 5.0),
-            m + vec2(0.0, -6.0),
-        ]
-    } else {
-        vec![
-            m + vec2(-5.0, 0.0),
-            m + vec2(-1.5, 3.5),
-            m + vec2(5.0, -4.0),
-        ]
-    };
-    b.ui.painter().line(mark, Stroke::new(1.5, colour));
-    qt::label(
-        b.ui,
-        Rect::from_min_max(pos2(row.min.x + 16.0, row.min.y), row.max),
-        &text,
-        colour,
-    );
-    let [a, c] = halves(r.row(CHECK_H));
-    b.check(a, "Renderer", "lowpower_mode");
-    b.check(c, "Renderer", "shadows_enabled");
-    if qt::button(
-        b.ui,
-        r.row(29.0),
-        sid("settings-autodetect"),
-        "Auto-Detect Best Settings",
-        false,
-    )
-    .clicked()
-    {
-        // `_auto_detect_settings_for`: offer only what differs.
-        // (Shadows are never offered off: `shadow_maps::read_settings`.)
-        let light = if low_power {
-            "a smaller light budget, for low-power hardware"
-        } else {
-            "the full light budget"
-        };
-        let all = [
-            ("lowpower_mode", low_power, "Low-power Mode", light),
-            (
-                "shadows_enabled",
-                true,
-                "Dynamic Shadows",
-                "shadows are part of the picture on any hardware",
-            ),
-        ];
-        let word = |on: bool| if on { "ON" } else { "OFF" }.to_string();
-        let mut offers: Vec<Offer> = all
-            .into_iter()
-            .filter(|o| win_checked(b.form, o.0) != o.1)
-            .map(|(key, on, name, why)| Offer {
-                key,
-                value: if on { "True" } else { "False" }.into(),
-                name,
-                now: word(!on),
-                then: word(on),
-                why,
-            })
-            .collect();
-        // What was found at start; a budget chosen by hand stays unless the
-        // answer is Yes.
-        let mut reason = reason.to_string();
-        if let Some(t) = textures {
-            reason += &format!("; {}", t.budget.found);
-            if let Some(now) = by_hand(b.form.get("Renderer", "texture_memory")) {
-                offers.push(Offer {
-                    key: "texture_memory",
-                    value: "auto".into(),
-                    name: "Texture budget",
-                    now: size(now),
-                    then: format!("Automatic, {}", size(t.budget.auto)),
-                    why: "what this machine can give",
-                });
-            }
-        }
-        win.prompt = Some(if offers.is_empty() {
-            Prompt::Info { title: "Auto-Detect Best Settings", text: format!("Detected: {reason}\n\nThe current settings already suit it; nothing to change.") }
-        } else {
-            Prompt::Offer {
-                offers,
-                at: 0,
-                reason,
-            }
-        });
-    }
-}
-
-fn win_checked(form: &Form, key: &str) -> bool {
-    form.checked(field("Renderer", key))
-}
-
 /// A fixed id for this window's widgets.
 fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::NULL.with(egui::IdSalt::new(salt))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The budget in settings.ini is shown and kept whatever it is, and
-    /// "Automatic" says what that comes to here.
-    #[test]
-    fn a_budget_chosen_by_hand_is_kept() {
-        let budget = Budget {
-            found: "integrated graphics, 16 GB memory".into(),
-            ..Budget::of(2731 * MB)
-        };
-        let choices = budgets("auto", Some(&budget));
-        assert_eq!(
-            choices[0],
-            (
-                "auto".into(),
-                "Automatic: 2.7 GB (integrated graphics, 16 GB memory)".into()
-            )
-        );
-        assert_eq!(choices.len(), 1 + BUDGETS.len());
-        assert_eq!(budget_at(&choices, "auto"), 0);
-        assert_eq!(choices[budget_at(&choices, "512")].1, "512 MB");
-        let choices = budgets("700", Some(&budget));
-        assert_eq!(
-            choices[budget_at(&choices, "700")],
-            ("700".into(), "700 MB".into())
-        );
-        // Written again as it was, by OK on another tab.
-        let ini = "[Renderer]\ntexture_memory = 700\ntexture_smallest = 128\n";
-        let out = Form::load(ini).apply(ini);
-        assert!(out.starts_with(ini), "{out}");
-        assert_eq!(Form::load("").get("Renderer", "texture_memory"), "auto");
-        assert_eq!(Form::load("").get("Renderer", "texture_smallest"), "256");
-    }
-
-    #[test]
-    fn what_the_map_uses_is_told() {
-        let mut t = TextureUse {
-            budget: Budget::default(),
-            held: [225 * MB, 0],
-            count: 220,
-            smaller: [0, 0],
-        };
-        assert_eq!(t.line(), "In use: 225 MB. Shrunk: 0 of 220 textures.");
-        (t.held[1], t.smaller) = (60 * MB, [12, 30]);
-        assert_eq!(
-            t.line(),
-            "In use: 225 MB, material maps 60 MB. Shrunk: 12 of 220 textures, 30 maps."
-        );
-    }
 }

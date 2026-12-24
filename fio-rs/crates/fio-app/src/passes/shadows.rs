@@ -29,15 +29,22 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const FACE_STRIDE: u64 = 256;
 /// The shader's light count (`gfx::MAX_LIGHTS`): the slot of each.
 const PACKED: usize = 128;
-/// `Shadow` in the shader: 32 `vec4<i32>` of slots, 8 `vec4<f32>` of faces.
-const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16;
+/// `Shadow` in the shader: 32 `vec4<i32>` of slots, 8 `vec4<f32>` of faces,
+/// one `vec4<f32>` of how the edges are read.
+const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16 + 16;
+/// Where the last is.
+const EDGES_AT: usize = BLOCK_BYTES - 16;
 
 pub struct Shadows {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     /// `[Renderer] shadows_enabled` and `shadow_map_size`.
     enabled: bool,
     default_size: u32,
+    /// The most a lamp's own map size may be, and how soft its shadow's edge
+    /// is read (`Knob::ShadowLimit`, `Knob::ShadowEdges`).
+    size_limit: u32,
+    edges: f32,
     /// The brushes' casters and the models', and their buffers.
     pools: [CasterPool; 2],
     pool_bufs: [wgpu::Buffer; 2],
@@ -70,6 +77,8 @@ pub struct Shadows {
     face_buf: wgpu::Buffer,
     face_bind: wgpu::BindGroup,
     args_buf: wgpu::Buffer,
+    /// The eye of the 3D view being made ready (set by the renderer).
+    pub eye: [f64; 3],
     /// Bumped when the array is made again: the light group must be too.
     pub bind_version: u64,
     /// Faces drawn by the last `prepare` (Debug, tests).
@@ -176,7 +185,7 @@ fn buffer(
 impl Shadows {
     pub fn new(
         device: &crate::later::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         card: fio_app::card::Classic,
     ) -> Shadows {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -270,11 +279,17 @@ impl Shadows {
         );
         let block = initial_block();
         queue.write_buffer(&block_buf, 0, &block);
+        // Fewer layers than eight lamps' maps take: the nearest have them.
+        let most = card.shadows as usize;
+        let mut picked = sm::Picked::default();
+        picked.set_budget(most);
         Shadows {
             device: wgpu::Device::clone(device),
             queue: queue.clone(),
             enabled: true,
             default_size: sm::SHADOW_MAP_SIZE,
+            size_limit: sm::SHADOW_MAP_SIZE_MAX as u32,
+            edges: 2.0,
             pools: Default::default(),
             pool_bufs: ["shadow casters", "shadow models"]
                 .map(|l| buffer(device, l, 16, wgpu::BufferUsages::VERTEX)),
@@ -303,9 +318,10 @@ impl Shadows {
             face_bind,
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
             bind_version: 0,
+            eye: [0.0; 3],
             faces_drawn_last: 0,
             sun: None,
-            most: card.shadows as usize,
+            most,
             widest: device.limits().max_texture_dimension_2d,
             sun_box_seen: None,
             sun_models_moved: true,
@@ -345,6 +361,31 @@ impl Shadows {
             self.enabled = enabled;
             self.default_size = size;
             self.version += 1;
+            self.let_go();
+        }
+    }
+
+    /// Settings > Advanced > Shadow quality: the largest map a lamp may ask for, how
+    /// many lamps have one, and how their edges are read.
+    pub fn set_limits(&mut self, size: u32, lamps: usize, edges: f32) {
+        (self.size_limit, self.edges) = (size, edges);
+        self.picked.set_budget(lamps.min(self.most));
+        self.version += 1;
+        self.let_go();
+    }
+
+    /// The maps made anew, at the size that is now asked for, when next
+    /// drawn (the array only grows by itself); none while shadows are off.
+    fn let_go(&mut self) {
+        (self.array, self.layers, self.sample_view) = depth_array(&self.device, 1, 1);
+        (self.array_size, self.array_slots) = (1, 1);
+        self.drawn = Default::default();
+        self.bind_version += 1;
+        if !self.enabled {
+            if let Some(sun) = &mut self.sun {
+                sun.want = None;
+                sun.let_go();
+            }
         }
     }
 
@@ -366,6 +407,9 @@ impl Shadows {
                 size: w.size.clamp(512, 8192).min(self.widest),
                 ..w
             });
+        if let Some(sun) = self.sun.as_mut().filter(|s| s.want.is_none()) {
+            sun.let_go();
+        }
     }
 
     /// Write the block when it differs from what the buffer holds.
@@ -443,11 +487,7 @@ impl Shadows {
                     n += data.len();
                 }
                 Some(ranges) => {
-                    for r in ranges {
-                        let b = &data[r.start * 12..r.end * 12];
-                        self.queue.write_buffer(buf, (r.start * 12) as u64, b);
-                        n += b.len();
-                    }
+                    n += crate::uploads::write_ranges(&self.queue, buf, &pool.data, &ranges);
                 }
             }
         }
@@ -465,6 +505,9 @@ fn initial_block() -> Vec<u8> {
         for v in [1.0f32, 1.0, 0.0, 0.0] {
             b.extend_from_slice(&v.to_le_bytes());
         }
+    }
+    for v in [2.0f32, 0.0, 0.0, 0.0] {
+        b.extend_from_slice(&v.to_le_bytes());
     }
     b
 }
@@ -603,6 +646,7 @@ impl ScenePass for Shadows {
             sun.prepare(enc, pool, buf, self.sun_models_moved)
         });
         let mut block = initial_block();
+        block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());
         if !self.enabled {
             self.send_block(block);
             return;
@@ -613,25 +657,25 @@ impl ScenePass for Shadows {
             self.send_block(block);
             return;
         }
-        let cam = view.cam.pos.map(f64::from);
+        // With fewer lamps than there could be, a mirror's or a portal's view
+        // takes those nearest the player: each its own would have the maps
+        // drawn again and again within one picture.
+        let cam = match self.picked.held_back() {
+            true => self.eye,
+            false => view.cam.pos.map(f64::from),
+        };
         self.picked.update(&self.lights, self.lights_version, cam);
-        let mut picked = self.picked.lights.clone();
-        if picked.len() > self.most {
-            // Fewer layers than eight lights' maps take: the nearest have them.
-            let far = |l: &ShadowLight| {
-                let d = [0, 1, 2].map(|a| cam[a] - f64::from(l.pos[a]));
-                d.iter().map(|v| v * v).sum::<f64>()
-            };
-            picked.sort_by(|a, b| far(a).total_cmp(&far(b)));
-            picked.truncate(self.most);
-        }
+        let picked = self.picked.lights.clone();
         let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
         let (slots, fresh) = self.owners.assign(&keys);
         for s in fresh {
             self.drawn[s] = None;
         }
-        let (default_size, widest) = (self.default_size, self.widest);
-        let size_of = |l: &ShadowLight| sm::slot_size(l.filter, default_size).min(widest);
+        let (default_size, limit) = (self.default_size, self.size_limit.min(self.widest));
+        let size_of = |l: &ShadowLight| {
+            let [softness, bias, own] = l.filter;
+            sm::slot_size([softness, bias, own.min(limit as f32)], default_size).min(limit)
+        };
         let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
         let size = slots
             .iter()
@@ -737,17 +781,18 @@ impl ScenePass for Shadows {
                 .write_buffer(&self.args_buf, 0, bytemuck::cast_slice(&args));
         }
         for job in &jobs {
+            // Its six faces in one write (the light's alone: the same for a
+            // face not drawn now).
             let far = job.light.far();
-            for face in 0..6 {
-                if !job.faces[face] {
-                    continue;
-                }
-                let mut u = sm::face_view_proj(job.light.pos, far, face).to_vec();
-                u.extend([job.light.pos[0], job.light.pos[1], job.light.pos[2], far]);
-                let at = FACE_STRIDE * (job.slot * 6 + face) as u64;
-                self.queue
-                    .write_buffer(&self.face_buf, at, bytemuck::cast_slice(&u));
+            let [x, y, z] = [0, 1, 2].map(|k| job.light.pos[k]);
+            let mut rows = vec![0.0f32; (FACE_STRIDE as usize / 4) * 6];
+            for (face, row) in rows.chunks_exact_mut(FACE_STRIDE as usize / 4).enumerate() {
+                row[..16].copy_from_slice(&sm::face_view_proj(job.light.pos, far, face));
+                row[16..20].copy_from_slice(&[x, y, z, far]);
             }
+            let at = FACE_STRIDE * (job.slot * 6) as u64;
+            self.queue
+                .write_buffer(&self.face_buf, at, bytemuck::cast_slice(&rows));
         }
         for job in &jobs {
             for face in 0..6 {

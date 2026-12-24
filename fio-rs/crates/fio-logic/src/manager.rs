@@ -156,6 +156,9 @@ pub trait IoHost {
     fn settle_parked(&mut self, _e: EntityRef) {}
     /// `logic.collision_runtime.mark_dirty()`.
     fn mark_collision_dirty(&mut self) {}
+    /// A Light's colour was `had` (0 to 1) and is another now, by an input
+    /// (Rust only: it is drawn fading).
+    fn light_colour_was(&mut self, _e: EntityRef, _had: [f32; 3]) {}
     /// `_wake_physics_body(logic, entity)`.
     fn wake_physics_body(&mut self, _e: EntityRef) {}
     /// `debug_log(category, message)`.

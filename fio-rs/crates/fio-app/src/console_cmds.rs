@@ -313,6 +313,8 @@ impl App {
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
+            // (The user's own setting wins over a map's.)
+            "radiosity" if from_map && self.scene.radiosity_by_hand() => {}
             "radiosity" => self.cmd_radiosity(a),
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),

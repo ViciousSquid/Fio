@@ -57,7 +57,7 @@ pub const ADVANCED: [Need; 4] = [
     },
     Need {
         what: "buffers read at once",
-        least: 4,
+        least: 5,
         has: |l| l.max_storage_buffers_per_shader_stage,
     },
     Need {
@@ -99,8 +99,10 @@ pub const CLASSIC: [Need; 4] = [
         has: |l| l.max_bind_groups,
     },
     Need {
+        // (By a terrain's corners: its own two, the 3D view's faces and
+        // objects (mesh_table.rs), and the textures' places.)
         what: "buffers read at once",
-        least: 3,
+        least: 5,
         has: |l| l.max_storage_buffers_per_shader_stage,
     },
 ];
@@ -324,7 +326,11 @@ mod tests {
     fn what_advanced_lacks_is_said() {
         let large = wanted();
         assert_eq!(unmet(&ADVANCED, &large), None);
-        assert_eq!(unmet(&CLASSIC, &wgpu::Limits::downlevel_defaults()), None);
+        // Of a basic card's all but the buffers are enough.
+        let mut basic = wgpu::Limits::downlevel_defaults();
+        assert!(unmet(&CLASSIC, &basic).unwrap().contains("5 buffers"));
+        basic.max_storage_buffers_per_shader_stage = 5;
+        assert_eq!(unmet(&CLASSIC, &basic), None);
         let mut small = large.clone();
         small.max_sampled_textures_per_shader_stage = 20;
         let why = unmet(&ADVANCED, &small).unwrap();

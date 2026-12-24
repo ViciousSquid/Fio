@@ -22,6 +22,7 @@
 
 use fio_app::drawn::Draw as _;
 use fio_app::effects::{DecalInstance, FireInstance};
+use fio_app::graphics::Knob;
 use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
 };
@@ -94,9 +95,19 @@ struct Pipes {
     drop: crate::later::RenderPipeline,
 }
 
+/// What Settings > Advanced has these draw.
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    haze: bool,
+    decals: bool,
+    /// Of each emitter's particles, how many.
+    particles: u32,
+}
+
 pub struct Effects {
+    drawn: Drawn,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     pipes: Both<Pipes>,
     fx_layout: wgpu::BindGroupLayout,
     fire_layout: wgpu::BindGroupLayout,
@@ -208,7 +219,7 @@ fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
 /// its mip chain made on the CPU (box filter), as GL's glGenerateMipmap.
 pub(super) fn upload(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::uploads::Queue,
     size: (u32, u32),
     layers: &[&[u8]],
     _srgb: bool,
@@ -566,6 +577,11 @@ impl Effects {
         let storage = wgpu::BufferUsages::STORAGE;
         let vertex = wgpu::BufferUsages::VERTEX;
         Effects {
+            drawn: Drawn {
+                haze: true,
+                decals: true,
+                particles: PARTICLES_PER_EMITTER,
+            },
             device: wgpu::Device::clone(d),
             queue: b.queue.clone(),
             pipes: Both::new(Pipes::new(b, &fx_layout, &fire_layout)),
@@ -621,7 +637,28 @@ impl ScenePass for Effects {
 
     fn sync(&mut self, s: &mut Sync<'_>) {
         let fx = &s.scene.effects;
+        // What Settings > Advanced leaves out is not uploaded either.
+        let g = &s.scene.graphics;
+        let drawn = Drawn {
+            haze: g.on(Knob::HeatHaze),
+            decals: g.on(Knob::Decals),
+            particles: (PARTICLES_PER_EMITTER as f32 * g.get(Knob::Particles) / 100.0) as u32,
+        };
         let mut moved = false;
+        if self.drawn != drawn {
+            self.drawn = drawn;
+            for rows in [&mut self.hazes, &mut self.particles, &mut self.decals] {
+                rows.seen = None;
+            }
+            moved = true;
+        }
+        let hazes = if drawn.haze { &fx.hazes[..] } else { &[] };
+        let particles = if drawn.particles > 0 {
+            &fx.particles[..]
+        } else {
+            &[]
+        };
+        let decals = if drawn.decals { &fx.decals[..] } else { &[] };
         // The images, once each.
         if !self.sheet_set {
             if let Some(img) = &fx.sheet {
@@ -631,7 +668,7 @@ impl ScenePass for Effects {
                 s.uploaded += img.rgba.len();
             }
         }
-        if !self.scorch_set {
+        if !self.scorch_set && drawn.decals {
             if let Some(img) = &fx.scorch_image {
                 self.scorch = upload(s.device, s.queue, img.size, &[&img.rgba], true, false);
                 self.scorch_set = true;
@@ -639,7 +676,8 @@ impl ScenePass for Effects {
                 s.uploaded += img.rgba.len();
             }
         }
-        if !self.blood_set {
+        // (The drops in the air wear it too.)
+        if !self.blood_set && (drawn.decals || !fx.drops.is_empty()) {
             if let Some(images) = &fx.blood_images {
                 let a: Vec<&[u8]> = images.albedo.iter().map(Vec::as_slice).collect();
                 let n: Vec<&[u8]> = images.normal.iter().map(Vec::as_slice).collect();
@@ -694,19 +732,20 @@ impl ScenePass for Effects {
             fx.explosions.len(),
         );
         s.uploaded += n;
-        self.explosion_haze = fx.explosions.iter().any(|r| r[11] > 0.5 && r[9] <= 0.5);
+        self.explosion_haze =
+            drawn.haze && fx.explosions.iter().any(|r| r[11] > 0.5 && r[9] <= 0.5);
         let (n, _) = self.hazes.sync(
             s,
             fx.hazes_version,
-            bytemuck::cast_slice::<[f32; HAZE_FLOATS], u8>(&fx.hazes),
-            fx.hazes.len(),
+            bytemuck::cast_slice::<[f32; HAZE_FLOATS], u8>(hazes),
+            hazes.len(),
         );
         s.uploaded += n;
         let (n, grown) = self.particles.sync(
             s,
             fx.particles_version,
-            bytemuck::cast_slice::<[f32; PARTICLE_FLOATS], u8>(&fx.particles),
-            fx.particles.len(),
+            bytemuck::cast_slice::<[f32; PARTICLE_FLOATS], u8>(particles),
+            particles.len(),
         );
         s.uploaded += n;
         if grown {
@@ -715,8 +754,8 @@ impl ScenePass for Effects {
         let (n, _) = self.decals.sync(
             s,
             fx.decals_version,
-            bytemuck::cast_slice::<DecalInstance, u8>(&fx.decals),
-            fx.decals.len(),
+            bytemuck::cast_slice::<DecalInstance, u8>(decals),
+            decals.len(),
         );
         s.uploaded += n;
         moved |= n > 0;
@@ -781,7 +820,9 @@ impl ScenePass for Effects {
         // Only what reads the frame uses the uniform and group 3.
         let mut r = Reads::default();
         self.reads(&mut r, &view.sides);
-        if r == Reads::default() {
+        // (Blood in the air has none under it while the decals are off.)
+        let drops = !self.drawn.decals && self.drops.count > 0;
+        if r == Reads::default() && !drops {
             return;
         }
         // The uniform: the clock, the projection's scale and planes, the
@@ -929,7 +970,15 @@ impl ScenePass for Effects {
                 }
                 if self.particles.count > 0 {
                     pass.set_pipeline(&p.particle);
-                    pass.draw_strip(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
+                    if self.drawn.particles == PARTICLES_PER_EMITTER {
+                        pass.draw_strip(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
+                    } else {
+                        // Each emitter's first ones: they are strewn alike.
+                        for e in 0..self.particles.count {
+                            let first = e * PARTICLES_PER_EMITTER;
+                            pass.draw_strip(0..4, first..first + self.drawn.particles);
+                        }
+                    }
                 }
             }
             _ => {}

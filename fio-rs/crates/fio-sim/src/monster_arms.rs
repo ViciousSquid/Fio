@@ -3,10 +3,11 @@
 //! takes up for a shot, what it does in its hands, and what is left where
 //! it dies.
 
+use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::constants::MONSTER_SHOOT_INTERVAL;
 use fio_ai::host::{Flight, WeaponShot};
-use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
-use fio_ai::props::{py_int, truthy};
+use fio_ai::props::truthy;
+use fio_ai::supplies::Stock;
 use fio_ai::{inventory, supplies};
 use fio_json::{Map, Value};
 
@@ -42,19 +43,27 @@ fn worth(slot: usize, w: &WeaponSpec, distance: f64) -> Option<f64> {
     })
 }
 
-/// The weapon monster `p` shoots with at `distance`, of those it carries and
+/// The weapon a monster shoots with at `distance`, of those it carries and
 /// has the shots for.
-pub fn choose(p: &Map, items: &ItemRegistry, distance: f64) -> Option<WeaponShot> {
-    let in_hand = p.get("weapon_in_hand").and_then(Value::as_str);
-    let ammo = if supplies::limited(p) { supplies::ammo(p) } else { i64::MAX };
+pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<WeaponShot> {
+    let ammo = if stock.limited() {
+        stock.ammo()
+    } else {
+        i64::MAX
+    };
+    let carried = stock.carried();
     let mut best: Option<(f64, usize, &WeaponSpec)> = None;
     for (slot, id) in ITEM_IDS.iter().enumerate() {
-        let Some(w) = items.by_slot(slot).and_then(|i| i.weapon.as_ref()) else { continue };
-        if w.ammo_per_shot > ammo || inventory::count(p, id) == 0 {
+        let Some(w) = items.by_slot(slot).and_then(|i| i.weapon.as_ref()) else {
+            continue;
+        };
+        if w.ammo_per_shot > ammo || carried.count(id) == 0 {
             continue;
         }
-        let Some(mut worth) = worth(slot, w, distance) else { continue };
-        if in_hand == Some(*id) {
+        let Some(mut worth) = worth(slot, w, distance) else {
+            continue;
+        };
+        if stock.in_hand() == *id {
             worth *= BOTHER;
         }
         if best.is_none_or(|b| worth > b.0) {
@@ -62,13 +71,21 @@ pub fn choose(p: &Map, items: &ItemRegistry, distance: f64) -> Option<WeaponShot
         }
     }
     let (_, slot, w) = best?;
-    let own = p.get("damage").map_or(Some(20), py_int).unwrap_or(20) as f64;
+    let own = stock.damage() as f64;
     let scaled = |damage: f64| own * damage / PISTOL_DAMAGE;
     let flight = (w.mode == Mode::Projectile).then(|| Flight {
         speed: w.projectile_speed,
         lifetime: w.range.min(MONSTER_PROJECTILE_MAX_DIST) / w.projectile_speed,
-        blast: [scaled(w.splash_damage as f64) as f32, w.splash_radius as f32, w.splash_force as f32],
-        light: (w.light_radius > 0.0).then_some((w.light_colour, w.light_intensity, w.light_radius)),
+        blast: [
+            scaled(w.splash_damage as f64) as f32,
+            w.splash_radius as f32,
+            w.splash_force as f32,
+        ],
+        light: (w.light_radius > 0.0).then_some((
+            w.light_colour,
+            w.light_intensity,
+            w.light_radius,
+        )),
     });
     Some(WeaponShot {
         id: ITEM_IDS[slot],

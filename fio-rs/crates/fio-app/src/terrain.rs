@@ -144,6 +144,9 @@ pub struct TerrainView {
     pub lines_version: u64,
     /// Grass sways in view: every frame is another picture.
     pub animating: bool,
+    /// How much of the grass's distance is left out (`Knob::Grass`): 0 none,
+    /// 1 all of it.
+    pub less_grass: f32,
     /// Build where asked (scripted runs: every run draws the same frames).
     pub wait: bool,
     /// The texture ids of [`LAYERS`], once a terrain wants them.
@@ -211,7 +214,10 @@ impl TerrainView {
                 // screen may ask for less than the map does.
                 let config = s.streaming.as_ref().map(|st| {
                     let live = (0..s.players.len()).map(|p| st.cells.radii(p).0);
-                    Config { activation_radius: live.fold(0.0, f64::max), ..st.config }
+                    Config {
+                        activation_radius: live.fold(0.0, f64::max),
+                        ..st.config
+                    }
                 });
                 let set = s.terrain.clone();
                 let stream = set.as_deref().and_then(|t| radius(config.as_ref()?, t));
@@ -234,7 +240,7 @@ impl TerrainView {
         self.receive();
         self.textures(textures);
         self.advance(eye, stream);
-        self.animating = !self.hidden && self.blades_near(eye.pos);
+        self.animating = !self.hidden && self.less_grass < 1.0 && self.blades_near(eye.pos);
     }
 
     /// Whether grass that sways is near enough to be drawn.
@@ -242,7 +248,7 @@ impl TerrainView {
         let Some(src) = self.ground.source() else {
             return false;
         };
-        let far = fio_sim::terrain::grass::MAX_DISTANCE;
+        let far = fio_sim::terrain::grass::MAX_DISTANCE * f64::from(1.0 - self.less_grass);
         src.set
             .terrains
             .iter()

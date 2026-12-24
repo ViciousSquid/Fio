@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use fio_app::fog_volume::{self as fog, NX, NY, NZ};
+use fio_app::graphics::Knob;
 use fio_app::see_through::Pane;
 use fio_world::ObjectRef;
 
@@ -82,7 +83,7 @@ pub struct FogVolumes {
     lit: BTreeMap<u32, Lit>,
     lights_seen: (u64, u64, u64),
     /// The fog's version and `filtered_version` taken.
-    seen: Option<(u64, u64)>,
+    seen: Option<(u64, u64, u32)>,
     started: std::time::Instant,
     version: u64,
     /// Moves when `volumes` are made again, and their order back to front.
@@ -140,7 +141,7 @@ fn texture_3d(
 
 /// `_load_3d_texture('assets/noise_3d.bin')`; missing or the wrong size: an
 /// even half, so a volume still fogs.
-fn load_noise(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+fn load_noise(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView {
     let n = NOISE_SIDE;
     let want = (n * n * n) as usize;
     let data = std::fs::read(fio_sim::assets::default_project_root().join(NOISE))
@@ -336,20 +337,22 @@ impl FogVolumes {
     }
 
     /// The volumes' vertices, their table and their bind groups.
-    fn rebuild(&mut self, s: &mut Sync<'_>) {
+    fn rebuild(&mut self, s: &mut Sync<'_>, detail: f32) {
         self.volumes.clear();
         self.bounds = ([f32::MAX; 3], [f32::MIN; 3]);
+        // (0: none, 1: every one Standard.)
+        let marched = |p: &Pane| p.volumetric && detail >= 2.0;
         let filtered = &s.scene.filtered;
         let panes: Vec<(u32, &Pane)> = s
             .scene
             .see_through
             .fog
             .iter()
-            .filter(|(_, p)| !filtered.contains(&ObjectRef::Brush(p.handle)))
+            .filter(|(_, p)| detail > 0.0 && !filtered.contains(&ObjectRef::Brush(p.handle)))
             .map(|(slot, p)| (*slot, p))
             .collect();
         self.lit
-            .retain(|slot, _| panes.iter().any(|(s, p)| s == slot && p.volumetric));
+            .retain(|slot, _| panes.iter().any(|(s, p)| s == slot && marched(p)));
         if panes.is_empty() {
             (self.table, self.verts, self.bake_bind) = (None, None, None);
             return;
@@ -390,7 +393,7 @@ impl FogVolumes {
         }));
         let mut first = 0;
         for (slot, p) in panes {
-            let lit = if p.volumetric {
+            let lit = if marched(p) {
                 &self
                     .lit
                     .entry(slot)
@@ -432,7 +435,7 @@ impl FogVolumes {
             let n = p.tris.len() as u32;
             self.volumes.push(Volume {
                 slot,
-                volumetric: p.volumetric,
+                volumetric: marched(p),
                 verts: first..first + n,
                 centre: p.centre,
                 box_lo: lo,
@@ -461,23 +464,28 @@ impl ScenePass for FogVolumes {
             s.scene.effects.lights_version,
             s.scene.effects.lamps_version,
         );
+        let detail = s.scene.graphics.get(Knob::FogVolumes);
         let key = (
             s.scene.see_through.versions[fio_app::see_through::Kind::Fog as usize],
             s.scene.filtered_version,
+            detail.to_bits(),
         );
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.version += 1;
             self.made += 1;
-            self.rebuild(s);
+            self.rebuild(s, detail);
         }
         if self.volumes.is_empty() {
             return;
         }
         // The clock: it moves every frame a volume is drawn.
         let time = fio_app::clock::since(self.started) as f32;
-        s.queue
-            .write_buffer(&self.clock, 0, bytemuck::cast_slice(&[time, 0.0, 0.0, 0.0]));
+        s.queue.write_buffer(
+            &self.clock,
+            0,
+            bytemuck::cast_slice(&[time, f32::from(detail < 3.0), 0.0, 0.0]),
+        );
         s.uploaded += 16;
         self.version += 1;
     }
@@ -740,7 +748,8 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     // closer together near the eye, where the detail is.
     let len = end - start;
     let bunch = smoothstep(512.0, 2048.0, len);
-    let n = u32(mix(32.0, 56.0, bunch));
+    var n = u32(mix(32.0, 56.0, bunch));
+    if (fog_clock.y > 0.0) { n = n / 2u; }
     let jitter = fog_jitter(i.pos.xy);
     // A tall volume (round a whole level) is about even all the way up.
     let settle = 1.2 * min(1.0, 384.0 / size.y);

@@ -127,7 +127,7 @@ test and say so here.
 | Debug Tables | `tools/debug_tables.py` (1.6k) | `fio-sim::debug_tables`, `fio-app::debug_tables_ui`, `fio-diff::tables`, `fio-format::npy` | done | Python's tabs (PIPELINE with Rust's GPU pools and work counters, RENDERTABLE, ENTITYTABLE, MONSTERTABLE, TERRAINTABLE, SOMA, GRAVITY, PORTALS, KEY MICROSCOPE, MEMORY, SELECTION), FOLLOW SELECTION (chain identical to Python's on gravity_test thing 7) and Export as `fio-debug-tables-v1` (same member names, column names, dtypes, trailing shapes; `.npy` byte-identical headers) plus `row_ids.json`; headless on both sides (`diff/python/export_debug_tables.py`, `fio-app --debug-tables-export [--play-ticks N]`, `fio-diff export-tables`), compared by `fio-diff tables` (rows by id, float tolerances). Ratchet `tests/debug_tables.rs` on 4 committed Python exports. Results and the column mapping: `diff/DEBUG_TABLES.md` (conference_room, Portal_Test, MonsterTest same in Edit and after 120/600 ticks; physics_test, gravity_test, Office_1970s findings listed there). Present in Rust: RenderTable warm columns (5 of 32), EntityTable `trace_play` columns (11 of 82), MonsterTable (24 of 37, no `g_*`), SomaRows (45 of 45), GravityVolumes (12/12), PortalSight (7/7). TerrainTable (16 of 19 columns, in the window; a headless export has no view; Rust-only `terrain` column, as every terrain is listed). The other columns of those two tables (materials and classification of brushes; lights, portals, effects and pickups) are not shown because Rust has no such columns: the app reads them from the records into its GPU pools. An instrument that made them up would show what the engine does not hold. Deviations: Render/Entity tables exported at live count (no spare capacity); no `visible_brush_slots` or key microscope (Rust culls by GPU chunk and draws per texture, no per-brush CPU frustum pass) |
 | View filters (Filter menu) | `engine/view_filters.py` | `fio-app::filters`, scene | done | plus the native editor's own **Tool brushes** (owner request: would-be world brushes with clip, trigger or GUI on any face, or nodraw on every face; Python counts them as world, and the oracle test maps them so) and **Nodraw** (owner request: a face filter in the renderer: nodraw faces tagged per vertex and dropped by a uniform, as Python's `RUN_NODRAW` in Play; a nodraw-only brush is hidden everywhere); groups: oracle fixture over every object of all 37 maps; scene + picking tests; the Terrain group hides the drawn terrain; visgroups and cordon: see below |
 | Docks | `ui.py`, `dock_floating.py`, `hierarchy_dock.py` | `fio-app::docks`, `dock_ui.rs` | done | 8 tests (model, ini round trip); xdotool: float, Shift-dock, re-dock, close/P, fold, Hammer, persistence |
-| Settings window | `SettingsWindow.py` | `settings_ui.rs`, `prefs.rs` | done | screenshots vs Python, ini round trip; what each setting does: "The property page and the settings"; every one has its effect. **Deviation (owner 2026-12-24):** Python takes every ARM but a few, and no x86, for low power; Rust goes by the models of processor and graphics (`machine.rs`), and low power no longer switches shadows off. **Rust-only:** Advanced has Texture Memory: the budget (`[Renderer] texture_memory`), how small textures may get for it (`texture_smallest`), and what the open map uses |
+| Settings window | `SettingsWindow.py` | `settings_ui.rs`, `prefs.rs` | done | screenshots vs Python, ini round trip; what each setting does: "The property page and the settings"; every one has its effect. **Deviation (owner 2026-12-24):** Python takes every ARM but a few, and no x86, for low power; Rust goes by the models of processor and graphics (`machine.rs`), and low power no longer switches shadows off. **Rust-only (owner, 2026-12-24):** Advanced (`settings_advanced.rs`) begins with the renderer in a dark banner, its name in the accent; under Python's rows come Quality (drop-downs: the textures' memory with what the open map uses, render scale, shadows, water, ...), Features (checkboxes) and Reset All. What the renderer in the banner does not have is not shown. GRAPHICS.md lists them all. Low-power Mode shows what the machine is until it is clicked, and leaves the renderer alone |
 | 2D views | `view_2d.py` (6.8k) | `fio-app` + `fio-editor` | done | draw, select, drag, marquee, zoom/pan; `[Display] locked_not_selectable_2d` honoured by click, marquee and area selections (diff fixture `locked_2d`); right-click menu as Python's empty-space menu (Things with Prop Physics, Logic Entities / Nodes / Portal submenus with Portal Pair; the menu over a selected brush or Thing: Convert To > Prop Physics / Prop on Props (`fio-editor::convert`, `set_prop_physics` + `convert_prop`: `PROP_PHYSICS_DEFAULTS`, the model's material, the standard mass scaled with volume, `topples_by_default`; `fio-entities` fixture `diff/fixtures/mass`) and Prop Physics / Convert back to brush on a brush (`set_brush_physics`), each one undo step; Light Volume, Terrain, Gravity Volume and Select Inside); brush descriptions (TRIGGER / MOVER / DOOR / PHYSICS / GRAVITY / CLIP / NODRAW / COLLISION) inside brushes, turned and fitted, with the mover/door motion arrow; mover door half blue half orange; dashed trigger, fog and gravity pens (`type_labels`, ported `test_view2d_type_labels.py`); the ways a gravity volume pulls and a dolly walk runs; the entities' icons, wireframes, portals, light volumes, names, radii and links (`view_marks`, `view_links`, `marks_gfx`); terrains' outlines and handles; the camera; resize, group, component and light volume handles, clip line, marquee, the flash of pasted brushes; Ctrl+K; the wheel zooms, Shift / Ctrl + wheel sets a selected Light's radius / intensity. Exact hit tests (`fio-editor::marks`): a model by its projected corners, an icon by its picture's rectangle, a portal by its centre or aperture, a path node by its square, a light volume by its outline or source (fixture `locked_2d`). **Deviations:** the camera's cone follows the way it looks (Python's is wrong in Front and Side); what lies over the picture is kept until the scene or the view changes; Esc closes an open menu before anything else; a run of the wheel over a Light can be undone. The plugins' submenus: "The shipped plugins" |
 | 3D view in the editor | `qt_game_view.py` (4.1k) | `fio-app` | done | textured, pick; mouse look as Python's (`set_editor_freelook`, `LogicEditor`): Z latches it, a right drag holds it, Esc or Z ends it, 0.15 deg/px, WASD along the ground, Space/C up/down, 300 u/s, Shift x2.5, `invert_mouse`, drive keys are not shortcuts meanwhile (xdotool check). The wheel changes the field of view, as Python's; `click_select_3d` honoured; the gizmo and handles above |
 | Play input and pause menu | `qt_game_view.py`, `view_pause.py`, `pause_menu.py`, `pause_menu_window.py` | `fio-app::pause_menu`, `play_ui.rs` | done | Play takes the mouse at once (raw motion, else cursor re-centring), `invert_mouse`; Esc opens the pause menu (world paused, mouse freed, blurred backdrop /16 fading 1 s) with Python's pages, keys, mouse (hover, click, slider drag), window chrome (drag, collapse, [X] resumes) and metrics; Esc goes back / closes; a dead player's Esc leaves Play; Options sliders write `[Audio]`, Video writes `[Kiosk] window_mode`. 3 tests + xdotool check. The left click (`mousePressEvent`'s Play branch) is judged in `fio-sim` by `PlaySession::click` against the session as its latest tick left it (Python's published frame): dead, nothing; it goes in while a GUI screen is focused (or zoomed) or the weapon in hand is `shot_ready`, otherwise it is dropped (no click waits behind a cooldown, a switch or a lowered weapon); the tick then gives it to the screen, the held body, the weapon. Deviation (owner, 2026-12-21): the throw is slower and falls with the mass (`pickups::throw_speed`: `450 * sqrt(8 kg / mass)`, at most 700; Python: 750 for everything up to 20 kg); `soma_play_throw` is emitted with Python's throw at Rust's speed. Deviation (Rust better, owner rule 2026-12-21): it also goes in while a body is held, and the tick throws it: Python's view queues nothing then (unarmed no weapon; armed the held body lowers it, so never `shot_ready`), leaving `prop_runtime.throw()` -- "Attack throws", its tick, HUD and tests -- unreachable by a click. The throw itself is exact on `soma_play`'s `soma_play_throw` (taken by use, carried, thrown, a heavier one put down; what is held compared each tick); the gate by unit tests (`pickups::tests::an_unarmed_click_goes_in_only_to_throw_a_held_body`, `an_armed_click_goes_in_when_shot_ready_or_to_throw`, `gui_runtime::play_tests::an_unarmed_click_on_a_focused_screen_presses_it`). Save Game / Load Game: three slots, labelled with the time saved; a load closes the menu. E answers Yes as Enter does, here and on the level-complete screen. Missing: plugin items |
@@ -342,6 +342,9 @@ Deliberate differences of picture or method; everything else is meant to match.
   Advanced's sky light goes on from the surfaces it meets, up to 5 times. Off, the picture is as it was.
   A map says with its primary PlayerStart's `radiosity` (a box under the sky's rows) whether it is loaded
   with it on. No other start is asked.
+* **A Light's `SetColor`** (owner; Python changes at once): the light fades into the new colour over 0.3
+  seconds as it is drawn. Its `colour` is the new one at once, so what reads it, saves and recordings
+  are as Python's (`fio-sim::colour_fades`).
 * **Wide or tall pictures** lie in square layers: their detail levels are averaged and chosen by the
   picture's own texels, as Python's are for its own shape (close, not equal to the pixel).
 * **Occlusion queries are not ported.** Python asks the card which 512-unit cells are hidden, to
@@ -571,6 +574,37 @@ monster is near and nothing here applies.
 * The trace fixtures are compared with every resident monster stepping every
   time (`MonsterAi::same_pace`), and are then Python's still.
 
+## Monsters at rest (Rust-only, 2026-12-24)
+
+A monster that has nothing to do is not gone over until something concerns it
+(`fio-ai::rest`; DATA_LAYOUT.md, "The monsters"). That changes nothing in play.
+
+It was said so here before it was true. Until `play_digest` was run with `rove`
+and `pair` beside the version before it, and with maps of a hundred monsters of
+every sort among gravity volumes, this was wrong:
+
+* what a chase knew of a stuck monster was kept while it was parked, and stood in
+  the save: its next chase began with a sidestep left over;
+* a monster that had turned on one parked since went for it with the others, and
+  not on its own;
+* a monster that *walked* into a gravity volume was not pulled by it (only one
+  written to was, or set there);
+* the dead at rest were not lifted by a mover that follows its PathNodes;
+* with several players a sleeping monster made up its mind whom it was after only
+  when one came near, and could wake to another than it had;
+* with `notarget`, the first to ask for an enemy after somebody was parked asked
+  of where they had been.
+
+Each has a test (`standing_tests.rs`, `fio-sim/tests/monster_rest.rs`). What does
+differ still from going over all of them each step:
+
+* In the tick in which a monster comes or goes, who is near a shot or a death is
+  asked of where the monsters are then, not where the last step left them.
+* `drops_items`, and what kinds of pickup it takes, count from when they are
+  set. They were read once a session.
+* Debug Tables' MonsterTable has the parked monsters' rows too, as Python's
+  does. A row at rest shows what its last step made of it.
+
 ## Monsters and pickups (Rust-only; owner, 2026-12-22)
 
 Python's monsters shoot for ever and leave pickups alone; so do Rust's unless
@@ -626,8 +660,7 @@ Every monster of another team, or of none, does as in Python.
 
 * `fio_ai::props::hostile` is the one rule of who is whose enemy: an ally's are
   the monsters of every other team and of none, never one that is
-  `non_hostile`. The nearest-enemy batch builds its lists by it
-  (`nearest_enemy_rows`: the allies a list of their own).
+  `non_hostile`. Every search for an enemy goes by it.
 * It never targets, chases, shoots at, hunts or shouts about the player, and
   fires neither `OnSeePlayer` nor `OnLostPlayer`. It does not look into the
   player's own noises (shots, splashes, portals) or shots that land near it;

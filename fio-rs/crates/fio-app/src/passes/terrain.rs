@@ -599,6 +599,8 @@ pub struct Terrain {
     indices: Vec<(u32, wgpu::Buffer, u32)>,
     blocks: HashMap<u64, (wgpu::Buffer, u32)>,
     grass: HashMap<u64, (wgpu::Buffer, u32)>,
+    /// How much of the grass's distance is drawn (`Knob::Grass`).
+    grass_share: f32,
     items: Vec<Item>,
     /// Moves when `items` are made again, and what of them the last views show.
     made: u64,
@@ -761,6 +763,7 @@ impl Terrain {
             indices: Vec::new(),
             blocks: HashMap::new(),
             grass: HashMap::new(),
+            grass_share: 1.0,
             items: Vec::new(),
             made: 0,
             shown: Vec::new(),
@@ -835,7 +838,8 @@ impl Terrain {
             }
         });
         self.blocks.retain(|id, _| live.contains(id));
-        self.grass.retain(|id, _| live.contains(id));
+        let grown = self.grass_share > 0.0;
+        self.grass.retain(|id, _| grown && live.contains(id));
         fn own<T: bytemuck::Pod>(
             s: &mut Sync<'_>,
             held: &mut HashMap<u64, (wgpu::Buffer, u32)>,
@@ -914,6 +918,7 @@ impl Terrain {
                 let grass = c
                     .grass
                     .as_ref()
+                    .filter(|_| self.grass_share > 0.0)
                     .and_then(|b| own(s, &mut self.grass, b.id, &b.data));
                 let paint = src.paint[i]
                     .tiles
@@ -1147,7 +1152,8 @@ impl Terrain {
         let mut set = false;
         for (d, i) in &seen {
             let Some((buf, n)) = &i.grass else { continue };
-            if *d > MAX_DISTANCE * MAX_DISTANCE {
+            let far = MAX_DISTANCE * f64::from(self.grass_share);
+            if *d > far * far {
                 break;
             }
             if !set {
@@ -1179,6 +1185,10 @@ impl ScenePass for Terrain {
     fn sync(&mut self, s: &mut Sync<'_>) {
         let view = &s.scene.terrain;
         let hidden = view.hidden || view.ground.source().is_none();
+        if self.grass_share != 1.0 - view.less_grass {
+            self.grass_share = 1.0 - view.less_grass;
+            self.seen = None;
+        }
         let seen = Seen {
             version: view.ground.version,
             lines: view.lines_version,

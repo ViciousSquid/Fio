@@ -31,14 +31,16 @@ pub struct Cookies {
 }
 
 fn array(device: &wgpu::Device, layers: usize) -> (wgpu::Texture, wgpu::TextureView) {
+    // (No image: a texel to bind, read by no light.)
+    let (side, mips) = if layers > 0 { (SIZE, MIPS) } else { (1, 1) };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("light cookies"),
         size: wgpu::Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: layers as u32,
+            width: side,
+            height: side,
+            depth_or_array_layers: layers.max(1) as u32,
         },
-        mip_level_count: MIPS,
+        mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -115,7 +117,7 @@ fn white() -> Vec<Vec<u8>> {
 
 impl Cookies {
     pub fn new(device: &wgpu::Device) -> Cookies {
-        let (tex, view) = array(device, 1);
+        let (tex, view) = array(device, 0);
         let samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("light cookies"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -129,7 +131,7 @@ impl Cookies {
             tex,
             view,
             samp,
-            capacity: 1,
+            capacity: 0,
             layers: Vec::new(),
             bind_version: 0,
         }
@@ -141,7 +143,7 @@ impl Cookies {
     pub fn sync(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         paths: &[String],
         mut read: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> bool {

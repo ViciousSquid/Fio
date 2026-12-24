@@ -456,7 +456,7 @@ impl EnvPipes {
     pub fn draw(
         &self,
         d: &wgpu::Device,
-        q: &wgpu::Queue,
+        q: &crate::uploads::Queue,
         map: &wgpu::Texture,
         noise: &wgpu::TextureView,
         a: &Atmosphere,
@@ -472,7 +472,7 @@ impl EnvPipes {
     pub fn draw_over(
         &self,
         d: &wgpu::Device,
-        q: &wgpu::Queue,
+        q: &crate::uploads::Queue,
         map: &wgpu::Texture,
         noise: &wgpu::TextureView,
         from: &wgpu::TextureView,
@@ -497,7 +497,7 @@ impl EnvPipes {
     fn draw_rows(
         &self,
         d: &wgpu::Device,
-        q: &wgpu::Queue,
+        q: &crate::uploads::Queue,
         map: &wgpu::Texture,
         noise: &wgpu::TextureView,
         rows: &[f32; ROWS],
@@ -534,7 +534,7 @@ impl EnvPipes {
     pub fn draw_picture(
         &self,
         d: &wgpu::Device,
-        q: &wgpu::Queue,
+        q: &crate::uploads::Queue,
         map: &wgpu::Texture,
         from: &wgpu::TextureView,
     ) {
@@ -683,6 +683,7 @@ fn sky_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(n
         };
         let (d, q) =
             pollster::block_on(adapter.request_device(&Default::default())).expect("device");
+        let q = crate::uploads::Queue::new(&d, q);
         let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {

@@ -18,6 +18,7 @@
 //! `time`, seconds since the view started).
 
 use fio_app::drawn::{self, Draw as _};
+use fio_app::graphics::Knob;
 use std::ops::Range;
 
 use fio_world::ObjectRef;
@@ -86,6 +87,10 @@ pub struct Water {
     probes: Vec<wgpu::TextureView>,
     probe_binds: Vec<Both<wgpu::BindGroup>>,
     probe_params: wgpu::Buffer,
+    /// Drawn without a copy of the frame (`Knob::Water`).
+    plain: bool,
+    /// `normal_map` is the ripples' picture, not a texel (`Knob::Ripples`).
+    rippled: bool,
     probes_seen: u64,
     waters: Vec<Body>,
     /// How many brushes those are of.
@@ -95,7 +100,7 @@ pub struct Water {
     order: super::Order,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
     /// The water's version, `filtered_version` and the sky's version taken.
-    seen: Option<(u64, u64, u64, bool)>,
+    seen: Option<(u64, u64, u64, bool, bool)>,
     reflect_sky: bool,
     version: u64,
     /// The Effects' animations (the effects pass's), a 1x1 stand-in for an
@@ -402,8 +407,8 @@ impl Water {
         b.queue
             .write_buffer(&grid_index, 0, bytemuck::cast_slice(&idx));
         // `water_normal.png` (`load_texture`: bottom row first, repeated,
-        // mipmapped, trilinear).
-        let normal_map = load_normal_map(d, b.queue);
+        // mipmapped, trilinear) comes with the first water.
+        let normal_map = solid(d, b.queue, [128, 128, 255, 255]);
         let pano_samp = d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("water sky"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -440,6 +445,8 @@ impl Water {
             records: None,
             pano: None,
             bind: None,
+            plain: false,
+            rippled: false,
             probe_params: d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("water by a probe"),
                 size: 16,
@@ -482,7 +489,7 @@ impl Water {
 }
 
 /// A 1x1 texture of `rgba`.
-fn solid(d: &wgpu::Device, q: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::TextureView {
+fn solid(d: &wgpu::Device, q: &crate::uploads::Queue, rgba: [u8; 4]) -> wgpu::TextureView {
     let t = d.create_texture(&wgpu::TextureDescriptor {
         label: Some("water stand-in"),
         size: wgpu::Extent3d {
@@ -514,7 +521,7 @@ fn solid(d: &wgpu::Device, q: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::TextureView 
 /// over (bottom row first), with its mipmaps (each level the mean of the
 /// four texels above it, as `glGenerateMipmap`'s box filter). Missing:
 /// flat (`default.png`'s white, as Python falls back to).
-fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+fn load_normal_map(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView {
     let root = fio_sim::assets::default_project_root();
     let img = ["assets/textures/water_normal.png"]
         .iter()
@@ -587,7 +594,7 @@ fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
 /// not fit. Returns the bytes written.
 fn keep(
     d: &wgpu::Device,
-    q: &wgpu::Queue,
+    q: &crate::uploads::Queue,
     held: &mut Option<wgpu::Buffer>,
     label: &str,
     usage: wgpu::BufferUsages,
@@ -790,13 +797,11 @@ impl ScenePass for Water {
             let share = self.sky.lock().expect("sky share");
             (share.pano.clone(), share.version)
         };
+        let detail = s.scene.graphics.get(Knob::Water);
+        let (cheap, plain) = (s.scene.water_cheap || detail < 2.0, detail < 1.0);
+        self.plain = plain;
         let version = s.scene.see_through.versions[fio_app::see_through::Kind::Water as usize];
-        let key = (
-            version,
-            s.scene.filtered_version,
-            sky_version,
-            s.scene.water_cheap,
-        );
+        let key = (version, s.scene.filtered_version, sky_version, cheap, plain);
         let fresh = self.seen != Some(key);
         if self.seen != Some(key) {
             self.seen = Some(key);
@@ -815,7 +820,6 @@ impl ScenePass for Water {
                 .filter(|p| !filtered.contains(&ObjectRef::Brush(p.handle)))
                 .collect();
             self.brushes = panes.len();
-            let cheap = s.scene.water_cheap;
             // One draw's record; `frame`: what the surface's own coordinate
             // runs over (its body's box: low corner, size).
             let mut record = |p: &fio_app::see_through::Pane, kind: f32, frame: [f32; 4]| -> u32 {
@@ -984,6 +988,16 @@ impl ScenePass for Water {
                 self.rebind(s.device);
             }
         }
+        let ripples = s.scene.graphics.on(Knob::Ripples);
+        let rippled = ripples && (self.rippled || !self.waters.is_empty());
+        if self.rippled != rippled {
+            self.rippled = rippled;
+            self.normal_map = match rippled {
+                true => load_normal_map(s.device, s.queue),
+                false => solid(s.device, s.queue, [128, 128, 255, 255]),
+            };
+            self.rebind(s.device);
+        }
         if self.waters.is_empty() {
             return;
         }
@@ -993,11 +1007,12 @@ impl ScenePass for Water {
         }
         self.sync_effects(s);
         // (Its clock moves every frame: `U.fog_col.w`.)
+        let mirrors = !s.scene.no_reflections && s.scene.graphics.on(Knob::ScreenReflections);
         let p = |sky: bool| {
             [
-                0.0,
+                if plain { 1.0 } else { 0.0 },
                 if sky { 1.0 } else { 0.0 },
-                if s.scene.no_reflections { 0.0 } else { 1.0 },
+                if mirrors { 1.0 } else { 0.0 },
                 self.fx_count as f32,
             ]
         };
@@ -1033,7 +1048,7 @@ impl ScenePass for Water {
             self.bounds.0.map(|v| v - 32.0),
             self.bounds.1.map(|v| v + 32.0),
         );
-        if !self.waters.is_empty() && sides.see(lo, hi) {
+        if !self.waters.is_empty() && !self.plain && sides.see(lo, hi) {
             r.before(Stage::Blended, Read::COLOUR | Read::DEPTH);
         }
     }
@@ -1417,6 +1432,8 @@ fn sky_color(dir: vec3<f32>, sky_uv: vec2<f32>, ripple: vec2<f32>) -> vec3<f32> 
 
 // `water.frag`; GL's window y runs up, wgpu's down: screen-space offsets'
 // y is turned over.
+// Plain water's: how much of the frame behind shows through what it covers.
+var<private> w_through: f32 = 0.0;
 fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
     let b = waters[i.w];
     let size = b.s.xyz;
@@ -1452,9 +1469,15 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
         wuv = vec2<f32>(flow_pos.x, i.wp.y - time * 6.0);
     }
     let ruv = wuv * mix(1.0, 0.59, clamp(i.spread, 0.0, 1.0));
-    let r1 = textureSample(normal_map, normal_samp, ruv * 0.0110 + time * vec2<f32>(0.021, 0.014)).xy - 0.5;
-    let r2 = textureSample(normal_map, normal_samp, ruv * 0.0047 + time * vec2<f32>(-0.011, 0.008)).xy - 0.5;
-    let r3 = textureSample(normal_map, normal_samp, ruv * 0.0310 + time * vec2<f32>(0.016, -0.029)).xy - 0.5;
+    // (A texel for a picture: no ripples, `Knob::Ripples`.)
+    let rippled = textureDimensions(normal_map).x > 1u;
+    var ripple = vec2<f32>(0.0);
+    if (rippled) {
+        let r1 = textureSample(normal_map, normal_samp, ruv * 0.0110 + time * vec2<f32>(0.021, 0.014)).xy - 0.5;
+        let r2 = textureSample(normal_map, normal_samp, ruv * 0.0047 + time * vec2<f32>(-0.011, 0.008)).xy - 0.5;
+        let r3 = textureSample(normal_map, normal_samp, ruv * 0.0310 + time * vec2<f32>(0.016, -0.029)).xy - 0.5;
+        ripple = r1 + r2 * 0.65 + r3 * 0.35;
+    }
     // A wall fragment the top surface covers: written fully transparent
     // (the derivatives below are still taken by every fragment).
     var covered = false;
@@ -1478,14 +1501,15 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
             covered = true;
         }
     }
-    var ripple = r1 + r2 * 0.65 + r3 * 0.35;
-    var broad = vec2<f32>(
-        vnoise(flow_pos * 0.006 + vec2<f32>(time * 0.004, -time * 0.003)),
-        vnoise(flow_pos * 0.008 + vec2<f32>(-time * 0.003, time * 0.005))) - 0.5;
-    broad += (vec2<f32>(
-        vnoise(flow_pos * 0.0037 + vec2<f32>(-time * 0.002, time * 0.001)),
-        vnoise(flow_pos * 0.0051 + vec2<f32>(time * 0.001, time * 0.002))) - 0.5) * 0.55;
-    ripple += broad * 0.55;
+    if (rippled) {
+        var broad = vec2<f32>(
+            vnoise(flow_pos * 0.006 + vec2<f32>(time * 0.004, -time * 0.003)),
+            vnoise(flow_pos * 0.008 + vec2<f32>(-time * 0.003, time * 0.005))) - 0.5;
+        broad += (vec2<f32>(
+            vnoise(flow_pos * 0.0037 + vec2<f32>(-time * 0.002, time * 0.001)),
+            vnoise(flow_pos * 0.0051 + vec2<f32>(time * 0.001, time * 0.002))) - 0.5) * 0.55;
+        ripple += broad * 0.55;
+    }
     let detail_fade = 1.0 / (1.0 + view_dist * 0.0009);
     let ripple_strength = (0.34 + i.crest * 0.18) * detail_fade;
     var n: vec3<f32>;
@@ -1542,8 +1566,11 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
             bed_visible = true;
         }
     }
-    var transmitted = w_scene(refract_uv, hd);
-    if (roughness > 0.001) {
+    // Plain (`wu.x`): no copy of the frame. What it would add is left to the
+    // blending: as much of the frame as `through` says shows by itself.
+    var transmitted = vec3<f32>(0.0);
+    if (wu.x < 0.5) { transmitted = w_scene(refract_uv, hd); }
+    if (roughness > 0.001 && wu.x < 0.5) {
         let blur = roughness * 4.0 / max(screen, vec2<f32>(1.0));
         transmitted += w_scene(clamp(refract_uv + vec2<f32>(blur.x, 0.0), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
         transmitted += w_scene(clamp(refract_uv - vec2<f32>(blur.x, 0.0), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
@@ -1650,13 +1677,18 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
     if (covered || beyond(i.wp)) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(mix(colour, u.fog_col.rgb, fog_amount(i.wp)), alpha);
+    let fogged = fog_amount(i.wp);
+    let shown = mix(colour, u.fog_col.rgb, fogged);
+    if (wu.x > 0.5) { w_through = 0.55 * (1.0 - weight) * (1.0 - foam * 0.85) * (1.0 - fogged); }
+    return vec4<f32>(shown, alpha);
 }
 @fragment fn water_fs(i: WaterO) -> @location(0) vec4<f32> {
-    return water_colour(i, false);
+    let c = water_colour(i, false);
+    return vec4<f32>(c.rgb / (1.0 - w_through), c.a * (1.0 - w_through));
 }
 @fragment fn water_fs_hd(i: WaterO) -> @location(0) vec4<f32> {
     let c = water_colour(i, true);
+    if (wu.x > 0.5) { return vec4<f32>(display_to_scene(c.rgb) / (1.0 - w_through), c.a * (1.0 - w_through)); }
     // Python's frame holds encoded colours and blends those; this one holds
     // light. What comes out over the copy is Python's; as much of the light
     // behind as every colour keeps is left to the blending, so that waters
