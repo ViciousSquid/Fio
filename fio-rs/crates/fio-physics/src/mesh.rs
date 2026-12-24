@@ -217,7 +217,8 @@ impl MeshWorld {
 
     /// The proxies `get_potential_colliders(lo, hi)` returns, appended to
     /// `out` in the order the grid's cells give them: cells by x then z,
-    /// a cell's proxies in filing order, each once.
+    /// a cell's proxies in filing order (the curves, then the scenery in its
+    /// things' order, whenever each was filed), each once.
     pub fn potential(&self, lo: Vec3, hi: Vec3, out: &mut Vec<u32>) {
         if self.proxies.is_empty() {
             return;
@@ -235,8 +236,10 @@ impl MeshWorld {
         if out.len() - start > 1 {
             // First cell of the walk (x major, z minor) that holds each.
             let first = |i: u32| {
-                let (cx0, cz0, _, _) = self.proxies[i as usize].cells;
-                (cx0.max(min_x), cz0.max(min_z), i)
+                let p = &self.proxies[i as usize];
+                let (cx0, cz0, _, _) = p.cells;
+                let thing = crate::grid::scenery_index(p.source).map_or(0, |n| n + 1);
+                (cx0.max(min_x), cz0.max(min_z), thing, i)
             };
             out[start..].sort_unstable_by_key(|&i| first(i));
         }
