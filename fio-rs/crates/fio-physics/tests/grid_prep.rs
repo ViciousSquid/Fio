@@ -20,7 +20,8 @@ fn maps_dir() -> PathBuf {
 fn load(name: &str) -> World {
     let mut r = Registry::core(EntityEnv::default());
     fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-    let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&maps_dir().join(name)).unwrap()).unwrap();
+    let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&maps_dir().join(name)).unwrap())
+        .unwrap();
     let mut cx = EntityContext::deterministic();
     let mut ids = SeqUuids { next: 0 };
     fio_world::load::load_map(&doc, &r, &mut cx, &mut ids, || "2026-01-01T00:00:00".into())
@@ -292,4 +293,43 @@ fn a_prep_moved_to_another_world_starts_over() {
         &fresh(&mut b, GridOptions::default(), &[]),
         "another world",
     );
+}
+
+/// A few brushes changed in Play are put in their places, and the grid is
+/// what filing every brush again gives. (Debug builds check that of every
+/// one; this does in any build.)
+#[test]
+fn a_few_changed_brushes_put_in_place_are_a_filing_of_all() {
+    for (map, seed) in [("Lift_1970s_Test.json", 5), ("Elevator_Test.json", 6)] {
+        let mut w = load(map);
+        let mut rng = Lcg(seed);
+        let mut g = SpatialGrid::new();
+        g.adopt_prep(BrushPrep::new());
+        g.populate(&mut w, &Still, &GeoCache::new());
+        for round in 0..120 {
+            for _ in 0..1 + rng.below(4) {
+                let h = some_brush(&w, &mut rng).unwrap();
+                let rec = w.brushes.record(h).unwrap();
+                let at = rec.get("pos").and_then(Value::as_vec3).unwrap_or([0.0; 3]);
+                let on = |k: &str| !rec.get(k).is_some_and(Value::truthy);
+                let (key, to) = match rng.below(7) {
+                    0..=2 => ("hidden", Value::Bool(on("hidden"))),
+                    3 | 4 => ("pos", vec3(at.map(|v| v + 700.0 * rng.unit()))),
+                    5 => ("is_trigger", Value::Bool(on("is_trigger"))),
+                    _ => ("size", vec3([40.0, 60.0, 900.0 + 800.0 * rng.unit()])),
+                };
+                w.set_brush_field(h, key, to);
+                if rng.below(4) == 0 {
+                    let r = rng.below(w.brushes.len());
+                    let parked = w.brushes.is_parked(r);
+                    w.park_brushes([r], !parked);
+                }
+            }
+            g.sync(&mut w, &Still, &GeoCache::new());
+            let mut all = SpatialGrid::new();
+            all.populate(&mut w, &Still, &GeoCache::new());
+            assert_same(&g, &all, &format!("{map}, round {round}"));
+            all.detach(&mut w);
+        }
+    }
 }

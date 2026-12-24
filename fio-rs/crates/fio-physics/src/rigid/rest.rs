@@ -120,8 +120,13 @@ pub fn balanced(
     out: &mut Vec<bool>,
 ) {
     let n = b.len();
-    far.clear();
-    far.resize(n, [f64::NEG_INFINITY; 16]);
+    // (Of the bodies held up alone; no other's is read.)
+    if far.len() < n {
+        far.resize(n, [f64::NEG_INFINITY; 16]);
+    }
+    for &r in body {
+        far[r as usize] = [f64::NEG_INFINITY; 16];
+    }
     let single = body.len() == 1;
     // `_AROUND`: the same sixteen directions for every support.
     let around: [(f64, f64); 16] = std::array::from_fn(|j| {
@@ -155,7 +160,11 @@ pub fn balanced(
         }
     }
     out.clear();
-    out.extend(far.iter().map(|f| f.iter().all(|&v| v >= -BALANCE)));
+    out.resize(n, false);
+    for &r in body {
+        let r = r as usize;
+        out[r] = far[r].iter().all(|&v| v >= -BALANCE);
+    }
 }
 
 /// Counts of supports, sides and contacts per body (`_rest` /
@@ -408,7 +417,7 @@ pub fn square(
     }
     // Only on level ground: the world under each body's lowest points.
     let n = b.len();
-    b.rotations(&mut s.rotation);
+    b.rotations_of(near.iter().copied(), &mut s.rotation);
     s.ups.clear();
     if let Some(up) = up {
         s.ups.extend_from_slice(up);
@@ -491,7 +500,7 @@ pub fn settle(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     for _pass in 0..2 {
-        b.rotations(&mut s.rotation);
+        b.rotations_of(order.iter().copied(), &mut s.rotation);
         points_of(b, &s.rotation, &order, up, &mut s.owner, &mut s.local);
         if !s.owner.is_empty() {
             s.world.clear();
@@ -598,6 +607,9 @@ pub fn settle(
         s.found.clear();
         for (&i, &j) in s.a.iter().zip(&s.b) {
             let (i, j) = (i as usize, j as usize);
+            for r in [i, j] {
+                s.rotation[r] = qmat(b.orientation[r]);
+            }
             let (nrm, depth) = pair_axis_one::<false>(
                 b.kind[i],
                 b.half[i],

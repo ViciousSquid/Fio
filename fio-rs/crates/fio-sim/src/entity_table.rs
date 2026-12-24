@@ -80,7 +80,7 @@ use fio_entities::class::Registry;
 use fio_entities::EntityEnv;
 use fio_json::{Map, Value};
 use fio_world::change_log::ChangeLog;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::entity_rows::{
     self as rows, ClassFacts, ModelRecipe, ModelTurn, MonsterState, PickupRow, SpriteRecipe,
@@ -315,19 +315,23 @@ impl<K: Eq + std::hash::Hash + Clone> Interner<K> {
 struct Classes {
     registry: Option<Arc<Registry>>,
     facts: Vec<Arc<ClassFacts>>,
-    /// type token -> index into `facts`, for tokens whose class does not
-    /// depend on the properties.
-    by_kind: HashMap<Box<str>, u32>,
+    /// Kind -> index into `facts`, for those whose class does not depend on
+    /// the properties.
+    by_kind: [Option<u32>; Kind::COUNT],
+    /// The same by type token, of [`Kind::Other`].
+    by_token: HashMap<Box<str>, u32>,
 }
 
 impl Classes {
-    fn index(&mut self, kind: &str, props: &Map) -> u32 {
-        // A plain Prop may be adopted as prop_physics by its properties.
-        let adoptable = kind == "prop";
-        if !adoptable {
-            if let Some(&i) = self.by_kind.get(kind) {
-                return i;
-            }
+    fn index(&mut self, kind: Kind, token: &str, props: &Map) -> u32 {
+        // (A plain Prop may be adopted as prop_physics by its properties.)
+        let known = match kind {
+            Kind::Prop => None,
+            Kind::Other => self.by_token.get(token).copied(),
+            _ => self.by_kind[kind as usize],
+        };
+        if let Some(i) = known {
+            return i;
         }
         let registry = self.registry.get_or_insert_with(|| {
             let mut registry = Registry::core(EntityEnv::default());
@@ -335,7 +339,7 @@ impl Classes {
             let _ = fio_entities::plugins::register_shipped_plugins(&mut registry);
             Arc::new(registry)
         });
-        let facts = rows::class_of(registry, kind, props);
+        let facts = rows::class_of(registry, token, props);
         let i = match self.facts.iter().position(|f| **f == facts) {
             Some(i) => i as u32,
             None => {
@@ -343,8 +347,10 @@ impl Classes {
                 (self.facts.len() - 1) as u32
             }
         };
-        if !adoptable {
-            self.by_kind.insert(kind.into(), i);
+        match kind {
+            Kind::Prop => {}
+            Kind::Other => _ = self.by_token.insert(token.into(), i),
+            _ => self.by_kind[kind as usize] = Some(i),
         }
         i
     }
@@ -617,7 +623,8 @@ impl EntityTable {
     /// `refresh_rows` for one slot: `_resolve_row`, then the position.
     fn resolve_row(&mut self, world: &World, row: usize) {
         let props = &world.things.props[row];
-        let class_index = self.classes.index(&world.things.kind[row], props);
+        let class_index =
+            (self.classes).index(world.things.kinds[row], &world.things.kind[row], props);
         self.state[row].class = class_index;
         let class = Arc::clone(&self.classes.facts[class_index as usize]);
         let class = &*class;

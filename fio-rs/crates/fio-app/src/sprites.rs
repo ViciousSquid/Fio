@@ -2185,7 +2185,7 @@ mod tests {
         };
         let eye = [0.0; 3];
         // (Few places, so that many are as far as each other.)
-        let mut any = |roll: &mut dyn FnMut(u64) -> u64| {
+        let any = |roll: &mut dyn FnMut(u64) -> u64| {
             let at = [roll(6) as f32, 0.0, roll(3) as f32];
             SpriteInstance::billboard(at, [1.0; 2], roll(1000) as u32)
         };

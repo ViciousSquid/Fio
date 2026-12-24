@@ -15,7 +15,7 @@ use std::sync::Arc;
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use fio_editor::decal_edit::{number, throw};
 use fio_json::{Map, Value};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::effects::{box_inverse, box_matrix, decode_image, Image};
 use crate::textures::Textures;
@@ -226,8 +226,9 @@ impl PlacedDecals {
         let mut touched: Vec<u32> = if full {
             self.entries.clear();
             self.picked.clear();
-            (0..world.things.len())
-                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND)
+            world
+                .things
+                .of_kind(Kind::Decal)
                 .map(|r| world.things.handle(r).slot)
                 .collect()
         } else {
@@ -248,7 +249,7 @@ impl PlacedDecals {
             let row = world
                 .things
                 .slot_row(slot)
-                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND)
+                .filter(|&r| world.things.kinds[r] == Kind::Decal)
                 .filter(|&r| shown(ObjectRef::Thing(world.things.handle(r))));
             let new = row.map(|r| {
                 let h = world.things.handle(r);
