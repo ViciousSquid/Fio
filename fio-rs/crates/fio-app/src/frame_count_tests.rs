@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, HashMap};
 /// Stage, the frames it is of (`""`: any), and why it still looks at more on
 /// the larger map.
 const UNMENDED: &[(&str, &str, &str)] = &[
-    ("", "", "as it was found"),
     ("aids", "", "as it was found"),
     ("brush poses", "", "as it was found"),
     ("draw", "", "as it was found"),
@@ -25,7 +24,6 @@ const UNMENDED: &[(&str, &str, &str)] = &[
     ("gui screens", "", "as it was found"),
     ("marks", "", "as it was found"),
     ("mirrors", "", "as it was found"),
-    ("pickup lights", "", "as it was found"),
     ("placed decals", "", "as it was found"),
     ("portals", "", "as it was found"),
     ("probes", "", "as it was found"),
@@ -34,6 +32,11 @@ const UNMENDED: &[(&str, &str, &str)] = &[
     ("sky light", "", "as it was found"),
     ("sprites", "", "as it was found"),
     ("uploads and lights", "", "as it was found"),
+    (
+        "hud",
+        "Play",
+        "each Logic Timer's record is asked whether it is the one on screen (the simulation's screen_timer)",
+    ),
 ];
 
 /// How far the second office is from the first.

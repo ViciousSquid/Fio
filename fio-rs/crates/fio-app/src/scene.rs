@@ -442,6 +442,8 @@ pub struct Scene {
     /// `lights_version`, so the renderer packs them only on a change.
     pub lights: Vec<Option<LightRow>>,
     pub lights_version: u64,
+    /// The slots that have one, in order ([`Scene::lit`]).
+    lit_slots: Vec<u32>,
     /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
     /// lit light that casts shadows; journalled with `lights_version`.
     pub light_shadows: Vec<Option<[f32; 3]>>,
@@ -618,6 +620,7 @@ impl Scene {
             textures: None,
             lights: Vec::new(),
             lights_version: 0,
+            lit_slots: Vec::new(),
             light_shadows: Vec::new(),
             aux_lights: Default::default(),
             cookies: Vec::new(),
@@ -1187,6 +1190,13 @@ impl Scene {
         (shown.made_of == now).then_some(Held::Shown)
     }
 
+    /// The lights there are, with their thing slots, in slot order.
+    pub fn lit(&self) -> impl Iterator<Item = (usize, &LightRow)> + '_ {
+        fio_prof::count::rows(self.lit_slots.len());
+        let slots = self.lit_slots.iter().map(|&s| s as usize);
+        slots.filter_map(|s| Some((s, self.lights[s].as_ref()?)))
+    }
+
     /// Re-derive one object (or drop it when its slot is free) and write
     /// it; with `geometry` false and the same object cached, only re-tint.
     fn update(&mut self, world: &World, k: Key, geometry: bool) {
@@ -1249,6 +1259,11 @@ impl Scene {
                 self.light_shadows.resize(s + 1, None);
             }
             if self.lights[s] != l || self.light_shadows[s] != sh {
+                match self.lit_slots.binary_search(&(s as u32)) {
+                    Ok(at) if l.is_none() => drop(self.lit_slots.remove(at)),
+                    Err(at) if l.is_some() => self.lit_slots.insert(at, s as u32),
+                    _ => {}
+                }
                 self.lights[s] = l;
                 self.light_shadows[s] = sh;
                 self.lights_version += 1;
@@ -1605,33 +1620,33 @@ impl Scene {
         // The weapon pickups' lights (`light_slots`: the entities' lights,
         // less the hidden ones in Play, the Effects' and the armed
         // projectiles'), gathered again only when one may have changed.
+        // (The hidden ones are out of `lights` themselves, unless they are
+        // to be shown while editing.)
+        let unhide = play && !self.hidden_out;
         let key = (
             self.lights_version,
             self.effects.lights_version,
             (self.sprites.rocket_lights_version, self.aux_lights.version),
-            if play {
-                Some(self.entities.version())
-            } else {
-                None
-            },
+            unhide.then(|| self.entities.version()),
         );
         if self.pickup_lights_key != Some(key) {
             self.pickup_lights_key = Some(key);
             self.pickup_lights_version += 1;
             let things = &world.things;
             let hidden = |slot: usize| {
-                play && things
-                    .slot_row(slot as u32)
-                    .is_some_and(|r| things.hidden(r))
+                unhide
+                    && things
+                        .slot_row(slot as u32)
+                        .is_some_and(|r| things.hidden(r))
             };
-            fio_prof::count::rows(self.lights.len() + self.effects.lights.len());
+            fio_prof::count::rows(self.effects.lights.len());
             let mut fx = self.effects.lights.iter().peekable();
             let mut lights = Vec::new();
-            for (slot, l) in self.lights.iter().enumerate() {
+            for (slot, l) in self.lit() {
                 while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
                     lights.push(crate::sprites::PickupLight::of_row(r, false));
                 }
-                if let Some(l) = l.as_ref().filter(|_| !hidden(slot)) {
+                if !hidden(slot) {
                     let shadows = self.light_shadows.get(slot).is_some_and(Option::is_some);
                     lights.push(crate::sprites::PickupLight::of_row(l, shadows));
                 }
@@ -1646,6 +1661,7 @@ impl Scene {
             );
             self.pickup_lights = lights;
         }
+        let textures = &mut self.textures;
         drop(stage);
         let _stage = fio_prof::count::stage("sprites");
         let sight = session.map(|s| {

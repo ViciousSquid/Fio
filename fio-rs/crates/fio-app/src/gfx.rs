@@ -2740,14 +2740,11 @@ impl Gfx {
             // table's light list).
             let mut fx = scene.effects.lights.iter().peekable();
             let mut rows: Vec<&[f32; 16]> = Vec::new();
-            fio_prof::count::rows(scene.lights.len());
-            for (slot, l) in scene.lights.iter().enumerate() {
+            for (slot, l) in scene.lit() {
                 while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
                     rows.push(r);
                 }
-                if let Some(l) = l {
-                    rows.push(l);
-                }
+                rows.push(l);
             }
             rows.extend(fx.map(|(_, r)| r));
             // The armed projectiles' lights: session things, after the map's.
@@ -2770,8 +2767,7 @@ impl Gfx {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
                 // while their number and reach stand) and its ambient.
-                fio_prof::count::rows(scene.lights.len());
-                let lamps = scene.lights.iter().flatten().map(|r| {
+                let lamps = scene.lit().map(|(_, r)| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
@@ -2825,6 +2821,7 @@ impl Gfx {
                 n += rows.len() * 4;
             }
         }
+        let p = &mut scene.pools;
         for v in 0..3 {
             n += self.fills[v].sync(d, q, &mut p.fills[v]);
             n += self.segs[v].sync(d, q, &mut p.segs[v]);

@@ -674,10 +674,12 @@ impl App {
             }
         }
         // Where this frame is seen from.
+        let stage = fio_prof::count::stage("play cameras");
         for place in 0..s.players.len() {
             s.place_camera_of(place, &self.ed.world);
         }
         self.session = Some(s);
+        drop(stage);
         // Publish while the World is here: journals, entity table, sprites.
         self.sync_scene();
         let s = self.session.as_ref().unwrap();
@@ -693,6 +695,7 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.play_cam = Some(cam);
+        let stage = fio_prof::count::stage("hud");
         self.play_view = hud::View::of(s, 0);
         self.gui_play.read(s);
         let interaction = &s.players.hud;
@@ -736,9 +739,12 @@ impl App {
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
         let second = self.split.shown.as_ref().map(|two| two.ears);
+        drop(stage);
         self.audio_frame(if first || !player { cam } else { ears }, second, true);
+        let stage = fio_prof::count::stage("navigation shown");
         self.nav_see();
         self.nav_show_see();
+        drop(stage);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -967,6 +973,7 @@ impl App {
     /// told to the console.
     /// The frame's sounds, each heard from the nearer of the players' ears.
     fn audio_frame(&mut self, cam: Camera, second: Option<Camera>, with_session: bool) {
+        let _stage = fio_prof::count::stage("sound");
         let ear = |c: Camera| fio_app::sound::listener(c.pos, c.forward());
         let ears = [ear(cam), ear(second.unwrap_or(cam))];
         let listeners = &ears[..1 + usize::from(second.is_some())];
