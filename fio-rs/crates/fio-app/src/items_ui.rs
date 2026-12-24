@@ -114,6 +114,11 @@ fn line(ui: &mut Ui, p: &mut Page, at: In, label: &str, key: &'static str, hint:
 }
 
 impl ItemsWin {
+    /// They were another renderer's.
+    pub(crate) fn forget_pictures(&mut self) {
+        self.pictures.clear();
+    }
+
     /// A path with a Choose... button and, for a sprite, its picture.
     #[allow(clippy::too_many_arguments)]
     fn file(&mut self, ui: &mut Ui, root: &std::path::Path, at: In, label: &str, key: &'static str, hint: &str, preview: bool) {

@@ -13,11 +13,18 @@
 //! projectiles (blended billboards), each list uploaded only when the
 //! simulation changed it.
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Both, Build, ScenePass, Stage, Sync, View};
+
+struct Pipes {
+    blended: crate::later::RenderPipeline,
+    /// A rocket's glow.
+    additive: crate::later::RenderPipeline,
+    /// The bullet marks' cubes.
+    mark: crate::later::RenderPipeline,
+}
 
 pub struct Sprites {
-    classic: crate::later::RenderPipeline,
-    hd: crate::later::RenderPipeline,
+    pipes: Both<Pipes>,
     buf: wgpu::Buffer,
     count: u32,
     /// `scene.sprites.version` uploaded.
@@ -28,15 +35,11 @@ pub struct Sprites {
     mirror_ranges: Vec<std::ops::Range<u32>>,
     mirror_seen: Option<u64>,
     /// Play's billboards: rockets (additive), then projectiles (blended).
-    add_classic: crate::later::RenderPipeline,
-    add_hd: crate::later::RenderPipeline,
     play_buf: wgpu::Buffer,
     rockets: u32,
     play_count: u32,
     play_seen: Option<u64>,
     /// The bullet marks' cubes.
-    mark_classic: crate::later::RenderPipeline,
-    mark_hd: crate::later::RenderPipeline,
     mark_buf: wgpu::Buffer,
     mark_vertices: u32,
     marks_seen: Option<u64>,
@@ -76,8 +79,8 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     },
 };
 
-impl Sprites {
-    pub fn new(b: &Build<'_>) -> Sprites {
+impl Pipes {
+    fn new(b: &Build<'_>) -> Pipes {
         let module = b.module("sprites", SHADER);
         let layout = b.layout("sprites", &[]);
         let attrs = wgpu::vertex_attr_array![
@@ -85,7 +88,7 @@ impl Sprites {
             5 => Float32x4, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4,
             9 => Float32x2
         ];
-        let pipe = |entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState| {
+        let pipe = |blend: wgpu::BlendState| {
             b.device
                 .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("sprites"),
@@ -103,10 +106,10 @@ impl Sprites {
                     },
                     fragment: Some(crate::later::FragmentState {
                         module: &module,
-                        entry_point: Some(entry),
+                        entry_point: Some(&b.fs("sprite_fs")),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format,
+                            format: b.format,
                             blend: Some(blend),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
@@ -129,59 +132,65 @@ impl Sprites {
         // test it (the frame's depth is read-only from then on, passes.rs).
         // A mark lies flat on its wall, so nothing drawn later can tell.
         let mark_attrs = wgpu::vertex_attr_array![0 => Float32x3];
-        let mark_pipe = |entry: &str, format: wgpu::TextureFormat| {
-            b.device
-                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                    label: Some("bullet marks"),
-                    layout: Some(&layout),
-                    vertex: crate::later::VertexState {
-                        module: &module,
-                        entry_point: Some("mark_vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: 12,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &mark_attrs,
-                        })],
-                    },
-                    fragment: Some(crate::later::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        depth_compare: Some(wgpu::CompareFunction::Less),
-                        ..b.depth(false)
-                    }),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-        };
-        let alpha = wgpu::BlendState::ALPHA_BLENDING;
+        let mark = b
+            .device
+            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("bullet marks"),
+                layout: Some(&layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("mark_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &mark_attrs,
+                    })],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some("mark_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: b.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    ..b.depth(false)
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+        Pipes {
+            blended: pipe(match b.hd {
+                true => super::NO_BLOOM,
+                false => wgpu::BlendState::ALPHA_BLENDING,
+            }),
+            additive: pipe(ADDITIVE),
+            mark,
+        }
+    }
+}
+
+impl Sprites {
+    pub fn new(b: &Build<'_>) -> Sprites {
         Sprites {
-            classic: pipe("sprite_fs", b.scene_format, alpha),
-            hd: pipe("sprite_fs_hd", b.hdr_format, super::NO_BLOOM),
+            pipes: Both::new(Pipes::new(b)),
             buf: vertex_buffer(b.device, "sprites", 128),
             count: 0,
             seen: None,
             mirror_buf: vertex_buffer(b.device, "mirrored sprites", 128),
             mirror_ranges: Vec::new(),
             mirror_seen: None,
-            add_classic: pipe("sprite_fs", b.scene_format, ADDITIVE),
-            add_hd: pipe("sprite_fs_hd", b.hdr_format, ADDITIVE),
             play_buf: vertex_buffer(b.device, "projectiles", 128),
             rockets: 0,
             play_count: 0,
             play_seen: None,
-            mark_classic: mark_pipe("mark_fs", b.scene_format),
-            mark_hd: mark_pipe("mark_fs", b.hdr_format),
             mark_buf: vertex_buffer(b.device, "bullet marks", 128),
             mark_vertices: 0,
             marks_seen: None,
@@ -192,6 +201,10 @@ impl Sprites {
 impl ScenePass for Sprites {
     fn name(&self) -> &'static str {
         "sprites"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes.set_advanced(b.map(Pipes::new));
     }
 
     fn in_probes(&self) -> bool {
@@ -294,32 +307,25 @@ impl ScenePass for Sprites {
                 self.mirror_ranges.get(i).cloned().unwrap_or(0..0),
             ),
         };
+        let p = self.pipes.of(view.hd);
         if !rows.is_empty() {
-            pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
+            pass.set_pipeline(&p.blended);
             pass.set_vertex_buffer(0, buf.slice(..));
             pass.draw(0..4, rows);
         }
         if self.mark_vertices > 0 {
-            pass.set_pipeline(if view.hd {
-                &self.mark_hd
-            } else {
-                &self.mark_classic
-            });
+            pass.set_pipeline(&p.mark);
             pass.set_vertex_buffer(0, self.mark_buf.slice(..));
             pass.draw(0..self.mark_vertices, 0..1);
         }
         if self.play_count > 0 {
             pass.set_vertex_buffer(0, self.play_buf.slice(..));
             if self.rockets > 0 {
-                pass.set_pipeline(if view.hd {
-                    &self.add_hd
-                } else {
-                    &self.add_classic
-                });
+                pass.set_pipeline(&p.additive);
                 pass.draw(0..4, 0..self.rockets);
             }
             if self.play_count > self.rockets {
-                pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
+                pass.set_pipeline(&p.blended);
                 pass.draw(0..4, self.rockets..self.play_count);
             }
         }

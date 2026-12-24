@@ -74,9 +74,13 @@ pub struct Shadows {
     /// Faces drawn by the last `prepare` (Debug, tests).
     pub faces_drawn_last: usize,
     /// Advanced's sun map (sun_map.rs), drawn from the same pool.
-    pub sun: super::sun_map::SunMap,
+    pub sun: Option<super::sun_map::SunMap>,
     /// The casters' version the sun's framing box is of.
     sun_box_seen: Option<u64>,
+    /// How many lights have a map at once, and the widest a map may be, on
+    /// this card.
+    most: usize,
+    widest: u32,
     /// Whether a model the sun's map holds moved since it was drawn (set by
     /// the renderer), and whether the last `prepare` drew it again.
     pub sun_models_moved: bool,
@@ -169,7 +173,11 @@ fn buffer(
 }
 
 impl Shadows {
-    pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> Shadows {
+    pub fn new(
+        device: &crate::later::Device,
+        queue: &wgpu::Queue,
+        card: fio_app::card::Classic,
+    ) -> Shadows {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("depth_cube"),
             source: wgpu::ShaderSource::Wgsl(DEPTH_SHADER.into()),
@@ -295,7 +303,9 @@ impl Shadows {
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
             bind_version: 0,
             faces_drawn_last: 0,
-            sun: super::sun_map::SunMap::new(device, queue),
+            sun: None,
+            most: card.shadows as usize,
+            widest: device.limits().max_texture_dimension_2d,
             sun_box_seen: None,
             sun_models_moved: true,
             sun_redrawn: false,
@@ -337,13 +347,22 @@ impl Shadows {
         }
     }
 
+    /// Advanced's sun map made, or let go.
+    pub fn sun_map(&mut self, sun: Option<super::sun_map::SunMap>) {
+        self.sun = sun;
+        self.sun_box_seen = None;
+        self.sun_redrawn = false;
+        self.sun_models_moved = true;
+    }
+
     /// Advanced's sun (`_env_sun_shadows`): its map while shadows are on
     /// and the sun has a strength (framed per view: `SunMap::update_frame`).
     pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>) {
-        self.sun.want = want
+        let Some(sun) = &mut self.sun else { return };
+        sun.want = want
             .filter(|_| self.enabled)
             .map(|w| super::sun_map::SunWant {
-                size: w.size.clamp(512, 8192),
+                size: w.size.clamp(512, 8192).min(self.widest),
                 ..w
             });
     }
@@ -436,6 +455,9 @@ impl ScenePass for Shadows {
         "shadow maps"
     }
 
+    /// (The sun's map is handed over whole: `Shadows::sun_map`.)
+    fn advanced(&mut self, _b: Option<&super::Build<'_>>) {}
+
     /// The lights that cast shadows (when the lights change) and the casters
     /// that changed (as the scene and the entity table say), while shadows
     /// are on and some light casts them.
@@ -467,8 +489,10 @@ impl ScenePass for Shadows {
             self.lights_version += 1;
             self.version += 1;
         }
-        let sun = self.sun.want.is_some();
-        if sun && self.sun_box_seen != Some(scene.standing_version) {
+        let wants_sun = self.sun.as_mut().filter(|s| s.want.is_some());
+        let sun = wants_sun.is_some();
+        let stale = self.sun_box_seen != Some(scene.standing_version);
+        if let Some(map) = wants_sun.filter(|_| stale) {
             // The box the map frames: the casters that stand still, whole
             // units (`_env_caster_box`).
             self.sun_box_seen = Some(scene.standing_version);
@@ -479,7 +503,7 @@ impl ScenePass for Shadows {
                     hi[i] = hi[i].max(c.hi[i] as f64);
                 }
             }
-            self.sun.frame_box = (lo[0] <= hi[0]).then(|| (lo.map(f64::floor), hi.map(f64::ceil)));
+            map.frame_box = (lo[0] <= hi[0]).then(|| (lo.map(f64::floor), hi.map(f64::ceil)));
         }
         if !self.enabled || (self.lights.is_empty() && !sun) {
             return;
@@ -536,7 +560,7 @@ impl ScenePass for Shadows {
     }
 
     fn key(&self) -> u64 {
-        self.version ^ self.sun.version.rotate_left(32)
+        self.version ^ self.sun.as_ref().map_or(0, |s| s.version).rotate_left(32)
     }
 
     /// `render_shadow_maps`: pick the lights, give them slots, and draw the
@@ -544,12 +568,10 @@ impl ScenePass for Shadows {
     /// passes read.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         self.faces_drawn_last = 0;
-        self.sun_redrawn = self.sun.prepare(
-            enc,
-            &self.pools[0],
-            &self.pool_bufs[0],
-            self.sun_models_moved,
-        );
+        self.sun_redrawn = self.sun.as_mut().is_some_and(|sun| {
+            let (pool, buf) = (&self.pools[0], &self.pool_bufs[0]);
+            sun.prepare(enc, pool, buf, self.sun_models_moved)
+        });
         let mut block = initial_block();
         if !self.enabled {
             self.send_block(block);
@@ -563,14 +585,23 @@ impl ScenePass for Shadows {
         }
         let cam = view.cam.pos.map(f64::from);
         self.picked.update(&self.lights, self.lights_version, cam);
-        let picked = self.picked.lights.clone();
+        let mut picked = self.picked.lights.clone();
+        if picked.len() > self.most {
+            // Fewer layers than eight lights' maps take: the nearest have them.
+            let far = |l: &ShadowLight| {
+                let d = [0, 1, 2].map(|a| cam[a] - f64::from(l.pos[a]));
+                d.iter().map(|v| v * v).sum::<f64>()
+            };
+            picked.sort_by(|a, b| far(a).total_cmp(&far(b)));
+            picked.truncate(self.most);
+        }
         let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
         let (slots, fresh) = self.owners.assign(&keys);
         for s in fresh {
             self.drawn[s] = None;
         }
-        let default_size = self.default_size;
-        let size_of = |l: &ShadowLight| sm::slot_size(l.filter, default_size);
+        let (default_size, widest) = (self.default_size, self.widest);
+        let size_of = |l: &ShadowLight| sm::slot_size(l.filter, default_size).min(widest);
         let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
         let size = slots
             .iter()

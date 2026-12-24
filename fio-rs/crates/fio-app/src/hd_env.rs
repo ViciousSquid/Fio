@@ -97,10 +97,9 @@ enum EnvKey {
 pub struct HdEnv {
     pub env_tex: wgpu::Texture,
     pub env_view: wgpu::TextureView,
-    pub env_samp: wgpu::Sampler,
     pub noise: wgpu::TextureView,
-    /// Draws a procedural sky into the map (made for the first one).
-    pipes: Option<crate::passes::atmosphere::EnvPipes>,
+    /// Draws a procedural sky into the map.
+    pipes: crate::passes::atmosphere::EnvPipes,
     /// A probe's picture as linear light, half the map's size, and which
     /// one it holds (`_env_reflect_map`); read instead of the map while
     /// `probe` is set.
@@ -193,7 +192,7 @@ pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textur
 }
 
 impl HdEnv {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> HdEnv {
+    pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> HdEnv {
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hd environment map"),
             size: wgpu::Extent3d {
@@ -211,24 +210,14 @@ impl HdEnv {
             view_formats: &[],
         });
         let env_view = env_tex.create_view(&Default::default());
-        let env_samp = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("hd environment"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
         // One open cell while there is no volume.
         let vol = texture3d(device, [1, 1, 1]);
         write_volume(queue, &vol, [1, 1, 1], &[[1.0, 1.0]]);
         let env = HdEnv {
+            pipes: crate::passes::atmosphere::EnvPipes::new(device, env_tex.format()),
             env_tex,
             env_view,
-            env_samp,
             noise: noise_texture(device, queue),
-            pipes: None,
             reflect: None,
             reflect_key: None,
             probe: false,
@@ -313,10 +302,7 @@ impl HdEnv {
                     let v = t.create_view(&Default::default());
                     (t, v)
                 });
-                let pipes = self.pipes.get_or_insert_with(|| {
-                    crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format())
-                });
-                pipes.draw_picture(device, queue, map, picture);
+                self.pipes.draw_picture(device, queue, map, picture);
             }
         }
         if was != self.probe {
@@ -416,9 +402,7 @@ impl HdEnv {
             EnvKey::Atmosphere { sky, .. } => {
                 self.ambient = sky.light;
                 self.ground = sky.ground;
-                let pipes = self.pipes.get_or_insert_with(|| {
-                    crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format())
-                });
+                let pipes = &self.pipes;
                 pipes.draw(device, queue, &self.env_tex, &self.noise, sky, time, eye);
             }
             EnvKey::Panorama { base, next, step } => {
@@ -856,10 +840,10 @@ mod tests {
     }
 }
 
-/// The light group's entries for the environment (bindings 10 to 12
-/// and 15): the sky light volume, the environment map, its sampler and the
+/// The light group's entries for the environment (bindings 10, 11 and 15),
+/// in Advanced's alone: the sky light volume, the environment map and the
 /// noise.
-pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     let tex = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -874,25 +858,5 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
         tex(10, wgpu::TextureViewDimension::D3),
         tex(11, wgpu::TextureViewDimension::D2),
         tex(15, wgpu::TextureViewDimension::D2),
-        wgpu::BindGroupLayoutEntry {
-            binding: 12,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        },
     ]
-}
-
-/// The device limits the renderer asks for: the Advanced map shader
-/// samples more than the default 16 textures in its fragment stage.
-pub fn limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
-    wgpu::Limits {
-        // The terrains' painted tiles, a layer each.
-        max_texture_array_layers: adapter.limits().max_texture_array_layers.clamp(256, 2048),
-        max_sampled_textures_per_shader_stage: adapter
-            .limits()
-            .max_sampled_textures_per_shader_stage
-            .clamp(16, 32),
-        ..Default::default()
-    }
 }

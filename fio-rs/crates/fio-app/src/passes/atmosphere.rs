@@ -171,18 +171,23 @@ const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
     min_binding_size: None,
 };
 
-/// The sky behind the world.
+/// The sky behind the world: Advanced's alone.
+#[derive(Default)]
 pub struct Atmo {
-    pipe: crate::later::RenderPipeline,
-    params: wgpu::Buffer,
-    bind: wgpu::BindGroup,
+    made: Option<Made>,
     seen: Option<[f32; 28]>,
     on: bool,
     version: u64,
 }
 
-impl Atmo {
-    pub fn new(b: &Build<'_>) -> Atmo {
+struct Made {
+    pipe: crate::later::RenderPipeline,
+    params: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+}
+
+impl Made {
+    fn new(b: &Build<'_>) -> Made {
         let d = b.device;
         let own = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("atmosphere"),
@@ -210,7 +215,7 @@ impl Atmo {
                 module: &module,
                 entry_point: Some("atmo_fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(b.hdr_format.into())],
+                targets: &[Some(b.format.into())],
             }),
             primitive: Default::default(),
             // At the far plane, as the panorama.
@@ -228,14 +233,7 @@ impl Atmo {
                 resource: params.as_entire_binding(),
             }],
         });
-        Atmo {
-            pipe,
-            params,
-            bind,
-            seen: None,
-            on: false,
-            version: 0,
-        }
+        Made { pipe, params, bind }
     }
 }
 
@@ -244,19 +242,26 @@ impl ScenePass for Atmo {
         "atmosphere"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.made = b.map(Made::new);
+        self.seen = None;
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let atmosphere = s.scene.look.atmosphere.filter(|_| s.advanced);
         if atmosphere.is_some() != self.on {
             self.on = atmosphere.is_some();
             self.version += 1;
         }
-        let Some(a) = atmosphere else { return };
+        let (Some(a), Some(made)) = (atmosphere, &self.made) else {
+            return;
+        };
         let data = rows(&a, s.scene.sky_time, [0.0; 3]);
         if self.seen != Some(data) {
             self.seen = Some(data);
             self.version += 1;
             s.queue
-                .write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
+                .write_buffer(&made.params, 0, bytemuck::cast_slice(&data));
             s.uploaded += 28 * 4;
         }
     }
@@ -270,11 +275,11 @@ impl ScenePass for Atmo {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        if !self.on || !view.hd {
+        let Some(made) = self.made.as_ref().filter(|_| self.on && view.hd) else {
             return;
-        }
-        pass.set_pipeline(&self.pipe);
-        pass.set_bind_group(3, &self.bind, &[]);
+        };
+        pass.set_pipeline(&made.pipe);
+        pass.set_bind_group(3, &made.bind, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -298,9 +303,9 @@ struct AO { @builtin(position) pos: vec4<f32>, @location(0) dir: vec3<f32> };
 
 /// Draws the sky into the environment map, and any map's mip levels.
 pub struct EnvPipes {
-    sky: wgpu::RenderPipeline,
-    mip: wgpu::RenderPipeline,
-    picture: wgpu::RenderPipeline,
+    sky: crate::later::RenderPipeline,
+    mip: crate::later::RenderPipeline,
+    picture: crate::later::RenderPipeline,
     sky_layout: wgpu::BindGroupLayout,
     mip_layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
@@ -309,7 +314,7 @@ pub struct EnvPipes {
 }
 
 impl EnvPipes {
-    pub fn new(d: &wgpu::Device, format: wgpu::TextureFormat) -> EnvPipes {
+    pub fn new(d: &crate::later::Device, format: wgpu::TextureFormat) -> EnvPipes {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -335,20 +340,20 @@ impl EnvPipes {
                 label: Some("environment map"),
                 source: wgpu::ShaderSource::Wgsl((wgsl + FULL_VS).into()),
             });
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("environment map"),
                 layout: Some(&d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("environment map"),
                     bind_group_layouts: &[Some(layout)],
                     ..Default::default()
                 })),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("full_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),

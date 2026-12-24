@@ -87,6 +87,7 @@ mod gfx_start;
 mod gui_editor_canvas;
 mod gui_editor_form;
 mod gui_editor_ui;
+mod graphics;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
@@ -342,6 +343,10 @@ pub(crate) struct App {
     start: Option<gfx_start::Start>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
+    /// Why there are no graphics (graphics.rs): Fio only says so now.
+    ended: Option<String>,
+    /// How often the graphics card was lost.
+    graphics_lost: u32,
     /// The start in greys, Play alone in colour.
     grey: fio_app::grey_start::GreyStart,
     /// The System Monitor (F3, `sysmon_ui.rs`).
@@ -460,7 +465,7 @@ impl App {
         self.sim_home();
         self.render_home();
         if let Some(g) = &self.gfx {
-            g.later.stop();
+            g.stop_making();
         }
         self.save_layout();
         self.saves.finish();
@@ -597,11 +602,13 @@ impl App {
         r: fio_app::renderers::Renderer,
         anisotropy: Option<u16>,
     ) {
-        if std::mem::replace(&mut self.renderer, r) != r {
+        let was = std::mem::replace(&mut self.renderer, r);
+        // (Advanced is not there until it is made: `hear_of_advanced`.)
+        let there = r == fio_app::renderers::Renderer::Classic
+            || self.gfx_home().is_some_and(|g| g.has_advanced());
+        if was != r && there {
             // `_take_over_renderer`'s toast.
-            let text = format!("Renderer: {}", r.name());
-            let console = &mut self.ui.console;
-            console.toast(ToastLevel::Success, text, Some("Renderer"));
+            self.tell_renderer(ToastLevel::Success, format!("Renderer: {}", r.name()));
         }
         if let Some(g) = self.gfx_home() {
             g.set_renderer(r);
@@ -1252,12 +1259,18 @@ impl App {
             }
             r => r,
         };
-        if let Some(g) = self.gfx.as_mut().filter(|g| g.renderer() != shown) {
-            g.set_renderer(shown);
+        if let Some(g) = self.gfx.as_mut().filter(|g| g.wanted() != shown) {
+            // (One that has failed says so first.)
+            if g.news.is_none() {
+                g.set_renderer(shown);
+            }
         }
         if let Some(g) = self.gfx.as_mut() {
             g.apply(&mut self.scene);
             g.apply_gui(&mut self.gui_screens);
+        }
+        if let Some(news) = self.gfx.as_mut().and_then(|g| g.news.take()) {
+            self.hear_of_advanced(news);
         }
     }
 
@@ -1313,6 +1326,14 @@ impl App {
         let Some(window) = self.window.clone() else {
             return;
         };
+        if self.ended.is_some() {
+            return self.end_shown(el, None);
+        }
+        // The card's own callbacks may have been heard from.
+        if let Some(why) = self.gfx.as_ref().and_then(|g| g.trouble.said()) {
+            self.graphics_again(&why);
+            return self.request_redraw();
+        }
         if let Some(o) = self.suite.take() {
             self.render_home();
             self.sync_scene();
@@ -1464,7 +1485,8 @@ impl App {
                 drops.clear();
                 drops.extend(lens.rows());
             }
-            // ... or its exposure easing toward the view's openness.
+            // ... or its exposure easing toward the view's openness, or it is
+            // itself still being made.
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
@@ -1641,8 +1663,7 @@ impl ApplicationHandler for App {
             .with_window_icon(window_icon(&self.root))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         // Where it was left; at first the whole screen (`showMaximized`).
-        let scripted =
-            self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some();
+        let scripted = self.scripted();
         let attrs = if scripted {
             attrs
         } else {
@@ -1654,7 +1675,13 @@ impl ApplicationHandler for App {
         if let Some(s) = &mut self.splash {
             s.progress(86, "Starting the graphics card");
         }
-        let mut gfx = gfx_start::finish(self.start.take(), &window);
+        let mut gfx = match gfx_start::finish(self.start.take(), &window) {
+            Ok(gfx) => gfx,
+            Err(why) => {
+                self.no_graphics(&why);
+                return self.end_shown(el, None);
+            }
+        };
         if let Some(s) = &mut self.splash {
             s.progress(
                 92,
@@ -1662,27 +1689,8 @@ impl ApplicationHandler for App {
             );
         }
         // `[Renderer] renderer`, or --renderer for this run only.
-        gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
-        gfx.set_hd_preset(self.opts.hd_preset);
-        gfx.set_anisotropy(self.ui.settings.anisotropy);
-        gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
-        gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
-        if self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some() {
-            // Scripted runs draw the same frame every time.
-            gfx.wait_for_materials();
-        }
-        if scripted || self.audit.is_some() {
-            gfx_start::all(&gfx);
-        } else {
-            gfx_start::for_map(&gfx, self.scene.terrain.enabled());
-        }
-        let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
-        gfx.set_shadows(on, size);
-        gfx.set_vsync(self.ui.settings.vsync());
-        gfx.marks.show_links = self.ui.settings.prefs.show_connections;
-        gfx.fog = self.ui.view_distance.uniform();
-        self.renderer = gfx.renderer();
-        self.view_ids = gfx.view_ids();
+        let renderer = self.opts.renderer.unwrap_or(self.ui.settings.renderer);
+        self.fit_gfx(&mut gfx, renderer);
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
             self.egui_ctx.clone(),
@@ -1718,6 +1726,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+        if self.ended.is_some() {
+            return self.end_shown(el, Some(&ev));
+        }
         // (The splash's window has events too.)
         let panel = self.panels.iter().position(|p| p.window.id() == id);
         let Some(window) = panel
@@ -2271,6 +2282,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         editor_stream: Default::default(),
         start: None,
         splash: None,
+        ended: None,
+        graphics_lost: 0,
         grey: Default::default(),
         sysmon: Default::default(),
         saves: Default::default(),
@@ -2827,6 +2840,8 @@ fn main() {
         editor_stream: Default::default(),
         start,
         splash,
+        ended: None,
+        graphics_lost: 0,
         grey: Default::default(),
         sysmon,
         kiosk: Default::default(),

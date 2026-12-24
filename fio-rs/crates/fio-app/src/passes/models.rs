@@ -28,7 +28,7 @@
 //! smooth one is reflected by the resolve as Python's surface programs
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Both, Build, ScenePass, Stage, Sync, View};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -37,18 +37,8 @@ use fio_app::models::{GpuMaterial, Kind, ModelInstance, Run, EDITOR, FADING};
 use fio_world::change_log::ChangeLog;
 
 pub struct Models {
-    /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
-    /// opaque one writes the surfaces' data as well.
-    pipes: [[crate::later::RenderPipeline; 2]; 2],
-    /// The Wireframe display's, Classic's and Advanced's, made when first
-    /// drawn.
-    wire: [OnceLock<crate::later::RenderPipeline>; 2],
-    maker: Maker,
-    mat_layout: wgpu::BindGroupLayout,
+    by: Both<By>,
     mat_buf: wgpu::Buffer,
-    mat_bind: wgpu::BindGroup,
-    /// The material maps' `bound` it was made with.
-    bound: Option<u64>,
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
@@ -119,13 +109,14 @@ fn instances(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
+/// Group 3: the rows, and Advanced's material maps.
 fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     buf: &wgpu::Buffer,
-    maps: &crate::hd_material_gpu::HdMaterials,
+    maps: Option<&crate::hd_material_gpu::HdMaterials>,
 ) -> wgpu::BindGroup {
-    let mut entries = maps.entries();
+    let mut entries = maps.map_or(Vec::new(), |m| m.entries());
     entries.push(wgpu::BindGroupEntry {
         binding: 0,
         resource: buf.as_entire_binding(),
@@ -137,12 +128,25 @@ fn bind(
     })
 }
 
+/// What one renderer draws them with.
+struct By {
+    /// Opaque (depth writes), blended (none); Advanced's opaque one writes
+    /// the surfaces' data as well.
+    pipes: [crate::later::RenderPipeline; 2],
+    /// The Wireframe display's, made when first drawn.
+    wire: OnceLock<crate::later::RenderPipeline>,
+    maker: Maker,
+    layout: wgpu::BindGroupLayout,
+    /// Made again when the rows' buffer or the material maps' textures are
+    /// (the maps' `bound`; Classic has none).
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
 /// What the pipelines are made from.
 struct Maker {
     module: crate::later::ShaderModule,
     layout: wgpu::PipelineLayout,
-    /// Classic's target's, Advanced's.
-    formats: [wgpu::TextureFormat; 2],
+    format: wgpu::TextureFormat,
     /// Written; tested alone.
     depth: [wgpu::DepthStencilState; 2],
 }
@@ -153,12 +157,10 @@ impl Maker {
         &self,
         device: &crate::later::Device,
         entry: &str,
-        hd: bool,
         blended: bool,
         surface: bool,
         lines: bool,
     ) -> crate::later::RenderPipeline {
-        let format = self.formats[usize::from(hd)];
         let lines = lines
             && device
                 .features()
@@ -189,7 +191,7 @@ impl Maker {
                 compilation_options: Default::default(),
                 targets: &[
                     Some(wgpu::ColorTargetState {
-                        format,
+                        format: self.format,
                         blend: blended.then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
@@ -215,8 +217,8 @@ impl Maker {
     }
 }
 
-impl Models {
-    pub fn new(b: &Build<'_>) -> Models {
+impl By {
+    fn new(b: &Build<'_>) -> By {
         // The 3D prelude walks its cells' lights with subgroups where it
         // can (`CELLS_OF`); this shader does as the prelude does.
         let wgsl = if b.prelude.contains("subgroupOr(") {
@@ -225,13 +227,16 @@ impl Models {
             SHADER.replace("CELLS_OF(", "(")
         };
         let module = b.module("models", &wgsl);
-        let mat_layout = b
+        let own = b
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("model materials"),
                 entries: &{
                     // The rows, then Advanced's material maps.
-                    let mut entries = crate::hd_material_gpu::HdMaterials::layout_entries();
+                    let mut entries = match b.hd {
+                        true => crate::hd_material_gpu::HdMaterials::layout_entries(),
+                        false => Vec::new(),
+                    };
                     entries.push(wgpu::BindGroupLayoutEntry {
                         binding: 0,
                         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -245,33 +250,52 @@ impl Models {
                     entries
                 },
             });
-        let layout = b.layout("models", &[&mat_layout]);
+        let layout = b.layout("models", &[&own]);
         let maker = Maker {
             module,
             layout,
-            formats: [b.scene_format, b.hdr_format],
+            format: b.format,
             depth: [b.depth(true), b.depth(false)],
         };
-        let mat_buf = storage(b.device, "model materials", 1024);
-        let mat_bind = bind(b.device, &mat_layout, &mat_buf, b.materials);
-        Models {
+        let blend = match b.hd {
+            true => "model_fs_hd_blend",
+            false => "model_fs_blend",
+        };
+        By {
             pipes: [
-                [
-                    maker.pipe(b.device, "model_fs", false, false, false, false),
-                    maker.pipe(b.device, "model_fs_blend", false, true, false, false),
-                ],
-                // The opaque rows drawn in the world's pass (`draw_surfaces`).
-                [
-                    maker.pipe(b.device, "model_fs_hd", true, false, true, false),
-                    maker.pipe(b.device, "model_fs_hd_blend", true, true, false, false),
-                ],
+                // (Advanced's opaque rows are drawn in the world's pass:
+                // `draw_surfaces`.)
+                maker.pipe(b.device, &b.fs("model_fs"), false, b.hd, false),
+                maker.pipe(b.device, blend, true, false, false),
             ],
-            wire: [OnceLock::new(), OnceLock::new()],
+            wire: OnceLock::new(),
             maker,
-            mat_layout,
-            mat_buf,
-            mat_bind,
-            bound: Some(b.materials.bound),
+            layout: own,
+            bind: None,
+        }
+    }
+
+    /// Bind the rows again, if what is bound is another now.
+    fn bind(
+        &mut self,
+        device: &wgpu::Device,
+        rows: &wgpu::Buffer,
+        maps: Option<&crate::hd_material_gpu::HdMaterials>,
+    ) -> bool {
+        let bound = maps.map_or(0, |m| m.bound);
+        if matches!(&self.bind, Some((b, _)) if *b == bound) {
+            return false;
+        }
+        self.bind = Some((bound, bind(device, &self.layout, rows, maps)));
+        true
+    }
+}
+
+impl Models {
+    pub fn new(b: &Build<'_>) -> Models {
+        Models {
+            by: Both::new(By::new(b)),
+            mat_buf: storage(b.device, "model materials", 1024),
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
             balls: Vec::new(),
@@ -318,7 +342,10 @@ impl Models {
         opaque: bool,
         clear: bool,
     ) {
-        let pipes = &self.pipes[usize::from(view.hd)];
+        let by = self.by.of(view.hd);
+        let (pipes, Some((_, rows))) = (&by.pipes, &by.bind) else {
+            return;
+        };
         let of = self.near_key(view);
         let Some(near) = self.near.views.iter().find(|n| n.of == of) else {
             return;
@@ -331,18 +358,12 @@ impl Models {
             } else {
                 "model_wire_fs"
             };
-            self.wire[usize::from(view.hd)].get_or_init(|| {
-                self.maker.pipe(
-                    &crate::later::Device::new(view.device),
-                    entry,
-                    view.hd,
-                    false,
-                    false,
-                    true,
-                )
+            by.wire.get_or_init(|| {
+                let device = crate::later::Device::new(view.device);
+                by.maker.pipe(&device, entry, false, false, true)
             })
         });
-        pass.set_bind_group(3, &self.mat_bind, &[]);
+        pass.set_bind_group(3, rows, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
         for (run, ranges) in self.runs.iter().zip(&near.runs) {
             if (run.class == FADING) != fading || ranges.is_empty() {
@@ -430,6 +451,10 @@ impl ScenePass for Models {
         "models"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.by.set_advanced(b.map(By::new));
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let Some(models) = s.scene.models.as_mut() else {
             return;
@@ -475,7 +500,11 @@ impl ScenePass for Models {
                     "model materials",
                     (data.len() as u64).next_power_of_two(),
                 );
-                self.bound = None;
+                self.by.classic_mut().bind = None;
+                self.by
+                    .advanced_mut()
+                    .into_iter()
+                    .for_each(|a| a.bind = None);
             }
             if !data.is_empty() {
                 s.queue.write_buffer(&self.mat_buf, 0, data);
@@ -485,11 +514,11 @@ impl ScenePass for Models {
         }
         // Bound again when the rows' buffer or the material maps' textures
         // were made again.
-        if self.bound != Some(s.materials.bound) {
-            self.bound = Some(s.materials.bound);
-            self.mat_bind = bind(s.device, &self.mat_layout, &self.mat_buf, s.materials);
-            self.key += 1;
+        let mut again = self.by.classic_mut().bind(s.device, &self.mat_buf, None);
+        if let Some(a) = self.by.advanced_mut() {
+            again |= a.bind(s.device, &self.mat_buf, s.materials);
         }
+        self.key += u64::from(again);
         let size = std::mem::size_of::<ModelInstance>();
         if self.seen_plan != Some(models.plan_version) {
             // The runs were re-made: every instance.
@@ -693,7 +722,9 @@ struct MO {
     o.tex = tex_map[model_mats[o.mat].tex];
     o.pick = pick;
     o.maps = vec4<f32>(0.0, 0.0, -1.0, 0.0);
+//#advanced
     if (model_mats[o.mat].textured == 1u) { o.maps = mat_row(model_mats[o.mat].tex); }
+//#both
     return o;
 }
 // The lamps and light volumes of `fs` (lit.frag / textured.frag's loop)
@@ -774,6 +805,7 @@ fn model_wire(i: MO) -> vec3<f32> {
 @fragment fn model_wire_fs_hd(i: MO) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(model_wire(i)), 1.0); }
 @fragment fn model_fs(i: MO) -> @location(0) vec4<f32> { return model_classic(i); }
 @fragment fn model_fs_blend(i: MO) -> @location(0) vec4<f32> { return model_classic(i); }
+//#advanced
 // Advanced: `_TEXTURED_MAIN` / `_LIT_MAIN`, then `fioShade` as `fs_hd`
 // (no sky: the map's lamps and ambient, the environment's one colour for
 // reflections, distance fog).

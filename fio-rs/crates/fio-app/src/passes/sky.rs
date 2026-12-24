@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use super::{Build, ScenePass, SkyShare, Stage, Sync, View};
+use super::{Both, Build, ScenePass, SkyShare, Stage, Sync, View};
 
 /// One panorama on the GPU.
 struct Held {
@@ -29,8 +29,7 @@ pub struct Sky {
     face_pipe: crate::later::RenderPipeline,
     face_layout: wgpu::BindGroupLayout,
     pano_samp: wgpu::Sampler,
-    classic: crate::later::RenderPipeline,
-    hd: crate::later::RenderPipeline,
+    pipe: Both<crate::later::RenderPipeline>,
     own_layout: wgpu::BindGroupLayout,
     cube_samp: wgpu::Sampler,
     params: wgpu::Buffer,
@@ -47,6 +46,49 @@ pub struct Sky {
     procedural: bool,
     /// Moves when what the pass draws changes.
     version: u64,
+}
+
+fn pipe(b: &Build<'_>, own_layout: &wgpu::BindGroupLayout) -> crate::later::RenderPipeline {
+    let module = b.module("sky", SHADER);
+    let layout = b.layout("sky", &[own_layout]);
+    // Mixed over the clear colour by a constant (the fade's opacity);
+    // at 1 that is the sky exactly.
+    let mix = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::OneMinusConstant,
+        operation: wgpu::BlendOperation::Add,
+    };
+    b.device
+        .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("sky"),
+            layout: Some(&layout),
+            vertex: crate::later::VertexState {
+                module: &module,
+                entry_point: Some("sky_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module: &module,
+                entry_point: Some(&b.fs("sky_fs")),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: b.format,
+                    blend: Some(wgpu::BlendState {
+                        color: mix,
+                        alpha: mix,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            // At the far plane: drawn where the depth is still as
+            // cleared (GL_LEQUAL), never written.
+            depth_stencil: Some(b.depth(false)),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
 }
 
 impl Sky {
@@ -158,53 +200,11 @@ impl Sky {
                 },
             ],
         });
-        let module = b.module("sky", SHADER);
-        let layout = b.layout("sky", &[&own_layout]);
-        // Mixed over the clear colour by a constant (the fade's opacity);
-        // at 1 that is the sky exactly.
-        let mix = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Constant,
-            dst_factor: wgpu::BlendFactor::OneMinusConstant,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("sky"),
-                layout: Some(&layout),
-                vertex: crate::later::VertexState {
-                    module: &module,
-                    entry_point: Some("sky_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState {
-                            color: mix,
-                            alpha: mix,
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                // At the far plane: drawn where the depth is still as
-                // cleared (GL_LEQUAL), never written.
-                depth_stencil: Some(b.depth(false)),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
         Sky {
             face_pipe,
             face_layout,
             pano_samp,
-            classic: pipe("sky_fs", b.scene_format),
-            hd: pipe("sky_fs_hd", b.hdr_format),
+            pipe: Both::new(pipe(b, &own_layout)),
             own_layout,
             cube_samp,
             params: d.create_buffer(&wgpu::BufferDescriptor {
@@ -334,6 +334,10 @@ impl ScenePass for Sky {
         "sky"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipe.set_advanced(b.map(|b| pipe(b, &self.own_layout)));
+    }
+
     /// The panoramas the sky holds (uploaded when one arrives, let go when
     /// nothing wants it), and this frame's base, fade and opacity.
     fn sync(&mut self, s: &mut Sync<'_>) {
@@ -425,7 +429,7 @@ impl ScenePass for Sky {
         let Some(bind) = self.bind.as_ref().filter(|_| !(view.hd && self.procedural)) else {
             return;
         };
-        pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
+        pass.set_pipeline(self.pipe.of(view.hd));
         let o = self.opacity as f64;
         pass.set_blend_constant(wgpu::Color {
             r: o,

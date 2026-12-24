@@ -16,7 +16,7 @@
 use fio_app::brush_shapes::{clip_uv, Display, Kind, GRAVITY_COLOUR, TRIGGER_COLOUR};
 use fio_world::ObjectRef;
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Both, Build, ScenePass, Stage, Sync, View};
 
 /// Position, normal, colour (a: 1 lit, 0 as it is), texture coordinates.
 const FLOATS: usize = 12;
@@ -30,7 +30,6 @@ fn pipeline(
     module: &crate::later::ShaderModule,
     layout: &wgpu::PipelineLayout,
     [vs, fs]: [&str; 2],
-    format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
     cull: Option<wgpu::Face>,
     opaque: bool,
@@ -50,11 +49,11 @@ fn pipeline(
         },
         fragment: Some(crate::later::FragmentState {
             module,
-            entry_point: Some(fs),
+            entry_point: Some(&b.fs(fs)),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: (!opaque).then_some(super::mark_blend(b, format)),
+                format: b.format,
+                blend: (!opaque).then_some(super::mark_blend(b)),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -80,7 +79,11 @@ impl Verts {
             return;
         }
         let bytes: &[u8] = bytemuck::cast_slice(data);
-        if self.buf.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
+        if self
+            .buf
+            .as_ref()
+            .is_none_or(|b| b.size() < bytes.len() as u64)
+        {
             self.buf = Some(s.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("shapes"),
                 size: (bytes.len() as u64).next_power_of_two(),
@@ -88,7 +91,8 @@ impl Verts {
                 mapped_at_creation: false,
             }));
         }
-        s.queue.write_buffer(self.buf.as_ref().expect("made above"), 0, bytes);
+        s.queue
+            .write_buffer(self.buf.as_ref().expect("made above"), 0, bytes);
         s.uploaded += bytes.len();
     }
 
@@ -105,12 +109,32 @@ impl Verts {
 /// selection (the scene's generation).
 type Seen = (u64, u64, u64);
 
+struct Pipes {
+    volumes: crate::later::RenderPipeline,
+    lines: crate::later::RenderPipeline,
+    /// `[near faces, every face]`.
+    clip: [crate::later::RenderPipeline; 2],
+}
+
+impl Pipes {
+    fn new(b: &Build<'_>, own: &wgpu::BindGroupLayout) -> Pipes {
+        let module = b.module("tool brushes", &format!("{SHADER}{TOOLS}"));
+        let layout = b.layout("tool brushes", &[own]);
+        let pipe =
+            |vs, fs, topology, cull| pipeline(b, &module, &layout, [vs, fs], topology, cull, false);
+        use wgpu::PrimitiveTopology::{LineList, TriangleList};
+        let near = Some(wgpu::Face::Back);
+        Pipes {
+            volumes: pipe("shape_vs", "volume_fs", TriangleList, None),
+            lines: pipe("shape_vs", "volume_fs", LineList, None),
+            clip: [near, None].map(|cull| pipe("clip_vs", "clip_fs", TriangleList, cull)),
+        }
+    }
+}
+
 pub struct Tools {
-    /// `[classic, hd]`.
-    volumes: [crate::later::RenderPipeline; 2],
-    lines: [crate::later::RenderPipeline; 2],
-    /// `[classic, hd]` x `[near faces, every face]`.
-    clip: [[crate::later::RenderPipeline; 2]; 2],
+    pipes: Both<Pipes>,
+    own_layout: wgpu::BindGroupLayout,
     faces: Verts,
     edges: Verts,
     clips: Verts,
@@ -127,24 +151,21 @@ pub struct Tools {
 
 impl Tools {
     pub fn new(b: &Build<'_>) -> Tools {
-        let module = b.module("tool brushes", &format!("{SHADER}{TOOLS}"));
-        let own_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tool brushes"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let layout = b.layout("tool brushes", &[&own_layout]);
-        let pipe = |fs: &str, format, topology, cull| pipeline(b, &module, &layout, [if fs.starts_with("clip") { "clip_vs" } else { "shape_vs" }, fs], format, topology, cull, false);
-        use wgpu::PrimitiveTopology::{LineList, TriangleList};
-        let near = Some(wgpu::Face::Back);
+        let own_layout = b
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("tool brushes"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
         let own = b.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tool brushes"),
             size: 16,
@@ -154,16 +175,14 @@ impl Tools {
         let bind = b.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tool brushes"),
             layout: &own_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: own.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: own.as_entire_binding(),
+            }],
         });
-        let (sf, hf) = (b.scene_format, b.hdr_format);
         Tools {
-            volumes: [pipe("volume_fs", sf, TriangleList, None), pipe("volume_fs_hd", hf, TriangleList, None)],
-            lines: [pipe("volume_fs", sf, LineList, None), pipe("volume_fs_hd", hf, LineList, None)],
-            clip: [
-                [pipe("clip_fs", sf, TriangleList, near), pipe("clip_fs", sf, TriangleList, None)],
-                [pipe("clip_fs_hd", hf, TriangleList, near), pipe("clip_fs_hd", hf, TriangleList, None)],
-            ],
+            pipes: Both::new(Pipes::new(b, &own_layout)),
+            own_layout,
             faces: Verts::default(),
             edges: Verts::default(),
             clips: Verts::default(),
@@ -183,12 +202,21 @@ impl ScenePass for Tools {
         "tool brushes"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes
+            .set_advanced(b.map(|b| Pipes::new(b, &self.own_layout)));
+    }
+
     fn in_probes(&self) -> bool {
         false
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let (shown, filled, opacity) = (s.scene.tools.shown, s.scene.tools.filled, s.scene.tools.opacity);
+        let (shown, filled, opacity) = (
+            s.scene.tools.shown,
+            s.scene.tools.filled,
+            s.scene.tools.opacity,
+        );
         if shown != self.shown {
             self.shown = shown;
             self.version += 1;
@@ -196,7 +224,14 @@ impl ScenePass for Tools {
         if !shown {
             return;
         }
-        let key = ((s.scene.tools.shapes.version, s.scene.filtered_version, s.scene.generation), filled);
+        let key = (
+            (
+                s.scene.tools.shapes.version,
+                s.scene.filtered_version,
+                s.scene.generation,
+            ),
+            filled,
+        );
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.boxes.clear();
@@ -208,14 +243,23 @@ impl ScenePass for Tools {
                 }
                 let picked = s.scene.is_selected(&o);
                 let vert = |v: &[f32; 6], c: [f32; 3], lit: f32, uv: [f32; 2]| -> Vert {
-                    [v[0], v[1], v[2], v[3], v[4], v[5], c[0], c[1], c[2], lit, uv[0], uv[1]]
+                    [
+                        v[0], v[1], v[2], v[3], v[4], v[5], c[0], c[1], c[2], lit, uv[0], uv[1],
+                    ]
                 };
                 let colour = match r.kind {
                     Kind::Gravity => GRAVITY_COLOUR,
                     _ => TRIGGER_COLOUR,
                 };
                 if r.kind == Kind::Clip {
-                    clips.extend(r.tris.iter().map(|v| vert(v, [1.0; 3], 0.0, clip_uv([v[0], v[1], v[2]], [v[3], v[4], v[5]]))));
+                    clips.extend(r.tris.iter().map(|v| {
+                        vert(
+                            v,
+                            [1.0; 3],
+                            0.0,
+                            clip_uv([v[0], v[1], v[2]], [v[3], v[4], v[5]]),
+                        )
+                    }));
                     self.boxes.push((r.lo, r.hi));
                 } else if filled {
                     faces.extend(r.tris.iter().map(|v| vert(v, colour, 1.0, [0.0; 2])));
@@ -224,7 +268,11 @@ impl ScenePass for Tools {
                 // when they are not filled.
                 if picked || (!filled && r.kind != Kind::Clip) {
                     let c = if picked { SELECTED } else { colour };
-                    edges.extend(r.edges.iter().map(|p| vert(&[p[0], p[1], p[2], 0.0, 1.0, 0.0], c, 0.0, [0.0; 2])));
+                    edges.extend(
+                        r.edges
+                            .iter()
+                            .map(|p| vert(&[p[0], p[1], p[2], 0.0, 1.0, 0.0], c, 0.0, [0.0; 2])),
+                    );
                 }
             }
             self.faces.write(s, &faces);
@@ -240,7 +288,8 @@ impl ScenePass for Tools {
         let own = [id, opacity.to_bits(), 0, 0];
         if self.own_seen != Some(own) {
             self.own_seen = Some(own);
-            s.queue.write_buffer(&self.own, 0, bytemuck::cast_slice(&own));
+            s.queue
+                .write_buffer(&self.own, 0, bytemuck::cast_slice(&own));
             self.version += 1;
         }
     }
@@ -257,22 +306,25 @@ impl ScenePass for Tools {
         if !self.shown {
             return;
         }
-        let hd = usize::from(view.hd);
+        let p = self.pipes.of(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
         if stage == Stage::Blended {
-            self.faces.draw(pass, &self.volumes[hd]);
-            self.edges.draw(pass, &self.lines[hd]);
+            self.faces.draw(pass, &p.volumes);
+            self.edges.draw(pass, &p.lines);
         } else {
             let e = view.cam.pos;
-            let inside = self.boxes.iter().any(|(lo, hi)| (0..3).all(|a| lo[a] - 1.0 <= e[a] && e[a] <= hi[a] + 1.0));
-            self.clips.draw(pass, &self.clip[hd][usize::from(inside)]);
+            let inside = self
+                .boxes
+                .iter()
+                .any(|(lo, hi)| (0..3).all(|a| lo[a] - 1.0 <= e[a] && e[a] <= hi[a] + 1.0));
+            self.clips.draw(pass, &p.clip[usize::from(inside)]);
         }
     }
 }
 
 pub struct Wire {
-    /// `[classic, hd]` x `[by distance, white]`.
-    pipes: [[crate::later::RenderPipeline; 2]; 2],
+    /// `[by distance, white]`.
+    pipes: Both<[crate::later::RenderPipeline; 2]>,
     /// Whether the renderer draws the triangles of the Overlay display
     /// itself (`Features::POLYGON_MODE_LINE`); else the edges stand in.
     lines: bool,
@@ -281,19 +333,30 @@ pub struct Wire {
     version: u64,
 }
 
+fn wires(b: &Build<'_>) -> [crate::later::RenderPipeline; 2] {
+    let module = b.module("brush edges", &format!("{SHADER}{WIRE}"));
+    let layout = b.layout("brush edges", &[]);
+    [("wire_fs", true), ("white_fs", false)].map(|(fs, opaque)| {
+        pipeline(
+            b,
+            &module,
+            &layout,
+            ["shape_vs", fs],
+            wgpu::PrimitiveTopology::LineList,
+            None,
+            opaque,
+        )
+    })
+}
+
 impl Wire {
     pub fn new(b: &Build<'_>) -> Wire {
-        let module = b.module("brush edges", &format!("{SHADER}{WIRE}"));
-        let layout = b.layout("brush edges", &[]);
-        let pipe = |fs: &str, format, opaque| {
-            pipeline(b, &module, &layout, ["shape_vs", fs], format, wgpu::PrimitiveTopology::LineList, None, opaque)
-        };
         Wire {
-            pipes: [
-                [pipe("wire_fs", b.scene_format, true), pipe("white_fs", b.scene_format, false)],
-                [pipe("wire_fs_hd", b.hdr_format, true), pipe("white_fs_hd", b.hdr_format, false)],
-            ],
-            lines: b.device.features().contains(wgpu::Features::POLYGON_MODE_LINE),
+            pipes: Both::new(wires(b)),
+            lines: b
+                .device
+                .features()
+                .contains(wgpu::Features::POLYGON_MODE_LINE),
             edges: Verts::default(),
             seen: None,
             version: 0,
@@ -304,6 +367,10 @@ impl Wire {
 impl ScenePass for Wire {
     fn name(&self) -> &'static str {
         "brush edges"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes.set_advanced(b.map(wires));
     }
 
     fn in_probes(&self) -> bool {
@@ -318,7 +385,11 @@ impl ScenePass for Wire {
             }
             return;
         }
-        let key = (s.scene.edges.version, s.scene.filtered_version, s.scene.generation);
+        let key = (
+            s.scene.edges.version,
+            s.scene.filtered_version,
+            s.scene.generation,
+        );
         if self.seen == Some(key) {
             return;
         }
@@ -333,7 +404,11 @@ impl ScenePass for Wire {
             // A selected brush in its colour, the rest by distance.
             let own = f32::from(u8::from(s.scene.is_selected(&o)));
             let [r0, g0, b0] = SELECTED;
-            data.extend(r.edges.iter().map(|p| [p[0], p[1], p[2], 0.0, 1.0, 0.0, r0, g0, b0, own, 0.0, 0.0]));
+            data.extend(
+                r.edges
+                    .iter()
+                    .map(|p| [p[0], p[1], p[2], 0.0, 1.0, 0.0, r0, g0, b0, own, 0.0, 0.0]),
+            );
         }
         self.edges.write(s, &data);
     }
@@ -347,7 +422,7 @@ impl ScenePass for Wire {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let [distance, white] = &self.pipes[usize::from(view.hd)];
+        let [distance, white] = self.pipes.of(view.hd);
         match view.display {
             Display::Wireframe => self.edges.draw(pass, distance),
             Display::Overlay if !self.lines => self.edges.draw(pass, white),

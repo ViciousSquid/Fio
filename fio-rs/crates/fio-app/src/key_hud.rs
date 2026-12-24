@@ -120,6 +120,11 @@ impl KeyHud {
         self.hint_since = Some(Instant::now());
     }
 
+    /// They were another renderer's.
+    pub(crate) fn forget_pictures(&mut self) {
+        self.images.clear();
+    }
+
     /// Play stopped.
     pub(crate) fn clear(&mut self) {
         self.message.clear();

@@ -7,6 +7,7 @@
 //! row, counted from the other side. Over the last quarter of its
 //! Fade Distance (the cull distance, or a lower one of its own) it fades to the plain glass the world pass drew under it.
 
+use crate::passes::{Both, Build};
 use fio_app::mirror_views::{Mirror, Node, MAX_MIRRORS};
 
 pub const MIRROR_WGSL: &str = r#"
@@ -40,8 +41,7 @@ struct Drawn {
 
 pub struct MirrorPass {
     layout: wgpu::BindGroupLayout,
-    /// Classic, Advanced.
-    pipe: [crate::later::RenderPipeline; 2],
+    pipe: Both<crate::later::RenderPipeline>,
     vbuf: wgpu::Buffer,
     /// Each node's vertices in `vbuf`.
     ranges: Vec<std::ops::Range<u32>>,
@@ -57,17 +57,70 @@ fn vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
+fn pipe(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> crate::later::RenderPipeline {
+    let module = &b.module("mirrors", MIRROR_WGSL);
+    let pl = b.layout("mirror", &[layout]);
+    // Unclipped by the near plane, where the card can.
+    let clamp = (b.device.features()).contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+    // Premultiplied, over the glass. Alpha goes to 1: Advanced reflects
+    // nothing more onto it.
+    let over = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    b.device
+        .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("mirror"),
+            layout: Some(&pl),
+            vertex: crate::later::VertexState {
+                module,
+                entry_point: Some("mirror_vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 16,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+                })],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module,
+                entry_point: Some("mirror_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: b.format,
+                    blend: Some(wgpu::BlendState {
+                        color: over,
+                        alpha: over,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                unclipped_depth: clamp,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: b.depth_format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                // Over the glass it lies on.
+                bias: wgpu::DepthBiasState {
+                    constant: -4,
+                    slope_scale: -1.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
 impl MirrorPass {
-    /// `module` is the 3D prelude with [`MIRROR_WGSL`]; `groups` the 3D
-    /// view's groups 0..2; `clamp` whether the device draws depth-clamped.
-    pub fn new(
-        device: &crate::later::Device,
-        module: &crate::later::ShaderModule,
-        groups: [&wgpu::BindGroupLayout; 3],
-        formats: [wgpu::TextureFormat; 2],
-        depth_format: wgpu::TextureFormat,
-        clamp: bool,
-    ) -> MirrorPass {
+    pub fn new(b: &Build<'_>) -> MirrorPass {
+        let device = b.device;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mirror"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -81,78 +134,18 @@ impl MirrorPass {
                 count: None,
             }],
         });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("mirror"),
-            bind_group_layouts: &[
-                Some(groups[0]),
-                Some(groups[1]),
-                Some(groups[2]),
-                Some(&layout),
-            ],
-            immediate_size: 0,
-        });
-        // Premultiplied, over the glass. Alpha goes to 1: Advanced reflects
-        // nothing more onto it.
-        let over = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let pipe = formats.map(|format| {
-            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("mirror"),
-                layout: Some(&pl),
-                vertex: crate::later::VertexState {
-                    module,
-                    entry_point: Some("mirror_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 16,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x4],
-                    })],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module,
-                    entry_point: Some("mirror_fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState {
-                            color: over,
-                            alpha: over,
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    unclipped_depth: clamp,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    // Over the glass it lies on.
-                    bias: wgpu::DepthBiasState {
-                        constant: -4,
-                        slope_scale: -1.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        });
         MirrorPass {
+            pipe: Both::new(pipe(b, &layout)),
             layout,
-            pipe,
             vbuf: vertex_buffer(device, 1024),
             ranges: Vec::new(),
             drawn: Vec::with_capacity(MAX_MIRRORS),
         }
+    }
+
+    /// As `ScenePass::advanced`.
+    pub fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipe.set_advanced(b.map(|b| pipe(b, &self.layout)));
     }
 
     /// The faces of the mirrors the view may show, when they changed.
@@ -221,7 +214,7 @@ impl MirrorPass {
         if self.drawn.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.pipe[usize::from(hd)]);
+        pass.set_pipeline(self.pipe.of(hd));
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         for d in &self.drawn {
             pass.set_bind_group(3, &d.bind, &[]);

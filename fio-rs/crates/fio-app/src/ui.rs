@@ -569,7 +569,9 @@ impl App {
         {
             self.ui.renderer_cycled = Some(now);
             let next = self.renderer.next();
-            self.choose_renderer(next);
+            if self.offers(next) {
+                self.choose_renderer(next);
+            }
         }
     }
 

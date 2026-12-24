@@ -1,0 +1,206 @@
+//! The renderer as the app has it: made ready for its window, what became of
+//! Advanced told in one line, the graphics made again with Classic when the
+//! card gives up under Advanced, and the end when there are none at all.
+
+use fio_app::console::ToastLevel;
+use fio_app::renderers::Renderer;
+use winit::event::WindowEvent;
+use winit::event_loop::ActiveEventLoop;
+
+use crate::gfx::Gfx;
+use crate::App;
+
+/// How often the graphics are made again before Fio gives up: a card that is
+/// lost each time will be lost again.
+const TRIES: u32 = 3;
+
+impl App {
+    /// `gfx` as the settings and this run want it, `renderer` asked for.
+    pub(crate) fn fit_gfx(&mut self, gfx: &mut Gfx, renderer: Renderer) {
+        let scripted = self.scripted();
+        if scripted {
+            // Scripted runs draw the same frame every time.
+            gfx.wait_for_materials();
+        }
+        gfx.set_hd_preset(self.opts.hd_preset);
+        gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
+        gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
+        // (Begun with it already, gfx_start.rs: what came of that stands.)
+        if gfx.news.is_none() {
+            gfx.set_renderer(renderer);
+        }
+        gfx.set_anisotropy(self.ui.settings.anisotropy);
+        let ground = self.scene.terrain.enabled();
+        if scripted || self.audit.is_some() {
+            crate::gfx_start::all(gfx);
+        } else {
+            crate::gfx_start::for_map(gfx, ground);
+        }
+        gfx.finish_advanced(ground);
+        let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
+        gfx.set_shadows(on, size);
+        gfx.set_vsync(self.ui.settings.vsync());
+        gfx.marks.show_links = self.ui.settings.prefs.show_connections;
+        gfx.fog = self.ui.view_distance.uniform();
+        // (It is what the settings say: nothing to tell.)
+        if let Some(Ok(())) = gfx.news {
+            gfx.news = None;
+        }
+        self.renderer = gfx.wanted();
+        self.view_ids = gfx.view_ids();
+    }
+
+    /// A run that ends by itself.
+    pub(crate) fn scripted(&self) -> bool {
+        self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some()
+    }
+
+    /// Whether Advanced can be chosen; if not, its reason is told.
+    pub(crate) fn offers(&mut self, r: Renderer) -> bool {
+        match fio_app::renderers::advanced_here() {
+            Err(why) if r == Renderer::Advanced => {
+                self.tell_renderer(ToastLevel::Error, why);
+                false
+            }
+            _ => true,
+        }
+    }
+
+    pub(crate) fn tell_renderer(&mut self, level: ToastLevel, text: String) {
+        if level == ToastLevel::Error {
+            eprintln!("fio-app: {text}");
+        }
+        self.ui.console.toast(level, text, Some("Renderer"));
+    }
+
+    /// What came of making Advanced: it draws from now on, or cannot, and
+    /// Classic goes on. (The saved setting is the user's: a failure does not
+    /// write it.)
+    pub(crate) fn hear_of_advanced(&mut self, news: Result<(), String>) {
+        match news {
+            Ok(()) => {
+                let text = format!("Renderer: {}", Renderer::Advanced.name());
+                self.tell_renderer(ToastLevel::Success, text);
+            }
+            Err(why) => {
+                self.renderer = Renderer::Classic;
+                self.tell_renderer(ToastLevel::Error, why);
+            }
+        }
+    }
+
+    /// The graphics card gave up, or refused what Advanced asked of it while
+    /// it drew: everything on it made anew from the map and the files, as
+    /// when Fio starts, with Classic. The world, the editor and Play are not
+    /// touched.
+    pub(crate) fn graphics_again(&mut self, why: &str) {
+        let Some(window) = self.window.clone() else { return };
+        let had = self.renderer;
+        self.graphics_lost += 1;
+        if self.graphics_lost > TRIES {
+            return self.no_graphics(&format!("The graphics card failed again and again: {why}"));
+        }
+        self.sim_home();
+        // (A window has one surface: the old one goes first.)
+        self.gfx = None;
+        let mut gfx = match Gfx::new(window) {
+            Ok(gfx) => gfx,
+            Err(e) => return self.no_graphics(&e),
+        };
+        self.fit_gfx(&mut gfx, Renderer::Classic);
+        for p in &self.panels {
+            gfx.add_panel(p.id, p.window.clone());
+        }
+        // The letters' picture, whole; the interface's other pictures are
+        // loaded again as they are next shown.
+        let letters = self.egui_ctx.fonts(|f| f.image());
+        let options = egui::epaint::textures::TextureOptions::LINEAR;
+        gfx.keep_texture(
+            egui::TextureId::default(),
+            egui::epaint::ImageDelta::full(letters, options),
+        );
+        self.forget_pictures();
+        self.gfx = Some(gfx);
+        self.scene_anew();
+        self.tell_renderer(
+            ToastLevel::Error,
+            match had {
+                Renderer::Advanced => {
+                    format!("The Advanced renderer stopped: {why}. Classic is used.")
+                }
+                Renderer::Classic => format!("The graphics were started again: {why}."),
+            },
+        );
+    }
+
+    /// The scene from the world again, its textures and models from their
+    /// files: what the card had of them is gone, and only it had them.
+    fn scene_anew(&mut self) {
+        let scripted = self.scripted();
+        let old = std::mem::take(&mut self.scene);
+        self.scene.textures = Some(fio_app::textures::Textures::new(&self.root));
+        let mut models = fio_app::models::Models::new(&self.root);
+        models.blocking = scripted;
+        self.scene.models = Some(models);
+        self.scene.terrain.wait = scripted;
+        self.scene.sky.panoramas.set_root(&self.root);
+        self.scene.sky.panoramas.wait = scripted;
+        self.scene.sky.cube_size = old.sky.cube_size;
+        self.scene.water_cheap = old.water_cheap;
+        self.scene.no_reflections = old.no_reflections;
+        self.scene.looks = old.looks;
+        self.gui_screens = fio_app::gui_screens::GuiScreens::new(&self.root);
+        self.ui.filtered_seen = None;
+        self.sync_scene();
+        if let Some(t) = self.scene.textures.as_mut().filter(|_| scripted) {
+            t.wait();
+            t.gifs.wait = true;
+        }
+    }
+
+    /// The interface's pictures were the old renderer's.
+    fn forget_pictures(&mut self) {
+        self.ui.icons = Default::default();
+        self.ui.assets.forget_pictures();
+        if let Some(items) = &mut self.ui.items {
+            items.forget_pictures();
+        }
+        if let Some(w) = &mut self.ui.settings_win {
+            w.forget_pictures();
+        }
+        self.key_hud.forget_pictures();
+        self.split.key_hud.forget_pictures();
+        self.play_hud.forget_pictures();
+        self.split.hud.forget_pictures();
+        self.gui_over = Default::default();
+        self.pause_fx.backdrop = None;
+    }
+
+    /// No graphics, or none any more: said where it can be read (the splash
+    /// is drawn without a card), and Fio ends at a key or a click.
+    pub(crate) fn no_graphics(&mut self, why: &str) {
+        eprintln!("fio-app: {why}");
+        self.gfx = None;
+        self.keep_unsaved_work();
+        self.ended = Some(format!("{why}\n\nFio cannot go on without graphics. Press a key to close it."));
+    }
+
+    /// Fio has ended with a message: it stays till a key or a click.
+    pub(crate) fn end_shown(&mut self, el: &ActiveEventLoop, ev: Option<&WindowEvent>) {
+        let Some(why) = &self.ended else { return };
+        let done = match ev {
+            Some(WindowEvent::CloseRequested) => true,
+            Some(WindowEvent::KeyboardInput { event, .. }) => event.state.is_pressed(),
+            Some(WindowEvent::MouseInput { state, .. }) => state.is_pressed(),
+            _ => false,
+        };
+        if self.splash.is_none() {
+            self.splash = crate::splash::Splash::in_loop(el, &self.root);
+        }
+        let stays = !done && !self.scripted();
+        match &mut self.splash {
+            Some(s) if stays => s.say(why),
+            _ => el.exit(),
+        }
+    }
+}
