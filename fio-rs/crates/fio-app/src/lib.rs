@@ -12,6 +12,7 @@ pub mod asset_index;
 pub mod asset_loader;
 pub mod asset_thumbs;
 pub mod brush_groups;
+pub mod cells;
 pub mod clock;
 pub mod collision;
 pub mod console;

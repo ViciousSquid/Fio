@@ -30,7 +30,6 @@ const UNMENDED: &[(&str, &str, &str)] = &[
     ("scene", "", "as it was found"),
     ("shadow maps", "", "as it was found"),
     ("sky light", "", "as it was found"),
-    ("sprites", "", "as it was found"),
     ("uploads and lights", "", "as it was found"),
     (
         "hud",

@@ -1146,6 +1146,8 @@ impl App {
             .sync_portals(&self.ed.world, self.session.as_ref());
         self.scene
             .sync_mirrors(eye, self.ui.view_distance.far_plane());
+        // (The distance asked for: the view may end nearer, never farther.)
+        self.scene.sprites.far = Some(self.ui.view_distance.distance());
         self.scene
             .sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
         // The 2D views' icons, wireframes and links, from the same table.

@@ -41,10 +41,9 @@
 //! the renderer's light list after the entities' (Python's session Light
 //! thing). All three are made again only when the simulation changed them.
 
+use crate::cells::{cell_of, Cell, Cells};
 use crate::monster_looks::Look;
-use fio_sim::entity_rows::{
-    render_kind, ENT_MONSTER, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS,
-};
+use fio_sim::entity_rows::{render_kind, ENT_MONSTER, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
 use fio_sim::play_camera::{Body, InHand, Pose};
 
@@ -177,42 +176,13 @@ impl PickupLook {
     }
 }
 
-/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
-pub fn spin_phase(id: &str) -> f32 {
-    let crc = fio_format::crc32::crc32(id.as_bytes());
-    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
-}
+pub use fio_sim::entity_rows::{is_lit_pickup, spin_phase};
 
 /// `spin_angles(clock, phases)` for one row: the phase plus the clock's
 /// turn, in float32 as the column holds it.
 pub fn spin_angle(clock: f64, phase: f32) -> f32 {
     let turned = (clock * SPIN_RATE) % (2.0 * std::f64::consts::PI);
     phase + turned as f32
-}
-
-/// `_flag(properties.get('collect_lit'), True)`.
-fn lit_flag(v: Option<&fio_json::Value>) -> bool {
-    use fio_json::Value;
-    match v {
-        None => true,
-        Some(Value::Str(s)) => matches!(
-            s.trim().to_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        ),
-        Some(v) => v.truthy(),
-    }
-}
-
-/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
-pub fn is_lit_pickup(props: &fio_json::Map) -> bool {
-    props
-        .get("collect_enabled")
-        .is_some_and(fio_json::Value::truthy)
-        && props
-            .get("render_mode")
-            .map(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
-            .unwrap_or(false)
-        && lit_flag(props.get("collect_lit"))
 }
 
 /// `(1 - d / r)^2` inside a light's reach, 0 past it (`falloff`).
@@ -223,15 +193,6 @@ pub fn falloff(d: f64, r: f64) -> f64 {
     } else {
         0.0
     }
-}
-
-/// A Prop row's pickup columns (`_resolve_pickup`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct PickupRow {
-    /// `pickup_icon`.
-    icon: Option<u8>,
-    lit: bool,
-    phase: f32,
 }
 
 /// One light a lit pickup may be lit by: where, colour times intensity,
@@ -260,7 +221,6 @@ impl PickupLight {
 /// What the pickups of a frame are drawn with besides the table: the
 /// look, the play clock, the lights and a line of sight.
 pub struct PickupFrame<'a> {
-    pub world: &'a fio_world::World,
     /// `prop_runtime.pickup_clock` in Play, 0 while editing.
     pub clock: f64,
     /// The lights (`light_slots`, less the hidden ones in Play), and a key
@@ -337,7 +297,7 @@ type BuiltFor = (
     Option<u32>,
     u64,
     (u64, bool),
-    u64,
+    (u64, Option<u64>),
 );
 
 /// How far a soldier goes in one walk cycle (two steps, four pictures).
@@ -575,22 +535,28 @@ pub struct Sprites {
     walking_version: u64,
     /// The walk pictures of each sprite recipe.
     walk_by_recipe: Vec<Walk>,
+    /// The recipes whose walk pictures, or pictures from above, are still to
+    /// come.
+    walks_due: Vec<usize>,
+    tops_due: Vec<usize>,
     /// Seen from straight above (Overhead): the monsters lie flat, in their
     /// pictures from above, by recipe.
     above: bool,
     top_by_recipe: Vec<Option<Top>>,
     /// The `[Appearance]` pickup look the rows are drawn under.
     pub look: PickupLook,
-    /// Each sprite row's pickup columns, by slot (None: not a pickup), made
-    /// with the split; the rows that spin; the flat face's texture by icon.
-    pickups: Vec<Option<PickupRow>>,
-    spinning: bool,
+    /// Of the sprite rows, the weapon pickups, which spin; the flat face's
+    /// texture by icon.
+    icon_rows: Vec<u32>,
     flat_tex: [Option<Option<u32>>; 5],
     /// The light at each lit pickup row (by slot), the key it was worked
     /// out under, and the lines of sight traced: (pickup, light) positions
     /// to whether they see each other.
     pickup_light: std::collections::HashMap<u32, [f32; 3]>,
-    light_key: Option<(u64, u64, bool, PickupLook)>,
+    light_key: Option<(u64, bool, PickupLook)>,
+    /// Lit rows written since: worked out again though the key stands.
+    /// (Kept by row, for those drawn since.)
+    relight: Vec<u32>,
     sight_seen: std::collections::HashMap<([u64; 3], [u64; 3]), bool>,
     /// Lines of sight traced (tests, diagnostics).
     pub traced: usize,
@@ -609,8 +575,23 @@ pub struct Sprites {
     pub rocket_lights_version: u64,
     /// Textures of Play's billboards by path (None: does not load).
     play_tex: std::collections::HashMap<String, Option<u32>>,
-    /// (table version, play) the split was made for.
-    split_for: Option<(u64, bool)>,
+    /// How far the view shows anything (the shader leaves out what is past
+    /// it): sprites wholly beyond are not gone over. `None`: no end.
+    pub far: Option<f64>,
+    /// The sprite rows by where they stand, and where each is filed; the
+    /// widest there has been.
+    cells: Cells<u32>,
+    filed: std::collections::HashMap<u32, Cell>,
+    widest: f64,
+    /// (table version, play, with the pickups' columns) the split was made
+    /// for, and a version that moves when a sprite row is written.
+    split_for: Option<(u64, bool, bool)>,
+    rows_version: u64,
+    /// The walkers' steps: the table version last looked at, the sprite rows
+    /// that came since, and those in the middle of a step.
+    walk_seen: Option<u64>,
+    joined: Vec<u32>,
+    stepping: Vec<u32>,
     /// Rows the editor's view filters leave out ([`Sprites::leave_out`]).
     left_out: std::collections::HashSet<u32>,
     /// Rows of the sprite pass, and of the model pass.
@@ -755,9 +736,13 @@ impl Sprites {
         if self.above {
             self.load_tops(textures);
         }
-        fio_prof::count::rows(self.walk_by_recipe.len());
+        if self.walks_due.is_empty() {
+            return;
+        }
+        fio_prof::count::rows(self.walks_due.len());
         let mut named = Vec::new();
-        for walk in &mut self.walk_by_recipe {
+        for &r in &self.walks_due {
+            let walk = &mut self.walk_by_recipe[r];
             match walk {
                 Walk::Named(paths) if paths.iter().all(|p| textures.has(p)) => {
                     named.extend(paths.iter().cloned());
@@ -771,11 +756,11 @@ impl Sprites {
                 _ => {}
             }
         }
-        if named.is_empty() {
-            return;
+        if !named.is_empty() {
+            textures.preload_paths(named.iter().map(String::as_str));
         }
-        textures.preload_paths(named.iter().map(String::as_str));
-        for walk in &mut self.walk_by_recipe {
+        for &r in &self.walks_due {
+            let walk = &mut self.walk_by_recipe[r];
             if let Walk::Named(paths) = walk {
                 let ids = paths.each_ref().map(|p| textures.lookup_path(p));
                 *walk = match ids {
@@ -784,13 +769,20 @@ impl Sprites {
                 };
             }
         }
+        let walks = &self.walk_by_recipe;
+        self.walks_due
+            .retain(|&r| matches!(walks[r], Walk::Loading(_)));
     }
 
     /// The same for the pictures from above.
     fn load_tops(&mut self, textures: &mut crate::textures::Textures) {
-        fio_prof::count::rows(self.top_by_recipe.len());
+        if self.tops_due.is_empty() {
+            return;
+        }
+        fio_prof::count::rows(self.tops_due.len());
         let mut named = Vec::new();
-        for top in &mut self.top_by_recipe {
+        for &r in &self.tops_due {
+            let top = &mut self.top_by_recipe[r];
             match top {
                 Some(t) if t.ready => {}
                 Some(t) if t.ids.is_empty() => {
@@ -807,11 +799,11 @@ impl Sprites {
                 _ => {}
             }
         }
-        if named.is_empty() {
-            return;
+        if !named.is_empty() {
+            textures.preload_paths(named.iter().map(String::as_str));
         }
-        textures.preload_paths(named.iter().map(String::as_str));
-        for top in &mut self.top_by_recipe {
+        for &r in &self.tops_due {
+            let top = &mut self.top_by_recipe[r];
             let Some(t) = top.as_mut().filter(|t| t.ids.is_empty()) else {
                 continue;
             };
@@ -821,6 +813,9 @@ impl Sprites {
                 None => *top = None,
             }
         }
+        let tops = &self.top_by_recipe;
+        self.tops_due
+            .retain(|&r| tops[r].as_ref().is_some_and(|t| !t.ready));
     }
 
     /// The soldiers' steps, from how far each has come since the last frame.
@@ -832,11 +827,26 @@ impl Sprites {
                 self.walking.clear();
                 self.walking_version += 1;
             }
+            self.walk_seen = None;
             return;
         };
+        // Who may have moved: those written, those in the middle of a step
+        // and those that have just come.
+        let mut rows = std::mem::take(&mut self.stepping);
+        rows.append(&mut self.joined);
+        match self.walk_seen.and_then(|v| table.changes_since(v)) {
+            Some(written) => rows.extend_from_slice(written),
+            None => rows.clone_from(&self.sprite_rows),
+        }
+        self.walk_seen = Some(table.version());
+        rows.sort_unstable();
+        rows.dedup();
+        fio_prof::count::rows(rows.len());
         let mut changed = false;
-        fio_prof::count::rows(self.sprite_rows.len());
-        for &slot in &self.sprite_rows {
+        for &slot in &rows {
+            if self.sprite_rows.binary_search(&slot).is_err() {
+                continue;
+            }
             if table.sprite_directions(slot as usize).is_none() {
                 continue;
             }
@@ -852,6 +862,9 @@ impl Sprites {
             }
             let was = self.walking.get(&slot).copied();
             let is = gait.step(at, true, now);
+            if gait.moved.is_some() {
+                self.stepping.push(slot);
+            }
             if was != is {
                 match is {
                     Some(n) => self.walking.insert(slot, n),
@@ -900,39 +913,6 @@ impl Sprites {
         picked_slot: Option<u32>,
         mut load: impl FnMut(&str) -> Option<u32>,
     ) -> bool {
-        let version = table.version();
-        if self.split_for != Some((version, play)) {
-            self.split_for = Some((version, play));
-            self.split(table, play);
-            if let Some(f) = frame {
-                self.resolve_pickups(table, f.world);
-            }
-        }
-        let lights_key = frame.map_or(0, |f| f.lights_key);
-        if let Some(f) = frame {
-            self.light_pickups(table, f, play);
-        }
-        // The clock matters only while a pickup spins.
-        let clock = match frame {
-            Some(f) if self.spinning && self.look.rotates => (f.clock * SPIN_RATE).to_bits(),
-            _ => 0,
-        };
-        let key = (
-            version,
-            play,
-            eye.map(f64::to_bits),
-            self.look,
-            clock,
-            lights_key,
-            picked_slot,
-            self.player_version,
-            (self.walking_version, self.above),
-            self.mirrors_version,
-        );
-        if self.built_for == Some(key) {
-            return false;
-        }
-        self.built_for = Some(key);
         // Recipes seen for the first time (an append-only table).
         let recipes = table.sprite_recipes();
         while self.tex_by_recipe.len() < recipes.len() {
@@ -957,6 +937,8 @@ impl Sprites {
                             .unwrap_or(crate::monster_looks::GREEN.map(|c| f32::from(c) / 255.0))
                     }),
             );
+            self.walks_due.push(self.walk_by_recipe.len());
+            self.tops_due.push(self.top_by_recipe.len());
             self.top_by_recipe
                 .push(path.as_deref().and_then(top_images).map(|(still, steps)| {
                     Top {
@@ -976,6 +958,34 @@ impl Sprites {
             }
             self.tex_by_recipe.push(tex);
         }
+        self.split(table, play, frame.is_some());
+        let lights_key = frame.map_or(0, |f| f.lights_key);
+        if let Some(f) = frame {
+            self.relight(f, play);
+        }
+        // The clock matters only while a pickup spins.
+        let clock = match frame {
+            Some(f) if !self.icon_rows.is_empty() && self.look.rotates => {
+                (f.clock * SPIN_RATE).to_bits()
+            }
+            _ => 0,
+        };
+        let key = (
+            self.rows_version,
+            play,
+            eye.map(f64::to_bits),
+            self.look,
+            clock,
+            lights_key,
+            picked_slot,
+            self.player_version,
+            (self.walking_version, self.above),
+            (self.mirrors_version, self.far.map(f64::to_bits)),
+        );
+        if self.built_for == Some(key) {
+            return false;
+        }
+        self.built_for = Some(key);
         let player = std::mem::take(&mut self.player);
         let above = self.above;
         let instances = self.rows_from(table, eye, above, frame, picked_slot, &player, &mut load);
@@ -1016,16 +1026,20 @@ impl Sprites {
         players: &[SpriteInstance],
         load: &mut impl FnMut(&str) -> Option<u32>,
     ) -> Vec<SpriteInstance> {
-        let mut rows: Vec<(f64, SpriteInstance)> = Vec::with_capacity(self.sprite_rows.len());
-        fio_prof::count::rows(self.sprite_rows.len());
-        for &slot in &self.sprite_rows {
+        // Those that may show from there, in the table's order.
+        let mut near = Vec::new();
+        let reach = self.far.map_or(f64::INFINITY, |far| far + self.widest);
+        self.cells.near(eye[0], eye[2], reach, &mut near);
+        near.sort_unstable();
+        let mut rows: Vec<(f64, SpriteInstance)> = Vec::with_capacity(near.len());
+        for slot in near {
             let slot = slot as usize;
             let pos = table.pos(slot);
             let mut key = table.sprite_key(slot);
             if let Some(views) = table.sprite_directions(slot) {
                 key = views[view_rotation(pos, table.monster_angle(slot), eye)];
             }
-            let pickup = self.pickups.get(slot).copied().flatten();
+            let pickup = frame.and_then(|_| table.pickup(slot));
             let mut tex = usize::try_from(key)
                 .ok()
                 .and_then(|k| self.tex_by_recipe.get(k))
@@ -1079,11 +1093,10 @@ impl Sprites {
                 }
                 if p.lit {
                     spin[3] = 1.0;
-                    light = self
-                        .pickup_light
-                        .get(&(slot as u32))
-                        .copied()
-                        .unwrap_or([BASE_AMBIENT as f32; 3]);
+                    light = match frame {
+                        Some(f) => self.light_at(table, f, slot),
+                        None => [BASE_AMBIENT as f32; 3],
+                    };
                 }
             }
             // A suit that takes a colour (the shader).
@@ -1219,96 +1232,62 @@ impl Sprites {
             .collect()
     }
 
-    /// `_resolve_pickup` for the sprite rows: each Prop's icon, whether it
-    /// is lit, its spin phase. Made with the split (when the table moved).
-    fn resolve_pickups(&mut self, table: &EntityTable, world: &fio_world::World) {
-        self.pickups.clear();
-        self.spinning = false;
-        fio_prof::count::rows(self.sprite_rows.len());
-        let things = &world.things;
-        for &slot in &self.sprite_rows {
-            let slot = slot as usize;
-            if table.class_bits(slot) & ENT_PROP == 0 || slot >= things.len() {
-                continue;
-            }
-            let props = &things.props[slot];
-            let icon = fio_sim::entity_rows::icon_of(props).map(|i| i as u8);
-            let lit = is_lit_pickup(props);
-            if icon.is_none() && !lit {
-                continue;
-            }
-            let id = match props.get("id") {
-                Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
-                _ => String::new(),
-            };
-            if self.pickups.len() <= slot {
-                self.pickups.resize(slot + 1, None);
-            }
-            self.pickups[slot] = Some(PickupRow {
-                icon,
-                lit,
-                phase: spin_phase(&id),
-            });
-            self.spinning |= icon.is_some();
+    /// `light_pickups` (`PickupLighting`): forget the light at the pickups
+    /// that were written, at every one when the lights, Play or the look
+    /// changed. It is worked out for those that are drawn ([`Self::light_at`]).
+    fn relight(&mut self, f: &PickupFrame<'_>, play: bool) {
+        let key = (f.lights_key, play && f.sight.is_some(), self.look);
+        if self.light_key != Some(key) {
+            self.light_key = Some(key);
+            self.pickup_light.clear();
         }
-    }
-
-    /// `light_pickups`: the light at each lit pickup (`PickupLighting`),
-    /// worked out again only when the table, the lights, Play or the look
-    /// changed; a line of sight (to a light that casts shadows, in Play)
-    /// is traced only for a pair not traced at these positions before.
-    fn light_pickups(&mut self, table: &EntityTable, f: &PickupFrame<'_>, play: bool) {
-        let key = (
-            table.version(),
-            f.lights_key,
-            play && f.sight.is_some(),
-            self.look,
-        );
-        if self.light_key == Some(key) {
-            return;
+        for row in self.relight.drain(..) {
+            self.pickup_light.remove(&row);
         }
-        self.light_key = Some(key);
-        fio_prof::count::rows(self.pickups.len());
-        self.pickup_light.clear();
         if self.sight_seen.len() > 65536 {
             self.sight_seen.clear();
         }
-        for (slot, p) in self.pickups.iter().enumerate() {
-            if !p.is_some_and(|p| p.lit) {
+    }
+
+    /// The light at the lit pickup in row `slot`; a line of sight (to a light
+    /// that casts shadows, in Play) is traced only for a pair not traced at
+    /// these positions before.
+    fn light_at(&mut self, table: &EntityTable, f: &PickupFrame<'_>, slot: usize) -> [f32; 3] {
+        if let Some(light) = self.pickup_light.get(&(slot as u32)) {
+            return *light;
+        }
+        fio_prof::count::rows(f.lights.len());
+        // float32 positions, as the table's columns.
+        let at = table.pos(slot).map(|v| v as f32 as f64);
+        let mut light = [BASE_AMBIENT; 3];
+        for l in f.lights {
+            let d = ((0..3).map(|k| (at[k] - l.pos[k]).powi(2)).sum::<f64>()).sqrt();
+            let w = falloff(d, l.radius);
+            if w <= 0.0 {
                 continue;
             }
-            fio_prof::count::rows(f.lights.len());
-            // float32 positions, as the table's columns.
-            let at = table.pos(slot).map(|v| v as f32 as f64);
-            let mut light = [BASE_AMBIENT; 3];
-            for l in f.lights {
-                let d = ((0..3).map(|k| (at[k] - l.pos[k]).powi(2)).sum::<f64>()).sqrt();
-                let w = falloff(d, l.radius);
-                if w <= 0.0 {
+            if let (true, Some(sight)) = (l.shadows, f.sight) {
+                let pair = (at.map(f64::to_bits), l.pos.map(f64::to_bits));
+                let seen = match self.sight_seen.get(&pair) {
+                    Some(&v) => v,
+                    None => {
+                        self.traced += 1;
+                        let v = sight(at, l.pos);
+                        self.sight_seen.insert(pair, v);
+                        v
+                    }
+                };
+                if !seen {
                     continue;
                 }
-                if let (true, Some(sight)) = (l.shadows, f.sight) {
-                    let pair = (at.map(f64::to_bits), l.pos.map(f64::to_bits));
-                    let seen = match self.sight_seen.get(&pair) {
-                        Some(&v) => v,
-                        None => {
-                            self.traced += 1;
-                            let v = sight(at, l.pos);
-                            self.sight_seen.insert(pair, v);
-                            v
-                        }
-                    };
-                    if !seen {
-                        continue;
-                    }
-                }
-                for k in 0..3 {
-                    light[k] += w * l.rgb[k];
-                }
             }
-            self.pickup_light
-                .insert(slot as u32, light.map(|v| v as f32));
+            for k in 0..3 {
+                light[k] += w * l.rgb[k];
+            }
         }
+        let light = light.map(|v| v as f32);
+        self.pickup_light.insert(slot as u32, light);
+        light
     }
 
     /// Play's projectiles, bullet marks and the lights armed projectiles
@@ -1490,24 +1469,126 @@ impl Sprites {
         }
     }
 
-    /// `classify_slots` over the visible rows.
-    fn split(&mut self, table: &EntityTable, play: bool) {
-        self.sprite_rows.clear();
-        self.model_rows.clear();
-        let show_ordinary = !play;
-        for slot in table.visible_slots() {
-            if self.left_out.contains(&(slot as u32)) {
-                continue;
+    /// `classify_slots`: the rows written since the last call into the lists
+    /// they are of; every visible one where the table cannot say which.
+    fn split(&mut self, table: &EntityTable, play: bool, pickups: bool) {
+        let key = (table.version(), play, pickups);
+        if self.split_for == Some(key) {
+            return;
+        }
+        let seen = self.split_for.replace(key);
+        let seen = seen.filter(|s| (s.1, s.2) == (play, pickups));
+        match seen.and_then(|s| table.changes_since(s.0)) {
+            Some(rows) => {
+                fio_prof::count::rows(rows.len());
+                for &row in rows {
+                    self.file(table, row, play, pickups);
+                }
             }
-            let kind = render_kind(table.class_bits(slot), table.hidden(slot), show_ordinary);
-            if kind & KIND_MODEL != 0 {
-                self.model_rows.push(slot as u32);
-            }
-            if kind & KIND_SPRITE != 0 {
-                self.sprite_rows.push(slot as u32);
+            None => {
+                for rows in [
+                    &mut self.sprite_rows,
+                    &mut self.icon_rows,
+                    &mut self.relight,
+                    &mut self.joined,
+                    &mut self.stepping,
+                ] {
+                    rows.clear();
+                }
+                self.cells.clear();
+                self.filed.clear();
+                // (A monster seen from overhead is this large.)
+                self.widest = 2.0 * fio_sim::play_camera::GROUND_SPRITE as f64;
+                (self.walk_seen, self.light_key) = (None, None);
+                self.rows_version += 1;
+                for row in table.visible_slots() {
+                    self.file(table, row as u32, play, pickups);
+                }
             }
         }
     }
+
+    /// The lists as the last split has them, against every row gone over.
+    #[cfg(debug_assertions)]
+    pub(crate) fn check(&self, table: &EntityTable) {
+        let Some((version, play, pickups)) = self.split_for else {
+            return;
+        };
+        if version != table.version() {
+            return;
+        }
+        let drawn = |&row: &u32| {
+            let at = row as usize;
+            table.is_visible(at)
+                && !self.left_out.contains(&row)
+                && render_kind(table.class_bits(at), table.hidden(at), !play) & KIND_SPRITE != 0
+        };
+        let rows: Vec<u32> = (0..table.count() as u32).filter(drawn).collect();
+        assert_eq!(self.sprite_rows, rows, "the sprite rows");
+        let spins = |row: &u32| {
+            let pickup = table.pickup(*row as usize).filter(|_| pickups);
+            pickup.is_some_and(|p| p.icon.is_some())
+        };
+        let icons: Vec<u32> = rows.iter().copied().filter(spins).collect();
+        assert_eq!(self.icon_rows, icons, "the weapon pickups");
+        assert_eq!(self.filed.len(), rows.len(), "the rows filed");
+        for row in rows {
+            let [x, _, z] = table.pos(row as usize);
+            assert_eq!(self.filed[&row], cell_of(x, z), "where row {row} is filed");
+            let [w, h] = table.sprite_size(row as usize).map(f64::from);
+            assert!(w.abs() + h.abs() <= self.widest, "row {row} is wider");
+        }
+    }
+
+    /// `row` into the lists it is of now, and out of the others.
+    fn file(&mut self, table: &EntityTable, row: u32, play: bool, pickups: bool) {
+        let at = row as usize;
+        let drawn = table.is_visible(at)
+            && !self.left_out.contains(&row)
+            && render_kind(table.class_bits(at), table.hidden(at), !play) & KIND_SPRITE != 0;
+        let moved = put_row(&mut self.sprite_rows, row, drawn);
+        if !drawn && !moved {
+            return;
+        }
+        self.rows_version += 1;
+        if drawn && moved {
+            self.joined.push(row);
+        }
+        let [x, _, z] = table.pos(at);
+        let cell = drawn.then(|| cell_of(x, z));
+        let was = match cell {
+            Some(c) => self.filed.insert(row, c),
+            None => self.filed.remove(&row),
+        };
+        if was != cell {
+            if let Some(c) = was {
+                self.cells.remove(c, row);
+            }
+            if let Some(c) = cell {
+                self.cells.insert(c, row);
+            }
+        }
+        if drawn {
+            let [w, h] = table.sprite_size(at).map(|v| f64::from(v.abs()));
+            self.widest = self.widest.max(w + h);
+        }
+        let pickup = table.pickup(at).filter(|_| drawn && pickups);
+        let icon = pickup.is_some_and(|p| p.icon.is_some());
+        put_row(&mut self.icon_rows, row, icon);
+        if pickup.is_some_and(|p| p.lit) {
+            self.relight.push(row);
+        }
+    }
+}
+
+/// `row` into the sorted `rows`, or out of them; whether that changed them.
+fn put_row(rows: &mut Vec<u32>, row: u32, on: bool) -> bool {
+    match rows.binary_search(&row) {
+        Ok(at) if !on => drop(rows.remove(at)),
+        Err(at) if on => rows.insert(at, row),
+        _ => return false,
+    }
+    true
 }
 
 /// `LogicCombat.ROCKET_HIDDEN_NEAR`: a rocket is drawn once it has flown

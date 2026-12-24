@@ -1671,7 +1671,6 @@ impl Scene {
             }
         });
         let frame = crate::sprites::PickupFrame {
-            world,
             clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
             lights: &self.pickup_lights,
             lights_key: self.pickup_lights_version,
@@ -1749,7 +1748,7 @@ impl Scene {
         }
         self.sprites.set_views(&views, now, textures.as_mut());
         // (By row, which another object's going changes.)
-        let key = (self.filtered_version, self.entities.version());
+        let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
             fio_prof::count::rows(self.filtered.len());
