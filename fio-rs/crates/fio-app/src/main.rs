@@ -55,6 +55,7 @@ mod console_ui;
 #[cfg(test)]
 mod console_ui_tests;
 mod console_view;
+mod convert_ui;
 mod cookies;
 mod csg_ui;
 mod curves_ui;

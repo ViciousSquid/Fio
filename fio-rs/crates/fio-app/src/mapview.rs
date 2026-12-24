@@ -141,6 +141,62 @@ pub(crate) fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f
     [u, 1.0 - v]
 }
 
+/// The texture coordinates of a face's corners `pts`, as it is drawn: of an
+/// angled brush (`convex`) or of the box at `pos`, `size`; `px`: its
+/// texture's size in pixels.
+pub(crate) fn face_uvs(
+    convex: bool,
+    (pos, size): ([f64; 3], [f64; 3]),
+    face: &fio_geometry::convex::Face,
+    pts: &[fio_math::DVec3],
+    mat: &faces::Material,
+    px: (f64, f64),
+) -> Vec<[f64; 2]> {
+    // Face-space base coordinates and the natural repeats.
+    let (base, extent): (Vec<(f64, f64)>, (f64, f64)) = if convex {
+        let (ua, va) = face.uv_axes.unwrap_or_else(|| fio_geometry::planes::render_uv_axes(face.normal));
+        let d = |p: &fio_math::DVec3, a: &fio_math::DVec3| p.x * a.x + p.y * a.y + p.z * a.z;
+        let us: Vec<f64> = pts.iter().map(|p| d(p, &ua)).collect();
+        let vs: Vec<f64> = pts.iter().map(|p| d(p, &va)).collect();
+        let lo = |v: &[f64]| v.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = |v: &[f64]| v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let (u0, v0) = (lo(&us), lo(&vs));
+        let (eu, ev) = ((hi(&us) - u0).max(1e-6), (hi(&vs) - v0).max(1e-6));
+        (us.iter().zip(&vs).map(|(u, v)| ((u - u0) / eu, (v - v0) / ev)).collect(), (eu, ev))
+    } else {
+        let local = |p: &fio_math::DVec3, k: usize| {
+            let c = [p.x, p.y, p.z][k];
+            if size[k] != 0.0 { (c - pos[k]) / size[k] } else { 0.0 }
+        };
+        let tag = face.tag_str().unwrap_or("");
+        let base = pts
+            .iter()
+            .map(|p| {
+                let (x, y, z) = (local(p, 0), local(p, 1), local(p, 2));
+                match tag {
+                    "south" | "north" => (x + 0.5, y + 0.5),
+                    "west" | "east" => (y + 0.5, 0.5 - z),
+                    _ => (x + 0.5, 0.5 - z),
+                }
+            })
+            .collect();
+        // Python's extents: Z by Y on the X faces (u runs along Y).
+        let extent = match tag {
+            "south" | "north" => (size[0], size[1]),
+            "west" | "east" => (size[2], size[1]),
+            _ => (size[0], size[2]),
+        };
+        (base, extent)
+    };
+    let scale = if mat.natural {
+        (extent.0 / px.0, extent.1 / px.1)
+    } else {
+        mat.uv_scale.unwrap_or((1.0, 1.0))
+    };
+    let angle = mat.uv_angle.to_radians();
+    base.iter().map(|&(bu, bv)| face_uv(bu, bv, angle, scale, mat.uv_shift)).collect()
+}
+
 /// Append one brush's faces to `verts` / `indices` (relative to the start
 /// of `verts`), as the Classic renderer draws them: a textured brush
 /// (`CLASS_TEXTURED`) samples each face's texture in [`texture_tint`], any other in
@@ -240,51 +296,9 @@ pub fn brush_mesh(
         };
         let px = (px.0.max(1) as f64, px.1.max(1) as f64);
         let pts: Vec<fio_math::DVec3> = face.indices.iter().map(|&i| shape.mesh.verts[i as usize]).collect();
-        // Face-space base coordinates and the natural repeats.
-        let (base, extent): (Vec<(f64, f64)>, (f64, f64)) = if convex {
-            let (ua, va) = face.uv_axes.unwrap_or_else(|| fio_geometry::planes::render_uv_axes(face.normal));
-            let d = |p: &fio_math::DVec3, a: &fio_math::DVec3| p.x * a.x + p.y * a.y + p.z * a.z;
-            let us: Vec<f64> = pts.iter().map(|p| d(p, &ua)).collect();
-            let vs: Vec<f64> = pts.iter().map(|p| d(p, &va)).collect();
-            let lo = |v: &[f64]| v.iter().cloned().fold(f64::INFINITY, f64::min);
-            let hi = |v: &[f64]| v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let (u0, v0) = (lo(&us), lo(&vs));
-            let (eu, ev) = ((hi(&us) - u0).max(1e-6), (hi(&vs) - v0).max(1e-6));
-            (us.iter().zip(&vs).map(|(u, v)| ((u - u0) / eu, (v - v0) / ev)).collect(), (eu, ev))
-        } else {
-            let local = |p: &fio_math::DVec3, k: usize| {
-                let c = [p.x, p.y, p.z][k];
-                if size[k] != 0.0 { (c - pos[k]) / size[k] } else { 0.0 }
-            };
-            let tag = face.tag_str().unwrap_or("");
-            let base = pts
-                .iter()
-                .map(|p| {
-                    let (x, y, z) = (local(p, 0), local(p, 1), local(p, 2));
-                    match tag {
-                        "south" | "north" => (x + 0.5, y + 0.5),
-                        "west" | "east" => (y + 0.5, 0.5 - z),
-                        _ => (x + 0.5, 0.5 - z),
-                    }
-                })
-                .collect();
-            // Python's extents: Z by Y on the X faces (u runs along Y).
-            let extent = match tag {
-                "south" | "north" => (size[0], size[1]),
-                "west" | "east" => (size[2], size[1]),
-                _ => (size[0], size[2]),
-            };
-            (base, extent)
-        };
-        let scale = if mat.natural {
-            (extent.0 / px.0, extent.1 / px.1)
-        } else {
-            mat.uv_scale.unwrap_or((1.0, 1.0))
-        };
-        let angle = mat.uv_angle.to_radians();
         let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
         let first = verts.len() as u32;
-        let uvs: Vec<[f64; 2]> = base.iter().map(|&(bu, bv)| face_uv(bu, bv, angle, scale, mat.uv_shift)).collect();
+        let uvs = face_uvs(convex, (pos, size), &face, &pts, &mat, px);
         // The face's tangent frame, from the UVs it is drawn with (so it
         // follows a turned, scaled or shifted texture); only a textured
         // face can have maps.
