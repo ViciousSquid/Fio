@@ -73,19 +73,31 @@ fn open(name: &str) -> (Editor, PathBuf) {
     (ed.unwrap(), root)
 }
 
-/// A map opened as the app opens it, then F5: each model file is parsed
-/// once, whoever gets to it first, and none is held afterwards.
+/// A map opened as a script opens it, collision's read-ahead beside the
+/// renderer's loader, or as a person does, after it; then F5. Each model file
+/// is parsed once, whoever gets to it first, and none is held afterwards.
 #[test]
 fn each_model_is_parsed_once_and_none_is_held() {
-    let (mut ed, root) = open("Lift_1970s_Test");
+    // (The cache is emptied before each.)
+    parsed_once("Lift_1970s_Test", true);
+    parsed_once("Email_Terminals_Test", false);
+}
+
+fn parsed_once(map: &str, at_once: bool) {
+    let before = model_file::parsed_so_far();
+    model_cache::clear();
+    let (mut ed, root) = open(map);
     let mut scene = Scene::new();
     scene.sync(&mut ed.world, &ed.selection);
     let wants = Want::of_world(&ed.world);
-    model_cache::warm(root.clone(), wants.clone());
+    match at_once {
+        true => model_cache::warm(root.clone(), wants.clone()),
+        false => model_cache::want(&wants),
+    }
     scene.models = Some(fio_app::models::Models::new(&root));
     scene.sync_entities(&ed.world, None, [0.0; 3]);
     let began = Instant::now();
-    let mut until = |scene: &mut Scene, ed: &Editor, done: fn(&Scene) -> bool| {
+    let until = |scene: &mut Scene, ed: &Editor, done: fn(&Scene) -> bool| {
         while !done(scene) {
             scene.sync_entities(&ed.world, None, [0.0; 3]);
             assert!(began.elapsed().as_secs() < 100, "{:?}", model_file::held());
@@ -95,6 +107,9 @@ fn each_model_is_parsed_once_and_none_is_held() {
     until(&mut scene, &ed, |s| {
         !s.models.as_ref().unwrap().cache.loading()
     });
+    if !at_once {
+        model_cache::warm(root.clone(), wants.clone());
+    }
     // (F5 waits for what the read-ahead is still at.)
     let s = fio_sim::PlaySession::start_prepared(&mut ed.world, &root, &mut ed.grid_prep);
     s.unwrap().stop(&mut ed.world);
@@ -110,7 +125,7 @@ fn each_model_is_parsed_once_and_none_is_held() {
     };
     let drawn = models.cache.paths().map(|(p, _)| add(p)).last().unwrap();
     let all = wants.iter().map(|w| add(&w.path)).last().unwrap();
-    let parsed = model_file::parsed_so_far();
+    let parsed = model_file::parsed_so_far() - before;
     assert!(drawn > 5);
     assert!(
         (drawn..=all).contains(&parsed),
@@ -125,8 +140,8 @@ fn press_f5(ed: &mut Editor, root: &std::path::Path, what: &str) {
     s.unwrap().stop(&mut ed.world);
 }
 
-/// The editor opens the map: the read-ahead for collision, and the models
-/// drawn, at once; then F5.
+/// The editor opens the map: the models are drawn, then collision is read
+/// ahead (`App::load_rest`); then F5.
 #[test]
 #[ignore]
 fn open_in_the_editor_then_play() {
@@ -137,7 +152,7 @@ fn open_in_the_editor_then_play() {
     // The peak from here on.
     let _ = std::fs::write("/proc/self/clear_refs", "5");
     let (rss, cpu, t) = (status_mb("VmRSS:"), cpu_ms(), Instant::now());
-    model_cache::warm(root.clone(), Want::of_world(&ed.world));
+    model_cache::want(&Want::of_world(&ed.world));
     scene.models = Some(fio_app::models::Models::new(&root));
     let (mut drawn, mut read, mut vertices) = (None, None, 0);
     while drawn.is_none() || read.is_none() {
@@ -147,10 +162,13 @@ fn open_in_the_editor_then_play() {
         for id in 0..models.cache.models.len() as u32 {
             vertices += models.cache.take_vertices(id).map_or(0, |v| v.len());
         }
-        if !models.cache.loading() {
-            drawn.get_or_insert_with(|| ms(t));
+        if !models.cache.loading() && drawn.is_none() {
+            drawn = Some(ms(t));
+            model_cache::warm(root.clone(), Want::of_world(&ed.world));
+            // (Its thread is not seen until it has its name.)
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        if !warming() {
+        if drawn.is_some() && !warming() {
             read.get_or_insert_with(|| ms(t));
         }
         std::thread::sleep(std::time::Duration::from_millis(1));

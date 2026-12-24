@@ -245,6 +245,10 @@ impl Reading {
         &self.stamp
     }
 
+    pub fn path(&self) -> &str {
+        &self.file.path
+    }
+
     /// Open the file, unless another reader has: the file access alone, so
     /// that many files are read in turn and then inflated and parsed on
     /// every core.

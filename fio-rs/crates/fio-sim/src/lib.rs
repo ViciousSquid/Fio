@@ -5,6 +5,7 @@
 //! Gameplay systems (I/O dispatch, movers, triggers, monster updates and
 //! render-table publication) are integrated in later milestones.
 
+mod approach;
 pub mod assets;
 mod base64;
 pub mod body_transit;
@@ -36,8 +37,12 @@ pub mod interact;
 pub mod io_host;
 mod io_sounds;
 pub mod io_world_inputs;
+#[cfg(test)]
+mod kept_lists;
 pub mod light_paths;
 mod live_values;
+#[cfg(test)]
+mod loop_cost;
 pub mod map_edits;
 pub mod model_bounds;
 pub mod model_cache;
@@ -80,5 +85,6 @@ pub mod items;
 pub mod pickups;
 pub mod pictures;
 pub mod streaming;
+mod targets;
 pub mod terrain;
 pub mod tidy;

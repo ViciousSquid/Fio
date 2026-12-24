@@ -18,10 +18,10 @@
 //! `_pack` has nothing to do here: rows are registered, removed and parked
 //! at once (`soma::stow`).
 
-use super::{after, stow, Soma, SyncWrite};
+use super::player::SteppedPlayer;
+use super::{after, any_set, stow, Soma, SyncWrite};
 use crate::gravity_volumes::GravityVolumes;
 use crate::grid::SpatialGrid;
-use super::player::SteppedPlayer;
 use crate::rigid::{self, bodies::Contacts, step::StepScratch};
 
 /// The fixed step's reused buffers.
@@ -123,7 +123,7 @@ impl Soma {
             self.publish(&moved);
             self.recovered = moved;
         }
-        if !self.rows.awake.iter().any(|&a| a) && !self.settle_due {
+        if !any_set(&self.rows.awake) && !self.settle_due {
             // All asleep: nothing here is the size of the world.
             self.last_contact_pairs = 0;
             return;
@@ -180,7 +180,7 @@ impl Soma {
         // Held in the hands: what holds it holds it up.
         sc.falls.clear();
         sc.falls.extend_from_slice(&self.rows.falls);
-        if self.held.iter().any(|&h| h) {
+        if any_set(&self.held) {
             for i in 0..n {
                 self.rows.falls[i] = sc.falls[i] && !self.held[i];
             }

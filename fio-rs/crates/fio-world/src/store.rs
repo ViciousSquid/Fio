@@ -7,10 +7,11 @@
 //! step by [`BrushStore::set`] / [`ThingStore::set`], the only write paths.
 
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
+use crate::kind::Kind;
 use crate::reach::{hold, in_world, into_world};
 use crate::slots::{Handle, Slots};
 use crate::spatial::NO_TIER;
-use fio_json::{Map, Value};
+use fio_json::{Key, Map, Value};
 use fio_math::DVec3;
 
 /// What a switch the streaming has thrown reads as.
@@ -291,7 +292,8 @@ impl BrushStore {
 /// object, the editor's, a session's or an input's, ends here.
 fn hold_id(held: &mut Box<str>, rec: &mut Map) {
     if held.is_empty() {
-        return mirror_str(held, rec.get("id"));
+        mirror_str(held, rec.get("id"));
+        return;
     }
     if rec.get("id").and_then(Value::as_str) != Some(held) {
         rec.insert("id", Value::Str(held.to_string()));
@@ -299,12 +301,14 @@ fn hold_id(held: &mut Box<str>, rec: &mut Map) {
 }
 
 /// Mirror a string property into its column, allocating only when it
-/// changed (most commits change neither the id nor the name).
-fn mirror_str(col: &mut Box<str>, v: Option<&Value>) {
+/// changed (most commits change neither the id nor the name). Whether it did.
+fn mirror_str(col: &mut Box<str>, v: Option<&Value>) -> bool {
     let now = v.and_then(Value::as_str).unwrap_or("");
-    if &**col != now {
+    let changed = &**col != now;
+    if changed {
         *col = now.into();
     }
+    changed
 }
 
 /// Entity flags mirrored from properties.
@@ -374,12 +378,20 @@ pub struct ThingStore {
     pub(crate) slots: Slots,
     /// Normalised type token (`replace('_','').lower()`).
     pub kind: Vec<Box<str>>,
+    /// The same as a number, for whoever goes over many of them.
+    pub kinds: Vec<Kind>,
+    /// Counts the things that have been made another kind where they stand
+    /// (the editor's Convert): with `World::thing_epoch`, whether a list of
+    /// the things of one kind is still right.
+    pub rekinded: u64,
     pub pos: Vec<DVec3>,
     pub props: Vec<Map>,
     /// `io_connections` as authored (the logic crate parses them).
     pub io: Vec<Vec<Value>>,
     pub ids: Vec<Box<str>>,
     pub names: Vec<Box<str>>,
+    /// Bumped when a thing that has a row is given another name.
+    pub renamed: u64,
     /// `thing_flags`. `HIDDEN` and `DISABLED` are whether it is out of the
     /// running world, or off: by its record, or parked. The record says only
     /// what the map (or the session) made of it, so whoever asks whether a
@@ -397,6 +409,24 @@ pub struct ThingStore {
     /// The properties and layout are away (`World::page_out_thing`):
     /// `props[row]` is a stand-in.
     pub(crate) away: Vec<bool>,
+    /// What the writes since [`ThingStore::note`] replaced; `None`: nobody
+    /// asked.
+    notes: Option<Vec<Note>>,
+}
+
+/// What one write of a thing replaced ([`ThingStore::note`]).
+#[derive(Clone, Debug)]
+pub struct Note {
+    pub thing: Handle,
+    pub was: Was,
+}
+
+#[derive(Clone, Debug)]
+pub enum Was {
+    /// A property: its value (`None`: it had none), and, where the write added
+    /// or removed it, the record's keys before that.
+    Value(Key, Option<Value>, Option<Vec<Key>>),
+    Pos(DVec3),
 }
 
 pub fn type_token(t: &str) -> String {
@@ -404,6 +434,18 @@ pub fn type_token(t: &str) -> String {
 }
 
 impl ThingStore {
+    /// From here to [`ThingStore::noted`], every write of one property and
+    /// every move notes what it replaced, in the order they are made: how who
+    /// lets the monsters' AI write to the World learns what to undo, without a
+    /// copy of what it might write to.
+    pub fn note(&mut self, mut room: Vec<Note>) {
+        room.clear();
+        self.notes = Some(room);
+    }
+    pub fn noted(&mut self) -> Vec<Note> {
+        self.notes.take().unwrap_or_default()
+    }
+
     /// Out of the running world: hidden by its record, or parked.
     pub fn hidden(&self, row: usize) -> bool {
         self.flags[row] & thing_flags::HIDDEN != 0
@@ -469,6 +511,23 @@ impl ThingStore {
         };
         thing_parked(thing_flags_of(&self.props[row]), parked)
     }
+    /// The rows of the things of a kind the engine knows.
+    pub fn of_kind(&self, kind: Kind) -> impl Iterator<Item = usize> + '_ {
+        let rows = self.kinds.iter().enumerate();
+        rows.filter(move |(_, k)| **k == kind).map(|(r, _)| r)
+    }
+    /// Whether `h` is there, and of that kind.
+    pub fn is_a(&self, h: Handle, kind: Kind) -> bool {
+        self.row(h).is_some_and(|r| self.kinds[r] == kind)
+    }
+    pub(crate) fn set_kind(&mut self, row: usize, kind: &str) {
+        let token = type_token(kind);
+        if *self.kind[row] != *token {
+            self.kinds[row] = Kind::of(&token);
+            self.kind[row] = token.into();
+            self.rekinded += 1;
+        }
+    }
     /// Whether the row's properties are away, a stand-in in their place.
     pub fn is_away(&self, row: usize) -> bool {
         self.away[row]
@@ -502,7 +561,9 @@ impl ThingStore {
         let h = self.slots.alloc();
         self.shape.push(shape);
         self.away.push(false);
-        self.kind.push(type_token(kind).into());
+        let kind = type_token(kind);
+        self.kinds.push(Kind::of(&kind));
+        self.kind.push(kind.into());
         self.pos.push(DVec3::from_array(into_world(pos.to_array())));
         self.ids
             .push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
@@ -527,6 +588,7 @@ impl ThingStore {
         self.shape.swap(a, b);
         self.away.swap(a, b);
         self.kind.swap(a, b);
+        self.kinds.swap(a, b);
         self.pos.swap(a, b);
         self.props.swap(a, b);
         self.io.swap(a, b);
@@ -561,6 +623,7 @@ impl ThingStore {
         self.shape.pop();
         self.away.pop();
         self.kind.pop();
+        self.kinds.pop();
         self.pos.pop();
         self.props.pop();
         self.io.pop();
@@ -584,13 +647,27 @@ impl ThingStore {
         true
     }
 
+    /// `flags`, and that the row is parked if it is.
+    fn written(&self, row: usize, flags: u8) -> u8 {
+        match self.is_parked(row) {
+            true => flags | crate::journal::WHILE_PARKED,
+            false => flags,
+        }
+    }
+
     /// False, and it stays where it is: gone, or `pos` is out of the world.
     pub(crate) fn set_pos(&mut self, h: Handle, pos: DVec3, journal: &mut Journal) -> bool {
         let Some(r) = self.slots.row(h).filter(|_| in_world(pos.to_array())) else {
             return false;
         };
-        self.pos[r] = pos;
-        journal.record(h.slot, MOVED);
+        let was = std::mem::replace(&mut self.pos[r], pos);
+        if let Some(notes) = self.notes.as_mut().filter(|_| was != pos) {
+            notes.push(Note {
+                thing: h,
+                was: Was::Pos(was),
+            });
+        }
+        journal.record(h.slot, self.written(r, MOVED));
         true
     }
 
@@ -603,10 +680,10 @@ impl ThingStore {
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, flags);
+        journal.record(h.slot, self.written(r, flags));
         true
     }
 
@@ -621,13 +698,22 @@ impl ThingStore {
             return false;
         };
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        if let Some(notes) = &mut self.notes {
+            let p = &self.props[r];
+            let was = p.get(key);
+            if was != Some(&value) {
+                let keys = was.is_none().then(|| p.keys().cloned().collect());
+                let was = Was::Value(key.into(), was.cloned(), keys);
+                notes.push(Note { thing: h, was });
+            }
+        }
         self.props[r].insert(key, value);
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         true
     }
 
@@ -636,13 +722,20 @@ impl ThingStore {
     pub(crate) fn remove(&mut self, h: Handle, key: &str, journal: &mut Journal) -> Option<Value> {
         let r = self.slots.row(h)?;
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        let p = &self.props[r];
+        let noting = self.notes.is_some() && p.contains_key(key);
+        let keys: Option<Vec<Key>> = noting.then(|| p.keys().cloned().collect());
         let old = self.props[r].remove(key)?;
+        if let Some(notes) = &mut self.notes {
+            let was = Was::Value(key.into(), Some(old.clone()), keys);
+            notes.push(Note { thing: h, was });
+        }
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         Some(old)
     }
 }

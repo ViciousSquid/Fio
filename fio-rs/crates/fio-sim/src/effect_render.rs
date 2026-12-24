@@ -43,11 +43,10 @@
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_math::det;
-use fio_world::{Handle, World};
+use fio_world::fasthash::FastMap;
+use fio_world::{Handle, Kind, World};
 
-use crate::explosions::effects::{
-    EffectStore, EFFECT_KIND, FAMILY_EXPLOSION, FAMILY_FIRE, FAMILY_PARTICLES,
-};
+use crate::explosions::effects::{EffectStore, FAMILY_EXPLOSION, FAMILY_FIRE, FAMILY_PARTICLES};
 
 /// `EXPLOSION_TIME_WRAP`, `PARTICLE_TIME_WRAP`.
 pub const EXPLOSION_TIME_WRAP: f64 = 4096.0;
@@ -541,6 +540,27 @@ pub struct EffectRender {
 }
 
 impl EffectRender {
+    /// The Effect in `row`, not yet told what it plays.
+    fn of(world: &World, row: usize, origin: f64) -> EffectRender {
+        let t = &world.things;
+        let p = t.pos[row];
+        EffectRender {
+            thing: t.handle(row),
+            pos: [p.x as f32, p.y as f32, p.z as f32],
+            hidden: t.hidden(row),
+            look: EffectLook::of(&t.props[row]),
+            family: 0,
+            lifetime: 0.5,
+            spawn: origin,
+            phase: 0.0,
+            active: false,
+            elapsed: 0.0,
+            alive: false,
+            light_on: false,
+            light_intensity: 0.0,
+        }
+    }
+
     /// Its light as a renderer's light row (`scene::LightRow`: source and
     /// intensity, colour and radius, then a point light's empty box).
     pub fn light_row(&self) -> Option<[f32; 16]> {
@@ -583,7 +603,9 @@ pub struct EffectTable {
     pub alive_version: u64,
     /// Moves when any Effect light changes (its flash, a fire's flicker).
     pub light_version: u64,
-    epoch: Option<u64>,
+    /// Whether the rows were ever read, and where each thing's is, by slot.
+    read: bool,
+    by_slot: FastMap<u32, u32>,
     store_generation: Option<u64>,
     /// Whether the last advance was Play's.
     runtime: bool,
@@ -610,50 +632,47 @@ impl EffectTable {
     ) -> bool {
         let t = &world.things;
         let mut moved = false;
-        let mut full = changed.is_none() || self.epoch != Some(world.epoch);
+        // An Effect came or went (a blast's fireball spawned, a burnt one
+        // removed): its row alone.
+        let full = changed.is_none() || !self.read;
         if let (false, Some(slots)) = (full, changed) {
-            // An Effect came or went (a blast's fireball spawned, a burnt
-            // one removed): the rows are read again, keeping the execution
-            // state of those that stay.
-            full = slots.iter().any(|&s| {
-                let live = t
-                    .slot_row(s)
-                    .filter(|&r| &*t.kind[r] == EFFECT_KIND)
-                    .map(|r| t.handle(r));
-                let known = self
-                    .rows
-                    .iter()
-                    .any(|o| o.thing.slot == s && Some(o.thing) == live);
-                match live {
-                    Some(_) => !known,
-                    None => self.rows.iter().any(|o| o.thing.slot == s),
+            let live = |s: u32| {
+                let effect = |r: &usize| t.kinds[*r] == Kind::Effect;
+                t.slot_row(s).filter(effect).map(|r| t.handle(r))
+            };
+            let known = |me: &Self, s: u32| {
+                let at = me.by_slot.get(&s);
+                at.map(|&i| me.rows[i as usize].thing)
+            };
+            let news = |me: &Self, s: &u32| known(me, *s) != live(*s);
+            if slots.iter().any(|s| news(self, s)) {
+                self.rows.retain(|o| t.row(o.thing).is_some());
+                self.index();
+                for &s in slots.iter() {
+                    if !news(self, &s) {
+                        continue;
+                    }
+                    // (Its kind may have changed.)
+                    self.rows.retain(|o| o.thing.slot != s);
+                    if let Some(row) = live(s).and_then(|h| t.row(h)) {
+                        let before = |o: &EffectRender| t.row(o.thing) < Some(row);
+                        let at = self.rows.partition_point(before);
+                        let mut new = EffectRender::of(world, row, self.origin);
+                        Self::unstored(&mut new, self.origin);
+                        self.rows.insert(at, new);
+                    }
+                    self.index();
                 }
-            });
+                self.store_generation = None;
+                moved = true;
+            }
         }
         if full {
-            self.epoch = Some(world.epoch);
+            self.read = true;
             let mut rows = Vec::new();
-            for r in 0..t.len() {
-                if &*t.kind[r] != EFFECT_KIND {
-                    continue;
-                }
+            for r in t.of_kind(Kind::Effect) {
                 let h = t.handle(r);
-                let p = t.pos[r];
-                let row = EffectRender {
-                    thing: h,
-                    pos: [p.x as f32, p.y as f32, p.z as f32],
-                    hidden: t.hidden(r),
-                    look: EffectLook::of(&t.props[r]),
-                    family: 0,
-                    lifetime: 0.5,
-                    spawn: self.origin,
-                    phase: 0.0,
-                    active: false,
-                    elapsed: 0.0,
-                    alive: false,
-                    light_on: false,
-                    light_intensity: 0.0,
-                };
+                let row = EffectRender::of(world, r, self.origin);
                 // Keep the execution state of a row that was there.
                 let row = match self.rows.iter().find(|o| o.thing == h) {
                     Some(old) => EffectRender {
@@ -677,17 +696,15 @@ impl EffectTable {
                 moved = true;
                 self.rows = rows;
             }
+            self.index();
             self.store_generation = None;
         } else if let Some(slots) = changed {
             for &s in slots {
                 let Some(r) = t.slot_row(s) else { continue };
-                if &*t.kind[r] != EFFECT_KIND {
-                    continue;
-                }
-                let h = t.handle(r);
-                let Some(row) = self.rows.iter_mut().find(|o| o.thing == h) else {
+                let Some(&i) = self.by_slot.get(&s) else {
                     continue;
                 };
+                let row = &mut self.rows[i as usize];
                 let p = t.pos[r];
                 let pos = [p.x as f32, p.y as f32, p.z as f32];
                 let look = EffectLook::of(&t.props[r]);
@@ -745,6 +762,13 @@ impl EffectTable {
             self.version += 1;
         }
         moved
+    }
+
+    /// Where each row's thing is among them.
+    fn index(&mut self) {
+        self.by_slot.clear();
+        let slots = self.rows.iter().map(|r| r.thing.slot);
+        self.by_slot.extend(slots.zip(0..));
     }
 
     /// The execution state of a row with no store (the editor): its

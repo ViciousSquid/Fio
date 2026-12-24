@@ -144,8 +144,6 @@ fn open_archive(path: &Path, kind: Kind) -> Option<Archive> {
 pub enum Deferred {
     Ready(Vec<u8>),
     Member(fio_format::zip::RawMember),
-    /// Bytes still to be made, from others already read.
-    Made(Box<dyn FnOnce() -> Option<Vec<u8>> + Send>),
 }
 
 impl Deferred {
@@ -154,7 +152,6 @@ impl Deferred {
         match self {
             Deferred::Ready(b) => Some(b),
             Deferred::Member(m) => m.finish().ok(),
-            Deferred::Made(f) => f(),
         }
     }
 }

@@ -1,7 +1,7 @@
 # Performance of Fio 4.0 (Rust)
 
-The state of this document: **the baseline is taken; nothing has been
-optimised yet.** Part 3 waits for the owner's go-ahead and for the graphics
+The state of this document: **the baseline is taken**; what has been
+optimised since is under "Kept changes". Part 3 waits for the owner's go-ahead and for the graphics
 figures from the Mac.
 
 Every figure below was measured, on the machine described, in a release
@@ -203,6 +203,26 @@ play_big_map -- --ignored --nocapture`, five repeats.
 In the first press about 270 ms on each of the four threads is "model
 prefetch": the models read and prepared.
 
+**Only what is near is set up.** The figures above are from before a Big
+World left its far bodies and model collision to be made as the player comes
+near (`fio-sim/src/approach.rs`). Before and after, in turn, with 800 monsters
+(`cargo test --release -p fio-diff --test monster_scale
+play_start_cost -- --ignored --nocapture`, three rounds of 15 presses, 4
+threads):
+
+| | before, ms | after, ms |
+|---|---|---|
+| Office, later F5, median of each round | 43.1–45.0 | 31.9–34.1 |
+| Office, later F5, quickest press of each round | 41.9–42.8 | 30.1–32.1 |
+| Office, first F5, each round | 288–306 | 242–261 |
+| `spread`, later F5, median of each round | 5.7–5.9 | 5.7–5.9 |
+
+Walking the whole office map then costs no more a tick: with each tick timed
+at its quickest of 8 runs (`RUNS=8 WORKERS=1 SCENES=office`,
+`whole_tick_cost`, three rounds), the worst is 2.78–2.94 ms before and
+2.73–2.80 after, p99 1.54–1.73 and 1.58–1.61, the mean 0.63–0.64 and
+0.62–0.63 ms.
+
 ### Loading and saving
 
 | | median | spread | from |
@@ -271,10 +291,11 @@ frames a second it would say nothing): it is in the Mac commands.
 
 Of the 4.9 s, about 3 s is the software driver compiling the drawing
 pipelines (sampled with a debugger: the main thread sits in
-`create_render_pipeline`). Start-up has to be measured on the Mac. One
+`create_render_pipeline`; since changed, see "The renderer at start"). Start-up has to be measured on the Mac. One
 thing seen in passing: the user packs are listed twice at start, three
 seconds apart ("[Assets] User pack …" printed twice); whether they are read
-twice was not followed up.
+twice was not followed up. (Before "Start-up: what a map shows is loaded first",
+under "Kept changes".)
 
 ### Figures that draw (software renderer: not graphics figures)
 
@@ -491,16 +512,282 @@ with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
 `PLAY_DISK=1` and `FIO_DISK=1` keep the far cells on the disk.
 `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
 
+**Later: physics looks at what moves or changed, not at every body.** One body
+driven through 1,000 props at rest: 0.28 → 0.18 ms a tick; through 5,000: 1.04
+→ 0.55 to 0.69. 5,000 in the air at Play start: 35 to 43 → 2 ms to tell what
+they stand on. The office map's times are within the spread, but for `body
+flags` in its worst tick, 1.3 to 2.1 → 0.8 to 1.3 ms (cloud container; the same
+bodies to the last bit). What was changed and which loops remain:
+DATA_LAYOUT.md, "Bodies at rest".
+
 Not measured: whole-program memory, file loading, and anything drawn.
+
+### Streaming flags in columns (2026-12-24)
+
+Who is parked, hidden by streaming and in which tier is in typed columns, no
+longer keys in every object's record (`5d52a81a`). The state is the same after
+every tick in six scenes, with 1 and 4 workers, in memory and from the disk
+(`fio-diff/tests/monster_scale.rs`: `TRACE`, `DUMP`; one drawn x is `-0.0` for
+`0.0`). Medians of 7 runs, ms a tick, 1 worker, cloud container, before → now:
+
+| | Mean | p99 | Worst |
+|---|---|---|---|
+| Office map | 3.09 → 2.01 | 28.9 → 7.3 | 76.8 → 10.9 |
+| Office map, far cells on the disk | 3.28 → 2.93 | 32.6 → 12.5 | 105.8 → 26.9 |
+| `spread` | 0.117 → 0.108 | 0.505 → 0.259 | 0.85 → 0.43 |
+| `spread`, on the disk | 0.172 → 0.178 | 0.761 → 0.522 | 1.21 → 0.94 |
+
+The office scene's worst ticks are teleports: the player falls out of the map
+and starts again. An ordinary cell crossing there went from 6.99 to 3.07.
+
+### 800 monsters (2026-12-24)
+
+`crates/fio-diff/tests/monster_scale.rs`: 800 monsters in six scenes, a whole
+tick (logic, the drawn tables, the AI). In the container (4 cores, LTO off,
+600 ticks), mean ms a tick, before → after, with the same state hashes before
+and after and on 1 and 4 workers:
+
+| Scene | 1 worker | 4 workers |
+|---|---|---|
+| battle: teams in sight of each other | 0.75 → 0.41 | after: 0.40 |
+| horde: all after the player | 0.21–0.32 → 0.19 | 0.26 → 0.19 |
+| maze: the horde among pillars and props | 0.26 → 0.20 | 0.29 → 0.20 |
+| asleep: nobody has seen the player | 0.05–0.07 → 0.03 | 0.07 → 0.03 |
+| spread: over a Big World map, most parked | 0.05 → 0.05 | 0.09 → 0.05 |
+
+The battle's p99 went from 6.3 to 1.5 ms and its worst tick from 13.5 to 4.0.
+Where most of the 800 are parked, as in a Big World map, standing still costs
+next to nothing either way, and what costs is **crossing from cell to cell**:
+over 1,500 ticks on one worker, with 800 monsters put into the office map, the
+mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
+
+### Start-up: what a map shows is loaded first (2026-12-24)
+
+What was changed and why: [THREADING.md](THREADING.md), "Start-up". This is the
+content half (splash, map, scene, pictures, models); the renderer's own start is
+another piece of work and is in the totals as it was.
+
+Same kind of container (4 cores, **software graphics**), release with LTO off
+and 16 codegen units, old and new program built alike, one after the other with
+nothing else running. `FIO_LOAD_TIMES=1`, an empty home folder, a 1280 x 800
+virtual display; each line of the program's times stamped from outside, from
+the moment it was started. Medians of 5 first starts, in seconds.
+
+| | Office_1970s | _SHOWCASE | no map |
+|---|---|---|---|
+| map read | 0.26 → 0.21 | 0.01 → 0.00 | |
+| scene built | 0.27 → 0.25 | 0.03 → 0.42 (a) | |
+| pictures and models found and waited for | 3.07 → 0.97 (b) | 1.56 → 0.06 | 0.95 → 0 |
+| **start to all content ready** | **3.63 → 1.45** | **1.63 → 0.50** | **0.99 → 0.03** |
+| graphics card started | 2.35 → 2.37 | 2.40 → 2.41 | 2.40 → 2.67 |
+| first pictures drawn | 4.35 → 3.77 | 2.86 → 2.39 | 0.53 → 0.28 |
+| **start to first picture** | **10.4 → 7.6** | **6.9 → 5.3** | **3.9 → 3.0** |
+| **start to everything loaded** | **10.4 → 11.1** | **6.9 → 6.6** | **3.9 → 4.0** |
+| processor time to the first picture | 18.9 → 11.1 | 11.2 → 6.3 | 6.3 → 3.4 |
+
+(a) The decals' images and the fires' animations are decoded here now; they were
+in the next stage, and in the first frame. (b) From the end of the scene to the
+renderer's start: the stages "Finding", "Loading pictures" and "Loading models"
+take turns.
+
+A second start with the same home folder (medians of 3) to the first picture:
+Office 10.0 → 6.8, _SHOWCASE 5.7 → 4.0, no map 4.1 → 2.4.
+
+Everything is loaded a little later in the office because its last pictures are
+taken in between frames that take the software renderer one to three seconds
+each; the loading itself is less work than it was. To be seen on the Mac.
+
+Reading the office map alone (`load_cost open_big_map`): 285–294 → 211–216 ms,
+and 72 MB resident when it is open against 105: its records were copied twice on
+their way into the World.
+
+The same pictures: `--frames 5 --view-shot` of eight maps, old against new, not
+a byte different.
+
+Of the small maps whose entity tables took so long (above), with everything
+loaded and waited for (`load_cost load_cost_per_map`, one run each, old and new):
+_SHOWCASE 745 → 179 ms and Wet_Decal_Test 606 → 118, which were the decals'
+images, decoded and scaled one by one, and humans' pictures, put together twice
+over; Topdown_example 303 → 226 and Elevator_Test 143 → 123, whose rest is not
+explained.
+
+### The renderer at start (2026-12-24)
+
+From the start of the program to its first picture. How it works now:
+THREADING.md, "Done: the renderer made while the map is read". The container
+above; LTO off, 16 codegen units; `FIO_LOAD_TIMES=1`, Xvfb, no sound; the
+program before and after in turn, five times each, nothing else running;
+medians in ms. A *first* start has an empty home folder, a *second* finds
+there what the software driver keeps of its own compiling.
+
+| process start to first picture | first, before | after | second, before | after |
+|---|---|---|---|---|
+| no map | 5,482 | 2,339 | 5,150 | 1,949 |
+| Simple_Map_Test | 7,593 | 3,867 | 6,002 | 2,085 |
+| _SHOWCASE | 10,532 | 6,724 | 6,839 | 3,806 |
+| Office_1970s | 15,005 | 11,554 | 12,445 | 9,554 |
+
+By the splash's stages, second start, before / after:
+
+| stage | Simple_Map_Test | Office_1970s |
+|---|---|---|
+| Reading the map | 7 / 20 | 360 / 390 |
+| Building | 12 / 13 | 395 / 363 |
+| Finding its pictures and models | 84 / 123 | 162 / 182 |
+| Loading pictures, then models | 1,605 / 1,283 | 3,893 / 4,110 |
+| **Starting the graphics card** | **3,728 / 30** | **3,427 / 17** |
+| Preparing the renderer | 8 / 17 | 9 / 15 |
+| Sending the pictures to the card, first picture | 480 / 514 | 4,295 / 4,388 |
+
+The stages while the map is read are not slower code: the renderer's threads
+now take cores beside them, on a machine with four.
+
+What the graphics stage was (one run on the small map with the libraries'
+own scopes timed): 127 pipelines, 3.9 s, of which **the driver's own compiling
+3.7 s**; reading and checking WGSL 0.24 s; writing SPIR-V 0.05 s; instance,
+adapter and device 0.08 s. **2.6 s of it was the terrain's fourteen**, on a map
+with no terrain. A first picture draws with 5 (no map) to about 35 of them.
+So the gain is mostly work not done before the picture, not work moved. The
+processor time to the first picture fell too: 9.9 to 6.2 s on the small map.
+
+**This is the software driver.** It compiles on the processor, and how long a
+graphics card's driver takes over the same pipelines is not known from here;
+what carries over is how many it is asked for before the first picture. To be
+measured on the Mac with the same command.
+
+The first use of what was put off, _SHOWCASE, the render thread's ms for the
+first frame after it, before / after, two runs each (a usual frame is 45–60):
+
+| | 0.2 s after the first picture | 5 s after |
+|---|---|---|
+| Classic to Advanced | 232, 273 / 460, 310 | 238, 247 / 245, 232 |
+| Play | 82, 96 / 83, 81 | 95, 86 / 95, 97 |
+
+So only a switch of renderer in the first moments waits longer than it did.
+On the small map the last pipeline is made 1.5 to 2 s after the first picture;
+on _SHOWCASE, redrawing all the while, after about 5 s.
+
+The pictures are the same: `--frames 4 --view-shot` of the 32 maps in `maps/`
+and Office_1970s, in both renderers, in Edit and in Play, 132 pairs, byte for
+byte.
 
 ## Tried and dropped
 
+* **wgpu's pipeline cache kept on the disk.** Not built. wgpu has it for
+  Vulkan alone (not Metal, not DirectX 12), its loading is `unsafe` (it trusts
+  the file), and Vulkan drivers keep a cache of their own: the first and second
+  starts above differ by it.
+
+### Lights, shadow maps, models and sprites (2026-12-24)
+
+What was changed: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The renderer's rows". The
+processor's part alone, on the main thread, in a cloud container (4 cores,
+software graphics: nothing here says what a graphics card would do). Release
+builds of before and after in turn, one run each, the same spans in both,
+median us a frame over 30 frames of Play standing still, Classic. The last
+frame's picture was the same to the byte in each of 15 pairs (still and
+walking, edited and played; Advanced on the two maps of lights).
+
+| | Office_1970s | 1,054 brushes, 200 lights | 9,461 brushes, 1,800 lights |
+|---|---|---|---|
+| entities: table, sprites, models, pick-ups' lights | 207 → 54 | 510 → 128 | 20,378 → 820 |
+| shadow maps | 4.4 → 4.2 | 393 → 63 | 3,439 → 109 |
+| model instances sent | 32 → 70 | 103 → 22 | 507 → 106 |
+| lights packed | under 3 | 39 → 38 | 103 → 45 |
+| glowing brushes and screens | 33 → 3.6 | 43 → 1.8 | 307 → 2.2 |
+| Advanced: caster boxes | not run | 40 → 4.9 | 468 → 5.3 |
+
+The two maps of lights are generated: rooms with a third of their ceiling lamps
+casting shadows, drums (one in sixteen turning), lit pick-ups, fires, and two
+lifts that never stop. Office_1970s has no light that casts a shadow.
+
+* "Model instances sent" now holds the test against the view distance, which
+  was made inside the draws, up to three times a view, where no span saw it;
+  hence the office map's rise.
+* `Scene::sync_brush_poses`, not touched, took longer on the large map (84 →
+  140 us): most likely because no scan before it brings the brushes into the
+  cache.
+
+### Triggers as rows, kinds as numbers (2026-12-24)
+
+What and why: [DATA_LAYOUT.md](DATA_LAYOUT.md), "What was changed", 11 to 13.
+Same container, release without LTO, one worker, old and new turn about, five
+runs each. The machine was shared and busy, so the medians and the counts are
+to be read, and not the means.
+
+| The trigger stage of a tick | Median, us | p99, us | Allocations, whole tick |
+|---|---|---|---|
+| office map, its own 123 triggers | 9.6–9.9 → 0.47–0.48 | 160–192 → 34–40 | 436 → 109 |
+| 400 triggers and 800 monsters on the old streaming map | 48–49 → 1.8 | 930–4,078 → 33–38 | 1,379 → 17 |
+
+Instructions a tick by callgrind (`monster_scale`, 800 monsters; the step, the
+AI and what is published), which no load disturbs:
+
+| Scene | Before | Triggers as rows | All three |
+|---|---|---|---|
+| office | 7.41 M | 7.15 M | 6.90 M |
+| asleep (all monsters far) | 439 k | 439 k | 424 k |
+
+Play is unchanged: 228 play digests on 1 and 4 workers and six with the far
+cells on the disk, and the hashes of `monster_scale` on 1, 2 and 4 workers in
+memory and on the disk, are those of before.
+
+Commands: `cargo test --release -p fio-diff --test trigger_scale -- --ignored
+--nocapture`; `whole_tick_cost` of `monster_scale`; for the shots' rows,
+`target_cost` in `fio-sim`, not timed yet.
+
+### Loops over the whole map in play (2026-12-24)
+
+Play looked at every brush, thing or monster of the map to act on a few. What
+is asked is now in the grid's dense columns, or in a kept list told who came
+and went; DATA_LAYOUT.md, numbers 14 to 17, says how.
+
+In the container, shared with other work while these were taken: read them for
+their size, not their last digit. Release build, link-time optimisation off, 16
+codegen units, before and after alike. Middle value, in microseconds. "Plain"
+is a made map of 6,000 brushes, 1,001 things and 800 monsters without Big
+World; "office" is `Office_1970s.json` with 800 monsters, 9,406 brushes and
+10,965 things.
+
+| | plain before | after | office before | after |
+|---|---:|---:|---:|---:|
+| a pellet's ray, 10,000 units | 713 | 4.6 | 1,672 | 20.8 |
+| a projectile's tick: is it in a wall? | 684 | 0.16 | 1,637 | 0.63 |
+| a projectile's tick: the first wall | 642 | 0.31 | 1,616 | 1.4 |
+| a screen aimed at: is anything between? | 657 | 1.7 | 1,644 | 6.1 |
+| the monsters listed, for a blast or a fire | 2.9 | 0.12 | 13.8 | 0.12 |
+| a thing went: the name index | 290 | 2.6 | 7,460 | 14.4 |
+| a brush hidden or shown: the grid | 1,623 | 59 | 2,785 | 122 |
+| a brush moved: the grid | 1,617 | 94 | 2,753 | 229 |
+| a thing came or went: portals linked | 42 | 0.13 | 753 | 0.18 |
+| a thing came or went: screens listed | 95 | 0.13 | 863 | 0.17 |
+| a thing came or went: a gate's inputs counted | 730 | 0.16 | 13,144 | 0.29 |
+| a thing came or went: pick-ups listed | 4.2 | 0.17 | 215 | 0.47 |
+| a quiet tick: pick-ups listed | 0.21 | 0.02 | 12.2 | 0.02 |
+| a thing came or went: the streaming's cells | 0.10 | 0.07 | 42 | 1.1 |
+| **a quiet tick** | 99 | 101 | 271 | 217 |
+| **a tick in which a thing comes or goes** | 1,229 | 765 | 7,898 | 1,861 |
+| **a tick with the shotgun fired** | 989 | 202 | 1,986 | 342 |
+| **a tick with the third gun fired** | 52,482 | 279 | 121,827 | 685 |
+| **a tick with 40 projectiles in the air** | 44,633 | 257 | 95,078 | 1,125 |
+
+The Effects' two lists gained nothing that matters: 3.6 → 1.3 and 28 → 25 on
+the plain map, 7.9 → 0.13 and 4.5 → 0.18 on the office map. Of a tick in which
+a thing comes or goes, most of what is left is the monsters listed again.
+
+`cargo test --release -p fio-sim --lib -- loop_cost --ignored --nocapture`;
+`LOOP_SPANS=1` adds what each stage took.
+
+## Tried and dropped
+
+* **Fire animations decoded on every core as a map opens.** No faster on the one
+  shipped map with several (_SHOWCASE: 0.41 s against 0.42 to build).
 * **Switching cells in bulk on one core.** 324–340 ms over the run against
   255–282 one by one, so one core keeps the plain loop. On four cores bulk is
   quicker (185–217 against 279) and is what runs.
 * **A stash of parked bodies in slots that never move.** Designed, not built:
-  once a batch costs one repack the stash is not in the worst ticks
-  (DATA_LAYOUT.md, "The stash of parked bodies").
+  with up to 1,400 parked the repack is 0.005 ms a tick, and 0.05 to 0.07 ms of the
+  worst (DATA_LAYOUT.md, "The stash of parked bodies").
 
 ## What to look at first in Part 3
 
@@ -518,7 +805,8 @@ any change to the simulation.
    writes the far cells out at F5.
 2. **The office map from file to drawable: 3.4 s**, of which reading the
    file into a World is 0.33 s. The rest is models and textures.
-3. **First F5: 422 ms**, most of it model prefetch; and the things the
+3. **First F5**, most of it model prefetch, which most of the office map's
+   models are near enough to the start to need; and the things the
    review found read or decoded twice (`REVIEW.md`, "Left alone").
 4. **Entity tables of small maps taking 0.1 to 0.5 s** (_SHOWCASE,
    Wet_Decal_Test, Topdown_example, Elevator_Test).

@@ -47,10 +47,12 @@ use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
+use crate::model_cache::Want;
 use crate::model_collision::{ModelCollision, Shape};
 use crate::obj_bounds::{body_local_box, ModelBounds};
 use crate::players::{PlayerSlot, Players};
 use crate::writes::WriteLog;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// `_float(value, default)`.
@@ -92,6 +94,58 @@ fn is_barrel_model(path: &str) -> bool {
     fio_entities::prop::TOPPLING_MODELS.contains(&key)
 }
 
+/// The properties a body is made of ([`body_parts`]).
+const BODY_KEYS: [&str; 24] = [
+    "model_path",
+    "physics_enabled",
+    "scale",
+    "collision_size",
+    "collision_shape",
+    "render_mode",
+    "rotation",
+    "mass",
+    "rolls",
+    "topples",
+    "brush_body",
+    "bounciness",
+    "gravity",
+    "is_debris",
+    "angular_damping",
+    "drop_angular_velocity",
+    "friction",
+    "linear_damping",
+    "no_collision",
+    "disabled",
+    "hidden",
+    "id",
+    "pos",
+    "type",
+];
+
+fn has_mass(props: &Map) -> bool {
+    props.get("mass").and_then(py_float_of).is_some()
+}
+
+/// Whether a `prop_physics` with these properties has a body, as
+/// [`body_parts`] has it (a scale or place that is no number apart); no
+/// model is read for it.
+pub(crate) fn is_body(props: &Map) -> bool {
+    let sized = || {
+        let size = props.get("collision_size").and_then(Value::as_array);
+        size.is_some_and(|a| {
+            let n: Vec<f64> = a.iter().filter_map(py_float_of).collect();
+            a.len() == 3 && n.len() == 3 && n.iter().any(|v| *v != 0.0)
+        })
+    };
+    let billboard = || {
+        let mode = props.get("render_mode").map(fio_logic::pystr::py_str);
+        mode.is_some_and(|m| m.to_lowercase() == "billboard")
+    };
+    props.get("model_path").is_some_and(Value::truthy)
+        && truthy(props, "physics_enabled", true)
+        && (!billboard() || sized())
+}
+
 /// The body `build_model_collision_brushes` + `register_body` make of one
 /// thing, or `None` when it is not a physics body.
 fn body_of(
@@ -125,8 +179,24 @@ fn body_parts(
     bounds: &mut ModelBounds,
     collision: &mut ModelCollision,
 ) -> Option<(BodyDesc, Option<Arc<crate::placed_cache::Entry>>)> {
-    let (kind, things) = (body_kind(world, r), &world.things);
+    let things = &world.things;
     let (pos, props) = (things.pos[r].to_array(), &things.props[r]);
+    let (mut desc, mesh) = parts_from(body_kind(world, r), pos, props, assets, bounds, collision)?;
+    desc.inactive = things.is_off(r);
+    desc.tier = things.tier_of(r) as i8;
+    Some((desc, mesh))
+}
+
+/// [`body_parts`] of a thing with these properties at `pos`, as its record
+/// has it: hidden or disabled by that alone, and near.
+fn parts_from(
+    kind: &str,
+    pos: [f64; 3],
+    props: &Map,
+    assets: &mut Assets,
+    bounds: &mut ModelBounds,
+    collision: &mut ModelCollision,
+) -> Option<(BodyDesc, Option<Arc<crate::placed_cache::Entry>>)> {
     let model_path = props.get("model_path").filter(|v| v.truthy())?;
     let model_path = fio_logic::pystr::py_str(model_path);
     // Only a prop_physics is ever a body.
@@ -202,8 +272,8 @@ fn body_parts(
         linear_damping: float_or(props.get("linear_damping"), 0.08),
         solid: !truthy(props, "no_collision", true),
         physics_enabled: truthy(props, "physics_enabled", false),
-        inactive: things.is_off(r),
-        tier: things.tier_of(r) as i8,
+        inactive: truthy(props, "disabled", false) || truthy(props, "hidden", false),
+        tier: TIER_NEAR,
         mesh: None,
         faces: None,
     };
@@ -216,6 +286,17 @@ pub const NO_THING: Handle = Handle {
     slot: u32::MAX,
     gen: u32::MAX,
 };
+
+/// Where the body of a thing is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Place {
+    /// It has none.
+    #[default]
+    None,
+    Row(u32),
+    /// Parked: a place in `stowed`.
+    Stowed(u32),
+}
 
 /// The session's physics world and the things its rows stand for.
 #[derive(Default)]
@@ -232,23 +313,33 @@ pub struct PropPhysics {
     /// What `_sync` last wrote to each row's entity (`_written`).
     written: Vec<(Option<[f64; 3]>, Option<[f64; 3]>)>,
     writes: Vec<SyncWrite>,
-    /// `_reported_cell` / `_reported_at` of `entities_that_changed_cell`:
-    /// each row's origin cell and the origins it was read from.
+    /// `_reported_cell` of `entities_that_changed_cell`: each row's origin
+    /// cell.
     reported_cell: Vec<Cell>,
-    reported_at: Vec<[f64; 3]>,
     /// The things of the parked bodies, in Soma's stash order (`_stowed`).
     pub stowed: Vec<Handle>,
+    /// The physics models a Big World left without a body at Play start,
+    /// and where each stood: parked like those in `stowed`, their bodies
+    /// made as their cells come near ([`PropPhysics::make_bodies`]).
+    waiting: HashMap<Handle, DVec3>,
+    /// The bodies the map has in a floor, lifted onto it as they were made:
+    /// where from, where to and how turned.
+    lifted: HashMap<Handle, (DVec3, DVec3, Option<[f64; 3]>)>,
+    /// Where each thing's body is, by the thing's slot ([`Place`]): made of
+    /// `things` and `stowed`, and written with them alone ([`Self::filed`],
+    /// [`Self::renumbered`]).
+    place: Vec<Place>,
     /// The models' bounds read so far (bodies added later read theirs).
-    bounds: ModelBounds,
+    pub(crate) bounds: ModelBounds,
     /// The models' collision meshes read so far (Mesh bodies' models).
-    collision: ModelCollision,
+    pub(crate) collision: ModelCollision,
     /// The thing journal's cursor `_refresh_flags` drains.
     cursor: Option<Cursor>,
     /// Scratch.
     rows: Vec<usize>,
     parked: Vec<usize>,
     changed: Vec<Handle>,
-    body_of_thing: Vec<u32>,
+    flags: Vec<(usize, bool, i8)>,
     audit: Vec<usize>,
     /// Console toasts for the app ([`PropPhysics::take_notices`]): a body
     /// registered without a usable `mass`, once per thing per session.
@@ -293,54 +384,63 @@ impl PropPhysics {
             solver,
             ModelBounds::default(),
             ModelCollision::default(),
+            &|_| true,
         )
     }
 
     /// [`PropPhysics::start`] with the models' bounds and collision read so
-    /// far (the scenery's, `crate::model_collision::scenery`).
+    /// far (the scenery's, `crate::model_collision::scenery`), and only the
+    /// bodies of the things `near` says are to be live: the others are
+    /// [`waiting`](Self::waiting).
+    #[allow(clippy::too_many_arguments)]
     pub fn start_with(
         world: &mut World,
         grid: &SpatialGrid,
         log: &mut WriteLog,
         assets: &mut Assets,
         solver: &dyn fio_geometry::brush::Solver,
-        mut bounds: ModelBounds,
+        bounds: ModelBounds,
         collision: ModelCollision,
+        near: &dyn Fn(Handle) -> bool,
     ) -> PropPhysics {
         let mut p = PropPhysics {
             soma: Soma::new(),
+            bounds,
             collision,
             ..Default::default()
         };
-        // Every prop's model first (read and parsed on every core), then
-        // the bodies from them, in row order.
-        bounds.collect();
-        for r in 0..world.things.len() {
-            body_of(world, r, assets, &mut bounds, &mut p.collision);
-        }
-        bounds.read_asked(assets);
-        // The bodies' placed meshes: kept from the last session, or worked
-        // out now on every core (`placed_cache`).
-        p.collision.keep_placed = true;
-        let mut bodies = Vec::new();
-        for r in 0..world.things.len() {
-            if let Some(parts) = body_parts(world, r, assets, &mut bounds, &mut p.collision) {
-                bodies.push((r, parts));
+        let t = &world.things;
+        let mut rows = Vec::new();
+        for r in 0..t.len() {
+            if body_kind(world, r) != "propphysics" {
+                continue;
+            }
+            let h = t.handle(r);
+            if near(h) {
+                rows.push(r);
+            } else if is_body(&t.props[r]) {
+                p.waiting.insert(h, t.pos[r]);
             }
         }
-        p.collision.keep_placed = false;
-        crate::placed_cache::fill(
-            bodies.iter().filter_map(|(_, (_, e))| e.as_ref()),
-            crate::placed_cache::Form::Columns,
-        );
-        for (r, (mut desc, placed)) in bodies {
-            desc.mesh = placed.and_then(|e| e.columns());
-            let row = p.soma.register(&desc);
-            p.soma.set_rest_callback(row, true);
+        p.soma.unmade = p.waiting.len();
+        let mut soma = std::mem::take(&mut p.soma);
+        let made = p.register(&mut soma, world, None, assets, &rows);
+        p.soma = soma;
+        // The console's word on those without a mass, far ones too, in
+        // things' order.
+        let mut of_bodies: Vec<usize> = p
+            .waiting
+            .keys()
+            .filter_map(|&h| world.things.row(h))
+            .filter(|&r| !has_mass(&world.things.props[r]))
+            .collect();
+        for h in made {
+            of_bodies.extend(world.things.row(h));
+            p.filed(h);
+        }
+        of_bodies.sort_unstable();
+        for r in of_bodies {
             p.note_mass(&world.things, r);
-            p.things.push(world.things.handle(r));
-            p.brushes.push(None);
-            p.written.push((None, None));
         }
         let store = &world.brushes;
         for r in 0..store.len() {
@@ -364,12 +464,188 @@ impl PropPhysics {
         let mut writes = std::mem::take(&mut p.writes);
         p.soma.settle_sunk_bodies(grid, &mut writes);
         p.soma.publish_brushes();
+        for w in &writes {
+            p.note_lifted(world, p.things[w.row], w);
+        }
         p.apply(world, log, &mut writes);
         p.writes = writes;
-        p.bounds = bounds;
         // `JOURNAL.drain(self)`: from now on, the flags written are heard.
         p.cursor = Some(world.subscribe_things(STATE | VISIBILITY | TIER));
         p
+    }
+
+    /// The bodies of the things in `rows` registered in `soma`, in that
+    /// order: their models' files first (all at once, unless they are in the
+    /// process's caches), then the bodies from them. With `log`, each is made
+    /// of its thing as it was when Play started. The things that are bodies.
+    fn register(
+        &mut self,
+        soma: &mut Soma,
+        world: &World,
+        log: Option<&WriteLog>,
+        assets: &mut Assets,
+        rows: &[usize],
+    ) -> Vec<Handle> {
+        let t = &world.things;
+        let mut wants: Vec<Want> = rows
+            .iter()
+            .filter_map(|&r| Want::of(t.kinds[r], &t.props[r]))
+            .collect();
+        wants.sort_by(|a, b| (&a.path, a.shape as u8).cmp(&(&b.path, b.shape as u8)));
+        wants.dedup();
+        crate::model_cache::prefetch(assets, &wants);
+        // Their placed meshes: kept from the last session, or worked out now
+        // on every core (`placed_cache`).
+        self.collision.keep_placed = true;
+        let mut bodies = Vec::new();
+        for &r in rows {
+            let h = t.handle(r);
+            let (bounds, models) = (&mut self.bounds, &mut self.collision);
+            let parts = match log {
+                None => body_parts(world, r, assets, bounds, models),
+                Some(log) => {
+                    let o = ObjectRef::Thing(h);
+                    let written = log
+                        .writes(o)
+                        .filter(|w| w.keys.iter().any(|(k, _)| BODY_KEYS.contains(&k.as_str())))
+                        .and_then(|_| log.authored(world, o));
+                    let props = written.as_ref().unwrap_or(&t.props[r]);
+                    let pos = self.waiting.get(&h).copied().unwrap_or(t.pos[r]).to_array();
+                    parts_from(body_kind(world, r), pos, props, assets, bounds, models)
+                }
+            };
+            if let Some(parts) = parts {
+                bodies.push((h, parts));
+            }
+        }
+        self.collision.keep_placed = false;
+        crate::placed_cache::fill(
+            bodies.iter().filter_map(|(_, (_, e))| e.as_ref()),
+            crate::placed_cache::Form::Columns,
+        );
+        let mut made = Vec::with_capacity(bodies.len());
+        for (h, (mut desc, placed)) in bodies {
+            desc.mesh = placed.and_then(|e| e.columns());
+            let row = soma.register(&desc);
+            soma.set_rest_callback(row, true);
+            made.push(h);
+        }
+        made
+    }
+
+    /// The physics models without a body yet, and where each stands.
+    pub fn waiting(&self) -> impl Iterator<Item = (Handle, DVec3)> + '_ {
+        self.waiting.iter().map(|(&h, &at)| (h, at))
+    }
+
+    /// Whether any is without a body yet.
+    pub(crate) fn waits(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    /// Whether `h` is a physics model without a body yet.
+    pub fn is_waiting(&self, h: Handle) -> bool {
+        self.waiting.contains_key(&h)
+    }
+
+    /// Whether `h` waits for its body and has been moved or turned since
+    /// Play started.
+    pub(crate) fn waits_elsewhere(&self, world: &World, log: &WriteLog, h: Handle) -> bool {
+        let (Some(at), Some(r)) = (self.waiting.get(&h), world.things.row(h)) else {
+            return false;
+        };
+        let o = ObjectRef::Thing(h);
+        world.things.pos[r] != *at
+            || log.authored_value(world, o, "rotation") != world.things.props[r].get("rotation")
+    }
+
+    /// The bodies of those of `hs` that wait for one, made as Play's start
+    /// makes them (registered, the sunk ones lifted onto their floors and
+    /// written back) and put among the parked ones: what
+    /// [`refresh_flags`](Self::refresh_flags) brings in then is what it
+    /// would have brought in had they been there all along.
+    pub fn make_bodies(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        log: &mut WriteLog,
+        assets: &mut Assets,
+        hs: &[Handle],
+    ) {
+        let rows: Vec<usize> = hs
+            .iter()
+            .filter(|h| self.waiting.contains_key(h))
+            .filter_map(|&h| world.things.row(h))
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        fio_prof::scope!("bodies made");
+        for &r in &rows {
+            let h = world.things.handle(r);
+            // (One that something has given a value since keeps it.)
+            if !world.things.props[r].contains_key("collect_collected") {
+                crate::pickups::uncollected(world, log, h);
+            }
+        }
+        let mut fresh = Soma::new();
+        let made = self.register(&mut fresh, world, Some(log), assets, &rows);
+        let put: Vec<bool> = made
+            .iter()
+            .map(|&h| self.waits_elsewhere(world, log, h))
+            .collect();
+        for h in hs {
+            self.waiting.remove(h);
+        }
+        self.soma.unmade = self.waiting.len();
+        fresh.packed(0, grid, None);
+        let mut writes = std::mem::take(&mut self.writes);
+        fresh.settle_sunk_bodies(grid, &mut writes);
+        for w in writes.drain(..) {
+            let h = made[w.row];
+            self.note_lifted(world, h, &w);
+            // (Not where something else has put it meanwhile.)
+            if put[w.row] {
+                continue;
+            }
+            if let Some(pos) = w.pos {
+                log.set_thing_pos(world, h, DVec3::from_array(pos), false);
+            }
+            if let Some(turn) = w.turn {
+                log.set_thing_turn(world, h, turn);
+            }
+        }
+        self.writes = writes;
+        self.soma.stow_fresh(&fresh);
+        for h in made {
+            self.put(h, Place::Stowed(self.stowed.len() as u32));
+            self.stowed.push(h);
+        }
+    }
+
+    fn note_lifted(&mut self, world: &World, h: Handle, w: &SyncWrite) {
+        if let (Some(to), Some(r)) = (w.pos, world.things.row(h)) {
+            let from = world.things.pos[r];
+            self.lifted.insert(h, (from, DVec3::from_array(to), w.turn));
+        }
+    }
+
+    /// Where the body of `h` was lifted to, if its thing is back where it
+    /// was lifted from: a saved game has one there that had no body yet.
+    pub(crate) fn lifted(&self, world: &World, h: Handle) -> Option<(DVec3, Option<[f64; 3]>)> {
+        let (from, to, turn) = self.lifted.get(&h)?;
+        let at = world.things.pos[world.things.row(h)?];
+        (at == *from).then_some((*to, *turn))
+    }
+
+    /// The parked bodies whose things are not parked brought back at once:
+    /// before the streaming has parked anything, that is all there are.
+    pub(crate) fn bring_all(&mut self, world: &World) {
+        let back: Vec<_> = (0..self.stowed.len())
+            .filter_map(|k| flags_of(world, self.stowed[k]).map(|(off, tier)| (k, off, tier)))
+            .filter(|&(_, off, tier)| !stow::parked(off, tier))
+            .collect();
+        self.unstow(&back);
     }
 
     /// Stop listening to `world`'s thing journal (Play stopped).
@@ -426,7 +702,7 @@ impl PropPhysics {
         grid: &SpatialGrid,
         field: Option<&GravityVolumes>,
     ) {
-        if self.soma.is_empty() {
+        if self.soma.is_empty() && self.waiting.is_empty() {
             return;
         }
         self.refresh_flags(world);
@@ -471,7 +747,7 @@ impl PropPhysics {
         players: &mut Players,
         delta: f64,
     ) {
-        if self.soma.is_empty() && self.stowed.is_empty() {
+        if self.soma.is_empty() && self.stowed.is_empty() && self.waiting.is_empty() {
             return;
         }
         let mut writes = std::mem::take(&mut self.writes);
@@ -635,7 +911,79 @@ impl PropPhysics {
         if h == NO_THING {
             return None;
         }
-        self.things.iter().position(|t| *t == h)
+        match self.place_of(h) {
+            Place::Row(row) => Some(row as usize),
+            _ => None,
+        }
+    }
+
+    /// Where the thing's body is.
+    fn place_of(&self, h: Handle) -> Place {
+        let place = self.place.get(h.slot as usize).copied().unwrap_or_default();
+        let there = match place {
+            Place::None => return Place::None,
+            Place::Row(row) => self.things[row as usize],
+            Place::Stowed(k) => self.stowed[k as usize],
+        };
+        if there == h {
+            return place;
+        }
+        // Two things have had this slot and the other's body is filed under
+        // it: this one's, if it is not yet taken away, is looked for.
+        let at = |v: &[Handle]| v.iter().position(|t| *t == h).map(|k| k as u32);
+        match (at(&self.things), at(&self.stowed)) {
+            (Some(row), _) => Place::Row(row),
+            (_, Some(k)) => Place::Stowed(k),
+            _ => Place::None,
+        }
+    }
+
+    /// A body registered for the thing `h`, as the last row.
+    fn filed(&mut self, h: Handle) {
+        self.put(h, Place::Row(self.things.len() as u32));
+        self.things.push(h);
+        self.brushes.push(None);
+        self.written.push((None, None));
+    }
+
+    fn put(&mut self, h: Handle, place: Place) {
+        let slot = h.slot as usize;
+        if slot >= self.place.len() {
+            self.place.resize(slot + 1, Place::None);
+        }
+        self.place[slot] = place;
+    }
+
+    /// The bodies' rows or the parked ones' places are others now (Soma has
+    /// just packed as many): every thing's place again.
+    fn renumbered(&mut self) {
+        self.place.fill(Place::None);
+        for k in 0..self.stowed.len() {
+            self.put(self.stowed[k], Place::Stowed(k as u32));
+        }
+        for row in 0..self.things.len() {
+            if self.things[row] != NO_THING {
+                self.put(self.things[row], Place::Row(row as u32));
+            }
+        }
+    }
+
+    /// Rows went from Soma: the columns beside its own follow.
+    fn follow_rows(&mut self) {
+        self.soma.follow_rows(&mut self.things);
+        self.soma.follow_rows(&mut self.brushes);
+        self.soma.follow_rows(&mut self.written);
+        self.renumbered();
+    }
+
+    /// Whether `place` says of every body what looking for it does.
+    fn places_hold(&self) -> bool {
+        let row = |(row, h): (usize, &Handle)| *h == NO_THING || self.row_of(*h) == Some(row);
+        let stowed = |(k, h): (usize, &Handle)| self.place_of(*h) == Place::Stowed(k as u32);
+        let filed = self.place.iter().filter(|p| **p != Place::None).count();
+        self.things.iter().enumerate().all(row)
+            && self.stowed.iter().enumerate().all(stowed)
+            && filed <= self.things.len() + self.stowed.len()
     }
 
     /// The row of a brush made `prop_physics` (`body._brush == brush`).
@@ -694,31 +1042,23 @@ impl PropPhysics {
     /// or when the rows changed: registration filed them where they are).
     pub fn changed_cell(&mut self, out: &mut Vec<ObjectRef>) {
         out.clear();
+        let mut moved = std::mem::take(&mut self.rows);
+        let same_rows = self.soma.take_moved(&mut moved);
         let origins = &self.soma.origin;
-        if origins.is_empty() {
-            self.reported_cell.clear();
-            self.reported_at.clear();
-            return;
-        }
-        let same_rows = self.reported_cell.len() == origins.len();
-        if same_rows
-            && self
-                .reported_at
-                .iter()
-                .zip(origins)
-                .all(|(a, b)| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()))
-        {
-            return;
-        }
-        self.reported_at.clear();
-        self.reported_at.extend_from_slice(origins);
-        if !same_rows {
+        if self.reported_cell.len() != origins.len() {
             self.reported_cell.clear();
             self.reported_cell
                 .extend(origins.iter().map(|o| cell_of_point(o[0], o[2], CELL_SIZE)));
+            self.rows = moved;
             return;
         }
-        for (row, o) in origins.iter().enumerate() {
+        if !same_rows {
+            // As many as there were, but not the same ones: all of them.
+            moved.clear();
+            moved.extend(0..origins.len());
+        }
+        for &row in &moved {
+            let o = origins[row];
             let cell = cell_of_point(o[0], o[2], CELL_SIZE);
             if cell != self.reported_cell[row] {
                 self.reported_cell[row] = cell;
@@ -728,6 +1068,7 @@ impl PropPhysics {
                 });
             }
         }
+        self.rows = moved;
     }
 
     /// `_refresh_flags`: the `hidden` / `disabled` flags and simulation
@@ -755,80 +1096,52 @@ impl PropPhysics {
             self.changed = changed;
             return;
         }
+        debug_assert!(self.places_hold(), "a thing's place is where its body is");
+        let mut flags = std::mem::take(&mut self.flags);
+        flags.clear();
+        if all {
+            changed.extend_from_slice(&self.things);
+        }
+        for &h in &changed {
+            if let (Some(row), Some((inactive, tier))) = (self.row_of(h), flags_of(world, h)) {
+                flags.push((row, inactive, tier));
+            }
+        }
         let mut parked = std::mem::take(&mut self.parked);
-        parked.clear();
-        // Thing row -> body row + 1 (0: none), for the changed ones.
-        let mut body = std::mem::take(&mut self.body_of_thing);
-        body.clear();
-        if !all {
-            body.resize(world.things.len(), 0);
-            for (row, h) in self.things.iter().enumerate() {
-                if let Some(r) = world.things.row(*h) {
-                    body[r] = row as u32 + 1;
-                }
-            }
-        }
-        let rows = if all {
-            self.things.len()
-        } else {
-            changed.len()
-        };
-        for k in 0..rows {
-            let row = if all {
-                Some(k)
-            } else {
-                world
-                    .things
-                    .row(changed[k])
-                    .and_then(|r| body[r].checked_sub(1))
-                    .map(|b| b as usize)
-            };
-            let Some(row) = row else { continue };
-            if let Some((inactive, tier)) = flags_of(world, self.things[row]) {
-                if self.soma.refresh_flag(row, inactive, tier) {
-                    parked.push(row);
-                }
-            }
-        }
+        self.soma.refresh_flags(&flags, &mut parked);
         // The parked ones that changed (all of them, on overflow), in that
         // order.
         if all {
             changed.clear();
             changed.extend_from_slice(&self.stowed);
         }
-        if !self.stowed.is_empty() && !changed.is_empty() {
-            // Thing row -> stash row + 1 (0: none).
-            body.clear();
-            body.resize(world.things.len(), 0);
-            for (k, h) in self.stowed.iter().enumerate() {
-                if let Some(r) = world.things.row(*h) {
-                    body[r] = k as u32 + 1;
-                }
-            }
-            let mut back = Vec::new();
-            for &h in &changed {
-                let place = world.things.row(h).and_then(|r| body[r].checked_sub(1));
-                let (Some(k), Some((inactive, tier))) = (place, flags_of(world, h)) else {
-                    continue;
-                };
+        flags.clear();
+        for &h in &changed {
+            let Place::Stowed(k) = self.place_of(h) else {
+                continue;
+            };
+            if let Some((inactive, tier)) = flags_of(world, h) {
                 if !stow::parked(inactive, tier) {
-                    back.push((k as usize, inactive, tier));
+                    flags.push((k as usize, inactive, tier));
                 }
             }
-            self.unstow(&back);
         }
-        if !parked.is_empty() {
-            self.soma.stow(&parked);
-            for &row in &parked {
-                self.stowed.push(self.things[row]);
-            }
-            self.soma.follow_rows(&mut self.things);
-            self.soma.follow_rows(&mut self.brushes);
-            self.soma.follow_rows(&mut self.written);
-        }
+        self.unstow(&flags);
+        self.stow(&parked);
         self.parked = parked;
         self.changed = changed;
-        self.body_of_thing = body;
+        self.flags = flags;
+    }
+
+    /// The bodies in `rows` parked, and their things with them, in that
+    /// order.
+    fn stow(&mut self, rows: &[usize]) {
+        if rows.is_empty() {
+            return;
+        }
+        self.soma.stow(rows);
+        self.stowed.extend(rows.iter().map(|&row| self.things[row]));
+        self.follow_rows();
     }
 
     /// The parked bodies at `back` ([`stow`]'s `unstow`) and their things
@@ -847,6 +1160,7 @@ impl PropPhysics {
         }
         let mut stays = stays.into_iter();
         self.stowed.retain(|_| stays.next().unwrap_or(true));
+        self.renumbered();
     }
 
     /// Whether each row's entity is as `_sync` last wrote it: `(pos, rotation)`
@@ -874,9 +1188,7 @@ impl PropPhysics {
     /// given [`rules::STANDARD_MASS`] for want of a usable `mass` (Rust-only:
     /// Python defaults silently). Once per thing per session.
     fn note_mass(&mut self, things: &fio_world::store::ThingStore, r: usize) {
-        if things.props[r].get("mass").and_then(py_float_of).is_some()
-            || !self.noted.insert(things.handle(r))
-        {
+        if has_mass(&things.props[r]) || !self.noted.insert(things.handle(r)) {
             return;
         }
         self.notices.push(no_mass_notice(things, r));
@@ -904,9 +1216,7 @@ impl PropPhysics {
         let row = self.soma.add_body(&desc, grid, &mut writes);
         self.soma.set_rest_callback(row, true);
         self.note_mass(&world.things, r);
-        self.things.push(h);
-        self.brushes.push(None);
-        self.written.push((None, None));
+        self.filed(h);
         self.apply(world, log, &mut writes);
         self.writes = writes;
         Some(row)
@@ -930,9 +1240,7 @@ impl PropPhysics {
             if let Some(d) = body_of(world, r, assets, &mut self.bounds, &mut self.collision) {
                 descs.push(d);
                 self.note_mass(&world.things, r);
-                self.things.push(h);
-                self.brushes.push(None);
-                self.written.push((None, None));
+                self.filed(h);
             }
         }
         let mut writes = std::mem::take(&mut self.writes);
@@ -965,7 +1273,7 @@ impl PropPhysics {
         gone: &[Handle],
         blown: &[Handle],
     ) {
-        let has = |p: &Self, h: Handle| p.row_of(h).is_some() || p.stowed.contains(&h);
+        let has = |p: &Self, h: Handle| p.place_of(h) != Place::None || p.is_waiting(h);
         let mut remove: Vec<Handle> = gone.iter().copied().filter(|&h| has(self, h)).collect();
         let mut add = Vec::new();
         for &h in present {
@@ -997,13 +1305,15 @@ impl PropPhysics {
     /// parked; what stood on it falls, and the rows behind it move down
     /// (`things` and `written` follow). Whether it had one.
     pub fn remove_thing(&mut self, h: Handle) -> bool {
-        let cleared = if let Some(row) = self.row_of(h) {
-            self.remove_row(row)
-        } else if let Some(k) = self.stowed.iter().position(|t| *t == h) {
-            self.stowed.remove(k);
-            self.soma.remove_stowed(k)
-        } else {
-            return false;
+        let cleared = match self.place_of(h) {
+            Place::Row(row) => self.remove_row(row as usize),
+            Place::Stowed(k) => {
+                self.stowed.remove(k as usize);
+                self.renumbered();
+                self.soma.remove_stowed(k as usize)
+            }
+            Place::None if self.waiting.remove(&h).is_some() => self.soma.remove_unmade(),
+            Place::None => return false,
         };
         if cleared {
             self.clear_rows();
@@ -1024,9 +1334,7 @@ impl PropPhysics {
 
     fn remove_row(&mut self, row: usize) -> bool {
         let cleared = self.soma.remove_body(row);
-        self.soma.follow_rows(&mut self.things);
-        self.soma.follow_rows(&mut self.brushes);
-        self.soma.follow_rows(&mut self.written);
+        self.follow_rows();
         cleared
     }
 
@@ -1036,8 +1344,8 @@ impl PropPhysics {
         self.brushes.clear();
         self.written.clear();
         self.stowed.clear();
+        self.place.clear();
         self.reported_cell.clear();
-        self.reported_at.clear();
     }
 
     /// `sync_entity_position(entity, wake)`: the engine moved the thing (a
@@ -1056,10 +1364,17 @@ impl PropPhysics {
         // and it goes back there when its cell comes in).
         let parked_from = self.things.len();
         if !self.stowed.is_empty() {
-            let wanted: std::collections::HashSet<Handle> = hs.iter().copied().collect();
-            let out: Vec<_> = (0..self.stowed.len())
-                .rev()
-                .filter(|&k| wanted.contains(&self.stowed[k]))
+            let mut wanted: Vec<usize> = hs
+                .iter()
+                .filter_map(|&h| match self.place_of(h) {
+                    Place::Stowed(k) => Some(k as usize),
+                    _ => None,
+                })
+                .collect();
+            wanted.sort_unstable_by(|a, b| b.cmp(a));
+            wanted.dedup();
+            let out: Vec<_> = wanted
+                .into_iter()
                 .filter_map(|k| {
                     flags_of(world, self.stowed[k]).map(|(inactive, tier)| (k, inactive, tier))
                 })
@@ -1075,11 +1390,7 @@ impl PropPhysics {
         self.rows = rows;
         if self.things.len() > parked_from {
             let back: Vec<usize> = (parked_from..self.things.len()).collect();
-            self.soma.stow(&back);
-            self.stowed.extend(back.iter().map(|&row| self.things[row]));
-            self.soma.follow_rows(&mut self.things);
-            self.soma.follow_rows(&mut self.brushes);
-            self.soma.follow_rows(&mut self.written);
+            self.stow(&back);
         }
     }
 

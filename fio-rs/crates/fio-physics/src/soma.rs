@@ -20,6 +20,7 @@
 //! bodies are [`Soma::meshed`], met as their models through
 //! [`Soma::stand_meshes`].
 
+use self::beneath::Ask;
 use crate::grid::SpatialGrid;
 use crate::rigid::{self, Quat, BOX, CYLINDER, SPHERE};
 use crate::rules;
@@ -248,13 +249,21 @@ pub struct Soma {
     boxes_lo: Vec<[f64; 3]>,
     boxes_hi: Vec<[f64; 3]>,
     boxes_fresh: bool,
+    /// Rows whose `origin` was written since [`Soma::take_moved`] (some
+    /// more than once); `moved_all`: rows came, went or were renumbered too.
+    moved: Vec<usize>,
+    moved_all: bool,
     /// `_stowed`: parked bodies' rows, out of the arrays (`_stow`).
     stash: Option<Box<Soma>>,
+    /// Parked bodies the caller has yet to make (a Big World's far ones):
+    /// they keep the world from being an empty one, whose clock stands.
+    pub unmade: usize,
     /// The last repack (removal or park): old row -> new row, or -1.
     row_map: Vec<i64>,
     // Scratch (reused; no per-call allocation once grown).
     rot: Vec<rigid::Mat3>,
     picked: Vec<usize>,
+    beneath: beneath::Beneath,
     keep: Vec<bool>,
     // -- the fixed step (soma::fixed) --
     /// `last_contact_pairs`: the contacts the last step solved.
@@ -262,16 +271,25 @@ pub struct Soma {
     fixed_scratch: fixed::FixedScratch,
 }
 
-pub mod control;
-pub mod api;
-pub mod query;
-pub mod monsters;
-pub mod stow;
 pub mod after;
-pub mod gravity;
-pub mod player;
-pub mod fixed;
+pub mod api;
+pub mod beneath;
+pub mod control;
 pub mod debug_rows;
+pub mod fixed;
+pub mod gravity;
+pub mod monsters;
+pub mod player;
+pub mod query;
+pub mod stow;
+
+/// Whether any row's flag is set: the whole column, with no way out at the
+/// first found, so that it is read many flags at a time (5,000 of them in
+/// some 0.1 us: less than keeping a list of the set ones would cost).
+#[inline]
+pub(crate) fn any_set(flags: &[bool]) -> bool {
+    flags.iter().fold(false, |any, &f| any | f)
+}
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
@@ -292,6 +310,31 @@ impl Soma {
             time_scale: 1.0,
             ..Default::default()
         }
+    }
+
+    /// The one writer of `origin`, for a row that has one.
+    pub(crate) fn set_origin(&mut self, row: usize, origin: [f64; 3]) {
+        self.origin[row] = origin;
+        if self.moved.len() < self.len() {
+            self.moved.push(row);
+        } else {
+            self.moved_all = true;
+        }
+    }
+
+    /// The rows whose origin was written since the last call, each once, in
+    /// row order, into `out`; `false`: rows came, went or were renumbered,
+    /// so any may be new.
+    pub fn take_moved(&mut self, out: &mut Vec<usize>) -> bool {
+        out.clear();
+        std::mem::swap(out, &mut self.moved);
+        if std::mem::take(&mut self.moved_all) {
+            out.clear();
+            return false;
+        }
+        out.sort_unstable();
+        out.dedup();
+        true
     }
 
     /// Bodies registered.
@@ -354,7 +397,8 @@ impl Soma {
         self.rows.kind.push(kind);
         self.rows.half.push(half);
         self.rows.inv_mass.push(1.0 / mass);
-        self.rows.inv_moments
+        self.rows
+            .inv_moments
             .push([1.0 / moments[0], 1.0 / moments[1], 1.0 / moments[2]]);
         self.rows.restitution.push(if d.bounciness != 0.0 {
             rules::restitution(d.bounciness, mass)
@@ -363,7 +407,8 @@ impl Soma {
         });
         self.rows.falls.push(d.falls);
         self.rows.coarse.push(d.coarse);
-        self.rows.spin_damping
+        self.rows
+            .spin_damping
             .push(rigid::ANGULAR_DAMPING.max(d.angular_damping));
         // Set from Soma's own columns at each fixed step (`_fixed_step`);
         // `_allocate`'s defaults until then.
@@ -390,11 +435,13 @@ impl Soma {
         // Owner rule (Rust Fio): a drum meets other bodies as its cylinder
         // and a ball as its ball, never as its model's mesh.
         self.meshed.push(match &d.mesh {
-            Some(mesh) if kind != CYLINDER && kind != SPHERE => Some(std::sync::Arc::new(rigid::bodies::MeshModel {
-                mesh: mesh.clone(),
-                centre,
-                placed: rigid::qmat(q),
-            })),
+            Some(mesh) if kind != CYLINDER && kind != SPHERE => {
+                Some(std::sync::Arc::new(rigid::bodies::MeshModel {
+                    mesh: mesh.clone(),
+                    centre,
+                    placed: rigid::qmat(q),
+                }))
+            }
             _ => None,
         });
         self.brush.push(false);
@@ -427,6 +474,7 @@ impl Soma {
         let tipped = self.tipped(self.rows.position.len() - 1);
         self.was_tipped.push(tipped);
         self.boxes_fresh = false;
+        self.moved_all = true;
         self.settle_due = self.pending_settle.iter().any(|&p| p);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
@@ -442,11 +490,15 @@ impl Soma {
         }
         let mb = self.rows.meshes.get_or_insert_with(Default::default);
         let same = mb.model.len() == self.meshed.len()
-            && mb.model.iter().zip(&self.meshed).all(|(a, b)| match (a, b) {
-                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            });
+            && mb
+                .model
+                .iter()
+                .zip(&self.meshed)
+                .all(|(a, b)| match (a, b) {
+                    (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
+                });
         if !same {
             mb.model.clone_from(&self.meshed);
         }
@@ -571,7 +623,7 @@ impl Soma {
                 pz - (r[2][0] * ox + r[2][1] * oy + r[2][2] * oz),
             ];
             let turned = rigid::rotation_from_quat([w, x, y, z]);
-            self.origin[i] = origin;
+            self.set_origin(i, origin);
             // NaN (never written) compares as moved.
             let far = |a: &[f64; 3], b: &[f64; 3], limit: f64| {
                 let d = (a[0] - b[0])
@@ -688,30 +740,24 @@ impl Soma {
                 self.floor_held[i] = true;
             }
         }
-        for f in 0..self.found.len() {
-            let i = self.found[f];
-            if self.floor_held[i] {
-                continue;
-            }
-            // Standing on another body is held up too.
-            let (mut below, above) = self.world_box(i);
-            let lo_y = below[1];
-            below[1] -= 2.0;
-            let beneath = (0..n).find(|&o| {
-                if !(self.solid[o] && !self.inactive[o] && self.physics_enabled[o]) || o == i {
-                    return false;
-                }
-                let (lo, hi) = self.world_box(o);
-                (0..3).all(|k| lo[k] <= above[k] && hi[k] >= below[k]) && hi[1] <= lo_y + 2.0
-            });
-            match beneath {
-                Some(o) => self.support[i] = o as i64,
-                None => {
-                    self.rows.awake[i] = true;
-                    self.quiet[i] = false;
-                }
-            }
-        }
+        // Standing on another body is held up too.
+        let (lo, hi): (Vec<_>, Vec<_>) = (0..n).map(|o| self.world_box(o)).unzip();
+        let mut beneath = std::mem::take(&mut self.beneath);
+        beneath.asks.clear();
+        let asks = self.found.iter().filter(|&&i| !self.floor_held[i]);
+        beneath.asks.extend(asks.map(|&row| Ask {
+            row,
+            axis: 1,
+            up: true,
+        }));
+        // (By these boxes, not those kept for the queries.)
+        let kept = (
+            std::mem::replace(&mut self.boxes_lo, lo),
+            std::mem::replace(&mut self.boxes_hi, hi),
+        );
+        self.rest_or_wake(&mut beneath);
+        (self.boxes_lo, self.boxes_hi) = kept;
+        self.beneath = beneath;
     }
 }
 
@@ -742,6 +788,84 @@ mod tests {
             tier: TIER_NEAR,
             mesh: None,
             faces: None,
+        }
+    }
+
+    /// The loops a tick goes over every body with, and what a list would
+    /// cost instead: a scan of a flag, against keeping the set ones in a
+    /// sorted list where one is set and one cleared a tick; and the search
+    /// for what is near the player, against one over boxes sorted by x.
+    /// `cargo test --release -p fio-physics --lib -- --ignored --nocapture
+    /// loops_over`.
+    #[test]
+    #[ignore]
+    fn loops_over_every_body_timed() {
+        use std::hint::black_box;
+        let time = |f: &mut dyn FnMut()| {
+            let mut v: Vec<f64> = (0..41)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    (0..200).for_each(|_| f());
+                    t.elapsed().as_secs_f64() * 1e9 / 200.0
+                })
+                .collect();
+            v.sort_by(f64::total_cmp);
+            v[20]
+        };
+        println!("bodies | scan  scan, first out  list kept (20 set) | near player  by sorted x | boxes again");
+        for n in [100usize, 1000, 5000] {
+            let mut s = Soma::new();
+            let side = (n as f64).sqrt().ceil() as usize;
+            for k in 0..n {
+                let at = [(k % side) as f64 * 32.0, 8.0, (k / side) as f64 * 32.0];
+                s.register(&desc(at, [8.0; 3]));
+            }
+            let flags = s.rows.awake.clone();
+            let scan = time(&mut || {
+                black_box(any_set(black_box(&flags)));
+            });
+            let out = time(&mut || {
+                black_box(black_box(&flags).iter().any(|&f| f));
+            });
+            let mut list: Vec<usize> = (0..20).map(|k| k * n / 20).collect();
+            let mut at = 1;
+            let kept = time(&mut || {
+                at = (at * 7 + 3) % n;
+                if let Err(k) = list.binary_search(&at) {
+                    list.insert(k, at);
+                    let gone = list[(k + 7) % list.len()];
+                    let k = list.binary_search(&gone).unwrap_or(0);
+                    list.remove(k);
+                }
+                black_box(&list);
+            });
+            let mid = side as f64 * 16.0;
+            let (lo, hi) = (
+                [mid - 80.0, 0.0, mid - 80.0],
+                [mid + 80.0, 60.0, mid + 80.0],
+            );
+            let mut found = Vec::new();
+            s.rows_in_box(lo, hi, &mut found);
+            let near = time(&mut || s.rows_in_box(lo, hi, &mut found));
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by(|&a, &b| s.boxes_lo[a][0].total_cmp(&s.boxes_lo[b][0]));
+            let start: Vec<f64> = order.iter().map(|&r| s.boxes_lo[r][0]).collect();
+            let mut got = Vec::new();
+            let sorted = time(&mut || {
+                got.clear();
+                let from = start.partition_point(|&x| x < lo[0] - 16.0);
+                let to = start.partition_point(|&x| x <= hi[0]);
+                got.extend(order[from..to].iter().copied().filter(|&r| {
+                    (0..3).all(|k| s.boxes_lo[r][k] <= hi[k] && s.boxes_hi[r][k] >= lo[k])
+                }));
+                got.sort_unstable();
+            });
+            assert_eq!(got, found);
+            let boxes = time(&mut || {
+                s.forget_boxes();
+                s.world_boxes();
+            });
+            println!("{n:>6} | {scan:>5.0} {out:>12.0} {kept:>16.0} ns | {near:>8.0} {sorted:>8.0} ns | {boxes:>8.0} ns");
         }
     }
 

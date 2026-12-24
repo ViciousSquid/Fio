@@ -22,6 +22,7 @@ use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
 use fio_sim::play_camera::Body;
+use fio_world::change_log::ChangeLog;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
@@ -235,6 +236,9 @@ struct Item {
     /// A brush whose drawn faces are all nodraw: Filter > Nodraw hides it
     /// everywhere (it has nothing else to show).
     all_nodraw: bool,
+    /// Made while it was parked, without what only the 3D view shows of it
+    /// (`tris`, `caster`): derived again when it is switched on.
+    flat: bool,
     /// The object's UUID (a visgroup holds these) and where it is: a
     /// brush's derived bounds, an entity's position twice (the cordon).
     id: Box<str>,
@@ -398,12 +402,25 @@ enum Key {
     Thing(u32),
 }
 
+/// The versions the pickups' lights were last taken at: the entities' lights,
+/// the entity table (where each is asked whether it is hidden), the Effects',
+/// the armed projectiles' and the emissive brushes'.
+#[derive(Clone, PartialEq)]
+struct PickupSeen {
+    things: u64,
+    asked: Option<u64>,
+    effects: u64,
+    rockets: u64,
+    aux: u64,
+}
+
 pub struct Scene {
     brush_cursor: Option<Cursor>,
     thing_cursor: Option<Cursor>,
     brushes: Vec<Option<Item>>,
     things: Vec<Option<Item>>,
     selected: HashSet<ObjectRef>,
+    selected_version: u64,
     pub pools: Pools,
     /// Bumped whenever any pool changes: a view whose camera and this are
     /// unchanged is not drawn again.
@@ -432,19 +449,21 @@ pub struct Scene {
     /// set changes (the editor's picking copies it then, not per frame).
     pub filtered: HashSet<ObjectRef>,
     pub filtered_version: u64,
-    /// The versions of it and of the entity table that the sprites and models
-    /// last took.
+    /// The versions of it and of the entity table's rows that the sprites and
+    /// models last took.
     left_out_seen: (u64, u64),
     /// The same for the decals.
     placed_seen: u64,
-    /// Each thing slot's point light (`light_color`, `light_params` and
-    /// position) when it is an enabled Light; journalled by
-    /// `lights_version`, so the renderer packs them only on a change.
-    pub lights: Vec<Option<LightRow>>,
+    /// The entities' lights that are lit (`light_color`, `light_params` and
+    /// position, and their shadows); `lights_version` moves when one changes,
+    /// so the renderer packs them only then.
+    pub lights: crate::light_table::LightTable,
     pub lights_version: u64,
-    /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
-    /// lit light that casts shadows; journalled with `lights_version`.
-    pub light_shadows: Vec<Option<[f32; 3]>>,
+    /// The brush slots whose shadow caster ([`Scene::shadow_caster`]) changed,
+    /// and a version that moves when one that stands still did
+    /// ([`Scene::standing_shadow_casters`]).
+    pub caster_changes: ChangeLog<u32>,
+    pub standing_version: u64,
     /// The emissive brushes' and screens' lights, after all the others.
     pub aux_lights: crate::aux_lights::AuxLights,
     /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
@@ -466,11 +485,9 @@ pub struct Scene {
     /// writes the World, so it is journalled like an edit).
     pub entities: fio_sim::entity_table::EntityTable,
     pub sprites: crate::sprites::Sprites,
-    /// The lights the weapon pickups are lit by, the key they were gathered
-    /// under and a version bumped with it.
-    pickup_lights: Vec<crate::sprites::PickupLight>,
-    pickup_lights_key: Option<(u64, u64, (u64, u64), Option<u64>)>,
-    pickup_lights_version: u64,
+    /// The lights the pickups are lit by, and what they were last taken at.
+    pickup_lights: crate::pickup_lights::PickupLights,
+    pickup_lights_seen: Option<PickupSeen>,
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
     pub models: Option<crate::models::Models>,
@@ -509,6 +526,11 @@ pub struct Scene {
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
     things_full: bool,
+    /// [`Scene::ask`] has asked for the brushes' pictures and read the things
+    /// for the first `sync`.
+    asked: bool,
+    /// Told of every picture and model that comes, from [`Scene::ask`] on.
+    heard: Option<std::sync::mpsc::Receiver<()>>,
     /// Whether the table was last refreshed for Play.
     entities_play: Option<bool>,
     /// The finish the 3D view is drawn with (the map's HD look, or in Play
@@ -532,15 +554,16 @@ pub struct Scene {
     pub see_through: crate::see_through::SeeThrough,
     /// The light the water casts ([`Scene::sync_caustics`]).
     pub caustics: crate::water_caustics::Caustics,
-    /// The clock a procedural sky's clouds drift by.
+    /// The clock the clouds drift by: Play's, 0 in the editor.
     pub sky_time: f64,
-    /// The reflection probes, where they are now, and the entities' version
-    /// they were read at.
+    /// The reflection probes, where they are now, their rows of the entity
+    /// table and the version of those they were found at.
     pub probes: Vec<crate::water_joins::Probe>,
+    probe_rows: Vec<u32>,
     probes_seen: Option<u64>,
     /// Moves when every object is made anew (a map came).
     pub epoch: u64,
-    /// `(see_through.version, filtered_version)` it was worked out at.
+    /// The water's version and `filtered_version` it was worked out at.
     caustics_seen: Option<(u64, u64)>,
     /// The trigger, gravity and clip volumes the editor shows.
     pub tools: crate::brush_shapes::Tools,
@@ -597,6 +620,7 @@ impl Scene {
             brushes: Vec::new(),
             things: Vec::new(),
             selected: HashSet::new(),
+            selected_version: 0,
             pools: Pools::new(),
             generation: 0,
             rebuilt_last: 0,
@@ -616,9 +640,10 @@ impl Scene {
             left_out_seen: (0, 0),
             placed_seen: 0,
             textures: None,
-            lights: Vec::new(),
+            lights: Default::default(),
             lights_version: 0,
-            light_shadows: Vec::new(),
+            caster_changes: ChangeLog::default(),
+            standing_version: 0,
             aux_lights: Default::default(),
             cookies: Vec::new(),
             effects: Default::default(),
@@ -626,9 +651,8 @@ impl Scene {
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
-            pickup_lights: Vec::new(),
-            pickup_lights_key: None,
-            pickup_lights_version: 0,
+            pickup_lights: Default::default(),
+            pickup_lights_seen: None,
             models: None,
             terrain: Default::default(),
             objects_version: 0,
@@ -647,6 +671,8 @@ impl Scene {
             no_reflections: false,
             thing_changes: Vec::new(),
             things_full: true,
+            asked: false,
+            heard: None,
             entities_play: None,
             look: Default::default(),
             look_version: 0,
@@ -658,6 +684,7 @@ impl Scene {
             caustics: Default::default(),
             sky_time: 0.0,
             probes: Vec::new(),
+            probe_rows: Vec::new(),
             probes_seen: None,
             epoch: 0,
             caustics_seen: None,
@@ -683,6 +710,8 @@ impl Scene {
         static SCENES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
+        self.caster_changes.count_from(at);
+        self.see_through.versions = [at; 3];
         self.sprites.count_from(at);
         let (fx, placed, aux, marks) = (
             &mut self.effects,
@@ -694,7 +723,7 @@ impl Scene {
             &mut self.generation,
             &mut self.filtered_version,
             &mut self.lights_version,
-            &mut self.pickup_lights_version,
+            &mut self.standing_version,
             &mut self.objects_version,
             &mut self.portals_version,
             &mut self.look_version,
@@ -861,6 +890,8 @@ impl Scene {
             }
         }
         if flipped {
+            self.caster_changes.all();
+            self.standing_version += 1;
             self.filtered_version += 1;
             self.generation += 1;
         }
@@ -869,7 +900,8 @@ impl Scene {
     /// The lights of the water shown now; called before the lights are
     /// packed. Nothing where no water changed.
     pub fn sync_caustics(&mut self) {
-        let key = (self.see_through.version, self.filtered_version);
+        let water = self.see_through.versions[crate::see_through::Kind::Water as usize];
+        let key = (water, self.filtered_version);
         if self.caustics_seen == Some(key) {
             return;
         }
@@ -958,7 +990,8 @@ impl Scene {
             );
         }
         if rebuild {
-            self.things_full = true;
+            // (What `ask` read a moment ago is not read again.)
+            self.things_full = !self.asked;
         } else {
             self.thing_changes
                 .extend(touched.iter().filter_map(|(k, _)| match k {
@@ -983,6 +1016,7 @@ impl Scene {
                 });
             }
             self.selected = now;
+            self.selected_version += 1;
         }
         if touched.is_empty() {
             return false;
@@ -1044,6 +1078,7 @@ impl Scene {
             }
         }
         self.rebuilt_total += self.rebuilt_last;
+        self.caster_changes.trim(0);
         self.tidy();
         self.recount();
         self.generation += 1;
@@ -1059,6 +1094,102 @@ impl Scene {
             .count();
     }
 
+    /// Every texture the brushes name, decoded together on every core. While
+    /// a map opens, those only parked brushes have wait.
+    fn ask_brush_pictures(&mut self, world: &World) {
+        let Some(t) = self.textures.as_mut() else {
+            return;
+        };
+        let b = &world.brushes;
+        let names: Vec<(String, bool)> = (0..b.len())
+            .filter(|&r| fio_geometry::faces::is_textured(&b.records[r]))
+            .flat_map(|r| {
+                let now = !t.shown_first || !b.is_parked(r);
+                let names = fio_geometry::faces::face_textures(&b.records[r]);
+                names.into_iter().map(move |n| (n, now))
+            })
+            .collect();
+        let now = names.iter().filter(|n| n.1).map(|n| n.0.as_str());
+        let now: HashSet<&str> = now.collect();
+        t.preload_some_now(names.iter().map(|n| n.0.as_str()), |n| now.contains(n));
+    }
+
+    /// Of a scene that has shown nothing yet: start loading what it will want
+    /// of `world`, before the work of building it ([`Scene::sync`], the next
+    /// thing asked of it). What `world` shows now comes first, the rest at
+    /// [`Scene::load_rest`].
+    pub fn ask(&mut self, world: &World, eye: [f64; 3]) {
+        let (wake, heard) = std::sync::mpsc::channel();
+        self.heard = Some(heard);
+        if let Some(t) = self.textures.as_mut() {
+            (t.shown_first, t.wake) = (true, Some(wake.clone()));
+        }
+        if let Some(m) = self.models.as_mut() {
+            (m.shown_first, m.cache.wake) = (true, Some(wake));
+        }
+        self.ask_brush_pictures(world);
+        self.sync_entities(world, None, eye);
+        self.asked = true;
+    }
+
+    /// The map is on the screen: load what waited for that, and with
+    /// `precache` what Play will want at any moment.
+    pub fn load_rest(&mut self, world: &World, precache: bool) {
+        // The models first: they have pictures of their own to ask for, which
+        // then load among the others and not after them.
+        if let Some(m) = self.models.as_mut() {
+            m.shown_first = false;
+            m.cache.load_rest();
+        }
+        if precache {
+            self.precache(world);
+        }
+        self.heard = None;
+        if let Some(t) = self.textures.as_mut() {
+            (t.shown_first, t.wake) = (false, None);
+            t.load_rest();
+        }
+    }
+
+    /// Until every picture and model asked for is here, or `longest` has
+    /// gone by: take what has come (a model asks for its own pictures then),
+    /// `say` what is still on its way, and sleep until more comes.
+    pub fn wait_for_loads(
+        &mut self,
+        world: &World,
+        eye: [f64; 3],
+        longest: std::time::Duration,
+        mut say: impl FnMut(&str, f32),
+    ) {
+        use std::sync::mpsc::RecvTimeoutError::Disconnected;
+        use std::time::Duration;
+        let began = std::time::Instant::now();
+        loop {
+            // (Emptied first: what comes from here on is told again.)
+            while self.heard.as_ref().is_some_and(|h| h.try_recv().is_ok()) {}
+            self.sync_entities(world, None, eye);
+            if let Some(t) = self.textures.as_mut() {
+                t.poll();
+            }
+            let Some((what, part)) = self.waiting() else {
+                return;
+            };
+            if began.elapsed() >= longest {
+                return;
+            }
+            say(&what, part);
+            let told =
+                |h: &std::sync::mpsc::Receiver<()>| h.recv_timeout(Duration::from_millis(100));
+            if self
+                .heard
+                .as_ref()
+                .is_none_or(|h| told(h) == Err(Disconnected))
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
         self.epoch += 1;
         self.posed.clear();
@@ -1067,22 +1198,15 @@ impl Scene {
         self.things.clear();
         self.pools.clear();
         self.selected = selection.iter().copied().collect();
+        self.selected_version += 1;
         self.bounds = ([f64::MAX; 3], [f64::MIN; 3]);
         if !self.filtered.is_empty() {
             self.filtered.clear();
             self.filtered_version += 1;
         }
-        // Every texture the brushes name, decoded together on every core
-        // before the brushes are built (they then only look them up).
-        if let Some(t) = self.textures.as_mut() {
-            let names: Vec<String> = world
-                .brushes
-                .records
-                .iter()
-                .filter(|r| fio_geometry::faces::is_textured(r))
-                .flat_map(fio_geometry::faces::face_textures)
-                .collect();
-            t.preload(names.iter().map(String::as_str));
+        // Before the brushes are built (they then only look them up).
+        if !std::mem::take(&mut self.asked) {
+            self.ask_brush_pictures(world);
         }
         // Every brush's mesh and 2D outlines are derived on every core, each
         // from its own record (textures are looked up: all loaded above),
@@ -1112,6 +1236,8 @@ impl Scene {
         }
         self.rebuilt_total += self.rebuilt_last;
         self.recount();
+        self.caster_changes.all();
+        self.standing_version += 1;
     }
 
     /// The items of the brushes in `rows`, each derived from its own record,
@@ -1142,6 +1268,7 @@ impl Scene {
                 texf,
                 seam,
                 solid,
+                editing && world.brushes.is_parked(row),
             );
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
@@ -1174,11 +1301,14 @@ impl Scene {
             world.brushes.revision[row],
             drawn_flags(world, row, self.editing),
         ));
-        if it.made_of == now {
+        // One made without its 3D part will do while it is parked.
+        let parked = self.editing && world.brushes.is_parked(row);
+        let right = |it: &Item| it.made_of == now && (parked || !it.flat);
+        if right(it) {
             return Some(Held::Drawn);
         }
         let shown = it.shown.as_ref()?;
-        (shown.made_of == now).then_some(Held::Shown)
+        right(shown).then_some(Held::Shown)
     }
 
     /// Re-derive one object (or drop it when its slot is free) and write
@@ -1188,8 +1318,28 @@ impl Scene {
     }
 
     /// `update`, with the brush's item already derived (`rebuild_all`
-    /// derives them on every core).
+    /// derives them on every core), noting whether its shadow caster is
+    /// another now.
     fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
+        let Key::Brush(slot) = k else {
+            return self.update_item(world, k, geometry, pre);
+        };
+        let casters =
+            |s: &Scene| [s.shadow_caster(slot), s.standing_caster(slot)].map(|c| c.cloned());
+        let was = casters(self);
+        self.update_item(world, k, geometry, pre);
+        let now = casters(self);
+        let same = |i: usize| match (&was[i], &now[i]) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if !same(0) {
+            self.caster_changes.note(slot);
+        }
+        self.standing_version += u64::from(!same(1));
+    }
+
+    fn update_item(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
         let live = match k {
             Key::Brush(s) => world
                 .brushes
@@ -1232,21 +1382,13 @@ impl Scene {
                     }
                 }
             }
-            let s = s as usize;
-            if self.lights.len() <= s {
-                self.lights.resize(s + 1, None);
-            }
             let sh = l
                 .and(live)
                 .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
-            if self.light_shadows.len() <= s {
-                self.light_shadows.resize(s + 1, None);
-            }
-            if self.lights[s] != l || self.light_shadows[s] != sh {
-                self.lights[s] = l;
-                self.light_shadows[s] = sh;
+            if self.lights.set(s, l.map(|l| (l, sh))) {
                 self.lights_version += 1;
             }
+            let s = s as usize;
             // A PlayerStart changed, came or went: the map's look may have.
             let start = live.is_some_and(|(row, _)| &*world.things.kind[row] == "playerstart");
             if self.start_slots.len() <= s {
@@ -1329,6 +1471,7 @@ impl Scene {
                         tex,
                         seam,
                         self.display == crate::brush_shapes::Display::SolidLit,
+                        parked,
                     );
                     it.group = crate::filters::brush_group(rec);
                     it
@@ -1565,71 +1708,34 @@ impl Scene {
             self.placed_seen = self.filtered_version;
             self.placed.note_changes(None);
         }
-        let (selected, filtered) = (&self.selected, &self.filtered);
+        let filtered = &self.filtered;
         self.placed.sync(
             world,
             play,
-            |o| selected.contains(&o),
+            (&self.selected, self.selected_version),
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
+        self.sync_probes(world);
         self.things_full = false;
         self.thing_changes.clear();
-        self.sync_probes(world);
         self.entities_play = Some(play);
         let picked_slot = match picked {
             Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
             _ => None,
         };
+        self.sync_pickup_lights(world, play);
         let textures = &mut self.textures;
         if let Some(t) = textures.as_mut() {
             let images = self.sprites.pending_images(&self.entities);
             if !images.is_empty() {
-                t.preload_paths(images.iter().map(String::as_str));
+                let shown = t
+                    .shown_first
+                    .then(|| crate::sprites::Sprites::shown_images(&self.entities));
+                t.preload_paths_some_now(images.iter().map(String::as_str), |p| {
+                    shown.as_ref().is_none_or(|s| s.contains(p))
+                });
             }
-        }
-        // The weapon pickups' lights (`light_slots`: the entities' lights,
-        // less the hidden ones in Play, the Effects' and the armed
-        // projectiles'), gathered again only when one may have changed.
-        let key = (
-            self.lights_version,
-            self.effects.lights_version,
-            (self.sprites.rocket_lights_version, self.aux_lights.version),
-            if play {
-                Some(self.entities.version())
-            } else {
-                None
-            },
-        );
-        if self.pickup_lights_key != Some(key) {
-            self.pickup_lights_key = Some(key);
-            self.pickup_lights_version += 1;
-            let things = &world.things;
-            let hidden = |slot: usize| {
-                play && things
-                    .slot_row(slot as u32)
-                    .is_some_and(|r| things.hidden(r))
-            };
-            let mut fx = self.effects.lights.iter().peekable();
-            let mut lights = Vec::new();
-            for (slot, l) in self.lights.iter().enumerate() {
-                while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
-                    lights.push(crate::sprites::PickupLight::of_row(r, false));
-                }
-                if let Some(l) = l.as_ref().filter(|_| !hidden(slot)) {
-                    let shadows = self.light_shadows.get(slot).is_some_and(Option::is_some);
-                    lights.push(crate::sprites::PickupLight::of_row(l, shadows));
-                }
-            }
-            lights.extend(fx.map(|(_, r)| crate::sprites::PickupLight::of_row(r, false)));
-            lights.extend(
-                self.sprites
-                    .rocket_lights
-                    .iter()
-                    .chain(&self.aux_lights.rows)
-                    .map(|r| crate::sprites::PickupLight::of_row(r, false)),
-            );
-            self.pickup_lights = lights;
         }
         let sight = session.map(|s| {
             move |a: [f64; 3], b: [f64; 3]| {
@@ -1638,10 +1744,8 @@ impl Scene {
             }
         });
         let frame = crate::sprites::PickupFrame {
-            world,
             clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
             lights: &self.pickup_lights,
-            lights_key: self.pickup_lights_version,
             sight: sight
                 .as_ref()
                 .map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
@@ -1716,7 +1820,7 @@ impl Scene {
         }
         self.sprites.set_views(&views, now, textures.as_mut());
         // (By row, which another object's going changes.)
-        let key = (self.filtered_version, self.entities.version());
+        let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
             let row = |o: &ObjectRef| {
@@ -1760,26 +1864,119 @@ impl Scene {
         sprites
     }
 
-    /// The ReflectionProbes (`_probe_slots`), read again when the entities
-    /// changed; `get_radius`.
-    fn sync_probes(&mut self, world: &World) {
-        let t = &self.entities;
-        if self.probes_seen == Some(t.version()) {
+    /// The lights the pickups are lit by (`light_slots`: the entities'
+    /// lights, less the hidden ones in Play, the Effects', the armed
+    /// projectiles' and the emissive brushes'): those that changed.
+    fn sync_pickup_lights(&mut self, world: &World, play: bool) {
+        let things = &world.things;
+        let to = &mut self.pickup_lights;
+        let of = |l: &crate::light_table::Light| {
+            crate::sprites::PickupLight::of_row(&l.row, l.shadow.is_some())
+        };
+        // (Where the scene leaves the hidden lights out itself, that one was
+        // hidden is news of the lights'. Else each is asked.)
+        let ask = play && !self.hidden_out;
+        let seen = std::mem::replace(
+            &mut self.pickup_lights_seen,
+            Some(PickupSeen {
+                things: self.lights.changes.version(),
+                asked: ask.then(|| self.entities.version()),
+                effects: self.effects.lights_version,
+                rockets: self.sprites.rocket_lights_version,
+                aux: self.aux_lights.version,
+            }),
+        );
+        let now = self.pickup_lights_seen.as_ref().expect("just set");
+        if seen.as_ref() == Some(now) {
             return;
         }
-        self.probes_seen = Some(t.version());
-        self.probes.clear();
-        for slot in
-            (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0)
-        {
-            let radius = world.things.slot_row(slot as u32).and_then(|r| {
-                let v = world.things.props[r].get("radius")?;
-                v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
-            });
-            self.probes.push(crate::water_joins::Probe {
-                pos: t.pos(slot),
+        let changes = seen
+            .as_ref()
+            .filter(|s| s.asked.is_none() && !ask)
+            .and_then(|s| self.lights.changes.since(s.things));
+        let all = changes.is_none();
+        match changes {
+            Some(slots) => {
+                for &slot in slots {
+                    to.set_thing(slot, self.lights.get(slot).map(of));
+                }
+            }
+            None => {
+                to.clear();
+                for l in self.lights.iter() {
+                    let hidden = ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r));
+                    if !hidden {
+                        to.set_thing(l.slot, Some(of(l)));
+                    }
+                }
+            }
+        }
+        let same = |f: fn(&PickupSeen) -> u64| !all && seen.as_ref().map(f) == Some(f(now));
+        if !same(|s| s.effects) {
+            to.set_effects(&self.effects.lights);
+        }
+        if !same(|s| s.rockets) {
+            to.set_rockets(&self.sprites.rocket_lights);
+        }
+        if !same(|s| s.aux) {
+            to.set_aux(&self.aux_lights.ids, &self.aux_lights.rows);
+        }
+    }
+
+    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the things
+    /// journal named, or all when things came or went.
+    fn sync_probes(&mut self, world: &World) {
+        let t = &self.entities;
+        let things = &world.things;
+        let read = |row: usize| {
+            if t.class_bits(row) & fio_sim::entity_rows::ENT_PROBE == 0 {
+                return None;
+            }
+            let radius = things.props[row]
+                .get("radius")
+                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
+            Some(crate::water_joins::Probe {
+                pos: t.pos(row),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
-            });
+            })
+        };
+        let rows_version = t.rows_version();
+        if self.things_full || self.probes_seen != Some(rows_version) {
+            self.probes_seen = Some(rows_version);
+            let found = (0..t.count()).filter_map(|r| Some((r as u32, read(r)?)));
+            (self.probe_rows, self.probes) = found.unzip();
+            return;
+        }
+        for &slot in &self.thing_changes {
+            let Some(row) = things.slot_row(slot) else {
+                continue;
+            };
+            let at = self.probe_rows.binary_search(&(row as u32));
+            match (at, read(row)) {
+                (Ok(i), Some(p)) => self.probes[i] = p,
+                (Ok(i), None) => {
+                    self.probe_rows.remove(i);
+                    self.probes.remove(i);
+                }
+                (Err(i), Some(p)) => {
+                    self.probe_rows.insert(i, row as u32);
+                    self.probes.insert(i, p);
+                }
+                (Err(_), None) => {}
+            }
+        }
+    }
+
+    /// Whether models are still on their way.
+    pub fn models_coming(&self) -> bool {
+        self.models.as_ref().is_some_and(|m| m.cache.loading())
+    }
+
+    /// Between two frames: the models that have come ask for their pictures.
+    /// (They are drawn from the next `sync_entities`.)
+    pub fn take_models(&mut self) {
+        if let Some(m) = self.models.as_mut() {
+            m.take(&self.entities, self.textures.as_mut());
         }
     }
 
@@ -1921,6 +2118,7 @@ impl Scene {
                 if self.posed.remove(&slot) {
                     // Back where it was authored.
                     it.posed_caster = None;
+                    self.caster_changes.note(slot);
                     self.pools.write(it);
                     wrote = true;
                 }
@@ -1953,6 +2151,7 @@ impl Scene {
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             it.posed_at = Some(rt);
+            self.caster_changes.note(slot);
             self.posed.insert(slot);
             wrote = true;
         }
@@ -1965,11 +2164,15 @@ impl Scene {
 
     /// The sky the 3D view draws this frame: the map's panorama (read again
     /// only when a PlayerStart changed), or in Play its sky cycle's, faded
-    /// as Python fades it. Call after [`Scene::sync`].
+    /// as Python fades it. Call after [`Scene::sync_look`].
     pub fn sync_sky(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         if self.sky_map.0 != Some(self.starts_version) {
             self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
         }
+        self.sky_time = session.map_or(0.0, |s| s.render_clock());
+        self.sky.noise.want(self.look.clouds.is_some());
+        // Over a picture the clouds need to know where it is sky.
+        self.sky.panoramas.measure = self.look.clouds.is_some_and(|c| c.set);
         self.sky.sync(world, session, &self.sky_map.1);
     }
 
@@ -2002,16 +2205,16 @@ impl Scene {
     pub fn shadow_casters(
         &self,
     ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
-        self.brushes.iter().enumerate().filter_map(|(slot, it)| {
-            let it = it.as_ref()?;
-            if it.filtered || it.parked {
-                return None;
-            }
-            Some((
-                slot as u32,
-                it.posed_caster.as_ref().or(it.caster.as_ref())?,
-            ))
-        })
+        (0..self.brushes.len() as u32).filter_map(|slot| Some((slot, self.shadow_caster(slot)?)))
+    }
+
+    /// The one of the brush in `slot`, if it casts.
+    pub fn shadow_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        if it.filtered || it.parked {
+            return None;
+        }
+        it.posed_caster.as_ref().or(it.caster.as_ref())
     }
 
     /// [`Scene::shadow_casters`] that Play never moves (`_env_split_casters`'
@@ -2019,13 +2222,15 @@ impl Scene {
     pub fn standing_shadow_casters(
         &self,
     ) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
-        self.brushes.iter().filter_map(|it| {
-            let it = it.as_ref()?;
-            if it.filtered || it.parked || it.home.is_some() {
-                return None;
-            }
-            it.caster.as_ref()
-        })
+        (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
+    }
+
+    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        if it.filtered || it.parked || it.home.is_some() {
+            return None;
+        }
+        it.caster.as_ref()
     }
 
     /// [`Pools::stats`], then what the objects themselves keep to write the
@@ -2407,6 +2612,7 @@ fn empty_item() -> Item {
         filtered: false,
         parked: false,
         all_nodraw: false,
+        flat: false,
         mirror: None,
         id: Box::from(""),
         lo: [0.0; 3],
@@ -2426,6 +2632,33 @@ fn empty_item() -> Item {
     }
 }
 
+/// The solved shape of a brush whose 3D part can wait until it is switched
+/// on, and into `bounds` the box that part would have given it. `None`: a
+/// curve, or one with a face that is not simply drawn (a tool's texture says
+/// how the 2D views show it, and which corners count).
+fn flat_shape(
+    rec: &Map,
+    bounds: &mut ([f64; 3], [f64; 3]),
+) -> Option<std::sync::Arc<fio_geometry::convex::ConvexGeometry>> {
+    use fio_geometry::faces;
+    let tool = |n: &String| faces::is_tool_texture(n) || faces::texture_stem(n) == "caulk";
+    if brush::is_curve(rec) || faces::face_textures(rec).iter().any(tool) {
+        return None;
+    }
+    let shape = brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())?;
+    for face in shape.faces().filter(|f| f.indices.len() >= 3) {
+        for &i in face.indices {
+            let v = shape.mesh.verts[i as usize];
+            for (a, v) in [v.x, v.y, v.z].into_iter().enumerate() {
+                // (The vertices drawn are of single precision.)
+                bounds.0[a] = bounds.0[a].min(f64::from(v as f32));
+                bounds.1[a] = bounds.1[a].max(f64::from(v as f32));
+            }
+        }
+    }
+    Some(shape)
+}
+
 fn derive_brush(
     rec: &Map,
     flags: u16,
@@ -2433,17 +2666,26 @@ fn derive_brush(
     tex: Option<crate::mapview::TextureOf>,
     seam: Option<&fio_geometry::patch_mesh::Seam>,
     solid: bool,
+    parked: bool,
 ) -> Item {
     let mut it = empty_item();
     let shown = crate::mapview::brush_drawn(rec, flags);
+    let flat = (parked && shown && !solid)
+        .then(|| flat_shape(rec, bounds))
+        .flatten();
+    it.flat = flat.is_some();
+    let shown = shown && !it.flat;
     let curve = if shown {
         crate::curve_mesh::mesh(rec, seam)
     } else {
         None
     };
-    it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
+    if shown {
+        it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
+    }
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     let drawn = match &curve {
+        _ if !shown && !solid => false,
         Some(m) => {
             crate::curve_mesh::emit(rec, m, &mut local, &mut idx, if solid { None } else { tex })
         }
@@ -2506,7 +2748,7 @@ fn derive_brush(
         })
     });
     let shape = if brush::brush_has_geometry(rec) {
-        brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())
+        flat.or_else(|| brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid()))
     } else {
         None
     };

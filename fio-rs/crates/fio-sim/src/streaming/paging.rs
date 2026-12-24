@@ -42,8 +42,8 @@ use std::sync::atomic::Ordering;
 use fio_json::{Key, Map, Value};
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::{FastMap, FastSet};
-use fio_world::spatial::{cells_within, Cell};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::spatial::{cells_in, cells_within, Cell};
+use fio_world::{ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
 use super::{Cells, Filing, Players, NONE};
@@ -142,8 +142,6 @@ pub(crate) struct Paging {
     lights_stay: bool,
     brushes: Vec<State>,
     things: Vec<State>,
-    /// How many of the wanted cells each brush is filed in, by slot.
-    brush_want: Vec<u16>,
     /// The cells whose objects are kept or brought to memory.
     wanted: FastSet<Cell>,
     near: f64,
@@ -156,8 +154,8 @@ pub(crate) struct Paging {
     arrived: FastMap<ObjectRef, Paged>,
     /// Objects away that differ from how they were authored.
     changed: FastSet<ObjectRef>,
-    /// The monsters taken out or brought back since the AI was last told.
-    monsters: Vec<(Handle, Map)>,
+    /// Monsters were taken out or brought back since the AI was last told.
+    monsters: bool,
     notices: Vec<String>,
     /// The disk refused: everything comes back and stays.
     failed: bool,
@@ -170,6 +168,9 @@ struct Names {
     words: FastSet<Box<str>>,
     /// Strings of more than one word, for names that have spaces.
     phrases: Vec<Box<str>>,
+    /// The names with spaces that were asked for: how many of the phrases
+    /// have been looked through for it, or that one of them has it.
+    asked: FastMap<Box<str>, Option<usize>>,
 }
 
 fn is_word(c: char) -> bool {
@@ -193,10 +194,26 @@ impl Names {
         self.phrases.push(s.into());
     }
 
-    fn holds(&self, name: &str) -> bool {
-        !name.is_empty()
-            && (self.words.contains(name)
-                || name.contains(|c| !is_word(c)) && self.phrases.iter().any(|p| p.contains(name)))
+    /// Each phrase is looked through once for a name, however often it is
+    /// asked for: they only ever get more.
+    fn holds(&mut self, name: &str) -> bool {
+        if name.is_empty() || self.words.contains(name) {
+            return !name.is_empty();
+        }
+        if !name.contains(|c| !is_word(c)) {
+            return false;
+        }
+        let looked = match self.asked.get(name) {
+            Some(None) => return true,
+            Some(Some(n)) => *n,
+            None => 0,
+        };
+        let all = self.phrases.len();
+        let found = self.phrases[looked..].iter().any(|p| p.contains(name));
+        if found || looked < all || looked == 0 {
+            self.asked.insert(name.into(), (!found).then_some(all));
+        }
+        found
     }
 }
 
@@ -378,7 +395,6 @@ impl Paging {
             lights_stay: false,
             brushes: vec![State::default(); cells.brush_handles.len()],
             things: vec![State::default(); cells.thing_handles.len()],
-            brush_want: vec![0; cells.brush_handles.len()],
             wanted: FastSet::default(),
             near: 0.0,
             far: 0.0,
@@ -387,7 +403,7 @@ impl Paging {
             queue: VecDeque::new(),
             arrived: FastMap::default(),
             changed: FastSet::default(),
-            monsters: Vec::new(),
+            monsters: false,
             notices: Vec::new(),
             failed: false,
             counts: PagingCounts::default(),
@@ -491,7 +507,17 @@ impl Paging {
     /// Whether some wanted cell holds `o`.
     fn is_wanted(&self, cells: &Cells, o: ObjectRef) -> bool {
         match o {
-            ObjectRef::Brush(h) => self.brush_want.get(h.slot as usize).is_none_or(|&n| n > 0),
+            ObjectRef::Brush(h) => match cells.brush_range.get(h.slot as usize) {
+                Some(&range) => {
+                    let (x0, z0, x1, z1) = range;
+                    let many = (x1 - x0 + 1).saturating_mul(z1 - z0 + 1);
+                    match many > self.wanted.len() as i64 {
+                        true => self.wanted.iter().any(|&c| super::in_range(range, c)),
+                        false => cells_in(range).any(|c| self.wanted.contains(&c)),
+                    }
+                }
+                None => true,
+            },
             ObjectRef::Thing(h) => match cells.filing.get(h.slot as usize) {
                 Some(Filing::Point) => {
                     let id = cells.thing_cell[h.slot as usize];
@@ -556,7 +582,7 @@ impl Paging {
             self.take(reply);
         }
         // Where each is, and where a fast one will be in a second.
-        let mut ahead = [[0.0f64; 4]; crate::players::MAX_PLAYERS];
+        let mut ahead = [[0.0f64; 4]; super::play::MOST_PLACES];
         let ahead = &mut ahead[..players.len()];
         for (i, (to, p)) in ahead.iter_mut().zip(players).enumerate() {
             let (px, pz) = (p[0], p[2]);
@@ -604,7 +630,6 @@ impl Paging {
         for c in coming {
             let id = cells.ids[&c] as usize;
             for &s in &cells.cell_brushes[id] {
-                self.brush_want[s as usize] += 1;
                 ask.extend(cells.brush_handle(s).map(ObjectRef::Brush));
             }
             let things = cells.cell_things[id].iter().chain(&cells.cell_lights[id]);
@@ -618,7 +643,6 @@ impl Paging {
         for c in going {
             let id = cells.ids[&c] as usize;
             for &s in &cells.cell_brushes[id] {
-                self.brush_want[s as usize] -= 1;
                 if let Some(h) = cells.brush_handle(s) {
                     self.left(cells, ObjectRef::Brush(h));
                 }
@@ -693,7 +717,7 @@ impl Paging {
 
     /// Whether the record of the parked object `o` says nothing to anyone
     /// until it is switched on again.
-    fn may_go(&self, world: &World, o: ObjectRef) -> bool {
+    fn may_go(&mut self, world: &World, o: ObjectRef) -> bool {
         if self.held.contains(&o) {
             return false;
         }
@@ -787,7 +811,7 @@ impl Paging {
                     let p = &world.things.props[r];
                     changed |= log.has_moved(h);
                     let monster = &*world.things.kind[r] == fio_ai::host::MONSTER_KIND;
-                    if monster && !monsters.settled(world, h, p) {
+                    if monster && !monsters.settled(world, h) {
                         self.left(cells, o); // next time
                         continue;
                     }
@@ -800,7 +824,7 @@ impl Paging {
                         },
                     );
                     if monster {
-                        self.monsters.push((h, stand_in.clone()));
+                        self.monsters = true;
                     }
                     world
                         .page_out_thing(h, stand_in)
@@ -864,22 +888,18 @@ impl Paging {
         } else {
             paged
         };
-        let monster = match o {
+        match o {
             ObjectRef::Brush(h) => {
                 world.page_in_brush(h, paged.rec);
-                None
             }
             ObjectRef::Thing(h) => {
-                let monster = world
+                self.monsters |= world
                     .things
                     .row(h)
                     .is_some_and(|r| &*world.things.kind[r] == fio_ai::host::MONSTER_KIND);
-                let copy = monster.then(|| (h, paged.rec.clone()));
                 world.page_in_thing(h, paged.rec, paged.shape.unwrap_or_default());
-                copy
             }
-        };
-        self.monsters.extend(monster);
+        }
         if let Some(w) = paged.writes {
             log.put_writes(o, w);
         }
@@ -1009,7 +1029,8 @@ impl Paging {
         self.failed
     }
 
-    pub fn take_monsters(&mut self) -> Vec<(Handle, Map)> {
+    /// Whether monsters went or came since this was last asked.
+    pub fn take_monsters(&mut self) -> bool {
         std::mem::take(&mut self.monsters)
     }
 
@@ -1039,6 +1060,18 @@ mod tests {
     use super::*;
 
     /// Letters of more than one byte where a file's ending would be.
+    #[test]
+    fn a_name_with_spaces_is_looked_for_once_in_each_phrase() {
+        let mut names = Names::default();
+        names.add("open the old gate now");
+        assert!(names.holds("old gate") && names.holds("gate") && !names.holds(""));
+        assert!(!names.holds("red lamp") && !names.holds("red lamp"));
+        assert_eq!(names.asked["red lamp"], Some(1));
+        names.add("light the red lamp");
+        assert!(names.holds("red lamp") && names.holds("old gate"));
+        assert_eq!(names.asked["red lamp"], None);
+    }
+
     #[test]
     fn a_name_in_any_letters_names_no_cutscene() {
         let mut names = Names::default();

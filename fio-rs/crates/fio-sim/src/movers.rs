@@ -156,7 +156,8 @@ fn flag(rec: &Map, key: &str) -> bool {
 /// Whether a place is in the world: a speed or a distance out of all sense
 /// takes nothing further, nor to a place that is no number.
 fn in_world(at: [f64; 3]) -> bool {
-    at.iter().all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
+    at.iter()
+        .all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
 }
 
 /// Python's float `%` (the result takes the divisor's sign).
@@ -405,6 +406,12 @@ pub struct MoverTable {
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
     moved: Vec<Handle>,
+    /// Who moved the last generations on, one each.
+    movings: VecDeque<Handle>,
+    /// The generation of the last change those do not tell.
+    untold: u64,
+    /// `moved` had no room for more: any row may have.
+    moved_over: bool,
     any_swing: bool,
     any_twin: bool,
     /// `Doors.fallback`.
@@ -431,7 +438,18 @@ impl MoverRuntime for MoverTable {
     fn generation(&self) -> u64 {
         self.generation
     }
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        if generation < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
+        let from = self.movings.len().checked_sub(n)?;
+        Some(self.movings.range(from..).copied().collect())
+    }
 }
+
+/// How many publications [`MoverTable::moved_since`] can tell.
+const MOVINGS_KEPT: usize = 1024;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -626,7 +644,15 @@ impl MoverTable {
                 self.carried.remove(&proxy);
             }
         }
+        self.announce(proxy);
+    }
+
+    fn announce(&mut self, h: Handle) {
         self.generation += 1;
+        if self.movings.len() == MOVINGS_KEPT {
+            self.movings.pop_front();
+        }
+        self.movings.push_back(h);
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.
@@ -634,6 +660,7 @@ impl MoverTable {
         let generation = self.generation + 1;
         *self = MoverTable::default();
         self.generation = generation;
+        self.untold = generation;
     }
 
     // -- lookups -------------------------------------------------------------
@@ -665,7 +692,12 @@ impl MoverTable {
         let m = &self.movers[row as usize];
         let goes = m.on_path || (m.distance > 0.0 && m.speed != 0.0);
         let running = goes && self.active_movers.binary_search(&row).is_ok();
-        Some(fio_ai::host::MoverView { pos: m.pos, original: m.original, half: m.half, running })
+        Some(fio_ai::host::MoverView {
+            pos: m.pos,
+            original: m.original,
+            half: m.half,
+            running,
+        })
     }
 
     /// `position_of(brush)`: its row's position (a door row first), `None`
@@ -679,11 +711,42 @@ impl MoverTable {
             .map(|&r| self.movers[r as usize].pos)
     }
 
+    /// The box a mover or a door is in now, by its row alone.
+    pub fn bounds_now(&self, brush: Handle) -> Option<[f64; 6]> {
+        let (rest, half) = match self.door_of.get(&brush) {
+            Some(&r) => (self.doors[r as usize].original, self.doors[r as usize].half),
+            None => {
+                let m = &self.movers[*self.mover_of.get(&brush)? as usize];
+                (m.original, m.half)
+            }
+        };
+        let (c, h) = match self.runtime.get(&brush) {
+            None => (rest, half),
+            Some(p) => {
+                let ([hx, hy, hz], [ax, ay, az]) = (half, p.axis);
+                (p.centre, turned_half_now(hx, hy, hz, ax, ay, az, p.angle))
+            }
+        };
+        Some([
+            c[0] - h[0],
+            c[1] - h[1],
+            c[2] - h[2],
+            c[0] + h[0],
+            c[1] + h[1],
+            c[2] + h[2],
+        ])
+    }
+
     /// The brushes whose runtime transform was published since the last
     /// call (a brush may repeat), for a render table's incremental write.
     pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
         out.clear();
         out.append(&mut self.moved);
+        if std::mem::take(&mut self.moved_over) {
+            out.clear();
+            out.extend(self.movers.iter().map(|m| m.handle));
+            out.extend(self.doors.iter().map(|d| d.handle));
+        }
     }
 
     // -- publication ---------------------------------------------------------
@@ -707,8 +770,10 @@ impl MoverTable {
         // Bounded between drains: a headless run never takes them.
         if self.moved.len() < 4096 {
             self.moved.push(h);
+        } else {
+            self.moved_over = true;
         }
-        self.generation += 1;
+        self.announce(h);
     }
 
     /// `_publish_row(movers, row, ...)`.
@@ -958,8 +1023,18 @@ impl MoverTable {
         for d in &mut self.doors {
             d.twin = d.twin.and_then(|t| movers[t as usize]);
         }
-        self.mover_of = self.movers.iter().enumerate().map(|(r, m)| (m.handle, r as u32)).collect();
-        self.door_of = self.doors.iter().enumerate().map(|(r, d)| (d.handle, r as u32)).collect();
+        self.mover_of = self
+            .movers
+            .iter()
+            .enumerate()
+            .map(|(r, m)| (m.handle, r as u32))
+            .collect();
+        self.door_of = self
+            .doors
+            .iter()
+            .enumerate()
+            .map(|(r, d)| (d.handle, r as u32))
+            .collect();
         self.monster_requests.retain(|(h, ..)| !gone.contains(h));
         self.moved.retain(|h| !gone.contains(h));
         for h in gone {
@@ -969,6 +1044,7 @@ impl MoverTable {
             self.runtime.remove(h);
         }
         self.generation += 1;
+        self.untold = self.generation;
     }
 
     // -- path followers ------------------------------------------------------
@@ -1436,7 +1512,12 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) ->
         original[2] + (direction[2] * distance) * e,
     ];
     let cur = m.pos;
-    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    carry_riders(
+        cx,
+        ride,
+        brush,
+        [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
+    );
     cx.table().store_mover(row, new);
     event.is_some()
 }
@@ -1650,7 +1731,12 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
         t.swing_store(row, angle, progress);
     }
     let cur = t.doors[row].pos;
-    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    carry_riders(
+        cx,
+        ride,
+        brush,
+        [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
+    );
     cx.table().store_door(row, new);
     fired
 }

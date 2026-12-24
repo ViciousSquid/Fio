@@ -22,7 +22,7 @@ use fio_json::{Map, Value};
 use fio_sim::gui::{ElementView, FaceFrame};
 use fio_sim::texture_light::{self, FrameColours, Region};
 use fio_world::journal::{Cursor, Drained, ALL};
-use fio_world::World;
+use fio_world::{Handle, World};
 
 use crate::gui_bake::Baker;
 use crate::scene::LightRow;
@@ -44,6 +44,8 @@ const HUE_BINS: i64 = 12;
 const BRIGHTNESS_STEP: f64 = 1.6;
 const GREY_SATURATION: f64 = 0.12;
 const FALLOFF_ROUND: f32 = 1.0;
+/// The first of the ids of the screens' lights, past every brush slot.
+pub const SCREEN: u32 = 1 << 31;
 /// Looks remembered (`CACHE_LIMIT`).
 const CACHE_LIMIT: usize = 1024;
 
@@ -530,6 +532,8 @@ pub struct AuxLights {
     /// The emissive brushes' lights, by row, and their film faces.
     glows: BTreeMap<u32, (LightRow, f32)>,
     films: BTreeMap<u32, Vec<FilmFace>>,
+    /// Those of them Play may move, each with where it was last found.
+    movable: BTreeMap<u32, (Handle, Option<placement::Runtime>)>,
     film_colours: HashMap<(String, Option<[u64; 4]>), Option<Arc<FrameColours>>>,
     /// Each GUI emitter's look, by its layout and views, and its colour: the
     /// last one known until a new look is measured.
@@ -541,9 +545,17 @@ pub struct AuxLights {
     emitters_seen: u64,
     screens: Vec<Screen>,
     groups: Vec<Vec<usize>>,
+    /// The groups with a film in them, whose light goes by the clock, and the
+    /// clock they were last lit at.
+    playing: Vec<usize>,
+    clock: f64,
+    /// Sources looked at by the last sync (tests: 0 on an idle frame).
+    pub looked: usize,
     /// The lights: brushes' first, then the screens', and each source's size.
     pub rows: Vec<LightRow>,
     pub sizes: Vec<f32>,
+    /// What each is of: a brush's slot, or a screen's group ([`SCREEN`]).
+    pub ids: Vec<u32>,
     /// How many of them are brushes'.
     pub brushes: usize,
     /// Moves when `rows` or `sizes` changed.
@@ -567,6 +579,7 @@ impl AuxLights {
             solver: GeoCache::default(),
             glows: BTreeMap::new(),
             films: BTreeMap::new(),
+            movable: BTreeMap::new(),
             film_colours: HashMap::new(),
             looks: Vec::new(),
             colours: HashMap::new(),
@@ -576,20 +589,25 @@ impl AuxLights {
             emitters_seen: 0,
             screens: Vec::new(),
             groups: Vec::new(),
+            playing: Vec::new(),
+            clock: 0.0,
+            looked: 0,
             rows: Vec::new(),
             sizes: Vec::new(),
+            ids: Vec::new(),
             brushes: 0,
             version: 0,
             lamps_version: 0,
         }
     }
 
-    /// Take the changes of the brushes. Returns whether a film face changed.
+    /// Take the changes of the brushes: whether a brush's light changed, and
+    /// whether a film face did.
     fn follow(
         &mut self,
         world: &mut World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
-    ) -> bool {
+    ) -> (bool, bool) {
         let slots: Option<Vec<u32>> = match self.cursor {
             None => {
                 self.cursor = Some(world.subscribe_brushes(ALL));
@@ -606,6 +624,7 @@ impl AuxLights {
             None => {
                 self.glows.clear();
                 self.films.clear();
+                self.movable.clear();
                 (0..world.brushes.len())
                     .map(|r| world.brushes.handle(r).slot)
                     .collect()
@@ -613,14 +632,21 @@ impl AuxLights {
         };
         if moved != self.moved {
             self.moved = moved;
-            slots.extend(self.glows.keys().chain(self.films.keys()));
+            self.looked += self.movable.len();
+            let elsewhere = self.movable.iter().filter(|(_, (h, at))| {
+                let there = runtime.filter(|_| world.brushes.row(*h).is_some());
+                there.and_then(|r| r.runtime(*h)) != *at
+            });
+            slots.extend(elsewhere.map(|(slot, _)| *slot));
         }
         slots.sort_unstable();
         slots.dedup();
-        let mut changed = false;
+        self.looked += slots.len();
+        let (mut lit, mut changed) = (false, false);
         for slot in slots {
             let had = self.films.remove(&slot).is_some();
-            self.glows.remove(&slot);
+            lit |= self.glows.remove(&slot).is_some();
+            self.movable.remove(&slot);
             changed |= had;
             let Some(row) = world.brushes.slot_row(slot) else {
                 continue;
@@ -633,8 +659,12 @@ impl AuxLights {
                 continue;
             }
             let now = runtime.and_then(|r| r.runtime(h));
+            if placement::is_dynamic(rec) {
+                self.movable.insert(slot, (h, now));
+            }
             if let Some(l) = brush_light(rec, &self.solver, now.as_ref()) {
                 self.glows.insert(slot, l);
+                lit = true;
             }
             if !brush_screens_emit(rec) {
                 continue;
@@ -664,7 +694,7 @@ impl AuxLights {
                 self.films.insert(slot, out);
             }
         }
-        changed
+        (lit, changed)
     }
 
     /// Measure in the background; at once in a scripted run, so that a
@@ -683,15 +713,17 @@ impl AuxLights {
             let spawned = std::thread::Builder::new()
                 .name("fio-screen-light".into())
                 .spawn(move || {
-                    fio_par::background(|| {
-                        let (mut baker, mut assets) =
-                            (Baker::new(&root), fio_sim::assets::Assets::new(&root));
-                        for job in jobs {
-                            if done.send(measure(&mut baker, &mut assets, job)).is_err() {
-                                break;
-                            }
+                    let (mut baker, mut assets) =
+                        (Baker::new(&root), fio_sim::assets::Assets::new(&root));
+                    // (Each by itself: a job that waited for the next would
+                    // keep one of the pool's few threads for good, and with
+                    // it whatever that thread was in the middle of.)
+                    for job in jobs {
+                        let found = fio_par::background(|| measure(&mut baker, &mut assets, job));
+                        if done.send(found).is_err() {
+                            break;
                         }
-                    })
+                    }
                 });
             if let Err(e) = spawned {
                 eprintln!("[Screen light] {e}");
@@ -740,7 +772,8 @@ impl AuxLights {
             self.root = root.to_path_buf();
             self.worker = None;
         }
-        let mut again = self.follow(world, runtime);
+        self.looked = 0;
+        let (lit, mut again) = self.follow(world, runtime);
         while let Some(found) = self.worker.as_ref().and_then(|w| w.1.try_recv().ok()) {
             self.take(found);
             again = true;
@@ -796,7 +829,20 @@ impl AuxLights {
             });
             self.screens = films.chain(guis).collect();
             self.groups = group(&self.screens);
+            let film = |s: &usize| matches!(self.screens[*s].shows, Shows::Film(..));
+            let playing = |g: &&usize| self.groups[**g].iter().any(film);
+            self.playing = (0..self.groups.len()).filter(|g| playing(&g)).collect();
         }
+        if !lit && !again {
+            // As they were, but for the films' frames.
+            if self.clock != clock {
+                self.clock = clock;
+                self.play(clock);
+            }
+            return;
+        }
+        self.clock = clock;
+        self.looked += self.glows.len() + self.groups.len();
         let lights: Vec<(LightRow, f32)> = self
             .glows
             .values()
@@ -816,8 +862,62 @@ impl AuxLights {
         let reach = |rows: &[LightRow]| (rows.len(), rows.iter().map(|r| r[7]).sum::<f32>());
         let before = reach(&self.rows);
         (self.rows, self.sizes) = lights.into_iter().unzip();
+        self.ids.clear();
+        self.ids.extend(self.glows.keys());
+        self.ids.extend((SCREEN..).take(self.groups.len()));
         self.brushes = brushes;
         self.version += 1;
         self.lamps_version += (reach(&self.rows) != before) as u64;
+    }
+
+    /// The lights of the groups with a film in them, at `clock`.
+    fn play(&mut self, clock: f64) {
+        self.looked += self.playing.len();
+        let (mut changed, mut reach) = (false, false);
+        for &g in &self.playing {
+            let (row, size) = shape(&self.screens, &self.groups[g], clock);
+            let at = self.brushes + g;
+            if self.rows[at] != row || self.sizes[at] != size {
+                reach |= self.rows[at][7] != row[7];
+                (self.rows[at], self.sizes[at]) = (row, size);
+                changed = true;
+            }
+        }
+        self.version += u64::from(changed);
+        self.lamps_version += u64::from(reach);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    /// Every thread of the background pool is free again once the lights
+    /// asked for are measured: all of them meet.
+    #[test]
+    fn measuring_keeps_no_thread_of_the_pool() {
+        let mut aux = AuxLights::default();
+        let name = "no_such_picture.gif".to_string();
+        aux.films_asked.insert(film_key(&name, None));
+        aux.ask(Job::Film(name, None));
+        let found = aux.worker.as_ref().expect("a worker").1.recv();
+        aux.take(found.expect("measured"));
+        assert!(!aux.measuring());
+        let (began, met) = (Instant::now(), AtomicUsize::new(0));
+        fio_par::background(|| {
+            let all = fio_par::threads();
+            fio_par::map_range(all, 1, |_| {
+                met.fetch_add(1, Ordering::SeqCst);
+                while met.load(Ordering::SeqCst) < all {
+                    assert!(
+                        began.elapsed() < Duration::from_secs(30),
+                        "a thread is kept"
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+        });
     }
 }

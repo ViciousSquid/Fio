@@ -32,7 +32,7 @@
 //! nothing is dropped but older versions and [`clear`], so nothing is read
 //! twice (owner rule, ARCHITECTURE.md).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -61,7 +61,7 @@ impl Want {
     /// `LogicCollision.read_key(thing)`: what building the thing's
     /// collision reads from its model file, or `None` (no model, an
     /// authored `collision_size`, a billboard).
-    pub fn of(kind: &str, props: &Map) -> Option<Want> {
+    pub fn of(kind: fio_world::Kind, props: &Map) -> Option<Want> {
         let path = model_file_path(
             &props
                 .get("model_path")
@@ -90,7 +90,7 @@ impl Want {
         if sized {
             return None;
         }
-        let body = kind == "propphysics"
+        let body = kind == fio_world::Kind::PropPhysics
             || props.get("type").and_then(fio_json::Value::as_str) == Some("prop_physics");
         Some(Want {
             path,
@@ -103,7 +103,7 @@ impl Want {
     pub fn of_world(world: &fio_world::World) -> Vec<Want> {
         let t = &world.things;
         let mut wants: Vec<Want> =
-            fio_par::map_range(t.len(), 512, |r| Want::of(&t.kind[r], &t.props[r]))
+            fio_par::map_range(t.len(), 512, |r| Want::of(t.kinds[r], &t.props[r]))
                 .into_iter()
                 .flatten()
                 .collect();
@@ -226,12 +226,45 @@ fn bounds_place(assets: &mut Assets, path: &str) -> Option<Place<Option<Bounds>>
 }
 
 /// Keep the bounds of a model parsed whole, for whoever asks next.
-pub fn note_bounds(file: &Reading) {
+fn note_bounds(file: &Reading) {
     let bounds = file.parsed().bounds;
     if bounds.is_some() {
         let stamp = file.stamp();
         let slot = tables().bounds.slot(location(stamp), stamp.clone());
         let _ = slot.set(bounds);
+    }
+}
+
+/// The models whose triangles the open map collides with ([`want`]).
+fn wanted() -> std::sync::MutexGuard<'static, HashSet<String>> {
+    static WANTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    WANTED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// A map is opened with these wants: whoever parses one of its models, the
+/// renderer first of all, makes what collision needs of it too ([`note`]).
+pub fn want(wants: &[Want]) {
+    let meshes = wants.iter().filter(|w| w.mesh()).map(|w| w.path.clone());
+    *wanted() = meshes.collect();
+}
+
+/// The renderer has parsed a model, and will drop it: keep its bounds and,
+/// where the open map collides with them, its triangles.
+pub fn note(file: &Reading) {
+    note_bounds(file);
+    let path = file.path();
+    let short = path.strip_prefix("assets/models/").unwrap_or(path);
+    let collides = {
+        let w = wanted();
+        w.contains(path) || w.contains(short)
+    };
+    if collides && model_mesh::is_model(path) {
+        let stamp = file.stamp();
+        let slot = tables().meshes.slot(location(stamp), stamp.clone());
+        slot.get_or_init(|| file.parsed().mesh().map(Arc::new));
     }
 }
 
@@ -514,6 +547,7 @@ pub fn warm(root: PathBuf, wants: Vec<Want>) {
     if wants.is_empty() {
         return;
     }
+    want(&wants);
     model_file::expect();
     let spawned = std::thread::Builder::new()
         .name("fio-model-warm".into())

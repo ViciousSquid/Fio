@@ -52,16 +52,16 @@
 //! are handed to the AI by [`Portals::update_sight`].
 
 use fio_math::det;
-use std::collections::HashMap;
 
+use crate::players::PlayerSlot;
 use fio_geometry::placement::{self, rotation_matrix};
 use fio_json::Value;
 use fio_math::DVec3;
 use fio_physics::gravity_frame::carry_view_through;
 use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_PLAYER};
 use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
-use crate::players::PlayerSlot;
 use fio_physics::{Extras, GravityState, MeshWorld, Player, Scene};
+use fio_world::fasthash::FastMap;
 use fio_world::world::ObjectRef;
 use fio_world::{Handle, World};
 
@@ -331,8 +331,12 @@ fn auto_open_distance(props: &fio_json::Map) -> f64 {
 
 pub(crate) fn portal_rows(world: &World) -> Vec<usize> {
     (0..world.things.len())
-        .filter(|&r| &*world.things.kind[r] == "portal")
+        .filter(|&r| is_portal(world, r))
         .collect()
+}
+
+fn is_portal(world: &World, row: usize) -> bool {
+    &*world.things.kind[row] == "portal"
 }
 
 /// `portal_group(portal, things)`: the thing rows of `row`'s portal and
@@ -523,11 +527,26 @@ struct AutoOpen {
     distance: f64,
 }
 
+/// What [`Portals::rebuild_links`] made the links from.
+#[derive(Debug, Default)]
+struct Linked {
+    /// `ThingStore::renamed` then.
+    renamed: u64,
+    /// The names portals lead to, and the last thing that had each.
+    targets: Vec<(Box<str>, Option<Handle>)>,
+    /// The portals, and their records' revisions.
+    portals: Vec<(Handle, u32)>,
+}
+
 /// `LogicPortals`.
 #[derive(Debug, Default)]
 pub struct Portals {
     pub rows: Vec<PortalRow>,
     epoch: Option<u64>,
+    /// `World::thing_epoch` then.
+    thing_epoch: u64,
+    /// What the links were made from, to tell whether they still hold.
+    linked: Linked,
     /// The holes handed to this tick's physics (reused buffer).
     holes: Vec<PortalHole>,
     planes: Vec<(P3, P3)>,
@@ -607,18 +626,82 @@ impl Portals {
             .map(Into::into);
     }
 
+    /// Whether nothing that came, went or was written to since the links were
+    /// made is a portal, has the name one leads to, or had it.
+    fn links_hold(&self, world: &World) -> bool {
+        let t = &world.things;
+        let l = &self.linked;
+        let Some(passed) = self
+            .epoch
+            .and_then(|_| world.things_since(self.thing_epoch))
+        else {
+            return false;
+        };
+        let answers = |h: Handle| l.targets.iter().any(|a| a.1 == Some(h));
+        let names = |r: usize| l.targets.iter().any(|a| *a.0 == *t.names[r]);
+        l.renamed == t.renamed
+            && l.portals.len() == self.rows.len()
+            && passed.iter().all(|&(h, came)| match t.row(h) {
+                Some(r) if came => !is_portal(world, r) && !names(r),
+                _ => !answers(h) && l.portals.iter().all(|p| p.0 != h),
+            })
+            && l.portals
+                .iter()
+                .all(|&(h, revision)| t.row(h).is_some_and(|r| t.revision[r] == revision))
+    }
+
+    /// Things came or went and the links are the same ones: only the places
+    /// are read again, and what was seen of the bodies about is forgotten.
+    fn keep_links(&mut self, world: &World) {
+        for pr in &mut self.rows {
+            pr.frame = None;
+            let row = world.things.row(pr.handle).expect("a portal that stays");
+            Self::read_row(world, row, pr);
+        }
+        self.thing_epoch = world.thing_epoch;
+        self.epoch = Some(world.epoch);
+        self.body_sides.clear();
+        self.body_step = None;
+        self.sight_signature = None;
+    }
+
     /// `rebuild_links()`: resolve `portal_target` names to partner rows.
     pub fn rebuild_links(&mut self, world: &World) {
-        let t = &world.things;
-        // {name: slot}: the last thing of a name answers for it.
-        let mut name_to_row: HashMap<&str, usize> = HashMap::new();
-        for r in 0..t.len() {
-            if !t.names[r].is_empty() {
-                name_to_row.insert(&t.names[r], r);
-            }
+        if self.links_hold(world) {
+            self.keep_links(world);
+            #[cfg(debug_assertions)]
+            fio_prof::tally::aside(|| self.check_links(world));
+            return;
         }
+        self.link_all(world);
+    }
+
+    /// The kept links are the ones made anew.
+    #[cfg(debug_assertions)]
+    fn check_links(&self, world: &World) {
+        let mut fresh = Portals::default();
+        fresh.link_all(world);
+        let links = |p: &Portals| -> Vec<_> {
+            let rows = p.rows.iter();
+            rows.map(|r| (r.handle, r.row, r.revision, r.target))
+                .collect()
+        };
+        assert_eq!(links(self), links(&fresh), "links kept that had changed");
+        let groups = |p: &Portals| format!("{:?}", p.auto_open);
+        assert_eq!(groups(self), groups(&fresh));
+    }
+
+    fn link_all(&mut self, world: &World) {
+        let t = &world.things;
+        // With no portal among those there were, only one that came can be.
+        let passed = self
+            .epoch
+            .and_then(|_| world.things_since(self.thing_epoch));
+        self.thing_epoch = world.thing_epoch;
+        let came = |p: &(Handle, bool)| t.row(p.0).is_some_and(|r| is_portal(world, r));
+        let none = self.rows.is_empty() && passed.is_some_and(|p| !p.iter().any(came));
+        let thing_rows = if none { Vec::new() } else { portal_rows(world) };
         let old = std::mem::take(&mut self.rows);
-        let thing_rows = portal_rows(world);
         for &row in &thing_rows {
             let handle = t.handle(row);
             let mut pr = match old.iter().find(|o| o.handle == handle) {
@@ -652,17 +735,35 @@ impl Portals {
             Self::read_row(world, row, &mut pr);
             self.rows.push(pr);
         }
-        for i in 0..self.rows.len() {
-            let row = self.rows[i].row;
-            let target = t.props[row]
-                .get("portal_target")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            self.rows[i].target = name_to_row
-                .get(target)
-                .and_then(|tr| thing_rows.iter().position(|r| r == tr))
+        // The last thing of a name answers for it.
+        let target_of = |row: usize| {
+            let target = t.props[row].get("portal_target");
+            target.and_then(Value::as_str).unwrap_or("")
+        };
+        let mut named: FastMap<&str, Option<usize>> = FastMap::default();
+        for &row in &thing_rows {
+            named.insert(target_of(row), None);
+        }
+        named.remove("");
+        if !named.is_empty() {
+            for (r, name) in t.names.iter().enumerate() {
+                if let Some(of) = named.get_mut(&**name) {
+                    *of = Some(r);
+                }
+            }
+        }
+        for (pr, &row) in self.rows.iter_mut().zip(&thing_rows) {
+            let to = named.get(target_of(row)).copied().flatten();
+            pr.target = to
+                .and_then(|to| thing_rows.iter().position(|&r| r == to))
                 .map(|p| p as u32);
         }
+        let answer = |(name, r): (&&str, &Option<usize>)| ((*name).into(), r.map(|r| t.handle(r)));
+        self.linked = Linked {
+            renamed: t.renamed,
+            targets: named.iter().map(answer).collect(),
+            portals: self.rows.iter().map(|r| (r.handle, r.revision)).collect(),
+        };
         // A carried portal whose thing has gone is carried no longer.
         let rows = &self.rows;
         self.carried
@@ -885,7 +986,10 @@ impl Portals {
     ) {
         use crate::sounds::{is_water_transition_sound, Play, SoundRequest, TRANSIT_SOUND_RADIUS};
         let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else {
-            eprintln!("[Portal] transit sound '{}' is not in assets/sounds or assets/music; not played", fio_format::user_files::said(name));
+            eprintln!(
+                "[Portal] transit sound '{}' is not in assets/sounds or assets/music; not played",
+                fio_format::user_files::said(name)
+            );
             return;
         };
         if is_water_transition_sound(name) {
@@ -1109,7 +1213,12 @@ impl Portals {
     }
 
     /// Push `player` out of a hole that closed on it since last tick.
-    fn pushed_out(&self, player: &mut Player, scene: &Scene<'_>, meshes: Option<&MeshWorld>) -> bool {
+    fn pushed_out(
+        &self,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+    ) -> bool {
         let mut pushed = false;
         let half = Self::player_half(player);
         for k in 0..self.scratch.len() {

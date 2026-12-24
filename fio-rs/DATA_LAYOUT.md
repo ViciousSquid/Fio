@@ -53,7 +53,8 @@ map's tick is microseconds, and these changes do not show on it.
 
 | Store | Holds | Shape | Read by | Verdict |
 |---|---|---|---|---|
-| `fio_world::BrushStore`, `ThingStore` | the map: **authoritative** | a record (`Map`: ordered keys) a row, plus columns `pos`, `size`, `flags`, `revision`, ids | everyone | keep |
+| `fio_world::BrushStore`, `ThingStore` | the map: **authoritative** | a record (`Map`: ordered keys) a row, plus columns `pos`, `size`, `flags`, `revision`, ids, and a thing's `kinds` | everyone | keep |
+| `fio_logic` trigger rows (`trigger_table.rs`) | what a poll asks of each trigger, and who is due | typed rows, read again when the journal names their brush | the trigger polls | **changed** |
 | `fio_world::journal` | which slots changed, and how | an append-only log, one cursor a reader | every derived store | keep; trimming fixed |
 | `fio_sim::writes::WriteLog` | what Play wrote and what was there before | a map from object to its changed keys | Stop, saves | keep; typed and bulk paths added |
 | `fio_sim::entity_table` | what the renderer draws of each thing | dense columns for filters, one 32-byte row for sprites, `matrix` alone, shared `Look`s | sprites, models, lights | **changed** |
@@ -62,8 +63,10 @@ map's tick is microseconds, and these changes do not show on it.
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
 | `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
+| `fio_sim::targets` | what a shot or an aim asks of each monster | a row a monster, by the record's revision | player shots, the third-person camera | **changed** |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
+| `fio_app::light_table`, `pickup_lights` | the lit lights; those the lit pick-ups are lit by | rows in slot order; the same by cell | light packing, shadows, sprites | see "The renderer's rows" |
 
 ### Why physics keeps its columns
 
@@ -88,7 +91,7 @@ The profile does not show a third such key on the maps that ship.
 
 ## What was changed
 
-Each was measured before and after. Numbers 1 to 9 leave play as it was to the
+Each was measured before and after. Numbers 1 to 9 and 11 to 17 leave play as it was to the
 last bit, on 1 and 8 workers; how that was shown, with two faults they brought
 to light put right on both sides, is in PERFORMANCE.md. Number 10 changes play
 on purpose.
@@ -117,16 +120,70 @@ on purpose.
    drain behind a slow reader.
 8. **Scene keeps a hidden brush's geometry**, with three smaller fixes. See
    the next part.
-9. **A monster nobody wrote to is not compared.** After each AI step every
+9. **The AI's writes are noted, not looked for.** After each AI step every
    monster's whole record was compared with a copy, to find what the AI wrote.
-   The record's revision says whether to look
-   (`Monsters::log_writes`).
+   Now the World notes what each write replaces while the AI runs
+   (`ThingStore::note`), and the notes go into the log
+   (`WriteLog::record_notes`). No copies, and a monster that did nothing costs
+   nothing.
 10. **Monsters go by the streaming's four tiers** (`fio_ai::pace`). The tiers
     were there, on every thing, and the AI read every monster of the map every
     step to find most of them parked. A parked one is now not read at all, an
     active one steps every second time and a distant one every sixth, with the
     time it is owed. Leaving the parked ones out changes nothing in play; the
     slower steps do, and are listed in PARITY.md ("Monsters by tier").
+11. **Triggers are rows** (`fio_logic`, `trigger_table.rs`). A poll cloned the
+    list of triggers, read each one's filters, mode and interval from its
+    record again, and looked its timer up by key text in a list, so the cost
+    went with the square of the triggers. The office map has 123. A row is
+    read again only when the journal names its brush (a mover's place is asked
+    each time), a tick counts timers down, and only triggers that are due, on
+    and wanted by somebody are tested. A debug build reads every kept row
+    again and compares.
+12. **A thing's kind is a number too** (`fio_world::Kind`, `ThingStore::kinds`).
+    The text stays: it is what is saved and shown, and what tells kinds the
+    engine has no name for apart. Loops over things compare the byte. Two
+    checks made every tick went altogether: whether each listed monster is
+    still one, and whether each listed prop is still there. The World counts
+    what comes, goes and is made another kind (`thing_epoch`, `rekinded`).
+13. **What a shot asks of the monsters is in rows** (`fio_sim`, `targets.rs`):
+    dead or not, whose side, and the size of the sphere to hit. Each shot, and
+    each frame of a third-person camera, read four keys of every monster's
+    record. A row is read again when the record's revision has moved, and a
+    hidden monster's is not read at all; places come from the World's column.
+14. **What a shot asks of a brush is in the grid's columns**
+    (`SpatialGrid::brushes_along`, `classify::shots`). Every pellet, every
+    projectile's tick and every look at a screen read every record of the map,
+    eight to ten keys each. The grid now names the brushes in the cells along
+    the line, in store order, with their boxes and a byte that says what they
+    stop. Records are read only of what the grid has no current row of: Soma's
+    bodies and brushes too large to file (`apart`), those to be filed when the
+    tick ends (`awaited`), and what its journal cursor has yet to drain
+    (`Journal::pending`).
+15. **Who came and went is kept** (`World::things_since`): the last 256, one
+    for each step of `thing_epoch`. The name index, the pick-ups, the monsters
+    listed for a shot or a blast, the portals, the screens, the Effects, the
+    streaming's cells and the wires a LogicGate counts take those few and look
+    at no other thing. Further behind than that, or after a thing was put in
+    between others, they look at all. (The Effects' drawn rows, `EffectTable`,
+    take the things their caller names instead: see "The renderer's rows".)
+16. **A brush hidden, shown or moved is put in its place in the grid**
+    (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
+    which entries were made anew. More than sixteen, or anything but a solid
+    that never moves, and all are filed as before; so they are, once, for the
+    first brush after scenery was added on a Big World's approach (number 18).
+17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
+    mover of the map.
+18. **What a Big World has yet to make waits in lists by cell**
+    (`fio-sim/src/approach.rs`): physics bodies, and scenery whose collision
+    comes from its model. The cells in reach are looked up when a player
+    crosses a border; what else came in is the streaming's own list
+    (`Streaming::take_entered`). Nothing goes over what waits elsewhere.
+
+Numbers 14 to 17 leave play as it was to the last bit. Each kept column and
+list has one writer, and is compared with one made from the records: in every
+debug build for 13 and 14, by `kept_lists.rs` in fio-sim, over random worlds,
+for 11 and 12.
 
 Two faults of the port showed on the way, because the accidental work had
 hidden them:
@@ -160,7 +217,8 @@ them.
 | `Span`, dirty ranges, retired spans | bookkeeping of the mirror | | |
 | `GpuPool` | the buffer drawn | `Pool::data` | dirty ranges |
 | `CasterPool` (CPU and GPU) | positions alone, for shadow maps | `Item::caster` | the caster's `Arc` |
-| The collision grid's boxes and planes | derived, by the simulation | the same record | its own journal cursor |
+| The collision grid's boxes and planes, and what each brush stops | derived, by the simulation | the same record | its own journal cursor |
+| The lists of things of a kind (names, pick-ups, monsters, screens, wires) | derived, by the simulation | the things' records | `World::things_since` |
 
 ### Where data is copied or transformed
 
@@ -261,13 +319,107 @@ the disk" is how the app plays a Big World map:
 | The frame after Stop | 117 ms | 42 ms | 46 ms |
 
 So as the app plays, most of the gain is the deriving on every core, and less
-of it the keeping: what goes to the disk loses its item (see "Left", 9).
+of it the keeping: what goes to the disk loses its item (see "Left", 7).
 
 There are more writes than before, and they are smaller: a span used again
 lies where it lay, and not at the end beside the others (see "Left", 2).
 
 A filter put on and off ten times held 6,699,660 elements in the pools
 before, and 609,060, which is what it began with, after.
+
+## The renderer's rows
+
+What the lights, shadow maps, models, sprites, decals, water, glass and terrain
+of a frame look at (2026-12-24), under ARCHITECTURE.md's "No reaching back".
+With nothing changed and the camera still, nothing; `tests/frame_rows.rs`
+counts it on nine rooms and on eighty-one, and compares what was kept over
+random changes with what a scene made afresh has.
+
+**How a change travels.** A derived table notes the keys it writes in a
+`fio_world::change_log::ChangeLog`: a list with a version each. A reader keeps
+the version it last read at and asks for what came after; one that was off too
+long is told to read everything. Nobody subscribes, so a pass that is off
+costs nothing. (The journal is the World's, and has a cursor for each
+consumer; this is for the tables made from it.)
+
+| Table | Written by | Its log is read by |
+|---|---|---|
+| `EntityTable` (rows) | its refresh, from the things journal | sprites, models, the models' casters, GUI screens |
+| `Scene::caster_changes` (brush slots) | the scene's sync, when a caster is another `Arc` | the shadow pass, Advanced's caster boxes |
+| `CasterPool::changes` (a key and the bounds it left or took) | the shadow pass | each lamp's map (`Drawn::follow`), the sun's |
+| `LightTable` (the lit lights, by slot) | the scene's sync | light packing, shadows, the pick-ups' lights |
+| `PickupLights` (the places lights reached and reach) | the scene | the lit pick-ups near them |
+
+**How a place is looked up.** `cells::Cells` files a thing in the one cell of
+its centre, in a grid whose cells are no smaller than its reach. A lamp that
+comes finds its casters by it, a pick-up its lights, a light its pick-ups.
+
+### What was mended
+
+| Went over | When | Now |
+|---|---|---|
+| every thing, for the models' casters, the probes and the sprites' rows | any thing moved: in Play, every frame | the rows that changed |
+| every brush, for the shadow casters, the sun's box and Advanced's caster boxes | any brush moved (a door, a lift) | the brushes whose caster changed; the sun's box when a standing one did |
+| every caster in the map, eight times | any caster changed | the casters that changed, against the eight maps |
+| every sprite, sorted | any thing moved, a soldier stepped, a pick-up spun | the rows concerned, each taken out and put back |
+| every lit pick-up against every light | any thing moved, any fire flickered | the pick-ups in reach of a light that changed, against the lights that reach them |
+| every thing slot, for its light | any light changed (a fire: every frame) | the lit lights |
+| every sprite row, for a soldier's step | every frame of Play | the ones that moved |
+| every model instance against the view distance, up to three times | every drawn view | once a view, kept while neither moved |
+| every model row planned again | one joined or left a run (a fade, a cell parked) | the runs concerned |
+| every placed decal against the selection | every frame | when the selection changed |
+| every scorch and blood mark, for its age | every frame of Play | from when the first begins to fade |
+| every glowing brush, listed and compared | every frame; its record read again when any mover moved | when one changed; a mover's own |
+| all glass, water and fog made again | a pane of any of them moved | that kind |
+| every pane, volume, water body and terrain chunk put in order | every drawn view | when the eye or they moved |
+| every light, for the eight nearest that cast | every drawn view | when the camera went half the way to where another could be nearer |
+| every thing, for an Effect | any thing came or went | the Effect that did |
+| a lamp's map drawn again | a model turned in place near it (it casts a box that does not turn) | not at all |
+
+### The loops that are left
+
+Each was measured in the container (4 cores, software graphics; release build,
+`frame_rows -- --ignored`, and the frames in PERFORMANCE.md). "Every row
+changes" is a loop that does no more than is new.
+
+Two kinds. "Largest" is the most any shipped map has.
+
+**Kept because the loop is the quicker way, or every row is new.** Both ways
+were timed where there are two (us, median):
+
+| Goes over | When | Loop | The other way | Largest | Holds |
+|---|---|---|---|---|---|
+| model instances, against the view distance | the camera or an instance moved | 0.55 at 530, 9.4 at 9,500, 39 at 40,000 | by cell and put in order: 2.9, 74, 448 | 9,458 | at every size tried |
+| standing casters, for the sun's box (and the sky light's volume) | one that stands still changed | 0.55 at 530, 9.7 at 9,500 | the six edges kept sorted: 0.34 and 0.47 for each that changed | 9,406 | from some 20 changed at once, which a cell crossed or a map edited in bulk is; for a single one sorting is quicker by 9 us, and would be paid for by every brush of every crossing |
+| a lamp's casters, every one tried | a lamp takes a map or moves | 0.45 at 300 brushes, 3.8 at 3,072 | by cell: 0.66 and 0.46 | 9,406 | up to somewhere between 300 and 3,000: **cells are used** |
+| sprites, placed and sorted again | the camera moved, or more than 1 in 16 changed | 48 at 700, 437 at 7,168 | none: each is at another distance. One that moves alone is patched, under 1 | 4 props, 2 monsters, 530 lights in the editor | |
+| panes, waters, fog volumes, terrain chunks, put in order | the eye or they moved | in PERFORMANCE.md | none, as the sprites | 123 panes | |
+| lit lights, for Advanced's indoor exposure | a light changed | 0.48 at 530, 1.7 at 2,000 | a running sum: not the same to the last bit | 530 | |
+| lights that cast, for the eight nearest | one changed, or the camera left the room the last look gave it | 6.2 at 100, 61 at 1,024 | kept meanwhile: 0.05 | 1 | |
+| Effects' rows | each frame there are any | 0.08 at 5, 0.71 at 100, 7.0 at 1,000 (explosions not playing) | not timed; a burning one changes every frame | 5 | |
+
+**Not mended, and why.**
+
+* **Things come or go:** every row of the entity table and of what is made from
+  it. 0.33 ms with 800 things, 2.9 ms with 8,192, on the frame a thing is
+  spawned or removed. The rows are in the map's order and close up behind one
+  that goes, so all after it are others' rows. It wants rows that stay, as the
+  World's slots do; that touches every reader of the table.
+* **A prop with a Rotate animation:** each is turned every frame of Play, seen
+  or not (hidden ones not). About 1 us each; 12 at most on a shipped map. The
+  view distance is not known where the table is made.
+* **A mover moved:** each pane and glowing brush that Play may move is asked
+  where it is, and `Scene::sync_brush_poses` goes over every brush (22 to 26 us
+  on the office map, 140 on a map of 9,461 loaded brushes). The runtime can
+  now say which (`MoverRuntime::moved_since`, number 17 above); the renderer
+  does not ask it yet.
+* **A decal that comes or goes, a water that changes, a glowing brush that
+  does:** all of that kind, laid out again (0.2 ms with 1,024 decals). The most
+  on a shipped map: 9, 1 and 9.
+* **A model that joins or leaves a run:** the rows of that run, as they are
+  drawn in the map's order (4.4 us with 1,024 in it).
+* **The sun's map** is drawn whole when a caster in it changed: that is the
+  graphics card's work, and Python's second map for what stands is not ported.
 
 ## The stash of parked bodies
 
@@ -289,9 +441,161 @@ overflowed, a saved game put back). A design that never moves a parked body:
   the middle of it, which is the cost being removed.)
 
 It would turn a return from *all that are parked* into *those that return*. It
-is **not built**, because after the batched repack the stash does not show in
-the ticks that matter. It is the thing to build if a map parks many thousands
-of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
+is **not built**: measured, the repack costs too little on the largest map
+that ships. In a cloud container, one worker, 1,500 ticks across
+`Office_1970s` with 800 monsters (`whole_tick_cost`, with spans put in for the
+purpose), with up to 1,400 bodies parked and up to 805 coming back in one tick:
+
+| | |
+|---|---|
+| The repack, mean over all ticks | 0.004 to 0.005 ms of 1.6 to 2.1 |
+| In the 51 ticks that had one, mean | 0.12 to 0.15 ms of 3.3 to 4.2 |
+| The dearest repack | 0.24 to 0.28 ms, in ticks of 1.1 to 1.5 |
+| In the worst tick (8.6 to 12.5 ms) | 0.05 to 0.07 ms |
+
+By how many are parked (`fio-sim/tests/parked_bodies.rs`, microseconds of
+`refresh_flags`, 64 bodies live, range of three runs):
+
+| Parked | 1 returns | 256 return | A tick when none does |
+|---|---|---|---|
+| 400 | 20 to 27 | 44 to 64 | 1.1 to 1.7 |
+| 1,600 | 84 to 122 | 127 to 146 | 3.5 to 4.7 |
+| 10,000 | 762 to 840 | 851 to 855 | 19 to 24 |
+
+So it is the thing to build if a map parks some ten thousand bodies. `body
+flags` in `PLAY_SPANS` output is not by itself the sign: in the worst tick
+above it was 1.5 to 2.1 ms, most of it other work (see the next part).
+
+## Bodies at rest
+
+What a loose prop costs while it rests near the player (`fio-sim/tests/
+parked_bodies.rs`; cloud container, one worker, two runs of five, the middle
+of each, ms a tick). "Driven": a heavy body goes through them; 6 to 22 are
+awake at a time. The bodies end the same to the last bit.
+
+| At rest | Nothing moves, before | now | Driven, before | now |
+|---|---|---|---|---|
+| 100 | 0.010 to 0.011 | the same | 0.065 | 0.058 to 0.072 |
+| 1,000 | 0.028 to 0.032 | 0.024 | 0.28 to 0.29 | 0.18 |
+| 5,000 | 0.075 to 0.076 | 0.044 to 0.047 | 1.04 to 1.05 | 0.55 to 0.69 |
+
+Of 5,000 at rest, 0.008 to 0.009 ms is physics.
+
+* **The broad phase** sorted every body several times a step. Those outside
+  the box round all the moving ones are left out before the sort
+  (`rigid::pairs::within_reach`).
+* **No body is held against every other.** What a body in the air stands on is
+  looked for among those whose boxes can touch it, by the same broad phase
+  (`soma::beneath`), and is the same body as before. All of 5,000, ms:
+
+  | | On the floor | In stacks of five | In the air |
+  |---|---|---|---|
+  | Before | 1.8 to 3.1 | 13 to 18 | 35 to 43 |
+  | Now | 1.8 to 2.2 | 2.2 to 2.5 | 1.7 to 2.0 |
+
+* **What rests on bodies hidden together is woken once for all of them**
+  (`Soma::refresh_flags`), not by a look at every body for each.
+* **A thing's body is found from its slot** (`PropPhysics::place`): what the
+  journal names is looked up, where a table of every thing was made and every
+  body and every parked one gone through. A tick in which one flag changed, us:
+  3.5 to 4.3 before with 1,600 parked and 0.4 to 0.5 now; 20 and 0.6 with
+  10,000. A debug build checks the places against the lists.
+* **Who crossed a cell** is read from the rows whose origin was written
+  (`Soma::take_moved`), not by comparing every origin.
+* **The step turns and copies only the bodies it moves or meets**
+  (`Bodies::rotations_of`; `rest::balanced`, which filled 128 bytes a body).
+
+### Loops over every body that remain
+
+Run each tick or step with nothing awake, 5,000 bodies (`cargo test --release
+-p fio-physics --lib -- --ignored --nocapture loops_over`):
+
+| Loop | Goes over | Cost | The other way, and why it stays |
+|---|---|---|---|
+| `Soma::rows_in_box`, for `player_colliders` and `player_clear` (and `player_push`, walking) | the kept boxes | 5.5 us a call; 1.0 for 1,000; 0.15 for 100 | Sorted by x: 1.8, 0.8 and 0.36 us, so the loop wins below some 1,000. The sort would be made again after every step that moves a body. One grid of boxes kept from step to step would replace this and the broad phase's sort. |
+| `any_set` over `awake`, `recover`, `kinematic`, `held` | one flag each | 0.06 us each; 0.02 for 1,000 | A sorted list with 20 set: 0.04 and 0.016 us, so they are level at 1,000 and 0.02 us apart at 5,000. `awake` is written in some 25 places. |
+
+Not timed one by one, and not run each tick at rest: `Soma::ground_row` (while
+the player stands on a body), `first_body` (a shot), `row_of_brush`,
+`moving_rows` and `solid_rows` (monsters; the first ends at once with none
+awake), `wake_dependents` (a pass a level of the stack, once a batch).
+
+Run in a step only when a body is awake: the flags the solver is given,
+`settle_due`'s and `moving`'s filters and `was_awake` (`fixed.rs`),
+`after_solve`, `stand_meshes`, `ask_step_gravity` (with gravity volumes),
+the bounding boxes and masks of `need_near`, `substep` and `settle`, the
+counts of `held_by`, `recover` (when a body has just come to rest), and
+`world_boxes`, which makes every box again after a step that moved any: 35 us
+for 5,000. They are the 0.4 to 0.6 ms a tick of physics with one body driven
+through 5,000. **No list or kept column has been timed against them yet.** A
+kept grid of boxes, updated by the bodies that moved, would remove most.
+
+A repack (a body removed, parked or back) goes over every column, and
+`PropPhysics::renumbered` over every place, once a batch.
+
+## Loops that remain in a tick
+
+Found by running, not by reading: `bench/loops_that_grow.sh` plays 60 ticks at
+rest under callgrind, on a Big World map (800 monsters, 5,000 props, 20 of
+each thing that moves, tells or can be used) and on `Office_1970s`, each as it
+is and with twice as much in it, and names every line that costs more on the
+larger. What a loop costs is that growth: about what the smaller map's share
+of it is, in instructions a tick. With `FIO_COMES=1` a light comes or goes
+before every tick. On commit 3c0d3f27 with the two loops mended below; the
+lines are that tree's.
+
+`fio-sim/tests/no_reaching_back.rs` holds the stages to it: one that looks at
+more on the larger map has to be in its list `STAYS`, within a limit, and a
+mended one has to leave it. The test sees records, `FastMap` keys and handles
+by itself, but a loop over a plain column only where `tally::rows` counts it:
+the script is what finds a new one of those.
+
+### At rest
+
+| Loop | Goes over | How often | Big World | Office | Stays, or who mends it |
+|---|---|---|---|---|---|
+| `Player::canonical` player.rs:453 | every mover, for each it gathers | a player's move | 35,900 | **776,700** | agent/sweep-world. Half the office's tick, and it grows with the square |
+| `Player::update_in`, `collider_of`, `SpatialGrid::collider` player.rs:709, 461; grid.rs:1524 | every mover | the same | 12,900 | 60,900 | agent/sweep-world |
+| `Pace::choose`, `pace::seen` pace.rs:135, 43 | every monster | an AI step | 37,300 | 0 | agent/sweep-ai |
+| `Monsters::left_behind`, `takers` monsters.rs:511, 487; `Pickups::monsters_take` pickups.rs:1118 | every monster that drops or takes things, its record opened | a tick | 4,100 and the records | 0 | agent/sweep-ai |
+| `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
+| `CarriedModels::follow` groups.rs:530 | every carried or turning model | twice a tick | 7,600 | 0 | agent/sweep-world |
+| `TextureLights::refresh` texture_light.rs:301 (`py_round`: text and back) | every light that follows a picture | a tick | about 60,000 | 0 | agent/sweep-world |
+| `Triggers::sample_use_prompt` triggers.rs:720 | the triggers that wait for the use key, a dense row | a tick, a player | 0 | 1,480 | stays: under 0.5 us for the office's 123. The other way, by cell, not timed |
+| `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
+| `GuiRuntime::near` gui_runtime.rs:834 | every GUI carrier, a dense row (its record until now) | a tick, a player | under 1,000 | 1,230 | for now: 0.09 us for 50, and the office has 48. By cell it is 0.009, faster at every number, but for the carriers that move. To be filed in `reach.rs` when agent/sweep-world brings it |
+| `interact::handle` interact.rs:171 | every door | a tick, a player | under 1,000 | 1,000 | agent/sweep-world |
+| `door_sounds` gameplay.rs:774 | every door's state | a tick | under 1,000 | 930 | agent/sweep-world |
+| `Soma::rows_in_box` | the kept boxes | a player's move | under 1,000 | 2,340 | stays, up to some 1,000 bodies: "Loops over every body that remain" above |
+| `update_logic_timers`, `Parenting::update_lights`, `Groups::update` timing.rs:263, parenting.rs:175, groups.rs:363 | every timer, parented light, group | a tick | 2,900 | 1,150 | agent/sweep-world |
+| `GravityVolumes::update` gravity_volumes.rs | every volume's blend, a dense row | a tick | 150 | 0 | stays: 0.019 us for 40, 0.007 for 2. No shipped map has more than one |
+
+### When a thing comes or goes, besides
+
+| Loop | Goes over | Big World | Office | Stays, or who mends it |
+|---|---|---|---|---|
+| `monster_handles` host.rs:547 | every thing's kind | 31,300 | 34,400 | agent/sweep-ai |
+| `Monsters::relist`, `takers`, `left_behind` monsters.rs:487, 511 | every monster's record | about 140,000 | 0 | agent/sweep-ai |
+| `Portals::keep_links` | every portal, read again | 4,200 | 0 | stays: a row a portal, when things come or go |
+
+`Portals::rebuild_links` went over every thing for the portals, again for each
+group that opens by itself, and over every name for the ones they lead to,
+whatever had come or gone: 423,000 of a tick on the Big World map. The links
+are kept now while nothing that came, went or was written to is a portal, or
+has or had a name one leads to (`ThingStore::renamed` tells of a new name).
+
+### Not in these tables
+
+* **What runs only while something happens** (a shot, a blast, a door on its
+  way, a fight, a cell crossed, a brush hidden) is not played by the script.
+  `fio-sim/src/loop_cost.rs` times the shots, the grid and the lists.
+* `BrushTable::sync` goes over every brush; no tick and no frame calls it, only
+  the debug tables and the parity harness.
+* `EntityTable`, with the renderer's own loops, is in "The renderer's rows".
+* Terrain, saves and links have no loop that grows in a tick at rest.
+
+The times are the best of 200 (`cargo test --release -p fio-sim --lib
+loops_that_stay -- --ignored --nocapture`), cloud container.
 
 ## Left, in the order they look worth doing
 
@@ -301,31 +605,18 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
    pass; needs a real graphics card.
 2. **Fewer, larger uploads.** Merge ranges across small gaps; split a pool's
    compaction from the others'. Measure on a real card first.
-3. **Streaming's flags as columns.** Switching cells is what is left of the
-   worst ticks, and it is record writes: `hidden`, `disabled`, `bw_active` and
-   one parking key a brush and three a thing, logged for Stop. A typed "live" column
-   that readers ask instead would make it a few bytes an object. It reaches
-   every reader of `hidden`, in the simulation and out of it, and the trace
-   format, so it is a project of its own.
-4. **The AI's shadow copies.** Compared only for monsters written to (number 9
-   above), but still kept. If the AI logged its writes as the props do, they
-   could go: memory, and little time.
+3. **Streaming's flags as columns.** Done (number 6 above).
+4. **The AI's shadow copies.** Done (number 9 above).
 5. **One parse of a model for drawing, bounds and collision.** Done
    (`fio_sim::model_file`; THREADING.md, "One parse of a model").
-6. **The slot stash** above, if a map ever needs it.
-7. **`kind` as a small number.** Whole-map loops compare it as text. They run
-   when things come and go, not each tick.
-8. **Trigger polls** clone the list of triggers and look keys up by text in
-   lists, so their cost goes with the square of the triggers. The most any
-   shipped map has is ten, and it does not show in a profile. Not worth a
-   change until a map has hundreds.
-9. **Items of brushes on the disk.** They are dropped with the record, so on a
+6. **The slot stash** above, if a map ever parks some ten thousand bodies.
+7. **Items of brushes on the disk.** They are dropped with the record, so on a
    Big World map as the app plays it a brush that comes back is still solved
    again. Keeping them would save most of what is left of the Scene's sync,
    for about the memory the disk was meant to save. Weigh the two first.
-10. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
-    every core as on one, on the M5 as in the container; 2,048 gain. The
-    threshold wants moving up. Maps that ship have at most 40.
+8. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
+   every core as on one, on the M5 as in the container; 2,048 gain. The
+   threshold wants moving up. Maps that ship have at most 40.
 
 ## Looked at and turned down
 
