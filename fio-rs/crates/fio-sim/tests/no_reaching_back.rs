@@ -33,24 +33,9 @@ const STAYS: &[Stays] = &[
         why: "every gravity volume, a dense row: 19 ns for 40, no shipped map has over 1 (fio-physics GravityVolumes::update)",
     },
     Stays {
-        stage: "pickups",
-        most: [21480, 4500],
-        why: "every monster that takes pickups, parked ones too (monsters.rs, agent/sweep-ai)",
-    },
-    Stays {
-        stage: "monsters: left behind",
-        most: [19200, 0],
-        why: "every monster that drops things (monsters.rs, agent/sweep-ai)",
-    },
-    Stays {
         stage: "triggers",
         most: [160, 984],
         why: "every trigger's time to its next poll changes each poll: 0.5 us for 125, a queue 1.4, and the office has 123 (trigger_table.rs, Table::advance)",
-    },
-    Stays {
-        stage: "monster ai",
-        most: [96750, 0],
-        why: "every monster's handle, flags and revision (fio-ai pace.rs, agent/sweep-ai)",
     },
     Stays {
         stage: "portals",
@@ -172,16 +157,6 @@ const PASSING_STAYS: &[(&str, i64, &str)] = &[
         "effects",
         8490,
         "every Effect's row takes its place and lifetime from the record, as Python's reconcile does (explosions/effects.rs, project)",
-    ),
-    (
-        "pickups",
-        90300,
-        "the monsters that take pickups are listed again (monsters.rs, agent/sweep-ai)",
-    ),
-    (
-        "monsters: left behind",
-        40320,
-        "the monsters that drop things are listed again (monsters.rs, agent/sweep-ai)",
     ),
 ];
 

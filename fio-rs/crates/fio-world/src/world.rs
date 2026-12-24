@@ -63,8 +63,9 @@ pub struct World {
     untold: u64,
     /// Records away ([`World::page_out_brush`]).
     away: usize,
-    /// Brush records that have gone away, ever.
-    brushes_gone_away: u64,
+    /// The brushes whose record went away, for whoever keeps something made
+    /// from one.
+    pub paged_out: crate::change_log::ChangeLog<Handle>,
 }
 
 /// A raw entity record taken apart into the store's columns: type, pos,
@@ -294,7 +295,8 @@ impl World {
         let r = self.brushes.row(h).filter(|&r| !self.brushes.away[r])?;
         self.brushes.away[r] = true;
         self.away += 1;
-        self.brushes_gone_away += 1;
+        self.paged_out.note(h);
+        self.paged_out.trim(0);
         Some(std::mem::replace(&mut self.brushes.records[r], stand_in))
     }
 
@@ -342,11 +344,6 @@ impl World {
     pub fn split_record(rec: &Map) -> (Map, Map) {
         let (_, _, props, _, shape) = split_thing_record(rec.clone());
         (props, shape)
-    }
-
-    /// Moves when a brush's record goes away.
-    pub fn brushes_gone_away(&self) -> u64 {
-        self.brushes_gone_away
     }
 
     /// How many objects' records are away.

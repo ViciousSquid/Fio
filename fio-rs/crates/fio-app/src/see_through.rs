@@ -163,6 +163,11 @@ impl Pose {
         }
     }
 
+    /// Its rows in the 3D view's tables.
+    pub fn rows(&self) -> [crate::mesh_table::ObjectRow; crate::mesh_table::POSE_ROWS] {
+        crate::mesh_table::pose_rows(self.home, self.centre, self.r)
+    }
+
     /// Whether it turns anything.
     fn turns(&self) -> bool {
         let off = |m: &fio_geometry::placement::Rot3| {

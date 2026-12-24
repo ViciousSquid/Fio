@@ -49,6 +49,11 @@ pictures are not converted. Not yet opened in the games' own editors.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Classic is independent of Advanced (owner, 2026-12-24):** Advanced is made when it is picked, on a card that meets
+its needs, and any failure of it leaves Classic drawing with one message (`fio-app/src/advanced.rs`, `card.rs`; the rule
+is in ARCHITECTURE.md). Tried on the software driver alone, and on it held to the limits of smaller cards: **no real
+weak card has run this**, nor one whose own driver refuses a shader.
+
 **Looks, colours and loading (owner, 2026-12-22):** human monsters and the
 players are Default (any colour), Brute or Hazmat, with a helmet to
 choose (`monster_looks.rs`; eight looks); glasses are gone. One colour picker
@@ -948,8 +953,8 @@ without embedding a developer machine's absolute checkout path.
 * Renderer switching (`renderers.rs`, as `editor/renderers.py`): Classic and
   HD_High. View > Renderer (a box on the bottom bar in Python; its tooltip) and F11 (the
   next one; presses within 0.5 s ignored) switch the 3D view at once and
-  save `[Renderer] renderer`; Settings > Display > Renderer is the default
-  and applies on Save; Low-power Mode reads as Classic. `fio-app --renderer
+  save `[Renderer] renderer`; the banner of Settings > Advanced is the same
+  setting and applies on OK; Low-power Mode leaves the renderer alone (since 2026-12-24). `fio-app --renderer
   NAME` draws with NAME for one run without touching settings.ini. A
   switch re-picks the pipeline and sampler only: the tables, light grid and
   culling are shared, nothing is rebuilt.
@@ -3387,18 +3392,32 @@ the white and orange chairs, the filing cabinet, the desk and the rest of `model
 order of worth. Its rule is Fio's own: do less work, rather than the same work faster. Figures: `PERFORMANCE.md`, "Kept changes".
 
 **Monsters by tier (owner):** `fio-ai::pace`. Parked monsters are not read, active ones step every second AI step and distant ones
-every sixth, with the time they are owed (`PARITY.md`, "Monsters by tier"). Anything that walks the AI's table beside the list of
-all monsters must ask `MonsterAi::about` which are in it, and `strides` how much time a row's last step covered. Tests: in
+every sixth, with the time they are owed (`PARITY.md`, "Monsters by tier"). `strides` says how much time a row's last step
+covered. Tests: in
 `pace.rs`, and `fio-sim/tests/monster_pace.rs` (walkers of each tier get equally far). With every tier's step set to one, play is
 the same to the last bit as with the parked ones read (3 scripts, 1 and 8 workers).
 
 **Counted in steps:** what the AI counts in steps (how long it is stuck, how
 long it goes round) counts a long step as the steps it covers (`Pace::steps`),
-and the meeting of monsters and bodies knows each monster by its handle, for
-the table's rows change whenever one is parked.
+and the meeting of monsters and bodies asks the table which moved.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+## The monsters' table stands (2026-12-24)
+
+No loop goes over every monster each tick. `fio-ai`: `roll.rs` (who there is, and each record as numbers, by the journal), `crowd.rs`
+(who is near, by cells), `pace.rs` (whose step it is, by lists), `rest.rs` (who has nothing to do, and what wakes them), `table.rs` (the
+columns, written when a monster changed). `DATA_LAYOUT.md`, "The monsters", has the design, the writers and the loops that remain.
+
+To know when changing the AI:
+
+* Read a monster with `MonsterAi::fact`, not its record; a new property the tick needs goes into `Fact`. Write what `Fact` holds
+  through `set_key` and its kind (`wakes`, `dies`, `shoots`, `faces`), or it is read back; a plain write to the World is right too, and dearer.
+* `sync` before asking the crowd. `refresh` (which may renumber the rows) only between steps.
+* Move a row with `MonsterTable::put`: bodies ask which moved.
+* A new reason for a monster to act must reach the ones at rest (`MonsterAi::stir`). `check_rest`, in debug builds, finds one that does not.
+* Tests: `standing_tests.rs`, `pace.rs`, `nearest.rs`, `crowd.rs` in `fio-ai`; `fio-sim/tests/monster_rest.rs`; `monster_scale`'s hashes.
 
 **Things come and go (2026-12-24):** the entity table's rows keep their place. One that goes leaves a gap, one that comes takes a
 new row after the others, and the gaps are squeezed out when they are many (`DATA_LAYOUT.md`, "Rows that keep their place"). So a
@@ -3433,10 +3452,16 @@ otherwise than in Python, and the two recordings in which bodies ride (`play_inp
 `PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
 whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
 
+## A light's colour fades (owner, 2026-12-24)
+
+`SetColor` on a Light: it shines from the colour it had into the new one over 0.3 seconds (18 ticks), in both renderers.
+Only the drawing fades (`fio-sim::colour_fades`, a row for each light on its way; `Scene::place_lights`). Set again on its
+way, it goes on from where it has come. On, off and brightness are as they were. Test: `smooth_scene.rs`.
+
 ## Radiosity (owner, 2026-12-24)
 
 Console command `radiosity [1|0]`: Advanced's sky light goes on from the surfaces it meets, in their colours, up to 5 times
-(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. Never saved (as `reflections`); a map may run it, and what it set goes
+(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. The command is never saved (as `reflections`); a map may run it, and what it set goes
 with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded
 with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
 
@@ -3469,3 +3494,20 @@ streaming. Pictures are the same (8 maps, both renderers, edited and walked thro
 
 **A deadlock was found on the way** (mended by agent/batch7 as well): a job of the background pool must end by itself, for whoever
 waits for the pool runs whatever is queued.
+
+## Advanced graphics settings (owner, 2026-12-24)
+
+Settings > Advanced: the renderer in a dark banner, the rows the tab always had, then Quality (drop-downs, two to a row), Features
+(checkboxes, three to a row) and Reset All. A row stands at Automatic, which is what Fio drew before, or at what the
+user set, which then counts on every machine; a box shows the value in effect alone, whoever chose it, and a drop-down's list begins with "Automatic". What the renderer in
+the banner does not have is not shown and keeps its value. Automatic is Advanced's full quality on every machine; in Classic, Low-power
+Mode chooses the lesser ones, and it overrules nothing. Fio switches shadows off nowhere.
+
+`GRAPHICS.md` is the table of all features (those without a row too), what they cost by count and by time, and how a row is added: one
+entry in `fio-app/src/graphics.rs`. The values are worked out once for each renderer when the settings are read or change
+(`Settings::graphics`); a switch of the renderer takes the other set. `bench/graphics_rows/measure.py` counts passes, textures and
+pipelines from outside Fio, and fails if a feature that is off costs any.
+
+**Radiosity** is a checkbox of Features in Advanced, kept as `[Renderer] radiosity`. Never touched, it follows the map's or the
+console's; set by hand it wins over the map's, its commands too, and the console's own word counts for the session. **Antialiasing** is a drop-down of Quality, the same key as the console's command. Whether the card can run Advanced is
+asked of `renderers::advanced_here`, which has the reason when it cannot.

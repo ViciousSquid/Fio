@@ -142,13 +142,16 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     colour = clamp((colour - 0.5) * u.compose.w + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
     let luma = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
     colour = clamp(mix(vec3<f32>(luma), colour, u.compose.z), vec3<f32>(0.0), vec3<f32>(1.0));
+    // (Off, neither is worked out: `Knob::Vignette`, `Knob::FilmGrain`.)
     let from_centre = i.uv - 0.5;
-    colour *= 1.0 - u.compose2.x * smoothstep(0.25, 1.1, dot(from_centre, from_centre) * 2.4);
+    if (u.compose2.x > 0.0) { colour *= 1.0 - u.compose2.x * smoothstep(0.25, 1.1, dot(from_centre, from_centre) * 2.4); }
     // The grain: Python's noise texture at gl_FragCoord / 256, drifting
     // with the frame's time.
     let at = gl_frag(i, u.size.y) / 256.0 + vec2<f32>(u.compose2.w * 7.31, u.compose2.w * 3.17);
-    let grain = textureSampleLevel(t3, rep, at, 0.0).r - 0.5;
-    colour += grain * u.compose2.y * (1.0 - luma * 0.6);
+    if (u.compose2.y > 0.0) {
+        let grain = textureSampleLevel(t3, rep, at, 0.0).r - 0.5;
+        colour += grain * u.compose2.y * (1.0 - luma * 0.6);
+    }
     colour = clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(colour, select(dot(colour, vec3<f32>(0.299, 0.587, 0.114)), 1.0, u.fxaa.w > 0.5));
 }
@@ -527,16 +530,6 @@ impl Post {
         t: [Option<&wgpu::TextureView>; 5],
         depth: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
-        self.bind_with(device, &self.ubuf, t, depth)
-    }
-
-    fn bind_with(
-        &self,
-        device: &wgpu::Device,
-        ubuf: &wgpu::Buffer,
-        t: [Option<&wgpu::TextureView>; 5],
-        depth: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
         let tv = |k: usize| wgpu::BindingResource::TextureView(t[k].unwrap_or(&self.dummy));
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hd post"),
@@ -544,7 +537,7 @@ impl Post {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: ubuf.as_entire_binding(),
+                    resource: self.ubuf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -595,22 +588,42 @@ impl Post {
         device: &wgpu::Device,
         size: [u32; 2],
         depth: &wgpu::TextureView,
+        preset: &fio_app::hd::HdPreset,
     ) -> HdTarget {
         let [w, h] = size;
         let half = [(w / 2).max(1), (h / 2).max(1)];
+        // What the preset has off is never drawn into, nor read: a texel.
+        let of = |on: bool, size: [u32; 2]| if on { size } else { [1, 1] };
+        let (occludes, reflects) = (preset.ambient_occlusion > 0.0, preset.reflections);
+        let blooms = preset.bloom > 0.0;
         let view = |t: wgpu::Texture| t.create_view(&Default::default());
         let hdr = view(texture(device, size, self.hdr_format, 1));
-        let resolved = view(texture(device, size, self.hdr_format, 1));
+        let resolved = view(texture(
+            device,
+            of(occludes || reflects, size),
+            self.hdr_format,
+            1,
+        ));
         let data = view(texture(device, size, DATA_FORMAT, 1));
-        let ao = view(texture(device, half, AO_FORMAT, 1));
-        let ao_blur = view(texture(device, half, MASK_FORMAT, 1));
-        let shafts = view(texture(device, half, MASK_FORMAT, 1));
-        let ldr = view(texture(device, size, LDR_FORMAT, 1));
-        let levels = crate::hd_ssr::chain_levels(w, h);
-        let chain_tex = texture(device, half, self.hdr_format, levels);
+        let ao = view(texture(device, of(occludes, half), AO_FORMAT, 1));
+        let ao_blur = view(texture(device, of(occludes, half), MASK_FORMAT, 1));
+        let shafts = view(texture(
+            device,
+            of(preset.sun_shafts > 0.0, half),
+            MASK_FORMAT,
+            1,
+        ));
+        let ldr = view(texture(device, of(preset.fxaa, size), LDR_FORMAT, 1));
+        let levels = if reflects {
+            crate::hd_ssr::chain_levels(w, h)
+        } else {
+            1
+        };
+        let chain_tex = texture(device, of(reflects, half), self.hdr_format, levels);
         let chain: Vec<_> = (0..levels).map(|k| level_view(&chain_tex, k)).collect();
         let chain_all = view(chain_tex);
-        let bloom: Vec<_> = crate::hd_bloom::level_sizes(w, h)
+        let [bw, bh] = of(blooms, size);
+        let bloom: Vec<_> = crate::hd_bloom::level_sizes(bw, bh)
             .into_iter()
             .map(|s| view(texture(device, s, BLOOM_FORMAT, 1)))
             .collect();
@@ -678,7 +691,7 @@ impl Post {
     /// The post passes' uniforms for a frame about to be drawn, and the
     /// environment map's colour when it changed (a clear, as Python clears
     /// `_env_map` to `_env_ground`).
-    pub fn begin(&mut self, queue: &wgpu::Queue, frame: &Frame) {
+    pub fn begin(&mut self, queue: &crate::uploads::Queue, frame: &Frame) {
         let u = frame.uniforms();
         queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
     }
@@ -761,10 +774,13 @@ impl Post {
 }
 
 /// FXAA over Classic's finished picture (the console's `antialiasing 1`):
-/// [`Post`]'s own shader, reading a picture without luma in its alpha. Made
+/// [`Post`]'s own shader, reading a picture without luma in its alpha. It is
+/// Classic's, and needs nothing of Advanced's. Made
 /// when first asked for.
 pub struct EdgeFilter {
     pipe: crate::later::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    lin: wgpu::Sampler,
     format: wgpu::TextureFormat,
 }
 
@@ -775,7 +791,7 @@ pub struct EdgeTarget {
 }
 
 impl EdgeFilter {
-    pub fn new(device: &wgpu::Device, post: &Post, format: wgpu::TextureFormat) -> EdgeFilter {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> EdgeFilter {
         let own = "const LUMA_IN_ALPHA: bool = ";
         let wgsl = [POST_COMMON, FINISH_WGSL]
             .concat()
@@ -785,10 +801,48 @@ impl EdgeFilter {
             label: Some("edge filter"),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
+        // Of what the finish binds, what `fxaa_fs` reads.
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let own_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("edge filter"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    7,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+            ],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("edge filter"),
-            bind_group_layouts: &[Some(&post.layout)],
+            bind_group_layouts: &[Some(&own_layout)],
             immediate_size: 0,
+        });
+        let lin = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("edge filter"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
         });
         let pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("edge filter"),
@@ -811,18 +865,20 @@ impl EdgeFilter {
             multiview_mask: None,
             cache: None,
         });
-        EdgeFilter { pipe, format }
+        EdgeFilter {
+            pipe,
+            layout: own_layout,
+            lin,
+            format,
+        }
     }
 
-    /// A picture of `size` for the view whose depth is `depth` (bound, not
-    /// read).
+    /// A picture of `size` for a view.
     pub fn target(
         &self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        post: &Post,
+        queue: &crate::uploads::Queue,
         size: [u32; 2],
-        depth: &wgpu::TextureView,
     ) -> EdgeTarget {
         let view = texture(device, size, self.format, 1).create_view(&Default::default());
         // Of the block the shader reads `fxaa` alone, the last row.
@@ -830,7 +886,16 @@ impl EdgeFilter {
         u[PU_FLOATS - 4..].copy_from_slice(&[1.0 / size[0] as f32, 1.0 / size[1] as f32, 1.0, 0.0]);
         let ubuf = uniform_buffer(device);
         queue.write_buffer(&ubuf, 0, bytemuck::cast_slice(&u));
-        let bind = post.bind_with(device, &ubuf, [Some(&view), None, None, None, None], depth);
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("edge filter"),
+            layout: &self.layout,
+            entries: &[
+                entry(0, ubuf.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(&view)),
+                entry(7, wgpu::BindingResource::Sampler(&self.lin)),
+            ],
+        });
         EdgeTarget { view, bind }
     }
 
@@ -926,7 +991,7 @@ mod tests {
     const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
     const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(wgpu::Device, crate::uploads::Queue)> {
         // The depth texture is read with textureLoad. wgpu's OpenGL/GLSL
         // translator cannot lower that operation on depth textures, so test
         // the native primary backends (Vulkan, Metal or DX12) instead.
@@ -939,7 +1004,9 @@ mod tests {
             "Post-processing test backend: {:?}",
             adapter.get_info().backend
         );
-        pollster::block_on(adapter.request_device(&Default::default())).ok()
+        let (d, q) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+        let q = crate::uploads::Queue::new(&d, q);
+        Some((d, q))
     }
 
     /// One frame through every post pass: the HDR target cleared to
@@ -947,7 +1014,7 @@ mod tests {
     /// output's pixels (RGBA8, rows top down).
     fn run(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         post: &mut Post,
         fx: Effects,
         level: f64,
@@ -983,7 +1050,7 @@ mod tests {
             view_formats: &[],
         });
         let out = out_tex.create_view(&Default::default());
-        let x = post.target(device, [w, h], &depth);
+        let x = post.target(device, [w, h], &depth, &fio_app::hd::HD_HIGH);
         let frame = Frame {
             fx,
             exposure: 1.0,
@@ -1084,6 +1151,69 @@ mod tests {
     /// they are for: bloom brightens a bright frame, and nothing else
     /// changes a flat frame at the default look (no occlusion on a plane
     /// facing the eye, nothing marked for a reflection).
+    /// What Settings > Advanced has off is given a texel, not a picture: how
+    /// many of a frame's targets are full, by switch.
+    #[test]
+    fn a_target_nobody_draws_into_is_a_texel() {
+        use fio_app::graphics::{Graphics, Knob};
+        let Some((device, queue)) = device() else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
+        let noise = crate::hd_env::noise_texture(&device, &queue);
+        let post = Post::new(&crate::later::Device::new(&device), HDR, OUT, env, noise);
+        let depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 48,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let depth = depth.create_view(&Default::default());
+        let full = |off: &[Knob]| {
+            let mut g = Graphics::default();
+            off.iter().for_each(|k| g.set(*k, 0.0));
+            let preset = g.limit(fio_app::hd::HD_HIGH);
+            let x = post.target(&device, [64, 48], &depth, &preset);
+            let own = [
+                &x.hdr,
+                &x.resolved,
+                &x.data,
+                &x.ao,
+                &x.ao_blur,
+                &x.shafts,
+                &x.ldr,
+            ];
+            let all = own.into_iter().chain(&x.chain).chain(&x.bloom);
+            // (A chain's levels are views of one texture.)
+            all.filter(|v| v.texture().width() > 1).count()
+        };
+        let (levels, blooms) = (
+            crate::hd_ssr::chain_levels(64, 48) as usize,
+            crate::hd_bloom::level_sizes(64, 48)
+                .iter()
+                .filter(|s| s[0] > 1)
+                .count(),
+        );
+        let all = 7 + levels + blooms;
+        assert_eq!(full(&[]), all);
+        assert_eq!(full(&[Knob::AmbientOcclusion]), all - 2);
+        assert_eq!(full(&[Knob::ScreenReflections]), all - levels);
+        // Both: nor what they are resolved into.
+        let both = [Knob::AmbientOcclusion, Knob::ScreenReflections];
+        assert_eq!(full(&both), all - 3 - levels);
+        assert_eq!(full(&[Knob::Bloom]), all - blooms);
+        assert_eq!(full(&[Knob::SunShafts]), all - 1);
+    }
+
     #[test]
     fn post_passes_run() {
         let Some((device, queue)) = device() else {

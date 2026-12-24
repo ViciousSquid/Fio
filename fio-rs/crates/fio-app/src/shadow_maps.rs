@@ -307,9 +307,9 @@ pub fn packed_place(before: usize, effects: &[usize], slot: usize) -> usize {
 
 /// The lights that get a map: all of them up to the budget, else the
 /// budget's nearest the camera (a stable sort, as `np.argsort(kind='stable')`).
-pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
+pub fn pick(lights: &[ShadowLight], camera: [f64; 3], budget: usize) -> Vec<ShadowLight> {
     fio_prof::tally::rows(lights.len());
-    if lights.len() <= MAX_SHADOW_LIGHTS {
+    if lights.len() <= budget {
         return lights.to_vec();
     }
     let d2 = |l: &ShadowLight| {
@@ -320,23 +320,47 @@ pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
     order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     order
         .into_iter()
-        .take(MAX_SHADOW_LIGHTS)
+        .take(budget)
         .map(|(_, i)| lights[i])
         .collect()
 }
 
 /// [`pick`]'s lights, kept while they must be the same ones: until the lights
 /// change, or the camera has gone so far that another could be nearer.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Picked {
     pub lights: Vec<ShadowLight>,
+    /// How many at most ([`Picked::set_budget`]).
+    budget: usize,
     /// The lights' version, where the camera was and how far it may go.
     from: Option<(u64, [f64; 3], f64)>,
     /// Lights measured by the last call (tests).
     pub looked: usize,
 }
 
+impl Default for Picked {
+    fn default() -> Picked {
+        Picked {
+            lights: Vec::new(),
+            budget: MAX_SHADOW_LIGHTS,
+            from: None,
+            looked: 0,
+        }
+    }
+}
+
 impl Picked {
+    /// The lamps that may cast shadows at once: 1 to [`MAX_SHADOW_LIGHTS`].
+    pub fn set_budget(&mut self, budget: usize) {
+        self.budget = budget.clamp(1, MAX_SHADOW_LIGHTS);
+        self.from = None;
+    }
+
+    /// Whether a user has fewer lamps cast shadows than Fio can.
+    pub fn held_back(&self) -> bool {
+        self.budget < MAX_SHADOW_LIGHTS
+    }
+
     /// Bring them up to date with `lights` (of `version`) seen from `camera`.
     pub fn update(&mut self, lights: &[ShadowLight], version: u64, camera: [f64; 3]) {
         self.looked = 0;
@@ -350,12 +374,12 @@ impl Picked {
             }
         }
         self.looked = lights.len();
-        self.lights = pick(lights, camera);
+        self.lights = pick(lights, camera, self.budget);
         // No light comes nearer, or goes farther, by more than the camera
         // went: the set stands for half the way between its last and the
         // next. (A little less, for the rounding.)
         let far = |l: &ShadowLight| gone(l.pos.map(f64::from));
-        let room = if lights.len() <= MAX_SHADOW_LIGHTS {
+        let room = if lights.len() <= self.budget {
             f64::INFINITY
         } else {
             let last = self.lights.last().map_or(0.0, far);
@@ -987,16 +1011,12 @@ impl Drawn {
     }
 }
 
-/// `[Renderer] shadows_enabled` and `shadow_map_size`. Shadows are on unless
-/// the user has switched them off: no machine is too weak for them (Python
-/// left them off on low-power ARM).
-pub fn read_settings(text: &str) -> (bool, u32) {
-    let enabled = crate::settings::get_ini(text, "Renderer", "shadows_enabled")
+/// `[Renderer] shadows_enabled`: on until the user switches it off (Fio never
+/// does, on no machine). How fine they are is `graphics`' to say.
+pub fn read_settings(text: &str) -> bool {
+    crate::settings::get_ini(text, "Renderer", "shadows_enabled")
         .and_then(|v| crate::settings::parse_bool(&v))
-        .unwrap_or(true);
-    let size =
-        renderer_map_size(crate::settings::get_ini(text, "Renderer", "shadow_map_size").as_deref());
-    (enabled, size)
+        .unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -1027,9 +1047,9 @@ mod tests {
             "[Renderer]\nshadows_enabled = maybe\n",
             "[Renderer]\nshadows_enabled = True\n",
         ] {
-            assert!(read_settings(text).0, "{text:?}");
+            assert!(read_settings(text), "{text:?}");
         }
-        assert!(!read_settings("[Renderer]\nshadows_enabled = False\n").0);
+        assert!(!read_settings("[Renderer]\nshadows_enabled = False\n"));
     }
 
     #[test]
@@ -1073,7 +1093,7 @@ mod tests {
     #[test]
     fn nearest_lights_take_the_budget_and_keep_their_slots() {
         let lights: Vec<_> = (0..10).map(|k| light(k, 100.0 - 10.0 * k as f32)).collect();
-        let picked = pick(&lights, [0.0; 3]);
+        let picked = pick(&lights, [0.0; 3], MAX_SHADOW_LIGHTS);
         // The nearest eight, in distance order (ties by list order).
         let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
         assert_eq!(keys, vec![9, 8, 7, 6, 5, 4, 3, 2]);
@@ -1327,6 +1347,31 @@ mod tests {
         }
     }
 
+    /// Settings > Advanced > Shadowed lights: the nearest so many, never
+    /// none, and whether a view may still pick its own.
+    #[test]
+    fn fewer_lamps_are_the_nearest_ones() {
+        let lamp = |key: u32| ShadowLight {
+            key,
+            packed: Some(key as usize),
+            pos: [100.0 * key as f32, 0.0, 0.0],
+            radius: 256.0,
+            filter: [0.0; 3],
+        };
+        let lamps: Vec<_> = (0..12).map(lamp).collect();
+        let mut p = Picked::default();
+        let keys = |p: &mut Picked, budget: usize| {
+            p.set_budget(budget);
+            p.update(&lamps, 1, [1100.0, 0.0, 0.0]);
+            p.lights.iter().map(|l| l.key).collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&mut p, 2), [11, 10]);
+        assert!(p.held_back());
+        assert_eq!(keys(&mut p, 0), [11], "one at least");
+        assert_eq!(keys(&mut p, 99).len(), MAX_SHADOW_LIGHTS);
+        assert!(!p.held_back());
+    }
+
     /// The lights kept while the camera goes about are those a fresh look
     /// picks, and most steps look at none.
     #[test]
@@ -1353,7 +1398,7 @@ mod tests {
             };
             assert_eq!(
                 set(&held.lights),
-                set(&pick(&lights, camera)),
+                set(&pick(&lights, camera, MAX_SHADOW_LIGHTS)),
                 "step {step}"
             );
         }

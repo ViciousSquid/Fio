@@ -126,6 +126,11 @@ fn map_round_trips_match_python() {
                 Ok(None) => Value::Null,
                 Err(err) => Value::Str(format!("error: {err}")),
             };
+            // (A key of Rust's own, set on a map since it was recorded.)
+            let own = got.as_object_mut().and_then(|g| g.get_mut("properties"));
+            if let Some(Value::Object(p)) = own {
+                p.remove("radiosity");
+            }
             rename_streaming_switch(&mut want, false);
             normalize_project_paths(&mut want);
             normalize_project_paths(&mut got);

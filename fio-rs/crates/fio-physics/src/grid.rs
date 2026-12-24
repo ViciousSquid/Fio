@@ -513,6 +513,9 @@ pub struct SpatialGrid {
     /// those too large to file ([`brushes_along`](Self::brushes_along)).
     apart: Vec<Handle>,
     pub populations: u64,
+    /// Moves on when what stands still, brushes or terrain, may have changed
+    /// ([`ground_stamp`](SpatialGrid::ground_stamp)).
+    ground_stamp: u64,
     /// Of those, the ones that filed every brush of the map again.
     pub filed_all: u64,
     terrain: Option<Arc<dyn Terrain>>,
@@ -601,6 +604,7 @@ impl SpatialGrid {
 
     /// `clear()`.
     pub fn clear(&mut self) {
+        self.ground_stamp += 1;
         self.handles.clear();
         self.bounds.clear();
         self.aabb.clear();
@@ -636,6 +640,7 @@ impl SpatialGrid {
     /// `h` is `row`, before what had that number (whose numbers the caller
     /// sees to).
     fn put_row(&mut self, row: u32, h: Handle, c: Collider, passes: u32, shots: u8) {
+        self.ground_stamp += 1;
         let r = row as usize;
         self.handles.insert(r, h);
         self.bounds.insert(r, c.bounds);
@@ -1485,7 +1490,10 @@ impl SpatialGrid {
             let row = self.movers[i].row;
             let is = self.is_off_range(&self.movers[i]);
             match (is, self.off_range.binary_search(&row)) {
-                (true, Err(at)) => self.off_range.insert(at, row),
+                (true, Err(at)) => {
+                    self.off_range.insert(at, row);
+                    self.ground_stamp += 1;
+                }
                 (false, Ok(at)) => _ = self.off_range.remove(at),
                 _ => {}
             }
@@ -1582,7 +1590,12 @@ impl SpatialGrid {
 
     fn recompute_off_range(&mut self) {
         let off = self.movers.iter().filter(|m| self.is_off_range(m));
-        self.off_range = off.map(|m| m.row).collect();
+        let off: Vec<u32> = off.map(|m| m.row).collect();
+        // (It may be over anybody from here on: `moving_over`.)
+        if off.iter().any(|row| !self.off_range.contains(row)) {
+            self.ground_stamp += 1;
+        }
+        self.off_range = off;
         debug_assert!(self.off_range.is_sorted());
     }
 
@@ -1707,6 +1720,7 @@ impl SpatialGrid {
 
     /// `set_terrain`.
     pub fn set_terrain(&mut self, terrain: Option<Arc<dyn Terrain>>) {
+        self.ground_stamp += 1;
         self.terrain = terrain;
     }
     /// The terrain bodies can stand on now (solid), or `None`.
@@ -1991,12 +2005,10 @@ impl SpatialGrid {
             }
             return self.off_range.iter().any(|&row| self.box_hits(row, &m));
         }
-        let mut seen = HashSet::default();
+        // (One that is in two cells is measured twice, which costs less than
+        // to know it again.)
         for (cx, cz) in filed_in((min_cx, min_cz, max_cx, max_cz), &self.index.cells) {
             for &row in self.index.cell((cx, cz)) {
-                if !seen.insert(row) {
-                    continue;
-                }
                 let r = row as usize;
                 if self.kinds[r] & kind::MOVING == 0
                     && skip != 0
@@ -2069,6 +2081,22 @@ impl SpatialGrid {
             }
         }
         false
+    }
+
+    /// The answer of a [`raycast_down`](Self::raycast_down) with nothing that
+    /// can move over the point ([`moving_over`](Self::moving_over)), and the
+    /// terrain's, stay what they are until this number changes. It changes as
+    /// well when a mover comes to be off its travel, and so over any point.
+    pub fn ground_stamp(&self) -> u64 {
+        self.ground_stamp
+    }
+
+    /// Whether a mover or a door is filed over `(x, z)`, or off its travel
+    /// and so perhaps there: what is solid there may be elsewhere next tick.
+    pub fn moving_over(&self, x: f64, z: f64) -> bool {
+        let cell = (floor_i(x / self.cell_size), floor_i(z / self.cell_size));
+        !self.off_range.is_empty()
+            || (!self.movers.is_empty() && self.movers_by_cell.contains_key(&cell))
     }
 
     /// `raycast_down(x, z, start_y, passes)`: the highest solid top at or

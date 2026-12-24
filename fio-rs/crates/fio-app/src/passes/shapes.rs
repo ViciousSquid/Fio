@@ -18,7 +18,7 @@ use fio_app::brush_shapes::{clip_uv, Display, Kind, GRAVITY_COLOUR, TRIGGER_COLO
 use fio_app::drawn::{self, Draw as _};
 use fio_world::ObjectRef;
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Both, Build, ScenePass, Stage, Sync, View};
 
 /// Position, normal, colour (a: 1 lit, 0 as it is), texture coordinates.
 const FLOATS: usize = 12;
@@ -34,7 +34,6 @@ fn pipeline<T>(
     module: &crate::later::ShaderModule,
     layout: &wgpu::PipelineLayout,
     [vs, fs]: [&str; 2],
-    format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
     cull: Option<wgpu::Face>,
     opaque: bool,
@@ -54,11 +53,11 @@ fn pipeline<T>(
         },
         fragment: Some(crate::later::FragmentState {
             module,
-            entry_point: Some(fs),
+            entry_point: Some(&b.fs(fs)),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: (!opaque).then_some(super::mark_blend(b, format)),
+                format: b.format,
+                blend: (!opaque).then_some(super::mark_blend(b)),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -127,12 +126,35 @@ impl Verts {
 /// selection (the scene's generation).
 type Seen = (u64, u64, u64);
 
+struct Pipes {
+    volumes: crate::later::RenderPipeline,
+    lines: crate::later::RenderPipeline,
+    /// `[near faces, every face]`.
+    clip: [crate::later::RenderPipeline; 2],
+}
+
+impl Pipes {
+    fn new(b: &Build<'_>, own: &wgpu::BindGroupLayout) -> Pipes {
+        let module = b.module("tool brushes", &format!("{SHADER}{TOOLS}"));
+        let layout = b.layout("tool brushes", &[own]);
+        let pipe = |vs, fs, topology, cull| {
+            let make =
+                |d: &crate::later::RenderPipelineDescriptor<'_>| b.device.create_render_pipeline(d);
+            pipeline(b, make, &module, &layout, [vs, fs], topology, cull, false)
+        };
+        use wgpu::PrimitiveTopology::{LineList, TriangleList};
+        let near = Some(wgpu::Face::Back);
+        Pipes {
+            volumes: pipe("shape_vs", "volume_fs", TriangleList, None),
+            lines: pipe("shape_vs", "volume_fs", LineList, None),
+            clip: [near, None].map(|cull| pipe("clip_vs", "clip_fs", TriangleList, cull)),
+        }
+    }
+}
+
 pub struct Tools {
-    /// `[classic, hd]`.
-    volumes: [crate::later::RenderPipeline; 2],
-    lines: [crate::later::RenderPipeline; 2],
-    /// `[classic, hd]` x `[near faces, every face]`.
-    clip: [[crate::later::RenderPipeline; 2]; 2],
+    pipes: Both<Pipes>,
+    own_layout: wgpu::BindGroupLayout,
     faces: Verts,
     edges: Verts,
     clips: Verts,
@@ -151,7 +173,6 @@ pub struct Tools {
 
 impl Tools {
     pub fn new(b: &Build<'_>) -> Tools {
-        let module = b.module("tool brushes", &format!("{SHADER}{TOOLS}"));
         let own_layout = b
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -167,29 +188,6 @@ impl Tools {
                     count: None,
                 }],
             });
-        let layout = b.layout("tool brushes", &[&own_layout]);
-        let pipe = |fs: &str, format, topology, cull| {
-            pipeline(
-                b,
-                |d| b.device.create_render_pipeline(d),
-                &module,
-                &layout,
-                [
-                    if fs.starts_with("clip") {
-                        "clip_vs"
-                    } else {
-                        "shape_vs"
-                    },
-                    fs,
-                ],
-                format,
-                topology,
-                cull,
-                false,
-            )
-        };
-        use wgpu::PrimitiveTopology::{LineList, TriangleList};
-        let near = Some(wgpu::Face::Back);
         let own = b.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tool brushes"),
             size: 16,
@@ -204,26 +202,9 @@ impl Tools {
                 resource: own.as_entire_binding(),
             }],
         });
-        let (sf, hf) = (b.scene_format, b.hdr_format);
         Tools {
-            volumes: [
-                pipe("volume_fs", sf, TriangleList, None),
-                pipe("volume_fs_hd", hf, TriangleList, None),
-            ],
-            lines: [
-                pipe("volume_fs", sf, LineList, None),
-                pipe("volume_fs_hd", hf, LineList, None),
-            ],
-            clip: [
-                [
-                    pipe("clip_fs", sf, TriangleList, near),
-                    pipe("clip_fs", sf, TriangleList, None),
-                ],
-                [
-                    pipe("clip_fs_hd", hf, TriangleList, near),
-                    pipe("clip_fs_hd", hf, TriangleList, None),
-                ],
-            ],
+            pipes: Both::new(Pipes::new(b, &own_layout)),
+            own_layout,
             faces: Verts::default(),
             edges: Verts::default(),
             clips: Verts::default(),
@@ -242,6 +223,11 @@ impl Tools {
 impl ScenePass for Tools {
     fn name(&self) -> &'static str {
         "tool brushes"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes
+            .set_advanced(b.map(|b| Pipes::new(b, &self.own_layout)));
     }
 
     fn in_probes(&self) -> bool {
@@ -346,12 +332,12 @@ impl ScenePass for Tools {
         if !self.shown {
             return;
         }
-        let hd = usize::from(view.hd);
+        let p = self.pipes.of(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
         if stage == Stage::Blended {
             drawn::brushes(self.others);
-            self.faces.draw(pass, &self.volumes[hd]);
-            self.edges.draw_lines(pass, &self.lines[hd]);
+            self.faces.draw(pass, &p.volumes);
+            self.edges.draw_lines(pass, &p.lines);
         } else {
             drawn::brushes(self.boxes.len());
             let e = view.cam.pos;
@@ -360,14 +346,14 @@ impl ScenePass for Tools {
                 .boxes
                 .iter()
                 .any(|(lo, hi)| (0..3).all(|a| lo[a] - 1.0 <= e[a] && e[a] <= hi[a] + 1.0));
-            self.clips.draw(pass, &self.clip[hd][usize::from(inside)]);
+            self.clips.draw(pass, &p.clip[usize::from(inside)]);
         }
     }
 }
 
 pub struct Wire {
-    /// `[classic, hd]` x `[by distance, white]`.
-    pipes: [[Sampled; 2]; 2],
+    /// `[by distance, white]`.
+    pipes: Both<[Sampled; 2]>,
     /// Whether the renderer draws the triangles of the Overlay display
     /// itself (`Features::POLYGON_MODE_LINE`); else the edges stand in.
     lines: bool,
@@ -378,38 +364,28 @@ pub struct Wire {
     version: u64,
 }
 
+fn wires(b: &Build<'_>) -> [Sampled; 2] {
+    let wgsl = || format!("{SHADER}{WIRE}");
+    let module = b.module("brush edges", &wgsl());
+    let layout = b.layout("brush edges", &[]);
+    [("wire_fs", true), ("white_fs", false)].map(|(fs, opaque)| {
+        pipeline(
+            b,
+            |d| Sampled::new(b.device, b.again("brush edges", wgsl), d),
+            &module,
+            &layout,
+            ["shape_vs", fs],
+            wgpu::PrimitiveTopology::LineList,
+            None,
+            opaque,
+        )
+    })
+}
+
 impl Wire {
     pub fn new(b: &Build<'_>) -> Wire {
-        let wgsl = || format!("{SHADER}{WIRE}");
-        let module = b.module("brush edges", &wgsl());
-        let layout = b.layout("brush edges", &[]);
-        let pipe = |fs: &str, format, opaque| {
-            let make = |d: &crate::later::RenderPipelineDescriptor<'_>| {
-                Sampled::new(b.device, b.again("brush edges", wgsl), d)
-            };
-            pipeline(
-                b,
-                make,
-                &module,
-                &layout,
-                ["shape_vs", fs],
-                format,
-                wgpu::PrimitiveTopology::LineList,
-                None,
-                opaque,
-            )
-        };
         Wire {
-            pipes: [
-                [
-                    pipe("wire_fs", b.scene_format, true),
-                    pipe("white_fs", b.scene_format, false),
-                ],
-                [
-                    pipe("wire_fs_hd", b.hdr_format, true),
-                    pipe("white_fs_hd", b.hdr_format, false),
-                ],
-            ],
+            pipes: Both::new(wires(b)),
             lines: b
                 .device
                 .features()
@@ -425,6 +401,10 @@ impl Wire {
 impl ScenePass for Wire {
     fn name(&self) -> &'static str {
         "brush edges"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes.set_advanced(b.map(wires));
     }
 
     fn in_probes(&self) -> bool {
@@ -479,11 +459,11 @@ impl ScenePass for Wire {
     }
 
     fn free_samples(&mut self) {
-        self.pipes.iter_mut().flatten().for_each(Sampled::free);
+        self.pipes.all_mut().flatten().for_each(Sampled::free);
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let [distance, white] = &self.pipes[usize::from(view.hd)];
+        let [distance, white] = self.pipes.of(view.hd);
         match view.display {
             Display::Wireframe => {
                 drawn::brushes(self.brushes);
@@ -501,7 +481,7 @@ const SHADER: &str = r#"
 @vertex fn shape_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>,
                     @location(3) uv: vec2<f32>) -> VO {
     // The world's vertex: white (texture 0), bits 0.
-    var o = vs_common(p, n, c.rgb, 0.0, uv, 0.0);
+    var o = vs_common(Placed(p, n, c.rgb, 0u, 0u, vec3<u32>(0u), true), uv);
     o.unlit = select(1u, 0u, c.a > 0.5);
     return o;
 }
@@ -521,7 +501,7 @@ fn volume(i: VO) -> vec4<f32> {
 }
 @vertex fn clip_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>,
                    @location(3) uv: vec2<f32>) -> VO {
-    return vs_common(p, n, c.rgb, 0.0, uv, f32(tool.clip));
+    return vs_common(Placed(p, n, c.rgb, 0u, tool.clip, vec3<u32>(0u), true), uv);
 }
 fn clip_colour(i: VO) -> vec4<f32> {
     let t = texel(i.uv, i.tex_id, dpdx(i.uv), dpdy(i.uv));

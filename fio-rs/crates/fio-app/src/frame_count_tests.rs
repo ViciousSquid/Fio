@@ -221,7 +221,7 @@ fn renderers() -> [Option<Gfx>; 2] {
             let hidden = winit::window::Window::default_attributes().with_visible(false);
             #[allow(deprecated)]
             let window = el.create_window(hidden).expect("a window");
-            Some(Gfx::new(std::sync::Arc::new(window)))
+            Some(Gfx::new(std::sync::Arc::new(window)).expect("a renderer"))
         });
         // The windows' display goes with the loop: it stays.
         std::mem::forget(el);

@@ -38,7 +38,7 @@ use fio_sim::terrain::table::{visible, Source};
 use fio_sim::terrain::TerraceMode;
 use fio_sim::terrain::{Terrain as Land, TerrainSet};
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Both, Build, ScenePass, Stage, Sync, View};
 
 /// `TERRAIN_WELD_MAX`, `TERRAIN_WELD_WAVES`, `TERRAIN_HOLES_MAX`.
 const WELD_MAX: usize = 8;
@@ -451,14 +451,15 @@ const KEPT_VIEWS: usize = 8;
 struct Maker {
     module: crate::later::ShaderModule,
     layout: wgpu::PipelineLayout,
-    /// Classic's target's, Advanced's.
-    formats: [wgpu::TextureFormat; 2],
+    format: wgpu::TextureFormat,
+    hd: bool,
     /// Written; tested alone.
     depth: [wgpu::DepthStencilState; 2],
 }
 
 impl Maker {
-    fn pipes(&self, device: &crate::later::Device, hd: bool, style: Style, samples: u32) -> Pipes {
+    fn pipes(&self, device: &crate::later::Device, style: Style, samples: u32) -> Pipes {
+        let hd = self.hd;
         let distance = style == Style::Distance;
         // Lines where the adapter draws them, else filled.
         let lines = style != Style::Filled
@@ -513,7 +514,7 @@ impl Maker {
                     compilation_options: Default::default(),
                     targets: &[
                         Some(wgpu::ColorTargetState {
-                            format: self.formats[usize::from(hd)],
+                            format: self.format,
                             blend: weld.then_some(blend),
                             write_mask: wgpu::ColorWrites::ALL,
                         }),
@@ -571,14 +572,18 @@ impl Maker {
     }
 }
 
-pub struct Terrain {
-    /// By [`Style`], then [Classic, Advanced]; the line ones are made when
-    /// first drawn. At one sample a pixel, and at the view's: made when
-    /// first drawn too.
-    pipes: [[[OnceLock<Pipes>; 2]; 3]; 2],
+/// What one renderer draws the ground with.
+struct By {
+    /// By [`Style`]; the line ones are made when first drawn. At one sample a
+    /// pixel, and at the view's: made when first drawn too.
+    pipes: [[OnceLock<Pipes>; 3]; 2],
     maker: Maker,
     layout: wgpu::BindGroupLayout,
-    bind: wgpu::BindGroup,
+    bind: Option<wgpu::BindGroup>,
+}
+
+pub struct Terrain {
+    by: Both<By>,
     looks: wgpu::Buffer,
     heights: Heights,
     frame: wgpu::Buffer,
@@ -586,14 +591,16 @@ pub struct Terrain {
     frame_seen: [f32; 12],
     paints: Paints,
     paint_samp: wgpu::Sampler,
-    /// The array of the layers' normal maps (its version), a stand-in
-    /// while there is none.
-    normals: (wgpu::TextureView, u64),
+    /// Advanced's: the array of the layers' normal maps (its version), a
+    /// stand-in while there is none.
+    normals: Option<(wgpu::TextureView, u64)>,
     records: wgpu::Buffer,
     /// By detail: its triangles.
     indices: Vec<(u32, wgpu::Buffer, u32)>,
     blocks: HashMap<u64, (wgpu::Buffer, u32)>,
     grass: HashMap<u64, (wgpu::Buffer, u32)>,
+    /// How much of the grass's distance is drawn (`Knob::Grass`).
+    grass_share: f32,
     items: Vec<Item>,
     /// Moves when `items` are made again, and what of them the last views show.
     made: u64,
@@ -610,7 +617,7 @@ fn bind(
     [looks, heights, frame]: [&wgpu::Buffer; 3],
     paint: &wgpu::TextureView,
     samp: &wgpu::Sampler,
-    normals: &wgpu::TextureView,
+    normals: Option<&wgpu::TextureView>,
 ) -> wgpu::BindGroup {
     let resources = [
         looks.as_entire_binding(),
@@ -618,10 +625,10 @@ fn bind(
         frame.as_entire_binding(),
         wgpu::BindingResource::TextureView(paint),
         wgpu::BindingResource::Sampler(samp),
-        wgpu::BindingResource::TextureView(normals),
     ];
     let entries: Vec<wgpu::BindGroupEntry> = resources
         .into_iter()
+        .chain(normals.map(wgpu::BindingResource::TextureView))
         .enumerate()
         .map(|(i, resource)| wgpu::BindGroupEntry {
             binding: i as u32,
@@ -645,8 +652,8 @@ fn shader(prelude: &str) -> String {
     include_str!("terrain.wgsl").replace("CELLS_OF(", to)
 }
 
-impl Terrain {
-    pub fn new(b: &Build<'_>) -> Terrain {
+impl By {
+    fn new(b: &Build<'_>) -> By {
         let module = b.module("terrain", &shader(b.prelude));
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let buf = |ty| wgpu::BindingType::Buffer {
@@ -668,17 +675,19 @@ impl Terrain {
             (both, buf(wgpu::BufferBindingType::Uniform)),
             (frag, array),
             (frag, samp),
+            // Advanced's normal maps.
             (frag, array),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (visibility, ty))| wgpu::BindGroupLayoutEntry {
-            binding: i as u32,
-            visibility,
-            ty,
-            count: None,
-        })
-        .collect();
+        ][..5 + usize::from(b.hd)]
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, (visibility, ty))| wgpu::BindGroupLayoutEntry {
+                binding: i as u32,
+                visibility,
+                ty,
+                count: None,
+            })
+            .collect();
         let layout = b
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -689,13 +698,23 @@ impl Terrain {
         let maker = Maker {
             module,
             layout: pipe_layout,
-            formats: [b.scene_format, b.hdr_format],
+            format: b.format,
+            hd: b.hd,
             depth: [b.depth(true), b.depth(false)],
         };
-        let pipes: [[[OnceLock<Pipes>; 2]; 3]; 2] = Default::default();
-        for (hd, p) in pipes[0][Style::Filled as usize].iter().enumerate() {
-            let _ = p.set(maker.pipes(b.device, hd == 1, Style::Filled, 1));
+        let pipes: [[OnceLock<Pipes>; 3]; 2] = Default::default();
+        let _ = pipes[0][Style::Filled as usize].set(maker.pipes(b.device, Style::Filled, 1));
+        By {
+            pipes,
+            maker,
+            layout,
+            bind: None,
         }
+    }
+}
+
+impl Terrain {
+    pub fn new(b: &Build<'_>) -> Terrain {
         let storage = wgpu::BufferUsages::STORAGE;
         let looks = buffer(
             b.device,
@@ -715,20 +734,8 @@ impl Terrain {
             anisotropy_clamp: 4,
             ..Default::default()
         });
-        let normals = paint_array(b.device, 1).1;
-        let bound = bind(
-            b.device,
-            &layout,
-            [&looks, &heights, &frame],
-            &view,
-            &paint_samp,
-            &normals,
-        );
-        Terrain {
-            pipes,
-            maker,
-            layout,
-            bind: bound,
+        let mut made = Terrain {
+            by: Both::new(By::new(b)),
             looks,
             heights: Heights {
                 buf: heights,
@@ -746,7 +753,7 @@ impl Terrain {
                 held: HashMap::new(),
             },
             paint_samp,
-            normals: (normals, 0),
+            normals: None,
             records: buffer(
                 b.device,
                 "terrain records",
@@ -756,6 +763,7 @@ impl Terrain {
             indices: Vec::new(),
             blocks: HashMap::new(),
             grass: HashMap::new(),
+            grass_share: 1.0,
             items: Vec::new(),
             made: 0,
             shown: Vec::new(),
@@ -763,6 +771,19 @@ impl Terrain {
             seen: None,
             started: std::time::Instant::now(),
             version: 0,
+        };
+        made.rebind(b.device);
+        made
+    }
+
+    /// Bind what is bound again, for each renderer there is.
+    fn rebind(&mut self, device: &wgpu::Device) {
+        let bufs = [&self.looks, &self.heights.buf, &self.frame];
+        let (paint, samp) = (&self.paints.view, &self.paint_samp);
+        let c = self.by.classic_mut();
+        c.bind = Some(bind(device, &c.layout, bufs, paint, samp, None));
+        if let (Some(a), Some((normals, _))) = (self.by.advanced_mut(), &self.normals) {
+            a.bind = Some(bind(device, &a.layout, bufs, paint, samp, Some(normals)));
         }
     }
 
@@ -817,7 +838,8 @@ impl Terrain {
             }
         });
         self.blocks.retain(|id, _| live.contains(id));
-        self.grass.retain(|id, _| live.contains(id));
+        let grown = self.grass_share > 0.0;
+        self.grass.retain(|id, _| grown && live.contains(id));
         fn own<T: bytemuck::Pod>(
             s: &mut Sync<'_>,
             held: &mut HashMap<u64, (wgpu::Buffer, u32)>,
@@ -896,6 +918,7 @@ impl Terrain {
                 let grass = c
                     .grass
                     .as_ref()
+                    .filter(|_| self.grass_share > 0.0)
                     .and_then(|b| own(s, &mut self.grass, b.id, &b.data));
                 let paint = src.paint[i]
                     .tiles
@@ -1048,12 +1071,12 @@ impl Terrain {
             .map(|&(d2, i)| (d2, &self.items[i as usize]))
             .filter(|(_, i)| of_style(i))
             .collect();
-        let at = &self.pipes[usize::from(view.samples > 1)][style as usize];
-        let p = at[usize::from(view.hd)].get_or_init(|| {
+        let by = self.by.of(view.hd);
+        let p = by.pipes[usize::from(view.samples > 1)][style as usize].get_or_init(|| {
             let device = crate::later::Device::new(view.device);
-            self.maker.pipes(&device, view.hd, style, view.samples)
+            by.maker.pipes(&device, style, view.samples)
         });
-        pass.set_bind_group(3, &self.bind, &[]);
+        pass.set_bind_group(3, by.bind.as_ref(), &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
         let field = |pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline, weld: bool| {
             pass.set_pipeline(pipe);
@@ -1129,7 +1152,8 @@ impl Terrain {
         let mut set = false;
         for (d, i) in &seen {
             let Some((buf, n)) = &i.grass else { continue };
-            if *d > MAX_DISTANCE * MAX_DISTANCE {
+            let far = MAX_DISTANCE * f64::from(self.grass_share);
+            if *d > far * far {
                 break;
             }
             if !set {
@@ -1150,9 +1174,21 @@ impl ScenePass for Terrain {
         "terrain"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.by.set_advanced(b.map(By::new));
+        self.normals = b.map(|b| (paint_array(b.device, 1).1, 0));
+        if let Some(b) = b {
+            self.rebind(b.device);
+        }
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let view = &s.scene.terrain;
         let hidden = view.hidden || view.ground.source().is_none();
+        if self.grass_share != 1.0 - view.less_grass {
+            self.grass_share = 1.0 - view.less_grass;
+            self.seen = None;
+        }
         let seen = Seen {
             version: view.ground.version,
             lines: view.lines_version,
@@ -1191,14 +1227,14 @@ impl ScenePass for Terrain {
         }
         f[4..8].fill(-1.0);
         f[10] = 1.0;
-        if let Some(m) = s.advanced.then_some(s.materials) {
+        if let Some(m) = s.materials.filter(|_| s.advanced) {
             f[10] = m.lod_scale();
             if let Some(ids) = layers {
                 let (slots, view) = m.layer_maps(ids);
                 f[4..8].copy_from_slice(&slots);
                 if let Some((view, version)) = view {
-                    if self.normals.1 != version {
-                        self.normals = (view.clone(), version);
+                    if self.normals.as_ref().is_some_and(|n| n.1 != version) {
+                        self.normals = Some((view.clone(), version));
                         rebind = true;
                     }
                 }
@@ -1221,15 +1257,7 @@ impl ScenePass for Terrain {
             self.version += 1;
         }
         if rebind {
-            let bufs = [&self.looks, &self.heights.buf, &self.frame];
-            self.bind = bind(
-                s.device,
-                &self.layout,
-                bufs,
-                &self.paints.view,
-                &self.paint_samp,
-                &self.normals.0,
-            );
+            self.rebind(s.device);
         }
     }
 
@@ -1294,7 +1322,9 @@ impl ScenePass for Terrain {
     }
 
     fn free_samples(&mut self) {
-        self.pipes[1] = Default::default();
+        for by in self.by.all_mut() {
+            by.pipes[1] = Default::default();
+        }
     }
 
     fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
@@ -1327,21 +1357,25 @@ mod tests {
     fn the_terrain_shader_validates() {
         use wgpu::naga;
         for subgroups in [false, true] {
-            let prelude = crate::gfx::shader_3d(subgroups);
-            let src = format!("{prelude}\n{}", super::shader(&prelude));
-            let module = naga::front::wgsl::parse_str(&src)
-                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            let caps = if subgroups {
-                naga::valid::Capabilities::all()
-            } else {
-                naga::valid::Capabilities::default()
-            };
-            if let Err(e) = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
-                .subgroup_stages(naga::valid::ShaderStages::all())
-                .subgroup_operations(naga::valid::SubgroupOperationSet::all())
-                .validate(&module)
-            {
-                panic!("{}", e.emit_to_string(&src));
+            for advanced in [false, true] {
+                let prelude = crate::gfx::shader_3d(subgroups, advanced);
+                let own = crate::passes::wgsl_for(advanced, &super::shader(&prelude));
+                let src = format!("{prelude}\n{own}");
+                let module = naga::front::wgsl::parse_str(&src)
+                    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+                let caps = if subgroups {
+                    naga::valid::Capabilities::all()
+                } else {
+                    naga::valid::Capabilities::default()
+                };
+                if let Err(e) =
+                    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
+                        .subgroup_stages(naga::valid::ShaderStages::all())
+                        .subgroup_operations(naga::valid::SubgroupOperationSet::all())
+                        .validate(&module)
+                {
+                    panic!("{}", e.emit_to_string(&src));
+                }
             }
         }
     }

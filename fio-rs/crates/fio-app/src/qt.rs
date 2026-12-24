@@ -444,15 +444,110 @@ pub fn spin(
 /// a click lists the options (the highlighted row in the selection
 /// colour). Returns true when the choice changed.
 pub fn combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str]) -> bool {
-    combo_in(ui, r, id, current, labels, false)
+    combo_in(
+        ui,
+        r,
+        id,
+        current,
+        labels.len(),
+        |i| Entry::plain(labels[i]),
+        None,
+    )
+}
+
+/// [`combo`] that says `shown` while it is closed, whatever its list calls it.
+pub fn combo_showing(
+    ui: &mut Ui,
+    r: Rect,
+    id: Id,
+    current: &mut usize,
+    labels: &[&str],
+    shown: &str,
+) -> bool {
+    combo_in(
+        ui,
+        r,
+        id,
+        current,
+        labels.len(),
+        |i| Entry::plain(labels[i]),
+        Some(shown),
+    )
 }
 
 /// [`combo`] under a box to type in: its list and arrow, without the text.
 pub fn edit_combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str]) -> bool {
-    combo_in(ui, r, id, current, labels, true)
+    combo_in(
+        ui,
+        r,
+        id,
+        current,
+        labels.len(),
+        |i| Entry::plain(labels[i]),
+        Some(""),
+    )
 }
 
-fn combo_in(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str], bare: bool) -> bool {
+/// [`combo`] whose entries begin with a name, in the accent.
+pub fn named_combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, of: &[Entry<'_>]) -> bool {
+    combo_in(ui, r, id, current, of.len(), |i| of[i], None)
+}
+
+/// A line of a drop-down.
+#[derive(Clone, Copy)]
+pub struct Entry<'a> {
+    pub text: &'a str,
+    /// How much of its start is a name, in bytes.
+    pub name: usize,
+    /// It can be picked.
+    pub can: bool,
+}
+
+impl<'a> Entry<'a> {
+    fn plain(text: &'a str) -> Entry<'a> {
+        Entry {
+            text,
+            name: 0,
+            can: true,
+        }
+    }
+
+    /// From the left, `at` being the middle of its height.
+    fn draw(&self, ui: &Ui, painter: &egui::Painter, at: egui::Pos2, on_accent: bool) {
+        let q = p();
+        let rest = match (self.can, on_accent) {
+            (false, _) => q.note,
+            (true, true) => Color32::WHITE,
+            (true, false) => q.text,
+        };
+        // (The highlighted row is a dark accent itself.)
+        let name = match (self.can, on_accent) {
+            (false, _) => q.note,
+            (true, true) => q.accent.lerp_to_gamma(Color32::WHITE, 0.5),
+            (true, false) => q.accent,
+        };
+        let mut job = egui::text::LayoutJob::default();
+        let (a, b) = self.text.split_at(self.name);
+        for (part, colour) in [(a, name), (b, rest)] {
+            if !part.is_empty() {
+                job.append(part, 0.0, egui::TextFormat::simple(font(ui), colour));
+            }
+        }
+        let g = ui.fonts_mut(|f| f.layout_job(job));
+        let r = Align2::LEFT_CENTER.anchor_size(at, g.size());
+        painter.galley(r.min, g, rest);
+    }
+}
+
+fn combo_in<'a>(
+    ui: &mut Ui,
+    r: Rect,
+    id: Id,
+    current: &mut usize,
+    count: usize,
+    entry: impl Fn(usize) -> Entry<'a>,
+    shown: Option<&str>,
+) -> bool {
     let q = p();
     let resp = ui.interact(r, id, Sense::click());
     field_frame(
@@ -466,15 +561,16 @@ fn combo_in(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str], 
         pos2(r.max.x - 1.0, r.max.y - 1.0),
     );
     chevron(ui, drop.center() - vec2(4.0, 0.0), 12.0, false, q.dim);
-    let shown = labels.get(*current).copied().filter(|_| !bare).unwrap_or("");
-    let clip = Rect::from_min_max(r.min, pos2(drop.min.x - 2.0, r.max.y));
-    ui.painter().with_clip_rect(clip).text(
-        pos2(r.min.x + 10.0, r.center().y),
-        Align2::LEFT_CENTER,
-        shown,
-        font(ui),
-        q.text,
-    );
+    if shown.is_some() || *current < count {
+        let clip = Rect::from_min_max(r.min, pos2(drop.min.x - 2.0, r.max.y));
+        let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+        let at = pos2(r.min.x + 10.0, r.center().y);
+        let closed = |shown| Entry::plain(shown).draw(ui, &painter, at, false);
+        match shown {
+            Some(shown) => closed(shown),
+            None => entry(*current).draw(ui, &painter, at, false),
+        }
+    }
     let mut changed = false;
     egui::Popup::menu(&resp)
         .id(id.with("popup"))
@@ -489,21 +585,18 @@ fn combo_in(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str], 
         .show(|ui| {
             ui.set_min_width(r.width() - 6.0);
             let h = r.height() - 4.0;
-            for (i, l) in labels.iter().enumerate() {
+            for i in 0..count {
+                let e = entry(i);
                 let (row, rr) = ui.allocate_exact_size(vec2(r.width() - 6.0, h), Sense::click());
-                let sel =
-                    rr.hovered() || (i == *current && !ui.rect_contains_pointer(ui.min_rect()));
+                let sel = e.can
+                    && (rr.hovered()
+                        || (i == *current && !ui.rect_contains_pointer(ui.min_rect())));
                 if sel {
                     ui.painter().rect_filled(row, 0.0, q.select);
                 }
-                ui.painter().text(
-                    pos2(row.min.x + 8.0, row.center().y),
-                    Align2::LEFT_CENTER,
-                    *l,
-                    font(ui),
-                    if sel { Color32::WHITE } else { q.text },
-                );
-                if rr.clicked() {
+                let at = pos2(row.min.x + 8.0, row.center().y);
+                e.draw(ui, ui.painter(), at, sel);
+                if rr.clicked() && e.can {
                     changed = *current != i;
                     *current = i;
                     ui.close();
@@ -556,7 +649,14 @@ pub fn button(ui: &mut Ui, r: Rect, id: Id, text: &str, default: bool) -> Respon
 }
 
 /// `button`, the default one filled with these: at rest, and under the pointer.
-pub fn button_in(ui: &mut Ui, r: Rect, id: Id, text: &str, default: bool, [fill, over]: [Color32; 2]) -> Response {
+pub fn button_in(
+    ui: &mut Ui,
+    r: Rect,
+    id: Id,
+    text: &str,
+    default: bool,
+    [fill, over]: [Color32; 2],
+) -> Response {
     let q = p();
     let resp = ui.interact(r, id, Sense::click());
     let down = resp.is_pointer_button_down_on();
@@ -703,7 +803,11 @@ pub fn vertical_tab_bar_in(
     let w = tab_height(ui);
     let mut y = at.y;
     for (i, t) in titles.iter().enumerate() {
-        let tf = if i == *current { thick.clone() } else { f.clone() };
+        let tf = if i == *current {
+            thick.clone()
+        } else {
+            f.clone()
+        };
         // Bold when chosen: measured bold either way, so no tab moves.
         let h = text_width(ui, t, &thick) + pad;
         let r = Rect::from_min_size(pos2(at.x, y), vec2(w, h));
@@ -846,7 +950,10 @@ pub fn colour_button_high(ui: &mut Ui, rgb: &mut [u8; 3], enabled: bool, high: f
     let wide = ui.available_width().clamp(40.0, 200.0);
     ui.scope(|ui| {
         ui.spacing_mut().interact_size = vec2(wide, high);
-        ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_srgb(ui, rgb)).inner
+        ui.add_enabled_ui(enabled, |ui| {
+            egui::color_picker::color_edit_button_srgb(ui, rgb)
+        })
+        .inner
     })
     .inner
 }
@@ -855,11 +962,13 @@ pub fn colour_button_high(ui: &mut Ui, rgb: &mut [u8; 3], enabled: bool, high: f
 /// Whether it is open.
 pub fn colour_popup(button: &Response, rgb: &mut [u8; 3]) -> bool {
     let mut c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-    let open = egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        // (egui's own width for its colour button's picker.)
-        ui.spacing_mut().slider_width = 275.0;
-        egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque);
-    });
+    let open = egui::Popup::menu(button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            // (egui's own width for its colour button's picker.)
+            ui.spacing_mut().slider_width = 275.0;
+            egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque);
+        });
     *rgb = [c.r(), c.g(), c.b()];
     open.is_some()
 }
@@ -953,9 +1062,15 @@ pub fn title_strip(ctx: &egui::Context, shown: &Response, colour: Color32) {
 /// Where the dialogs of the last pass are (the grey start leaves them their
 /// colours).
 pub fn dialogs_shown(ctx: &egui::Context) -> Vec<Rect> {
-    let (pass, rects) = ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::NULL.with("dialogs-shown"))).unwrap_or_default();
+    let (pass, rects) = ctx
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::NULL.with("dialogs-shown")))
+        .unwrap_or_default();
     // (The pass has ended by the time this is asked.)
-    if pass + 1 >= ctx.cumulative_pass_nr() { rects } else { Vec::new() }
+    if pass + 1 >= ctx.cumulative_pass_nr() {
+        rects
+    } else {
+        Vec::new()
+    }
 }
 
 /// `show` for the editor's dialogs: egui's, then the title strip

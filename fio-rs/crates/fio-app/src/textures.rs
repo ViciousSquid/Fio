@@ -31,8 +31,8 @@ use std::collections::{BTreeSet, HashMap};
 
 /// The size classes, in pixels (one texture array each).
 pub const BUCKETS: [u32; 6] = [64, 128, 256, 512, 1024, 2048];
-/// Layers a bucket may hold. (A graphics card that holds fewer draws those
-/// past its own limit as still loading; none of the last decade does.)
+/// Layers a bucket may hold. (A graphics card that holds fewer has those
+/// past its own limit a size smaller: [`Textures::hold_to`].)
 pub const MAX_LAYERS: u32 = 2048;
 
 /// The texture id of `layer` in `bucket`.
@@ -812,6 +812,14 @@ impl Textures {
     pub fn set_budget(&mut self, budget: Budget) {
         self.budget = budget;
         self.share();
+    }
+
+    /// An array of this card's holds `most` pictures: those past that are kept
+    /// a size smaller.
+    pub fn hold_to(&mut self, most: u32) {
+        if self.places.hold_to(most) {
+            self.settle();
+        }
     }
 
     /// Bytes: what the map's textures take, and Advanced's material maps. The

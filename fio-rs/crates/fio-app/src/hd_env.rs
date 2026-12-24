@@ -125,15 +125,13 @@ pub struct Bounce<'a> {
 pub struct HdEnv {
     pub env_tex: wgpu::Texture,
     pub env_view: wgpu::TextureView,
-    pub env_samp: wgpu::Sampler,
     pub noise: wgpu::TextureView,
-    /// The clouds' noise (`fio_app::clouds`): one clear texel until
-    /// a map has clouds and it is made.
+    /// The clouds' noise (`Gfx::clouds`).
     pub clouds: wgpu::TextureView,
     /// The panorama's map without the clouds that are drawn over it.
     bare: Option<wgpu::Texture>,
-    /// Draws a procedural sky into the map (made for the first one).
-    pipes: Option<crate::passes::atmosphere::EnvPipes>,
+    /// Draws a procedural sky into the map, or clouds over a panorama's.
+    pipes: crate::passes::atmosphere::EnvPipes,
     /// A probe's picture as linear light, half the map's size, and which
     /// one it holds (`_env_reflect_map`); read instead of the map while
     /// `probe` is set.
@@ -198,7 +196,7 @@ fn texture3d(device: &wgpu::Device, size: [u32; 3], format: wgpu::TextureFormat)
 
 /// Python's noise texture, byte for byte (`_env_noise`): the film grain's
 /// and the occlusion's.
-pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+pub fn noise_texture(device: &wgpu::Device, queue: &crate::uploads::Queue) -> wgpu::TextureView {
     let size = wgpu::Extent3d {
         width: 256,
         height: 256,
@@ -230,7 +228,7 @@ pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textur
 /// The clouds' noise, every level of it (`fio_app::clouds::noise`).
 pub fn cloud_noise(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::uploads::Queue,
     levels: &[Vec<[u8; 4]>],
 ) -> wgpu::TextureView {
     let size = 1u32 << (levels.len() - 1);
@@ -263,8 +261,17 @@ pub fn cloud_noise(
     tex.create_view(&Default::default())
 }
 
+/// No clouds: one clear texel.
+pub fn no_clouds(device: &wgpu::Device, queue: &crate::uploads::Queue) -> wgpu::TextureView {
+    cloud_noise(device, queue, &[vec![[0, 0, 128, 128]]])
+}
+
 impl HdEnv {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> HdEnv {
+    pub fn new(
+        device: &crate::later::Device,
+        queue: &crate::uploads::Queue,
+        clouds: wgpu::TextureView,
+    ) -> HdEnv {
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hd environment map"),
             size: wgpu::Extent3d {
@@ -282,27 +289,17 @@ impl HdEnv {
             view_formats: &[],
         });
         let env_view = env_tex.create_view(&Default::default());
-        let env_samp = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("hd environment"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
         // One open cell while there is no volume.
         let vol = texture3d(device, [1, 1, 1], VOLUME_FORMAT);
         write_volume(queue, &vol, [1, 1, 1], &[light_texel([1.0, 1.0])]);
         let dark = dark_cell(device);
         let env = HdEnv {
+            pipes: crate::passes::atmosphere::EnvPipes::new(device, env_tex.format()),
             env_tex,
             env_view,
-            env_samp,
             noise: noise_texture(device, queue),
-            clouds: cloud_noise(device, queue, &[vec![[0, 0, 128, 128]]]),
+            clouds,
             bare: None,
-            pipes: None,
             reflect: None,
             reflect_key: None,
             probe: false,
@@ -334,19 +331,14 @@ impl HdEnv {
     }
 
     /// The clouds' noise is made (the light group must be made again).
-    pub fn set_clouds(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        noise: &[Vec<[u8; 4]>],
-    ) {
-        self.clouds = cloud_noise(device, queue, noise);
+    pub fn set_clouds(&mut self, noise: wgpu::TextureView) {
+        self.clouds = noise;
         // The map drawn without it is drawn again.
         self.env_key = None;
         self.version += 1;
     }
 
-    fn write_env_constant(&self, queue: &wgpu::Queue, c: [f64; 3]) {
+    fn write_env_constant(&self, queue: &crate::uploads::Queue, c: [f64; 3]) {
         let texel = [c[0], c[1], c[2], 1.0].map(|v| f16_bits(v as f32));
         for level in 0..ENV_LEVELS {
             let (w, h) = ((ENV_SIZE[0] >> level).max(1), (ENV_SIZE[1] >> level).max(1));
@@ -374,7 +366,7 @@ impl HdEnv {
     pub fn set_probe(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         probe: Option<(&wgpu::TextureView, [f64; 3])>,
         version: u64,
     ) -> bool {
@@ -403,10 +395,7 @@ impl HdEnv {
                     let v = t.create_view(&Default::default());
                     (t, v)
                 });
-                let pipes = self.pipes.get_or_insert_with(|| {
-                    crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format())
-                });
-                pipes.draw_picture(device, queue, map, picture);
+                self.pipes.draw_picture(device, queue, map, picture);
             }
         }
         if was != self.probe {
@@ -437,7 +426,7 @@ impl HdEnv {
     pub fn sync_map(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         time: f64,
         eye: [f64; 3],
         look: &Look,
@@ -503,10 +492,8 @@ impl HdEnv {
             EnvKey::Atmosphere { sky, .. } => {
                 self.ambient = sky.light;
                 self.ground = sky.ground;
-                let pipes = self.pipes.get_or_insert_with(|| {
-                    crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format())
-                });
-                pipes.draw(device, queue, &self.env_tex, &self.clouds, sky, time, eye);
+                self.pipes
+                    .draw(device, queue, &self.env_tex, &self.clouds, sky, time, eye);
             }
             EnvKey::Panorama {
                 base,
@@ -543,12 +530,9 @@ impl HdEnv {
                         let own = env_panorama(&a, b.as_deref(), t as f32, gain as f32);
                         write_half(queue, bare, 0, ENV_SIZE[0], ENV_SIZE[1], &own);
                     }
-                    let pipes = self.pipes.get_or_insert_with(|| {
-                        crate::passes::atmosphere::EnvPipes::new(device, self.env_tex.format())
-                    });
                     let from = bare.create_view(&Default::default());
                     let how = (&c, &light, gain);
-                    pipes.draw_over(
+                    self.pipes.draw_over(
                         device,
                         queue,
                         &self.env_tex,
@@ -575,7 +559,7 @@ impl HdEnv {
     /// `SKY_FRAG` mode 2 into every texel of level 0, then the levels.
     fn write_env_panorama(
         &self,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         a: &fio_app::sky::Panorama,
         b: Option<&fio_app::sky::Panorama>,
         t: f32,
@@ -618,7 +602,7 @@ impl HdEnv {
     pub fn sync_volume<'a>(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         sky: Sky,
         casters: impl Iterator<Item = &'a Arc<Caster>>,
         bounce: Option<Bounce>,
@@ -954,7 +938,7 @@ fn env_panorama(
 }
 
 fn write_half(
-    queue: &wgpu::Queue,
+    queue: &crate::uploads::Queue,
     tex: &wgpu::Texture,
     level: u32,
     w: u32,
@@ -992,7 +976,14 @@ fn bilinear(p: &fio_app::sky::Panorama, u: f32, v: f32) -> [f32; 4] {
     })
 }
 
-fn write_level(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, w: u32, h: u32, data: &[u16]) {
+fn write_level(
+    queue: &crate::uploads::Queue,
+    tex: &wgpu::Texture,
+    level: u32,
+    w: u32,
+    h: u32,
+    data: &[u16],
+) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: tex,
@@ -1115,10 +1106,11 @@ mod tests {
     }
 }
 
-/// The light group's entries for the environment (bindings 10 to 12, 15
-/// and 16): the sky light volume, the light bounced in it, the environment map, its sampler and the
+/// The light group's entries for the environment (bindings 10, 11, 15 and
+/// 16), in Advanced's alone: the sky light volume, the light bounced in it,
+/// the environment map and the
 /// noise.
-pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
     let tex = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -1134,27 +1126,7 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
         tex(11, wgpu::TextureViewDimension::D2),
         tex(15, wgpu::TextureViewDimension::D2),
         tex(16, wgpu::TextureViewDimension::D3),
-        wgpu::BindGroupLayoutEntry {
-            binding: 12,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        },
     ]
-}
-
-/// The device limits the renderer asks for: the Advanced map shader
-/// samples more than the default 16 textures in its fragment stage.
-pub fn limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
-    wgpu::Limits {
-        // The terrains' painted tiles, a layer each.
-        max_texture_array_layers: adapter.limits().max_texture_array_layers.clamp(256, 2048),
-        max_sampled_textures_per_shader_stage: adapter
-            .limits()
-            .max_sampled_textures_per_shader_stage
-            .clamp(16, 32),
-        ..Default::default()
-    }
 }
 
 #[cfg(test)]

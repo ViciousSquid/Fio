@@ -325,6 +325,9 @@ Run from the repository's root unless it says otherwise.
 | `fio-app --map maps/X.json --bench-suite OUT.json [--suite-frames N]` | works | The office map takes about 25 minutes on a software renderer. `--map maps/Office_1970s.json` finds the map inside its pack. |
 | `fio-app --map maps/X.json --play-audit 20 --audit-json OUT.json` | works | `--play-console ss` added to it gives split screen. |
 | `fio-app --bench N --bench-size 1280x720` | works | Printed no p99 and no worst frame: added (`bench … p99 … worst`). |
+| `fio-app --map maps/X.json --play --frames N` | works | Its last lines say what a frame wrote to the GPU's buffers (`buffer uploads a frame`: writes, bytes, copies, batches). |
+| `cargo test --release -p fio-app --bin fio-app what_writes_cost -- --ignored --nocapture` | works | N small buffer writes a frame, each on its own against gathered (`uploads.rs`), on this machine's driver. |
+| `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture` | works | What the Scene holds, writes and costs over 1,200 frames of the office map. `FIO_DISK=1`: far cells on the disk. |
 | `PLAY_TIME=1 cargo test --release -p fio-diff --test play_digest -- --ignored --nocapture` | **failed** on the frozen build | Stopped at the office map (in a pack). Mended, `11a6ce3`. |
 | The same with `PLAY_DISK=1` (far cells on the disk, as the app plays a Big World) | ran, but **measured the wrong thing** | The roving scripts stood still for every target on the disk. Mended, `26a7960`. |
 | `FIO_PROF=1 FIO_PRESSES=14 cargo test --release -p fio-app --test load_cost play_big_map -- --ignored --nocapture` | works | `HANDOFF.md` gave it without `--ignored`, which runs nothing. Corrected. |
@@ -774,6 +777,64 @@ The pictures are the same: `--frames 4 --view-shot` of the 32 maps in `maps/`
 and Office_1970s, in both renderers, in Edit and in Play, 132 pairs, byte for
 byte.
 
+### Advanced made when it is picked (2026-12-24)
+
+The rule and the table of Classic's full-screen steps: ARCHITECTURE.md,
+"Classic is independent". Same container (4 cores, software graphics), LTO
+off, 16 codegen units, before and after in turn, nothing else running. **No
+graphics card was measured, and no weak one tried.**
+
+| | Classic, before | after | with Advanced |
+|---|---|---|---|
+| render pipelines made (all of them, no wireframes) | about 130 | 62 | 131 |
+| bind groups | not counted | 34 | 58 |
+| textures, on a small map | not counted | 26 | 46 |
+
+Process start to first picture, medians of two or three with the driver's cache
+warm; the processor time of all threads until then:
+
+| | before | after |
+|---|---|---|
+| Classic, Simple_Map_Test | 1.41 s, 4.20 s | 1.24 s, 3.58 s |
+| Classic, _SHOWCASE | 2.80 s, 7.58 s | 2.53 s, 6.50 s |
+| Advanced saved, Simple_Map_Test | 1.46 s, 4.26 s | 1.41 s, 4.00 s |
+| Advanced saved, _SHOWCASE | 2.94 s, 8.65 s | 2.82 s, 7.84 s |
+
+(Before the start-up work under "Start-up" above came in. With it in both, start
+to first picture is 1.13 s and 1.16 s in Classic on _SHOWCASE, no difference;
+with Advanced saved it is 1.2 s and 1.4 s, and 0.6 s and 0.6 s on
+Simple_Map_Test, for 0.2 to 0.4 s more of the processor: Advanced has all its
+pipelines before it draws.)
+
+Before, Advanced's pipelines were also made in the seconds after the first
+picture, picked or not. That is no longer paid by who does not pick it, but by
+who does, at the first switch (at 1280x800, one run each; "cold": the driver has
+compiled none of it before):
+
+| the first switch while running | _SHOWCASE | Simple_Map_Test | Terrain_Test_small2 |
+|---|---|---|---|
+| the UI thread stands still for | 3 ms | 3 ms | 3 ms |
+| Classic goes on drawing for | 1.8 s | 0.6 s | 2.8 s |
+| ... a frame of it (before the switch) | 91 ms (86) | 24 (14) | 96 (89) |
+| Advanced's first frame, cold | **4.1 s** | **3.1 s** | **4.1 s** |
+| ... warm | 486 ms | 226 | 257 |
+| a usual frame of Advanced's | 140 ms | 60 | 145 |
+| a second switch, and its frame | 0, 133 ms | 0, 51 | 0, 143 |
+
+The cold first frame is this driver compiling again as it first draws, which
+the pipelines being there does not spare it; a card's driver does most of that
+as the pipelines are made. To be measured on the Mac. `cargo test --release -p
+fio-app --bin fio-app -- the_first_switch --ignored --nocapture`, with
+`SWITCH_MAP` for the map and an empty `HOME` for a cold one.
+
+Splits and copies left out where no water, glass or fog is in view: over 28
+pictures (three display modes; _SHOWCASE and DevTest seen four ways; both
+renderers), 108 render passes on the view became 92, and 56 copies of the frame
+40.
+
+The pictures are the same: `--frames 4 --view-shot` of the 32 maps in `maps/`,
+both renderers, Edit and Play, 128 pairs, and those 28, byte for byte.
+
 ## Tried and dropped
 
 * **wgpu's pipeline cache kept on the disk.** Not built. wgpu has it for
@@ -881,6 +942,57 @@ a thing comes or goes, most of what is left is the monsters listed again.
 `cargo test --release -p fio-sim --lib -- loop_cost --ignored --nocapture`;
 `LOOP_SPANS=1` adds what each stage took.
 
+### The monsters' table stands (2026-12-24)
+
+`monster_scale`, `whole_tick`, 800 monsters, 600 ticks, in the cloud container
+(4 cores, shared), release without LTO, one worker. Before is `3c0d3f2`, which
+has the changes above. The state hashes are the same in all six, on 1 and 4
+workers. The AI runs every other tick; ms a tick:
+
+| Scene | AI, mean | Whole tick, median | p99 | Worst |
+|---|---|---|---|---|
+| battle | 0.303 → 0.224 | 0.342 → 0.169 | 2.05 → 1.42 | 5.0 → 5.4 |
+| horde | 0.105 → 0.066 | 0.142 → 0.093 | 0.46 → 0.36 | 2.4 → 1.3 |
+| maze | 0.176 → 0.128 | 0.189 → 0.168 | 0.62 → 0.48 | 0.96 → 0.61 |
+| asleep | 0.014 → 0.001 | 0.033 → 0.016 | 0.06 → 0.03 | 0.08 → 0.04 |
+| spread | 0.029 → 0.021 | 0.068 → 0.058 | 0.14 → 0.13 | 0.17 → 0.14 |
+| office | 0.242 → 0.221 | 0.804 → 0.802 | 2.39 → 2.44 | 4.4 → 4.4 |
+
+One run each; runs differ by a tenth or so, and the worst tick by more. (The
+battle's worst tick is mended below.)
+"gathered" went from 0.010 to 0.0015 ms a tick in the battle, "monster physics"
+from 0.105 to 0.058 in the office (both against `535fc60`).
+
+### Monsters ticked on their own (2026-12-24)
+
+The same method, one worker, on a slower day; before is `75823f9`, which has not
+the standing table. The better of two runs each; they differ by up to a third.
+Hashes are the same in all eleven scenes on 1 and 4 workers, and with the disk in
+`spread` and `office`; so are `play_digest`'s of every shipped map and of 24 maps
+of a hundred monsters of every sort (PARITY.md, "Monsters at rest"). The last
+five scenes are `monster_scale`'s of monsters that are not in the batch; ms a tick:
+
+| Scene | AI, mean | Logic, mean | Worst tick |
+|---|---|---|---|
+| battle | 0.362 → 0.236 | 0.01 → 0.02 | 6.1 → 4.3 |
+| horde | 0.122 → 0.071 | 0.01 | 2.7 → 1.1 |
+| maze | 0.183 → 0.126 | 0.01 | 0.93 → 0.58 |
+| asleep | 0.015 → 0.001 | 0.003 | 0.09 → 0.05 |
+| spread | 0.033 → 0.026 | 0.01 | 0.23 → 0.34 |
+| office | 0.262 → 0.187 | 0.45 → 0.41 | 5.4 → 4.6 |
+| patrol (nobody hostile) | 0.311 → 0.214 | 0.01 | 2.7 → 1.6 |
+| told (to walk somewhere) | 0.246 → 0.132 | 0.01 | 0.90 → 0.43 |
+| supplies (few shots, pickups) | 4.69 → 0.49 | 1.07 → 0.16 | 32 → 5.5 |
+| arms (weapons, keys) | 4.11 → 0.34 | 0.93 → 0.10 | 28 → 7.7 |
+| named (told whom to fight) | 0.55 → 0.19 | 0.02 | 1.7 → 0.75 |
+
+**The battle's worst tick** is number 88: they all fire in one step, every 90
+ticks, 761 shots and 449 deaths. The standing table had made it half a millisecond
+dearer (five runs each, the middle: 4.8 before it, 5.3 with it) though it took
+fewer instructions: each death opened the state of everyone in sight to pass over
+those who had an enemy already. The step's own pass knows that of its rows
+(`MonsterAi::sees`): 3.9 ms, against 5.0 run beside it.
+
 ### Streaming's waits (2026-12-24)
 
 What the worst ticks of Big World streaming spend their time on, and what is
@@ -928,7 +1040,7 @@ and the in-memory p99 with 800 monsters: there it is loose bodies that move,
 puts the player down where nobody could tell, which waits 2 to 4 ms still
 (3 to 5 before), 26 times in the run.
 Many monsters' sight changing at once (5 ms in the worst tick in memory) is
-left to the branch agent/sweep-ai, which has 5.2 → 3.5 for it.
+the monsters' own ("The monsters' table stands", above).
 
 Play is unchanged: 24 digests (walk, rove and pair on both maps, 1 and 4
 workers, in memory and on the disk, saves and a load among them) and the

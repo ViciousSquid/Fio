@@ -298,6 +298,7 @@ fn kept(s: &mut PlaySession, w: &mut World) {
         ids.iter().map(|id| count(id)).collect::<Vec<_>>()
     };
     assert_eq!(wired(false), wired(true));
+    s.monsters.refresh(w);
     let t = &w.things;
     let of_kind = |is: &dyn Fn(&str) -> bool| -> Vec<Handle> {
         let rows = (0..t.len()).filter(|&r| is(&t.kind[r]));
@@ -308,7 +309,7 @@ fn kept(s: &mut PlaySession, w: &mut World) {
         s.pickups.listed(),
         of_kind(&|k| k == "prop" || k == "propphysics")
     );
-    assert_eq!(s.monsters.listed(w), fio_ai::host::monster_handles(w));
+    assert_eq!(s.monsters.handles(), fio_ai::host::monster_handles(w));
     let mut fresh = Portals::default();
     fresh.rebuild_links(w);
     s.portals.rebuild_links(w);

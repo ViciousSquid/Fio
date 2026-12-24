@@ -16,11 +16,11 @@ const PANEL: &str = r#"{"brushes": [
 
 struct Setup {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     ubuf: wgpu::Buffer,
     ubind: wgpu::BindGroup,
     textures: TexArray,
-    light_bind: wgpu::BindGroup,
+    light_binds: [wgpu::BindGroup; 2],
     gui: crate::gui_gfx::GuiPass,
 }
 
@@ -28,10 +28,11 @@ fn setup() -> Option<Setup> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let desc = wgpu::DeviceDescriptor {
-        required_limits: crate::hd_env::limits(&adapter),
+        required_limits: fio_app::card::asked(&adapter.limits()),
         ..Default::default()
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
+    let queue = crate::uploads::Queue::new(&device, queue);
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -60,62 +61,6 @@ fn setup() -> Option<Setup> {
     });
     let tex_layout = TexArray::layout(&device);
     let textures = TexArray::new(&device, &tex_layout);
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    };
-    let [s2, s3, s4] = crate::passes::shadows::layout_entries();
-    let [e10, e11, e15, e16, e12] = crate::hd_env::layout_entries();
-    let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("lights"),
-        entries: &[
-            entry(0, wgpu::BufferBindingType::Uniform),
-            entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
-            s2,
-            s3,
-            s4,
-            // The frame's reads (gfx.rs): colour copy, depth, sampler.
-            wgpu::BindGroupLayoutEntry {
-                binding: 5,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 6,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 7,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            e10,
-            e11,
-            e12,
-            e15,
-            e16,
-            crate::passes::sun_map::layout_entry(),
-            crate::cookies::layout_entry(),
-        ],
-    });
     let light_buf = buffer(
         &device,
         (MAX_LIGHTS * 96) as u64,
@@ -123,42 +68,51 @@ fn setup() -> Option<Setup> {
     );
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
     let later = crate::later::Device::new(&device);
-    let shadows = crate::passes::shadows::Shadows::new(&later, &queue);
+    let mut shadows =
+        crate::passes::shadows::Shadows::new(&later, &queue, fio_app::card::Classic::ALL);
+    shadows.sun_map(Some(crate::passes::sun_map::SunMap::new(&later, &queue)));
     let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
-    let env = crate::hd_env::HdEnv::new(&device, &queue);
+    let clouds = crate::hd_env::no_clouds(&device, &queue);
+    let env = crate::hd_env::HdEnv::new(&later, &queue, clouds);
     let cookies = crate::cookies::Cookies::new(&device);
-    let light_bind = light_bind_group(
-        &device,
-        &light_layout,
-        &light_buf,
-        &cluster_buf,
-        &shadows,
-        [&frame_colour, &frame_depth],
-        &frame_samp,
-        &env,
-        &cookies,
-    );
-    let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("map"),
-        source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),
+    // Each renderer's: Classic's, then Advanced's.
+    let layouts = [false, true].map(|hd| light_layout(&device, hd));
+    let light_binds = [false, true].map(|hd| {
+        light_bind_group(
+            &device,
+            &layouts[usize::from(hd)],
+            &light_buf,
+            &cluster_buf,
+            &shadows,
+            [&frame_colour, &frame_depth],
+            &frame_samp,
+            hd.then_some(&env),
+            &cookies,
+        )
     });
-    let gui = crate::gui_gfx::GuiPass::new(
-        &later,
-        &shader,
-        [&bgl, &tex_layout, &light_layout],
-        SCENE_FORMAT,
-        HDR_FORMAT,
-        DEPTH_FORMAT,
-    );
+    let preludes = [false, true].map(|hd| shader_3d(false, hd));
+    let [classic, advanced] = [false, true].map(|hd| crate::passes::Build {
+        device: &later,
+        queue: &queue,
+        groups: [&bgl, &tex_layout, &layouts[usize::from(hd)]],
+        prelude: &preludes[usize::from(hd)],
+        hd,
+        format: if hd { HDR_FORMAT } else { SCENE_FORMAT },
+        depth_format: DEPTH_FORMAT,
+        card: fio_app::card::Classic::ALL,
+    });
+    let module = |b: &crate::passes::Build<'_>| b.module("map", crate::gui_gfx::GUI_WGSL);
+    let mut gui = crate::gui_gfx::GuiPass::new(&classic, &module(&classic));
+    gui.advanced(Some((&advanced, &module(&advanced))));
     Some(Setup {
         device,
         queue,
         ubuf,
         ubind,
         textures,
-        light_bind,
+        light_binds,
         gui,
     })
 }
@@ -236,7 +190,12 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
             ..Default::default()
         });
         pass.set_bind_group(0, &s.ubind, &[]);
-        s.gui.draw(&mut pass, hd, &s.textures.bind, &s.light_bind);
+        s.gui.draw(
+            &mut pass,
+            hd,
+            &s.textures.bind,
+            &s.light_binds[usize::from(hd)],
+        );
     }
     let texel = if hd { 8u32 } else { 4 };
     let bpr = (w * texel).div_ceil(256) * 256;

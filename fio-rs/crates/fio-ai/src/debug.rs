@@ -86,7 +86,10 @@ impl MonsterAi {
                 let row = usize::try_from(t.target[r]).ok()?; // else the player
                 t.monsters.get(row).copied()
             }
-            _ => self.find_closest_enemy_scalar(world, monster, MONSTER_SIGHT_RANGE),
+            _ => {
+                let foe = self.nearest_now(world, self.roll.row(monster)?, MONSTER_SIGHT_RANGE);
+                foe.map(|row| self.roll.monsters()[row])
+            }
         }
     }
 
@@ -96,7 +99,11 @@ impl MonsterAi {
             return;
         };
         watch.lines.clear();
-        for &h in &self.tick_monsters {
+        for row in 0..self.roll.monsters().len() {
+            if self.roll.parked[row] {
+                continue;
+            }
+            let h = self.roll.monsters()[row];
             self.hunt_for(cx, h);
             self.sight_of(cx, h, &mut watch.lines);
         }
@@ -105,7 +112,7 @@ impl MonsterAi {
 
     fn sight_of(&self, cx: &Cx, h: Handle, out: &mut Vec<SightLine>) {
         let p = props(cx.world, h);
-        if !crate::supplies::about(cx.world, h) {
+        if !self.about(cx.world, h) {
             return;
         }
         let me = pos32(cx.world, h);
@@ -135,7 +142,10 @@ impl MonsterAi {
         let turned_on = turned_on
             .and_then(owner_handle)
             .filter(|&a| cx.world.things.row(a).is_some() && !truthy(props(cx.world, a), "dead"));
-        let foe = || self.find_closest_enemy_scalar(cx.world, h, MONSTER_SIGHT_RANGE);
+        let foe = || {
+            let foe = self.nearest_now(cx.world, self.roll.row(h)?, MONSTER_SIGHT_RANGE);
+            foe.map(|row| self.roll.monsters()[row])
+        };
         let monster = match named {
             Some(_) => None,
             None => turned_on.or_else(foe),

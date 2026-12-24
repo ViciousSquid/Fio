@@ -24,10 +24,11 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use fio_app::fog_volume::{self as fog, NX, NY, NZ};
+use fio_app::graphics::Knob;
 use fio_app::see_through::Pane;
 use fio_world::ObjectRef;
 
-use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// `_load_3d_texture`'s file and its side.
 const NOISE: &str = "assets/noise_3d.bin";
@@ -57,11 +58,14 @@ struct Volume {
     bind: wgpu::BindGroup,
 }
 
-pub struct FogVolumes {
-    /// `[classic, hd]`, as every pair here.
-    standard: [crate::later::RenderPipeline; 2],
-    volumetric: [crate::later::RenderPipeline; 2],
+struct Pipes {
+    standard: crate::later::RenderPipeline,
+    volumetric: crate::later::RenderPipeline,
     bake: crate::later::RenderPipeline,
+}
+
+pub struct FogVolumes {
+    pipes: Both<Pipes>,
     layout: wgpu::BindGroupLayout,
     bake_layout: wgpu::BindGroupLayout,
     bake_bind: Option<wgpu::BindGroup>,
@@ -74,10 +78,12 @@ pub struct FogVolumes {
     table: Option<wgpu::Buffer>,
     verts: Option<wgpu::Buffer>,
     volumes: Vec<Volume>,
+    /// All of them together (low corner, high corner).
+    bounds: ([f32; 3], [f32; 3]),
     lit: BTreeMap<u32, Lit>,
     lights_seen: (u64, u64, u64),
     /// The fog's version and `filtered_version` taken.
-    seen: Option<(u64, u64)>,
+    seen: Option<(u64, u64, u32)>,
     started: std::time::Instant,
     version: u64,
     /// Moves when `volumes` are made again, and their order back to front.
@@ -135,7 +141,7 @@ fn texture_3d(
 
 /// `_load_3d_texture('assets/noise_3d.bin')`; missing or the wrong size: an
 /// even half, so a volume still fogs.
-fn load_noise(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+fn load_noise(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView {
     let n = NOISE_SIDE;
     let want = (n * n * n) as usize;
     let data = std::fs::read(fio_sim::assets::default_project_root().join(NOISE))
@@ -175,31 +181,14 @@ fn lit_textures(d: &wgpu::Device, size: [u32; 3]) -> [wgpu::TextureView; 2] {
     })
 }
 
-impl FogVolumes {
-    pub fn new(b: &Build<'_>) -> FogVolumes {
-        use wgpu::{BufferBindingType as B, SamplerBindingType::Filtering};
-        let layout = b
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fog volume"),
-                entries: &[
-                    entry(0, buffer(B::Storage { read_only: true })),
-                    entry(1, buffer(B::Uniform)),
-                    entry(2, volume_texture()),
-                    entry(3, wgpu::BindingType::Sampler(Filtering)),
-                    entry(4, wgpu::BindingType::Sampler(Filtering)),
-                    entry(5, volume_texture()),
-                    entry(6, volume_texture()),
-                ],
-            });
-        let bake_layout = b
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fog bake"),
-                entries: &[entry(0, buffer(B::Storage { read_only: true }))],
-            });
+impl Pipes {
+    fn new(
+        b: &Build<'_>,
+        layout: &wgpu::BindGroupLayout,
+        bake_layout: &wgpu::BindGroupLayout,
+    ) -> Pipes {
         let module = b.module("fog volumes", &format!("{COMMON}{VOLUMES}"));
-        let pl = b.layout("fog volumes", &[&layout]);
+        let pl = b.layout("fog volumes", &[layout]);
         // `colour * T + light`: the fog's light as it is, the view's colour
         // times its alpha (what shows through).
         let blend = wgpu::BlendState {
@@ -216,7 +205,7 @@ impl FogVolumes {
         };
         let mut over = b.depth(false);
         over.depth_compare = Some(wgpu::CompareFunction::Always);
-        let pipe = |fs: &str, format: wgpu::TextureFormat| {
+        let pipe = |fs: &str| {
             b.device
                 .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("fog volume"),
@@ -233,10 +222,10 @@ impl FogVolumes {
                     },
                     fragment: Some(crate::later::FragmentState {
                         module: &module,
-                        entry_point: Some(fs),
+                        entry_point: Some(&b.fs(fs)),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format,
+                            format: b.format,
                             blend: Some(blend),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
@@ -252,7 +241,7 @@ impl FogVolumes {
                 })
         };
         let bake_module = b.module("fog bake", &format!("{COMMON}{}", bake_wgsl()));
-        let bake_pl = b.layout("fog bake", &[&bake_layout]);
+        let bake_pl = b.layout("fog bake", &[bake_layout]);
         let bake = b
             .device
             .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
@@ -276,6 +265,37 @@ impl FogVolumes {
                 multiview_mask: None,
                 cache: None,
             });
+        Pipes {
+            standard: pipe("fog_fs"),
+            volumetric: pipe("march_fs"),
+            bake,
+        }
+    }
+}
+
+impl FogVolumes {
+    pub fn new(b: &Build<'_>) -> FogVolumes {
+        use wgpu::{BufferBindingType as B, SamplerBindingType::Filtering};
+        let layout = b
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("fog volume"),
+                entries: &[
+                    entry(0, buffer(B::Storage { read_only: true })),
+                    entry(1, buffer(B::Uniform)),
+                    entry(2, volume_texture()),
+                    entry(3, wgpu::BindingType::Sampler(Filtering)),
+                    entry(4, wgpu::BindingType::Sampler(Filtering)),
+                    entry(5, volume_texture()),
+                    entry(6, volume_texture()),
+                ],
+            });
+        let bake_layout = b
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("fog bake"),
+                entries: &[entry(0, buffer(B::Storage { read_only: true }))],
+            });
         let sampler = |mode| {
             b.device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("fog"),
@@ -288,15 +308,7 @@ impl FogVolumes {
             })
         };
         FogVolumes {
-            standard: [
-                pipe("fog_fs", b.scene_format),
-                pipe("fog_fs_hd", b.hdr_format),
-            ],
-            volumetric: [
-                pipe("march_fs", b.scene_format),
-                pipe("march_fs_hd", b.hdr_format),
-            ],
-            bake,
+            pipes: Both::new(Pipes::new(b, &layout, &bake_layout)),
             layout,
             bake_layout,
             bake_bind: None,
@@ -313,6 +325,7 @@ impl FogVolumes {
             table: None,
             verts: None,
             volumes: Vec::new(),
+            bounds: ([0.0; 3], [0.0; 3]),
             lit: BTreeMap::new(),
             lights_seen: (0, 0, 0),
             seen: None,
@@ -324,19 +337,22 @@ impl FogVolumes {
     }
 
     /// The volumes' vertices, their table and their bind groups.
-    fn rebuild(&mut self, s: &mut Sync<'_>) {
+    fn rebuild(&mut self, s: &mut Sync<'_>, detail: f32) {
         self.volumes.clear();
+        self.bounds = ([f32::MAX; 3], [f32::MIN; 3]);
+        // (0: none, 1: every one Standard.)
+        let marched = |p: &Pane| p.volumetric && detail >= 2.0;
         let filtered = &s.scene.filtered;
         let panes: Vec<(u32, &Pane)> = s
             .scene
             .see_through
             .fog
             .iter()
-            .filter(|(_, p)| !filtered.contains(&ObjectRef::Brush(p.handle)))
+            .filter(|(_, p)| detail > 0.0 && !filtered.contains(&ObjectRef::Brush(p.handle)))
             .map(|(slot, p)| (*slot, p))
             .collect();
         self.lit
-            .retain(|slot, _| panes.iter().any(|(s, p)| s == slot && p.volumetric));
+            .retain(|slot, _| panes.iter().any(|(s, p)| s == slot && marched(p)));
         if panes.is_empty() {
             (self.table, self.verts, self.bake_bind) = (None, None, None);
             return;
@@ -377,7 +393,7 @@ impl FogVolumes {
         }));
         let mut first = 0;
         for (slot, p) in panes {
-            let lit = if p.volumetric {
+            let lit = if marched(p) {
                 &self
                     .lit
                     .entry(slot)
@@ -412,10 +428,14 @@ impl FogVolumes {
                 entries: &entries,
             });
             let (lo, hi) = fog::world_box(p);
+            for k in 0..3 {
+                self.bounds.0[k] = self.bounds.0[k].min(lo[k]);
+                self.bounds.1[k] = self.bounds.1[k].max(hi[k]);
+            }
             let n = p.tris.len() as u32;
             self.volumes.push(Volume {
                 slot,
-                volumetric: p.volumetric,
+                volumetric: marched(p),
                 verts: first..first + n,
                 centre: p.centre,
                 box_lo: lo,
@@ -433,29 +453,39 @@ impl ScenePass for FogVolumes {
         "fog volumes"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        let made = b.map(|b| Pipes::new(b, &self.layout, &self.bake_layout));
+        self.pipes.set_advanced(made);
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         self.lights_seen = (
             s.scene.lights_version,
             s.scene.effects.lights_version,
             s.scene.effects.lamps_version,
         );
+        let detail = s.scene.graphics.get(Knob::FogVolumes);
         let key = (
             s.scene.see_through.versions[fio_app::see_through::Kind::Fog as usize],
             s.scene.filtered_version,
+            detail.to_bits(),
         );
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.version += 1;
             self.made += 1;
-            self.rebuild(s);
+            self.rebuild(s, detail);
         }
         if self.volumes.is_empty() {
             return;
         }
         // The clock: it moves every frame a volume is drawn.
         let time = fio_app::clock::since(self.started) as f32;
-        s.queue
-            .write_buffer(&self.clock, 0, bytemuck::cast_slice(&[time, 0.0, 0.0, 0.0]));
+        s.queue.write_buffer(
+            &self.clock,
+            0,
+            bytemuck::cast_slice(&[time, f32::from(detail < 3.0), 0.0, 0.0]),
+        );
         s.uploaded += 16;
         self.version += 1;
     }
@@ -473,8 +503,8 @@ impl ScenePass for FogVolumes {
         &[Stage::Translucent]
     }
 
-    fn reads(&self, r: &mut Reads) {
-        if !self.volumes.is_empty() {
+    fn reads(&self, r: &mut Reads, sides: &Sides) {
+        if !self.volumes.is_empty() && sides.see(self.bounds.0, self.bounds.1) {
             r.before(Stage::Translucent, Read::DEPTH);
         }
     }
@@ -534,7 +564,7 @@ impl ScenePass for FogVolumes {
                     color_attachments: &[attach(&lit.views[0]), attach(&lit.views[1])],
                     ..Default::default()
                 });
-                pass.set_pipeline(&self.bake);
+                pass.set_pipeline(&self.pipes.of(view.hd).bake);
                 for (g, group) in view.groups.iter().enumerate() {
                     pass.set_bind_group(g as u32, *group, &[]);
                 }
@@ -549,15 +579,15 @@ impl ScenePass for FogVolumes {
         let Some(verts) = &self.verts else { return };
         drawn::brushes(self.volumes.len());
         pass.set_vertex_buffer(0, verts.slice(..));
+        let p = self.pipes.of(view.hd);
         for &i in self.order.of(view.cam.pos, self.made) {
             let v = &self.volumes[i as usize];
             pass.set_bind_group(3, &v.bind, &[]);
-            let pipes = if v.volumetric {
-                &self.volumetric
+            pass.set_pipeline(if v.volumetric {
+                &p.volumetric
             } else {
-                &self.standard
-            };
-            pass.set_pipeline(&pipes[view.hd as usize]);
+                &p.standard
+            });
             pass.draw_list(v.verts.clone(), i..i + 1);
         }
     }
@@ -671,6 +701,7 @@ fn fog_lamps(uvw: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     if (len > 1e-6) { c = clamp(dot(rd, m) / len, -1.0, 1.0); }
     return light * phase_hg(c, FOG_G * len);
 }
+//#advanced
 // Advanced's sun, as much as reaches a point of fog (one compared tap of
 // the sun's shadow map, passes/sun_map.rs) scattered towards the eye.
 fn fog_sun(p: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
@@ -685,6 +716,7 @@ fn fog_sun(p: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     }
     return u.sun_col.rgb * seen * phase_hg(dot(rd, u.sun_dir.xyz), FOG_G);
 }
+//#both
 // Drifting patches (0..1) at a world point: two octaves of the noise.
 fn fog_patches(p: vec3<f32>) -> f32 {
     let t = fog_clock.x;
@@ -717,7 +749,8 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     // closer together near the eye, where the detail is.
     let len = end - start;
     let bunch = smoothstep(512.0, 2048.0, len);
-    let n = u32(mix(32.0, 56.0, bunch));
+    var n = u32(mix(32.0, 56.0, bunch));
+    if (fog_clock.y > 0.0) { n = n / 2u; }
     let jitter = fog_jitter(i.pos.xy);
     // A tall volume (round a whole level) is about even all the way up.
     let settle = 1.2 * min(1.0, 384.0 / size.y);
@@ -741,7 +774,9 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
         let alpha = 1.0 - exp(-sigma * rho * ds);
         let light = own + fog_lamps(uvw, rd) * tint * glow;
         let far = fog_at(t);
+//#advanced
         if (hd) { sun += trans * alpha * (1.0 - far) * fog_sun(p, rd) * tint * 0.4; }
+//#both
         colour += trans * alpha * mix(light, u.fog_col.rgb, far);
         trans *= 1.0 - alpha;
         if (trans < 0.01) { break; }

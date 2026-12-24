@@ -8,9 +8,11 @@ use crate::multisample::{Multi, Resolver, Sampled};
 use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
 use fio_app::drawn::{self, Begin as _, Draw as _};
+use fio_app::graphics::{Graphics, Knob};
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use winit::window::Window;
 
 /// Classic dark background (placeholder: no Classic palette exists in Rust yet).
@@ -95,7 +97,8 @@ struct Lights { l: array<vec4<f32>, 768> };
 // corner of its layers. `shadow.slot_of`: each packed light's slot, -1 for
 // none; `shadow.face[s]`: the face's width in texels, that over a layer's,
 // the light's softness and bias (0: the default).
-struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
+// `shadow.edges.x`: 2 soft, 1 less soft, 0 hard (Settings > Advanced).
+struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8>, edges: vec4<f32> };
 @group(2) @binding(2) var<uniform> shadow: Shadow;
 @group(2) @binding(3) var shadow_maps: texture_depth_2d_array;
 @group(2) @binding(4) var shadow_cmp: sampler_comparison;
@@ -105,21 +108,25 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 @group(2) @binding(5) var frame_colour: texture_2d<f32>;
 @group(2) @binding(6) var frame_depth: texture_depth_2d;
 @group(2) @binding(7) var frame_samp: sampler;
+// Linear, mipped, round about and held at the poles: the light cookies'
+// (cookies.rs), and Advanced's environment map's.
+@group(2) @binding(12) var env_samp: sampler;
+//#advanced
 // Advanced's environment (hd_env.rs): the sky light volume (r light, g
-// open), the environment map (equirectangular, linear) and its sampler.
+// open) and the environment map (equirectangular, linear).
 @group(2) @binding(10) var sky_vol: texture_3d<f32>;
 @group(2) @binding(16) var bounce_vol: texture_3d<f32>;
 @group(2) @binding(11) var env_map: texture_2d<f32>;
-@group(2) @binding(12) var env_samp: sampler;
 // Advanced's sun shadow map (passes/sun_map.rs), compared through
 // `shadow_cmp`.
 @group(2) @binding(13) var sun_map: texture_depth_2d;
-// Light cookies (cookies.rs): one octahedral image a layer, read through
-// the environment's sampler (linear, mipped).
-@group(2) @binding(14) var cookie_maps: texture_2d_array<f32>;
 // The clouds' noise (`fio_app::clouds::noise`), for their shadows.
 @group(2) @binding(15) var cloud_tex: texture_2d<f32>;
 fn cloud_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(cloud_tex, samp, uv, lod); }
+//#both
+// Light cookies (cookies.rs): one octahedral image a layer, read through
+// the environment's sampler (linear, mipped).
+@group(2) @binding(14) var cookie_maps: texture_2d_array<f32>;
 // fioOctahedral: a direction out of the light as the image's uv.
 fn octahedral(d0: vec3<f32>) -> vec2<f32> {
     let d = d0 / (abs(d0.x) + abs(d0.y) + abs(d0.z));
@@ -334,6 +341,17 @@ fn point_shadow(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
     let width = shadow.face[s].x;
     let last = i32(width) - 1;
     var hits = 0.0;
+    if (shadow.edges.x < 2.0) {
+        // Four of the taps, round about, or the middle alone.
+        let taps = select(1, 4, shadow.edges.x > 0.0);
+        var some = array<i32, 4>(0, 2, 5, 7);
+        for (var k = 0; k < taps; k++) {
+            let c = shadow_cube(look + SHADOW_DIRS[some[k]] * select(0.0, spread.x, taps > 1));
+            let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
+            if (current - spread.y > textureLoad(shadow_maps, p, s * 6 + i32(c.z), 0) * far) { hits += 1.0; }
+        }
+        return hits / f32(taps);
+    }
     for (var k = 0; k < 20; k++) {
         let c = shadow_cube(look + SHADOW_DIRS[k] * spread.x);
         let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
@@ -357,6 +375,15 @@ fn point_shadow_hd(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
     let layer = s * 6 + i32(c.z);
     let r = shadow_filter(s).x;
     var lit = 0.0;
+    if (shadow.edges.x < 2.0) {
+        let wide = shadow.edges.x > 0.0;
+        for (var k = 0; k < select(1, 4, wide); k++) {
+            let o = select(vec2<f32>(0.0), vec2<f32>(f32(k & 1), f32(k >> 1u)) - 0.5, wide);
+            let tap = clamp(at + o * r, vec2<f32>(0.5), vec2<f32>(width - 0.5)) * to_layer;
+            lit += textureSampleCompareLevel(shadow_maps, shadow_cmp, tap, layer, reference);
+        }
+        return 1.0 - lit / select(1.0, 4.0, wide);
+    }
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let tap = clamp(at + vec2<f32>(f32(x), f32(y)) * r, vec2<f32>(0.5), vec2<f32>(width - 0.5)) * to_layer;
@@ -379,17 +406,18 @@ struct VO {
     @location(7) @interpolate(flat) tu: vec3<f32>,
     @location(8) @interpolate(flat) tv: vec3<f32>,
 };
-@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-              @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
-    return vs_common(p, n, c, bits, uv, layer);
+// A corner: where it was authored, its UV and its face's row (mesh_table.rs).
+@vertex fn vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) face: u32) -> VO {
+    return vs_common(placed(p, face), uv);
 }
+//#advanced
 // Advanced's: also the material row of the face's texture and its axes
 // (six halves in three words, `hd_material::pack_axes`).
-@vertex fn vs_hd(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-                 @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32,
-                 @location(6) axes: vec3<u32>) -> VO {
-    var o = vs_common(p, n, c, bits, uv, layer);
-    o.mat = mat_row(u32(layer + 0.5));
+@vertex fn vs_hd(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) face: u32) -> VO {
+    let at = placed(p, face);
+    let axes = at.axes;
+    var o = vs_common(at, uv);
+    o.mat = mat_row(at.layer);
     o.tu = vec3<f32>(half(axes.x), half(axes.x >> 16u), half(axes.y));
     o.tv = vec3<f32>(half(axes.y >> 16u), half(axes.z), half(axes.z >> 16u));
     return o;
@@ -402,19 +430,22 @@ fn half(h: u32) -> f32 {
     let v = select(ldexp(1.0 + m / 1024.0, e - 15), ldexp(m, -24), e == 0);
     return select(v, -v, (h & 0x8000u) != 0u);
 }
+//#both
 // Where the world's `p` lands. Worked out from the eye: far from the
 // origin, `vp * p` would round z and w apart by more than what separates
 // two surfaces there (Python's `projection * view * p` keeps them together).
 fn clip_of(p: vec3<f32>) -> vec4<f32> { return u.vp * vec4<f32>(p - u.cam.xyz, 1.0); }
-fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>, layer: f32) -> VO {
+fn vs_common(at: Placed, uv: vec2<f32>) -> VO {
     var o: VO;
-    o.pos = clip_of(p); o.n = n; o.c = c; o.uv = uv; o.wp = p;
-    o.tex_id = tex_map[u32(layer + 0.5)];
+    o.pos = clip_of(at.p); o.n = at.n; o.c = at.c; o.uv = uv; o.wp = at.p;
+    o.tex_id = tex_map[at.layer];
     // 2: neon (FACE_NEON), lit by no lamp.
-    o.unlit = select(select(0u, 1u, bits > 1.5 && bits < 3.5), 2u, bits > 4.5);
-    if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
-    // An editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
-    if (abs(bits - 3.0) < 0.5 && u.ambient.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    o.unlit = select(select(0u, 1u, at.bits == 2u || at.bits == 3u), 2u, at.bits == 5u);
+    // Hidden; a nodraw face (FACE_NODRAW) where those are not drawn; an
+    // editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
+    if (!at.shown || (at.bits == 1u && u.cam.w > 0.5) || (at.bits == 3u && u.ambient.w > 0.5)) {
+        o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     return o;
 }
 // The light bits of the grid cell holding `wp`.
@@ -428,9 +459,8 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> { return shade_classic(i); }
 // The Overlay display's lines over the brushes' own triangles.
-@vertex fn lines_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-                    @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
-    var o = vs_common(p, n, c, bits, uv, layer);
+@vertex fn lines_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) face: u32) -> VO {
+    var o = vs_common(placed(p, face), uv);
     if (o.unlit == 1u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
 }
@@ -540,6 +570,7 @@ fn display_to_scene(c: vec3<f32>) -> vec3<f32> {
     let x = (-b + sqrt(b * b + 4.0 * f / w2)) * (w2 * 0.5);
     return max(x, vec3<f32>(0.0)) * u.hd.y;
 }
+//#advanced
 // fioLight: diffuse plus GGX specular for one light, times N.L.
 // The terms that depend only on the fragment (`Surf`) are taken once,
 // outside the light loop: `a2`, N.V and its visibility root.
@@ -690,6 +721,7 @@ fn haze(c: vec3<f32>, wp: vec3<f32>, v: vec3<f32>, eye_dist: f32, open: f32) -> 
     }
     return mix(c, far, h);
 }
+//#both
 // Past the view distance: not drawn, whatever the far plane (flat, so
 // farther away at the view's edges) would let through.
 fn beyond(wp: vec3<f32>) -> bool {
@@ -729,6 +761,7 @@ fn texel(uv: vec2<f32>, tex_id: u32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32
     }
     return t;
 }
+//#advanced
 // The lit and textured programs' HD main, then fioShade, for a map with no
 // sky (hd_sky none, the default without a sky image): the map's lamps and
 // ambient, the environment's one colour for reflections, distance fog.
@@ -892,26 +925,25 @@ const TINT_SHADER: &str = r#"
 /// The 3D shader: with subgroups, each fragment walks the lights of every
 /// cell its subgroup touches (uniform loads, a loop that never diverges);
 /// without, its own cell's.
-pub(crate) fn shader_3d(subgroups: bool) -> String {
-    whole_shader(SHADER, subgroups)
+/// Advanced's has its own part, and its material maps and clouds; Classic's
+/// binds nothing it does not use (`passes::wgsl_for`).
+pub(crate) fn shader_3d(subgroups: bool, advanced: bool) -> String {
+    whole_shader(SHADER, subgroups, advanced)
 }
 
-/// [`shader_3d`] with the world's surfaces at `samples` a pixel (`fs_many`,
-/// `fs_hd_many`).
-pub(crate) fn shader_3d_many(subgroups: bool, samples: u32) -> String {
-    whole_shader(
-        &crate::multisample::cut_out_shader(SHADER, samples),
-        subgroups,
-    )
+/// [`shader_3d`] with the world's surfaces at `samples` a pixel.
+pub(crate) fn shader_3d_many(subgroups: bool, advanced: bool, samples: u32) -> String {
+    let surfaces = crate::multisample::cut_out_shader(SHADER, samples);
+    whole_shader(&surfaces, subgroups, advanced)
 }
 
-fn whole_shader(surfaces: &str, subgroups: bool) -> String {
-    let all = format!(
-        "{surfaces}{}{}{}",
-        crate::hd_material_gpu::WGSL,
-        crate::passes::atmosphere::CLOUD_WGSL,
-        crate::passes::atmosphere::CLOUD_SHADE_WGSL
-    );
+fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool) -> String {
+    let mut all = crate::passes::wgsl_for(advanced, surfaces) + &fio_app::mesh_table::wgsl();
+    if advanced {
+        all += crate::hd_material_gpu::WGSL;
+        all += crate::passes::atmosphere::CLOUD_WGSL;
+        all += crate::passes::atmosphere::CLOUD_SHADE_WGSL;
+    }
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
     } else {
@@ -1015,8 +1047,9 @@ fn grid_colour(k: f32) -> vec4<f32> {
     let ky = round(w.y / g);
     if (floor(to_px(vec2<f32>(0.0, ky * g)).y) == cell.y) { return grid_colour(ky); }
     let kx = round(w.x / g);
-    if (floor(to_px(vec2<f32>(kx * g, 0.0)).x) == cell.x) { return grid_colour(kx); }
-    discard;
+    // (Ends in a return: Direct3D's compiler does not take a `discard` for one.)
+    if (floor(to_px(vec2<f32>(kx * g, 0.0)).x) != cell.x) { discard; }
+    return grid_colour(kx);
 }
 "#;
 
@@ -1264,9 +1297,9 @@ struct Target {
     /// renderer's colour format).
     colour_copy: Option<(wgpu::TextureFormat, wgpu::TextureView)>,
     /// The light group with the copy and this target's depth bound (the
-    /// frame's reads), and the light group version and copy format it
-    /// was made with.
-    frame_bind: Option<((u64, Option<wgpu::TextureFormat>), wgpu::BindGroup)>,
+    /// frame's reads), and the light group's version, whose it is (Advanced's
+    /// or Classic's) and the copy's format it was made with.
+    frame_bind: Option<((u64, bool, Option<wgpu::TextureFormat>), wgpu::BindGroup)>,
 }
 
 /// The 1x1 stand-ins the light group holds for the frame's colour copy
@@ -1316,6 +1349,8 @@ pub(crate) struct GpuPool {
     /// The element ranges the last sync wrote (the whole pool on a full
     /// upload).
     changed: Vec<std::ops::Range<usize>>,
+    /// The last sync made the buffer again: what binds it must too.
+    moved: bool,
 }
 
 impl GpuPool {
@@ -1325,6 +1360,7 @@ impl GpuPool {
             len: 0,
             usage,
             changed: Vec::new(),
+            moved: false,
         }
     }
 
@@ -1334,11 +1370,12 @@ impl GpuPool {
     pub(crate) fn sync<T: bytemuck::Pod>(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         pool: &mut Pool<T>,
     ) -> usize {
         let elem = std::mem::size_of::<T>();
         self.changed.clear();
+        self.moved = false;
         let ups = pool.take_uploads();
         if ups == Uploads::None {
             return 0;
@@ -1347,7 +1384,7 @@ impl GpuPool {
         let mut full = ups == Uploads::Full;
         if need > self.buf.size() {
             self.buf = buffer(device, need.next_power_of_two(), self.usage);
-            full = true;
+            (full, self.moved) = (true, true);
         }
         self.len = pool.data.len() as u32;
         let all: &[u8] = bytemuck::cast_slice(&pool.data);
@@ -1358,17 +1395,11 @@ impl GpuPool {
             self.changed.push(0..pool.data.len());
             return all.len();
         }
-        let mut n = 0;
-        if let Uploads::Ranges(rs) = ups {
-            for r in rs {
-                let (a, b) = (r.start * elem, r.end * elem);
-                // write_buffer wants 4-byte multiples: every element is.
-                queue.write_buffer(&self.buf, a as u64, &all[a..b]);
-                self.changed.push(r);
-                n += b - a;
-            }
-        }
-        n
+        let Uploads::Ranges(ranges) = ups else {
+            return 0;
+        };
+        self.changed = ranges;
+        crate::uploads::write_ranges(queue, &self.buf, &pool.data, &self.changed)
     }
 }
 
@@ -1401,15 +1432,24 @@ pub struct Gfx {
     pub device: wgpu::Device,
     /// The pipelines not made yet, and the threads making them.
     pub later: crate::later::Device,
-    pub queue: wgpu::Queue,
+    pub queue: crate::uploads::Queue,
     config: wgpu::SurfaceConfiguration,
     pub egui: egui_wgpu::Renderer,
     pipeline: Sampled,
-    /// Advanced: its surface pipeline and its finishing passes.
-    pipeline_hd: Sampled,
-    /// Advanced's material maps (normal, height, ORM), the parallax scale
-    /// and the LOD bias: the surface pipeline's group 3.
-    hd_materials: crate::hd_material_gpu::HdMaterials,
+    /// All that is Advanced's, once someone picks it (advanced.rs).
+    advanced: Option<Box<advanced::Advanced>>,
+    /// The renderer asked for, which [`Gfx::renderer`] is once it is made;
+    /// and what came of making it, for the app to tell.
+    wanted: fio_app::renderers::Renderer,
+    pub news: Option<Result<(), String>>,
+    /// Advanced's settings, kept for when it is made.
+    hd_set: advanced::Set,
+    /// What went wrong on the card that nobody asked about.
+    pub trouble: Arc<Trouble>,
+    /// The card was lost while Advanced was being made.
+    pub lost_to_advanced: bool,
+    /// A failure of Advanced's asked for (advanced.rs).
+    fault: Option<advanced::Fault>,
     /// The GUI screens' pass (gui_gfx.rs).
     gui: crate::gui_gfx::GuiPass,
     /// The 2D views' icons, wireframes and links (marks_gfx.rs).
@@ -1421,9 +1461,11 @@ pub struct Gfx {
     /// the light group was made with.
     shadows: crate::passes::shadows::Shadows,
     shadow_bind_seen: u64,
-    post: crate::hd_post::Post,
     /// `hd_graphics.HD_HIGH`, or `--hd-preset`'s values for this run.
     hd_preset: fio_app::hd::HdPreset,
+    /// ... before Settings > Advanced's rows, and those.
+    preset_asked: fio_app::hd::HdPreset,
+    graphics: Graphics,
     /// The console's `antialiasing`, and Classic's filter while it is on.
     antialias: fio_app::antialias::Antialias,
     edge_filter: Option<crate::hd_post::EdgeFilter>,
@@ -1447,10 +1489,10 @@ pub struct Gfx {
     hd_base_exposure: f64,
     /// The view's own, before the look's exposure (`_env_base_exposure`).
     view_base_exposure: f64,
-    /// Advanced's environment (hd_env.rs), the sky it lights with this
-    /// frame, every shadow caster's box (the openness) as of the scene
-    /// generation taken, and the 3D view's last eye.
-    hd_env: crate::hd_env::HdEnv,
+    /// The sky Advanced lights with this frame, every shadow caster's box by
+    /// brush slot (the openness), how far of the scene's casters they have
+    /// been brought, what of the scene the sky volume was made for, and the 3D
+    /// view's last eye.
     hd_outdoor_exposure: f64,
     hd_sky: fio_app::hd::Sky,
     caster_boxes: Vec<Option<([f64; 3], [f64; 3])>>,
@@ -1464,6 +1506,9 @@ pub struct Gfx {
     /// it was copied at.
     look: fio_app::hd::Look,
     look_seen: Option<u64>,
+    /// The clouds' noise (`fio_app::clouds`): one clear texel until a map
+    /// has clouds and it is made.
+    clouds: wgpu::TextureView,
     /// Classic's sky-cycle tint pass.
     tint_pipe: crate::later::RenderPipeline,
     /// `[Renderer] anisotropy` as set (0: the renderer's default).
@@ -1474,7 +1519,12 @@ pub struct Gfx {
     /// Uniforms, one for each target slot.
     ubufs: Vec<wgpu::Buffer>,
     binds: Vec<wgpu::BindGroup>,
+    view_layout: wgpu::BindGroupLayout,
+    /// The 3D view's tables (`fio_app::mesh_table`): the corners, drawn from,
+    /// and the faces' and objects' rows, read from group 0.
     tris: GpuPool,
+    faces: GpuPool,
+    objects: GpuPool,
     fills: [GpuPool; 3],
     segs: [GpuPool; 3],
     overlay: [GpuPool; 3],
@@ -1510,7 +1560,6 @@ pub struct Gfx {
     pub lens_drops: [Vec<[f32; 8]>; 2],
     lens: Option<crate::lens_gfx::Lens>,
     mirror_slots: [usize; MAX_MIRRORS],
-    depth_clamp: bool,
     /// egui texture updates not yet applied (kept across a lost frame).
     pending: egui::TexturesDelta,
     tex_layout: wgpu::BindGroupLayout,
@@ -1554,8 +1603,8 @@ pub struct Gfx {
     pub hide_nodraw: bool,
     /// View > Display's mode, as Play shows it while playing.
     pub display: Display,
-    /// The Overlay display's pipelines, Classic's and Advanced's.
-    line_pipes: Option<[Sampled; 2]>,
+    /// The Overlay display's pipeline.
+    line_pipe: Option<Sampled>,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
@@ -1685,34 +1734,30 @@ impl Cull {
         (bounds, args, bind)
     }
 
-    /// Re-derive the boxes of the chunks the triangle table's last sync
-    /// wrote, and upload them. Returns the bytes written.
+    /// Re-derive the boxes of the chunks of the corners in `changed`: those
+    /// written, and those drawn elsewhere or not at all now. Upload them.
+    /// Returns the bytes written.
     fn sync(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        data: &[fio_app::mapview::Vertex],
+        queue: &crate::uploads::Queue,
+        tables: fio_app::mesh_table::Tables<'_>,
         changed: &[std::ops::Range<usize>],
     ) -> usize {
         if changed.is_empty()
-            && data.len().div_ceil(fio_app::cull::CHUNK_VERTS) == self.cpu.rows.len()
+            && tables.corners.len().div_ceil(fio_app::cull::CHUNK_VERTS) == self.cpu.rows.len()
         {
             return 0;
         }
-        let mut dirty = self.cpu.update(data, changed);
+        let mut dirty = self.cpu.update(tables, changed);
         let n = self.cpu.rows.len();
         if n > self.capacity {
             self.capacity = n.next_power_of_two();
             (self.bounds, self.args, self.bind) =
                 Self::buffers(device, &self.layout, &self.planes, self.capacity);
-            dirty = 0..n;
+            dirty = std::iter::once(0..n).collect();
         }
-        if dirty.is_empty() {
-            return 0;
-        }
-        let bytes: &[u8] = bytemuck::cast_slice(&self.cpu.rows[dirty.clone()]);
-        queue.write_buffer(&self.bounds, (dirty.start * 32) as u64, bytes);
-        bytes.len()
+        crate::uploads::write_ranges(queue, &self.bounds, &self.cpu.rows, &dirty)
     }
 
     fn chunks(&self) -> u32 {
@@ -1723,7 +1768,7 @@ impl Cull {
     /// and the view distance.
     fn record(
         &self,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         enc: &mut wgpu::CommandEncoder,
         vp: &[f32; 16],
         eye: [f32; 4],
@@ -1892,7 +1937,7 @@ impl TexArray {
     fn sync(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         layout: &wgpu::BindGroupLayout,
         t: &mut fio_app::textures::Textures,
     ) -> usize {
@@ -1900,6 +1945,7 @@ impl TexArray {
             .limits()
             .max_texture_array_layers
             .min(fio_app::textures::MAX_LAYERS);
+        t.hold_to(limit);
         let (mut rebound, moved) = (false, self.buckets.moved());
         loop {
             match self.buckets.fit(device, queue, &t.places, limit) {
@@ -1960,7 +2006,7 @@ impl TexArray {
     pub fn sync_textures(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         t: &mut fio_app::textures::Textures,
     ) {
         self.sync(device, queue, &TexArray::layout(device), t);
@@ -2011,72 +2057,219 @@ fn light_bind_group(
     shadows: &crate::passes::shadows::Shadows,
     frame: [&wgpu::TextureView; 2],
     frame_samp: &wgpu::Sampler,
-    env: &crate::hd_env::HdEnv,
+    env: Option<&crate::hd_env::HdEnv>,
     cookies: &crate::cookies::Cookies,
 ) -> wgpu::BindGroup {
     let [s2, s3, s4] = shadows.bind_entries();
+    let mut entries = vec![
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: lights.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: clusters.as_entire_binding(),
+        },
+        s2,
+        s3,
+        s4,
+        // The frame's reads (passes.rs): its colour copy and depth.
+        wgpu::BindGroupEntry {
+            binding: 5,
+            resource: wgpu::BindingResource::TextureView(frame[0]),
+        },
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: wgpu::BindingResource::TextureView(frame[1]),
+        },
+        wgpu::BindGroupEntry {
+            binding: 7,
+            resource: wgpu::BindingResource::Sampler(frame_samp),
+        },
+        // The light cookies (cookies.rs).
+        wgpu::BindGroupEntry {
+            binding: 12,
+            resource: wgpu::BindingResource::Sampler(&cookies.samp),
+        },
+        wgpu::BindGroupEntry {
+            binding: 14,
+            resource: wgpu::BindingResource::TextureView(&cookies.view),
+        },
+    ];
+    if let (Some(env), Some(sun)) = (env, &shadows.sun) {
+        // Advanced's environment (hd_env.rs) and sun shadow map.
+        let mut own = |binding, view| {
+            entries.push(wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            })
+        };
+        own(10, &env.vol_view);
+        own(11, env.reflections());
+        own(13, &sun.view);
+        own(15, &env.clouds);
+        own(16, &env.bounce_view);
+    }
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("lights"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: lights.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: clusters.as_entire_binding(),
-            },
-            s2,
-            s3,
-            s4,
-            // The frame's reads (passes.rs): its colour copy and depth.
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: wgpu::BindingResource::TextureView(frame[0]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: wgpu::BindingResource::TextureView(frame[1]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 7,
-                resource: wgpu::BindingResource::Sampler(frame_samp),
-            },
-            // Advanced's environment (hd_env.rs): the sky light volume,
-            // the environment map and its sampler.
-            wgpu::BindGroupEntry {
-                binding: 10,
-                resource: wgpu::BindingResource::TextureView(&env.vol_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 11,
-                resource: wgpu::BindingResource::TextureView(env.reflections()),
-            },
-            wgpu::BindGroupEntry {
-                binding: 12,
-                resource: wgpu::BindingResource::Sampler(&env.env_samp),
-            },
-            // Advanced's sun shadow map (passes/sun_map.rs).
-            wgpu::BindGroupEntry {
-                binding: 13,
-                resource: wgpu::BindingResource::TextureView(&shadows.sun.view),
-            },
-            // The light cookies (cookies.rs).
-            wgpu::BindGroupEntry {
-                binding: 14,
-                resource: wgpu::BindingResource::TextureView(&cookies.view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 15,
-                resource: wgpu::BindingResource::TextureView(&env.clouds),
-            },
-            wgpu::BindGroupEntry {
-                binding: 16,
-                resource: wgpu::BindingResource::TextureView(&env.bounce_view),
-            },
-        ],
+        entries: &entries,
     })
+}
+
+/// The lights' group (group 2) as one renderer has it: Advanced's with its
+/// environment.
+fn light_layout(device: &wgpu::Device, hd: bool) -> wgpu::BindGroupLayout {
+    let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let frame = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty,
+        count: None,
+    };
+    let texture = |sample_type| wgpu::BindingType::Texture {
+        sample_type,
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let mut entries = vec![
+        buffer(0, wgpu::BufferBindingType::Uniform),
+        buffer(1, wgpu::BufferBindingType::Storage { read_only: true }),
+        // The frame's reads (passes.rs): the colour copy, the depth, their
+        // sampler.
+        frame(
+            5,
+            texture(wgpu::TextureSampleType::Float { filterable: true }),
+        ),
+        frame(6, texture(wgpu::TextureSampleType::Depth)),
+        frame(
+            7,
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        ),
+    ];
+    // The shadow maps (passes/shadows.rs): 2, 3, 4.
+    entries.extend(crate::passes::shadows::layout_entries());
+    entries.extend(crate::cookies::layout_entries());
+    if hd {
+        entries.extend(crate::hd_env::layout_entries());
+        entries.push(crate::passes::sun_map::layout_entry());
+    }
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("lights"),
+        entries: &entries,
+    })
+}
+
+/// The pipeline of the world's surfaces (`fs`), or of the Overlay display's
+/// lines over them (`lines`: `draw_triangle_overlay`, white, pulled towards
+/// the eye so a line wins against its own surface).
+fn world_pipe(
+    b: &crate::passes::Build<'_>,
+    shader: &crate::later::ShaderModule,
+    own: &[&wgpu::BindGroupLayout],
+    lines: bool,
+) -> Sampled {
+    // The corners' table (`mesh_table::Corner`), the same in every one.
+    let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
+    let surfaces = b.hd && !lines;
+    let vs = match (lines, b.hd) {
+        (true, _) => "lines_vs",
+        (false, true) => "vs_hd",
+        (false, false) => "vs",
+    };
+    // At more samples a pixel, by a shader of its own (multisample.rs).
+    let (device, hd) = (wgpu::Device::clone(b.device), b.hd);
+    let subgroups = b.subgroups();
+    let many = move |samples| {
+        let label = Some("map, multisampled");
+        let source = wgpu::ShaderSource::Wgsl(shader_3d_many(subgroups, hd, samples).into());
+        crate::later::Device::new(&device)
+            .create_shader_module(wgpu::ShaderModuleDescriptor { label, source })
+    };
+    Sampled::new(
+        b.device,
+        many,
+        &crate::later::RenderPipelineDescriptor {
+            label: Some(if lines { "triangle overlay" } else { "map" }),
+            layout: Some(&b.layout("map", own)),
+            vertex: crate::later::VertexState {
+                module: shader,
+                entry_point: Some(vs),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<fio_app::mesh_table::Corner>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attrs,
+                })],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module: shader,
+                entry_point: Some(&b.fs(if lines { "lines_fs" } else { "fs" })),
+                compilation_options: Default::default(),
+                // The colour; Advanced's surfaces' data for its resolve pass
+                // (hd_post.rs).
+                targets: &[
+                    Some(b.format.into()),
+                    Some(crate::hd_post::DATA_FORMAT.into()),
+                ][..1 + usize::from(surfaces)],
+            }),
+            // Back faces culled, as Classic culls them (renderer.py): from
+            // inside a marker box or a brush, its far side is not drawn.
+            primitive: match lines {
+                true => wgpu::PrimitiveState {
+                    polygon_mode: wgpu::PolygonMode::Line,
+                    ..Default::default()
+                },
+                false => wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(!lines),
+                depth_compare: Some(if lines {
+                    wgpu::CompareFunction::LessEqual
+                } else {
+                    wgpu::CompareFunction::Less
+                }),
+                stencil: Default::default(),
+                bias: if lines {
+                    wgpu::DepthBiasState {
+                        constant: -1,
+                        slope_scale: -1.0,
+                        clamp: 0.0,
+                    }
+                } else {
+                    Default::default()
+                },
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        },
+    )
+}
+
+/// The lights' group outside a split frame: Classic's, or Advanced's (`hd`).
+fn lights_of<'a>(
+    classic: &'a wgpu::BindGroup,
+    advanced: &'a Option<Box<advanced::Advanced>>,
+    hd: bool,
+) -> &'a wgpu::BindGroup {
+    match advanced {
+        Some(a) if hd => &a.light_bind,
+        _ => classic,
+    }
 }
 
 /// How a view's pass holds its depth.
@@ -2134,6 +2327,36 @@ fn begin_view<'e>(
     })
 }
 
+/// Every view's group 0: its uniform and the 3D tables' rows.
+fn view_binds(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    ubufs: &[wgpu::Buffer],
+    rows: [&GpuPool; 2],
+) -> Vec<wgpu::BindGroup> {
+    let bind = |ub: &wgpu::Buffer| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("view"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: ub.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: rows[0].buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: rows[1].buf.as_entire_binding(),
+                },
+            ],
+        })
+    };
+    ubufs.iter().map(bind).collect()
+}
+
 fn buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -2149,8 +2372,49 @@ fn hash_f32(h: &mut std::collections::hash_map::DefaultHasher, f: &[f32]) {
     }
 }
 
-/// What is drawn to in the end; no surface: no window (tests).
-pub type Seat = (Option<wgpu::Surface<'static>>, wgpu::SurfaceConfiguration);
+/// What went wrong on the card that no one asked about: noted by its
+/// callbacks, whichever thread they come on.
+#[derive(Default)]
+pub struct Trouble {
+    /// Advanced draws: a refusal then is noted instead of ending in a panic
+    /// (`Gfx::show`).
+    advanced: AtomicBool,
+    any: AtomicBool,
+    said: Mutex<Option<String>>,
+}
+
+impl Trouble {
+    fn note(&self, said: String) {
+        self.said
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert(said);
+        self.any.store(true, Ordering::Release);
+        // (What follows from it is no news, whoever draws.)
+        self.advanced.store(true, Ordering::Release);
+    }
+
+    /// What there was, once there is any: the renderer is then to be made
+    /// again (`App::graphics_again`).
+    pub fn said(&self) -> Option<String> {
+        self.any.load(Ordering::Acquire).then(|| {
+            self.said
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+                .unwrap_or_default()
+        })
+    }
+}
+
+/// What a lost card is told as.
+pub const LOST: &str = "the graphics card stopped answering";
+
+/// There is nothing to draw with (`said`, for the log).
+fn no_driver(said: &dyn std::fmt::Display) -> String {
+    eprintln!("fio-app: {said}");
+    "No graphics card or graphics driver that Fio can use was found. It draws with Vulkan, Direct3D 12, Metal or OpenGL.".into()
+}
 
 /// The graphics card, before anything is made on it.
 #[derive(Clone)]
@@ -2158,51 +2422,102 @@ pub struct Card {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub queue: wgpu::Queue,
+    trouble: Arc<Trouble>,
 }
 
 impl Card {
     /// The first adapter that can draw to `surface`, or the first of all.
-    pub fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Option<Card> {
+    pub fn open(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<Card, String> {
+        Self::open_as(instance, surface, None)
+    }
+
+    /// `as_if`: as though the adapter had these limits and no optional
+    /// features (tests: a weaker card).
+    pub fn open_as(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        as_if: Option<&wgpu::Limits>,
+    ) -> Result<Card, String> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: surface,
             ..Default::default()
         }))
-        .ok()?;
-        // Subgroups, where the adapter has them (Vulkan, DX12, Metal): the
-        // 3D shaders walk their lights once per subgroup (`shader_3d`).
-        let subgroups = adapter.features().contains(wgpu::Features::SUBGROUP);
-        // Depth clamping where the adapter has it: a portal's aperture is
-        // drawn unclipped by the near plane (`GL_DEPTH_CLAMP`).
-        let depth_clamp = adapter
-            .features()
-            .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
-        let mut features = wgpu::Features::empty();
-        if subgroups {
-            features |= wgpu::Features::SUBGROUP;
+        .map_err(|e| no_driver(&e))?;
+        // Where the adapter has them: subgroups (Vulkan, DX12, Metal), with
+        // which the 3D shaders walk their lights once per subgroup
+        // (`shader_3d`); depth clamping, for a portal's aperture to be drawn
+        // unclipped by the near plane (`GL_DEPTH_CLAMP`); triangles drawn as
+        // lines, for the Wireframe display's models and terrain and the
+        // Overlay display.
+        let like = wgpu::Features::SUBGROUP
+            | wgpu::Features::DEPTH_CLIP_CONTROL
+            | wgpu::Features::POLYGON_MODE_LINE
+            // (2 and 8 samples a pixel, where its formats have them.)
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        let has = as_if.map_or(adapter.features(), |_| wgpu::Features::empty());
+        let limits = fio_app::card::asked(&as_if.map_or(adapter.limits(), |l| {
+            l.clone().or_worse_values_from(&adapter.limits())
+        }));
+        if let Some(why) = fio_app::card::unmet(&fio_app::card::CLASSIC, &limits) {
+            return Err(format!(
+                "The graphics card {} is too small for Fio: {why}",
+                adapter.get_info().name
+            ));
         }
-        if depth_clamp {
-            features |= wgpu::Features::DEPTH_CLIP_CONTROL;
+        let open = |required_features| {
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                required_features,
+                required_limits: limits.clone(),
+                ..Default::default()
+            }))
+        };
+        // (Nothing asked for is more than the adapter says it has. A driver
+        // that refuses all the same is asked again without the extras.)
+        let (device, queue) = open(has & like)
+            .or_else(|_| open(wgpu::Features::empty()))
+            .map_err(|e| {
+                eprintln!("fio-app: {e}");
+                format!(
+                    "The graphics card {} could not be started. A newer driver for it may help.",
+                    adapter.get_info().name
+                )
+            })?;
+        let trouble = Arc::new(Trouble::default());
+        let noted = trouble.clone();
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            match noted.advanced.load(Ordering::Acquire) {
+                true => noted.note(crate::later::plain(&e)),
+                false => panic!("wgpu error: {e}"),
+            }
+        }));
+        let noted = trouble.clone();
+        device.set_device_lost_callback(move |_, said| {
+            noted.note(match said.trim() {
+                "" => LOST.into(),
+                said => format!("{LOST} ({said})"),
+            });
+        });
+        let card = fio_app::card::Classic::on(&device.limits());
+        if let Some(less) = card.told() {
+            eprintln!("fio-app: {less}");
         }
-        // Triangles drawn as lines, where the adapter has it: the Wireframe
-        // display's models and terrain, the Overlay display.
-        features |= adapter.features() & wgpu::Features::POLYGON_MODE_LINE;
-        // 2 and 8 samples a pixel, where the adapter's formats have them.
-        features |= adapter.features() & wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: features,
-            // Advanced's surfaces read more than the downlevel 16 textures:
-            // the brush textures (6), their material maps (6), the shadow
-            // maps, the frame's reads and the environment (hd_env.rs).
-            required_limits: crate::hd_env::limits(&adapter),
-            ..Default::default()
-        }))
-        .expect("device");
-        Some(Card {
+        // (A test's smaller card is not this computer's.)
+        if as_if.is_none() {
+            fio_app::renderers::set_advanced_here(fio_app::card::advanced_unmet(
+                &adapter,
+                &device.limits(),
+            ));
+        }
+        Ok(Card {
             instance,
             adapter,
             device,
             queue,
+            trouble,
         })
     }
 
@@ -2229,85 +2544,103 @@ impl Card {
 
 impl Gfx {
     /// The card, and all that is drawn with, for `window`.
-    pub fn new(window: Arc<Window>) -> Self {
+    pub fn new(window: Arc<Window>) -> Result<Self, String> {
         let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(window.clone()).expect("surface");
-        let card = Card::open(instance, Some(&surface)).expect("adapter");
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| no_driver(&e))?;
+        let card = Card::open(instance, Some(&surface))?;
         let config = card.configure(&surface, &window);
-        Self::make(card, |_| Some((Some(surface), config))).expect("its window is here")
+        let mut g = Self::make(card);
+        g.sit(surface, config);
+        Ok(g)
     }
 
     /// The first card, with no window: its views are drawn, its frames refused.
     #[cfg(test)]
     pub fn windowless(width: u32, height: u32) -> Option<Self> {
-        let card = Card::open(wgpu::Instance::default(), None)?;
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            color_space: Default::default(),
-            width,
-            height,
-            present_mode: wgpu::PresentMode::AutoVsync,
-            desired_maximum_frame_latency: 2,
-            alpha_mode: wgpu::CompositeAlphaMode::Auto,
-            view_formats: Vec::new(),
-        };
-        let g = Self::make(card, |_| Some((None, config)))?;
-        g.later.make_all(4);
+        let mut g = Self::make(Card::open(wgpu::Instance::default(), None).ok()?);
+        (g.config.width, g.config.height) = (width, height);
+        g.later.make_all(4, |_| true);
         Some(g)
     }
 
-    /// All that is drawn with. Only the last of it needs the window, and
-    /// asks for it: `seat` gives its surface, configured, or None if there
-    /// will be none (gfx_start.rs has the rest made before there is a window).
-    pub fn make(
-        card: Card,
-        seat: impl FnOnce(&crate::later::Device) -> Option<Seat>,
-    ) -> Option<Self> {
+    /// Its window's surface, configured, and what is made for it.
+    pub fn sit(&mut self, surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration) {
+        if config.format != self.config.format {
+            self.egui = egui_wgpu::Renderer::new(
+                &self.device,
+                config.format,
+                egui_wgpu::RendererOptions::default(),
+            );
+            // (Their textures were known to the other.)
+            self.targets = std::array::from_fn(|_| None);
+            self.make_views();
+        }
+        (self.surface, self.config) = (Some(surface), config);
+    }
+
+    /// Every view target has its egui texture id from the start, so the
+    /// UI can place a view without the renderer (on the render thread);
+    /// the frame resizes the target to what the UI asked for.
+    fn make_views(&mut self) {
+        for slot in 0..UI_VIEWS {
+            self.view_texture(slot, 1, 1);
+        }
+    }
+
+    /// All that Classic draws with, but for the window it is shown in
+    /// ([`Gfx::sit`]): gfx_start.rs has it made before there is one, the
+    /// tests have none.
+    pub fn make(card: Card) -> Self {
         let Card {
             instance,
             adapter,
             device,
             queue,
+            trouble,
         } = card;
-        let subgroups = device.features().contains(wgpu::Features::SUBGROUP);
-        let depth_clamp = device
-            .features()
-            .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let queue = crate::uploads::Queue::new(&device, queue);
+        let clouds = crate::hd_env::no_clouds(&device, &queue);
         let later = crate::later::Device::new(&device);
 
+        // A view's uniform, then the faces' and the objects' rows the 3D
+        // triangles are read through (mesh_table.rs).
+        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let rows = wgpu::BufferBindingType::Storage { read_only: true };
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            label: Some("view"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    wgpu::BufferBindingType::Uniform,
+                ),
+                entry(1, wgpu::ShaderStages::VERTEX, rows),
+                entry(2, wgpu::ShaderStages::VERTEX, rows),
+            ],
         });
+        let faces = GpuPool::new(&device, wgpu::BufferUsages::STORAGE);
+        let objects = GpuPool::new(&device, wgpu::BufferUsages::STORAGE);
         let mut ubufs = Vec::new();
-        let mut binds = Vec::new();
         // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
         let sizes = [u3d, 96, 96, 96, u3d]
             .into_iter()
             .chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS + 1));
         for size in sizes {
-            let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
-            binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &bgl,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: ub.as_entire_binding(),
-                }],
-            }));
-            ubufs.push(ub);
+            ubufs.push(buffer(&device, size, wgpu::BufferUsages::UNIFORM));
         }
+        let binds = view_binds(&device, &bgl, &ubufs, [&faces, &objects]);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&bgl)],
@@ -2322,78 +2655,12 @@ impl Gfx {
             (MAX_LIGHTS * 96) as u64,
             wgpu::BufferUsages::UNIFORM,
         );
-        let shadow_entries = crate::passes::shadows::layout_entries();
-        let [e10, e11, e15, e16, e12] = crate::hd_env::layout_entries();
-        let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("lights"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                // The shadow maps (passes/shadows.rs): 2, 3, 4.
-                shadow_entries[0],
-                shadow_entries[1],
-                shadow_entries[2],
-                // The frame's reads (passes.rs): the colour copy, the
-                // depth, their sampler.
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 7,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                // Advanced's environment (hd_env.rs).
-                e10,
-                e11,
-                e12,
-                e15,
-                e16,
-                crate::passes::sun_map::layout_entry(),
-                crate::cookies::layout_entry(),
-            ],
-        });
+        let card = fio_app::card::Classic::on(&device.limits());
+        let light_layout = light_layout(&device, false);
         let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
-        let hd_env = crate::hd_env::HdEnv::new(&device, &queue);
         let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
-        let shadows = crate::passes::shadows::Shadows::new(&later, &queue);
+        let shadows = crate::passes::shadows::Shadows::new(&later, &queue, card);
         let frame_stand_in = {
             let tex =
                 |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -2416,15 +2683,10 @@ impl Gfx {
             &shadows,
             [&frame_stand_in.colour, &frame_stand_in.depth],
             &frame_stand_in.samp,
-            &hd_env,
+            None,
             &cookies,
         );
-        let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout)],
-            immediate_size: 0,
-        });
-        let prelude = shader_3d(subgroups);
+        let prelude = shader_3d(device.features().contains(wgpu::Features::SUBGROUP), false);
         let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
             source: wgpu::ShaderSource::Wgsl((prelude.clone() + crate::gui_gfx::GUI_WGSL).into()),
@@ -2433,166 +2695,21 @@ impl Gfx {
             label: Some("2d"),
             source: wgpu::ShaderSource::Wgsl(SHADER_2D.into()),
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32];
-        // At more samples a pixel, by a shader of its own (multisample.rs).
-        let many = {
-            let device = device.clone();
-            move |samples| {
-                let label = Some("map, multisampled");
-                let source = wgpu::ShaderSource::Wgsl(shader_3d_many(subgroups, samples).into());
-                crate::later::Device::new(&device)
-                    .create_shader_module(wgpu::ShaderModuleDescriptor { label, source })
-            }
+        let build = crate::passes::Build {
+            device: &later,
+            queue: &queue,
+            groups: [&bgl, &tex_layout, &light_layout],
+            prelude: &prelude,
+            hd: false,
+            format: SCENE_FORMAT,
+            depth_format: DEPTH_FORMAT,
+            card,
         };
-        let pipeline = Sampled::new(
-            &later,
-            many.clone(),
-            &crate::later::RenderPipelineDescriptor {
-                label: Some("map"),
-                layout: Some(&layout3d),
-                vertex: crate::later::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attrs,
-                    })],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(SCENE_FORMAT.into())],
-                }),
-                // Back faces culled, as Classic culls them (renderer.py): from
-                // inside a marker box or a brush, its far side is not drawn.
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            },
-        );
-        // Advanced's surfaces: the same vertices (with the faces' axes),
-        // into the HDR target, with the material maps as group 3.
-        let hd_materials = crate::hd_material_gpu::HdMaterials::new(&device);
-        let layout_hd = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("map hd"),
-            bind_group_layouts: &[
-                Some(&bgl),
-                Some(&tex_layout),
-                Some(&light_layout),
-                Some(&hd_materials.layout),
-            ],
-            immediate_size: 0,
-        });
-        let attrs_hd = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32x3];
-        let pipeline_hd = Sampled::new(
-            &later,
-            many.clone(),
-            &crate::later::RenderPipelineDescriptor {
-                label: Some("map hd"),
-                layout: Some(&layout_hd),
-                vertex: crate::later::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_hd"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attrs_hd,
-                    })],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_hd"),
-                    compilation_options: Default::default(),
-                    // The colour, and the surfaces' data for the resolve pass
-                    // (hd_post.rs).
-                    targets: &[
-                        Some(HDR_FORMAT.into()),
-                        Some(crate::hd_post::DATA_FORMAT.into()),
-                    ],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            },
-        );
-        // `draw_triangle_overlay`: white, pulled towards the eye so a line
-        // wins against its own surface.
-        let line_pipes = device
+        let pipeline = world_pipe(&build, &shader, &[], false);
+        let line_pipe = device
             .features()
             .contains(wgpu::Features::POLYGON_MODE_LINE)
-            .then(|| {
-                [("lines_fs", SCENE_FORMAT), ("lines_fs_hd", HDR_FORMAT)].map(|(fs, format)| {
-                    Sampled::new(
-                        &later,
-                        many.clone(),
-                        &crate::later::RenderPipelineDescriptor {
-                            label: Some("triangle overlay"),
-                            layout: Some(&layout3d),
-                            vertex: crate::later::VertexState {
-                                module: &shader,
-                                entry_point: Some("lines_vs"),
-                                compilation_options: Default::default(),
-                                buffers: &[Some(wgpu::VertexBufferLayout {
-                                    array_stride: std::mem::size_of::<fio_app::mapview::Vertex>()
-                                        as u64,
-                                    step_mode: wgpu::VertexStepMode::Vertex,
-                                    attributes: &attrs,
-                                })],
-                            },
-                            fragment: Some(crate::later::FragmentState {
-                                module: &shader,
-                                entry_point: Some(fs),
-                                compilation_options: Default::default(),
-                                targets: &[Some(format.into())],
-                            }),
-                            primitive: wgpu::PrimitiveState {
-                                polygon_mode: wgpu::PolygonMode::Line,
-                                ..Default::default()
-                            },
-                            depth_stencil: Some(wgpu::DepthStencilState {
-                                format: DEPTH_FORMAT,
-                                depth_write_enabled: Some(false),
-                                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                                stencil: Default::default(),
-                                bias: wgpu::DepthBiasState {
-                                    constant: -1,
-                                    slope_scale: -1.0,
-                                    clamp: 0.0,
-                                },
-                            }),
-                            multisample: Default::default(),
-                            multiview_mask: None,
-                            cache: None,
-                        },
-                    )
-                })
-            });
+            .then(|| world_pipe(&build, &shader, &[], true));
         let tint_shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("classic tint"),
             source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
@@ -2645,60 +2762,11 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        let gui = crate::gui_gfx::GuiPass::new(
-            &later,
-            &shader,
-            [&bgl, &tex_layout, &light_layout],
-            SCENE_FORMAT,
-            HDR_FORMAT,
-            DEPTH_FORMAT,
-        );
+        let gui = crate::gui_gfx::GuiPass::new(&build, &shader);
         // The scene passes (passes.rs), built on the same groups and prelude.
-        let passes = crate::passes::all(&crate::passes::Build {
-            device: &later,
-            queue: &queue,
-            groups: [&bgl, &tex_layout, &light_layout],
-            prelude: &prelude,
-            materials: &hd_materials,
-            scene_format: SCENE_FORMAT,
-            hdr_format: HDR_FORMAT,
-            depth_format: DEPTH_FORMAT,
-        });
-        let portal = crate::portal_gfx::PortalPass::new(
-            &later,
-            &later.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("portals"),
-                source: wgpu::ShaderSource::Wgsl(
-                    format!("{}\n{}", prelude, crate::portal_gfx::PORTAL_WGSL).into(),
-                ),
-            }),
-            [&bgl, &tex_layout, &light_layout],
-            [SCENE_FORMAT, HDR_FORMAT],
-            DEPTH_FORMAT,
-            depth_clamp,
-            subgroups,
-        );
-        let mirror = crate::mirror_gfx::MirrorPass::new(
-            &later,
-            &later.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("mirrors"),
-                source: wgpu::ShaderSource::Wgsl(
-                    format!("{}\n{}", prelude, crate::mirror_gfx::MIRROR_WGSL).into(),
-                ),
-            }),
-            [&bgl, &tex_layout, &light_layout],
-            [SCENE_FORMAT, HDR_FORMAT],
-            DEPTH_FORMAT,
-            depth_clamp,
-            subgroups,
-        );
-        let post = crate::hd_post::Post::new(
-            &later,
-            HDR_FORMAT,
-            SCENE_FORMAT,
-            hd_env.env_view.clone(),
-            hd_env.noise.clone(),
-        );
+        let passes = crate::passes::all(&build);
+        let portal = crate::portal_gfx::PortalPass::new(&build);
+        let mirror = crate::mirror_gfx::MirrorPass::new(&build);
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -2754,7 +2822,18 @@ impl Gfx {
         );
         let grid_pipe = pipe2("grid2d", "grid_vs", &[]);
         let marks = crate::marks_gfx::Marks2D::new(&later, [&bgl, &tex_layout], SCENE_FORMAT);
-        let (surface, config) = seat(&later)?;
+        // As nearly every window is; else `sit` sees to it.
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            width: 1,
+            height: 1,
+            present_mode: wgpu::PresentMode::AutoVsync,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: Vec::new(),
+            color_space: Default::default(),
+        };
         let memory = fio_app::gpu_memory::Meter::new(&device, &adapter.get_info());
         let egui = egui_wgpu::Renderer::new(
             &device,
@@ -2769,7 +2848,7 @@ impl Gfx {
         let mut g = Self {
             marks,
             passes,
-            surface,
+            surface: None,
             panels: Vec::new(),
             instance,
             adapter_info: adapter.get_info(),
@@ -2781,11 +2860,17 @@ impl Gfx {
             egui,
             grey: None,
             pipeline,
-            pipeline_hd,
-            hd_materials,
+            advanced: None,
+            wanted: Default::default(),
+            news: None,
+            hd_set: Default::default(),
+            trouble,
+            lost_to_advanced: false,
+            fault: Self::fault_asked(),
             gui,
-            post,
             hd_preset: Default::default(),
+            preset_asked: Default::default(),
+            graphics: Default::default(),
             antialias: Default::default(),
             edge_filter: None,
             resolvers: [None, None],
@@ -2797,7 +2882,6 @@ impl Gfx {
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
             view_base_exposure: fio_app::hd::classic_exposure(),
-            hd_env,
             cookies,
             hd_outdoor_exposure: 1.0,
             hd_sky: Default::default(),
@@ -2807,6 +2891,7 @@ impl Gfx {
             last_cam: [0.0; 3],
             look: Default::default(),
             look_seen: None,
+            clouds,
             tint_pipe,
             anisotropy_setting: 0,
             fill_pipe,
@@ -2814,7 +2899,10 @@ impl Gfx {
             grid_pipe,
             ubufs,
             binds,
+            view_layout: bgl,
             tris,
+            faces,
+            objects,
             fills,
             segs,
             overlay,
@@ -2835,7 +2923,6 @@ impl Gfx {
             lens: None,
             mirror_slots: [0; MAX_MIRRORS],
             probes: Default::default(),
-            depth_clamp,
             pending: Default::default(),
             tex_layout,
             textures,
@@ -2861,7 +2948,7 @@ impl Gfx {
             fog_second: None,
             hide_nodraw: false,
             display: Display::default(),
-            line_pipes,
+            line_pipe,
             playing: false,
             uploaded_last: 0,
             views_drawn_last: 0,
@@ -2871,13 +2958,8 @@ impl Gfx {
             memory,
             figures: Default::default(),
         };
-        // Every view target has its egui texture id from the start, so the
-        // UI can place a view without the renderer (on the render thread);
-        // the frame resizes the target to what the UI asked for.
-        for slot in 0..UI_VIEWS {
-            g.view_texture(slot, 1, 1);
-        }
-        Some(g)
+        g.make_views();
+        g
     }
 
     fn configure(&self) {
@@ -3023,6 +3105,10 @@ impl Gfx {
     pub fn apply(&mut self, scene: &mut Scene) {
         let _stage = fio_prof::tally::within("uploads and lights");
         let before = drawn::now();
+        // (While Advanced is being made, or some of it still is.)
+        if self.settling() {
+            self.settle(scene.terrain.enabled());
+        }
         self.clock = fio_app::clock::since(self.started);
         if self.no_reflections != scene.no_reflections {
             self.no_reflections = scene.no_reflections;
@@ -3046,25 +3132,50 @@ impl Gfx {
         }
         scene.sync_caustics();
         self.sky_time = scene.sky_time;
+        scene.want_clouds(self.wanted == fio_app::renderers::Renderer::Advanced);
         if let Some(noise) = scene.sky.noise.take(scene.sky.panoramas.wait) {
-            self.hd_env.set_clouds(&self.device, &self.queue, &noise);
-            self.rebind_lights();
+            self.clouds = crate::hd_env::cloud_noise(&self.device, &self.queue, &noise);
+            if let Some(a) = &mut self.advanced {
+                a.env.set_clouds(self.clouds.clone());
+                self.rebind_lights();
+            }
         }
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
-        n += self.cull.sync(d, q, &p.tris.data, &self.tris.changed);
+        n += self.faces.sync(d, q, &mut p.faces) + self.objects.sync(d, q, &mut p.objects);
+        if self.faces.moved || self.objects.moved {
+            self.binds = view_binds(
+                d,
+                &self.view_layout,
+                &self.ubufs,
+                [&self.faces, &self.objects],
+            );
+        }
+        let mut changed = p.take_turned();
+        changed.extend_from_slice(&self.tris.changed);
+        n += self.cull.sync(d, q, p.tables(), &changed);
         if let Some(t) = scene.textures.as_mut() {
             // Pixels decoded in the background since the last frame.
             t.poll();
             if self.renderer == fio_app::renderers::Renderer::Advanced {
-                t.share_with_maps();
+                match self.graphics.on(Knob::MaterialMaps) {
+                    true => t.share_with_maps(),
+                    false => t.maps_use = (0, 0),
+                }
             }
             n += self.textures.sync(d, q, &self.tex_layout, t);
             // Advanced's material maps: resolved and uploaded only while it
             // draws.
-            if self.renderer == fio_app::renderers::Renderer::Advanced {
-                n += self.hd_materials.sync(d, q, t);
+            if let Some(a) = self
+                .advanced
+                .as_mut()
+                .filter(|_| self.renderer == fio_app::renderers::Renderer::Advanced)
+            {
+                n += match self.graphics.on(Knob::MaterialMaps) {
+                    true => a.materials.sync(d, q, t),
+                    false => a.materials.write_tables(d, q),
+                };
             }
         }
         // The 3D view's finish, copied when it changed (the map's HD look,
@@ -3080,6 +3191,8 @@ impl Gfx {
         if !scene.see_through.water.is_empty() {
             self.water_time = fio_app::clock::since(self.water_started) as f32;
         }
+        // (Bound again below: the device is borrowed here.)
+        let mut grown = false;
         let rockets = &scene.sprites.rocket_lights;
         // What the water casts: lights that are no entity's, after the rest.
         let caustics = &scene.caustics.lights;
@@ -3172,20 +3285,7 @@ impl Gfx {
                         (data.len() as u64).next_power_of_two(),
                         wgpu::BufferUsages::STORAGE,
                     );
-                    // As `rebind_lights` (the device is borrowed here).
-                    self.light_version += 1;
-                    let f = &self.frame_stand_in;
-                    self.light_bind = light_bind_group(
-                        d,
-                        &self.light_layout,
-                        &self.light_buf,
-                        &self.cluster_buf,
-                        &self.shadows,
-                        [&f.colour, &f.depth],
-                        &f.samp,
-                        &self.hd_env,
-                        &self.cookies,
-                    );
+                    grown = true;
                 }
                 q.write_buffer(&self.cluster_buf, 0, data);
                 n += data.len();
@@ -3194,7 +3294,13 @@ impl Gfx {
                 let rows: Vec<f32> = packed
                     .chunks_exact(16)
                     .zip(&sizes)
-                    .flat_map(|(r, size)| gpu_light_row(r.try_into().expect("16 floats"), *size))
+                    .flat_map(|(r, size)| {
+                        let mut row = gpu_light_row(r.try_into().expect("16 floats"), *size);
+                        if row[11] > 0.0 && !self.graphics.on(Knob::Cookies) {
+                            row[11] = 0.0;
+                        }
+                        row
+                    })
                     .collect();
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;
@@ -3207,18 +3313,25 @@ impl Gfx {
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
         self.probes.ready = !scene.arriving();
-        self.probes
-            .sync(d, &scene.probes, self.playing, scene.epoch);
+        // (Five views and a picture each: in Classic only water shows them.)
+        self.probes.wanted = self.renderer == fio_app::renderers::Renderer::Advanced
+            || !scene.see_through.water.is_empty();
+        let probes = if self.graphics.on(Knob::Probes) {
+            &scene.probes[..]
+        } else {
+            &[]
+        };
+        self.probes.sync(d, probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
         let mut s = crate::passes::Sync {
             device: d,
             queue: q,
             scene,
-            materials: &self.hd_materials,
+            materials: self.advanced.as_ref().map(|a| &a.materials),
             advanced,
             probes: &self.probes,
-            clouds: &self.hd_env.clouds,
+            clouds: &self.clouds,
             uploaded: 0,
         };
         for pass in &mut self.passes {
@@ -3233,6 +3346,7 @@ impl Gfx {
             let sun = self.look.sun.filter(|_| {
                 self.renderer == fio_app::renderers::Renderer::Advanced
                     && self.look.shadow_strength > 0.0
+                    && self.hd_preset.shadow_size > 0
             });
             let want = sun.map(|s| crate::passes::sun_map::SunWant {
                 dir: s.dir,
@@ -3247,13 +3361,18 @@ impl Gfx {
             let _stage = fio_prof::tally::within("light cookies");
             let scene = &mut *s.scene;
             let textures = &mut scene.textures;
-            self.cookies.sync(d, q, &scene.cookies, |p| {
+            let paths = if self.graphics.on(Knob::Cookies) {
+                &scene.cookies[..]
+            } else {
+                &[]
+            };
+            self.cookies.sync(d, q, paths, |p| {
                 textures.as_mut().and_then(|t| t.asset_bytes(p))
             })
         };
         n += s.uploaded;
         self.uploaded_last += n;
-        if cookies_grown {
+        if cookies_grown || grown {
             self.rebind_lights();
         }
         if self.renderer == fio_app::renderers::Renderer::Advanced {
@@ -3267,9 +3386,13 @@ impl Gfx {
     /// volume when the scene or the sky changed.
     fn sync_env(&mut self, scene: &Scene) {
         let _stage = fio_prof::tally::within("sky light");
+        let Some(adv) = self.advanced.as_mut() else {
+            return;
+        };
+        let env = &mut adv.env;
         self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
         let ambient = self.fog.ambient.map(f64::from);
-        self.hd_env.sync_map(
+        env.sync_map(
             &self.device,
             &self.queue,
             self.sky_time,
@@ -3307,13 +3430,11 @@ impl Gfx {
             }
         }
         // The sky light's volume is of those that stand still.
+        let mut rebind = false;
         // The console's `radiosity`: the light the surfaces give back.
-        let bounces = scene.radiosity().then(|| {
-            (
-                fio_app::radiosity::BOUNCES,
-                self.hd_env.bounce_sun(&self.look),
-            )
-        });
+        let bounces = scene
+            .radiosity()
+            .then(|| (fio_app::radiosity::BOUNCES, env.bounce_sun(&self.look)));
         let key = (scene.standing_version, self.hd_sky, bounces);
         let fresh = self.env_scene_seen != Some(key);
         if fresh {
@@ -3330,12 +3451,9 @@ impl Gfx {
             bounces,
             surfaces: &surfaces,
         });
-        let came = scene
-            .textures
-            .as_ref()
-            .is_some_and(|t| self.hd_env.colours_came(t));
-        if (fresh || came || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
-            && self.hd_env.sync_volume(
+        let came = scene.textures.as_ref().is_some_and(|t| env.colours_came(t));
+        if (fresh || came || env.pending || env.window_moved(self.last_cam))
+            && env.sync_volume(
                 &self.device,
                 &self.queue,
                 self.hd_sky,
@@ -3345,14 +3463,17 @@ impl Gfx {
                 self.clock,
             )
         {
-            self.rebind_lights();
+            rebind = true;
         }
-        let outdoor = fio_app::hd::outdoor_exposure(self.hd_env.outdoor_light(
+        let outdoor = fio_app::hd::outdoor_exposure(env.outdoor_light(
             &self.look,
             ambient,
             scene.terrain.enabled(),
         ));
         self.hd_outdoor_exposure = outdoor;
+        if rebind {
+            self.rebind_lights();
+        }
     }
 
     /// Advanced's exposure for the 3D view at `eye` (`_env_update_exposure`):
@@ -3360,11 +3481,14 @@ impl Gfx {
     /// view's openness, eased.
     fn view_exposure(&mut self, eye: [f64; 3]) {
         self.last_cam = eye;
+        let Some(adv) = self.advanced.as_mut() else {
+            return;
+        };
         let base = if self.hd_sky == fio_app::hd::Sky::None {
             self.hd_base_exposure
         } else {
             let boxes = &self.caster_boxes;
-            let open = self.hd_env.openness(
+            let open = adv.env.openness(
                 self.hd_sky,
                 || {
                     fio_prof::tally::rows(boxes.len());
@@ -3388,16 +3512,20 @@ impl Gfx {
     /// Whether Advanced's frame is still changing on its own (the exposure
     /// easing toward the view's openness, the sky light following the view).
     pub fn animating(&self) -> bool {
-        self.renderer == fio_app::renderers::Renderer::Advanced
-            && (self.hd_env.easing()
-                || self.hd_env.pending
-                || self.hd_env.window_moved(self.last_cam))
+        let env = self
+            .advanced
+            .as_ref()
+            .map(|a| &a.env)
+            .filter(|_| self.renderer == fio_app::renderers::Renderer::Advanced);
+        env.is_some_and(|e| e.easing() || e.pending || e.window_moved(self.last_cam))
     }
 
     /// The egui texture view target `slot` renders into, sized `w`x`h`
     /// pixels (0: the 3D view, with depth; 1..=3: the 2D views).
     pub fn view_texture(&mut self, slot: usize, w: u32, h: u32) -> egui::TextureId {
-        let (w, h) = (w.max(1), h.max(1));
+        // (No wider than the card's pictures: egui stretches it.)
+        let most = self.device.limits().max_texture_dimension_2d;
+        let (w, h) = (w.clamp(1, most), h.clamp(1, most));
         if let Some(t) = &self.targets[slot] {
             if t.size == [w, h] {
                 return t.id;
@@ -3451,7 +3579,7 @@ impl Gfx {
 
     /// Settings > Advanced > Anisotropy (`[Renderer] anisotropy`, 0 for
     /// Default), as Classic bounds it: a new sampler only on a change.
-    /// `[Renderer] shadows_enabled` and `shadow_map_size` (`shadow_maps::read_settings`).
+    /// `[Renderer] shadows_enabled` and Shadow quality (`Knob::ShadowSize`).
     pub fn set_shadows(&mut self, enabled: bool, size: u32) {
         self.shadows.set_settings(enabled, size);
     }
@@ -3489,57 +3617,76 @@ impl Gfx {
         }
     }
 
-    /// The renderer the 3D view draws with, switched at once (the next
-    /// frame draws with it; nothing is reloaded: both read the same tables
-    /// and textures).
-    pub fn set_renderer(&mut self, r: fio_app::renderers::Renderer) {
-        if self.renderer != r {
-            self.renderer = r;
-            self.free_antialias();
-            // Each renderer's own anisotropy (Classic 2x..4x, Advanced 8x..16x).
-            self.set_anisotropy(self.anisotropy_setting);
-        }
-    }
-
     pub fn renderer(&self) -> fio_app::renderers::Renderer {
         self.renderer
     }
 
-    /// Advanced's global parallax scale (`r_parallax`), live.
-    pub fn set_parallax(&mut self, scale: f32) {
-        self.hd_materials.set_parallax(scale);
-    }
-
-    /// Advanced's texture LOD bias (`r_lodbias`), live.
-    pub fn set_lod_bias(&mut self, bias: f32) {
-        self.hd_materials.set_lod_bias(bias);
-    }
-
     /// Bytes allocated for the brush textures and for their material maps.
     pub fn texture_bytes(&self) -> [u64; 2] {
-        [
-            self.textures.buckets.bytes(1),
-            self.hd_materials.allocated(),
-        ]
-    }
-
-    /// Scripted runs: decode and upload every material map before drawing.
-    pub fn wait_for_materials(&mut self) {
-        self.hd_materials.wait = true;
-    }
-
-    /// Whether Advanced's material maps are still arriving.
-    pub fn materials_loading(&self) -> bool {
-        self.renderer == fio_app::renderers::Renderer::Advanced && self.hd_materials.loading()
+        let maps = self
+            .advanced
+            .as_ref()
+            .map_or(0, |a| a.materials.allocated());
+        [self.textures.buckets.bytes(1), maps]
     }
 
     /// What Advanced switches on (`hd_graphics.HD_HIGH`, or `--hd-preset`'s
     /// values for this run): the 3D view is drawn again with it.
     pub fn set_hd_preset(&mut self, p: fio_app::hd::HdPreset) {
+        self.preset_asked = p;
+        let p = self.graphics.limit(p);
         if self.hd_preset != p {
             self.hd_preset = p;
             self.draw_again();
         }
+    }
+
+    /// Whether the pipeline of shader `name` is of a feature that is off.
+    pub fn leaves_out(&self, name: &str) -> bool {
+        self.graphics.leaves_out(name)
+    }
+
+    /// Settings > Advanced's rows, when they were read or changed: what is
+    /// off gives back what it held, and all is drawn again.
+    pub fn set_graphics(&mut self, g: Graphics) {
+        let was = std::mem::replace(&mut self.graphics, g);
+        if was == g {
+            return;
+        }
+        self.set_hd_preset(self.preset_asked);
+        let limits = |g: &Graphics| {
+            [Knob::ShadowLimit, Knob::ShadowLamps, Knob::ShadowEdges].map(|k| g.get(k))
+        };
+        let [size, lamps, edges] = limits(&g);
+        if limits(&was) != [size, lamps, edges] {
+            self.shadows.set_limits(size as u32, lamps as usize, edges);
+        }
+        if !g.on(Knob::MaterialMaps) {
+            if let Some(a) = &mut self.advanced {
+                a.materials.let_go(&self.device);
+            }
+        }
+        if !g.on(Knob::Cookies) {
+            self.cookies = crate::cookies::Cookies::new(&self.device);
+        }
+        if !g.on(Knob::LensWater) {
+            self.lens = None;
+        }
+        // (The lamps' patterns are in their rows.)
+        self.lights_seen = None;
+        self.rebind_lights();
+        // The frames' own targets, with what is now drawn into them.
+        let keep = g.get(Knob::Mirrors) as usize;
+        for (slot, target) in self.targets.iter_mut().enumerate() {
+            let spare = (MIRROR_SLOT + keep..PROBE_SLOT).contains(&slot)
+                || (slot == PROBE_SLOT && !g.on(Knob::Probes));
+            if spare {
+                *target = None;
+            } else if let Some(t) = target {
+                (t.hd, t.colour_copy, t.frame_bind) = (None, None, None);
+            }
+        }
+        self.draw_again();
     }
 
     /// The console's `antialiasing`: as asked, or the next lower one the
@@ -3572,12 +3719,11 @@ impl Gfx {
         for t in self.targets.iter_mut().flatten() {
             (t.edge, t.multi) = (None, None);
         }
-        let lines = self.line_pipes.iter_mut().flatten();
-        for p in [&mut self.pipeline, &mut self.pipeline_hd]
-            .into_iter()
-            .chain(lines)
-        {
-            p.free();
+        self.pipeline.free();
+        self.line_pipe.iter_mut().for_each(Sampled::free);
+        if let Some(a) = &mut self.advanced {
+            a.pipeline.free();
+            a.line_pipe.iter_mut().for_each(Sampled::free);
         }
         self.portal.free_samples();
         self.mirror.free_samples();
@@ -3750,17 +3896,21 @@ impl Gfx {
             if self.renderer == fio_app::renderers::Renderer::Advanced {
                 self.view_exposure(cam.pos.map(f64::from));
                 let probe = self.probes.nearest(cam.pos).map(|h| (&h.view, h.probe.pos));
-                if self
-                    .hd_env
-                    .set_probe(&self.device, &self.queue, probe, self.probes.version)
-                {
-                    self.post.set_env(self.hd_env.reflections().clone());
-                    self.targets.iter_mut().flatten().for_each(|t| t.hd = None);
-                    self.rebind_lights();
+                if let Some(a) = self.advanced.as_mut() {
+                    if a.env
+                        .set_probe(&self.device, &self.queue, probe, self.probes.version)
+                    {
+                        a.post.set_env(a.env.reflections().clone());
+                        self.targets.iter_mut().flatten().for_each(|t| t.hd = None);
+                        self.rebind_lights();
+                    }
                 }
             }
         }
         self.figures.before_view(drawn::now().since(before));
+        if self.shows_hd() {
+            self.make_targets(views);
+        }
         let first = self.fog;
         for job in views {
             self.fog = match job {
@@ -3787,7 +3937,7 @@ impl Gfx {
                     (
                         self.textures.map_seen,
                         self.gui.version,
-                        self.hd_materials.version,
+                        self.advanced.as_ref().map(|a| a.materials.version),
                     )
                         .hash(&mut h);
                     for p in &self.passes {
@@ -3797,7 +3947,9 @@ impl Gfx {
                         use crate::passes::ScenePass;
                         // The sun's map frames this view (around it in a
                         // wide world) before the key and the rows read it.
-                        self.shadows.sun.update_frame(cam.pos.map(f64::from));
+                        if let Some(sun) = &mut self.shadows.sun {
+                            sun.update_frame(cam.pos.map(f64::from));
+                        }
                         self.shadows.key().hash(&mut h);
                     }
                     // Play's portals: their rows, and the clock a pulsing
@@ -3818,7 +3970,12 @@ impl Gfx {
                         self.lens_drops[usize::from(slot == SECOND_SLOT)].as_flattened(),
                     );
                     let (u, clear) = self.view_uniform(cam, size);
-                    (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
+                    (
+                        self.advanced.as_ref().map(|a| a.env.version),
+                        self.hd_exposure.to_bits(),
+                        self.hd_sky,
+                    )
+                        .hash(&mut h);
                     (u, clear)
                 }
                 ViewJob::D2 { u, pool, .. } => {
@@ -3877,6 +4034,7 @@ impl Gfx {
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 // Play's portal views and the mirrors', each into its own
                 // target, before the view that shows them.
+                self.shadows.eye = cam.pos.map(f64::from);
                 self.draw_portal_views(enc, slot, cam, size, clear);
                 self.draw_mirror_views(enc, slot, cam, size, clear);
             }
@@ -3986,7 +4144,10 @@ impl Gfx {
         let viewport = [0, 0, size[0] as i32, size[1] as i32];
         let (f, _, up) = cam.basis();
         // Depth-clamped apertures: the near plane does not cut them away.
-        let near_clip = !self.depth_clamp;
+        let near_clip = !self
+            .device
+            .features()
+            .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
         let views = fio_app::portal_views::plan(
             &self.portal_rows,
             cam.pos.map(f64::from),
@@ -4097,7 +4258,7 @@ impl Gfx {
         clear: wgpu::Color,
     ) {
         self.mirror.clear();
-        if self.mirror_nodes.is_empty() {
+        if self.mirror_nodes.is_empty() || !self.graphics.on(Knob::Mirrors) {
             return;
         }
         fio_prof::scope!("mirror views");
@@ -4116,13 +4277,15 @@ impl Gfx {
             SECOND_SLOT => self.mirror_second..self.mirror_nodes.len(),
             _ => 0..self.mirror_second,
         };
-        let shown = fio_app::mirror_views::in_view(
+        let mut shown = fio_app::mirror_views::in_view(
             &self.mirrors,
             &self.mirror_nodes,
             nodes,
             look,
             |look, clip| at(look, clip).view_proj(aspect, far).map(f64::from),
         );
+        // (Each comes after the one it is seen in: the first ones need no other.)
+        shown.truncate(self.graphics.get(Knob::Mirrors) as usize);
         let hd = self.shows_hd();
         // Every view comes after those it is seen in: backwards, before them.
         let mut slot_of = [0; MAX_MIRRORS];
@@ -4313,32 +4476,33 @@ impl Gfx {
         ]);
         // Advanced's environment: the sky's ambient, the sky
         // light volume, the reflections' fallbacks, the sun.
-        let fx = self.hd_effects();
-        let mut env = self.hd_env.uniforms(
-            self.hd_sky,
-            &self.look,
-            fu.fog[3] > 0.5,
-            fx.reflections,
-            self.hd_env.probe_gain(self.view_base_exposure),
-        );
-        let (_, own) = env.split_at_mut(7 * 4);
-        let (sun, clouds) = own.split_at_mut(28);
-        sun.copy_from_slice(
-            &self
-                .shadows
-                .sun
-                .rows(self.look.sun, self.look.shadow_strength),
-        );
+        // (Classic has the clouds of it alone, where the map sets them.)
         let drawn = self
             .look
             .clouds
             .filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
-        clouds.copy_from_slice(&crate::passes::atmosphere::cloud_rows(
+        let clouds = crate::passes::atmosphere::cloud_rows(
             drawn.as_ref(),
             self.hd_preset.cloud_shadows,
             self.sky_time,
-        ));
-        u.extend(env);
+        );
+        if let (Some(a), Some(map)) = (&self.advanced, &self.shadows.sun) {
+            let fx = self.hd_effects();
+            let mut env = a.env.uniforms(
+                self.hd_sky,
+                &self.look,
+                fu.fog[3] > 0.5,
+                fx.reflections,
+                a.env.probe_gain(self.view_base_exposure),
+            );
+            let (_, own) = env.split_at_mut(7 * 4);
+            own[..28].copy_from_slice(&map.rows(self.look.sun, self.look.shadow_strength));
+            own[28..].copy_from_slice(&clouds);
+            u.extend(env);
+        } else {
+            u.resize(u.len() + crate::hd_env::U_FLOATS - clouds.len(), 0.0);
+            u.extend(clouds);
+        }
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK
         } else if self.shows_hd() {
@@ -4374,24 +4538,23 @@ impl Gfx {
         hd: bool,
     ) {
         use crate::passes::{Plan, Read, Reads, ScenePass, Stage};
-        if hd {
+        if let Some(a) = self.advanced.as_ref().filter(|_| hd) {
             // Advanced's frame targets, made at this size once.
             let t = self.targets[slot].as_mut().expect("target");
             if t.hd.is_none() {
                 let depth = t.depth.as_ref().expect("the 3D view has depth");
-                t.hd = Some(self.post.target(&self.device, t.size, depth));
+                t.hd = Some(a.post.target(&self.device, t.size, depth, &self.hd_preset));
             }
         }
         // Classic's edge filter reads the finished frame from a target of
         // its own. (Advanced's is the end of its post passes.)
         if !hd && is_3d(slot) && self.antialias.filters(false) {
-            let filter = self.edge_filter.get_or_insert_with(|| {
-                crate::hd_post::EdgeFilter::new(&self.device, &self.post, SCENE_FORMAT)
-            });
+            let filter = self
+                .edge_filter
+                .get_or_insert_with(|| crate::hd_post::EdgeFilter::new(&self.device, SCENE_FORMAT));
             let t = self.targets[slot].as_mut().expect("target");
             if t.edge.is_none() {
-                let depth = t.depth.as_ref().expect("the 3D view has depth");
-                t.edge = Some(filter.target(&self.device, &self.queue, &self.post, t.size, depth));
+                t.edge = Some(filter.target(&self.device, &self.queue, t.size));
             }
         }
         // The opaque world at more samples a pixel: a player's own view alone.
@@ -4420,6 +4583,8 @@ impl Gfx {
                 .and_then(|k| self.portal_lists[k]),
         };
         let probe = slot == PROBE_SLOT;
+        let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
+        let sides = crate::passes::Sides::of(&vp);
         {
             fio_prof::scope!("shadow maps");
             let _stage = fio_prof::tally::within("shadow maps");
@@ -4429,32 +4594,42 @@ impl Gfx {
                 cam,
                 seen_from,
                 probe,
+                sides: crate::passes::Sides::of(&vp),
                 probes: &self.probes,
                 size,
                 samples,
-                groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                groups: [
+                    &self.binds[slot],
+                    &self.textures.bind,
+                    lights_of(&self.light_bind, &self.advanced, hd),
+                ],
                 far: self.fog.far,
                 device: &self.device,
                 queue: &self.queue,
             };
-            // (One pass has such: the models'.)
-            let key = self.passes.iter().map(|p| p.sun_casters_key()).sum();
-            let sun = &mut self.shadows.sun;
-            let (seen, frame) = (sun.models_seen.replace(key), sun.frame);
-            self.shadows.sun_models_moved = match (seen, frame) {
-                (Some(seen), Some(f)) => {
-                    seen != key
-                        && self
-                            .passes
-                            .iter()
-                            .any(|p| p.sun_casters_moved(seen, &f.matrix))
-                }
-                _ => true,
-            };
+            if let Some(sun) = &mut self.shadows.sun {
+                // (One pass has such: the models'.)
+                let key = self.passes.iter().map(|p| p.sun_casters_key()).sum();
+                let (seen, frame) = (sun.models_seen.replace(key), sun.frame);
+                self.shadows.sun_models_moved = match (seen, frame) {
+                    (Some(seen), Some(f)) => {
+                        seen != key
+                            && self
+                                .passes
+                                .iter()
+                                .any(|p| p.sun_casters_moved(seen, &f.matrix))
+                    }
+                    _ => true,
+                };
+            }
             self.shadows.prepare(enc, &view);
             // The models' meshes over the sun's brushes, when it was drawn.
-            if self.shadows.sun_redrawn {
-                let sun = &self.shadows.sun;
+            if let Some(sun) = self
+                .shadows
+                .sun
+                .as_ref()
+                .filter(|_| self.shadows.sun_redrawn)
+            {
                 let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("sun shadow models"),
                     color_attachments: &[],
@@ -4476,7 +4651,8 @@ impl Gfx {
             }
         }
         // A new shadow array: the light group is made again.
-        let bind_version = self.shadows.bind_version + (self.shadows.sun.bind_version << 32);
+        let bind_version = self.shadows.bind_version
+            + (self.shadows.sun.as_ref().map_or(0, |s| s.bind_version) << 32);
         if bind_version != self.shadow_bind_seen {
             self.shadow_bind_seen = bind_version;
             self.rebind_lights();
@@ -4491,7 +4667,7 @@ impl Gfx {
             .iter()
             .filter(|p| p.shown(self.display) && (!probe || p.in_probes()))
         {
-            p.reads(&mut reads);
+            p.reads(&mut reads, &sides);
         }
         if frame.as_ref().is_some_and(|f| f.fx.resolves()) {
             reads.before(Stage::Decals, Read::HOOK);
@@ -4516,8 +4692,8 @@ impl Gfx {
         if plan.splits() {
             self.frame_reads(slot, hd, &plan);
         }
-        if let Some(f) = &frame {
-            self.post.begin(&self.queue, f);
+        if let (Some(f), Some(a)) = (&frame, &mut self.advanced) {
+            a.post.begin(&self.queue, f);
             if let Some(m) = &self.targets[slot].as_ref().expect("target").multi {
                 m.begin(&self.queue, f.exposure);
             }
@@ -4527,7 +4703,7 @@ impl Gfx {
         // when the view's pass is split, else the plain one.
         let lights = match t.frame_bind.as_ref() {
             Some((_, b)) if plan.splits() => b,
-            _ => &self.light_bind,
+            _ => lights_of(&self.light_bind, &self.advanced, hd),
         };
         let view = crate::passes::View {
             display: self.display,
@@ -4535,6 +4711,7 @@ impl Gfx {
             cam,
             seen_from,
             probe,
+            sides,
             probes: &self.probes,
             size,
             samples,
@@ -4552,8 +4729,8 @@ impl Gfx {
             p.prepare(enc, &view);
         }
         let mut work = ViewWork::default();
-        match (&frame, t.hd.as_ref()) {
-            (Some(frame), Some(x)) => {
+        match (&frame, t.hd.as_ref(), self.advanced.as_ref()) {
+            (Some(frame), Some(x), Some(a)) => {
                 let mut into = [
                     &x.hdr,
                     &x.data,
@@ -4600,14 +4777,14 @@ impl Gfx {
                     });
                     pass.set_bind_group(0, &self.binds[slot], &[]);
                     pass.set_bind_group(1, &self.textures.bind, &[]);
-                    pass.set_bind_group(2, &self.light_bind, &[]);
+                    pass.set_bind_group(2, &a.light_bind, &[]);
                     if let Some([x, y, w, h]) = self.view_part {
                         pass.set_scissor_rect(x, y, w, h);
                     }
                     if self.tris.len > 0 && self.display != Display::Wireframe {
                         // The material maps (hd_material_gpu.rs).
-                        pass.set_bind_group(3, &self.hd_materials.bind, &[]);
-                        pass.set_pipeline(self.pipeline_hd.at(samples));
+                        pass.set_bind_group(3, &a.materials.bind, &[]);
+                        pass.set_pipeline(a.pipeline.at(samples));
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                         // The chunks the culling pass kept, in pool order.
                         pass.draw_culled(&self.cull.args, self.cull.chunks());
@@ -4626,7 +4803,7 @@ impl Gfx {
                 // A portal view stays light (`x.hdr`, never resolved): the
                 // 3D view's finish grades it with the rest of its frame.
                 if slot < PORTAL_SLOT {
-                    self.post.finish(enc, x, frame, resolved, &t.view);
+                    a.post.finish(enc, x, frame, resolved, &t.view);
                 }
             }
             _ => {
@@ -4661,6 +4838,11 @@ impl Gfx {
 
     /// Advanced's frame values for the 3D view at `cam` (`_env_begin`).
     fn hd_frame(&self, slot: usize, cam: &Camera) -> crate::hd_post::Frame {
+        let env = &self
+            .advanced
+            .as_ref()
+            .expect("Advanced draws only once it is made")
+            .env;
         let t = self.targets[slot].as_ref().expect("target");
         let aspect = t.size[0] as f32 / t.size[1] as f32;
         let (near, far) = (cam.near, self.fog.far);
@@ -4677,7 +4859,7 @@ impl Gfx {
         crate::hd_post::Frame {
             fx,
             exposure: self.hd_exposure,
-            look: self.look,
+            look: self.graphics.look(self.look),
             basis: [f, s, up],
             // Camera::view_proj's projection terms.
             proj: [
@@ -4688,9 +4870,9 @@ impl Gfx {
             ],
             size: t.size,
             time: self.clock,
-            indoor: self.hd_env.indoor(),
-            fallback: self.hd_env.fallback(self.hd_sky),
-            probe: self.hd_env.probe_gain(self.view_base_exposure),
+            indoor: env.indoor(),
+            fallback: env.fallback(self.hd_sky),
+            probe: env.probe_gain(self.view_base_exposure),
         }
     }
 
@@ -4711,7 +4893,11 @@ impl Gfx {
                 make_tex(&self.device, t.size[0], t.size[1], format, usage),
             ));
         }
-        let key = (self.light_version, t.colour_copy.as_ref().map(|(f, _)| *f));
+        let key = (
+            self.light_version,
+            hd,
+            t.colour_copy.as_ref().map(|(f, _)| *f),
+        );
         if t.frame_bind.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
@@ -4722,15 +4908,16 @@ impl Gfx {
             .colour_copy
             .as_ref()
             .map_or(&self.frame_stand_in.colour, |(_, c)| c);
+        let adv = self.advanced.as_ref().filter(|_| hd);
         let bind = light_bind_group(
             &self.device,
-            &self.light_layout,
+            adv.map_or(&self.light_layout, |a| &a.light_layout),
             &self.light_buf,
             &self.cluster_buf,
             &self.shadows,
             [colour, depth],
             &self.frame_stand_in.samp,
-            &self.hd_env,
+            adv.map(|a| &a.env),
             &self.cookies,
         );
         t.frame_bind = Some((key, bind));
@@ -4740,17 +4927,28 @@ impl Gfx {
     /// the frame groups follow when next used.
     fn rebind_lights(&mut self) {
         self.light_version += 1;
-        self.light_bind = light_bind_group(
-            &self.device,
-            &self.light_layout,
-            &self.light_buf,
-            &self.cluster_buf,
-            &self.shadows,
-            [&self.frame_stand_in.colour, &self.frame_stand_in.depth],
-            &self.frame_stand_in.samp,
-            &self.hd_env,
-            &self.cookies,
-        );
+        let f = &self.frame_stand_in;
+        let bind = |layout, env| {
+            light_bind_group(
+                &self.device,
+                layout,
+                &self.light_buf,
+                &self.cluster_buf,
+                &self.shadows,
+                [&f.colour, &f.depth],
+                &f.samp,
+                env,
+                &self.cookies,
+            )
+        };
+        self.light_bind = bind(&self.light_layout, None);
+        let own = self
+            .advanced
+            .as_ref()
+            .map(|a| bind(&a.light_layout, Some(&a.env)));
+        if let (Some(a), Some(b)) = (&mut self.advanced, own) {
+            a.light_bind = b;
+        }
     }
 
     /// The 3D view's pass (Python's `render_scene`): every stage in order
@@ -4792,8 +4990,8 @@ impl Gfx {
         }
         pass.set_bind_group(0, &self.binds[slot], &[]);
         pass.set_bind_group(1, &self.textures.bind, &[]);
-        pass.set_bind_group(2, &self.light_bind, &[]);
-        let mut lights = &self.light_bind;
+        let mut lights = lights_of(&self.light_bind, &self.advanced, hd.is_some());
+        pass.set_bind_group(2, lights, &[]);
         let wire = self.display == Display::Wireframe;
         if hd.is_none() && self.tris.len > 0 && !wire {
             pass.set_pipeline(self.pipeline.at(view.samples));
@@ -4833,9 +5031,9 @@ impl Gfx {
                 }
                 let split = split.unwrap_or_default();
                 if split.hooks {
-                    if let (Some((x, frame)), Stage::Decals) = (hd, st) {
+                    if let (Some((x, frame)), Stage::Decals, Some(a)) = (hd, st, &self.advanced) {
                         fio_prof::scope!("hd resolve");
-                        if self.post.resolve(enc, x, &frame.fx) {
+                        if a.post.resolve(enc, x, &frame.fx) {
                             resolved = true;
                             colour = &x.resolved;
                             work.hooks += 1;
@@ -4846,7 +5044,7 @@ impl Gfx {
                         .filter(|p| p.shown(self.display) && (!view.probe || p.in_probes()))
                     {
                         let mut r = Reads::default();
-                        p.reads(&mut r);
+                        p.reads(&mut r, &view.sides);
                         if r.at(st).hook {
                             fio_prof::scope!(p.name());
                             p.hook(st, enc, view, colour);
@@ -4881,11 +5079,13 @@ impl Gfx {
             }) {
                 p.draw(st, &mut pass, view);
             }
-            if let (Stage::Opaque, Display::Overlay, Some(pipes)) =
-                (st, self.display, &self.line_pipes)
-            {
+            let line_pipe = match &self.advanced {
+                Some(a) if hd.is_some() => a.line_pipe.as_ref(),
+                _ => self.line_pipe.as_ref(),
+            };
+            if let (Stage::Opaque, Display::Overlay, Some(lines)) = (st, self.display, line_pipe) {
                 if self.tris.len > 0 {
-                    pass.set_pipeline(pipes[usize::from(hd.is_some())].at(view.samples));
+                    pass.set_pipeline(lines.at(view.samples));
                     pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                     pass.draw_culled(&self.cull.args, self.cull.chunks());
                 }
@@ -4901,6 +5101,20 @@ impl Gfx {
             }
         }
         resolved
+    }
+
+    /// A picture of the interface's, before any of the next frame's.
+    pub fn keep_texture(&mut self, id: egui::TextureId, whole: egui::epaint::ImageDelta) {
+        self.egui
+            .update_texture(&self.device, &self.queue, id, &whole);
+    }
+
+    /// The threads that make pipelines, ended.
+    pub fn stop_making(&self) {
+        self.later.stop();
+        if let Some(a) = &self.advanced {
+            a.later.stop();
+        }
     }
 
     fn take_textures(&mut self, textures: &egui::TexturesDelta) {
@@ -5083,9 +5297,15 @@ impl Gfx {
     }
 }
 
+#[path = "advanced.rs"]
+pub mod advanced;
+
 #[cfg(test)]
 #[path = "gui_gfx_test.rs"]
 mod gui_gfx_test;
+#[cfg(test)]
+#[path = "mesh_table_test.rs"]
+mod mesh_table_test;
 
 #[cfg(test)]
 mod tests {

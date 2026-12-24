@@ -18,11 +18,12 @@
 //! `time`, seconds since the view started).
 
 use fio_app::drawn::{self, Draw as _};
+use fio_app::graphics::Knob;
 use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Build, EffectShare, Read, Reads, ScenePass, SkyShare, Stage, Sync, View};
+use super::{Both, Build, EffectShare, Read, Reads, ScenePass, Sides, SkyShare, Stage, Sync, View};
 
 /// The surface grid's cells a side (`_create_water_surface_vao`).
 const GRID: u32 = 64;
@@ -55,7 +56,10 @@ const CUBE: [f32; 288] = [
 ];
 
 pub struct Water {
-    pipes: [crate::later::RenderPipeline; 2],
+    pipe: Both<crate::later::RenderPipeline>,
+    device: wgpu::Device,
+    /// Whether it reflects fires and explosions (`card::Classic`).
+    fires: bool,
     /// The cube, then the surface grid.
     geometry: wgpu::Buffer,
     grid_index: wgpu::Buffer,
@@ -63,7 +67,7 @@ pub struct Water {
     normal_map: wgpu::TextureView,
     /// Classic's and Advanced's: each its renderer's surface anisotropy
     /// (`load_texture` `apply_surface_anisotropy`).
-    normal_samp: [wgpu::Sampler; 2],
+    normal_samp: Both<wgpu::Sampler>,
     pano_samp: wgpu::Sampler,
     /// A 1x1 stand-in while the map has no panorama.
     no_pano: wgpu::TextureView,
@@ -72,7 +76,7 @@ pub struct Water {
     /// The panorama reflected (or the stand-in).
     pano: Option<wgpu::TextureView>,
     /// The bind group (with each renderer's normal-map sampler).
-    bind: Option<[wgpu::BindGroup; 2]>,
+    bind: Option<Both<wgpu::BindGroup>>,
     /// The vertices and triangles of water that is no unit box: the walls
     /// and surface of touching brushes, the faces of angled ones.
     mesh: Option<wgpu::Buffer>,
@@ -81,8 +85,12 @@ pub struct Water {
     /// The probes' pictures, a pair of groups for each, and what their
     /// waters read (`params`, reflecting a picture); their version taken.
     probes: Vec<wgpu::TextureView>,
-    probe_binds: Vec<[wgpu::BindGroup; 2]>,
+    probe_binds: Vec<Both<wgpu::BindGroup>>,
     probe_params: wgpu::Buffer,
+    /// Drawn without a copy of the frame (`Knob::Water`).
+    plain: bool,
+    /// `normal_map` is the ripples' picture, not a texel (`Knob::Ripples`).
+    rippled: bool,
     probes_seen: u64,
     waters: Vec<Body>,
     /// How many brushes those are of.
@@ -92,7 +100,7 @@ pub struct Water {
     order: super::Order,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
     /// The water's version, `filtered_version` and the sky's version taken.
-    seen: Option<(u64, u64, u64, bool)>,
+    seen: Option<(u64, u64, u64, bool, bool)>,
     reflect_sky: bool,
     version: u64,
     /// The Effects' animations (the effects pass's), a 1x1 stand-in for an
@@ -197,6 +205,78 @@ fn wave_height(p: &fio_app::see_through::Pane) -> f32 {
     amp.min(p.size[1] as f32 * 0.45).min(30.0)
 }
 
+fn pipe(b: &Build<'_>, own_layout: &wgpu::BindGroupLayout) -> crate::later::RenderPipeline {
+    let module = b.module("water", &shader(b.card.water_fires));
+    let layout = b.layout("water", &[own_layout]);
+    let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
+    b.device
+        .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("water"),
+            layout: Some(&layout),
+            vertex: crate::later::VertexState {
+                module: &module,
+                entry_point: Some("water_vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: (VERTEX * 4) as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attrs,
+                })],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module: &module,
+                entry_point: Some(&b.fs("water_fs")),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: b.format,
+                    blend: Some(if b.hd {
+                        wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
+                    } else {
+                        wgpu::BlendState::ALPHA_BLENDING
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(b.depth(false)),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
+/// The pass's WGSL; without `fires`, water that reflects none reads none of
+/// their textures.
+fn shader(fires: bool) -> String {
+    if fires {
+        return SHADER.to_owned();
+    }
+    let (before, rest) = SHADER.split_once("//#fires\n").expect("marked");
+    let (_, after) = rest.split_once("//#/fires\n").expect("marked");
+    format!("{before}        default: {{ return 0.0; }}\n{after}")
+}
+
+/// `water_normal.png`'s sampler, with a renderer's surface anisotropy.
+fn normal_sampler(d: &wgpu::Device, hd: bool) -> wgpu::Sampler {
+    let anisotropy = match hd {
+        false => fio_app::settings::classic_anisotropy(0),
+        true => fio_app::settings::hd_anisotropy(0),
+    };
+    d.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("water normal"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: anisotropy.clamp(1, 16),
+        ..Default::default()
+    })
+}
+
+/// The bindings of the reflected effects' frames.
+const FIRE_FRAMES: std::ops::RangeInclusive<u32> = 10..=13;
+
 impl Water {
     pub fn new(
         b: &Build<'_>,
@@ -230,91 +310,58 @@ impl Water {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         };
+        let entries = [
+            // (The frame copy and depth are the view's: `frame_colour`,
+            // `frame_depth`.) The ripples, the sky, the waters, the clock.
+            tex2d(3),
+            samp(4),
+            tex2d(5),
+            samp(6),
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            // The reflected effects: their quads, their frames.
+            wgpu::BindGroupLayoutEntry {
+                binding: 9,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            frames(10),
+            frames(11),
+            frames(12),
+            frames(13),
+            samp(14),
+        ];
+        let fires = b.card.water_fires;
+        let entries: Vec<_> = (entries.into_iter())
+            .filter(|e| fires || !FIRE_FRAMES.contains(&e.binding))
+            .collect();
         let own_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water"),
-            entries: &[
-                // (The frame copy and depth are the view's: `frame_colour`,
-                // `frame_depth`.) The ripples, the sky, the waters, the clock.
-                tex2d(3),
-                samp(4),
-                tex2d(5),
-                samp(6),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 7,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 8,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                // The reflected effects: their quads, their frames.
-                wgpu::BindGroupLayoutEntry {
-                    binding: 9,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                frames(10),
-                frames(11),
-                frames(12),
-                frames(13),
-                samp(14),
-            ],
+            entries: &entries,
         });
-        let module = b.module("water", SHADER);
-        let layout = b.layout("water", &[&own_layout]);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
-        let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("water"),
-                layout: Some(&layout),
-                vertex: crate::later::VertexState {
-                    module: &module,
-                    entry_point: Some("water_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: (VERTEX * 4) as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attrs,
-                    })],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(if format == b.hdr_format {
-                            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
-                        } else {
-                            wgpu::BlendState::ALPHA_BLENDING
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: Some(b.depth(false)),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
         // The cube, then the grid (`_create_water_surface_vao`).
         let mut verts: Vec<f32> = CUBE.to_vec();
         let n = GRID;
@@ -360,24 +407,8 @@ impl Water {
         b.queue
             .write_buffer(&grid_index, 0, bytemuck::cast_slice(&idx));
         // `water_normal.png` (`load_texture`: bottom row first, repeated,
-        // mipmapped, trilinear).
-        let normal_map = load_normal_map(d, b.queue);
-        let normal_sampler = |anisotropy: u16| {
-            d.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("water normal"),
-                address_mode_u: wgpu::AddressMode::Repeat,
-                address_mode_v: wgpu::AddressMode::Repeat,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                anisotropy_clamp: anisotropy.clamp(1, 16),
-                ..Default::default()
-            })
-        };
-        let normal_samp = [
-            normal_sampler(fio_app::settings::classic_anisotropy(0)),
-            normal_sampler(fio_app::settings::hd_anisotropy(0)),
-        ];
+        // mipmapped, trilinear) comes with the first water.
+        let normal_map = solid(d, b.queue, [128, 128, 255, 255]);
         let pano_samp = d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("water sky"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -395,15 +426,14 @@ impl Water {
                     ..Default::default()
                 });
         Water {
-            pipes: [
-                pipe("water_fs", b.scene_format),
-                pipe("water_fs_hd", b.hdr_format),
-            ],
+            pipe: Both::new(pipe(b, &own_layout)),
+            device: wgpu::Device::clone(d),
+            fires,
             geometry,
             grid_index,
             own_layout,
             normal_map,
-            normal_samp,
+            normal_samp: Both::new(normal_sampler(d, false)),
             pano_samp,
             no_pano,
             params: d.create_buffer(&wgpu::BufferDescriptor {
@@ -415,6 +445,8 @@ impl Water {
             records: None,
             pano: None,
             bind: None,
+            plain: false,
+            rippled: false,
             probe_params: d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("water by a probe"),
                 size: 16,
@@ -457,7 +489,7 @@ impl Water {
 }
 
 /// A 1x1 texture of `rgba`.
-fn solid(d: &wgpu::Device, q: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::TextureView {
+fn solid(d: &wgpu::Device, q: &crate::uploads::Queue, rgba: [u8; 4]) -> wgpu::TextureView {
     let t = d.create_texture(&wgpu::TextureDescriptor {
         label: Some("water stand-in"),
         size: wgpu::Extent3d {
@@ -489,7 +521,7 @@ fn solid(d: &wgpu::Device, q: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::TextureView 
 /// over (bottom row first), with its mipmaps (each level the mean of the
 /// four texels above it, as `glGenerateMipmap`'s box filter). Missing:
 /// flat (`default.png`'s white, as Python falls back to).
-fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+fn load_normal_map(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView {
     let root = fio_sim::assets::default_project_root();
     let img = ["assets/textures/water_normal.png"]
         .iter()
@@ -562,7 +594,7 @@ fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
 /// not fit. Returns the bytes written.
 fn keep(
     d: &wgpu::Device,
-    q: &wgpu::Queue,
+    q: &crate::uploads::Queue,
     held: &mut Option<wgpu::Buffer>,
     label: &str,
     usage: wgpu::BufferUsages,
@@ -620,64 +652,67 @@ impl Water {
         let frames = |k: usize| tv(self.fx_views[k].as_ref().unwrap_or(&self.no_frames));
         let bind =
             |normal_samp: &wgpu::Sampler, pano: &wgpu::TextureView, params: &wgpu::Buffer| {
+                let entries = [
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: tv(&self.normal_map),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::Sampler(normal_samp),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(pano),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::Sampler(&self.pano_samp),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: records.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: params.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: self.fx_params.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: frames(0),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: frames(1),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: frames(2),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: frames(3),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 14,
+                        resource: wgpu::BindingResource::Sampler(&self.fx_samp),
+                    },
+                ];
+                let entries: Vec<_> = (entries.into_iter())
+                    .filter(|e| self.fires || !FIRE_FRAMES.contains(&e.binding))
+                    .collect();
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("water"),
                     layout: &self.own_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: tv(&self.normal_map),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: wgpu::BindingResource::Sampler(normal_samp),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 5,
-                            resource: wgpu::BindingResource::TextureView(pano),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 6,
-                            resource: wgpu::BindingResource::Sampler(&self.pano_samp),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 7,
-                            resource: records.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 8,
-                            resource: params.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 9,
-                            resource: self.fx_params.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 10,
-                            resource: frames(0),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 11,
-                            resource: frames(1),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 12,
-                            resource: frames(2),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 13,
-                            resource: frames(3),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 14,
-                            resource: wgpu::BindingResource::Sampler(&self.fx_samp),
-                        },
-                    ],
+                    entries: &entries,
                 })
             };
-        let [classic, hd] = &self.normal_samp;
         let pair = |pano: &wgpu::TextureView, params: &wgpu::Buffer| {
-            [bind(classic, pano, params), bind(hd, pano, params)]
+            self.normal_samp.map(|samp| bind(samp, pano, params))
         };
         self.bind = Some(pair(pano, &self.params));
         self.probe_binds = self
@@ -751,18 +786,22 @@ impl ScenePass for Water {
         "water"
     }
 
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipe.set_advanced(b.map(|b| pipe(b, &self.own_layout)));
+        (self.normal_samp).set_advanced(b.map(|b| normal_sampler(b.device, true)));
+        self.rebind(&self.device.clone());
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let (pano, sky_version) = {
             let share = self.sky.lock().expect("sky share");
             (share.pano.clone(), share.version)
         };
+        let detail = s.scene.graphics.get(Knob::Water);
+        let (cheap, plain) = (s.scene.water_cheap || detail < 2.0, detail < 1.0);
+        self.plain = plain;
         let version = s.scene.see_through.versions[fio_app::see_through::Kind::Water as usize];
-        let key = (
-            version,
-            s.scene.filtered_version,
-            sky_version,
-            s.scene.water_cheap,
-        );
+        let key = (version, s.scene.filtered_version, sky_version, cheap, plain);
         let fresh = self.seen != Some(key);
         if self.seen != Some(key) {
             self.seen = Some(key);
@@ -781,7 +820,6 @@ impl ScenePass for Water {
                 .filter(|p| !filtered.contains(&ObjectRef::Brush(p.handle)))
                 .collect();
             self.brushes = panes.len();
-            let cheap = s.scene.water_cheap;
             // One draw's record; `frame`: what the surface's own coordinate
             // runs over (its body's box: low corner, size).
             let mut record = |p: &fio_app::see_through::Pane, kind: f32, frame: [f32; 4]| -> u32 {
@@ -950,6 +988,16 @@ impl ScenePass for Water {
                 self.rebind(s.device);
             }
         }
+        let ripples = s.scene.graphics.on(Knob::Ripples);
+        let rippled = ripples && (self.rippled || !self.waters.is_empty());
+        if self.rippled != rippled {
+            self.rippled = rippled;
+            self.normal_map = match rippled {
+                true => load_normal_map(s.device, s.queue),
+                false => solid(s.device, s.queue, [128, 128, 255, 255]),
+            };
+            self.rebind(s.device);
+        }
         if self.waters.is_empty() {
             return;
         }
@@ -959,11 +1007,12 @@ impl ScenePass for Water {
         }
         self.sync_effects(s);
         // (Its clock moves every frame: `U.fog_col.w`.)
+        let mirrors = !s.scene.no_reflections && s.scene.graphics.on(Knob::ScreenReflections);
         let p = |sky: bool| {
             [
-                0.0,
+                if plain { 1.0 } else { 0.0 },
                 if sky { 1.0 } else { 0.0 },
-                if s.scene.no_reflections { 0.0 } else { 1.0 },
+                if mirrors { 1.0 } else { 0.0 },
                 self.fx_count as f32,
             ]
         };
@@ -993,8 +1042,13 @@ impl ScenePass for Water {
 
     /// The frame behind it and its depth (`_capture_glass_scene`,
     /// `_capture_scene_depth`).
-    fn reads(&self, r: &mut Reads) {
-        if !self.waters.is_empty() {
+    fn reads(&self, r: &mut Reads, sides: &Sides) {
+        // (Its waves rise 30 units at most: `wave_height`.)
+        let (lo, hi) = (
+            self.bounds.0.map(|v| v - 32.0),
+            self.bounds.1.map(|v| v + 32.0),
+        );
+        if !self.waters.is_empty() && !self.plain && sides.see(lo, hi) {
             r.before(Stage::Blended, Read::COLOUR | Read::DEPTH);
         }
     }
@@ -1013,7 +1067,7 @@ impl ScenePass for Water {
         }
         let order = self.order.of(view.cam.pos, self.made);
         drawn::brushes(self.brushes);
-        pass.set_pipeline(&self.pipes[view.hd as usize]);
+        pass.set_pipeline(self.pipe.of(view.hd));
         let grid: Range<u32> = 0..GRID * GRID * 6;
         // Which buffers are bound: the unit box's, or the mesh's.
         let mut own = None;
@@ -1032,7 +1086,7 @@ impl ScenePass for Water {
             if reflects != Some(probe) {
                 reflects = Some(probe);
                 let bind = probe.map_or(bind, |i| &self.probe_binds[i]);
-                pass.set_bind_group(3, &bind[view.hd as usize], &[]);
+                pass.set_bind_group(3, bind.of(view.hd), &[]);
             }
             let instance = *record..record + 1;
             let meshed = matches!(part, Part::Faces(_) | Part::Surface(..));
@@ -1314,10 +1368,12 @@ fn trace_reflection(origin: vec3<f32>, dir: vec3<f32>, hd: bool) -> vec4<f32> {
 // How opaque effect `k`'s current frame is at `uv` (on its quad).
 fn fx_alpha(k: i32, uv: vec2<f32>, frame: i32) -> f32 {
     switch k {
+//#fires
         case 0: { return textureSampleLevel(fx_frames0, fx_samp, uv, frame, 0.0).a; }
         case 1: { return textureSampleLevel(fx_frames1, fx_samp, uv, frame, 0.0).a; }
         case 2: { return textureSampleLevel(fx_frames2, fx_samp, uv, frame, 0.0).a; }
         default: { return textureSampleLevel(fx_frames3, fx_samp, uv, frame, 0.0).a; }
+//#/fires
     }
 }
 // `reflectEffects`: an effect is a flat, camera-facing quad the ray march
@@ -1376,6 +1432,8 @@ fn sky_color(dir: vec3<f32>, sky_uv: vec2<f32>, ripple: vec2<f32>) -> vec3<f32> 
 
 // `water.frag`; GL's window y runs up, wgpu's down: screen-space offsets'
 // y is turned over.
+// Plain water's: how much of the frame behind shows through what it covers.
+var<private> w_through: f32 = 0.0;
 fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
     let b = waters[i.w];
     let size = b.s.xyz;
@@ -1411,9 +1469,15 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
         wuv = vec2<f32>(flow_pos.x, i.wp.y - time * 6.0);
     }
     let ruv = wuv * mix(1.0, 0.59, clamp(i.spread, 0.0, 1.0));
-    let r1 = textureSample(normal_map, normal_samp, ruv * 0.0110 + time * vec2<f32>(0.021, 0.014)).xy - 0.5;
-    let r2 = textureSample(normal_map, normal_samp, ruv * 0.0047 + time * vec2<f32>(-0.011, 0.008)).xy - 0.5;
-    let r3 = textureSample(normal_map, normal_samp, ruv * 0.0310 + time * vec2<f32>(0.016, -0.029)).xy - 0.5;
+    // (A texel for a picture: no ripples, `Knob::Ripples`.)
+    let rippled = textureDimensions(normal_map).x > 1u;
+    var ripple = vec2<f32>(0.0);
+    if (rippled) {
+        let r1 = textureSample(normal_map, normal_samp, ruv * 0.0110 + time * vec2<f32>(0.021, 0.014)).xy - 0.5;
+        let r2 = textureSample(normal_map, normal_samp, ruv * 0.0047 + time * vec2<f32>(-0.011, 0.008)).xy - 0.5;
+        let r3 = textureSample(normal_map, normal_samp, ruv * 0.0310 + time * vec2<f32>(0.016, -0.029)).xy - 0.5;
+        ripple = r1 + r2 * 0.65 + r3 * 0.35;
+    }
     // A wall fragment the top surface covers: written fully transparent
     // (the derivatives below are still taken by every fragment).
     var covered = false;
@@ -1437,14 +1501,15 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
             covered = true;
         }
     }
-    var ripple = r1 + r2 * 0.65 + r3 * 0.35;
-    var broad = vec2<f32>(
-        vnoise(flow_pos * 0.006 + vec2<f32>(time * 0.004, -time * 0.003)),
-        vnoise(flow_pos * 0.008 + vec2<f32>(-time * 0.003, time * 0.005))) - 0.5;
-    broad += (vec2<f32>(
-        vnoise(flow_pos * 0.0037 + vec2<f32>(-time * 0.002, time * 0.001)),
-        vnoise(flow_pos * 0.0051 + vec2<f32>(time * 0.001, time * 0.002))) - 0.5) * 0.55;
-    ripple += broad * 0.55;
+    if (rippled) {
+        var broad = vec2<f32>(
+            vnoise(flow_pos * 0.006 + vec2<f32>(time * 0.004, -time * 0.003)),
+            vnoise(flow_pos * 0.008 + vec2<f32>(-time * 0.003, time * 0.005))) - 0.5;
+        broad += (vec2<f32>(
+            vnoise(flow_pos * 0.0037 + vec2<f32>(-time * 0.002, time * 0.001)),
+            vnoise(flow_pos * 0.0051 + vec2<f32>(time * 0.001, time * 0.002))) - 0.5) * 0.55;
+        ripple += broad * 0.55;
+    }
     let detail_fade = 1.0 / (1.0 + view_dist * 0.0009);
     let ripple_strength = (0.34 + i.crest * 0.18) * detail_fade;
     var n: vec3<f32>;
@@ -1501,8 +1566,11 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
             bed_visible = true;
         }
     }
-    var transmitted = w_scene(refract_uv, hd);
-    if (roughness > 0.001) {
+    // Plain (`wu.x`): no copy of the frame. What it would add is left to the
+    // blending: as much of the frame as `through` says shows by itself.
+    var transmitted = vec3<f32>(0.0);
+    if (wu.x < 0.5) { transmitted = w_scene(refract_uv, hd); }
+    if (roughness > 0.001 && wu.x < 0.5) {
         let blur = roughness * 4.0 / max(screen, vec2<f32>(1.0));
         transmitted += w_scene(clamp(refract_uv + vec2<f32>(blur.x, 0.0), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
         transmitted += w_scene(clamp(refract_uv - vec2<f32>(blur.x, 0.0), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
@@ -1609,13 +1677,18 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
     if (covered || beyond(i.wp)) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(mix(colour, u.fog_col.rgb, fog_amount(i.wp)), alpha);
+    let fogged = fog_amount(i.wp);
+    let shown = mix(colour, u.fog_col.rgb, fogged);
+    if (wu.x > 0.5) { w_through = 0.55 * (1.0 - weight) * (1.0 - foam * 0.85) * (1.0 - fogged); }
+    return vec4<f32>(shown, alpha);
 }
 @fragment fn water_fs(i: WaterO) -> @location(0) vec4<f32> {
-    return water_colour(i, false);
+    let c = water_colour(i, false);
+    return vec4<f32>(c.rgb / (1.0 - w_through), c.a * (1.0 - w_through));
 }
 @fragment fn water_fs_hd(i: WaterO) -> @location(0) vec4<f32> {
     let c = water_colour(i, true);
+    if (wu.x > 0.5) { return vec4<f32>(display_to_scene(c.rgb) / (1.0 - w_through), c.a * (1.0 - w_through)); }
     // Python's frame holds encoded colours and blends those; this one holds
     // light. What comes out over the copy is Python's; as much of the light
     // behind as every colour keeps is left to the blending, so that waters

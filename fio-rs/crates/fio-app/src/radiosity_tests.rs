@@ -6,10 +6,12 @@ use super::*;
 use fio_app::shadow_maps::box_tris;
 use fio_app::sky::SkyView;
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn device() -> Option<(wgpu::Device, crate::uploads::Queue)> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-    pollster::block_on(adapter.request_device(&Default::default())).ok()
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let queue = crate::uploads::Queue::new(&device, queue);
+    Some((device, queue))
 }
 
 fn root() -> std::path::PathBuf {
@@ -32,7 +34,7 @@ fn caster(lo: [f32; 3], hi: [f32; 3]) -> Arc<Caster> {
 struct Room {
     env: HdEnv,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     casters: Vec<Arc<Caster>>,
     asked: std::cell::Cell<usize>,
     now: f64,
@@ -42,7 +44,11 @@ impl Room {
     fn new() -> Option<Room> {
         let (device, queue) = device()?;
         Some(Room {
-            env: HdEnv::new(&device, &queue),
+            env: HdEnv::new(
+                &crate::later::Device::new(&device),
+                &queue,
+                no_clouds(&device, &queue),
+            ),
             device,
             queue,
             casters: vec![

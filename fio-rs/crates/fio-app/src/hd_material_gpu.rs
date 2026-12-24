@@ -257,6 +257,30 @@ impl HdMaterials {
         }
     }
 
+    /// Every surface flat (`Knob::MaterialMaps`), and the maps' memory given
+    /// back; [`HdMaterials::sync`] makes them anew.
+    pub fn let_go(&mut self, device: &wgpu::Device) {
+        self.cpu = None;
+        self.arrays = Arrays::new("material maps", wgpu::TextureFormat::Rgba8Unorm);
+        (self.most, self.shown) = (u64::MAX, Vec::new());
+        // (A texture past the rows has no maps either: `mat_row`.)
+        (self.rows, self.rows_dirty) = (vec![ROW_NONE], true);
+        self.rows_buf = Self::rows_buffer(device, 1);
+        self.rebind(device);
+    }
+
+    fn rebind(&mut self, device: &wgpu::Device) {
+        self.bound += 1;
+        self.bind = Self::bind_group(
+            device,
+            &self.layout,
+            &self.arrays.of,
+            &self.placeholder,
+            &self.rows_buf,
+            &self.params_buf,
+        );
+    }
+
     fn rows_buffer(device: &wgpu::Device, entries: usize) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("material rows"),
@@ -332,7 +356,7 @@ impl HdMaterials {
     pub fn sync(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         t: &mut fio_app::textures::Textures,
     ) -> usize {
         let cpu = self.cpu.get_or_insert_with(|| Materials::new(t.root()));
@@ -406,12 +430,22 @@ impl HdMaterials {
             self.rows_dirty = true;
         }
         t.maps_use = (cpu.places.held(), cpu.places.smaller());
+        if rebind {
+            self.rebind(device);
+        }
+        bytes + self.write_tables(device, queue)
+    }
+
+    /// The textures' rows and the parameters, where they changed: all there
+    /// is to do for a scene without maps. The bytes written.
+    pub fn write_tables(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> usize {
+        let mut bytes = 0;
         if self.rows_dirty {
             self.rows_dirty = false;
             let need = (self.rows.len() * 16) as u64;
             if need > self.rows_buf.size() {
                 self.rows_buf = Self::rows_buffer(device, self.rows.len().next_power_of_two());
-                rebind = true;
+                self.rebind(device);
             }
             queue.write_buffer(&self.rows_buf, 0, bytemuck::cast_slice(&self.rows));
             bytes += need as usize;
@@ -428,17 +462,6 @@ impl HdMaterials {
             queue.write_buffer(&self.params_buf, 0, bytemuck::cast_slice(&p));
             bytes += 16;
             self.version += 1;
-        }
-        if rebind {
-            self.bound += 1;
-            self.bind = Self::bind_group(
-                device,
-                &self.layout,
-                &self.arrays.of,
-                &self.placeholder,
-                &self.rows_buf,
-                &self.params_buf,
-            );
         }
         bytes
     }
@@ -488,6 +511,24 @@ impl HdMaterials {
 
 #[cfg(test)]
 mod tests {
+    /// Switched off, whether maps had come or not, the card's tables say "no
+    /// maps" and hold the scales: a table of noughts would name slot 0.
+    #[test]
+    fn without_maps_every_surface_is_flat() {
+        let Ok(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let mut m = super::HdMaterials::new(&card.device);
+        for _ in 0..2 {
+            m.let_go(&card.device);
+            assert_eq!(m.rows, [super::ROW_NONE]);
+            assert!(m.write_tables(&card.device, &card.queue) >= 16);
+            assert!(!m.rows_dirty && !m.params_dirty && m.arrays.of.iter().all(Option::is_none));
+            assert_eq!(m.write_tables(&card.device, &card.queue), 0, "once");
+        }
+    }
+
     /// The 3D shader with the material maps parses and validates
     /// (uniformity included: the parallax loop sits before the
     /// derivatives of the shading normal), with and without subgroups.
@@ -495,24 +536,31 @@ mod tests {
     fn the_3d_shader_validates() {
         use wgpu::naga;
         for subgroups in [false, true] {
-            let src = crate::gfx::shader_3d(subgroups) + crate::gui_gfx::GUI_WGSL;
-            let module = naga::front::wgsl::parse_str(&src)
-                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            let caps = if subgroups {
-                naga::valid::Capabilities::all()
-            } else {
-                naga::valid::Capabilities::default()
-            };
-            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
-                .subgroup_stages(naga::valid::ShaderStages::all())
-                .subgroup_operations(naga::valid::SubgroupOperationSet::all())
-                .validate(&module)
-                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            for entry in ["vs_hd", "fs_hd", "vs", "fs"] {
-                assert!(
-                    module.entry_points.iter().any(|e| e.name == entry),
-                    "{entry}"
-                );
+            for advanced in [false, true] {
+                let src = crate::gfx::shader_3d(subgroups, advanced)
+                    + &crate::passes::wgsl_for(advanced, crate::gui_gfx::GUI_WGSL);
+                let module = naga::front::wgsl::parse_str(&src)
+                    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+                let caps = if subgroups {
+                    naga::valid::Capabilities::all()
+                } else {
+                    naga::valid::Capabilities::default()
+                };
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
+                    .subgroup_stages(naga::valid::ShaderStages::all())
+                    .subgroup_operations(naga::valid::SubgroupOperationSet::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+                // Classic's has nothing of Advanced's.
+                for (entry, both) in [
+                    ("vs_hd", false),
+                    ("fs_hd", false),
+                    ("vs", true),
+                    ("fs", true),
+                ] {
+                    let there = module.entry_points.iter().any(|e| e.name == entry);
+                    assert_eq!(there, advanced || both, "{entry}");
+                }
             }
         }
     }

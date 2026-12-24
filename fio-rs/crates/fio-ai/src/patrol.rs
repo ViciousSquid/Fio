@@ -11,11 +11,10 @@ use fio_json::Map;
 use fio_math::Vec3;
 use fio_world::{Handle, Kind};
 
-use crate::ai::{disabled, glen, pop_prop, pos32, props, record_home, set_pos_v, Cx, MonsterAi};
+use crate::ai::{disabled, glen, pop_prop, pos32, record_home, set_pos_v, Cx, MonsterAi};
 use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
-use crate::facing::face_direction;
 use crate::nav::Went;
-use crate::props::{floor_i, get_f64_or, get_str, truthy};
+use crate::props::{floor_i, get_f64_or};
 
 /// `DETOUR_RETRY_TICKS`, `DETOUR_MEMO_CELL`.
 pub const DETOUR_RETRY_TICKS: i64 = 30;
@@ -85,15 +84,14 @@ pub fn node_accepts(p: &Map, flying: bool) -> bool {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PatrolMode {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PatrolMode {
     Loop,
     PingPong,
     Once,
 }
 
-fn patrol_mode(p: &Map) -> PatrolMode {
-    let s = get_str(p, "patrol_mode");
+pub(crate) fn patrol_mode(s: &str) -> PatrolMode {
     if s.eq_ignore_ascii_case("ping_pong") {
         PatrolMode::PingPong
     } else if s.eq_ignore_ascii_case("once") {
@@ -141,8 +139,8 @@ impl MonsterAi {
         if self.walk_as_told(cx, monster, flying, delta) {
             return;
         }
-        let p = props(cx.world, monster);
-        if !truthy(p, "patrol") {
+        let f = self.fact(cx.world, monster);
+        if !f.patrol {
             let st = self.states.get_mut(&monster).expect("state");
             if st.patrol_at_target {
                 st.patrol_at_target = false;
@@ -152,11 +150,12 @@ impl MonsterAi {
             self.drop_portal_goal_if_any(monster, false);
             return;
         }
-        let target_name = get_str(p, "patrol_target");
+        let kit = self.kit(cx.world, monster);
+        let target_name = kit.patrol_target.as_str();
         if target_name.is_empty() {
             return;
         }
-        let mode = patrol_mode(p);
+        let mode = f.patrol_mode;
 
         // ---- Build / rebuild chain when target changes ----
         let rebuild = {
@@ -228,7 +227,7 @@ impl MonsterAi {
         // ---- Distance to target node ----
         let m_pos = pos32(cx.world, monster);
         let (mut to_node, mut dist_to_node) = self.toward(cx, node, m_pos, flying);
-        let radius = node_radius(props(cx.world, node));
+        let radius = self.nodes.get(cx.world, node).radius;
 
         // ---- Arrived at current node? ----
         if dist_to_node as f64 <= radius {
@@ -238,7 +237,7 @@ impl MonsterAi {
                 st.patrol_at_target = true;
                 cx.host.fire_output(cx.world, node, "OnMonsterArrived");
             }
-            let wait = node_wait_time(props(cx.world, node));
+            let wait = self.nodes.get(cx.world, node).wait;
             let st = self.states.get_mut(&monster).expect("state");
             if wait > 0.0 && !st.patrol_waiting {
                 st.patrol_waiting = true;
@@ -255,7 +254,7 @@ impl MonsterAi {
                 None => return,
             }
             (to_node, dist_to_node) = self.toward(cx, node, m_pos, flying);
-            if dist_to_node as f64 <= node_radius(props(cx.world, node)) {
+            if dist_to_node as f64 <= self.nodes.get(cx.world, node).radius {
                 return;
             }
         }
@@ -295,8 +294,8 @@ impl MonsterAi {
                     .clear(),
                 Some(d) => {
                     let (d_vec, d_dist) = self.toward(cx, d, m_pos, flying);
-                    let dp = props(cx.world, d);
-                    if d_dist as f64 <= node_radius(dp) {
+                    let dn = self.nodes.get(cx.world, d);
+                    if d_dist as f64 <= dn.radius {
                         let st = self.states.get_mut(&monster).expect("state");
                         st.detour_node.clear();
                         st.patrol_blocked_count = 0;
@@ -306,7 +305,7 @@ impl MonsterAi {
                     to_node = d_vec;
                     goal = pos32(cx.world, d);
                     dist_to_node = d_dist;
-                    speed_mult = Some(node_speed(dp));
+                    speed_mult = Some(dn.speed);
                 }
             }
         }
@@ -314,7 +313,7 @@ impl MonsterAi {
         // only on a path that never reads it: the node's own speed is read
         // when no detour was named at all. With the name just cleared the
         // Python raises; the node's speed is the one sensible reading.)
-        let speed_mult = speed_mult.unwrap_or_else(|| node_speed(props(cx.world, node)));
+        let speed_mult = speed_mult.unwrap_or_else(|| self.nodes.get(cx.world, node).speed);
 
         // ---- Through a portal pair (portal-aware monsters) ----
         let portal_want = self.portal_work(cx, monster).then(|| {
@@ -353,7 +352,7 @@ impl MonsterAi {
             }
         }
         let factors = [
-            MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster)),
+            MONSTER_MOVE_SPEED * self.fact(cx.world, monster).speed,
             speed_mult,
             delta,
         ];
@@ -396,11 +395,12 @@ impl MonsterAi {
             && self.detour_search_due(monster, m_pos, idx, blocked_count)
         {
             let detour = self.find_nearby_detour_node(cx, monster, m_pos, idx, flying);
+            let name = detour.map(|d| self.nodes.get(cx.world, d).name.clone());
             let st = self.states.get_mut(&monster).expect("state");
-            match detour {
-                Some(d) => {
+            match name {
+                Some(name) => {
                     st.detour_miss = None;
-                    st.detour_node = get_str(props(cx.world, d), "name").to_string();
+                    st.detour_node = name;
                     st.patrol_blocked_count = 0;
                     st.sidestep = None; // a new goal: a new spell
                 }
@@ -439,15 +439,14 @@ impl MonsterAi {
                 return went != Went::Held;
             }
         }
-        face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self
-            .doors
-            .wanted(cx, monster, self.gravity.current.is_some());
+        self.faces(cx.world, monster, direction.x as f64, direction.z as f64);
+        let door_work = self.door_work(cx, monster);
         if door_work {
+            let stock = self.stock(cx.world, monster);
             let st = self.states.get_mut(&monster).expect("state");
             if self
                 .doors
-                .before_step(cx, monster, st, m_pos, direction, dist, delta)
+                .before_step(cx, monster, &stock, st, m_pos, direction, dist, delta)
             {
                 return true; // waiting for it to open
             }
@@ -495,7 +494,12 @@ impl MonsterAi {
     /// The tick of a monster told where to walk, instead of its patrol: true
     /// if it is. There, the order is done with, and that is its post.
     fn walk_as_told(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64) -> bool {
-        let to = get_str(props(cx.world, monster), WALK_TO);
+        let f = self.fact(cx.world, monster);
+        if !f.has_errand {
+            return false;
+        }
+        let kit = self.kit(cx.world, monster);
+        let to = kit.walk_to.as_str();
         if to.is_empty() {
             return false;
         }
@@ -512,7 +516,10 @@ impl MonsterAi {
         };
         let dist = glen(way);
         let near = match node {
-            Some(n) => node_radius(props(cx.world, n)).clamp(1.0, WALKED_THERE),
+            Some(n) => {
+                let radius = self.nodes.get(cx.world, n).radius;
+                radius.clamp(1.0, WALKED_THERE)
+            }
             None if spot => WALKED_THERE,
             None => WALKED_UP_TO,
         };
@@ -531,7 +538,7 @@ impl MonsterAi {
             }
             return true;
         };
-        let speed = MONSTER_MOVE_SPEED * crate::props::pace(props(cx.world, monster));
+        let speed = MONSTER_MOVE_SPEED * f.speed;
         self.step_towards(
             cx,
             monster,
@@ -627,18 +634,18 @@ impl MonsterAi {
     }
 
     /// `_build_patrol_chain(start_name, mtype)`.
-    fn build_patrol_chain(&self, cx: &Cx, start_name: &str, flying: bool) -> Vec<String> {
+    fn build_patrol_chain(&mut self, cx: &Cx, start_name: &str, flying: bool) -> Vec<String> {
         let mut chain: Vec<String> = Vec::new();
         let mut current = start_name.to_string();
         while !current.is_empty() && !chain.contains(&current) {
             let Some(node) = cx.host.find_path_node(cx.world, &current) else {
                 break;
             };
-            let np = props(cx.world, node);
-            if !node_accepts(np, flying) {
+            let node = self.nodes.get(cx.world, node);
+            if !node.accepts(flying) {
                 break;
             }
-            let next = get_str(np, "next_node").trim().to_string();
+            let next = node.next.clone();
             chain.push(current);
             current = next;
         }
@@ -692,14 +699,6 @@ impl MonsterAi {
             let Some(r) = cx.world.things.row(h) else {
                 continue;
             };
-            let np = &cx.world.things.props[r];
-            let name = get_str(np, "name");
-            if name.is_empty() || name == blocked {
-                continue;
-            }
-            if cx.world.things.disabled(r) || !node_accepts(np, flying) {
-                continue;
-            }
             let n_pos = pos32(cx.world, h);
             let diff = if flying {
                 n_pos - m_pos
@@ -711,6 +710,11 @@ impl MonsterAi {
                 continue;
             }
             if dist as f64 >= best_dist {
+                continue;
+            }
+            let node = self.nodes.get(cx.world, h);
+            let other = !node.name.is_empty() && node.name != *blocked;
+            if !other || cx.world.things.disabled(r) || !node.accepts(flying) {
                 continue;
             }
             let direction = diff / dist;

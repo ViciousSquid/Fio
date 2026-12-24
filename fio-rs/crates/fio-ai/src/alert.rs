@@ -16,7 +16,7 @@
 use fio_json::{Map, Value};
 use fio_math::det;
 use fio_math::Vec3;
-use fio_world::fasthash::FastMap as HashMap;
+use fio_world::fasthash::{FastMap as HashMap, FastSet};
 use fio_world::spatial::TIER_DISTANT;
 use fio_world::{Handle, World};
 
@@ -24,11 +24,15 @@ use crate::ai::{
     glen, hidden, pos32, pos64, props, record_home, set_pos_v, set_render_flag, v3, Cx, MonsterAi,
 };
 use crate::constants::*;
+use crate::crowd::{Crowd, Here};
 use crate::doors;
-use crate::facing::{face_direction, set_angle};
 use crate::nav::Went;
-use crate::props::{get_f64_or, hunts_player, radians, truthy};
+use crate::props::{get_f64_or, radians, truthy};
+use crate::roll::Queue;
 use crate::state::{Chasing, Investigation, Kind, MonsterState, Phase};
+
+/// The bodies are filed in cells this wide.
+const BODY_CELL: f64 = 512.0;
 
 /// The perceptions and investigations of one [`MonsterAi`].
 #[derive(Debug, Default)]
@@ -38,10 +42,16 @@ pub struct Alerts {
     /// Monsters showing a red "!" or in a spell of alertness, in the order
     /// they got there.
     pub active: Vec<Handle>,
+    /// The same, to look one up.
+    is_active: FastSet<Handle>,
     /// The dead monsters lying about, in the order they died.
     pub bodies: Vec<Handle>,
-    /// Where the bodies lay as this tick began.
-    body_spots: Vec<(Handle, [f64; 3])>,
+    /// Where in `bodies` each of them is.
+    lies_at: HashMap<Handle, u32>,
+    /// Where they lay as this tick began.
+    lying: Crowd,
+    /// The list of monsters `lying` has the rows of ([`crate::roll`]).
+    list: u64,
     /// Whether a sound reached a listener: noise time -> listener -> bool.
     carries: Vec<(f64, Vec<(Handle, bool)>)>,
     pub tick: u64,
@@ -51,12 +61,16 @@ pub struct Alerts {
     /// Line tests made for sound.
     pub sound_line_tests: u64,
     /// `_awake_near`'s result, reused.
-    near: Vec<(Handle, f64)>,
+    near: Vec<(usize, f64)>,
 }
 
 /// `icon_of(state, props)`, of a monster that is hidden or not.
 pub fn icon_of(st: &MonsterState, p: &Map, hidden: bool) -> i64 {
-    if hidden || truthy(p, "dead") {
+    shown_icon(st, hidden || truthy(p, "dead"))
+}
+
+fn shown_icon(st: &MonsterState, gone: bool) -> i64 {
+    if gone {
         return ALERT_ICON_NONE;
     }
     if st.certain() {
@@ -95,19 +109,16 @@ pub fn awareness_of(st: &MonsterState) -> i64 {
 
 /// `hearing_range(props, state)`.
 pub fn hearing_range(p: &Map, st: Option<&MonsterState>) -> f64 {
-    let mut reach = get_f64_or(p, "sight", MONSTER_SIGHT_RANGE);
+    heard_from(get_f64_or(p, "sight", MONSTER_SIGHT_RANGE), st)
+}
+
+/// [`hearing_range`] of one that sees as far as `sight`.
+fn heard_from(sight: f64, st: Option<&MonsterState>) -> f64 {
+    let mut reach = sight;
     if st.is_some_and(|s| s.alertness.unwrap_or(0.0) > 0.0) {
         reach *= ALERTED_HEARING_MULT;
     }
     reach
-}
-
-/// `_show(monster, st)`: publish what it shows, note how aware it is.
-pub(crate) fn show(world: &mut World, monster: Handle, st: &mut MonsterState) -> i64 {
-    st.awareness = Some(awareness_of(st));
-    let icon = icon_of(st, props(world, monster), hidden(world, monster));
-    set_render_flag(world, monster, "alert_icon", Value::Int(icon));
-    icon
 }
 
 /// `body_name(monster)`: how a body is remembered.
@@ -119,12 +130,6 @@ fn body_name(world: &World, body: Handle) -> String {
         }
         _ => format!("#{}", crate::projectile::owner_key(body)),
     }
-}
-
-/// `_eye(monster)`.
-fn eye_of(world: &World, monster: Handle) -> Vec3 {
-    let p = pos64(world, monster);
-    v3(p[0], p[1] + monster_eye_rise(props(world, monster)), p[2])
 }
 
 /// Python's `a // b` for floats (`float_floor_div`).
@@ -150,6 +155,24 @@ pub(crate) fn py_floordiv(a: f64, b: f64) -> f64 {
 impl MonsterAi {
     // -- the one perception function ------------------------------------------
 
+    /// `_show(monster, st)`: publish what it shows, note how aware it is.
+    pub(crate) fn show(&mut self, world: &mut World, monster: Handle) {
+        let Some(st) = self.states.get_mut(&monster) else {
+            return;
+        };
+        st.awareness = Some(awareness_of(st));
+        let gone = self.fact(world, monster).dead || hidden(world, monster);
+        let icon = shown_icon(&self.states[&monster], gone);
+        let say = |w: &mut World| set_render_flag(w, monster, "alert_icon", Value::Int(icon));
+        self.roll.write(world, monster, say, |f| f.icon = icon != 0);
+    }
+
+    /// `_eye(monster)`.
+    fn eye_of(&self, world: &World, monster: Handle) -> Vec3 {
+        let p = pos64(world, monster);
+        v3(p[0], p[1] + self.fact(world, monster).eye_rise, p[2])
+    }
+
     /// `perceived(monster, kind, pos, event, state, shouter, body)`: the only
     /// place an investigation starts. True when the monster reacted.
     pub(crate) fn perceived(
@@ -161,11 +184,11 @@ impl MonsterAi {
         event_time: Option<f64>,
         body: Option<Handle>,
     ) -> bool {
-        let p = props(cx.world, monster);
-        if hidden(cx.world, monster) || truthy(p, "dead") {
+        let f = self.fact(cx.world, monster);
+        if hidden(cx.world, monster) || f.dead {
             return false;
         }
-        let awake = truthy(p, "awake");
+        let awake = f.awake;
         self.state_for(cx.world, monster);
         let mut pos = pos;
         if kind.noticed() {
@@ -186,8 +209,7 @@ impl MonsterAi {
                 return false;
             }
             if kind == Kind::Hurt {
-                cx.world
-                    .set_thing_property(monster, "awake", Value::Bool(true));
+                self.wakes(cx.world, monster);
             }
             let Some(at) = pos else { return false };
             self.start_investigation(cx, monster, kind, at, Phase::Alert);
@@ -196,7 +218,7 @@ impl MonsterAi {
             let inv = st.investigation.take();
             if inv.is_some_and(|i| i.phase == Phase::Hunt) && st.in_sight {
                 // The sight range took over from the glance that spotted it.
-                show(cx.world, monster, st);
+                self.show(cx.world, monster);
                 return false;
             }
             st.seen_icon = Some(SEEN_ICON_SECONDS);
@@ -214,11 +236,7 @@ impl MonsterAi {
             let Some(at) = pos else { return false };
             self.start_investigation(cx, monster, Kind::Lost, at, Phase::Investigate);
         }
-        show(
-            cx.world,
-            monster,
-            self.states.get_mut(&monster).expect("state"),
-        );
+        self.show(cx.world, monster);
         if self.watch.is_some() {
             let heard = |time: f64| {
                 let events = cx.host.noise_events(NOISE_HEARD_SECONDS);
@@ -262,14 +280,11 @@ impl MonsterAi {
         pos: [f64; 3],
         phase: Phase,
     ) {
-        let p = props(cx.world, monster);
+        let posted = self.fact(cx.world, monster).is_posted();
         let st = self.states.get_mut(&monster).expect("state");
         let patrol = match &st.investigation {
             Some(inv) if !matches!(inv.phase, Phase::Return | Phase::Hunt) => inv.patrol,
-            _ => {
-                (truthy(p, "patrol") && truthy(p, "patrol_target"))
-                    || truthy(p, crate::patrol::WALK_TO)
-            }
+            _ => posted,
         };
         if st.home.is_none() {
             record_home(cx.world, monster, st);
@@ -289,7 +304,7 @@ impl MonsterAi {
         inv.tick = Some(self.alerts.tick);
         st.investigation = Some(inv);
         let here = pos64(cx.world, monster);
-        face_direction(cx.world, monster, pos[0] - here[0], pos[2] - here[2]);
+        self.faces(cx.world, monster, pos[0] - here[0], pos[2] - here[2]);
         self.drop_portal_goal_if_any(monster, false);
     }
 
@@ -314,7 +329,7 @@ impl MonsterAi {
             } else {
                 st.investigation = None;
                 st.seen_icon = Some(SEEN_ICON_SECONDS);
-                show(cx.world, monster, st);
+                self.show(cx.world, monster);
                 self.alerts.activate(monster);
             }
             return;
@@ -324,7 +339,7 @@ impl MonsterAi {
         if aggro.is_none() && chased == Some(Chasing::Player) {
             self.perceived(cx, monster, Kind::Lost, None, None, None);
         } else {
-            show(cx.world, monster, st);
+            self.show(cx.world, monster);
         }
     }
 
@@ -333,18 +348,18 @@ impl MonsterAi {
     /// `hear(monster, state)`: the time stamp of the newest-unheard player
     /// noise the monster hears now (already perceived), or `None`.
     pub(crate) fn hear(&mut self, cx: &mut Cx, monster: Handle) -> Option<f64> {
-        let p = props(cx.world, monster);
-        if !truthy(p, "can_hear") {
+        let f = self.fact(cx.world, monster);
+        if !f.can_hear {
             return None;
         }
         if !cx.host.has_noise(NOISE_HEARD_SECONDS) {
             return None;
         }
-        let ally = !hunts_player(p);
+        let ally = !f.hunts_player();
         let events = cx.host.noise_events(NOISE_HEARD_SECONDS);
         let st = self.states.get(&monster);
         let heard = st.and_then(|s| s.heard_noise);
-        let reach = hearing_range(p, st);
+        let reach = heard_from(f.sight, st);
         let [mx, my, mz] = pos64(cx.world, monster);
         let mut within: Vec<(f64, usize)> = Vec::new();
         for (i, event) in events.iter().enumerate() {
@@ -409,61 +424,89 @@ impl MonsterAi {
     // -- who is about -----------------------------------------------------------
 
     /// `_awake_near(centre, radius, exclude)` into `alerts.near`, without
-    /// those `busy` with something else.
+    /// (`calm`) those certain of an enemy already. Where they are is the table's to
+    /// say, while it is a tick's.
     fn awake_near(
         &mut self,
-        cx: &Cx,
+        cx: &mut Cx,
         centre: [f64; 3],
         radius: f64,
         exclude: Option<Handle>,
-        busy: impl Fn(&HashMap<Handle, MonsterState>, Handle) -> bool,
+        calm: bool,
     ) {
-        let [cx_, cy, cz] = centre;
-        let r_sq = radius * radius;
-        let t = &self.table;
-        let near = &mut self.alerts.near;
+        self.sync(cx.world);
+        let mut near = std::mem::take(&mut self.alerts.near);
         near.clear();
-        if t.rows_read != 0 && t.count != 0 {
-            for r in 0..t.count {
-                let (dx, dy, dz) = (t.pos[r][0] - cx_, t.pos[r][1] - cy, t.pos[r][2] - cz);
-                let dist_sq = (dx * dx + dy * dy) + dz * dz;
-                if t.awake[r] && !t.dead[r] && !t.hidden[r] && !t.disabled[r] && dist_sq <= r_sq {
-                    near.push((t.monsters[r], dist_sq));
-                }
+        let (t, roll) = (&self.table, &self.roll);
+        let r_sq = radius * radius;
+        let tabled = t.rows_read != 0;
+        // (In a battle that is nearly everyone: this pass's know it of
+        // themselves, before their states are opened.)
+        let (sees, pass) = (&self.sees, self.pass);
+        let certain = |row: usize| calm && sees.get(row) == Some(&pass);
+        let mut offer = |row: usize, pos: [f64; 3]| {
+            if certain(row) {
+                debug_assert!(self.states[&roll.monsters()[row]].certain());
+                return;
             }
-        } else {
-            for &m in &self.tick_monsters {
-                let p = pos64(cx.world, m);
-                let dist_sq = (p[0] - cx_) * (p[0] - cx_)
-                    + (p[1] - cy) * (p[1] - cy)
-                    + (p[2] - cz) * (p[2] - cz);
-                if dist_sq <= r_sq {
-                    near.push((m, dist_sq));
-                }
+            let (dx, dy, dz) = (pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]);
+            let dist_sq = (dx * dx + dy * dy) + dz * dz;
+            if dist_sq <= r_sq && (!tabled || t.awake[row] && t.is_live(row)) {
+                near.push((row, dist_sq));
+            }
+        };
+        roll.living.near(centre, radius, |h| {
+            let row = h.row as usize;
+            if !tabled {
+                offer(row, h.pos);
+            } else if !roll.is_queued(Queue::Displaced, row) {
+                offer(row, t.pos[row]);
+            }
+        });
+        if tabled {
+            // (Those that are not where the table has them.)
+            for &row in roll.waiting(Queue::Displaced) {
+                offer(row as usize, t.pos[row as usize]);
             }
         }
-        let states = &self.states;
-        near.retain(|&(m, _)| {
-            Some(m) != exclude && !busy(states, m) && awake_and_about(cx.world, m)
+        near.retain(|&(row, _)| {
+            let m = roll.monsters()[row];
+            Some(m) != exclude
+                && !(calm && self.states.get(&m).is_some_and(|s| s.certain()))
+                && self.awake_and_about(cx.world, m)
         });
+        near.sort_unstable_by_key(|n| n.0);
+        self.alerts.near = near;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn who_is_near(&mut self, cx: &mut Cx, at: [f64; 3], radius: f64) -> Vec<usize> {
+        self.awake_near(cx, at, radius, None, false);
+        self.alerts.near.iter().map(|n| n.0).collect()
+    }
+
+    /// `props.get('awake', False)`, none of `dead`, `hidden`, `disabled`
+    /// truthy and not [`distant`].
+    fn awake_and_about(&self, world: &World, h: Handle) -> bool {
+        let on = |r: usize| !world.things.is_off(r);
+        world.things.row(h).is_some_and(on) && !distant(world, h) && {
+            let f = self.fact(world, h);
+            f.awake && !f.dead
+        }
     }
 
     /// `_shout(shouter)`.
     fn shout(&mut self, cx: &mut Cx, shouter: Handle) {
-        let mut widest: Option<f64> = None;
-        for &m in &self.tick_monsters {
-            let s = get_f64_or(props(cx.world, m), "sight", MONSTER_SIGHT_RANGE);
-            if widest.is_none_or(|w| s > w) {
-                widest = Some(s);
-            }
-        }
-        let widest = ALERTED_HEARING_MULT * widest.unwrap_or(MONSTER_SIGHT_RANGE);
         let at = pos64(cx.world, shouter);
-        self.awake_near(cx, at, widest, Some(shouter), |_, _| false);
+        self.sync(cx.world);
+        // (As far as any of them hears.)
+        let widest = ALERTED_HEARING_MULT * self.roll.widest_sight;
+        self.awake_near(cx, at, widest, Some(shouter), false);
         let near = std::mem::take(&mut self.alerts.near);
-        for &(listener, dist_sq) in &near {
-            let p = props(cx.world, listener);
-            if !truthy(p, "can_hear") {
+        for &(row, dist_sq) in &near {
+            let listener = self.roll.monsters()[row];
+            let f = self.fact(cx.world, listener);
+            if !f.can_hear {
                 continue;
             }
             let st = self.states.get(&listener);
@@ -473,7 +516,7 @@ impl MonsterAi {
             if cx.player_within(pos64(cx.world, listener), MONSTER_SIGHT_RANGE) {
                 continue;
             }
-            let reach = hearing_range(p, st);
+            let reach = heard_from(f.sight, st);
             if dist_sq > reach * reach {
                 continue;
             }
@@ -490,24 +533,19 @@ impl MonsterAi {
     /// `died(monster)`: it lies as a body; witnesses go to the spot.
     pub fn died(&mut self, cx: &mut Cx, monster: Handle) {
         self.alerts_clear(cx, monster);
-        if !self.alerts.bodies.contains(&monster) {
-            self.alerts.bodies.push(monster);
-        }
+        self.alerts.lay(monster);
         let spot = pos64(cx.world, monster);
         let target = v3(spot[0], spot[1], spot[2]);
-        // (In a battle nearly everyone is after somebody already: those are
-        // passed over before their records are read.)
-        self.awake_near(cx, spot, MONSTER_SIGHT_RANGE, Some(monster), |ai, m| {
-            ai.get(&m).is_some_and(|s| s.certain())
-        });
+        self.awake_near(cx, spot, MONSTER_SIGHT_RANGE, Some(monster), true);
         let near = std::mem::take(&mut self.alerts.near);
-        for &(witness, _) in &near {
+        for &(row, _) in &near {
+            let witness = self.roll.monsters()[row];
             if self.states.get(&witness).is_some_and(|s| s.certain()) {
                 continue;
             }
             if cx
                 .grid
-                .has_line_of_sight(eye_of(cx.world, witness), target, true)
+                .has_line_of_sight(self.eye_of(cx.world, witness), target, true)
             {
                 self.perceived(cx, witness, Kind::Death, Some(spot), None, Some(monster));
             }
@@ -525,9 +563,10 @@ impl MonsterAi {
     pub fn shot_landed(&mut self, cx: &mut Cx, origin: [f64; 3], points: &[[f64; 3]]) {
         let mut noticed: Vec<Handle> = Vec::new();
         for &point in points {
-            self.awake_near(cx, point, SHOT_NOTICE_RADIUS, None, |_, _| false);
+            self.awake_near(cx, point, SHOT_NOTICE_RADIUS, None, false);
             let near = std::mem::take(&mut self.alerts.near);
-            for &(m, _) in &near {
+            for &(row, _) in &near {
+                let m = self.roll.monsters()[row];
                 if !noticed.contains(&m) {
                     noticed.push(m);
                     self.shot_near(cx, m, origin);
@@ -539,7 +578,7 @@ impl MonsterAi {
 
     /// `_shot_near(monster, origin)`.
     fn shot_near(&mut self, cx: &mut Cx, monster: Handle, origin: [f64; 3]) -> bool {
-        if !hunts_player(props(cx.world, monster)) {
+        if !self.fact(cx.world, monster).hunts_player() {
             return false; // its own side's shots
         }
         let tick = self.alerts.tick;
@@ -557,7 +596,7 @@ impl MonsterAi {
         let flying = cx.host.player_projectiles();
         for shot in &flying {
             let pos = [shot.pos[0] as f64, shot.pos[1] as f64, shot.pos[2] as f64];
-            self.awake_near(cx, pos, SHOT_NOTICE_RADIUS, None, |_, _| false);
+            self.awake_near(cx, pos, SHOT_NOTICE_RADIUS, None, false);
             if self.alerts.near.is_empty() {
                 continue;
             }
@@ -574,8 +613,8 @@ impl MonsterAi {
                 pos
             };
             let near = std::mem::take(&mut self.alerts.near);
-            for &(m, _) in &near {
-                self.shot_near(cx, m, start);
+            for &(row, _) in &near {
+                self.shot_near(cx, self.roll.monsters()[row], start);
             }
             self.alerts.near = near;
         }
@@ -601,27 +640,15 @@ impl MonsterAi {
             self.alerts.carries.retain(|c| c.0 >= oldest);
         }
         self.projectiles_passing(cx);
+        self.bodies_lie(cx);
         let a = &mut self.alerts;
-        if !a.bodies.is_empty() {
-            a.body_spots.clear();
-            let spots = &mut a.body_spots;
-            a.bodies.retain(|&body| {
-                let p = props(cx.world, body);
-                if !truthy(p, "dead") || hidden(cx.world, body) {
-                    return false; // gone (or up again)
-                }
-                spots.push((body, pos64(cx.world, body)));
-                true
-            });
-        } else if !a.body_spots.is_empty() {
-            a.body_spots.clear();
-        }
         if a.active.is_empty() {
             return;
         }
-        let states = &mut self.states;
-        a.active.retain(|&monster| {
-            let Some(st) = states.get_mut(&monster) else {
+        let mut active = std::mem::take(&mut a.active);
+        active.retain(|&monster| {
+            let Some(st) = self.states.get_mut(&monster) else {
+                self.alerts.is_active.remove(&monster);
                 return false;
             };
             let mut changed = false;
@@ -645,23 +672,88 @@ impl MonsterAi {
             }
             let keep = st.seen_icon_on() || st.alert_on();
             if changed {
-                show(cx.world, monster, st);
+                self.show(cx.world, monster);
+            }
+            if !keep {
+                self.alerts.is_active.remove(&monster);
             }
             keep
         });
+        self.alerts.active = active;
+    }
+
+    /// Where the bodies lie as this tick begins: those moved or written to
+    /// since the last one, and those that died, are looked at.
+    fn bodies_lie(&mut self, cx: &mut Cx) {
+        self.sync(cx.world);
+        let list = self.roll.generation;
+        if self.alerts.bodies.is_empty() {
+            while self.roll.pop(Queue::Bodies).is_some() {}
+            if !self.alerts.lying.is_empty() {
+                self.alerts.list = 0; // (made afresh for the next to die)
+                self.alerts.lying.clear(0);
+            }
+            return;
+        }
+        if self.alerts.list != list {
+            // Another list of monsters: all of them again.
+            self.alerts.list = list;
+            self.alerts.lying = Crowd::new(BODY_CELL);
+            self.alerts.lying.clear(self.roll.monsters().len());
+            for i in 0..self.alerts.bodies.len() {
+                if let Some(row) = self.roll.row(self.alerts.bodies[i]) {
+                    self.roll.tell(Queue::Bodies, row);
+                }
+            }
+        }
+        let mut gone = false;
+        while let Some(row) = self.roll.pop(Queue::Bodies) {
+            let body = self.roll.monsters()[row];
+            if !self.alerts.lies_at.contains_key(&body) {
+                continue;
+            }
+            let r = cx.world.things.row(body);
+            let lies = r.filter(|&r| !cx.world.things.hidden(r) && self.roll.fact(row).dead);
+            match lies {
+                Some(r) => self.alerts.lying.put(Here {
+                    pos: cx.world.things.pos[r].to_array(),
+                    row: row as u32,
+                    side: 0,
+                    non_hostile: false,
+                    hidden: false,
+                }),
+                None => {
+                    self.alerts.lying.take(row);
+                    gone = true; // (or up again)
+                }
+            }
+        }
+        if gone || self.alerts.bodies.len() != self.alerts.lying.len() {
+            let a = &mut self.alerts;
+            let (roll, lying) = (&self.roll, &a.lying);
+            a.bodies
+                .retain(|&body| roll.row(body).is_some_and(|row| lying.holds(row)));
+            a.lies_at.clear();
+            let places = a.bodies.iter().enumerate().map(|(i, &h)| (h, i as u32));
+            a.lies_at.extend(places);
+        }
     }
 
     /// `_rebuild(states)`: a new state dict (the first tick).
     fn alerts_rebuild(&mut self, cx: &mut Cx) {
         self.alerts.rebuild = false;
         self.alerts.active.clear();
+        self.alerts.is_active.clear();
         self.alerts.bodies.clear();
-        for &m in &self.tick_monsters {
-            if truthy(props(cx.world, m), "dead") {
-                self.alerts.bodies.push(m);
+        self.alerts.lies_at.clear();
+        self.alerts.list = 0;
+        for row in 0..self.roll.monsters().len() {
+            if self.roll.fact(row).dead {
+                self.alerts.lay(self.roll.monsters()[row]);
             }
         }
-        for &m in &self.tick_monsters {
+        for row in 0..self.roll.monsters().len() {
+            let m = self.roll.monsters()[row];
             let Some(st) = self.states.get_mut(&m) else {
                 continue;
             };
@@ -669,9 +761,9 @@ impl MonsterAi {
                 continue;
             }
             if st.alert_on() || st.seen_icon_on() {
-                self.alerts.active.push(m);
+                self.alerts.activate(m);
             }
-            show(cx.world, m, st);
+            self.show(cx.world, m);
         }
     }
 
@@ -685,9 +777,12 @@ impl MonsterAi {
             doors::clear(st);
             st.awareness = Some(AWARENESS_CALM);
         }
-        self.alerts.active.retain(|&m| m != monster);
-        if truthy(props(cx.world, monster), "alert_icon") {
-            set_render_flag(cx.world, monster, "alert_icon", Value::Int(ALERT_ICON_NONE));
+        if self.alerts.is_active.remove(&monster) {
+            self.alerts.active.retain(|&m| m != monster);
+        }
+        if self.fact(cx.world, monster).icon {
+            let key = Value::Int(ALERT_ICON_NONE);
+            self.set_key(cx.world, monster, "alert_icon", key, |f| f.icon = false);
         }
     }
 
@@ -695,7 +790,7 @@ impl MonsterAi {
     pub(crate) fn end_investigation(&mut self, cx: &mut Cx, monster: Handle) {
         if let Some(st) = self.states.get_mut(&monster) {
             if st.investigation.take().is_some() {
-                show(cx.world, monster, st);
+                self.show(cx.world, monster);
             }
         }
     }
@@ -703,15 +798,13 @@ impl MonsterAi {
     /// An ally with nobody left to fight goes back to its post, unless it
     /// has a patrol to take up again (Rust only).
     pub(crate) fn back_to_post(&mut self, cx: &mut Cx, monster: Handle) {
-        let p = props(cx.world, monster);
-        if (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO)
-        {
+        if self.fact(cx.world, monster).is_posted() {
             return;
         }
         let st = self.state_for(cx.world, monster);
         if st.home.is_some() && st.investigation.is_none() {
             st.investigation = Some(Investigation::bare(Kind::Lost, Phase::Return, false));
-            show(cx.world, monster, st);
+            self.show(cx.world, monster);
         }
     }
 
@@ -776,7 +869,7 @@ impl MonsterAi {
             if inv.left <= 1e-9 {
                 phase = Phase::Investigate;
                 inv.phase = phase;
-                show(cx.world, monster, st);
+                self.show(cx.world, monster);
             }
         }
         if phase == Phase::Investigate {
@@ -833,12 +926,12 @@ impl MonsterAi {
             let per = LOOK_AROUND_TURN_SECONDS + LOOK_AROUND_PAUSE_SECONDS;
             let turns = LOOK_AROUND_TURNS + if body { BODY_LOOK_EXTRA_TURNS } else { 0 };
             if look >= turns as f64 * per {
-                set_angle(cx.world, monster, look_from);
+                self.turns_to(cx.world, monster, look_from);
                 return self.give_up(cx, monster);
             }
             let turn = py_floordiv(look, per).trunc();
             let part = 1.0f64.min((look - turn * per) / LOOK_AROUND_TURN_SECONDS);
-            set_angle(
+            self.turns_to(
                 cx.world,
                 monster,
                 look_from + (360.0 / LOOK_AROUND_TURNS as f64) * (turn + part),
@@ -855,21 +948,21 @@ impl MonsterAi {
             hunt.seen_at = Some(cx.player.pos64());
             let st = self.states.get_mut(&monster).expect("state");
             st.investigation = Some(hunt);
-            show(cx.world, monster, st);
+            self.show(cx.world, monster);
         }
         true
     }
 
     /// `_start_look(monster, st, inv)`.
     fn start_look(&mut self, cx: &mut Cx, monster: Handle) {
-        let angle = get_f64_or(props(cx.world, monster), "angle", 0.0);
+        let angle = self.fact(cx.world, monster).angle;
         let st = self.states.get_mut(&monster).expect("state");
         if let Some(inv) = st.investigation.as_mut() {
             inv.phase = Phase::Look;
             inv.look = 0.0;
             inv.look_from = angle;
         }
-        show(cx.world, monster, st);
+        self.show(cx.world, monster);
     }
 
     /// `_give_up(monster, st, inv)`: back to the route, or home.
@@ -883,11 +976,11 @@ impl MonsterAi {
             .map_or((Kind::Heard, false), |i| (i.kind, i.patrol));
         if st.home.is_none() || (patrol && st.door_trail.is_empty()) {
             st.investigation = None;
-            show(cx.world, monster, st);
+            self.show(cx.world, monster);
             return false; // the patrol carries on this very tick
         }
         st.investigation = Some(Investigation::bare(kind, Phase::Return, patrol));
-        show(cx.world, monster, st);
+        self.show(cx.world, monster);
         true
     }
 
@@ -914,7 +1007,7 @@ impl MonsterAi {
             None => {
                 if patrol {
                     st.investigation = None;
-                    show(cx.world, monster, st);
+                    self.show(cx.world, monster);
                     return false; // the patrol carries on this very tick
                 }
                 let h = st.home.unwrap_or([0.0; 3]);
@@ -932,8 +1025,8 @@ impl MonsterAi {
         if !via_door && dist as f64 <= HOME_ARRIVE_DISTANCE {
             let angle = st.home_angle;
             st.investigation = None;
-            set_angle(cx.world, monster, angle);
-            show(cx.world, monster, st);
+            self.turns_to(cx.world, monster, angle);
+            self.show(cx.world, monster);
             return true;
         }
         let moved = if can_walk && self.reachable(cx, monster, here, goal) {
@@ -962,7 +1055,7 @@ impl MonsterAi {
                 }
                 st.investigation = None; // cannot get home: stays
                 doors::clear(st);
-                show(cx.world, monster, st);
+                self.show(cx.world, monster);
             }
         }
         true
@@ -1017,31 +1110,28 @@ impl MonsterAi {
         if distant(cx.world, monster) {
             return;
         }
-        let [hx, hy, hz] = pos64(cx.world, monster);
-        let r_sq = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
-        let mut eye = None;
-        let mut found = None;
-        for &(body, p) in &self.alerts.body_spots {
-            if body == monster {
-                continue;
+        let here = pos64(cx.world, monster);
+        let mut near: Vec<(u32, Handle, [f64; 3])> = Vec::new();
+        self.alerts.lying.near(here, MONSTER_SIGHT_RANGE, |b| {
+            let (dx, dy, dz) = (b.pos[0] - here[0], b.pos[1] - here[1], b.pos[2] - here[2]);
+            let body = self.roll.monsters()[b.row as usize];
+            let far = dx * dx + dy * dy + dz * dz > MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
+            if !far && body != monster {
+                near.push((self.alerts.lies_at[&body], body, b.pos));
             }
-            let seen = &self.states[&monster].bodies_seen;
+        });
+        // The first to have died of those it sees, and has not seen.
+        near.sort_unstable_by_key(|n| n.0);
+        let seen = &self.states[&monster].bodies_seen;
+        let eye = self.eye_of(cx.world, monster);
+        let found = near.into_iter().find_map(|(_, body, p)| {
             if !seen.is_empty() && seen.contains(&body_name(cx.world, body)) {
-                continue;
+                return None;
             }
-            if (p[0] - hx) * (p[0] - hx) + (p[1] - hy) * (p[1] - hy) + (p[2] - hz) * (p[2] - hz)
-                > r_sq
-            {
-                continue;
-            }
-            let eye = *eye.get_or_insert_with(|| eye_of(cx.world, monster));
             let spot = v3(p[0], p[1], p[2]);
-            if !cx.grid.has_line_of_sight(eye, spot, true) {
-                continue;
-            }
-            found = Some((body, [spot.x as f64, hy, spot.z as f64]));
-            break;
-        }
+            let sees = cx.grid.has_line_of_sight(eye, spot, true);
+            sees.then_some((body, [spot.x as f64, here[1], spot.z as f64]))
+        });
         if let Some((body, at)) = found {
             self.perceived(cx, monster, Kind::Body, Some(at), None, Some(body));
         }
@@ -1066,7 +1156,7 @@ impl MonsterAi {
             return Some(false);
         }
         if self.nav.is_some() {
-            let pace = crate::props::pace(crate::ai::props(cx.world, monster));
+            let pace = self.fact(cx.world, monster).speed;
             match self.nav_walk(
                 cx,
                 monster,
@@ -1090,22 +1180,27 @@ impl MonsterAi {
                 None => return Some(false),
             };
         }
-        face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self
-            .doors
-            .wanted(cx, monster, self.gravity.current.is_some());
+        self.faces(cx.world, monster, direction.x as f64, direction.z as f64);
+        let door_work = self.door_work(cx, monster);
         if door_work {
+            let stock = self.stock(cx.world, monster);
             let st = self.states.get_mut(&monster).expect("state");
-            if self
-                .doors
-                .before_step(cx, monster, st, here, direction, length as f64, delta)
-            {
+            if self.doors.before_step(
+                cx,
+                monster,
+                &stock,
+                st,
+                here,
+                direction,
+                length as f64,
+                delta,
+            ) {
                 return None; // waiting, facing the door
             }
         }
         // Blocked is `False` (the investigation counts it as stuck); only a
         // wait at a door is `None`.
-        let pace = crate::props::pace(crate::ai::props(cx.world, monster));
+        let pace = self.fact(cx.world, monster).speed;
         let Some(moved) = self.try_step(
             cx,
             monster,
@@ -1125,7 +1220,8 @@ impl MonsterAi {
 
     /// `_sees_player(monster, player_pos, cone)`.
     fn sees_player(&self, cx: &Cx, monster: Handle, cone: bool) -> bool {
-        if cx.player.notarget || !hunts_player(props(cx.world, monster)) {
+        let f = self.fact(cx.world, monster);
+        if cx.player.notarget || !f.hunts_player() {
             return false;
         }
         let pos = pos64(cx.world, monster);
@@ -1134,11 +1230,10 @@ impl MonsterAi {
         if dx * dx + dy * dy + dz * dz > INVESTIGATE_LOOK_RANGE * INVESTIGATE_LOOK_RANGE {
             return false;
         }
-        let p = props(cx.world, monster);
         if cone {
             let flat = fio_physics::num::py_hypot(dx, dz);
             if flat > 1e-6 {
-                let a = radians(get_f64_or(p, "angle", 0.0));
+                let a = radians(f.angle);
                 if (det::sin(a) * dx + det::cos(a) * dz) / flat
                     < det::cos(radians(INVESTIGATE_LOOK_HALF_ANGLE))
                 {
@@ -1146,16 +1241,25 @@ impl MonsterAi {
                 }
             }
         }
-        let eye = v3(pos[0], pos[1] + monster_eye_rise(p), pos[2]);
+        let eye = v3(pos[0], pos[1] + f.eye_rise, pos[2]);
         let target = v3(pp[0], pp[1] + cx.player.camera_height, pp[2]);
         cx.grid.has_line_of_sight(eye, target, true)
     }
 }
 
 impl Alerts {
+    /// `monster` lies among the bodies, if it did not.
+    fn lay(&mut self, monster: Handle) {
+        let at = self.bodies.len() as u32;
+        if let std::collections::hash_map::Entry::Vacant(e) = self.lies_at.entry(monster) {
+            e.insert(at);
+            self.bodies.push(monster);
+        }
+    }
+
     /// `self.active[id(monster)] = monster`.
     fn activate(&mut self, monster: Handle) {
-        if !self.active.contains(&monster) {
+        if self.is_active.insert(monster) {
             self.active.push(monster);
         }
     }
@@ -1201,12 +1305,6 @@ impl MonsterAi {
 fn distant(world: &World, h: Handle) -> bool {
     let row = world.things.row(h);
     row.is_some_and(|r| world.things.tier_of(r) >= TIER_DISTANT)
-}
-
-/// `props.get('awake', False)`, none of `dead`, `hidden`, `disabled` truthy
-/// and not [`distant`].
-fn awake_and_about(world: &World, h: Handle) -> bool {
-    !distant(world, h) && crate::supplies::about(world, h)
 }
 
 #[cfg(test)]

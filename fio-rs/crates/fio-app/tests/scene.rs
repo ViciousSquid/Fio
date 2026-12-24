@@ -60,7 +60,12 @@ fn same_as_fresh(s: &Scene, ed: &mut Editor) {
 /// Elements to upload across every pool; None when any pool is a full upload.
 fn upload_len(s: &mut Scene) -> Option<usize> {
     let p = &mut s.pools;
-    let ups = [p.tris.take_uploads()]
+    let solid = [
+        p.tris.take_uploads(),
+        p.faces.take_uploads(),
+        p.objects.take_uploads(),
+    ];
+    let ups = solid
         .into_iter()
         .chain(p.fills.iter_mut().map(|x| x.take_uploads()))
         .chain(p.segs.iter_mut().map(|x| x.take_uploads()))
@@ -134,10 +139,11 @@ fn incremental_scene_matches_full_build() {
     assert_eq!(s.rebuilt_last, 1);
     let t = tris_upload(&mut s).expect("ranges");
     assert_eq!(t, 36, "one box brush: 12 triangles");
-    // 2D: a rectangle per view (2 fill triangles, 4 outline segments), and
-    // the new brush is selected: its outline again in the overlay.
+    // Its six faces' rows and its own. 2D: a rectangle per view (2 fill
+    // triangles, 4 outline segments), and the new brush is selected: its
+    // outline again in the overlay.
     let rest = upload_len(&mut s).expect("ranges");
-    assert_eq!(rest, 3 * (6 + 4 + 4));
+    assert_eq!(rest, 6 + 1 + 3 * (6 + 4 + 4));
     same_as_fresh(&s, &mut ed);
 
     // Nudge the selected new brush: one re-solved, rewritten in place.
@@ -148,15 +154,15 @@ fn incremental_scene_matches_full_build() {
     assert_eq!(s.pools.tris.data.len(), len_before, "in place");
     same_as_fresh(&s, &mut ed);
 
-    // Selection change alone: re-tinted in place, nothing re-solved; the
-    // deselected brush's outline returns to the plain pen.
+    // Selection change alone: its row in the 3D tables, nothing re-solved;
+    // the deselected brush's outline returns to the plain pen.
     let segs_before = s.pools.segs[0].data.len();
     upload_len(&mut s);
     ed.set_selection([]);
     assert!(s.sync(&mut ed.world, &ed.selection));
     assert_eq!(s.rebuilt_last, 0);
     assert_eq!(s.pools.segs[0].data.len(), segs_before);
-    assert_eq!(upload_len(&mut s), Some(36 + 3 * (6 + 4 + 4)));
+    assert_eq!(upload_len(&mut s), Some(1 + 3 * (6 + 4 + 4)));
     assert!(
         s.pools
             .overlay
@@ -723,15 +729,357 @@ fn a_brush_at_rest_is_not_posed_again() {
     }
     let (lo, hi) = drawn_bounds(&s);
     assert_eq!((lo[1], hi[1]), (100.0, 229.0));
-    // Selected: its triangles are written again, and are where it is.
+    // Selected: its row is written, and it stands posed as it was.
     let picked = [fio_world::ObjectRef::Brush(a)];
     s.sync(&mut ed.world, &picked);
-    assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    assert!(!s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
     assert_eq!(drawn_bounds(&s), (lo, hi));
     // Stop: both where they were authored.
     assert!(s.sync_brush_poses(&ed.world, None));
     let (lo, hi) = drawn_bounds(&s);
     assert_eq!((lo[1], hi[1]), (0.0, 32.0));
+}
+
+/// (corners, faces' rows, objects' rows) the next upload writes, and the
+/// corners drawn elsewhere, or no more, or again.
+fn written_3d(s: &mut Scene) -> ([usize; 3], usize) {
+    let p = &mut s.pools;
+    let n = |u: Uploads, all: usize| match u {
+        Uploads::None => 0,
+        Uploads::Full => all,
+        Uploads::Ranges(r) => r.iter().map(|r| r.len()).sum(),
+    };
+    let out = [
+        n(p.tris.take_uploads(), p.tris.data.len()),
+        n(p.faces.take_uploads(), p.faces.data.len()),
+        n(p.objects.take_uploads(), p.objects.data.len()),
+    ];
+    (out, p.take_turned().iter().map(|r| r.len()).sum())
+}
+
+/// Selecting an object, filtering it, hiding it and Play moving it write its
+/// row in the 3D tables, or its transform's four, and none of its corners.
+#[test]
+fn selecting_filtering_hiding_and_moving_write_rows_and_no_corners() {
+    use fio_app::filters::group;
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[
+            {"id":"wall","pos":[0,16,0],"size":[64,32,16]},
+            {"id":"door","pos":[500,16,0],"size":[64,32,16],"is_door":true}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    // Row 0 of the faces and of the objects is nothing's.
+    assert_eq!(written_3d(&mut s), ([72, 1 + 12, 1 + 2], 0));
+    let (wall, door) = (ed.world.brushes.handle(0), ed.world.brushes.handle(1));
+
+    // The selection: the tint of one row, then of the two it moves between.
+    s.sync(&mut ed.world, &[fio_world::ObjectRef::Brush(wall)]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 0));
+    s.sync(&mut ed.world, &[fio_world::ObjectRef::Brush(door)]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 2], 0));
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 0));
+
+    // A filter, on and off.
+    let all = s.triangles();
+    assert!(s.set_filter_mask(1 << group::MOVERS));
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangle_count(), 12);
+    assert!(s.set_filter_mask(0));
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangles(), all);
+
+    // Hidden by a flag of its own (streaming), and shown.
+    for (parked, n) in [(true, 12), (false, 24)] {
+        ed.world.park_brushes([0], parked);
+        s.sync(&mut ed.world, &[]);
+        assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+        assert_eq!(s.triangle_count(), n);
+    }
+
+    // Switched off by the streaming while editing: out of the 3D view and
+    // of the shadows, and in the 2D views as it was.
+    s.set_editing(true);
+    let mut seen = s.caster_changes.version();
+    let flat = s.view_2d(0);
+    for (parked, n) in [(true, 12), (false, 24)] {
+        ed.world.park_brushes([0], parked);
+        s.sync(&mut ed.world, &[]);
+        assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+        assert_eq!((s.triangle_count(), s.brushes_drawn()), (n, n / 12));
+        assert_eq!(s.caster_changes.since(seen), Some(&[wall.slot][..]));
+        assert_eq!(s.shadow_caster(wall.slot).is_some(), !parked);
+        seen = s.caster_changes.version();
+        assert_eq!(s.view_2d(0), flat);
+    }
+    s.set_editing(false);
+
+    // The door opens: four rows for where it is, and its own says which;
+    // then the four alone, turned or not.
+    let mut rt = RuntimeTable::default();
+    let mut to = |s: &mut Scene, at: Runtime| {
+        rt.set(door, at);
+        assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    };
+    to(&mut s, Runtime::moved([500.0, 17.0, 0.0]));
+    assert_eq!(written_3d(&mut s), ([0, 0, 5], 36));
+    to(&mut s, Runtime::moved([500.0, 40.0, 0.0]));
+    assert_eq!(written_3d(&mut s), ([0, 0, 4], 36));
+    let (lo, hi) = drawn_bounds(&s);
+    assert_eq!((lo[1], hi[1]), (0.0, 56.0));
+    // Stop: its own row again. (The four are given up, and not written.)
+    assert!(s.sync_brush_poses(&ed.world, None));
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangles(), all);
+}
+
+/// Three walls of a kind, the first of them hidden and gone to the disk, and
+/// its record.
+fn one_on_the_disk() -> (Editor, Scene, fio_json::Map) {
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[
+            {"id":"a","pos":[0,16,0],"size":[64,32,16]},
+            {"id":"b","pos":[500,16,0],"size":[64,32,16]},
+            {"id":"c","pos":[900,16,0],"size":[64,32,16]}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s).0, [3 * 36, 1 + 3 * 6, 1 + 3]);
+    ed.world.park_brushes([0], true);
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    let h = ed.world.brushes.handle(0);
+    let away = ed.world.page_out_brush(h, Default::default()).unwrap();
+    // The scene looks when something changes: the next one's row is all
+    // that is written.
+    for parked in [true, false] {
+        ed.world.park_brushes([1], parked);
+        s.sync(&mut ed.world, &[]);
+        assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    }
+    (ed, s, away)
+}
+
+/// The chunks to draw as the renderer has them after `s`'s last changes.
+fn chunks(s: &Scene) -> Vec<[f32; 8]> {
+    let mut c = fio_app::cull::ChunkBounds::default();
+    c.update(s.pools.tables(), &[0..s.pools.tris.data.len()]);
+    c.rows
+}
+
+/// A hidden brush that goes to the disk writes nothing in the 3D tables. Its
+/// corners lie there still: they are in no chunk's box or draw, no triangle
+/// or shadow of the scene's.
+#[test]
+fn a_brush_gone_to_the_disk_writes_nothing_and_is_not_drawn() {
+    let (mut ed, mut s, away) = one_on_the_disk();
+    let stale = |s: &Scene| {
+        let t = s.pools.tables();
+        let at = |c: &fio_app::mesh_table::Corner| c.face != 0 && c.pos[0].abs() < 100.0;
+        (0..t.corners.len())
+            .filter(|&i| at(&t.corners[i]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stale(&s).len(), 36, "still there");
+    let t = s.pools.tables();
+    assert!(stale(&s)
+        .iter()
+        .all(|&i| !t.shown(i) && t.corner(i).is_none()));
+    assert_eq!((s.triangle_count(), s.triangles().len()), (24, 24));
+    // Its corners were the first: the one chunk's draw begins after them.
+    let [row] = chunks(&s)[..] else { panic!() };
+    assert_eq!((row[7], row[3]), (36.0, 72.0));
+    assert!(row[0] > 400.0, "nor in its box: {row:?}");
+    let casters: Vec<u32> = s.shadow_casters().map(|(slot, _)| slot).collect();
+    assert_eq!(casters, [1, 2]);
+    // Back as it was, it is shown again by its row alone.
+    let h = ed.world.brushes.handle(0);
+    assert!(ed.world.page_in_brush(h, away));
+    ed.world.park_brushes([0], false);
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangle_count(), 36);
+    same_as_fresh(&s, &mut ed);
+}
+
+/// What another brush writes over part of the corners a brush left shows
+/// nothing of the rest, whose faces and row are nobody else's until all of
+/// them are written over.
+#[test]
+fn a_row_is_not_given_away_while_a_corner_left_behind_leads_to_it() {
+    let (mut ed, mut s, away) = one_on_the_disk();
+    // A wedge has fewer corners than the box that went.
+    let add = |ed: &mut Editor, text: &str| {
+        let rec = fio_json::parse(text).unwrap();
+        ed.world.add_brush(rec.as_object().unwrap().clone())
+    };
+    let wedge = r#"{"pos":[1500,16,0],"size":[64,32,16],"geometry":{"planes":[
+        {"n":[1,0,0],"d":32},{"n":[-1,0,0],"d":32},{"n":[0,-1,0],"d":16},
+        {"n":[0,0,-1],"d":8},{"n":[0,0.4472136,0.8944272],"d":0}]}}"#;
+    add(&mut ed, wedge);
+    s.sync(&mut ed.world, &[]);
+    let n = s.pools.tris.data.len();
+    assert_eq!(n, 3 * 36, "it lies where the box did");
+    let ([corners, faces, objects], _) = written_3d(&mut s);
+    assert!((1..36).contains(&corners) && faces > 0 && objects == 1);
+    // The box's corners that are left lead to its row, which is off; no
+    // face that is shown leads there.
+    let t = s.pools.tables();
+    let row = |i: usize| t.faces[t.corners[i].face as usize].object;
+    let left: Vec<usize> = (corners..36).collect();
+    assert!(left.iter().all(|&i| !t.shown(i) && t.corner(i).is_none()));
+    let off = row(corners);
+    let shown = (0..n).filter(|&i| t.shown(i));
+    assert!(shown.into_iter().all(|i| row(i) != off));
+    let ends = |x: f32| x > 400.0;
+    assert!(chunks(&s).iter().all(|c| c[3] == 0.0 || ends(c[0])));
+    // It is made again elsewhere, and is not what lies half there.
+    let h = ed.world.brushes.handle(0);
+    assert!(ed.world.page_in_brush(h, away));
+    ed.world.park_brushes([0], false);
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s).0, [36, 6, 1]);
+    same_as_fresh(&s, &mut ed);
+}
+
+/// Brushes hidden, sent to the disk, brought back, moved, deleted, selected
+/// and filtered in any order: the tables show what a scene made now shows, a
+/// copy kept by the uploads alone is the tables, and chunks followed by what
+/// changed are those worked out afresh. So too when most has gone and the
+/// rest is laid out again.
+#[test]
+fn whatever_happens_the_tables_show_what_is_there() {
+    use fio_app::filters::group;
+    fn follow<T: Copy + PartialEq + std::fmt::Debug>(
+        copy: &mut Vec<T>,
+        data: &[T],
+        up: Uploads,
+    ) -> Vec<std::ops::Range<usize>> {
+        let ranges = match up {
+            Uploads::None => Vec::new(),
+            Uploads::Full => vec![0..data.len()],
+            Uploads::Ranges(r) => r,
+        };
+        let fill = data.first().copied();
+        copy.resize(data.len(), fill.unwrap());
+        for r in &ranges {
+            copy[r.clone()].copy_from_slice(&data[r.clone()]);
+        }
+        assert!(*copy == data, "a change that was not told");
+        ranges
+    }
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    let mut bounds = fio_app::cull::ChunkBounds::default();
+    let (mut corners, mut faces, mut objects) = (Vec::new(), Vec::new(), Vec::new());
+    let mut away: Vec<(fio_world::Handle, fio_json::Map)> = Vec::new();
+    let (mut seed, mut whole) = (11u32, 0);
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 12) as usize % n
+    };
+    for round in 0..120 {
+        // A run of neighbours, as a cell is.
+        let n = ed.world.brushes.len();
+        let (from, many) = (next(n), next(40) + 1);
+        let rows: Vec<usize> = (from..(from + many).min(n)).collect();
+        let here = |ed: &Editor, r: usize| !ed.world.brushes.is_away(r);
+        let (rows, what) = match round {
+            80 => ((0..n * 3 / 4).collect(), 0),
+            81 => ((0..n).collect(), 2),
+            _ => (rows, next(8)),
+        };
+        match what {
+            0 | 1 => ed.world.park_brushes(rows, true),
+            2 | 3 => {
+                for r in rows {
+                    let h = ed.world.brushes.handle(r);
+                    if ed.world.brushes.is_parked(r) {
+                        let rec = ed.world.page_out_brush(h, Default::default());
+                        away.extend(rec.map(|rec| (h, rec)));
+                    }
+                }
+            }
+            4 | 5 => {
+                for (h, rec) in away.drain(..away.len().min(many)) {
+                    assert!(ed.world.page_in_brush(h, rec));
+                    let r = ed.world.brushes.row(h).unwrap();
+                    ed.world.park_brushes([r], next(4) == 0);
+                }
+            }
+            6 => {
+                for r in rows {
+                    if !here(&ed, r) {
+                        continue;
+                    }
+                    let h = ed.world.brushes.handle(r);
+                    let p = ed.world.brushes.pos[r];
+                    let at = fio_json::Value::vec3([p.x + 32.0, p.y, p.z]);
+                    ed.world.brush_record_mut(h).unwrap().insert("pos", at);
+                    ed.world.commit_brush(h, fio_world::journal::MOVED);
+                }
+            }
+            _ => {
+                if here(&ed, from) {
+                    let h = ed.world.brushes.handle(from);
+                    ed.world.remove_brush(h);
+                }
+            }
+        }
+        let selected = fio_world::ObjectRef::Brush(ed.world.brushes.handle(next(n - 1)));
+        let selection = [selected];
+        let selection = &selection[..next(2)];
+        s.sync(&mut ed.world, selection);
+        let mask = if round % 9 == 8 { 1 << group::WORLD } else { 0 };
+        s.set_filter_mask(mask);
+        let p = &mut s.pools;
+        let up = p.tris.take_uploads();
+        whole += usize::from(up == Uploads::Full);
+        let mut changed = follow(&mut corners, &p.tris.data, up);
+        let up = p.faces.take_uploads();
+        follow(&mut faces, &p.faces.data, up);
+        let up = p.objects.take_uploads();
+        follow(&mut objects, &p.objects.data, up);
+        changed.extend(p.take_turned());
+        bounds.update(p.tables(), &changed);
+        assert!(bounds.rows == chunks(&s), "round {round}: the chunks");
+        if round % 6 == 5 {
+            let mut fresh = Scene::new();
+            fresh.set_filter_mask(mask);
+            fresh.sync(&mut ed.world, selection);
+            assert!(sorted(&s) == sorted(&fresh), "round {round}");
+            // The System Monitor's brushes, were every chunk drawn.
+            let brushes = |s: &Scene| {
+                let n = s.pools.tris.data.len();
+                let chunks = n.div_ceil(fio_app::cull::CHUNK_VERTS);
+                s.pools.brush_chunks.drawn(&vec![[0, 1, 0, 0]; chunks])
+            };
+            assert_eq!(brushes(&s), brushes(&fresh), "round {round}");
+            if mask == 0 {
+                assert_eq!(brushes(&s) as usize, s.brushes_drawn());
+            }
+        }
+    }
+    assert!(whole >= 2, "nothing was laid out again");
 }
 
 /// Whatever brushes become movers, stop being ones, come, go, hide or are
@@ -948,4 +1296,106 @@ fn a_new_worlds_versions_are_no_earlier_worlds() {
     for (a, b) in first.into_iter().zip(second) {
         assert!(b > a + 1_000_000, "{first:?} {second:?}");
     }
+}
+
+/// Play's brushes are posed by the list of those that moved: one that stands
+/// is not asked where it is, and the shadow pass is told of the moved ones'
+/// casters alone.
+#[test]
+fn only_the_brushes_that_moved_are_looked_at() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    use fio_world::change_log::ChangeLog;
+    use fio_world::Handle;
+    /// A runtime that lists its changes, and what it was asked for.
+    #[derive(Default)]
+    struct Listed {
+        table: RuntimeTable,
+        changes: ChangeLog<Handle>,
+        asked: std::cell::RefCell<Vec<u32>>,
+    }
+    impl MoverRuntime for Listed {
+        fn runtime(&self, h: Handle) -> Option<Runtime> {
+            self.asked.borrow_mut().push(h.slot);
+            self.table.runtime(h)
+        }
+        fn generation(&self) -> u64 {
+            self.changes.version()
+        }
+        fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+            self.changes.since(generation).map(<[_]>::to_vec)
+        }
+    }
+    let brush = |i: usize| {
+        format!(
+            r#"{{"id":"b{i}","pos":[{},16,0],"size":[64,32,16],"is_door":true}}"#,
+            i * 100
+        )
+    };
+    let brushes: Vec<String> = (0..50).map(brush).collect();
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{}],"things":[]}}"#,
+        brushes.join(",")
+    );
+    let mut ed = Editor::load_doc(
+        &fio_json::parse(&doc).unwrap(),
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    let seen = s.caster_changes.version();
+    let mut rt = Listed::default();
+    let h = |i: usize| ed.world.brushes.handle(i);
+    let (seven, nine) = (h(7), h(9));
+    let set = |rt: &mut Listed, h: Handle, y: f64| {
+        rt.table.set(h, Runtime::moved([0.0, y, 0.0]));
+        rt.changes.note(h);
+    };
+    set(&mut rt, seven, 40.0);
+    // The first time every brush Play can move is looked at.
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
+    assert_eq!(rt.asked.take().len(), 50);
+    for y in [41.0, 42.0] {
+        set(&mut rt, nine, y);
+        assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
+        assert_eq!(rt.asked.take(), [nine.slot]);
+    }
+    let told = s.caster_changes.since(seen).unwrap();
+    assert_eq!(told, [seven.slot, nine.slot]);
+    assert!(told.iter().all(|&slot| s.shadow_caster(slot).is_some()));
+    // Written by the editor meanwhile: looked at once more, by itself.
+    ed.world
+        .brush_record_mut(seven)
+        .unwrap()
+        .insert("size", fio_json::Value::vec3([64.0, 8.0, 16.0]));
+    ed.world.commit_brush(seven, fio_world::journal::SHAPE);
+    s.sync(&mut ed.world, &[]);
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
+    assert_eq!(rt.asked.take(), [seven.slot]);
+    let (lo, hi) = drawn_bounds(&s);
+    assert_eq!((lo[1], hi[1]), (0.0, 58.0));
+}
+
+/// The colours `radiosity` takes from the brushes are the same whether it is
+/// on when they are made or after, when their triangles are in the 3D tables
+/// alone; one that is selected keeps its own.
+#[test]
+fn the_skins_read_back_from_the_tables_are_those_of_the_triangles_made() {
+    let mut ed = editor("Office_Floor.json");
+    let chosen = [fio_world::ObjectRef::Brush(ed.world.brushes.handle(3))];
+    let mut before = Scene::new();
+    before.set_radiosity(true);
+    before.sync(&mut ed.world, &[]);
+    let mut after = Scene::new();
+    after.sync(&mut ed.world, &chosen);
+    after.set_radiosity(true);
+    let skins = |s: &Scene| s.standing_skins().map(|k| k.cloned()).collect::<Vec<_>>();
+    let made = skins(&before);
+    assert!(made.iter().flatten().count() > 100);
+    assert!(made == skins(&after));
+    after.set_radiosity(false);
+    assert!(skins(&after).iter().all(Option::is_none));
 }

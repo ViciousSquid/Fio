@@ -68,6 +68,12 @@ impl Stage {
     /// The figures of the 3D view, drawn now.
     fn figures(&mut self) -> Figures {
         self.app.sync_scene();
+        // (Advanced is made as it is picked.)
+        let g = self.app.gfx.as_mut().unwrap();
+        if g.settling() {
+            g.finish_advanced(true);
+            self.app.sync_scene();
+        }
         let chunks = self.app.scene.pools.brush_chunks.clone();
         let views = [ViewJob::D3(self.app.cam)];
         let g = self.app.gfx.as_mut().unwrap();

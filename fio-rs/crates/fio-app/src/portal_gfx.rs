@@ -41,6 +41,7 @@
 //! view's, group 3 holds the portal's uniform (dynamic offset) and its view.
 
 use crate::multisample::Sampled;
+use crate::passes::{Both, Build};
 use fio_app::drawn::Draw as _;
 use fio_app::portal_views::{PortalRow, View, SHIMMER_FEATHER, SHIMMER_RIM};
 
@@ -177,67 +178,22 @@ struct Drawn {
     bind: wgpu::BindGroup,
 }
 
-pub struct PortalPass {
-    layout: wgpu::BindGroupLayout,
-    /// The aperture quad (Classic, Advanced), the straddled screen, the
-    /// shimmer.
-    quad: [Sampled; 2],
-    full: [Sampled; 2],
+struct Pipes {
+    /// The aperture quad, the straddled screen, the shimmer.
+    quad: Sampled,
+    full: Sampled,
     /// (After the sky: always at one sample a pixel.)
-    shimmer: [Sampled; 2],
-    align: u64,
-    ubuf: wgpu::Buffer,
-    drawn: Vec<Drawn>,
+    shimmer: Sampled,
 }
 
-impl PortalPass {
-    /// `module` is the 3D prelude with [`PORTAL_WGSL`]; `groups` the 3D
-    /// view's groups 0..2; `clamp` whether the device draws depth-clamped
-    /// (`DEPTH_CLIP_CONTROL`).
-    pub fn new(
-        device: &crate::later::Device,
-        module: &crate::later::ShaderModule,
-        groups: [&wgpu::BindGroupLayout; 3],
-        formats: [wgpu::TextureFormat; 2],
-        depth_format: wgpu::TextureFormat,
-        clamp: bool,
-        subgroups: bool,
-    ) -> PortalPass {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("portal"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(UNIFORM_SIZE),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("portal"),
-            bind_group_layouts: &[
-                Some(groups[0]),
-                Some(groups[1]),
-                Some(groups[2]),
-                Some(&layout),
-            ],
-            immediate_size: 0,
-        });
+impl Pipes {
+    fn new(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> Pipes {
+        // A portal's aperture is drawn unclipped by the near plane, where
+        // the card can.
+        let clamp = (b.device.features()).contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let device = b.device;
+        let module = &b.module("portals", PORTAL_WGSL);
+        let pl = b.layout("portal", &[layout]);
         // Colour: the view at the fade (the blend constant) over what is
         // drawn; alpha: 1 (Advanced: a surface that reflects nothing).
         let fade_blend = wgpu::BlendState {
@@ -264,12 +220,10 @@ impl PortalPass {
         let pipe = |label: &str,
                     vs: &str,
                     fs: &str,
-                    format,
                     blend,
                     depth: wgpu::DepthStencilState,
                     unclipped: bool| {
-            let again =
-                crate::passes::again(device, subgroups, "portals", || PORTAL_WGSL.to_string());
+            let again = b.again("portals", || PORTAL_WGSL.to_string());
             Sampled::new(
                 device,
                 again,
@@ -287,7 +241,7 @@ impl PortalPass {
                         entry_point: Some(fs),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format,
+                            format: b.format,
                             blend: Some(blend),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
@@ -304,46 +258,81 @@ impl PortalPass {
             )
         };
         let depth = |write: bool, compare, bias| wgpu::DepthStencilState {
-            format: depth_format,
+            format: b.depth_format,
             depth_write_enabled: Some(write),
             depth_compare: Some(compare),
             stencil: Default::default(),
             bias,
         };
         use wgpu::CompareFunction::{Always, LessEqual};
-        let quad = formats.map(|f| {
-            pipe(
-                "portal view",
-                "portal_vs",
-                "portal_fs",
-                f,
-                fade_blend,
-                depth(true, LessEqual, FLATTEN),
-                clamp,
-            )
-        });
-        let full = formats.map(|f| {
-            pipe(
-                "portal view (straddled)",
-                "portal_full_vs",
-                "portal_fs",
-                f,
-                fade_blend,
-                depth(true, Always, Default::default()),
-                false,
-            )
-        });
+        let quad = pipe(
+            "portal view",
+            "portal_vs",
+            "portal_fs",
+            fade_blend,
+            depth(true, LessEqual, FLATTEN),
+            clamp,
+        );
+        let full = pipe(
+            "portal view (straddled)",
+            "portal_full_vs",
+            "portal_fs",
+            fade_blend,
+            depth(true, Always, Default::default()),
+            false,
+        );
         // After the opaque stage the depth is read-only (passes.rs).
-        let shimmer = formats.map(|f| {
-            pipe(
-                "portal shimmer",
-                "portal_vs",
-                "shimmer_fs",
-                f,
-                shimmer_blend,
-                depth(false, LessEqual, FLATTEN),
-                clamp,
-            )
+        let shimmer = pipe(
+            "portal shimmer",
+            "portal_vs",
+            "shimmer_fs",
+            shimmer_blend,
+            depth(false, LessEqual, FLATTEN),
+            clamp,
+        );
+        Pipes {
+            quad,
+            full,
+            shimmer,
+        }
+    }
+}
+
+pub struct PortalPass {
+    layout: wgpu::BindGroupLayout,
+    pipes: Both<Pipes>,
+    align: u64,
+    ubuf: wgpu::Buffer,
+    drawn: Vec<Drawn>,
+}
+
+impl PortalPass {
+    pub fn new(b: &Build<'_>) -> PortalPass {
+        let device = b.device;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("portal"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(UNIFORM_SIZE),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let align = (device.limits().min_uniform_buffer_offset_alignment as u64).max(UNIFORM_SIZE);
         let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -353,14 +342,18 @@ impl PortalPass {
             mapped_at_creation: false,
         });
         PortalPass {
+            pipes: Both::new(Pipes::new(b, &layout)),
             layout,
-            quad,
-            full,
-            shimmer,
             align,
             ubuf,
             drawn: Vec::new(),
         }
+    }
+
+    /// As `ScenePass::advanced`.
+    pub fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes
+            .set_advanced(b.map(|b| Pipes::new(b, &self.layout)));
     }
 
     /// This frame's apertures: `views` with the targets they were drawn
@@ -370,7 +363,7 @@ impl PortalPass {
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         rows: &[PortalRow],
         views: &[View],
         pictures: &[&wgpu::TextureView],
@@ -457,13 +450,12 @@ impl PortalPass {
 
     /// The apertures, at the end of the opaque stage (groups 0..2 bound).
     pub fn draw_views(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool, samples: u32) {
-        let k = hd as usize;
+        if self.drawn.is_empty() {
+            return;
+        }
+        let p = self.pipes.of(hd);
         for d in &self.drawn {
-            pass.set_pipeline(if d.straddle {
-                self.full[k].at(samples)
-            } else {
-                self.quad[k].at(samples)
-            });
+            pass.set_pipeline(if d.straddle { &p.full } else { &p.quad }.at(samples));
             pass.set_blend_constant(wgpu::Color {
                 r: d.fade,
                 g: d.fade,
@@ -478,15 +470,16 @@ impl PortalPass {
     /// The shimmer, before the decals: group 2 holds the frame's copy.
     pub fn draw_shimmer(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool) {
         for d in self.drawn.iter().filter(|d| d.shimmer) {
-            pass.set_pipeline(self.shimmer[hd as usize].at(1));
+            pass.set_pipeline(self.pipes.of(hd).shimmer.at(1));
             pass.set_bind_group(3, &d.bind, &[d.offset]);
             pass.draw_list(0..6, 0..1);
         }
     }
 
     pub fn free_samples(&mut self) {
-        for p in self.quad.iter_mut().chain(&mut self.full) {
-            p.free();
+        for p in self.pipes.all_mut() {
+            p.quad.free();
+            p.full.free();
         }
     }
 

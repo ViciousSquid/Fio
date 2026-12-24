@@ -807,6 +807,11 @@ pub(crate) fn fps_box(rect: Rect) -> Rect {
 }
 
 impl PlayHud {
+    /// They were another renderer's.
+    pub(crate) fn forget_pictures(&mut self) {
+        self.pictures.scaled.clear();
+    }
+
     /// Seconds on the HUD's clock (`time.perf_counter()`).
     pub(crate) fn now(&self) -> f64 {
         self.clock.elapsed().as_secs_f64()

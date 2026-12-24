@@ -325,7 +325,9 @@ fn a_game_picked_in_save_as_converts_beside_the_map() {
     let mut size_of = |_: &str| fio_app::mapview::UNLOADED_SIZE;
     let text = fio_app::quake_map::convert(&a.ed.world, Game::Quake3, &mut size_of).0;
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-    assert!(a.ui.status.starts_with(&format!("Saved {}", file.display())), "{}", a.ui.status);
+    // (Windows writes a path's parts apart its own way.)
+    let said = a.ui.status.replace('\\', "/");
+    assert!(said.starts_with(&format!("Saved {}", file.display()).replace('\\', "/")), "{said}");
     // The map is as it was.
     assert!(a.ed.path == path && a.ed.is_modified());
     assert_eq!(a.ui.settings.read_text(), recent);

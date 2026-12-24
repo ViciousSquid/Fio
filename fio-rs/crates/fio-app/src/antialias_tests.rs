@@ -66,14 +66,16 @@ const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SIZE: [u32; 2] = [64, 64];
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn device() -> Option<(wgpu::Device, crate::uploads::Queue)> {
     // (The native backends: a depth texture is read with textureLoad.)
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-    pollster::block_on(adapter.request_device(&Default::default())).ok()
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let queue = crate::uploads::Queue::new(&device, queue);
+    Some((device, queue))
 }
 
 fn picture(d: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::TextureView {
@@ -99,7 +101,7 @@ fn picture(d: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::TextureView {
 /// The picture's bytes, a row of `texel` bytes a pixel after another.
 fn read(
     d: &wgpu::Device,
-    q: &wgpu::Queue,
+    q: &crate::uploads::Queue,
     mut enc: wgpu::CommandEncoder,
     v: &wgpu::TextureView,
     texel: u32,
@@ -208,16 +210,8 @@ fn the_edge_filter_touches_the_edge_alone() {
         return;
     };
     let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
-    let stand_in = picture(&d, HDR);
-    let post = crate::hd_post::Post::new(
-        &crate::later::Device::new(&d),
-        HDR,
-        RGBA,
-        stand_in.clone(),
-        stand_in,
-    );
-    let filter = crate::hd_post::EdgeFilter::new(&d, &post, RGBA);
-    let from = filter.target(&d, &q, &post, SIZE, &picture(&d, DEPTH));
+    let filter = crate::hd_post::EdgeFilter::new(&d, RGBA);
+    let from = filter.target(&d, &q, SIZE);
     let out = picture(&d, RGBA);
     let mut enc = d.create_command_encoder(&Default::default());
     let dark = wgpu::Color {
@@ -391,12 +385,14 @@ fn a_bright_edge_is_resolved_as_it_will_be_seen() {
 #[test]
 fn the_shader_for_samples_validates() {
     use wgpu::naga;
-    for subgroups in [false, true] {
-        let one = crate::gfx::shader_3d(subgroups);
+    for (subgroups, advanced) in [(false, false), (true, false), (false, true), (true, true)] {
+        let one = crate::gfx::shader_3d(subgroups, advanced);
         assert!(!one.contains("sample_mask"));
-        let src = crate::gfx::shader_3d_many(subgroups, 4);
-        assert_eq!(src.matches("cover = clamp").count(), 2);
-        assert_eq!(src.matches("let edge = fwidth(t.a)").count(), 2);
+        let src = crate::gfx::shader_3d_many(subgroups, advanced, 4);
+        // (Classic's has its own edge alone.)
+        let edges = 1 + usize::from(advanced);
+        assert_eq!(src.matches("cover = clamp").count(), edges);
+        assert_eq!(src.matches("let edge = fwidth(t.a)").count(), edges);
         let module = naga::front::wgsl::parse_str(&src)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
         naga::valid::Validator::new(
@@ -462,7 +458,7 @@ fn a_start_makes_no_pipeline_for_samples() {
         },
     );
     assert_eq!(d.names(), ["one"]);
-    d.make_all(1);
+    d.make_all(1, |_| true);
     let _: &wgpu::RenderPipeline = pipe.at(1);
     assert!(asked.lock().unwrap().is_empty());
     for _ in 0..2 {

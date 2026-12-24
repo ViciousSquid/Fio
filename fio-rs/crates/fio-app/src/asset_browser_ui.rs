@@ -219,6 +219,13 @@ fn asset_tab(tab: usize) -> Option<usize> {
 }
 
 impl Browser {
+    /// They were another renderer's: made again as they are next shown.
+    pub(crate) fn forget_pictures(&mut self) {
+        self.thumbs.clear();
+        self.thumb_bytes = 0;
+        self.previews.clear();
+    }
+
     pub fn thumb(&self) -> i32 {
         ab::THUMBNAIL_SIZES
             .iter()

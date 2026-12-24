@@ -41,7 +41,7 @@ use fio_world::{Handle, Kind, ObjectRef, World};
 use std::path::Path;
 
 use fio_ai::host::{DoorView, WeaponShot};
-use fio_ai::supplies::Want;
+use fio_ai::supplies::{Stock, Want};
 use fio_geometry::GeoCache;
 
 use crate::cutscene::CutsceneRuntime;
@@ -136,8 +136,8 @@ struct Host<'a> {
 }
 
 impl MonsterHost for Host<'_> {
-    fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
-        self.log.began_with(world, monster)
+    fn began_with(&self, monster: Handle, now: (i64, i64)) -> (i64, i64) {
+        self.log.began(monster, now)
     }
     fn find_supply(
         &mut self,
@@ -156,9 +156,8 @@ impl MonsterHost for Host<'_> {
     fn supply_at(&self, world: &World, pickup: Handle, want: Want<'_>) -> Option<[f64; 3]> {
         crate::pickups::supply_at(world, self.players, pickup, want)
     }
-    fn weapon_shot(&self, world: &World, monster: Handle, distance: f64) -> Option<WeaponShot> {
-        let row = world.things.row(monster)?;
-        crate::monster_arms::choose(&world.things.props[row], &self.players.arms.items, distance)
+    fn weapon_shot(&self, stock: &Stock, distance: f64) -> Option<WeaponShot> {
+        crate::monster_arms::choose(stock, &self.players.arms.items, distance)
     }
     fn monster_through_portal(&mut self, monster: Handle, from: Handle, to: Handle) {
         self.portal_transits.push((monster, from, to));
@@ -350,6 +349,10 @@ impl MonsterHost for Host<'_> {
     fn noise_events(&self, max_age: f64) -> Vec<NoiseEvent> {
         self.combat.noise.recent(max_age, self.now)
     }
+    fn noise_stamp(&self, max_age: f64) -> u64 {
+        let events = self.combat.noise.events.iter();
+        fio_ai::host::stamp_of(events.filter(|e| (self.now - e.time) < max_age))
+    }
     fn has_noise(&self, max_age: f64) -> bool {
         self.combat
             .noise
@@ -403,22 +406,8 @@ pub struct Monsters {
     /// The monsters the last step took through a portal pair: `(monster,
     /// entrance, exit)`, for `portal_monster_transit`.
     pub portal_transits: Vec<(Handle, Handle, Handle)>,
-    /// `world_runtime.monster_things`: every monster, in thing order.
-    handles: Vec<Handle>,
-    /// The thing count `handles` was read at.
-    thing_count: usize,
-    /// `World::thing_epoch` when the list was last read.
-    thing_epoch: u64,
-    /// `ThingStore::rekinded` then.
-    rekinded: u64,
-    /// Where in `handles` each monster is.
-    places: fio_world::fasthash::FastMap<Handle, u32>,
     /// Room for the notes of a step.
     notes: Vec<Note>,
-    /// The monsters that take pickups (`None`: not looked through yet).
-    takers: Option<Vec<Handle>>,
-    /// Those that drop what they carry, and have not died yet.
-    droppers: Option<Vec<Handle>>,
     /// Those a game's code has walked this tick.
     walked: walk::Walked,
 }
@@ -455,53 +444,28 @@ impl Monsters {
             ai: MonsterAi::new(),
             combat: Combat::new(),
             portal_transits: Vec::new(),
-            handles,
-            thing_count: 0,
-            thing_epoch: 0,
-            rekinded: 0,
-            places: Default::default(),
             notes: Vec::new(),
-            takers: None,
-            droppers: None,
             walked: Default::default(),
         };
-        m.relist(world);
+        m.refresh(world);
         m
     }
 
-    /// The monsters, in thing order.
+    /// `world_runtime.monster_things`: every monster, in thing order.
     pub fn handles(&self) -> &[Handle] {
-        &self.handles
+        self.ai.monsters()
+    }
+
+    /// The session is over: the World's journal waits for it no longer.
+    pub(crate) fn detach(&mut self, world: &mut World) {
+        self.ai.roll.detach(world);
     }
 
     /// A saved game was put back over the monsters, already logged: take
     /// them as they are now.
-    pub(crate) fn resync(&mut self, world: &World) {
-        self.relist(world);
-    }
-
-    /// Whether records of monsters were taken away or brought back
-    /// (`crate::paging`). Whether one may go is asked first
-    /// ([`Monsters::settled`]).
-    pub(crate) fn paged(&mut self, paged: bool) {
-        if paged {
-            (self.takers, self.droppers) = (None, None);
-        }
-    }
-
-    /// The monsters that take pickups, in thing order, and those reaching
-    /// for one now (with it).
-    pub(crate) fn takers(&mut self, world: &World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
-        let takes = |h: &Handle| {
-            let p = fio_ai::host::props_of(world, *h);
-            let kinds = ["takes_health", "takes_ammo", "takes_keys", "uses_weapons"];
-            p.is_some_and(|p| kinds.iter().any(|k| fio_ai::props::truthy(p, k)))
-        };
-        let all = &self.handles;
-        let takers = self
-            .takers
-            .get_or_insert_with(|| all.iter().copied().filter(takes).collect());
-        (takers, &mut self.ai.reaching)
+    pub(crate) fn resync(&mut self, world: &mut World) {
+        self.ai.stir_all();
+        self.refresh(world);
     }
 
     /// What the monsters that died since the last call leave behind: each
@@ -511,21 +475,13 @@ impl Monsters {
         world: &mut World,
         log: &mut WriteLog,
     ) -> Vec<([f64; 3], Map)> {
-        use fio_ai::{host::props_of, inventory, props::truthy};
-        let all = &self.handles;
-        let drops = |p: &Map| truthy(p, "drops_items") && inventory::on(p);
-        let droppers = self.droppers.get_or_insert_with(|| {
-            all.iter()
-                .copied()
-                .filter(|h| props_of(world, *h).is_some_and(drops))
-                .collect()
-        });
+        use fio_ai::inventory;
         let mut left = Vec::new();
-        for &h in droppers.iter() {
+        for h in self.ai.newly_dead_droppers(world) {
             let Some(row) = world
                 .things
                 .row(h)
-                .filter(|&r| truthy(&world.things.props[r], "dead"))
+                .filter(|&r| inventory::on(&world.things.props[r]))
             else {
                 continue;
             };
@@ -561,62 +517,13 @@ impl Monsters {
         let calm = self.ai.states.get(&h).is_none_or(|s| {
             !(s.investigation.is_some() || s.alert_on() || s.seen_icon_on() || s.in_sight)
         });
-        let done = |i: usize| self.ai.at_rest(world, i, h);
-        calm && self.place(h).is_some_and(done)
+        calm && self.ai.at_rest(world, h)
     }
 
-    fn place(&self, h: Handle) -> Option<usize> {
-        self.places.get(&h).map(|&i| i as usize)
-    }
-
-    fn relist(&mut self, world: &World) {
-        fio_prof::scope!("monsters listed");
-        self.thing_count = world.things.len();
-        self.thing_epoch = world.thing_epoch;
-        self.rekinded = world.things.rekinded;
-        (self.takers, self.droppers) = (None, None);
-        let handles = monster_handles(world);
-        if handles == self.handles && self.places.len() == handles.len() {
-            return;
-        }
-        self.handles = handles;
-        self.places.clear();
-        let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
-        self.places.extend(places);
-    }
-
-    /// Whether a thing came or went since the list was read: one of each
-    /// in a tick leaves the count as it was.
-    fn things_changed(&self, world: &World) -> bool {
-        world.things.len() != self.thing_count || world.thing_epoch != self.thing_epoch
-    }
-
-    /// Every monster there is, in things' order, as `monster_handles` finds
-    /// them: those listed, less any that went since, and with those that came.
-    pub(crate) fn listed(&self, world: &World) -> Vec<Handle> {
-        let passed = world.things_since(self.thing_epoch);
-        let same = self.rekinded == world.things.rekinded;
-        let Some(passed) = passed.filter(|_| same) else {
-            return monster_handles(world);
-        };
-        let mut listed = self.handles.clone();
-        for (h, came) in passed {
-            if !came {
-                listed.retain(|m| *m != h);
-            } else if world.things.is_a(h, Kind::Monster) {
-                listed.push(h);
-            }
-        }
-        listed
-    }
-
-    /// Re-read the monster list when things came, went or became others.
-    fn refresh(&mut self, world: &World) {
-        if !self.things_changed(world) && self.rekinded == world.things.rekinded {
-            debug_assert_eq!(self.handles, monster_handles(world));
-            return;
-        }
-        self.relist(world);
+    /// Take in what happened to the monsters since they were last asked for,
+    /// and the list again when one came or went.
+    pub(crate) fn refresh(&mut self, world: &mut World) {
+        self.ai.refresh(world);
     }
 
     /// One `MonsterAI.update(delta)` and its writes into the log. `now` is
@@ -642,7 +549,7 @@ impl Monsters {
             grid: _,
         } = parts;
         self.refresh(world);
-        if self.handles.is_empty() {
+        if self.handles().is_empty() {
             // `MonsterAI.update` runs with no monsters too: its death check
             // (after all monsters processed) still notices a player killed
             // by anything else -- a trigger, a crushing body.
@@ -677,7 +584,7 @@ impl Monsters {
             players: everyone,
             gravity: DEFAULT_GRAVITY,
         };
-        self.ai.update(&mut cx, delta, &self.handles);
+        self.ai.update(&mut cx, delta);
         self.log_writes(world, log);
     }
 
@@ -738,7 +645,7 @@ impl Monsters {
     fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
         fio_prof::scope!("ai writes logged");
         let notes = world.things.noted();
-        log.record_notes(world, &notes, |h| self.places.contains_key(&h));
+        log.record_notes(world, &notes, |h| self.ai.roll.row(h).is_some());
         self.notes = notes;
     }
 
