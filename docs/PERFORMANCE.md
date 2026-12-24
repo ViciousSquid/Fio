@@ -1,10 +1,10 @@
 # Performance of Fio 4.0 (Rust)
 
 The state of this document: **the baseline is taken**; what has been
-optimised since is under "Kept changes". Part 3 waits for the owner's go-ahead and for the graphics
-figures from the Mac.
+optimised since is under "Kept changes". What a real graphics card makes of the
+frozen build is under "On a real graphics card".
 
-Every figure below was measured, on the machine described, in a release
+Every figure below was measured, on the machine described (the container, unless it says the Mac), in a release
 build with nothing else running. Where something was only read in the code
 it says so.
 
@@ -337,43 +337,72 @@ Run from the repository's root unless it says otherwise.
 `xvfb-run -a -s "-screen 0 1280x800x24"` goes before `fio-app` where there
 is no screen.
 
-## To run on the Mac (Apple M5)
+## On a real graphics card: the frozen build on an Apple M5
 
-One script runs everything above, five times each, plus what only a
-graphics card can answer: both renderers, the office, Big World and terrain
-maps drawn, a room of two facing mirrors (`tests/bench/review/maps/Mirror_Room.json`,
-made for this: no shipped map has a mirror), portals, and split screen.
-Quit other programs first. It opens and closes Fio's window many times;
-leave the machine alone while it runs (about an hour; `HOUR=1` adds an hour
-of Play for memory).
+The owner's MacBook (Apple M5, 10 cores, 24 GB, macOS 27.3, on its charger, low
+power mode off), 24 December 2026. The program is the one GitHub built
+(run 51610125623, `bc55057e`), unpacked in a folder of its own with settings of its
+own. The usual applications were open, with little to do.
 
-```bash
-git fetch origin 4.0-review && git checkout 4.0-review
-```
+**A picture alone**: `--play --bench 120 --bench-size 1920x1080`, the player's
+view turned once round at the start of each map, each picture begun when the
+one before it was finished by the card. Medians of three runs, ms:
 
-```bash
-cargo build --release -p fio-app
-```
+| Map | Classic | Advanced |
+|---|---|---|
+| Simple_Map_Test | 1.0 | 2.3 |
+| Terrain_Test_medium | 1.0 | 1.8 |
+| Portal_Test | 1.2 | 2.7 |
+| _SHOWCASE | 2.3 | 4.7 |
+| conference_room (has radiosity on) | 2.8 | 7.2 |
+| **Office_1970s** | **31.3** | **44.5** |
+| Office_1970s at 960x540 | 31.1 | 39.5 |
+| Office_1970s at 320x180 | 30.7 | 37.6 |
 
-```bash
-tests/bench/review/measure.sh ~/fio-baseline-m5
-```
+**Play as it is played**: `--play-audit 15`, the whole window (3D view 2840x1687),
+held to 60 pictures a second:
 
-```bash
-python3 tests/bench/review/summarise.py ~/fio-baseline-m5 > ~/fio-baseline-m5/SUMMARY.md
-```
+| Map | Classic | Advanced |
+|---|---|---|
+| conference_room | 60 a second | 60 a second |
+| Office_1970s | 27 a second | 18 a second |
 
-Send back the folder `~/fio-baseline-m5` (or just its `SUMMARY.md` and
-`machine.txt`). `summarise.py` only reads the results and prints tables; it
-is no part of Fio.
+Ticks were 60 a second in all four.
 
-This measures `4.0-review` as it stands, which is the frozen build plus the
-review's fixes. For the paths measured the two are the same program: see
-"The review's fixes" below.
+**The office is slow for its models, not its pixels.** A picture 36 times smaller
+takes Classic the same time. With Object distance at 25 % it takes 9.7 ms for
+35.4 in Classic and 17.7 for 45.2 in Advanced; no other row takes off more than a
+seventh. The map has 9,458 models of 58 million triangles; 7,790 of them, 49
+million, lie within the view distance of the start (counted from the map and its
+model files, so without what the streaming has not brought in).
+`passes/models.rs` (`near_runs`) leaves a model out only when it is past the view
+distance, **not when it is behind the camera**, as `cull.rs` does for brushes.
+Over all directions about 31 % of those triangles lie within 55 degrees to either
+side of the way one looks (5 to 73 %). So leaving out what is out of view should
+take off much of the time; how much has not been measured. The dearest are
+`Terminal_70s.obj` (329 of them, 28,766 triangles each) and `Task_Chair_70s.obj`
+(416 of 16,612), which have no simpler shape for far away.
 
-By hand, at the window, since no command reaches them: Debug > Profiler
-during Play on the office map (which stage leads when the frame rate
-dips?), and finding D of `REVIEW.md` (a texture stamp while it is laid).
+**Antialiasing and radiosity**, `--bench 20 --bench-rows all` at 1920x1080, ms:
+
+| | _SHOWCASE Classic | _SHOWCASE Advanced | Office Classic | Office Advanced |
+|---|---|---|---|---|
+| Antialiasing off | 2.5 | 5.9 | 35.4 | 46.9 |
+| Edge filter | 2.7 | 6.0 | 35.4 | 47.0 |
+| 2 samples | 2.8 | 5.5 | 36.1 | 50.0 |
+| 4 samples | 2.9 | 6.1 | 37.7 | 52.6 |
+| 8 samples | 3.4 | 8.0 | 39.7 | 58.1 |
+| Radiosity off | 2.6 | 6.0 | 35.4 | 47.4 |
+| Radiosity on | 2.6 | 6.1 | 35.4 | 47.5 |
+
+The Mac grew some 5 % slower in the course of a table, so a row is to be held
+against its neighbours and not against the first; differences under about 10 %
+on _SHOWCASE and 5 % on the office are noise. (The edge filter's figure in
+Advanced is the frame limit's rows', which draw the same.) In Advanced the
+picture after a table was not the same to the byte as the one before; in Classic
+it was. That was not looked into.
+
+Not timed there: split screen, mirrors, the editor's 2D views, an hour of Play.
 
 ## The review's fixes: is play unchanged?
 

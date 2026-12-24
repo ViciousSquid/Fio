@@ -197,8 +197,8 @@ No change in number: `anisotropy 16`, `anisotropy 2`, `film_grain False`, `shado
 `fio-app --map all.json --bench 3 --bench-size 960x600 --bench-rows all`, one run at a time on an otherwise idle
 machine: each value's best of three rounds. The rows were these but for the names and the four new switches; they were not timed anew when the tab was
 laid out again: `reflections Off` is Screen reflections, `sun_shadow_size` Off is Sun shadows, `shadow_map_size` alone did not yet bring the edges.
-**Measured on a software driver (Mesa llvmpipe, four processor cores), never on a real
-graphics card**: there, what is work in each pixel weighs less and what is memory or passes weighs more. Differences under
+**Measured on a software driver (Mesa llvmpipe, four processor cores), not on a real
+graphics card** (for an Apple M5's figures see PERFORMANCE.md, "On a real graphics card"): there, what is work in each pixel weighs less and what is memory or passes weighs more. Differences under
 about 10 % are noise here (single pictures of one value were up to 19 % apart); the frame rate limit's rows, which draw the same,
 came out at up to 6 %, and Classic's bloom, which it does not have, at 9 %.
 

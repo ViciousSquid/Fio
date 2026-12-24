@@ -16,7 +16,7 @@ said here. It takes the place of `2db7d6ca`; what came between, `git log 2db7d6c
 
 **Where Python was right to the last bit and Rust now differs** is in `PARITY.md`.
 
-Not tested of these: any of it by hand on a real graphics card, or timed on one; a card that truly has too little for Classic or
+Not tested of these: any of it by hand on a real graphics card (timed on an Apple M5 since: PERFORMANCE.md); a card that truly has too little for Classic or
 Advanced (the limits were imposed, the failures made); a driver's own refusal; antialiasing of 2 and 8 samples. Known: a card that gives a
 shader fewer than five storage buffers cannot run Fio, and is told so; what rides a lift is drawn up to 1.8 units low while it moves and
 right when it stops; in Play a brush or light that moves takes somewhat longer on a larger map, and it is not found why.
@@ -127,7 +127,8 @@ with breakpoints on its constructors.
 
 ## Not tested
 
-- By hand on a real graphics card: all of this. The app was run and looked at in software only, at 2 to 25 frames a second.
+- By hand on a real graphics card: all of this. The app was looked at in software only, at 2 to 25 frames a second;
+  it was timed on an Apple M5 afterwards (PERFORMANCE.md, "On a real graphics card").
 - A real gamepad; caustics in split screen; the Save As window's navigation (the saving behind it is tested); the Curves panel's
   Float window; the magnet button by hand; the Navigation tab dragged to size in the Hammer layout, or floating.
 - Navigation in worlds streamed in pages, flying by mesh, investigating by mesh, ways over terrain, and portals that move.

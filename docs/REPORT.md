@@ -5,7 +5,7 @@ Rust engine, and make it a native one rather than Python written in Rust. The
 frozen build is named in [AUDIT.md](AUDIT.md). This page is the summary; each
 part names the document with the detail.
 
-Every time below was taken in a cloud container with 4 cores and no graphics
+Unless it says the Mac, every time below was taken in a cloud container with 4 cores and no graphics
 card. Times of drawing there are software's and say nothing of a real card.
 What was timed on another machine says so. Most figures are of `Office_1970s`,
 the Big World demonstration map: 9,406 brushes, 10,165 things, 1,588 of them
@@ -133,13 +133,21 @@ Detail: [PERFORMANCE.md](PERFORMANCE.md). Lower is better.
   with Python, the packages of each system played on all three, and Fio built for
   Windows (x64 and ARM64), macOS and Linux.
 
-**Not tested:** any of it by hand, or timed, on a real graphics card; a card
-that truly has too little; antialiasing of 2 and 8 samples; a driver's own
-refusal of a shader.
+* **Timed on a real graphics card**, the owner's MacBook (Apple M5), 1920x1080,
+  Classic and Advanced: five of the six maps tried take 1.0 to 2.8 ms and 1.8 to 7.2 ms a picture.
+  **The office takes 31 and 45 ms** (section 6, item 1). Antialiasing of 2, 4 and 8
+  samples works there; radiosity makes no difference that can be measured.
+  The tables: [PERFORMANCE.md](PERFORMANCE.md), "On a real graphics card".
+
+**Not tested:** any of it by hand on a real graphics card; a card
+that truly has too little; a driver's own refusal of a shader.
 
 ## 6. What is left, the most worthwhile first
 
-1. **Time it on a real graphics card.** Every figure of drawing waits for that.
+1. **Models behind the camera are drawn.** Only distance leaves a model out, not
+   direction. On the office that is up to 49 million triangles a picture, of which about a
+   third are in view, and it is why that map runs at 27 pictures a second in
+   Classic and 18 in Advanced on an Apple M5. Brushes are already left out this way.
 2. **The 2D views' wireframes**: all 9,077 are placed again when one prop moves
    in the editor, 0.7 ms.
 3. **GUI screens near the player** read 2,400 records a frame of Play, since
