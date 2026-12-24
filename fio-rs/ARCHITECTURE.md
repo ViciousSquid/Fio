@@ -234,14 +234,21 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   radius and the objects in them. What is parked at the start is not set up
   either (`fio-sim/src/approach.rs`): physics bodies, and the collision of
   scenery that is made from its model's file, wait in lists by cell and are
-  made as a player comes near, a few a tick, before their cell is switched on.
-  Which are made in a tick follows from where the players are, never from
-  time taken. Parked is a flag of the object's column
+  made as a player (or a cutscene's camera) comes near, a few a tick, before
+  their cell is switched on; what is brought in some other way (a portal's far
+  side, a thing put beside the player) is made on that tick. Which are made in
+  a tick follows from where everything is, never from time taken. Parked is a flag of the object's column
   (`World::park_brushes`, `park_things`; `BrushStore::hidden`,
   `ThingStore::is_off` say what comes of it), and its cell's tier (near,
   active, distant, dormant) is a column too: no record is written, so a
   record says what the map says and Stop has nothing of it to put back. The
   journal is told `VISIBILITY` alone, when it hides or shows something.
+  What moves is filed again where it is (`streaming/play.rs`), told by who
+  knows: the mover table's list of what it moved (its rows give the box, no
+  record is read), the brush journal, and the thing journal's `WHILE_PARKED`
+  (what was written while it was parked). A resident thing that walked is
+  filed at the next crossing, as in Python. The cells follow the players, and
+  a cutscene's camera while it plays.
   Monsters go by the tier (`fio-ai::pace`): near ones
   step every AI step, active ones every second, distant ones every sixth,
   with the time they are owed; dormant ones are not read.

@@ -35,7 +35,7 @@ use fio_physics::grid::{
 };
 use fio_physics::mesh::MeshProxy;
 use fio_physics::model_mesh::{ModelMesh, PlacedMesh, SimpleCollision};
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::assets::Assets;
 use crate::obj_bounds::{model_file_path, ModelBounds};
@@ -339,7 +339,7 @@ fn found(
         return None;
     }
     let physics = !world.physics_off;
-    if physics && &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
+    if physics && t.kinds[r] == Kind::PropPhysics && truthy(props, "physics_enabled", true) {
         return None; // a body (crate::props)
     }
     if truthy(props, "no_collision", false) {

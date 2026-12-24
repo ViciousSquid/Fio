@@ -238,7 +238,7 @@ impl Approach {
             let bodies = self.bodies.get(&c).into_iter().flatten();
             wants.extend(bodies.filter_map(|&h| {
                 let r = t.row(h)?;
-                Want::of(&t.kind[r], &t.props[r])
+                Want::of(t.kinds[r], &t.props[r])
             }));
         }
         wants.sort_by(|a, b| {
@@ -271,13 +271,14 @@ impl PlaySession {
         };
         // F6 has the scenery off: it is made once it is wanted again.
         let scenery_too = !self.models_are_off();
+        // The players, and the camera of the cutscene that plays.
+        let (at, n) = self.streamed_places();
         let Some(streaming) = self.streaming.as_mut() else {
             return;
         };
         fio_prof::scope!("approach");
         let entered = streaming.take_entered();
         let cells = &streaming.cells;
-        let (at, n) = self.players.positions();
         let players = &at[..n];
         // Once, after the bodies that are live were made: the others, each
         // in its cell.

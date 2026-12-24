@@ -26,7 +26,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use fio_ai::host::MONSTER_KIND;
 use fio_format::own_paths::OwnPaths;
 use fio_format::validation::WORLD_COORDINATE_LIMIT;
 use fio_game::{Event, Game, NearAnswer, RayHit};
@@ -38,7 +37,7 @@ use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_math::DVec3;
 use fio_physics::grid::scenery_index;
 use fio_world::reach::in_world;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 mod ground;
 mod near;
@@ -504,7 +503,10 @@ impl PlaySession {
     }
 
     /// The I/O system's view of the session, and its manager.
-    fn logic<'a>(&'a mut self, world: &'a mut World) -> (LogicHost<'a>, &'a mut IoManager) {
+    pub(crate) fn logic<'a>(
+        &'a mut self,
+        world: &'a mut World,
+    ) -> (LogicHost<'a>, &'a mut IoManager) {
         let parts = Parts {
             world,
             index: &mut self.index,
@@ -704,11 +706,10 @@ impl fio_game::Host for Host<'_> {
             .ids
             .iter()
             .filter(|_| wanted.is_empty() || wanted == "brush");
-        let things = t.ids.iter().zip(&t.kind);
-        let things =
-            things.filter(|(_, k)| wanted.is_empty() || crate::live_values::kind_word(k) == wanted);
+        let is = crate::live_values::kind_test(t, &wanted);
+        let things = (0..t.ids.len()).filter(|&r| wanted.is_empty() || is(r));
         brushes
-            .chain(things.map(|(id, _)| id))
+            .chain(things.map(|r| &t.ids[r]))
             .take(fio_game::limits::FOUND)
             .map(|id| id.to_string())
             .collect()
@@ -716,16 +717,14 @@ impl fio_game::Host for Host<'_> {
 
     fn count(&mut self, kind: &str) -> usize {
         let wanted = crate::live_values::kind_word(kind);
-        let (brushes, things) = (self.world.brushes.len(), &self.world.things.kind);
+        let (brushes, things) = (self.world.brushes.len(), &self.world.things);
         match wanted.as_str() {
             "player" => self.s.players.len(),
             "" => brushes + things.len(),
             w => {
-                let things = things
-                    .iter()
-                    .filter(|k| crate::live_values::is_kind(k, w))
-                    .count();
-                things + if w == "brush" { brushes } else { 0 }
+                let is = crate::live_values::kind_test(things, w);
+                (0..things.len()).filter(|&r| is(r)).count()
+                    + if w == "brush" { brushes } else { 0 }
             }
         }
     }
@@ -839,11 +838,7 @@ impl fio_game::Host for Host<'_> {
         let Some(ObjectRef::Thing(h)) = self.s.here(self.world, who) else {
             return false;
         };
-        let monster = self
-            .world
-            .things
-            .row(h)
-            .is_some_and(|r| &*self.world.things.kind[r] == MONSTER_KIND);
+        let monster = self.world.things.is_a(h, Kind::Monster);
         monster && self.s.walk_thing(self.world, h, x, z, speed)
     }
 

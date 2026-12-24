@@ -1231,6 +1231,8 @@ fn a_list_of_everything_is_no_longer_than_it_may_be() {
     w.things.ids.extend((0..extra).map(|_| one.clone()));
     w.things.kind.extend((0..extra).map(|_| kind.clone()));
     let (mut s, _) = play(&mut w, script());
+    let kind = w.things.kinds[1];
+    w.things.kinds.extend((0..extra).map(|_| kind));
     let mut host = crate::game_host::Host {
         s: &mut s,
         world: &mut w,

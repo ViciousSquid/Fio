@@ -489,7 +489,7 @@ impl PropPhysics {
         let t = &world.things;
         let mut wants: Vec<Want> = rows
             .iter()
-            .filter_map(|&r| Want::of(&t.kind[r], &t.props[r]))
+            .filter_map(|&r| Want::of(t.kinds[r], &t.props[r]))
             .collect();
         wants.sort_by(|a, b| (&a.path, a.shape as u8).cmp(&(&b.path, b.shape as u8)));
         wants.dedup();

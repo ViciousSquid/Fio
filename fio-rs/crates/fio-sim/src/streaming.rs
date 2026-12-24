@@ -71,6 +71,7 @@ pub mod editor;
 pub mod fit;
 pub mod page_store;
 pub mod paging;
+mod play;
 
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 
@@ -79,8 +80,8 @@ use fio_geometry::Solver;
 use fio_json::{Map, Value};
 use fio_world::journal::{Cursor, Drained, ALL, FACING, MOVED, SHAPE, TURNED};
 use fio_world::spatial::{
-    cell_distance_sq, cell_of_point, cell_range, cells_within, Cell, CELL_SIZE, NO_TIER,
-    TIER_ACTIVE, TIER_DISTANT, TIER_DORMANT, TIER_NEAR,
+    cell_distance_sq, cell_of_point, cell_range, cells_in, cells_within, Cell, Range, CELL_SIZE,
+    MOST_CELLS, NO_TIER, TIER_ACTIVE, TIER_DISTANT, TIER_DORMANT, TIER_NEAR,
 };
 use fio_world::store::Parked;
 use fio_world::{Handle, ObjectRef, World};
@@ -139,10 +140,20 @@ fn type_of<'a>(world: &'a World, row: usize) -> &'a str {
     }
 }
 
-/// The row of the map's streaming switch (`find_settings_thing`): the first
-/// `BigWorld` entity, if any.
+/// The rows of the map's `BigWorld` entities, as far as row `last`.
+fn switch_rows(world: &World, last: usize) -> impl Iterator<Item = usize> + '_ {
+    let end = last.saturating_add(1).min(world.things.len());
+    (0..end).filter(|&r| is_switch_type(type_of(world, r)))
+}
+
+/// The row of the map's streaming switch (`find_settings_thing`): of its
+/// `BigWorld` entities the first that is enabled, else the first. (Python
+/// takes the first, and streams nothing when that one is switched off.)
 pub fn switch_row(world: &World) -> Option<usize> {
-    (0..world.things.len()).find(|&r| is_switch_type(type_of(world, r)))
+    let mut rows = switch_rows(world, usize::MAX).peekable();
+    let first = rows.peek().copied()?;
+    let enabled = |&r: &usize| Config::from_props(&world.things.props[r]).enabled;
+    Some(rows.find(enabled).unwrap_or(first))
 }
 
 /// `str(value)` for the scalars a property can hold, as `_as_bool` reads it.
@@ -240,8 +251,13 @@ impl Config {
         let d = Config::default();
         let b = |k: &str, default: bool| as_bool(props.get(k), default);
         let f = |k: &str, default: f64| as_float(props.get(k), default);
-        let activation_radius = f("activation_radius", d.activation_radius);
-        let deactivation = f("deactivation_radius", d.deactivation_radius);
+        // One that is no radius (0, negative, no number) is the default's:
+        // Python's 0 leaves the player one live cell in an empty world that
+        // is drawn as far as if it were all there.
+        let radius = |k: &str, default: f64| Some(f(k, default)).filter(|v| *v > 0.0);
+        let activation_radius =
+            radius("activation_radius", d.activation_radius).unwrap_or(d.activation_radius);
+        let deactivation = radius("deactivation_radius", d.deactivation_radius).unwrap_or(0.0);
         Config {
             enabled: b("enabled", d.enabled),
             editor_streaming: b("editor_streaming", d.editor_streaming),
@@ -271,6 +287,19 @@ impl Config {
 
 /// A light whose radius is more cells than this is a global.
 const GLOBAL_LIGHT_CELLS: f64 = 128.0;
+
+/// The cells of nothing.
+const NOWHERE: Range = (0, 0, -1, -1);
+
+/// The slot of a brush, and where it is now: `None` when it is gone.
+type Refiled = (u32, Option<(Handle, Range)>);
+
+/// Whether `c` is one of [`cells_in`]`(range)`.
+fn in_range((x0, z0, x1, z1): Range, c: Cell) -> bool {
+    let (x, z) = (c.0 - x0, c.1 - z0);
+    let nth = x.saturating_mul(z1 - z0 + 1).saturating_add(z);
+    x >= 0 && z >= 0 && c.0 <= x1 && c.1 <= z1 && nth < MOST_CELLS as i64
+}
 
 /// How a thing is filed (`BigWorldManager.add_thing`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,6 +411,7 @@ pub struct Cells {
     /// Cell coordinate -> dense cell id.
     ids: HashMap<Cell, u32>,
     coords: Vec<Cell>,
+    /// By slot, whatever was filed first: a brush filed again leaves no trace.
     cell_brushes: Vec<Vec<u32>>,
     cell_things: Vec<Vec<u32>>,
     cell_lights: Vec<Vec<u32>>,
@@ -400,11 +430,18 @@ pub struct Cells {
     /// A light's cells, anchor cell and radius.
     light_cells: HashMap<u32, (Vec<Cell>, Cell, f64)>,
     brush_handles: Vec<Option<Handle>>,
+    /// The cells each brush is filed in.
+    brush_range: Vec<Range>,
     thing_handles: Vec<Option<Handle>>,
     /// Persistent things' slots, in index order.
     pub persistent: Vec<u32>,
     /// The cell each player was in when the active set was last worked out.
     player_cells: Vec<Cell>,
+    /// `World::thing_epoch` when the things were last filed (`None`: any of
+    /// them may have been taken out since).
+    thing_epoch: Option<u64>,
+    /// The cutscene's own, passed over then.
+    unfiled: Vec<Handle>,
 }
 
 /// Where the players are, in order.
@@ -412,7 +449,7 @@ pub type Players<'a> = &'a [[f64; 3]];
 
 /// `brush_cells(brush, cell_size)`: the cell range of a brush's authored
 /// footprint.
-fn brush_cell_range(rec: &Map, solver: &dyn Solver, cell_size: f64) -> (i64, i64, i64, i64) {
+fn brush_cell_range(rec: &Map, solver: &dyn Solver, cell_size: f64) -> Range {
     if rec.contains_key("geometry") || rec.contains_key("_mesh_bounds") {
         let b = placement::authored_bounds(rec, solver);
         return cell_range(b[0], b[2], b[3], b[5], cell_size);
@@ -428,6 +465,13 @@ fn brush_cell_range(rec: &Map, solver: &dyn Solver, cell_size: f64) -> (i64, i64
         pos[2] + hz,
         cell_size,
     )
+}
+
+/// How far the light in row `r` reaches: nowhere past its own cell when its
+/// radius is negative or no number.
+fn light_radius(world: &World, r: usize, cs: f64) -> f64 {
+    let given = world.things.props[r].get("radius").and_then(Value::as_f64);
+    given.map_or(cs, |v| if v > 0.0 { v } else { 0.0 })
 }
 
 fn grow<T: Clone>(v: &mut Vec<T>, slot: usize, fill: T) {
@@ -462,9 +506,12 @@ impl Cells {
             thing_cell: Vec::new(),
             light_cells: HashMap::default(),
             brush_handles: Vec::new(),
+            brush_range: Vec::new(),
             thing_handles: Vec::new(),
             persistent: Vec::new(),
             player_cells: Vec::new(),
+            thing_epoch: None,
+            unfiled: Vec::new(),
         }
     }
 
@@ -515,63 +562,81 @@ impl Cells {
         for (r, filed) in filed.into_iter().enumerate() {
             self.file(world, r, filed);
         }
+        self.thing_epoch = Some(world.thing_epoch);
     }
 
     /// A brush into the cells of `range`.
-    fn file_brush(&mut self, h: Handle, range: (i64, i64, i64, i64)) {
+    fn file_brush(&mut self, h: Handle, range: Range) {
         let slot = h.slot as usize;
         grow(&mut self.brush_handles, slot, None);
+        grow(&mut self.brush_range, slot, NOWHERE);
         grow(&mut self.brush_ref, slot, 0);
         self.brush_handles[slot] = Some(h);
-        for c in fio_world::spatial::cells_in(range) {
+        self.brush_range[slot] = range;
+        for c in cells_in(range) {
             let id = self.cell(c) as usize;
-            self.cell_brushes[id].push(h.slot);
+            Self::insert_brush(&mut self.cell_brushes[id], h.slot);
         }
     }
 
-    /// The brushes of `slots`, moved, made or gone since they were filed:
-    /// filed again where they are now, each with the references its cells
-    /// hold for it (a new cell in reach is activated).
-    fn refile_brushes(
+    fn insert_brush(list: &mut Vec<u32>, slot: u32) {
+        if list.last().is_none_or(|&last| last < slot) {
+            list.push(slot);
+        } else if let Err(i) = list.binary_search(&slot) {
+            list.insert(i, slot);
+        }
+    }
+
+    /// The brush of `slot` into the cells of `now` (`None`: it is gone) and
+    /// out of those it was in, each with the reference an active cell holds
+    /// for it; an empty cell in reach is activated. Costs those cells.
+    fn refile_brush(
         &mut self,
-        world: &World,
-        solver: &dyn Solver,
-        slots: &[u32],
+        slot: u32,
+        now: Option<(Handle, Range)>,
         players: Players,
         delta: &mut Delta,
     ) {
-        delta.clear();
-        if slots.is_empty() {
-            return;
-        }
-        let mut out = vec![false; self.brush_handles.len()];
-        for &s in slots {
-            if let Some(o) = out.get_mut(s as usize) {
-                *o = true;
-                self.brush_ref[s as usize] = 0;
-                self.brush_handles[s as usize] = None;
+        let s = slot as usize;
+        grow(&mut self.brush_handles, s, None);
+        grow(&mut self.brush_range, s, NOWHERE);
+        grow(&mut self.brush_ref, s, 0);
+        let (h, new) = now.unzip();
+        let new = new.unwrap_or(NOWHERE);
+        let old = std::mem::replace(&mut self.brush_range[s], new);
+        let was = std::mem::replace(&mut self.brush_handles[s], h);
+        delta.changed |= old != new || was != h;
+        // The new cells' references before the old ones' are released: one
+        // that goes from an active cell to another is never parked.
+        for c in cells_in(new).filter(|&c| !in_range(old, c)) {
+            let id = self.cell(c) as usize;
+            Self::insert_brush(&mut self.cell_brushes[id], slot);
+            if self.active.contains(&c) {
+                Self::ref_up(
+                    &[slot],
+                    &mut self.brush_ref,
+                    None,
+                    &mut delta.brushes_entering,
+                );
+            } else if self.in_reach(c, players) {
+                self.activate_cell(c, delta);
+                delta.entering_cells.push(c);
             }
         }
-        // (Which cells they were in is kept nowhere: one look at each.)
-        for list in &mut self.cell_brushes {
-            list.retain(|&s| !out[s as usize]);
-        }
-        for &s in slots {
-            let Some(r) = world.brushes.slot_row(s) else {
-                continue;
-            };
-            let range = brush_cell_range(&world.brushes.records[r], solver, self.cell_size);
-            self.file_brush(world.brushes.handle(r), range);
-            for c in fio_world::spatial::cells_in(range) {
-                if self.active.contains(&c) {
-                    self.brush_ref[s as usize] += 1;
-                } else if self.in_reach(c, players) {
-                    self.activate_cell(c, delta);
-                    delta.entering_cells.push(c);
-                }
+        for c in cells_in(old).filter(|&c| !in_range(new, c)) {
+            let list = &mut self.cell_brushes[self.ids[&c] as usize];
+            if let Ok(i) = list.binary_search(&slot) {
+                list.remove(i);
+            }
+            if self.active.contains(&c) {
+                Self::ref_down(
+                    &[slot],
+                    &mut self.brush_ref,
+                    None,
+                    &mut delta.brushes_leaving,
+                );
             }
         }
-        delta.changed = true;
     }
 
     /// The thing at `r`'s filing, and a light's radius.
@@ -583,7 +648,7 @@ impl Cells {
         {
             (Filing::Persistent, 0.0)
         } else if is_type(kind, "light") {
-            let radius = props.get("radius").and_then(Value::as_f64).unwrap_or(cs);
+            let radius = light_radius(world, r, cs);
             // One that reaches most of any world is always live (Rust only):
             // filed in every cell it covers, it took all the memory there is.
             if radius > GLOBAL_LIGHT_CELLS * cs {
@@ -698,22 +763,42 @@ impl Cells {
         delta: &mut Delta,
     ) -> Vec<u32> {
         delta.clear();
-        for s in 0..self.thing_handles.len() {
-            if self.thing_handles[s].is_some_and(|h| world.things.row(h).is_none()) {
-                self.unfile(s as u32);
+        // Those that came or went, where they are few: else every one.
+        let passed = self.thing_epoch.and_then(|e| world.things_since(e));
+        self.thing_epoch = Some(world.thing_epoch);
+        let (mut slots, mut rows): (Vec<u32>, Vec<usize>) = match passed {
+            Some(passed) => {
+                let (came, went): (Vec<_>, Vec<_>) = passed.into_iter().partition(|p| p.1);
+                let came = came.into_iter().map(|p| p.0).chain(self.unfiled.drain(..));
+                let rows = came.filter_map(|h| world.things.row(h)).collect();
+                (went.into_iter().map(|p| p.0.slot).collect(), rows)
+            }
+            None => (
+                (0..self.thing_handles.len() as u32).collect(),
+                (0..world.things.len()).collect(),
+            ),
+        };
+        self.unfiled.clear();
+        slots.sort_unstable();
+        rows.sort_unstable();
+        for s in slots {
+            let filed = self.thing_handle(s);
+            if filed.is_some_and(|h| world.things.row(h).is_none()) {
+                self.unfile(s);
                 delta.changed = true;
             }
         }
         let cs = self.cell_size;
         let mut registered = Vec::new();
-        for r in 0..world.things.len() {
+        for r in rows {
             let h = world.things.handle(r);
             let slot = h.slot;
-            if self.thing_handle(slot) == Some(h)
-                || world.things.props[r]
-                    .get("_cutscene_runtime")
-                    .is_some_and(Value::truthy)
-            {
+            if self.thing_handle(slot) == Some(h) {
+                continue;
+            }
+            let own = world.things.props[r].get("_cutscene_runtime");
+            if own.is_some_and(Value::truthy) {
+                self.unfiled.push(h);
                 continue;
             }
             let filed = Self::filing_of(world, r, persistent_types, cs);
@@ -946,6 +1031,20 @@ impl Cells {
         }
     }
 
+    /// Whether a player was put somewhere else since the last update, past
+    /// the cells beside theirs or where nothing is live yet, or there are
+    /// more or fewer of them. (One who only walked over an edge has the next
+    /// cells live already.)
+    pub fn put_elsewhere(&self, players: Players) -> bool {
+        let cell = |p: &[f64; 3]| cell_of_point(p[0], p[2], self.cell_size);
+        players.len() != self.player_cells.len()
+            || players.iter().zip(&self.player_cells).any(|(p, was)| {
+                let c = cell(p);
+                (c.0 - was.0).abs().max((c.1 - was.1).abs()) > 1
+                    || self.ids.contains_key(&c) && !self.active.contains(&c)
+            })
+    }
+
     /// Whether a player is in another cell than at the last update, or
     /// there are more or fewer of them.
     pub fn crossed(&self, players: Players) -> bool {
@@ -955,8 +1054,9 @@ impl Cells {
         !now.eq(self.player_cells.iter().copied())
     }
 
-    /// `_refile(uuid, thing, delta, px, pz, r2)`: one resident point
-    /// thing's filing moved to the cell it now stands in.
+    /// `_refile(uuid, thing, delta, px, pz, r2)`: one point thing's filing
+    /// moved to the cell it now stands in. One that was parked comes in
+    /// when that cell is active.
     fn refile(&mut self, world: &World, slot: u32, players: Players, delta: &mut Delta) {
         let cs = self.cell_size;
         let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
@@ -983,12 +1083,11 @@ impl Cells {
         // The destination's reference before the origin's is released, so
         // a thing crossing between two active cells never blinks out.
         if self.active.contains(&new_coord) {
-            let mut newly = Vec::new();
             Self::ref_up(
                 &[slot],
                 &mut self.thing_ref,
                 Some(&mut self.active_things),
-                &mut newly,
+                &mut delta.things_entering,
             );
         } else if self.in_reach(new_coord, players) {
             self.activate_cell(new_coord, delta);
@@ -1006,9 +1105,12 @@ impl Cells {
 
     /// `refile_things(things, player_pos)`: [`Cells::refile_moved_things`]
     /// for a list somebody else drew up (the physics bodies that crossed a
-    /// cell on a step). Only resident point things this index filed are
-    /// looked at; anything else (a global, a light, a parked thing, one
-    /// not filed) is skipped. Costs what moved.
+    /// cell on a step, what a save put elsewhere, what was moved while it
+    /// was parked). A global, and what is not filed, is skipped. Costs what
+    /// moved.
+    ///
+    /// Python skips a parked thing too: one that is put beside the player,
+    /// or walked there before the save, stays switched off.
     pub fn refile_things(
         &mut self,
         world: &World,
@@ -1018,12 +1120,18 @@ impl Cells {
     ) {
         delta.clear();
         for &h in things {
-            let slot = h.slot;
-            let filed = self.filing.get(slot as usize) == Some(&Filing::Point)
-                && self.thing_handle(slot) == Some(h)
-                && self.thing_ref[slot as usize] > 0;
-            if filed {
-                self.refile(world, slot, players, delta);
+            if self.thing_handle(h.slot) != Some(h) {
+                continue;
+            }
+            match self.filing[h.slot as usize] {
+                Filing::Point => self.refile(world, h.slot, players, delta),
+                Filing::Light => {
+                    // (A stand-in does not say how far: nobody changed it.)
+                    let row = world.things.row(h).filter(|&r| !world.things.is_away(r));
+                    let reach = row.map(|r| light_radius(world, r, self.cell_size));
+                    self.refile_light(world, h.slot, reach, players, delta);
+                }
+                Filing::Persistent | Filing::None => {}
             }
         }
     }
@@ -1034,7 +1142,6 @@ impl Cells {
     /// reaches. Costs what is resident.
     pub fn refile_moved_things(&mut self, world: &World, players: Players, delta: &mut Delta) {
         delta.clear();
-        let cs = self.cell_size;
         // `list(self._active_thing_ids)`: a snapshot, as the walk changes it.
         let resident: Vec<u32> = self.active_things.slots.clone();
         for slot in resident {
@@ -1042,56 +1149,83 @@ impl Cells {
         }
         let resident: Vec<u32> = self.active_lights.slots.clone();
         for slot in resident {
-            let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
-                continue;
-            };
-            let pos = world.things.pos[row];
-            let anchor = cell_of_point(pos.x, pos.z, cs);
-            let Some((old, old_anchor, radius)) = self.light_cells.get(&slot).cloned() else {
-                continue;
-            };
-            if anchor == old_anchor {
-                continue;
-            }
-            let new = self.light_coords(pos.x, pos.z, radius);
-            self.light_cells.insert(slot, (new.clone(), anchor, radius));
-            let gained: Vec<Cell> = new.iter().filter(|c| !old.contains(c)).copied().collect();
-            let lost: Vec<Cell> = old.iter().filter(|c| !new.contains(c)).copied().collect();
-            if gained.is_empty() && lost.is_empty() {
-                continue;
-            }
+            self.refile_light(world, slot, None, players, delta);
+        }
+    }
+
+    /// A light that stands in another cell, or whose `reach` (where it may
+    /// have changed) is further than it was filed for, filed in the cells it
+    /// reaches now. (Never for less: one that flickers would be filed again
+    /// and again. Python keeps the first radius for good, and one made larger
+    /// by I/O stays dark.)
+    fn refile_light(
+        &mut self,
+        world: &World,
+        slot: u32,
+        reach: Option<f64>,
+        players: Players,
+        delta: &mut Delta,
+    ) {
+        let cs = self.cell_size;
+        let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
+            return;
+        };
+        let pos = world.things.pos[row];
+        let anchor = cell_of_point(pos.x, pos.z, cs);
+        let Some(&(_, old_anchor, filed)) = self.light_cells.get(&slot) else {
+            return;
+        };
+        let radius = reach.map_or(filed, |r| filed.max(r));
+        if anchor == old_anchor && radius == filed {
+            return;
+        }
+        if radius > GLOBAL_LIGHT_CELLS * cs {
+            self.unfile(slot);
+            self.file(world, row, (Filing::Persistent, 0.0));
+            delta.lights_entering.push(slot);
             delta.changed = true;
-            for coord in gained {
-                let id = self.cell(coord) as usize;
-                self.cell_lights[id].push(slot);
-                if self.active.contains(&coord) {
-                    let mut newly = Vec::new();
-                    Self::ref_up(
-                        &[slot],
-                        &mut self.light_ref,
-                        Some(&mut self.active_lights),
-                        &mut newly,
-                    );
-                } else if self.in_reach(coord, players) {
-                    self.activate_cell(coord, delta);
-                    delta.entering_cells.push(coord);
+            return;
+        }
+        let new = self.light_coords(pos.x, pos.z, radius);
+        let (old, ..) = self
+            .light_cells
+            .insert(slot, (new.clone(), anchor, radius))
+            .expect("looked at above");
+        let gained: Vec<Cell> = new.iter().filter(|c| !old.contains(c)).copied().collect();
+        let lost: Vec<Cell> = old.iter().filter(|c| !new.contains(c)).copied().collect();
+        if gained.is_empty() && lost.is_empty() {
+            return;
+        }
+        delta.changed = true;
+        for coord in gained {
+            let id = self.cell(coord) as usize;
+            self.cell_lights[id].push(slot);
+            if self.active.contains(&coord) {
+                Self::ref_up(
+                    &[slot],
+                    &mut self.light_ref,
+                    Some(&mut self.active_lights),
+                    &mut delta.lights_entering,
+                );
+            } else if self.in_reach(coord, players) {
+                self.activate_cell(coord, delta);
+                delta.entering_cells.push(coord);
+            }
+        }
+        for coord in lost {
+            if let Some(&id) = self.ids.get(&coord) {
+                let list = &mut self.cell_lights[id as usize];
+                if let Some(i) = list.iter().position(|&s| s == slot) {
+                    list.remove(i);
                 }
             }
-            for coord in lost {
-                if let Some(&id) = self.ids.get(&coord) {
-                    let list = &mut self.cell_lights[id as usize];
-                    if let Some(i) = list.iter().position(|&s| s == slot) {
-                        list.remove(i);
-                    }
-                }
-                if self.active.contains(&coord) {
-                    Self::ref_down(
-                        &[slot],
-                        &mut self.light_ref,
-                        Some(&mut self.active_lights),
-                        &mut delta.lights_leaving,
-                    );
-                }
+            if self.active.contains(&coord) {
+                Self::ref_down(
+                    &[slot],
+                    &mut self.light_ref,
+                    Some(&mut self.active_lights),
+                    &mut delta.lights_leaving,
+                );
             }
         }
     }
@@ -1321,9 +1455,12 @@ pub struct Streaming {
     resized: bool,
     /// What is parked far away is on the disk ([`paging`]).
     pub(crate) paging: Option<paging::Paging>,
-    /// From [`plan`](Self::plan) to [`park`](Self::park): what is written
-    /// to the brushes and things between them.
+    /// Where the brush and the thing journal have been read to. From
+    /// [`plan`](Self::plan) to [`park`](Self::park): what is written between
+    /// them. In Play after that: what was moved without the streaming being
+    /// told ([`play`]).
     watch: Option<(Cursor, Cursor)>,
+    posed: Vec<Handle>,
     /// The things switched on since [`take_entered`](Self::take_entered)
     /// was last asked, while someone asks. Slots.
     entered: Option<Vec<u32>>,
@@ -1368,6 +1505,7 @@ impl Streaming {
             resized: false,
             paging: None,
             watch: None,
+            posed: Vec::new(),
             entered: None,
         };
         s.file(world, solver, players);
@@ -1463,6 +1601,25 @@ impl Streaming {
     /// Whether someone will ask ([`take_entered`](Self::take_entered)).
     pub(crate) fn note_entered(&mut self, on: bool) {
         self.entered = on.then(Vec::new);
+    }
+
+    /// [`Streaming::place`], for a brush too.
+    fn park_as_filed(&self, world: &mut World, o: ObjectRef) {
+        match o {
+            ObjectRef::Brush(h) => {
+                if self.cells.brush_handle(h.slot) == Some(h) {
+                    let live = self.cells.is_brush_active(h.slot);
+                    world.park_brushes(world.brushes.row(h), !live);
+                }
+            }
+            ObjectRef::Thing(h) => {
+                let row = world.things.row(h);
+                let filed = self.cells.thing_handle(h.slot) == Some(h);
+                if let Some(r) = row.filter(|_| filed) {
+                    self.place(world, r);
+                }
+            }
+        }
     }
 
     /// Park the thing in row `r` or bring it in, and give it its tier, as its
@@ -1589,9 +1746,73 @@ impl Streaming {
                 self.retier(world, players);
             }
             self.place_refiled(world, &moved);
+            self.may_go(&moved);
         }
         self.moved = moved;
         changed
+    }
+
+    /// Disk streaming is told of what was filed again while parked.
+    fn may_go(&mut self, moved: &Delta) {
+        if let Some(paging) = self.paging.as_mut() {
+            for &slot in &moved.things_refiled {
+                if let Some(h) = self.cells.thing_handle(slot) {
+                    paging.parked(&self.cells, ObjectRef::Thing(h));
+                }
+            }
+        }
+    }
+
+    /// The brushes of these slots moved, were made or taken away (`None`):
+    /// each is filed in the cells it is given, and parked or brought in as
+    /// they have it. Returns whether any filing changed.
+    fn refile_brushes(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        mut brushes: Vec<Refiled>,
+        players: Players,
+    ) -> bool {
+        if brushes.is_empty() {
+            return false;
+        }
+        // (In one order, whoever told of them first.)
+        brushes.sort_unstable_by_key(|b| b.0);
+        brushes.dedup_by_key(|b| b.0);
+        let mut delta = std::mem::take(&mut self.moved);
+        delta.clear();
+        for &(slot, now) in &brushes {
+            self.cells.refile_brush(slot, now, players, &mut delta);
+        }
+        let changed = delta.changed;
+        if changed {
+            self.apply(world, log, &delta);
+            if !delta.entering_cells.is_empty() {
+                self.retier(world, players);
+            }
+            // (One that is new was in no cell before, to be parked with.)
+            for (slot, _) in brushes {
+                if let Some(r) = world.brushes.slot_row(slot) {
+                    world.park_brushes([r], !self.cells.is_brush_active(slot));
+                }
+            }
+        }
+        self.moved = delta;
+        changed
+    }
+
+    /// The brush of a slot the journal names, by its record.
+    fn written_brush(&self, world: &World, solver: &dyn Solver, slot: u32) -> Refiled {
+        let now = world.brushes.slot_row(slot).map(|r| {
+            let rec = &world.brushes.records[r];
+            let range = match world.brushes.is_away(r) {
+                // (Nobody writes to one whose record is away.)
+                true => self.cells.brush_range[slot as usize],
+                false => brush_cell_range(rec, solver, self.cells.cell_size),
+            };
+            (world.brushes.handle(r), range)
+        });
+        (slot, now)
     }
 
     /// `_place_refiled(moved)`: a thing re-filed into a resident cell takes
@@ -1664,34 +1885,20 @@ impl Streaming {
         (brushes, things): (&[u32], &[u32]),
         players: Players,
     ) -> bool {
-        if !brushes.is_empty() {
-            let mut slots = brushes.to_vec();
-            slots.sort_unstable();
-            slots.dedup();
-            let mut delta = std::mem::take(&mut self.moved);
-            self.cells
-                .refile_brushes(world, solver, &slots, players, &mut delta);
-            self.apply(world, log, &delta);
-            if !delta.entering_cells.is_empty() {
-                self.retier(world, players);
-            }
-            self.moved = delta;
-            for s in slots {
-                if let Some(r) = world.brushes.slot_row(s) {
-                    let live = self.cells.is_brush_active(s);
-                    world.park_brushes([r], !live);
-                }
-            }
-        }
+        let any = !(brushes.is_empty() && things.is_empty());
+        let written = |&s: &u32| self.written_brush(world, solver, s);
+        let brushes: Vec<Refiled> = brushes.iter().map(written).collect();
+        self.refile_brushes(world, log, brushes, players);
         if !things.is_empty() {
             for &s in things {
                 if self.cells.thing_handle(s).is_some() {
                     self.cells.unfile(s);
                 }
             }
+            self.cells.thing_epoch = None;
             self.sync_all(world, log, players);
         }
-        !(brushes.is_empty() && things.is_empty())
+        any
     }
 
     /// `_sync_visual_horizon()`, `_sync_fit(fit)`: the radii and tiers from
@@ -1803,8 +2010,14 @@ impl Streaming {
         self.retier(world, players);
         self.place_refiled(world, &moved);
         let changed = synced || delta.changed || moved.changed;
+        // One that leaves may have been made to reach further while it was
+        // live, and reach the player still: it is asked now, and at no
+        // crossing before.
+        let gone = moved.lights_leaving.iter().chain(&delta.lights_leaving);
+        let gone: Vec<Handle> = gone.filter_map(|&s| self.cells.thing_handle(s)).collect();
         self.delta = delta;
         self.moved = moved;
+        self.refile_things(world, log, &gone, players);
         changed
     }
 }

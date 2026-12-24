@@ -22,6 +22,11 @@ fn root() -> std::path::PathBuf {
 /// clock whose relay far away works a door, a lamp and a barrel there, and
 /// monsters that walk among them.
 fn map(streams: bool) -> Value {
+    map_with(streams, &[])
+}
+
+/// [`map`] and these: kind, name, place and properties.
+fn map_with(streams: bool, more: &[(&str, &str, [f64; 3], &str)]) -> Value {
     let mut brushes = Vec::new();
     let mut things = Vec::new();
     let wire = |output: &str, target: &str, input: &str, delay: f64| {
@@ -118,6 +123,9 @@ fn map(streams: bool) -> Value {
             );
         }
     }
+    for (kind, name, at, props) in more {
+        thing(kind, name, *at, props, "");
+    }
     if streams {
         thing(
             "bigworldsettings",
@@ -157,14 +165,22 @@ struct Play {
 
 impl Play {
     fn new(doc: &Value) -> Play {
+        Play::new_in(doc, &root())
+    }
+
+    fn new_in(doc: &Value, root: &std::path::Path) -> Play {
         let mut world = load_world_doc(doc).unwrap();
-        let s = PlaySession::start_in(&mut world, &root()).unwrap();
+        let s = PlaySession::start_in(&mut world, root).unwrap();
         Play { world, s }
     }
 
     /// The one everything is there for from the start.
     fn whole(doc: &Value) -> Play {
-        let mut p = Play::new(doc);
+        Play::whole_in(doc, &root())
+    }
+
+    fn whole_in(doc: &Value, root: &std::path::Path) -> Play {
+        let mut p = Play::new_in(doc, root);
         p.s.make_everything(&mut p.world);
         assert_eq!(p.s.unmade(), (0, 0));
         p
@@ -350,12 +366,117 @@ fn a_teleport_finds_everything_there() {
     same_whole("at the end", &mut a, &mut b);
 }
 
+/// The streaming files what moves where it is now: put beside the player, a
+/// thing from far away comes in on that tick, and has its body.
+#[test]
+fn a_far_thing_put_beside_the_player_has_its_body() {
+    let doc = map(true);
+    let (mut a, mut b) = (Play::new(&doc), Play::whole(&doc));
+    for (i, name) in ["Body41_0", "Body38_0", "Body37_1"].iter().enumerate() {
+        let r = a.thing(name);
+        let h = a.world.things.handle(r);
+        assert!(a.s.props.is_waiting(h) && a.world.things.is_parked(r));
+        for p in [&mut a, &mut b] {
+            let to = [150.0, 40.0, 60.0 * i as f64];
+            p.s.place_thing(&mut p.world, h, to);
+        }
+        for t in 1..=40u64 {
+            a.step(&TickInput::default(), None);
+            b.step(&TickInput::default(), None);
+            assert!(!a.s.props.is_waiting(h) && a.s.props.things.contains(&h));
+            same(&format!("{name}, tick {t}"), &mut a, &mut b);
+        }
+    }
+    assert!(a.s.unmade().1 > 30, "and nothing else for it");
+    same_whole("at the end", &mut a, &mut b);
+}
+
+#[test]
+fn the_far_side_of_a_portal_is_made_as_the_player_arrives() {
+    let far = 9000.0;
+    let more = |to: &str| {
+        format!(
+            r#","portal_target":"{to}","width":200,"height":256,"rotation":[0,0,0],"active":true,"portal_direction":"both""#
+        )
+    };
+    let (there, back) = (more("Out"), more("In"));
+    let doc = map_with(
+        true,
+        &[
+            ("portal", "In", [0.0, 128.0, -100.0], &there),
+            ("portal", "Out", [far, 128.0, -100.0], &back),
+        ],
+    );
+    let (mut a, mut b) = (Play::new(&doc), Play::whole(&doc));
+    let mut arrived = 0;
+    for t in 1..=200u64 {
+        for p in [&mut a, &mut b] {
+            if arrived == 0 {
+                p.s.players.body.angle = (-90.0f64).to_radians();
+                p.s.players.body.velocity.z = -300.0;
+            }
+            p.step(&TickInput::default(), None);
+        }
+        same(&format!("tick {t}"), &mut a, &mut b);
+        let through = a.s.players.body.pos.x > 5000.0;
+        assert!(arrived == 0 || through);
+        arrived += u32::from(through);
+    }
+    assert!(arrived > 30, "{:?}", a.s.players.body.pos);
+    same_whole("at the end", &mut a, &mut b);
+}
+
+#[test]
+fn a_cutscene_s_camera_has_the_world_round_it_made() {
+    let dir = std::env::temp_dir().join(format!("fio-approach-film-{}", std::process::id()));
+    for d in ["cutscenes", "assets/models"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    for model in ["Oil_Drum.obj", "Tree low.obj", "ball.obj"] {
+        let file = std::path::Path::new("assets/models").join(model);
+        std::fs::copy(root().join(&file), dir.join(&file)).unwrap();
+    }
+    let key = |t: f64, x: f64| {
+        format!(r#"{{"time":{t:?},"pos":[{x:?},100,0],"yaw":0,"pitch":0,"fov":90}}"#)
+    };
+    let film = format!(
+        r#"{{"version":2,"name":"film","actors":[],"camera":[{},{}],"actor_tracks":{{}}}}"#,
+        key(0.0, 7000.0),
+        key(1.0, 13_000.0)
+    );
+    std::fs::write(dir.join("cutscenes/film.json"), film).unwrap();
+    let film = r#","cutscene_file":"cutscenes/film.json""#;
+    let doc = map_with(true, &[("logic_camera", "Cam", [0.0; 3], film)]);
+    let (mut a, mut b) = (Play::new_in(&doc, &dir), Play::whole_in(&doc, &dir));
+    let before = a.s.unmade();
+    for p in [&mut a, &mut b] {
+        p.s.fire_input(&mut p.world, "Cam", "Start", "");
+        assert!(p.s.cutscene.active());
+    }
+    for t in 1..=120u64 {
+        a.step(&TickInput::default(), None);
+        b.step(&TickInput::default(), None);
+        same(&format!("tick {t}"), &mut a, &mut b);
+        if t == 1 {
+            let now = a.s.unmade();
+            assert!(now.0 < before.0 && now.1 < before.1, "{before:?} {now:?}");
+        }
+    }
+    assert!(!a.s.cutscene.active());
+    let after = a.s.unmade();
+    assert!(after.1 < before.1 / 2, "{before:?} {after:?}");
+    same_whole("at the end", &mut a, &mut b);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn two_players_each_have_what_is_near_them() {
     let doc = map(true);
     let (mut a, mut b) = (Play::new(&doc), Play::whole(&doc));
     for p in [&mut a, &mut b] {
         p.s.add_player(&p.world).unwrap();
+        // (What was made for the one all at once is told of on this tick.)
+        p.step(&TickInput::default(), None);
     }
     let alone = a.s.unmade();
     for t in 1..=300u64 {
