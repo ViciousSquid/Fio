@@ -1,0 +1,21 @@
+--- 2026-12-24T07:13:38 ---
+thread 'main' panicked at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/io/stdio.rs:1166:9:
+failed printing to stdout: Broken pipe (os error 32)
+   0: fio_app::crash_log::install::{closure#0}
+   1: std::panicking::panic_with_hook
+   2: std::panicking::panic_handler::{closure#0}
+   3: std::sys::backtrace::__rust_end_short_backtrace::<std::panicking::panic_handler::{closure#0}, !>
+   4: __rustc::rust_begin_unwind
+   5: core::panicking::panic_fmt
+   6: std::io::stdio::_print
+   7: fio_app::main
+   8: std::sys::backtrace::__rust_begin_short_backtrace::<fn(), ()>
+   9: std::rt::lang_start::<()>::{closure#0}
+  10: std::rt::lang_start_internal
+  11: std::rt::lang_start::<()>
+  12: __libc_start_call_main
+             at ./csu/../sysdeps/nptl/libc_start_call_main.h:58:16
+  13: __libc_start_main_impl
+             at ./csu/../csu/libc-start.c:360:3
+  14: _start
+

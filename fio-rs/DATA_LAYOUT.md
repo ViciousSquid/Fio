@@ -90,7 +90,7 @@ The profile does not show a third such key on the maps that ship.
 
 ## What was changed
 
-Each was measured before and after. Numbers 1 to 9 and 11 to 13 leave play as it was to the
+Each was measured before and after. Numbers 1 to 9 and 11 to 17 leave play as it was to the
 last bit, on 1 and 8 workers; how that was shown, with two faults they brought
 to light put right on both sides, is in PERFORMANCE.md. Number 10 changes play
 on purpose.
@@ -150,6 +150,32 @@ on purpose.
     each frame of a third-person camera, read four keys of every monster's
     record. A row is read again when the record's revision has moved, and a
     hidden monster's is not read at all; places come from the World's column.
+14. **What a shot asks of a brush is in the grid's columns**
+    (`SpatialGrid::brushes_along`, `classify::shots`). Every pellet, every
+    projectile's tick and every look at a screen read every record of the map,
+    eight to ten keys each. The grid now names the brushes in the cells along
+    the line, in store order, with their boxes and a byte that says what they
+    stop. Records are read only of what the grid has no current row of: Soma's
+    bodies and brushes too large to file (`apart`), those to be filed when the
+    tick ends (`awaited`), and what its journal cursor has yet to drain
+    (`Journal::pending`).
+15. **Who came and went is kept** (`World::things_since`): the last 256, one
+    for each step of `thing_epoch`. The name index, the pick-ups, the monsters
+    listed for a shot or a blast, the portals, the screens, the Effects, the
+    streaming's cells and the wires a LogicGate counts take those few and look
+    at no other thing. Further behind than that, or after a thing was put in
+    between others, they look at all.
+16. **A brush hidden, shown or moved is put in its place in the grid**
+    (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
+    which entries were made anew. More than sixteen, or anything but a solid
+    that never moves, and all are filed as before.
+17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
+    mover of the map.
+
+Numbers 14 to 17 leave play as it was to the last bit. Each kept column and
+list has one writer, and is compared with one made from the records: in every
+debug build for 13 and 14, by `kept_lists.rs` in fio-sim, over random worlds,
+for 11 and 12.
 
 Two faults of the port showed on the way, because the accidental work had
 hidden them:
@@ -184,7 +210,8 @@ them.
 | `Span`, dirty ranges, retired spans | bookkeeping of the mirror | | |
 | `GpuPool` | the buffer drawn | `Pool::data` | dirty ranges |
 | `CasterPool` (CPU and GPU) | positions alone, for shadow maps | `Item::caster` | the caster's `Arc` |
-| The collision grid's boxes and planes | derived, by the simulation | the same record | its own journal cursor |
+| The collision grid's boxes and planes, and what each brush stops | derived, by the simulation | the same record | its own journal cursor |
+| The lists of things of a kind (names, pick-ups, monsters, screens, wires) | derived, by the simulation | the things' records | `World::things_since` |
 
 ### Where data is copied or transformed
 

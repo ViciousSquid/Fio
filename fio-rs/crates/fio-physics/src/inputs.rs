@@ -26,6 +26,11 @@ pub trait MoverRuntime {
     fn changed_since(&self, _seen: &mut [Seen; 2], _out: &mut Vec<Handle>) -> bool {
         false
     }
+    /// The brushes whose transforms have changed since `generation` was
+    /// this, some more than once. `None`: any may have.
+    fn moved_since(&self, _generation: u64) -> Option<Vec<Handle>> {
+        None
+    }
 }
 
 /// No mover has moved: every dynamic brush stands where it was authored.

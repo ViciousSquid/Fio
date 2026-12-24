@@ -571,6 +571,48 @@ Commands: `cargo test --release -p fio-diff --test trigger_scale -- --ignored
 --nocapture`; `whole_tick_cost` of `monster_scale`; for the shots' rows,
 `target_cost` in `fio-sim`, not timed yet.
 
+### Loops over the whole map in play (2026-12-24)
+
+Play looked at every brush, thing or monster of the map to act on a few. What
+is asked is now in the grid's dense columns, or in a kept list told who came
+and went; DATA_LAYOUT.md, numbers 14 to 17, says how.
+
+In the container, shared with other work while these were taken: read them for
+their size, not their last digit. Release build, link-time optimisation off, 16
+codegen units, before and after alike. Middle value, in microseconds. "Plain"
+is a made map of 6,000 brushes, 1,001 things and 800 monsters without Big
+World; "office" is `Office_1970s.json` with 800 monsters, 9,406 brushes and
+10,965 things.
+
+| | plain before | after | office before | after |
+|---|---:|---:|---:|---:|
+| a pellet's ray, 10,000 units | 713 | 4.6 | 1,672 | 20.8 |
+| a projectile's tick: is it in a wall? | 684 | 0.16 | 1,637 | 0.63 |
+| a projectile's tick: the first wall | 642 | 0.31 | 1,616 | 1.4 |
+| a screen aimed at: is anything between? | 657 | 1.7 | 1,644 | 6.1 |
+| the monsters listed, for a blast or a fire | 2.9 | 0.12 | 13.8 | 0.12 |
+| a thing went: the name index | 290 | 2.6 | 7,460 | 14.4 |
+| a brush hidden or shown: the grid | 1,623 | 59 | 2,785 | 122 |
+| a brush moved: the grid | 1,617 | 94 | 2,753 | 229 |
+| a thing came or went: portals linked | 42 | 0.13 | 753 | 0.18 |
+| a thing came or went: screens listed | 95 | 0.13 | 863 | 0.17 |
+| a thing came or went: a gate's inputs counted | 730 | 0.16 | 13,144 | 0.29 |
+| a thing came or went: pick-ups listed | 4.2 | 0.17 | 215 | 0.47 |
+| a quiet tick: pick-ups listed | 0.21 | 0.02 | 12.2 | 0.02 |
+| a thing came or went: the streaming's cells | 0.10 | 0.07 | 42 | 1.1 |
+| **a quiet tick** | 99 | 101 | 271 | 217 |
+| **a tick in which a thing comes or goes** | 1,229 | 765 | 7,898 | 1,861 |
+| **a tick with the shotgun fired** | 989 | 202 | 1,986 | 342 |
+| **a tick with the third gun fired** | 52,482 | 279 | 121,827 | 685 |
+| **a tick with 40 projectiles in the air** | 44,633 | 257 | 95,078 | 1,125 |
+
+The Effects' two lists gained nothing that matters: 3.6 → 1.3 and 28 → 25 on
+the plain map, 7.9 → 0.13 and 4.5 → 0.18 on the office map. Of a tick in which
+a thing comes or goes, most of what is left is the monsters listed again.
+
+`cargo test --release -p fio-sim --lib -- loop_cost --ignored --nocapture`;
+`LOOP_SPANS=1` adds what each stage took.
+
 ## Tried and dropped
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against
