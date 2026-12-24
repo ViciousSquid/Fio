@@ -310,9 +310,8 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
 4. **The AI's shadow copies.** Compared only for monsters written to (number 9
    above), but still kept. If the AI logged its writes as the props do, they
    could go: memory, and little time.
-5. **One parse of a model for drawing, bounds and collision.** An OBJ with mesh
-   collision is read three times at the first F5. This is loading, not layout,
-   but it is the largest repeated work found.
+5. **One parse of a model for drawing, bounds and collision.** Done
+   (`fio_sim::model_file`; THREADING.md, "One parse of a model").
 6. **The slot stash** above, if a map ever needs it.
 7. **`kind` as a small number.** Whole-map loops compare it as text. They run
    when things come and go, not each tick.

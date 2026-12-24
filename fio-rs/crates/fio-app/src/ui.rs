@@ -929,6 +929,13 @@ impl App {
         self.scene.models = models;
         self.scene.sky = sky;
         self.scene.looks = self.player_looks();
+        // The map's model collision, read ahead in the background
+        // (`warm_level_collision`): F5 finds it read. Before the
+        // scene asks for the models it draws: each is then parsed once.
+        fio_sim::model_cache::warm(
+            self.root.clone(),
+            fio_sim::model_cache::Want::of_world(&self.ed.world),
+        );
         self.ui.filtered_seen = None;
         self.sync_scene();
         if self.ui.settings.prefs.preload_assets {
@@ -947,12 +954,6 @@ impl App {
         self.cutscene_map_changed();
         self.nav_map_changed();
         self.scan_missing_files();
-        // The map's model collision, read ahead in the background
-        // (`warm_level_collision`): F5 finds it read.
-        fio_sim::model_cache::warm(
-            self.root.clone(),
-            fio_sim::model_cache::Want::of_world(&self.ed.world),
-        );
         // Its textures and thumbnails are new: the caches held to their size.
         self.prune_caches();
         // So are the pictures its lights take their colours from.

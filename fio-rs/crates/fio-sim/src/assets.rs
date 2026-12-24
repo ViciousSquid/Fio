@@ -118,7 +118,10 @@ fn open_archive(path: &Path, kind: Kind) -> Option<Archive> {
         ),
         None => {
             let mut zip = ZipArchive::new(reader).ok();
-            if zip.as_mut().is_some_and(|z| asset_archive::readable(z).is_err()) {
+            if zip
+                .as_mut()
+                .is_some_and(|z| asset_archive::readable(z).is_err())
+            {
                 zip = None;
             }
             let names = zip
@@ -172,6 +175,15 @@ pub enum Stamp {
         crc: u32,
         size: u64,
     },
+}
+
+impl Stamp {
+    /// The asset's size in bytes.
+    pub fn size(&self) -> u64 {
+        match self {
+            Stamp::File { size, .. } | Stamp::Member { size, .. } => *size,
+        }
+    }
 }
 
 /// The project's assets (`<root>/assets`).
@@ -233,7 +245,11 @@ impl Assets {
             return None;
         }
         let key = casefold(rel);
-        self.index().iter().enumerate().rev().find_map(|(i, a)| Some((i, a.names.member(rel, &key)?)))
+        self.index()
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, a)| Some((i, a.names.member(rel, &key)?)))
     }
 
     /// `asset_bytes(path)` for a project-relative path (forward slashes).

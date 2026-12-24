@@ -261,9 +261,68 @@ at a time), the entity index (8%) and waking floating bodies (5%). None of
 it reads a file. (A warm F5 measured slower on 4 work-pool threads than on
 1 here; looked into below: it was noise.)
 
-Not done: the drawing side (`fio-app/src/models.rs`) reads and parses the
-same model files again for the GPU. (Every `Assets` indexed the `.fiopak`
-archives again, 1-3 ms each: done since, see "Files" below.)
+Not done then: the drawing side (`fio-app/src/models.rs`) read and parsed the
+same model files again for the GPU (done since, see "One parse of a model"
+below), and every `Assets` indexed the `.fiopak` archives again, 1-3 ms each
+(done since, see "Files" below).
+
+## Done: one parse of a model (2026-12-24)
+
+The model cache kept what collision makes of a model, but made it from up to
+two readings of the file (one looked through for its bounds, one parsed for
+its triangles), and the renderer's loader read and parsed it once more. On
+Office_1970s, 236 model files: 202 opened and parsed twice, 33 three times.
+
+Now `fio_sim::model_file` opens and parses a file once. The renderer, bounds
+and collision hold the same parsed model (an `Arc`, never written after), and
+each makes of it, on the workers as before, what it keeps. OBJs have one
+parser for all three (`fio_physics::obj`), glTFs had one (`fio_format::gltf`).
+
+- **How long it is held.** Until its last reader lets go. The editor's
+  read-ahead and the renderer's loader run at once as a map opens, so a file
+  one has finished with is kept while the other is still to come to it:
+  until the read-ahead holds all its files, and until the renderer has every
+  model it asked for (`expect`, `all_taken`, `drawing_settled`; no timer).
+  Nothing is kept where there is no read-ahead.
+- **Bounds.** Of a file parsed whole they come with the parsing: the OBJ
+  parser notes the span bounds would find, or that it cannot tell (words
+  parted by unusual spaces, `1_0`), and then the text is looked through as
+  before. A file wanted for its bounds alone, that no one has open, is still
+  only looked through: a full parse would cost more.
+- **Loader.** An archive member is inflated on the pool, not in turn on the
+  loader's thread.
+- **glTF with its buffers in files beside it.** Collision reads these as
+  empty, the renderer reads them, so such a model is still parsed twice. No
+  shipped model is one.
+- **A difference.** Digits grouped by `_` in an OBJ (`1_0`) are now read by
+  the renderer as Python and collision read them; it had taken them for no
+  number.
+
+Tests: `fio_sim::model_file` (bounds bit for bit for thousands of damaged
+files, sharing, keeping and dropping), `fio-app/tests/models_once.rs` (a map
+opened and played: each file parsed once, none held after). By hand, against
+the build before: the 339 shipped models and 3,000 damaged ones give the same
+bits for bounds, triangles, simplified collision (the damaged ones) and drawn
+vertices, whoever reads first.
+
+Measured, release, a 4-core cloud container, nothing drawn, medians of 5
+(`models_once`'s ignored tests, Office_1970s; rows two to four are from
+the map being open to all 236 models being ready for the GPU):
+
+| | before | after |
+|---|---|---|
+| model files opened, inflated and parsed | 504 | 236 |
+| models ready to draw | 1,032 ms | 853 ms |
+| processor time, drawing and collision | 3.09 s | 2.41 s |
+| memory at the peak, over the map's own | +480 MB | +354 MB |
+| collision read ahead | 384 ms | 535 ms |
+| first F5 after it | 113 ms | 115 ms |
+| F5's reading with nothing read | 278 ms | 259 ms |
+| its files opened | 268 | 235 |
+
+The read-ahead takes longer because it now does part of the parsing the
+renderer needs; both together are done sooner. Most of the memory left is the
+5.5 million drawn vertices (199 MB) on their way to the GPU.
 
 ## Done: placed meshes kept between Play sessions (2026-12-21)
 

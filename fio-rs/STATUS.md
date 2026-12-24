@@ -19,6 +19,10 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**One parse of a model (2026-12-24):** a model file is opened and parsed once for drawing, bounds and collision
+(`fio_sim::model_file`, `fio_physics::obj`), not two or three times. Office_1970s' models are ready sooner, for less
+memory; every bound, triangle and drawn vertex is the same bits. THREADING.md has the numbers.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,

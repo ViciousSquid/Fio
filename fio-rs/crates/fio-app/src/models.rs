@@ -7,7 +7,8 @@
 //!
 //! * **Models** ([`ModelCache`]): a recipe's `model_path` is read, parsed
 //!   and laid out on a loader thread (its files read in turn, parsed on the
-//!   background pool), once per path for the session, as
+//!   background pool, once for this and for collision:
+//!   `fio_sim::model_file`), once per path for the session, as
 //!   `ResourcesMixin.load_model` caches them (OBJ by `model_obj`, glTF by
 //!   `model_glb`); the GPU copy is made once
 //!   (`passes/models.rs`), and the CPU vertices dropped with it.
@@ -31,6 +32,7 @@ use std::sync::mpsc;
 
 use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, ENT_MONSTER, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
+use fio_sim::model_file::{self, Model as Model3d, Parsed, Reader, Reading};
 
 use crate::model_glb;
 use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
@@ -198,7 +200,8 @@ impl ModelCache {
     /// As `Textures::forget`: read again when next asked for.
     pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
         let models = &self.models;
-        self.ids.retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
+        self.ids
+            .retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
     }
 
     /// Take the models that finished; whether any did.
@@ -262,14 +265,20 @@ impl ModelCache {
     /// As `Textures::progress`.
     pub fn progress(&self) -> Option<(usize, usize, &str)> {
         let come = self.asked - self.loading.min(self.asked);
-        let name = self.ids.iter().find(|(_, id)| come > 0 && **id == self.last);
-        self.loading().then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
+        let name = self
+            .ids
+            .iter()
+            .find(|(_, id)| come > 0 && **id == self.last);
+        self.loading()
+            .then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
     }
 
     /// Every model read: its path and, unless it has too much of one, its
     /// wireframe.
     pub fn paths(&self) -> impl Iterator<Item = (&str, Option<&std::sync::Arc<Wire>>)> {
-        self.ids.iter().map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
+        self.ids
+            .iter()
+            .map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
     }
 
     fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
@@ -305,39 +314,34 @@ impl Drop for ModelCache {
 /// What the loader sends back: the model, and its edges.
 type Loaded = (u32, Option<Mesh>, Option<std::sync::Arc<Wire>>);
 
-/// A model read on the loader thread, before its mesh is laid out.
-enum Staged {
-    /// An OBJ: its file, parsed text, materials and their textures.
-    Obj(
-        model_obj::ObjData,
-        Vec<(String, model_obj::MtlMaterial)>,
-        Vec<Option<TexRef>>,
-    ),
-    /// A glTF: parsed (its buffers read), its materials' textures resolved.
-    Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
+/// What a model's materials are drawn with, read on the loader thread.
+enum Looks {
+    /// An OBJ's materials and their textures.
+    Obj(Vec<(String, model_obj::MtlMaterial)>, Vec<Option<TexRef>>),
+    /// A glTF's materials' textures; the model itself where it was read
+    /// again, with the files beside it.
+    Gltf(Vec<Option<TexRef>>, Option<fio_format::gltf::Gltf>),
 }
 
-/// The loader thread: takes the paths asked for in batches; reads each
-/// model's files in turn (the archives are indexed once, here), parses and
-/// lays out the batch on the background pool. A glTF is parsed as it is
-/// read (the buffers and images it names are read beside it); an OBJ's
-/// text is parsed on the pool, then its material library read.
+/// The loader thread: takes the paths asked for in batches; opens each
+/// model's file in turn (the archives are indexed once, here), then inflates
+/// and parses the batch on the background pool, reads what the models name
+/// (material libraries, textures, a glTF's buffers beside it) in turn, and
+/// lays them out on the pool. The files are read through
+/// [`fio_sim::model_file`]: collision's read-ahead of the same map finds
+/// them parsed, or this does.
 fn loader(
     root: std::path::PathBuf,
     jobs: mpsc::Receiver<(u32, String)>,
     done: mpsc::Sender<Loaded>,
     missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
-    enum Read {
-        Obj(String, String),
-        Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
-    }
     let mut assets = fio_sim::assets::Assets::new(&root);
     while let Ok(first) = jobs.recv() {
         let mut batch = vec![first];
         batch.extend(jobs.try_iter());
-        // The files, read in turn.
-        let read: Vec<(u32, Option<Read>)> = batch
+        // The files, opened in turn.
+        let read: Vec<(u32, Option<(String, Reading)>)> = batch
             .into_iter()
             .map(|(id, path)| {
                 let file = model_obj::model_file(&mut assets, &root, &path);
@@ -347,77 +351,43 @@ fn loader(
                         .unwrap_or_else(|e| e.into_inner())
                         .push(path.clone());
                 }
-                let read = file.and_then(|f| {
-                    let bytes = assets.bytes(&f)?;
-                    if model_glb::is_gltf(&f) {
-                        let g = model_glb::parse(&mut assets, &f, &bytes)?;
-                        let tex = model_glb::textures(&mut assets, &f, &g);
-                        return Some(Read::Gltf(g, tex));
-                    }
-                    (bytes.len() <= model_obj::MAX_OBJ_FILE_BYTES).then_some(())?;
-                    Some(Read::Obj(f, String::from_utf8(bytes).ok()?))
+                let held = file.and_then(|f| {
+                    let held = model_file::open(&mut assets, &f, Reader::Drawing)?;
+                    // (A glTF's size is its parser's to refuse.)
+                    let small = model_glb::is_gltf(&f)
+                        || held.stamp().size() <= model_obj::MAX_OBJ_FILE_BYTES as u64;
+                    small.then_some((f, held))
                 });
-                (id, read)
+                if let Some((_, held)) = &held {
+                    held.read(&mut assets);
+                }
+                (id, held)
             })
             .collect();
-        // The OBJ text parsed on every core.
+        // Parsed on every core.
         let parsed = fio_par::background(|| {
-            fio_par::map_owned(read, 1, |(id, read)| {
-                let parsed = read.and_then(|r| match r {
-                    Read::Obj(file, text) => Some(Ok((file, model_obj::parse_obj(&text)?))),
-                    Read::Gltf(g, tex) => Some(Err((g, tex))),
-                });
-                (id, parsed)
+            fio_par::map_owned(read, 1, |(id, held)| {
+                if let Some((_, held)) = &held {
+                    fio_sim::model_cache::note_bounds(held);
+                }
+                (id, held)
             })
         });
-        // The OBJ material libraries and textures, read in turn.
-        let staged: Vec<(u32, Option<Staged>)> = parsed
+        // What they are drawn with, read in turn.
+        let staged: Vec<(u32, Option<(Reading, Looks)>)> = parsed
             .into_iter()
-            .map(|(id, parsed)| {
-                let staged = parsed.map(|p| match p {
-                    Err((g, tex)) => Staged::Gltf(g, tex),
-                    Ok((file, d)) => {
-                        let materials = model_obj::load_materials(&mut assets, &file, &d);
-                        let refs: Vec<Option<TexRef>> = materials
-                            .iter()
-                            .map(|(_, m)| {
-                                m.texture
-                                    .as_deref()
-                                    .map(|t| model_obj::resolve_texture(&mut assets, &m.mtl_dir, t))
-                            })
-                            .collect();
-                        Staged::Obj(d, materials, refs)
-                    }
+            .map(|(id, held)| {
+                let staged = held.and_then(|(file, held)| {
+                    let looks = looks(&mut assets, &file, held.parsed())?;
+                    Some((held, looks))
                 });
                 (id, staged)
             })
             .collect();
-        // Laid out on every core.
+        // Laid out on every core, each parsed file let go of as it is.
         let meshes = fio_par::background(|| {
             fio_par::map_owned(staged, 1, |(id, staged)| {
-                let mesh = staged.and_then(|staged| {
-                    let mesh = match staged {
-                        Staged::Gltf(g, tex) => model_glb::build_mesh(&g, &tex),
-                        Staged::Obj(d, materials, refs) => {
-                            model_obj::build_mesh(&d, &materials, |dir, name| {
-                                materials
-                                    .iter()
-                                    .zip(&refs)
-                                    .find_map(|((_, m), r)| {
-                                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name))
-                                            .then(|| r.clone())
-                                    })
-                                    .flatten()
-                                    .unwrap_or(TexRef {
-                                        direct: None,
-                                        name: name.to_string(),
-                                        embedded: None,
-                                    })
-                            })
-                        }
-                    };
-                    (!mesh.vertices.is_empty()).then_some(mesh)
-                });
+                let mesh = staged.and_then(|(held, looks)| lay_out(held.parsed(), looks));
                 let wire = mesh.as_ref().and_then(Wire::of).map(std::sync::Arc::new);
                 (id, mesh, wire)
             })
@@ -428,6 +398,63 @@ fn loader(
             }
         }
     }
+}
+
+/// Read what the model at `file` is drawn with; None for one not drawn.
+fn looks(assets: &mut fio_sim::assets::Assets, file: &str, parsed: &Parsed) -> Option<Looks> {
+    match parsed.model.as_ref()? {
+        Model3d::Obj(d) => {
+            if d.too_many_materials {
+                return None;
+            }
+            let materials = model_obj::load_materials(assets, file, d);
+            let refs = materials
+                .iter()
+                .map(|(_, m)| {
+                    let name = m.texture.as_deref()?;
+                    Some(model_obj::resolve_texture(assets, &m.mtl_dir, name))
+                })
+                .collect();
+            Some(Looks::Obj(materials, refs))
+        }
+        Model3d::Gltf { model, beside } => {
+            let whole = if *beside {
+                let bytes = assets.bytes(file)?;
+                Some(model_glb::parse(assets, file, &bytes)?)
+            } else {
+                None
+            };
+            let textures = model_glb::textures(assets, file, whole.as_ref().unwrap_or(model));
+            Some(Looks::Gltf(textures, whole))
+        }
+    }
+}
+
+/// The model's vertices and draw groups; None when it draws nothing.
+fn lay_out(parsed: &Parsed, looks: Looks) -> Option<Mesh> {
+    let mesh = match (parsed.model.as_ref()?, looks) {
+        (Model3d::Gltf { model, .. }, Looks::Gltf(textures, whole)) => {
+            model_glb::build_mesh(whole.as_ref().unwrap_or(model), &textures)
+        }
+        (Model3d::Obj(d), Looks::Obj(materials, refs)) => {
+            model_obj::build_mesh(d, &materials, |dir, name| {
+                materials
+                    .iter()
+                    .zip(&refs)
+                    .find_map(|((_, m), r)| {
+                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name)).then(|| r.clone())
+                    })
+                    .flatten()
+                    .unwrap_or(TexRef {
+                        direct: None,
+                        name: name.to_string(),
+                        embedded: None,
+                    })
+            })
+        }
+        _ => return None,
+    };
+    (!mesh.vertices.is_empty()).then_some(mesh)
 }
 
 /// [`AssetSource`] for loads made on this thread (tests, tools).
@@ -564,7 +591,9 @@ impl Models {
 
     /// The model a recipe draws (`EntityTable::model_recipe_id`).
     pub fn model_of(&self, recipe: i32) -> Option<u32> {
-        self.recipe_model.get(usize::try_from(recipe).ok()?).copied()
+        self.recipe_model
+            .get(usize::try_from(recipe).ok()?)
+            .copied()
     }
 
     /// Bring the runs and instances up to date with `table` (Play or Edit)
@@ -604,6 +633,10 @@ impl Models {
             self.cache.wait();
         }
         self.cache.poll();
+        if !self.cache.loading() {
+            // Every model of this map is here: none is kept for it.
+            model_file::drawing_settled();
+        }
         let cache_version = self.cache.version;
         let replan = match self.seen {
             Some((_, p, c, picked)) => p != play || c != cache_version || picked != picked_slot,
