@@ -2801,10 +2801,7 @@ pub const PLAYER_START: &[Field] = &[
                 label: "Radiosity",
                 default: false,
                 invert: false,
-                tip: "Sky light takes up the colour of the surfaces it meets and goes on from them. It shows in the Advanced \
-                      renderer, under a sky.\n\
-                      On when the map is loaded, with as many bounces as were last chosen with the console command \
-                      radiosity, or 1.",
+                tip: "Bounce lighting from the sky",
             },
         ],
     },
