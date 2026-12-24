@@ -215,7 +215,12 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   the player are activated; objects spanning several cells are reference
   counted. Afterwards a tick costs one cell comparison until the player
   crosses a cell border; a crossing costs the cells entering and leaving the
-  radius and the objects in them. Every write goes through the session's
+  radius and the objects in them. What is parked at the start is not set up
+  either (`fio-sim/src/approach.rs`): physics bodies, and the collision of
+  scenery that is made from its model's file, wait in lists by cell and are
+  made as a player comes near, a few a tick, before their cell is switched on.
+  Which are made in a tick follows from where the players are, never from
+  time taken. Every write goes through the session's
   `WriteLog` (so Stop restores the authored map) and `World::commit_brush` /
   `commit_thing` (so the published tables and the collision grid see it).
   Each resident thing carries its cell's tier (`_sim_tier`: near, active,
