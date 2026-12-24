@@ -37,11 +37,14 @@
 //! `--frames` run, one tick a frame) has no part of a tick to blend by:
 //! everything is drawn as the tick left it, as it always was.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use fio_geometry::placement::Runtime;
 use fio_math::det;
 use fio_physics::rigid::{self, qmul, Quat, UNTURNED};
 use fio_physics::MoverRuntime;
 use fio_prof::tally;
+use fio_world::change_log::ChangeLog;
 use fio_world::fasthash::FastMap;
 use fio_world::journal::{Cursor, Drained, MOVED, VISIBILITY};
 use fio_world::spatial::{TIER_DORMANT, TIER_NEAR};
@@ -225,6 +228,12 @@ struct Moving {
     to: Runtime,
 }
 
+/// How many of [`Motion::generation`]'s lowest bits say how far the
+/// simulation has gone on since the last [`Motion::place`].
+const AHEAD: u32 = 8;
+/// The first version of each session's log: none is a place in another's.
+static SESSIONS: AtomicU64 = AtomicU64::new(1);
+
 /// What is known of the thing in a slot.
 #[derive(Clone, Copy, Debug)]
 struct Slot {
@@ -314,10 +323,16 @@ pub struct Motion {
     /// The part of a tick everything is drawn at; `None`: as the tick left it.
     part: Option<f64>,
     drawn: Vec<Drawn>,
-    /// Moves when a brush may be drawn elsewhere than before.
-    generation: u64,
-    /// The tick and the part last placed at, and whether a brush was moving.
-    placed: (u64, Option<u64>, bool),
+    /// The brushes drawn away from where the tick left them, and where; and
+    /// scratch for the same.
+    between: FastMap<Handle, Runtime>,
+    last: FastMap<Handle, Runtime>,
+    /// The brushes drawn elsewhere than the frame before: what
+    /// [`DrawnRuntime`] tells its readers of.
+    elsewhere: ChangeLog<Handle>,
+    /// The generations of the mover table and of the physics brushes' poses
+    /// that is up to.
+    placed: (u64, u64),
 }
 
 impl Motion {
@@ -332,7 +347,8 @@ impl Motion {
         self.eyes = [None; MAX_PLAYERS];
         self.owed = [[0.0; 3]; MAX_PLAYERS];
         self.part = None;
-        self.generation += 1;
+        self.between.clear();
+        self.elsewhere.all();
     }
 
     pub(crate) fn detach(&mut self, world: &mut World) {
@@ -935,20 +951,53 @@ impl Motion {
     // -- a frame ---------------------------------------------------------------
 
     /// `eyes`: the players' as drawn this frame.
-    fn place(&mut self, world: &World, eyes: &[Option<Eye>; MAX_PLAYERS]) {
-        let bodies = !self.brush_rows.is_empty();
-        let brushes = bodies || !self.movers.is_empty();
-        let now = (self.tick, self.part.map(f64::to_bits), brushes);
-        // (One that has just stopped is drawn elsewhere than a frame ago.)
-        if now != self.placed && (brushes || self.placed.2) {
-            self.generation += 1;
+    fn place(
+        &mut self,
+        world: &World,
+        eyes: &[Option<Eye>; MAX_PLAYERS],
+        (movers, bodies): (&MoverTable, &BrushPoses),
+    ) {
+        std::mem::swap(&mut self.between, &mut self.last);
+        self.between.clear();
+        self.place_rows(world, eyes);
+        if self.elsewhere.version() >> 36 == 0 {
+            let session = SESSIONS.fetch_add(1, Ordering::Relaxed);
+            self.elsewhere.count_from(session << 36);
         }
-        self.placed = now;
+        // What the ticks since moved and is drawn where they left it; what is
+        // drawn elsewhere between them than it was; and what has come to rest.
+        let was = std::mem::replace(&mut self.placed, (movers.generation(), bodies.generation()));
+        let ticks = [
+            movers.moved_since(was.0),
+            bodies.moved_since(was.1).map(<[_]>::to_vec),
+        ];
+        for moved in ticks {
+            match moved {
+                None => self.elsewhere.all(),
+                Some(moved) => {
+                    for h in moved {
+                        if !self.between.contains_key(&h) {
+                            self.elsewhere.note(h);
+                        }
+                    }
+                }
+            }
+        }
+        for (h, at) in &self.between {
+            if self.last.remove(h) != Some(*at) {
+                self.elsewhere.note(*h);
+            }
+        }
+        self.last.drain().for_each(|(h, _)| self.elsewhere.note(h));
+        self.elsewhere.trim(0);
+    }
+
+    fn place_rows(&mut self, world: &World, eyes: &[Option<Eye>; MAX_PLAYERS]) {
         self.drawn.clear();
         let Some(u) = self.part else { return };
-        if bodies && self.held.iter().any(Option::is_some) {
-            // The look moves with every frame.
-            self.generation += 1;
+        for m in &self.movers {
+            let at = runtime_between(&m.from, &m.to, u);
+            self.between.insert(m.brush, at);
         }
         for i in 0..self.rows.len() {
             let r = self.rows[i];
@@ -964,6 +1013,16 @@ impl Motion {
                     Some(at) => shift = sub(p.at, at),
                     None => p.at = now.unwrap_or(p.at),
                 }
+            }
+            if let ObjectRef::Brush(h) = r.who {
+                let [x, y, z, a, b, c, angle] = fio_physics::soma::Soma::transform(p.at, p.q);
+                let (centre, axis) = ([x, y, z], [a, b, c]);
+                let at = Runtime {
+                    centre,
+                    axis,
+                    angle,
+                };
+                self.between.insert(h, at);
             }
             self.drawn.push(Drawn {
                 at: p.at,
@@ -1020,30 +1079,12 @@ impl Motion {
     }
 
     fn brush(&self, h: Handle, now: Runtime) -> Runtime {
-        let Some(u) = self.part else { return now };
-        if let Some(&i) = self.mover_rows.get(&h) {
-            let m = &self.movers[i as usize];
-            return if m.to == now {
-                runtime_between(&m.from, &m.to, u)
-            } else {
-                now
-            };
+        // (A mover something put elsewhere since is there.)
+        let row = self.mover_rows.get(&h).map(|&i| &self.movers[i as usize]);
+        if row.is_some_and(|m| m.to != now) {
+            return now;
         }
-        match self
-            .brush_rows
-            .get(&h)
-            .and_then(|&i| self.drawn.get(i as usize))
-        {
-            Some(d) => {
-                let t = fio_physics::soma::Soma::transform(d.at, d.q);
-                Runtime {
-                    centre: [t[0], t[1], t[2]],
-                    axis: [t[3], t[4], t[5]],
-                    angle: t[6],
-                }
-            }
-            None => now,
-        }
+        self.between.get(&h).copied().unwrap_or(now)
     }
 }
 
@@ -1149,6 +1190,16 @@ pub struct DrawnRuntime<'a> {
     motion: &'a Motion,
 }
 
+impl DrawnRuntime<'_> {
+    /// How many changes the simulation has made since the last
+    /// [`PlaySession::place_things`].
+    fn ahead(&self) -> u64 {
+        let (movers, bodies) = self.motion.placed;
+        let more = self.movers.generation().wrapping_sub(movers);
+        more.wrapping_add(self.bodies.generation().wrapping_sub(bodies))
+    }
+}
+
 impl MoverRuntime for DrawnRuntime<'_> {
     fn runtime(&self, brush: Handle) -> Option<Runtime> {
         let now = self
@@ -1166,12 +1217,18 @@ impl MoverRuntime for DrawnRuntime<'_> {
         }
     }
     fn generation(&self) -> u64 {
-        // (Each only grows.)
-        let sim = self
-            .movers
-            .generation()
-            .wrapping_add(self.bodies.generation);
-        sim.wrapping_add(self.motion.generation)
+        // The log's version, and whether the simulation has gone on since.
+        let ahead = self.ahead();
+        let ahead = if ahead == 0 { 0 } else { ahead % 255 + 1 };
+        self.motion.elsewhere.version() << AHEAD | ahead
+    }
+    /// Those drawn elsewhere since.
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        if self.ahead() != 0 {
+            return None;
+        }
+        let moved = self.motion.elsewhere.since(generation >> AHEAD)?;
+        Some(moved.to_vec())
     }
 }
 
@@ -1195,7 +1252,8 @@ impl PlaySession {
                 *eye = Some(self.render_eye_of(place));
             }
         }
-        self.motion.place(world, &eyes);
+        let sim = (&self.gameplay.state.movers, &self.props.brush_poses);
+        self.motion.place(world, &eyes, sim);
     }
 
     /// Where Play's dynamic brushes are drawn this frame.

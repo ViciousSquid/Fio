@@ -101,7 +101,7 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
             .rows
             .first()
             .map_or(f64::NAN, |r| f64::from(r[1]));
-        let light = scene.lights[lamp.slot as usize].unwrap();
+        let light = scene.lights.get(lamp.slot).unwrap().row;
         let shot = scene
             .sprites
             .play
@@ -169,7 +169,7 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
     );
     let at = |h| w.things.pos[w.things.row(h).unwrap()].y;
     assert_eq!(
-        f64::from(scene.lights[lamp.slot as usize].unwrap()[1]),
+        f64::from(scene.lights.get(lamp.slot).unwrap().row[1]),
         f64::from(at(lamp) as f32)
     );
     assert_eq!(scene.placed.rows[0].model[13], at(mark) as f32);

@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_sim::gui::{self, ElementView, FaceFrame};
 use fio_sim::gui_edit;
 use fio_sim::gui_models::{self, ModelScreens};
@@ -217,10 +218,8 @@ pub struct GuiScreens {
     thing_cursor: Option<Cursor>,
     /// Whether the faces were derived for Play (bare model screens dark).
     play: bool,
-    /// The Play movers' generation the brush faces were placed for.
-    moved: Option<u64>,
-    /// Where each brush carrier was placed last.
-    drawn_at: HashMap<u32, Option<fio_geometry::placement::Runtime>>,
+    /// How far the brush faces have followed Play's movers.
+    moved: Following,
     solver: fio_geometry::brush::GeoCache,
     assets: fio_sim::assets::Assets,
     models: ModelScreens,
@@ -284,8 +283,7 @@ impl GuiScreens {
             brush_cursor: None,
             thing_cursor: None,
             play: false,
-            moved: None,
-            drawn_at: HashMap::new(),
+            moved: Following::default(),
             solver: Default::default(),
             assets: fio_sim::assets::Assets::new(root),
             models: ModelScreens::default(),
@@ -525,17 +523,13 @@ impl GuiScreens {
         let mut touched: Vec<Slot> = std::mem::take(&mut self.posed);
         // Play moved a brush: a carrier that is drawn elsewhere now is placed
         // again (a lift's panel is drawn on its face where the lift is).
-        let moved = runtime.map(|r| r.generation());
-        if moved != self.moved {
-            self.moved = moved;
-            for s in self.carriers.keys() {
-                let &Slot::Brush(slot) = s else { continue };
-                let row = world.brushes.slot_row(slot);
-                let now = row.and_then(|r| runtime?.runtime(world.brushes.handle(r)));
-                if self.drawn_at.insert(slot, now) != Some(now) {
-                    touched.push(*s);
-                }
+        let brushes = |s: &Slot| matches!(s, Slot::Brush(_));
+        match self.moved.look(runtime) {
+            Moved::These(moved) => {
+                let slots = moved.iter().map(|h| Slot::Brush(h.slot));
+                touched.extend(slots.filter(|s| self.carriers.contains_key(s)));
             }
+            Moved::Any => touched.extend(self.carriers.keys().filter(|s| brushes(s))),
         }
         // (These screens outlive a map: the cursor of the last one's World
         // is none on this one, which would answer "everything" for ever.)
@@ -575,7 +569,6 @@ impl GuiScreens {
         };
         if full {
             self.poses_seen = None;
-            self.drawn_at.clear();
             self.carriers.clear();
             let slots: Vec<Slot> = (0..world.brushes.len())
                 .map(|r| Slot::Brush(world.brushes.handle(r).slot))

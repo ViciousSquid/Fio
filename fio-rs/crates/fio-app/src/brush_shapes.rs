@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use fio_geometry::{brush, faces, kinds};
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{Handle, World};
@@ -204,6 +205,10 @@ pub struct Shapes {
     /// transform carries them from.
     dynamic: BTreeMap<u32, (Shape, [f64; 3])>,
     posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
+    /// Those of them made anew since the last [`Shapes::pose`], and how far
+    /// that has followed what moves.
+    due: Vec<u32>,
+    moved: Following,
 }
 
 impl Shapes {
@@ -246,6 +251,7 @@ impl Shapes {
                         &brush::Solve,
                     );
                     self.dynamic.insert(slot, (s.clone(), [b[0], b[1], b[2]]));
+                    self.due.push(slot);
                 }
                 _ => {
                     self.dynamic.remove(&slot);
@@ -282,7 +288,15 @@ impl Shapes {
     /// editing, which puts them back).
     pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) {
         let mut changed = false;
-        for (&slot, (authored, home)) in &self.dynamic {
+        let mut slots = std::mem::take(&mut self.due);
+        match self.moved.look(runtime) {
+            Moved::These(moved) => slots.extend(moved.iter().map(|h| h.slot)),
+            Moved::Any => slots.extend(self.dynamic.keys()),
+        }
+        for slot in slots {
+            let Some((authored, home)) = self.dynamic.get(&slot) else {
+                continue;
+            };
             let rt = runtime
                 .filter(|_| world.brushes.row(authored.handle).is_some())
                 .and_then(|r| r.runtime(authored.handle));

@@ -9,7 +9,7 @@
 //! changes. A decal with words has a layer of its own: its image with the
 //! words drawn over it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
@@ -94,6 +94,9 @@ pub struct PlacedDecals {
     /// By the entity's slot; `None`: a decal that is not drawn (hidden, no
     /// size, an image that is not there).
     entries: BTreeMap<u32, (Handle, Option<Entry>)>,
+    /// Those drawn as selected, and the selection's version they are of.
+    picked: BTreeSet<u32>,
+    selection_seen: Option<(u64, bool)>,
     changes: Vec<u32>,
     full: bool,
     play: Option<bool>,
@@ -106,12 +109,14 @@ pub struct PlacedDecals {
     drawn: HashMap<(Layer, u32), Pixels>,
     keys: Vec<Layer>,
 
-    /// The rows, by [`Paint`], in the map's order within each.
+    /// The rows, by [`Paint`], in the map's order within each; where each
+    /// entity's is; and those written since the renderer took them.
     pub rows: Vec<Row>,
-    /// The slot of the decal each row is of, and the rows drawn elsewhere
-    /// than their decal is ([`PlacedDecals::place`]).
-    of: Vec<u32>,
-    placed: Vec<usize>,
+    at: HashMap<u32, usize>,
+    changed: Option<std::ops::Range<usize>>,
+    /// The slots of those drawn elsewhere than they are
+    /// ([`PlacedDecals::place`]).
+    placed: BTreeSet<u32>,
     /// How many rows of each [`Paint`].
     pub counts: [u32; 3],
     pub version: u64,
@@ -119,7 +124,7 @@ pub struct PlacedDecals {
     pub side: u32,
     pub layers: Vec<Arc<Vec<u8>>>,
     pub layers_version: u64,
-    /// Rows made by the last sync (0 on an idle frame).
+    /// Rows looked at by the last sync (0 on an idle frame).
     pub rows_made: usize,
     /// The console's `decalfade`: how far the wet ones reflect.
     pub fade: Option<f32>,
@@ -199,13 +204,19 @@ impl PlacedDecals {
         }
     }
 
+    /// The rows written since the last call.
+    pub fn take_changed(&mut self) -> std::ops::Range<usize> {
+        self.changed.take().unwrap_or(0..0)
+    }
+
     /// Bring the rows and layers up to date. A selected decal is tinted
-    /// while editing (`show_selection`).
+    /// while editing (`show_selection`); `selection`: what is selected, with
+    /// its version.
     pub fn sync(
         &mut self,
         world: &World,
         play: bool,
-        selected: impl Fn(ObjectRef) -> bool,
+        (selection, version): (&HashSet<ObjectRef>, u64),
         shown: impl Fn(ObjectRef) -> bool,
         textures: Option<&mut Textures>,
     ) {
@@ -217,6 +228,7 @@ impl PlacedDecals {
         let Some(textures) = textures else { return };
         let mut touched: Vec<u32> = if full {
             self.entries.clear();
+            self.picked.clear();
             world
                 .things
                 .of_kind(Kind::Decal)
@@ -225,13 +237,15 @@ impl PlacedDecals {
         } else {
             changes
         };
-        // The selection's tint: a handful of decals looked up.
-        for (slot, (h, e)) in &self.entries {
-            if let Some(e) = e {
-                if e.picked != (!play && selected(ObjectRef::Thing(*h))) {
-                    touched.push(*slot);
-                }
-            }
+        // The selection's tint, where that changed.
+        let selected = |o: ObjectRef| selection.contains(&o);
+        if self.selection_seen != Some((version, play)) {
+            self.selection_seen = Some((version, play));
+            touched.extend(&self.picked);
+            touched.extend(selection.iter().filter_map(|o| match o {
+                ObjectRef::Thing(h) if self.entries.contains_key(&h.slot) => Some(h.slot),
+                _ => None,
+            }));
         }
         let mut moved = full;
         for slot in touched {
@@ -258,7 +272,12 @@ impl PlacedDecals {
             if self.entries.get(&slot) == new.as_ref() {
                 continue;
             }
-            moved = true;
+            let picked = |e: &(Handle, Option<Entry>)| e.1.as_ref().is_some_and(|e| e.picked);
+            match new.as_ref().is_some_and(picked) {
+                true => self.picked.insert(slot),
+                false => self.picked.remove(&slot),
+            };
+            moved |= !self.rewrite(slot, new.as_ref().and_then(|n| n.1.as_ref()));
             match new {
                 Some(e) => self.entries.insert(slot, e),
                 None => self.entries.remove(&slot),
@@ -267,6 +286,32 @@ impl PlacedDecals {
         if moved {
             self.lay_out(world, textures);
         }
+    }
+
+    /// Write one decal's row where it is, if it is drawn there still: of the
+    /// same layer, painted the same way.
+    fn rewrite(&mut self, slot: u32, now: Option<&Entry>) -> bool {
+        let was = self.entries.get(&slot).and_then(|e| e.1.as_ref());
+        let (Some(was), Some(now), Some(&at)) = (was, now, self.at.get(&slot)) else {
+            return false;
+        };
+        if was.layer != now.layer || was.paint != now.paint {
+            return false;
+        }
+        let row = &mut self.rows[at];
+        let (layer, scale) = (row.params[0], row.scale);
+        *row = now.row;
+        (row.params[0], row.scale) = (layer, scale);
+        self.wrote(at);
+        true
+    }
+
+    fn wrote(&mut self, at: usize) {
+        self.changed = Some(match self.changed.take() {
+            Some(c) => c.start.min(at)..c.end.max(at + 1),
+            None => at..at + 1,
+        });
+        self.version += 1;
     }
 
     /// `DecalTable._row`: one decal that is not hidden, or `None` when it is
@@ -362,9 +407,6 @@ impl PlacedDecals {
         let at: HashMap<&Layer, usize> =
             self.keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
         let side = self.side;
-        self.of.clear();
-        let drawn = order.iter().filter(|(_, _, s)| self.entries[s].1.is_some());
-        self.of.extend(drawn.map(|o| o.2));
         let mut rows = Vec::with_capacity(entries.len());
         self.counts = [0; 3];
         for e in &entries {
@@ -378,7 +420,9 @@ impl PlacedDecals {
             rows.push(row);
             self.counts[e.paint as usize] += 1;
         }
+        self.at = order.iter().map(|o| o.2).zip(0..).collect();
         if rows != self.rows {
+            self.changed = Some(0..rows.len());
             self.rows = rows;
             self.version += 1;
         }
@@ -388,33 +432,40 @@ impl PlacedDecals {
     /// those that have come as they are laid out. After
     /// [`sync`](Self::sync).
     pub fn place(&mut self, motion: Option<&fio_sim::motion::Motion>) {
-        let mut changed = false;
-        for i in std::mem::take(&mut self.placed) {
-            let slot = self.of.get(i).copied();
-            let laid = slot.and_then(|s| self.entries.get(&s)?.1.as_ref());
-            if let (Some(row), Some(e)) = (self.rows.get_mut(i), laid) {
-                (row.model, row.inverse) = (e.row.model, e.row.inverse);
-                changed = true;
-            }
-        }
+        let was = std::mem::take(&mut self.placed);
         for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
             // (A decal, by the slot; nearly nothing that moves is one.)
-            if self.entries.get(&h.slot).is_none_or(|e| e.0 != h) {
-                continue;
+            if self.entries.get(&h.slot).is_some_and(|e| e.0 == h) {
+                self.put(h.slot, Some(d));
+                self.placed.insert(h.slot);
             }
-            let Some(i) = self.of.iter().position(|s| *s == h.slot) else {
-                continue;
-            };
-            let row = &mut self.rows[i];
-            row.model = fio_sim::entity_rows::turned_on(d.q, row.model);
-            for k in 0..3 {
-                row.model[12 + k] = d.at[k] as f32;
-            }
-            row.inverse = box_inverse(&row.model);
-            self.placed.push(i);
-            changed = true;
         }
-        self.version += u64::from(changed);
+        for slot in was {
+            if !self.placed.contains(&slot) {
+                self.put(slot, None);
+            }
+        }
+    }
+
+    /// Draw the decal of `slot` at `at`, or where it is.
+    fn put(&mut self, slot: u32, at: Option<&fio_sim::motion::Drawn>) {
+        let laid = self.entries.get(&slot).and_then(|e| e.1.as_ref());
+        let (Some(e), Some(&i)) = (laid, self.at.get(&slot)) else {
+            return;
+        };
+        let (mut model, mut inverse) = (e.row.model, e.row.inverse);
+        if let Some(d) = at {
+            model = fio_sim::entity_rows::turned_on(d.q, model);
+            for k in 0..3 {
+                model[12 + k] = d.at[k] as f32;
+            }
+            inverse = box_inverse(&model);
+        }
+        let row = &mut self.rows[i];
+        if row.model != model {
+            (row.model, row.inverse) = (model, inverse);
+            self.wrote(i);
+        }
     }
 
     /// Every layer's pixels, at the side that holds the largest image
