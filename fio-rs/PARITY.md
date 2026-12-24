@@ -514,6 +514,28 @@ toward the camera. A monster with pictures of the mapper's own keeps those, as
 does one standing along another up (a gravity volume). A picture is as wide as
 the sprite is tall. They load when Overhead first shows them.
 
+## Drawn between ticks (Rust-only; owner, 2026-12-24)
+
+Python draws loose bodies between Soma's steps and everything else where the
+last tick put it, under a camera that glides: moving things shifted against the
+view by up to two ticks of their movement. Rust draws everything at the
+camera's moment (`fio_sim::motion`, whose head says how late each kind is).
+The simulation is what it was, and so is each recorded comparison: they read
+the tables as a tick leaves them, and so does a frame that falls just on a tick
+(`--frames`). Differences to know of:
+
+* A monster is seen on its way through its step, not at the end of it: up to
+  two ticks behind where a shot finds it, one on average.
+* On a mover, and on a physics brush, the camera glides with it. It went in
+  ticks before, as they did.
+* Of a jump of 64 units or more a tick nothing is drawn between, nor of a
+  teleport, a portal, a respawn or a save, however short.
+* What a thing on its way gives out is heard from where the thing is drawn.
+  (A loop stays where it began, in both.)
+* A lift that starts at once, not easing in, is a tick or two ahead of what
+  stands on it, as in the simulation; what stands on it is then drawn catching
+  up over two ticks.
+
 ## Monsters by tier (Rust-only; owner, 2026-12-24)
 
 Big World gives every object near the players one of four tiers, and the
@@ -548,13 +570,27 @@ monster is near and nothing here applies.
 ## Monsters at rest (Rust-only, 2026-12-24)
 
 A monster that has nothing to do is not gone over until something concerns it
-(`fio-ai::rest`; DATA_LAYOUT.md, "The monsters"). For one player that changes
-nothing in play. What does differ from going over all of them each step:
+(`fio-ai::rest`; DATA_LAYOUT.md, "The monsters"). That changes nothing in play.
 
-* **With several players**, a sleeping monster makes up its mind which of them
-  it is after when one comes within its sight, not every eighth step from the
-  start; and an active or distant one looks about at the first of its own steps
-  after its time to, where it could miss it.
+It was said so here before it was true. Until `play_digest` was run with `rove`
+and `pair` beside the version before it, and with maps of a hundred monsters of
+every sort among gravity volumes, this was wrong:
+
+* what a chase knew of a stuck monster was kept while it was parked, and stood in
+  the save: its next chase began with a sidestep left over;
+* a monster that had turned on one parked since went for it with the others, and
+  not on its own;
+* a monster that *walked* into a gravity volume was not pulled by it (only one
+  written to was, or set there);
+* the dead at rest were not lifted by a mover that follows its PathNodes;
+* with several players a sleeping monster made up its mind whom it was after only
+  when one came near, and could wake to another than it had;
+* with `notarget`, the first to ask for an enemy after somebody was parked asked
+  of where they had been.
+
+Each has a test (`standing_tests.rs`, `fio-sim/tests/monster_rest.rs`). What does
+differ still from going over all of them each step:
+
 * In the tick in which a monster comes or goes, who is near a shot or a death is
   asked of where the monsters are then, not where the last step left them.
 * `drops_items`, and what kinds of pickup it takes, count from when they are

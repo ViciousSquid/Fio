@@ -173,3 +173,42 @@ fn a_mover_far_from_where_it_began_finds_those_at_rest() {
     }
     assert_eq!(top, [136.0; 2], "the raft's top is at 40");
 }
+
+/// One that walks into a volume, as the batch or on its own, is pulled by it,
+/// and so is one that stood about and was shoved there.
+#[test]
+fn a_monster_that_walks_into_a_gravity_volume_is_pulled() {
+    let monster = |id: &str, z: i32, more: &str| {
+        format!(
+            r#"{{"type":"monster","pos":[-900,96,{z}],"properties":{{"id":"{id}","sprite_height":192,"wake_on_sight":false,"damage":0{more}}}}}"#
+        )
+    };
+    let calm = r#","non_hostile":true"#;
+    let things = [
+        r#"{"type":"playerstart","pos":[80,48,0],"properties":{"id":"start","primary":true}}"#
+            .into(),
+        monster("chases", 0, ""),
+        monster("told", 400, &format!(r#"{calm},"walk_to":"900 0 400""#)),
+        monster("shoved", -400, calm),
+    ];
+    let doc = format!(
+        r#"{{"version":5,"brushes":[
+            {{"id":"floor","pos":[0,-8,0],"size":[32768,16,32768]}},
+            {{"id":"up","pos":[-120,1000,0],"size":[160,2000,2000],"is_gravity_volume":true,"gravity_enabled":true,"gravity_direction":"up"}}],
+          "things":[{}]}}"#,
+        things.join(",")
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.players[0].vitals.god_mode = true;
+    let all = ["chases", "told", "shoved"].map(|id| named(&w, id));
+    let mut top = [0.0f64; 3];
+    for tick in 0..900 {
+        if tick == 120 {
+            w.set_thing_pos(all[2], DVec3::new(-120.0, 96.0, -400.0));
+        }
+        ticks(&mut w, &mut s, 1);
+        top = std::array::from_fn(|i| top[i].max(y(&w, all[i])));
+    }
+    assert!(top.iter().all(|&y| y > 500.0), "{top:?}");
+}

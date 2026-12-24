@@ -711,6 +711,31 @@ impl MoverTable {
             .map(|&r| self.movers[r as usize].pos)
     }
 
+    /// Every brush of the table; one that is a mover and a door comes twice.
+    pub(crate) fn brushes(&self) -> impl Iterator<Item = Handle> + '_ {
+        let doors = self.doors.iter().map(|d| d.handle);
+        self.movers.iter().map(|m| m.handle).chain(doors)
+    }
+    pub(crate) fn has(&self, brush: Handle) -> bool {
+        self.mover_of.contains_key(&brush) || self.door_of.contains_key(&brush)
+    }
+
+    /// Where a brush of the table was made, and its half extents unturned.
+    pub(crate) fn home_of(&self, brush: Handle) -> Option<[f64; 3]> {
+        let door = self
+            .door_of
+            .get(&brush)
+            .map(|&r| self.doors[r as usize].original);
+        door.or_else(|| Some(self.movers[*self.mover_of.get(&brush)? as usize].original))
+    }
+    pub(crate) fn half_of(&self, brush: Handle) -> Option<[f64; 3]> {
+        let door = self
+            .door_of
+            .get(&brush)
+            .map(|&r| self.doors[r as usize].half);
+        door.or_else(|| Some(self.movers[*self.mover_of.get(&brush)? as usize].half))
+    }
+
     /// The box a mover or a door is in now, by its row alone.
     pub fn bounds_now(&self, brush: Handle) -> Option<[f64; 6]> {
         let (rest, half) = match self.door_of.get(&brush) {

@@ -1059,7 +1059,7 @@ impl MonsterAi {
         let up = self.g_up(row);
         let other = match (named, aggro) {
             (Some(n), _) => {
-                if self.table.row_of.contains_key(&n) {
+                if self.tabled(n).is_some() {
                     self.g_up_of(n)
                 } else {
                     up

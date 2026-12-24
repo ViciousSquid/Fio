@@ -329,6 +329,9 @@ pub struct Gunfire {
     landed: Vec<[f64; 3]>,
     killed: Vec<Handle>,
     survivors: Vec<usize>,
+    /// The rows of the projectiles that came through a portal in the last
+    /// pass, for whoever draws them.
+    through: Vec<usize>,
 }
 
 impl Default for Gunfire {
@@ -353,6 +356,7 @@ impl Default for Gunfire {
             hits: Vec::new(),
             landed: Vec::new(),
             killed: Vec::new(),
+            through: Vec::new(),
             survivors: Vec::new(),
         }
     }
@@ -709,6 +713,11 @@ pub(crate) fn ray_box(o: [f64; 3], d: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> O
 }
 
 impl Gunfire {
+    /// Whether the last pass took the projectile in `row` through a portal.
+    pub(crate) fn came_through(&self, row: usize) -> bool {
+        self.through.contains(&row)
+    }
+
     /// `_handle_shooting()`: fire the weapon in hand, as its definition
     /// says. Returns whether a shot went off.
     pub fn handle_shooting(&mut self, cx: &mut Cx<'_>) -> bool {
@@ -1172,7 +1181,9 @@ impl Gunfire {
             cx.portals.sync(cx.parts.world);
         }
         self.survivors.clear();
+        self.through.clear();
         for i in 0..count {
+            let mut through = false;
             let (prev, fast, owner_id, damage);
             {
                 let store = &mut cx.monsters.combat.projectiles;
@@ -1193,6 +1204,7 @@ impl Gunfire {
                     {
                         store.pos[i] = p;
                         store.vel[i] = v;
+                        through = true;
                     }
                 }
             }
@@ -1296,6 +1308,9 @@ impl Gunfire {
                 walls!(cx).hold(at) || cx.physics.stops_shot_at(cx.parts.world, at, past);
             if hit_wall {
                 continue;
+            }
+            if through {
+                self.through.push(self.survivors.len());
             }
             self.survivors.push(i);
         }

@@ -753,7 +753,6 @@ impl MonsterAi {
         (roll.widest_sight, roll.tallest, roll.largest) = (0.0, 0.0, 0.0);
         self.sleepers.clear(n);
         self.laid.clear();
-        self.idle = Default::default();
         for row in 0..n {
             let r = world.things.row(self.roll.monsters[row]);
             self.changed(world, row, r.expect("listed"), ALL | TIER);

@@ -35,9 +35,24 @@ fn a_tick_at_rest() {
         ("Office_1970s, twice", office(1)),
     ] {
         let mut s = PlaySession::start(&mut w).unwrap();
-        (0..600).for_each(|_| s.tick_on(&mut w));
+        // What it takes to draw what moves between ticks (`fio_sim::motion`):
+        // where everything is is taken in once, at the first of them.
+        let mut motion = |s: &mut PlaySession, ticks: u32| {
+            fio_prof::set_enabled(true);
+            let _ = fio_prof::take();
+            (0..ticks).for_each(|_| s.tick_on(&mut w));
+            let spans = fio_prof::take().into_iter().flat_map(|t| t.spans);
+            let of = spans.filter(|s| s.name == "motion");
+            fio_prof::set_enabled(false);
+            of.map(|s| s.end_ns - s.start_ns).sum::<u64>() as f64 * 1e-3 / f64::from(ticks)
+        };
+        let first = motion(&mut s, 1);
+        let _ = motion(&mut s, 600);
+        let rest = motion(&mut s, 240);
         let (mid, least, most) = middle(15, 240, || s.tick_on(&mut w));
-        println!("{name:<24} {mid:>8.2} ({least:.2}, {most:.2})");
+        println!(
+            "{name:<24} {mid:>8.2} ({least:.2}, {most:.2}); of it motion {rest:.2}, in the first tick {first:.1}"
+        );
         s.stop(&mut w);
     }
 }

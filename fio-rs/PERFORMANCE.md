@@ -801,25 +801,26 @@ from 0.105 to 0.058 in the office (both against `535fc60`).
 
 ### Monsters ticked on their own (2026-12-24)
 
-The same method; before is `40d5ab6`, which has not the standing table, and in the
-middle, where given, `afcf2ab`, which has it. One run each, one worker. Hashes are
-the same as `40d5ab6`'s in all eleven scenes on 1 and 4 workers, and with the
-disk in `spread` and `office`. The last five scenes are `monster_scale`'s of
-monsters that are not in the batch; ms a tick:
+The same method, one worker, on a slower day; before is `75823f9`, which has not
+the standing table. The better of two runs each; they differ by up to a third.
+Hashes are the same in all eleven scenes on 1 and 4 workers, and with the disk in
+`spread` and `office`; so are `play_digest`'s of every shipped map and of 24 maps
+of a hundred monsters of every sort (PARITY.md, "Monsters at rest"). The last
+five scenes are `monster_scale`'s of monsters that are not in the batch; ms a tick:
 
 | Scene | AI, mean | Logic, mean | Worst tick |
 |---|---|---|---|
-| battle | 0.324 → 0.225 → 0.243 | 0.01 → 0.02 | 4.9 → 6.0 → 4.0 |
-| horde | 0.115 → 0.062 → 0.064 | 0.01 | 2.4 → 1.2 → 1.1 |
-| maze | 0.165 → 0.126 → 0.126 | 0.01 | 0.89 → 0.67 → 0.58 |
-| asleep | 0.015 → 0.001 → 0.001 | 0.002 | 0.08 → 0.04 → 0.05 |
-| spread | 0.034 → 0.021 → 0.024 | 0.01 | 0.33 → 0.17 → 0.34 |
-| office | 0.241 → 0.218 → 0.175 | 0.41 → 0.35 → 0.38 | 4.4 → 4.4 → 4.0 |
-| patrol (nobody hostile) | 0.306 → 0.256 → 0.133 | 0.01 | 2.4 → 2.3 → 0.95 |
-| told (to walk somewhere) | 0.244 → 0.217 → 0.128 | 0.01 | 0.68 → 0.94 → 0.36 |
-| supplies (few shots, pickups) | 4.28 → 0.58 → 0.43 | 0.93 → 0.82 → 0.13 | 22.8 → 6.0 → 5.4 |
-| arms (weapons, keys) | 3.91 → 0.40 → 0.32 | 0.84 → 0.68 → 0.09 | 23.7 → 8.0 → 7.3 |
-| named (told whom to fight) | 0.470 → 0.371 → 0.163 | 0.01 | 1.5 → 1.3 → 0.73 |
+| battle | 0.362 → 0.236 | 0.01 → 0.02 | 6.1 → 4.3 |
+| horde | 0.122 → 0.071 | 0.01 | 2.7 → 1.1 |
+| maze | 0.183 → 0.126 | 0.01 | 0.93 → 0.58 |
+| asleep | 0.015 → 0.001 | 0.003 | 0.09 → 0.05 |
+| spread | 0.033 → 0.026 | 0.01 | 0.23 → 0.34 |
+| office | 0.262 → 0.187 | 0.45 → 0.41 | 5.4 → 4.6 |
+| patrol (nobody hostile) | 0.311 → 0.214 | 0.01 | 2.7 → 1.6 |
+| told (to walk somewhere) | 0.246 → 0.132 | 0.01 | 0.90 → 0.43 |
+| supplies (few shots, pickups) | 4.69 → 0.49 | 1.07 → 0.16 | 32 → 5.5 |
+| arms (weapons, keys) | 4.11 → 0.34 | 0.93 → 0.10 | 28 → 7.7 |
+| named (told whom to fight) | 0.55 → 0.19 | 0.02 | 1.7 → 0.75 |
 
 **The battle's worst tick** is number 88: they all fire in one step, every 90
 ticks, 761 shots and 449 deaths. The standing table had made it half a millisecond

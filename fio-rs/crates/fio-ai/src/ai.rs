@@ -41,7 +41,7 @@ use crate::nearest::Best;
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
 use crate::props::{get_f64_or, hostile, py_eq, Side, Whom};
-use crate::rest::{Idle, Laid, Sleepers, Stirred};
+use crate::rest::{Laid, Sleepers, Stirred};
 use crate::roll::{side, Aggro, Fact, Queue, Roll, NO_SIDE};
 use crate::state::{MonsterState, StuckRec};
 use crate::table::{
@@ -108,6 +108,8 @@ const QUARRY_MARGIN: f64 = 0.8;
 /// A monster looks about for a better one every so many ticks (at once when
 /// the one it is after dies or is `notarget`).
 const QUARRY_TICKS: u64 = 8;
+/// In a column of players' ids: none.
+const NOBODY: u32 = u32::MAX;
 
 static EMPTY: std::sync::OnceLock<Map> = std::sync::OnceLock::new();
 
@@ -250,7 +252,7 @@ pub struct MonsterAi {
     /// Every monster of the map, and what its record says.
     pub roll: Roll,
     /// Whether a nearest enemy was asked for this tick.
-    asked: bool,
+    pub(crate) asked: bool,
     /// The rows gone over in the step at hand, in order.
     pub(crate) steps: Vec<u32>,
     /// Which those are, and what time each has (`crate::pace`).
@@ -258,7 +260,6 @@ pub struct MonsterAi {
     pub(crate) sleepers: Sleepers,
     pub(crate) stirred: Stirred,
     pub(crate) laid: Laid,
-    pub(crate) idle: Idle,
     /// Scratch: sleepers something may wake.
     pub(crate) woken: Vec<u32>,
     /// By row: it sits out the step at hand, though it is its turn.
@@ -279,6 +280,9 @@ pub struct MonsterAi {
     pub same_pace: bool,
     /// With several players: the one each monster is after, by id.
     quarry: HashMap<Handle, u32>,
+    /// The same by row, or [`NOBODY`], of the roll's list of this generation.
+    after: Vec<u32>,
+    after_list: Option<u64>,
     /// `_knockback`: monster, vx, vz (insertion order).
     pub(crate) knockback: Vec<(Handle, f64, f64)>,
     /// `_chase_stuck` (insertion order).
@@ -463,6 +467,7 @@ impl MonsterAi {
             self.choose_quarries(cx);
         } else if !self.quarry.is_empty() {
             self.quarry.clear();
+            self.after_list = None;
         }
         self.alerts_tick(cx, delta);
         if !self.knockback.is_empty() {
@@ -558,17 +563,24 @@ impl MonsterAi {
         let first = first.or_else(|| cx.players.iter().position(|p| !p.dead));
         cx.attend(first.unwrap_or(0));
         let tick = self.alerts.tick;
-        for &row in &self.steps {
-            let row = row as usize;
-            let h = self.roll.monsters()[row];
-            let has = self.quarry.get(&h).copied();
+        let n = self.roll.monsters().len();
+        if self.after_list != Some(self.roll.generation) {
+            self.after_list = Some(self.roll.generation);
+            let after = |h: &Handle| self.quarry.get(h).copied().unwrap_or(NOBODY);
+            self.after = self.roll.monsters().iter().map(after).collect();
+        }
+        // Everybody that is not parked, asleep or not, and whether or not the
+        // step is one of theirs: whom one is after hangs on whom it was after.
+        // (A dense row each, and only when there are several players.)
+        fio_prof::tally::rows(n);
+        for row in 0..n {
+            let has = Some(self.after[row]).filter(|&id| id != NOBODY);
             let had = has.and_then(|id| cx.players.iter().filter(fair).find(|p| p.id == id));
-            // (Has its time to look about come since its last step?)
-            let spell = |tick: u64| (tick + row as u64) / QUARRY_TICKS;
-            let before = tick.saturating_sub(u64::from(self.pace.turns(row)));
-            if had.is_some() && spell(tick) == spell(before) {
+            let look = had.is_none() || (tick + row as u64) % QUARRY_TICKS == 0;
+            if self.roll.parked[row] || !look {
                 continue;
             }
+            let h = self.roll.monsters()[row];
             let f = self.fact(cx.world, h);
             if f.dead || hidden(cx.world, h) {
                 continue;
@@ -596,10 +608,18 @@ impl MonsterAi {
                     best = Some((hid, far, p.id));
                 }
             }
-            match best {
-                Some((_, _, id)) => self.quarry.insert(h, id),
+            let now = best.map(|b| b.2);
+            if now == has {
+                continue;
+            }
+            self.after[row] = now.unwrap_or(NOBODY);
+            match now {
+                Some(id) => self.quarry.insert(h, id),
                 None => self.quarry.remove(&h),
             };
+            // (Asleep, it may wake to this one.)
+            self.sleepers.take(row);
+            self.pace.stir(row);
         }
     }
 
@@ -834,7 +854,7 @@ impl MonsterAi {
             }
             let on = match f.aggro {
                 Aggro::No => -1,
-                Aggro::On(target) => match self.roll.row(target) {
+                Aggro::On(target) => match self.tabled(target) {
                     Some(tr) if !self.fact(cx.world, target).dead => tr as i64,
                     _ => {
                         self.scalar[row] = true;
@@ -968,7 +988,7 @@ impl MonsterAi {
     /// which only knows how to go for an enemy, shoot it, and search:
     ///
     /// * it was told to die, or to fight something by name, or is nobody's
-    ///   enemy ([`Fact::regular`]; a bystander soon rests: `crate::rest`);
+    ///   enemy ([`Fact::regular`]);
     /// * it counts its shots, chooses among weapons or fetches pickups. While
     ///   it does none of that the batch could have it, but it would not fight
     ///   as it does: on its own it goes by who is still alive at its turn,
@@ -1253,7 +1273,7 @@ impl MonsterAi {
         let mut stuck_of: Vec<usize> = Vec::new();
         let mut stuck_row: Vec<usize> = Vec::with_capacity(self.chase_stuck.len());
         for (key, _) in &self.chase_stuck {
-            let row = self.table.row_of.get(key).copied();
+            let row = self.tabled(*key);
             stuck_row.push(row.filter(|&row| row < n).unwrap_or(NO_ROW));
         }
         for (i, &row) in rows.iter().enumerate() {
@@ -1784,7 +1804,6 @@ impl MonsterAi {
             self.chase_stuck_pop(thing);
             if !self.alerts_search(cx, thing, flying, delta, true) {
                 self.update_monster_patrol(cx, thing, flying, delta);
-                self.stands_idle(cx, thing);
             }
             return;
         }
@@ -2447,11 +2466,12 @@ impl MonsterAi {
 
     /// The table ready for a monster of its own to ask for its nearest enemy:
     /// gathered again if anything that matters has changed since one last
-    /// asked. (What was asked first in a tick finds it as it is.)
+    /// asked, or if others are parked than were when it was gathered. (What was
+    /// asked first in a tick finds it as it is.)
     fn columns_for_asking(&mut self, world: &mut World) {
         self.sync(world);
         let news = !self.note_asked(world);
-        if std::mem::replace(&mut self.asked, true) && news {
+        if (std::mem::replace(&mut self.asked, true) && news) || self.is_of_others() {
             self.gather(world);
         }
     }

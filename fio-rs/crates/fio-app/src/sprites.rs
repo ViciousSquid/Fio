@@ -1611,7 +1611,7 @@ impl Sprites {
                     if store.distance[i] >= ROCKET_HIDDEN_NEAR {
                         if let Some(t) = rocket_tex {
                             play.push(SpriteInstance::billboard(
-                                store.pos[i],
+                                s.drawn_shot(i),
                                 ROCKET_SPRITE_SIZE,
                                 t,
                             ));
@@ -1619,7 +1619,7 @@ impl Sprites {
                     }
                     if let Some((colour, intensity, radius)) = a.light {
                         let c = colour.map(|v| (v as f64 / 255.0).clamp(0.0, 1.0) as f32);
-                        let p = store.pos[i];
+                        let p = s.drawn_shot(i);
                         lights.push([
                             p[0],
                             p[1],
@@ -1653,7 +1653,7 @@ impl Sprites {
         if let Some(t) = default_tex {
             for &i in plain.iter().filter(|&&i| own(i).is_none()) {
                 play.push(SpriteInstance::billboard(
-                    store.pos[i],
+                    s.drawn_shot(i),
                     PROJECTILE_SPRITE_SIZE,
                     t,
                 ));
@@ -1687,7 +1687,7 @@ impl Sprites {
             };
             for i in rows {
                 play.push(SpriteInstance::billboard(
-                    store.pos[i],
+                    s.drawn_shot(i),
                     PROJECTILE_SPRITE_SIZE,
                     t,
                 ));

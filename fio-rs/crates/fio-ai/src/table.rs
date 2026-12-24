@@ -171,7 +171,10 @@ pub struct MonsterTable {
     used: Vec<u32>,
     /// By row: it is at rest since, and they say what they would say again.
     kept: Vec<bool>,
-    /// Rows written since gravity volumes were last asked about.
+    /// The pace's step it was last gathered in.
+    gathered_in: i64,
+    /// Rows written, or whose monsters moved, since gravity volumes were last
+    /// asked about (some twice).
     pub(crate) gathered: Vec<u32>,
     /// Rows moved since bodies last met them (`fio_sim::monster_physics`),
     /// each once.
@@ -306,6 +309,8 @@ impl MonsterTable {
         if self.pos[row] != pos {
             self.pos[row] = pos;
             self.mark(row);
+            // (Walked into a volume, or out of one: `gravity_select` asks.)
+            self.gathered.push(row as u32);
         }
     }
 
@@ -475,6 +480,19 @@ impl PartialEq for TableRow {
 }
 
 impl MonsterAi {
+    /// The row of `monster`, if the pass at hand is about it. A parked one has
+    /// a row, but Python's table, and what it says of who is in it, has not:
+    /// but for the step after it was parked, which tidies it up.
+    pub(crate) fn tabled(&self, monster: Handle) -> Option<usize> {
+        let row = *self.table.row_of.get(&monster)?;
+        (!self.table.parked[row] || self.pace.steps_now(row)).then_some(row)
+    }
+
+    /// Whether it is of others than those that are not parked now.
+    pub(crate) fn is_of_others(&self) -> bool {
+        self.pace.others > self.table.gathered_in
+    }
+
     /// `gather(monsters)`: the rows whose monsters have changed since the last
     /// one are written, and no row has columns of this tick yet.
     pub fn gather(&mut self, world: &mut World) {
@@ -501,6 +519,7 @@ impl MonsterAi {
         self.roll.empty(Queue::Displaced);
         let t = &mut self.table;
         t.rows_read = t.count;
+        t.gathered_in = self.pace.next;
         t.reset_used();
         if !teams_same {
             self.code_teams();

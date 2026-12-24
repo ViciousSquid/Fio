@@ -304,6 +304,24 @@ fn standing_cost() {
         }
         println!("800 {name:<22} {best:>8.2} us a step");
     }
+    for n in [10, 100, 800, 3000] {
+        let (mut ai, mut world) = (MonsterAi::new(), world(n, r#""awake":false"#));
+        let (grid, mut host) = (SpatialGrid::new(), RecordingHost::new());
+        let mut best = f64::INFINITY;
+        for i in 0..30 {
+            let t = std::time::Instant::now();
+            for k in 0..80 {
+                let at = [-40_000.0 + (i * 80 + k) as f32 * 5.0, 0.0, 0.0];
+                let mut cx = cx(&mut world, &grid, &mut host, at);
+                let mut other = cx.player;
+                (other.id, other.pos.z) = (2, 9000.0);
+                cx.players = vec![cx.player, other];
+                ai.update(&mut cx, STEP);
+            }
+            best = best.min(t.elapsed().as_secs_f64() * 1e6 / 80.0);
+        }
+        println!("{n:>4} asleep, two players      {best:>8.2} us a step");
+    }
     let (mut ai, mut asleep) = (MonsterAi::new(), world(800, r#""awake":false"#));
     ai.refresh(&mut asleep);
     let rec = asleep.thing_record(0);
@@ -449,60 +467,6 @@ fn monsters_may_come_and_go_in_the_midst_of_a_step() {
     assert_eq!(ai.monsters(), crate::host::monster_handles(&world));
 }
 
-/// Bystanders stand still for nothing, however many; a corpse, a noise (to
-/// those that hear) and a hand on one set them going again.
-#[test]
-fn a_bystander_with_nothing_to_do_rests() {
-    for props in [
-        r#""awake":true,"non_hostile":true"#,
-        r#""awake":true,"non_hostile":true,"can_hear":true,"team":"red""#,
-        r#""awake":true,"non_hostile":true,"monster_type":"flying""#,
-    ] {
-        for n in [10, 3000] {
-            let looked = looked_at(&mut MonsterAi::new(), &mut world(n, props), 60);
-            assert_eq!(looked, (0, 0), "{n} {props}");
-        }
-    }
-    // One with somewhere to go does not.
-    let walks = r#""awake":true,"non_hostile":true,"walk_to":"9000 0 9000""#;
-    let looked = looked_at(&mut MonsterAi::new(), &mut world(10, walks), 60);
-    assert!(looked.1 >= 600, "{looked:?}");
-
-    let grid = SpatialGrid::new();
-    let mut world = world(20, r#""awake":true,"non_hostile":true,"can_hear":true"#);
-    let mut ai = MonsterAi::new();
-    let mut host = RecordingHost::new();
-    let steps = |ai: &mut MonsterAi, world: &mut World, host: &mut RecordingHost, n: usize| {
-        let before = ai.roll.rows_looked_at;
-        for _ in 0..n {
-            ai.update(&mut cx(world, &grid, host, [-40_000.0, 0.0, 0.0]), STEP);
-            host.clock += STEP;
-        }
-        ai.roll.rows_looked_at - before
-    };
-    steps(&mut ai, &mut world, &mut host, 30);
-    assert_eq!(steps(&mut ai, &mut world, &mut host, 10), 0);
-    // A noise: they look into it.
-    host.emit_noise([100.0, 0.0, 0.0], "gunfire", 1.0);
-    steps(&mut ai, &mut world, &mut host, 3);
-    let looks = |ai: &MonsterAi| ai.states.values().any(|s| s.investigation.is_some());
-    assert!(looks(&ai), "nobody heard it");
-    steps(&mut ai, &mut world, &mut host, 6000);
-    assert!(!looks(&ai));
-    assert_eq!(
-        steps(&mut ai, &mut world, &mut host, 10),
-        0,
-        "at rest again"
-    );
-    // A body: they come upon it.
-    let dead = world.things.handle(3);
-    let mut cx = cx(&mut world, &grid, &mut host, [-40_000.0, 0.0, 0.0]);
-    ai.dies(cx.world, dead);
-    ai.died(&mut cx, dead);
-    steps(&mut ai, &mut world, &mut host, 60);
-    assert!(looks(&ai), "nobody saw it");
-}
-
 /// Those ticked on their own open no record in a step but to write to it: what
 /// they go by is in the roll and in the rows of the PathNodes.
 #[test]
@@ -547,4 +511,95 @@ fn a_monster_ticked_on_its_own_opens_no_record() {
             }
         }
     }
+}
+
+/// Parked, and off the table's list for whoever asks who is on it.
+fn park(world: &mut World, r: usize) {
+    world.park_things([r], Parked::Thing);
+    world.set_tier(r, TIER_DORMANT);
+}
+
+#[test]
+fn a_parked_monster_is_no_longer_in_the_pass() {
+    let mut world = world(4, r#""awake":true,"team":"red""#);
+    let (grid, mut host, mut ai) = (SpatialGrid::new(), RecordingHost::new(), MonsterAi::new());
+    let h: Vec<_> = (0..4).map(|r| world.things.handle(r)).collect();
+    let step = |ai: &mut MonsterAi, world: &mut World, host: &mut RecordingHost, cheat| {
+        let mut cx = cx(world, &grid, host, [100.0, 0.0, 900.0]);
+        cx.player.notarget = cheat;
+        ai.update(&mut cx, STEP);
+    };
+    step(&mut ai, &mut world, &mut host, false);
+    // What a chase knows of one that is stuck is forgotten when it is parked.
+    let rec = crate::state::StuckRec {
+        ticks: 0,
+        sidestep: 10,
+        side: 0,
+        dist: 500.0,
+    };
+    ai.chase_stuck.push((h[1], rec));
+    ai.is_stuck.insert(h[1]);
+    ai.turns_on(&mut world, h[0], h[1]);
+    step(&mut ai, &mut world, &mut host, false);
+    assert_eq!(ai.table.mode[0], crate::table::MODE_CHASE);
+    assert!(ai.is_stuck.contains(&h[1]));
+    park(&mut world, 1);
+    // (Tidied up, which writes to it, and looked at once more.)
+    (0..3).for_each(|_| step(&mut ai, &mut world, &mut host, false));
+    assert!(!ai.is_stuck.contains(&h[1]) && ai.chase_stuck.iter().all(|e| e.0 != h[1]));
+    // Who has turned on it is ticked on its own, as if it were gone.
+    assert_eq!(ai.table.mode[0], crate::table::MODE_SCALAR);
+
+    // With `notarget`, who asks first finds the table as it is, but for one
+    // that others than now were in.
+    world.set_thing_property(h[3], "team", Value::Str("blue".into()));
+    step(&mut ai, &mut world, &mut host, true);
+    let mut moved = |ai: &mut MonsterAi, world: &mut World, x: f64| {
+        world.set_thing_pos(h[3], DVec3::new(x, 0.0, 0.0));
+        ai.refresh(world);
+        ai.pace.begin(STEP, false);
+        ai.asked = false;
+        let mut steps = Vec::new();
+        ai.pace.choose(world, ai.roll.monsters(), &mut steps);
+        let mut cx = cx(world, &grid, &mut host, [0.0; 3]);
+        ai.find_closest_enemy(&mut cx, h[0], 1024.0);
+        ai.table.pos[3][0]
+    };
+    assert_ne!(moved(&mut ai, &mut world, 300.0), 300.0, "as it was");
+    park(&mut world, 2);
+    moved(&mut ai, &mut world, 310.0);
+    assert_eq!(moved(&mut ai, &mut world, 320.0), 320.0);
+}
+
+#[test]
+fn a_sleeper_is_after_one_of_several_players_from_the_start() {
+    let mut world = world(3, r#""awake":false"#);
+    let (grid, mut host, mut ai) = (SpatialGrid::new(), RecordingHost::new(), MonsterAi::new());
+    let mut step = |ai: &mut MonsterAi, at: [f32; 2], fair: bool| {
+        let mut cx = cx(&mut world, &grid, &mut host, [at[0], 0.0, 0.0]);
+        let mut other = cx.player;
+        (other.id, other.pos.x, other.notarget) = (2, at[1], !fair);
+        cx.players = vec![cx.player, other];
+        ai.update(&mut cx, STEP);
+    };
+    let after = |ai: &MonsterAi| {
+        ai.roll
+            .monsters()
+            .iter()
+            .map(|&h| ai.quarry(h))
+            .collect::<Vec<_>>()
+    };
+    step(&mut ai, [5000.0, 6000.0], true);
+    assert_eq!(after(&ai), [Some(1); 3], "though both are far off");
+    // The other has come nearer: each sees it at its own time to look about.
+    let mut turned = Vec::new();
+    for i in 0..8 {
+        step(&mut ai, [5000.0, 3000.0], true);
+        turned.extend(after(&ai).iter().filter(|q| **q == Some(2)).map(|_| i));
+    }
+    assert_eq!(after(&ai), [Some(2); 3]);
+    assert!(turned.first() != turned.last(), "one after the other");
+    // At once, when it is no longer to be had.
+    step(&mut ai, [5000.0, 3000.0], false);
+    assert_eq!(after(&ai), [Some(1); 3]);
 }

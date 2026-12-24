@@ -81,6 +81,9 @@ pub(crate) struct Pace {
     /// The parked ones to look at, and those of the step at hand.
     looks: Vec<u32>,
     looked: Vec<u32>,
+    /// The step (as `next`) in which who is not parked was last other than
+    /// before; one that was parked counts for the step that looks at it.
+    pub others: i64,
     /// Those given another tier since the last step.
     turned: Vec<u32>,
     /// Everybody that is not parked steps every time
@@ -90,7 +93,7 @@ pub(crate) struct Pace {
     step: f64,
     /// AI steps taken so far: the next one's number, and in a step its own
     /// and one.
-    next: i64,
+    pub next: i64,
 }
 
 impl crate::MonsterAi {
@@ -132,11 +135,16 @@ impl Pace {
                 self.stir(row as usize);
             }
         }
+        let mut others = !self.looked.is_empty();
         while let Some(row) = self.turned.pop() {
+            others |= self.of[row as usize].tier >= TIER_DORMANT;
             self.turn(row as usize);
         }
         self.step = delta;
         self.next += 1;
+        if others {
+            self.others = self.next;
+        }
         self.looked.clear();
     }
 
@@ -263,6 +271,9 @@ impl Pace {
             if one.tier < TIER_DORMANT {
                 continue; // (back since)
             }
+            if one.since < self.next - 1 {
+                self.others = self.next; // (written to where it is parked)
+            }
             let h = monsters[row as usize];
             one.seen = seen(world, h);
             let r = world.things.row(h);
@@ -291,11 +302,6 @@ impl Pace {
     /// Whether the row is one of the step at hand (between two, of the last).
     pub fn steps_now(&self, row: usize) -> bool {
         self.of[row].stepped == self.next - 1
-    }
-
-    /// How many steps' time the row's step covers.
-    pub fn turns(&self, row: usize) -> u32 {
-        self.of[row].turns
     }
 
     /// The time the row's step covers.
@@ -491,7 +497,7 @@ mod tests {
                 ai.pace.walked(0);
             }
         }
-        assert_eq!(ai.pace.turns(0), 3, "steps 1 and 2, and this one");
+        assert_eq!(ai.pace.of[0].turns, 3, "steps 1 and 2, and this one");
         assert_eq!(ai.pace.steps(ai.pace.delta(0)), 3);
     }
 
@@ -512,6 +518,6 @@ mod tests {
             assert_eq!(next(&mut ai, &mut world).contains(&0), false);
         }
         assert_eq!(next(&mut ai, &mut world), [0]);
-        assert_eq!(ai.pace.turns(0), 6);
+        assert_eq!(ai.pace.of[0].turns, 6);
     }
 }
