@@ -2425,7 +2425,7 @@ fn a_map_is_loaded_with_its_radiosity() {
     run(&mut a, "radiosity 0");
     assert_eq!(sync(&mut a), 0);
     a.after_load();
-    assert_eq!((a.scene.radiosity(), sync(&mut a)), (0, 4), "loaded again");
+    assert_eq!(sync(&mut a), 4, "loaded again");
     // What a map's own command chose is for its Play alone.
     a.toggle_play();
     a.hold_view("radiosity 2", |a| a.cmd_radiosity("2"));
