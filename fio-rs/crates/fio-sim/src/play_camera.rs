@@ -365,6 +365,9 @@ impl PlaySession {
         let eye = self.render_eye_of(place);
         let clock = self.render_clock();
         let mut c = std::mem::take(&mut self.players[place].camera);
+        if c.mode == CameraMode::ThirdPerson || c.tween.is_some() {
+            self.gunfire.targets.refresh(world);
+        }
         let p = &self.players[place];
         let dt = c.at.map_or(0.0, |t| (clock - t).clamp(0.0, 0.25));
         c.at = Some(clock);
@@ -540,21 +543,13 @@ impl PlaySession {
         }
     }
 
-    /// Where the look from `eye` meets the world or a monster.
+    /// Where the look from `eye` meets the world or a monster (of the shots'
+    /// targets, just refreshed).
     fn aim_point(&self, world: &World, eye: &Eye) -> [f64; 3] {
         let d = eye.dir();
         let far = self.clear(eye.pos, d, AIM_REACH, 0.0);
-        let things = &world.things;
-        let dead = |r: usize| things.props[r].get("dead").is_some_and(|v| v.truthy());
-        let monsters = self.monsters.handles().iter();
-        let near = monsters
-            .filter_map(|&h| things.row(h))
-            .filter(|&r| !dead(r) && !things.hidden(r))
-            .filter_map(|r| {
-                let (c, radius) =
-                    crate::combat::hit_sphere(things.pos[r].to_array(), &things.props[r]);
-                crate::combat::ray_sphere(eye.pos, d, c, radius)
-            })
+        let near = (self.gunfire.targets.living(world))
+            .filter_map(|t| crate::combat::ray_sphere(eye.pos, d, t.centre, t.radius))
             .fold(far, f64::min);
         add(eye.pos, scale(d, near))
     }

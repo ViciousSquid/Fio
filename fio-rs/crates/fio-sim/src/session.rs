@@ -641,12 +641,11 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("gameplay start");
         let mut gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
         gameplay.state.groups = groups;
-        gameplay.state.groups.follow(&mut gameplay.state.movers);
         // `_init_parented_lights()`, `_init_parented_decals()`,
         // `light_path_runtime.start()`.
         let state = &mut gameplay.state;
         state.parenting =
-            crate::parenting::Parenting::start(world, &mut state.movers, &solver, &mut state.watch);
+            crate::parenting::Parenting::start(world, &state.movers, &solver, &mut state.watch);
         state.light_paths = crate::light_paths::LightPaths::start(world, &index);
         for light in state.light_paths.lights() {
             state.watch.add(crate::watch::TRAVELS, light);
@@ -847,6 +846,9 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("streaming");
         let (at, n) = s.players.positions();
         s.streaming = crate::streaming::Streaming::start(world, &s.solver, &at[..n]);
+        if let Some(streaming) = s.streaming.as_mut() {
+            streaming.follow(world);
+        }
         if let Some(streaming) = s.streaming.as_ref() {
             fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
@@ -1150,6 +1152,9 @@ impl PlaySession {
         // The session's own journal cursors go with it.
         self.grid.detach(world);
         self.props.detach(world);
+        if let Some(streaming) = self.streaming.as_mut() {
+            streaming.detach(world);
+        }
         (self.grid.take_prep(), kept)
     }
 
@@ -1720,6 +1725,7 @@ impl PlaySession {
         // told, in a cinematic too, and what it asks for is in the frame.
         self.game_turn(world);
         self.keep_players_in_world();
+        self.stream_put(world);
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
         // What the streaming has parked far away goes to the disk.
@@ -1777,7 +1783,7 @@ impl PlaySession {
             let (log, solver) = (&mut self.write_log, &self.solver);
             state
                 .parenting
-                .update_decals(world, log, &mut state.movers, solver, &mut state.watch);
+                .update_decals(world, log, &state.movers, solver, &mut state.watch);
         }
         // A rider turns with what turned under them (owner, 2026-12-16).
         for (spin, p) in spins.into_iter().zip(self.players.iter_mut()) {
@@ -1829,6 +1835,7 @@ impl PlaySession {
         for h in self.cutscene.moved_actors.drain(..) {
             self.props.sync_entity_position(world, h, true);
         }
+        self.stream_moved(world);
         // The cinematic and the level-complete screen freeze the tick.
         // The player's death does not (owner, 2026-12-16; Python freezes
         // here too): only the dead player stops, and the world goes on
@@ -1843,11 +1850,9 @@ impl PlaySession {
             }
             self.ticks += 1;
             self.clock += TICK_DT;
-            self.explosions.effects.project(
-                world,
-                &mut self.gameplay.state.watch,
-                &mut self.monsters.combat.rng,
-            );
+            self.explosions
+                .effects
+                .project(world, &mut self.monsters.combat.rng);
             return;
         }
         self.grid
@@ -2024,7 +2029,7 @@ impl PlaySession {
         let mut bodies = std::mem::take(&mut self.crossed_bodies);
         self.props.changed_cell(&mut bodies);
         if !bodies.is_empty() {
-            // A physics brush is filed nowhere by cell.
+            // The Prop index has no brushes.
             let mut crossed = std::mem::take(&mut self.crossed);
             crossed.clear();
             crossed.extend(bodies.iter().filter_map(|o| match *o {
@@ -2041,18 +2046,8 @@ impl PlaySession {
                         entities: bodies.clone(),
                     });
             }
-            if let Some(streaming) = self.streaming.as_mut().filter(|_| !crossed.is_empty()) {
-                let (at, n) = self.players.positions();
-                let filed = streaming.refile_things(world, &mut self.write_log, &crossed, &at[..n]);
-                if let Some(paging) = streaming.paging.as_mut() {
-                    self.monsters.paged(paging.take_monsters());
-                }
-                if filed {
-                    self.grid
-                        .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
-                }
-            }
             self.crossed = crossed;
+            self.stream_bodies(world, &bodies);
         }
         self.crossed_bodies = bodies;
         let _span = fio_prof::Scope::new("triggers");
@@ -2079,17 +2074,7 @@ impl PlaySession {
         }
         self.fit_streaming();
         let _span = fio_prof::Scope::new("streaming");
-        if let Some(streaming) = self.streaming.as_mut() {
-            let (at, n) = self.players.positions();
-            let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
-            if let Some(paging) = streaming.paging.as_mut() {
-                self.monsters.paged(paging.take_monsters());
-            }
-            if switched {
-                self.grid
-                    .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
-            }
-        }
+        self.stream(world);
         drop(_span);
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         let _span = fio_prof::Scope::new("portals");
@@ -2097,6 +2082,9 @@ impl PlaySession {
         self.nav_record_tick(world);
         drop(_span);
         self.portals.flush(world, &mut self.write_log);
+        // Whoever went through a portal has the other side there at once
+        // (Python: a tick later, the floor included).
+        self.stream_put(world);
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
         for place in 0..self.players.len() {
             self.players.act_as(place);
@@ -2126,11 +2114,9 @@ impl PlaySession {
         }
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
-        self.explosions.effects.project(
-            world,
-            &mut self.gameplay.state.watch,
-            &mut self.monsters.combat.rng,
-        );
+        self.explosions
+            .effects
+            .project(world, &mut self.monsters.combat.rng);
     }
 
     /// The acting player's hand on their weapons this tick: a switch, the

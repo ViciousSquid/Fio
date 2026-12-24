@@ -36,6 +36,9 @@ pub const SHAPE: u8 = 32;
 /// A thing's simulation tier changed: nothing it is drawn or told by, so not
 /// in [`ALL`].
 pub const TIER: u8 = 64;
+/// The thing was parked when it was written (beside [`MOVED`], [`STATE`],
+/// ...): the streaming looks where it belongs now. Not in [`ALL`].
+pub const WHILE_PARKED: u8 = 128;
 pub const ALL: u8 = MOVED | STATE | VISIBILITY | FACING | TURNED | SHAPE;
 
 /// A lagging consumer is capped at this many pending entries, then refreshed.
@@ -125,6 +128,15 @@ impl Journal {
                 .consumers
                 .get(&c.id)
                 .is_some_and(|&(next, _)| next == self.base + self.log.len() as u64)
+    }
+
+    /// What has been recorded since `c` last drained, as it was recorded and
+    /// left there for it. `None`: another journal's cursor, or one too far
+    /// behind.
+    pub fn pending(&self, c: Cursor) -> Option<&[(Row, u8)]> {
+        let &(next, _) = self.consumers.get(&c.id).filter(|_| self.owns(c))?;
+        let behind = (self.base + self.log.len() as u64 - next) as usize;
+        (behind <= PENDING_LIMIT).then(|| &self.log[self.log.len() - behind..])
     }
 
     pub fn unsubscribe(&mut self, c: Cursor) {
@@ -263,6 +275,10 @@ mod tests {
         assert_eq!(j.drain(b), Drained::Rows(vec![(4, STATE), (5, STATE)]));
         assert_eq!(j.drain(a), Drained::Rows(vec![(5, STATE)]));
         assert_eq!(j.pending_len(), 0, "fully drained log is trimmed");
+        assert_eq!(j.pending(a), Some(&[][..]));
+        j.record(6, MOVED);
+        assert_eq!(j.pending(a), Some(&[(6, MOVED)][..]));
+        assert_eq!(j.drain(a), Drained::Rows(vec![(6, MOVED)]), "still there");
     }
 
     #[test]
@@ -278,6 +294,7 @@ mod tests {
         }
         let _ = j.drain(busy);
         assert!(j.pending_len() <= 2 * (PENDING_LIMIT + 1));
+        assert_eq!(j.pending(lazy), None);
         assert_eq!(j.drain(lazy), Drained::Overflow);
         j.record(1, MOVED);
         assert_eq!(j.drain(lazy), Drained::Rows(vec![(1, MOVED)]));
@@ -292,6 +309,7 @@ mod tests {
         a.record(1, MOVED);
         b.record(2, STATE);
         assert!(a.owns(ca) && !a.owns(cb) && b.owns(cb) && !b.owns(ca));
+        assert_eq!(b.pending(ca), None);
         assert_eq!(b.drain(ca), Drained::Overflow);
         b.unsubscribe(ca);
         assert_eq!(b.drain(cb), Drained::Rows(vec![(2, STATE)]));

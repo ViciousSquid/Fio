@@ -33,12 +33,8 @@ impl App {
     /// see, so the view ends with them (from overhead, as far as its fit
     /// says); any other time the view distance alone rules.
     pub(crate) fn sync_view_limit(&mut self) {
-        let world = self
-            .session
-            .as_ref()
-            .filter(|_| self.playing())
-            .and_then(|s| s.streaming.as_ref());
-        let [mut limit, mut second] = [0, 1].map(|place| world.map(|s| s.view_limit(place)));
+        let play = self.session.as_ref().filter(|_| self.playing());
+        let [mut limit, mut second] = [0, 1].map(|place| play.and_then(|s| s.view_limit(place)));
         if !self.playing() {
             limit = self.editor_stream.view_limit();
             second = limit;

@@ -46,7 +46,8 @@
 //! until something writes it. The walk allocates nothing. Brush parameters
 //! are copied into the rows at Play start and re-read only for rows the brush
 //! journal names ([`MoverTable::resync`]). Who goes with a mover (groups,
-//! parented lights and decals) is told when it has moved ([`Follow`]), the
+//! parented lights and decals) is told when it has moved
+//! ([`MoverTable::take_moved_since`]), the
 //! door sounds are of the doors whose state changed
 //! ([`MoverTable::take_recoded`]), and the use key's doors are found by cell
 //! ([`MoverTable::doors_near`]).
@@ -68,7 +69,6 @@ use fio_geometry::placement::{authored_box, turned_half_now, world_bounds, Runti
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
-use fio_world::fasthash::FastMap;
 use fio_world::{Handle, World};
 
 /// Door state codes (`mover_table.CLOSED` ...).
@@ -409,16 +409,6 @@ pub trait MoverCtx {
     fn log(&mut self, _category: &str, _message: &str) {}
 }
 
-/// Who goes with a mover, and is told when it has moved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Follow {
-    /// A group's followers and entities (`crate::groups`).
-    Group,
-    /// Parented lights and decals (`crate::parenting`).
-    Light,
-    Decal,
-}
-
 /// Every mover and door in play.
 #[derive(Debug, Default)]
 pub struct MoverTable {
@@ -440,6 +430,12 @@ pub struct MoverTable {
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
     moved: Vec<Handle>,
+    /// Who moved the last generations on, one each.
+    movings: VecDeque<Handle>,
+    /// The generation of the last change those do not tell.
+    untold: u64,
+    /// `moved` had no room for more: any row may have.
+    moved_over: bool,
     any_swing: bool,
     any_twin: bool,
     /// `Doors.fallback`.
@@ -452,10 +448,6 @@ pub struct MoverTable {
     reach: crate::reach::Reach,
     /// Doors whose state code was written since [`MoverTable::take_recoded`].
     recoded: Vec<u32>,
-    /// Who follows each brush, a bit for each [`Follow`], and the brushes
-    /// moved since each was last told.
-    followed: FastMap<Handle, u8>,
-    stirred: [Vec<Handle>; 3],
     /// How many rows have been looked at, in the ticks and for the use key.
     pub looked: u64,
     scratch_rows: Vec<u32>,
@@ -476,7 +468,18 @@ impl MoverRuntime for MoverTable {
     fn generation(&self) -> u64 {
         self.generation
     }
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        if generation < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
+        let from = self.movings.len().checked_sub(n)?;
+        Some(self.movings.range(from..).copied().collect())
+    }
 }
+
+/// How many publications [`MoverTable::moved_since`] can tell.
+const MOVINGS_KEPT: usize = 1024;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -678,28 +681,17 @@ impl MoverTable {
         self.reach.at(x, z).map(|r| r as usize)
     }
 
-    /// `who` goes with `brush` from now on, and is told of it once at first.
-    pub fn follow(&mut self, brush: Handle, who: Follow) {
-        *self.followed.entry(brush).or_default() |= 1 << who as u8;
-        self.stirred[who as usize].push(brush);
-    }
-
-    /// The brushes `who` goes with that have moved or turned (or may have)
-    /// since the last call; one may be there twice.
-    pub fn take_stirred(&mut self, who: Follow, out: &mut Vec<Handle>) {
+    /// The movers and doors that have moved or turned since the caller last
+    /// asked, into `out`, some more than once. False: it has not asked yet,
+    /// or they were too many to tell; any may have.
+    pub fn take_moved_since(&self, asked: &mut Option<u64>, out: &mut Vec<Handle>) -> bool {
         out.clear();
-        out.append(&mut self.stirred[who as usize]);
-    }
-
-    fn stir(&mut self, brush: Handle) {
-        let Some(&who) = self.followed.get(&brush) else {
-            return;
-        };
-        for (k, list) in self.stirred.iter_mut().enumerate() {
-            if who & 1 << k != 0 && list.last() != Some(&brush) {
-                list.push(brush);
-            }
+        let from = asked.replace(self.generation);
+        match from.and_then(|g| self.moved_since(g)) {
+            Some(moved) => out.extend(moved),
+            None => return false,
         }
+        true
     }
 
     /// The doors whose state may have changed since the last call, ascending.
@@ -729,7 +721,15 @@ impl MoverTable {
                 self.carried.remove(&proxy);
             }
         }
+        self.announce(proxy);
+    }
+
+    fn announce(&mut self, h: Handle) {
         self.generation += 1;
+        if self.movings.len() == MOVINGS_KEPT {
+            self.movings.pop_front();
+        }
+        self.movings.push_back(h);
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.
@@ -737,6 +737,7 @@ impl MoverTable {
         let generation = self.generation + 1;
         *self = MoverTable::default();
         self.generation = generation;
+        self.untold = generation;
     }
 
     // -- lookups -------------------------------------------------------------
@@ -787,11 +788,42 @@ impl MoverTable {
             .map(|&r| self.movers[r as usize].pos)
     }
 
+    /// The box a mover or a door is in now, by its row alone.
+    pub fn bounds_now(&self, brush: Handle) -> Option<[f64; 6]> {
+        let (rest, half) = match self.door_of.get(&brush) {
+            Some(&r) => (self.doors[r as usize].original, self.doors[r as usize].half),
+            None => {
+                let m = &self.movers[*self.mover_of.get(&brush)? as usize];
+                (m.original, m.half)
+            }
+        };
+        let (c, h) = match self.runtime.get(&brush) {
+            None => (rest, half),
+            Some(p) => {
+                let ([hx, hy, hz], [ax, ay, az]) = (half, p.axis);
+                (p.centre, turned_half_now(hx, hy, hz, ax, ay, az, p.angle))
+            }
+        };
+        Some([
+            c[0] - h[0],
+            c[1] - h[1],
+            c[2] - h[2],
+            c[0] + h[0],
+            c[1] + h[1],
+            c[2] + h[2],
+        ])
+    }
+
     /// The brushes whose runtime transform was published since the last
     /// call (a brush may repeat), for a render table's incremental write.
     pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
         out.clear();
         out.append(&mut self.moved);
+        if std::mem::take(&mut self.moved_over) {
+            out.clear();
+            out.extend(self.movers.iter().map(|m| m.handle));
+            out.extend(self.doors.iter().map(|d| d.handle));
+        }
     }
 
     // -- publication ---------------------------------------------------------
@@ -812,12 +844,13 @@ impl MoverTable {
                 }
             }
         }
-        self.stir(h);
         // Bounded between drains: a headless run never takes them.
         if self.moved.len() < 4096 {
             self.moved.push(h);
+        } else {
+            self.moved_over = true;
         }
-        self.generation += 1;
+        self.announce(h);
     }
 
     /// `_publish_row(movers, row, ...)`.
@@ -918,6 +951,7 @@ impl MoverTable {
         let Some(rec) = world.brushes.record(brush) else {
             return;
         };
+        let (stood, told) = (self.position_of(brush), self.generation);
         if let Some(&r) = self.mover_of.get(&brush) {
             let m = &mut self.movers[r as usize];
             resync_mover(m, rec, solver);
@@ -926,8 +960,6 @@ impl MoverTable {
             } else {
                 remove_sorted(&mut self.active_movers, r);
             }
-            // (Its place may be another and its transform still none.)
-            self.stir(brush);
             self.publish_mover(r as usize);
         }
         if let Some(&r) = self.door_of.get(&brush) {
@@ -936,10 +968,14 @@ impl MoverTable {
             if d.swing_max > 0.0 {
                 self.any_swing = true;
             }
-            self.stir(brush);
             self.file_reach(r);
             self.note_door(r as usize);
             self.publish_door(r as usize);
+        }
+        if told == self.generation && self.position_of(brush) != stood {
+            // Put elsewhere by its author, and its transform none still.
+            self.generation += 1;
+            self.announce(brush);
         }
     }
 
@@ -1099,6 +1135,7 @@ impl MoverTable {
             self.runtime.remove(h);
         }
         self.generation += 1;
+        self.untold = self.generation;
     }
 
     // -- path followers ------------------------------------------------------

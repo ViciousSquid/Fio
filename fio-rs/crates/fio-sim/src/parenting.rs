@@ -16,7 +16,7 @@
 //! Everything goes through the write log, so Stop puts each back as it was
 //! placed. Only what goes with a mover that has moved is looked at, and what
 //! has itself been moved from its place: the mover table and the thing journal
-//! tell of both (`MoverTable::take_stirred`, `crate::watch`).
+//! tell of both (`MoverTable::take_moved_since`, `crate::watch`).
 //!
 //! Deviation: Python writes the offset it measures into the light's
 //! `parent_offset` and leaves it there after Stop, so a light moved in the
@@ -33,7 +33,7 @@ use fio_physics::MoverRuntime;
 use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
-use crate::movers::{Follow, MoverTable};
+use crate::movers::MoverTable;
 use crate::portals::{rotate_frame, unrotate_frame};
 use crate::watch::{Role, Watch, DECAL_ON, LIGHT_ON};
 use crate::writes::WriteLog;
@@ -143,6 +143,8 @@ struct Due {
     on: FastMap<Handle, Vec<u32>>,
     of: FastMap<Handle, u32>,
     rows: Vec<u32>,
+    /// The mover table's generation when it was last asked who moved.
+    asked: Option<u64>,
     /// Scratch.
     told: Vec<Handle>,
 }
@@ -155,11 +157,14 @@ impl Due {
 
     /// The rows whose mover or whose thing has moved since the last call,
     /// ascending, into `rows`.
-    fn find(&mut self, movers: &mut MoverTable, watch: &mut Watch, who: Follow, role: Role) {
+    fn find(&mut self, movers: &MoverTable, watch: &mut Watch, role: Role) {
         self.rows.clear();
-        movers.take_stirred(who, &mut self.told);
-        for h in &self.told {
-            self.rows.extend(self.on.get(h).into_iter().flatten());
+        if movers.take_moved_since(&mut self.asked, &mut self.told) {
+            for h in &self.told {
+                self.rows.extend(self.on.get(h).into_iter().flatten());
+            }
+        } else {
+            self.rows.extend(self.of.values());
         }
         if watch.take(role, &mut self.told) {
             let rows = self.told.iter().filter_map(|h| self.of.get(h));
@@ -240,7 +245,7 @@ impl Parenting {
     /// relative to its mover, from where both stand as Play starts.
     pub fn start(
         world: &World,
-        movers: &mut MoverTable,
+        movers: &MoverTable,
         solver: &GeoCache,
         watch: &mut Watch,
     ) -> Parenting {
@@ -290,12 +295,10 @@ impl Parenting {
         for (row, l) in out.lights.iter().enumerate() {
             out.lights_due.add(row, l.light, l.mover);
             watch.add(LIGHT_ON, l.light);
-            movers.follow(l.mover, Follow::Light);
         }
         for (row, d) in out.decals.iter().enumerate() {
             out.decals_due.add(row, d.decal, d.mover);
             watch.add(DECAL_ON, d.decal);
-            movers.follow(d.mover, Follow::Decal);
         }
         out
     }
@@ -305,14 +308,14 @@ impl Parenting {
         &mut self,
         world: &mut World,
         log: &mut WriteLog,
-        movers: &mut MoverTable,
+        movers: &MoverTable,
         solver: &GeoCache,
         watch: &mut Watch,
     ) {
         if self.lights.is_empty() {
             return;
         }
-        self.lights_due.find(movers, watch, Follow::Light, LIGHT_ON);
+        self.lights_due.find(movers, watch, LIGHT_ON);
         for &i in &self.lights_due.rows {
             let l = &mut self.lights[i as usize];
             let Some((centre, _)) = placement(world, movers, solver, l.mover) else {
@@ -335,7 +338,7 @@ impl Parenting {
         &mut self,
         world: &mut World,
         log: &mut WriteLog,
-        movers: &mut MoverTable,
+        movers: &MoverTable,
         solver: &GeoCache,
         watch: &mut Watch,
     ) {
@@ -343,7 +346,7 @@ impl Parenting {
             return;
         }
         watch.sync(world);
-        self.decals_due.find(movers, watch, Follow::Decal, DECAL_ON);
+        self.decals_due.find(movers, watch, DECAL_ON);
         for &i in &self.decals_due.rows {
             let d = &mut self.decals[i as usize];
             let Some((centre, spin)) = placement(world, movers, solver, d.mover) else {

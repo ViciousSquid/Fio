@@ -197,8 +197,6 @@ pub struct ScreenGui {
     pub focus: Option<Published>,
 }
 
-type Key = (u64, usize, usize);
-
 /// What says whether a GUI is up, for whom and over which others: read from
 /// its layout when its carrier has been written, and not before.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -244,10 +242,8 @@ struct Face {
 /// The GUIs on the screens of a session.
 #[derive(Default)]
 pub struct OnScreen {
-    /// The carriers' faces that say so, in the map's order, with the key
-    /// they were found for.
+    /// The carriers' faces that say so, in the map's order.
     faces: Vec<Face>,
-    key: Option<Key>,
     /// What each player's screen shows, by place, the lowest first.
     shown: Vec<Vec<ScreenGui>>,
 }
@@ -278,12 +274,8 @@ fn id_at(players: &Players, place: usize) -> u32 {
 }
 
 impl OnScreen {
-    /// Find the faces again when the world's structure (`key`) changed.
-    pub(crate) fn follow(&mut self, world: &World, carriers: &[ObjectRef], key: Option<Key>) {
-        if self.key == key {
-            return;
-        }
-        self.key = key;
+    /// Find the faces again: the carriers are others.
+    pub(crate) fn follow(&mut self, world: &World, carriers: &[ObjectRef]) {
         self.faces.clear();
         for &c in carriers {
             let Some(rec) = GuiRuntime::record(world, c) else {

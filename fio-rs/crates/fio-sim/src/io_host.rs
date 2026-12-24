@@ -29,7 +29,7 @@
 use fio_math::det;
 use std::path::Path;
 
-use fio_geometry::placement::{authored_box, world_bounds, world_box};
+use fio_geometry::placement::{authored_box, is_dynamic, world_bounds, world_box};
 use fio_geometry::py::{py_float, py_str};
 use fio_geometry::GeoCache;
 
@@ -40,12 +40,13 @@ use fio_json::{Map, Value};
 use fio_logic::index::{SceneEntity, TargetIndex};
 use fio_logic::manager::{HostInput, IoHost, IoManager};
 use fio_logic::store::LogicStateMut;
-use fio_logic::triggers::{ActorCategory, Contact, PlayerView, TriggerHost, TriggerKey};
+use fio_logic::triggers::{ActorCategory, Contact, PlayerView, Reach, TriggerHost, TriggerKey};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StoreRegistry};
 use fio_math::DVec3;
 use fio_physics::MoverRuntime;
+use fio_world::fasthash::FastSet;
 use fio_world::journal::{Cursor, Drained};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::index::EntityIndex;
 use crate::movers::{
@@ -86,6 +87,45 @@ impl GameState {
     }
 }
 
+/// Every wire by what it points at, as a LogicGate counts those to it.
+#[derive(Debug)]
+pub(crate) struct Wired {
+    /// `io_revision()` and `World::brush_epoch` it was made at.
+    key: (u64, u64),
+    thing_epoch: u64,
+    /// The things with wires, or that a wire names by UUID.
+    things: FastSet<Handle>,
+    index: TargetIndex,
+}
+
+/// Whether a wire names the object of these `props` by its UUID.
+fn aimed_at(index: &TargetIndex, props: &Map) -> bool {
+    let id = props.get("id").and_then(Value::as_str).unwrap_or("");
+    !id.is_empty() && index.contains_key(id)
+}
+
+impl Wired {
+    /// Whether none of the things that came or went since has to do with a
+    /// wire (a blast's debris, a shot's light).
+    fn still(&mut self, world: &World, index: &EntityIndex) -> bool {
+        let Some(passed) = world.things_since(self.thing_epoch) else {
+            return false;
+        };
+        let still = passed.iter().all(|&(h, came)| match world.things.row(h) {
+            Some(r) if came => {
+                let e = index.lookup(ObjectRef::Thing(h));
+                let wires = e.map_or(&[][..], |e| index.connections(e));
+                wires.is_empty() && !aimed_at(&self.index, &world.things.props[r])
+            }
+            _ => !self.things.contains(&h),
+        });
+        if still {
+            self.thing_epoch = world.thing_epoch;
+        }
+        still
+    }
+}
+
 /// Gameplay state owned by the session besides the player and the grid.
 #[derive(Debug, Default)]
 pub struct GameState {
@@ -101,6 +141,10 @@ pub struct GameState {
     pub(crate) brush_cursor: Option<Cursor>,
     /// The things the stages keep rows for, and which were written.
     pub watch: crate::watch::Watch,
+    /// The triggers' cursor on the same journal, and the brushes' epoch when
+    /// it was last read.
+    pub(crate) trigger_cursor: Option<Cursor>,
+    pub(crate) trigger_epoch: u64,
     /// `collision_runtime._dirty`.
     pub collision_dirty: bool,
     /// The latest level change asked for, until the application takes it.
@@ -149,10 +193,6 @@ pub struct GameState {
     /// (`physics_world.sync_entity_position(activator, wake=True)`).
     pub bodies_moved: Vec<Handle>,
     /// The reverse I/O index a LogicGate counts its expected inputs from
-    /// (`io_system.target_index`), with the key it was built for: the
-    /// connection revision, the object counts and the world epoch (Python
-    /// keys on the scene lists' identities, which change where the epoch
-    /// does). Only a connection or structural change rebuilds it.
     /// `world_runtime.monster_spawn_health`: each monster's authored health
     /// at Play start, by UUID, for a `Respawn` without a parameter.
     pub monster_spawn_health: std::collections::HashMap<String, i64>,
@@ -177,7 +217,7 @@ pub struct GameState {
     pub(crate) door_codes: Option<Vec<u8>>,
     /// Scratch: the doors whose state was written since then.
     pub(crate) recoded: Vec<u32>,
-    pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
+    pub(crate) target_index: std::cell::RefCell<Option<Wired>>,
 }
 
 /// Everything the I/O handlers and triggers may touch, borrowed for one
@@ -276,16 +316,13 @@ impl CutsceneIo for CutsceneBridge<'_> {
     fn remove_actors(&mut self, cx: &mut cutscene::Cx<'_>, actors: &[Handle]) {
         // What was written to them goes in before they go.
         cx.log.flush(cx.world);
-        for &h in actors {
-            // (One that streaming put away goes at Stop.)
-            let things = &cx.world.things;
-            if things.row(h).is_some_and(|r| !things.is_away(r)) {
-                cx.world.remove_thing(h);
-                self.state.session_things.retain(|t| *t != h);
-            }
-        }
+        let things = &cx.world.things;
+        // (One that streaming put away goes at Stop.)
+        let here = |h: &Handle| things.row(*h).is_some_and(|r| !things.is_away(r));
+        let gone: Vec<Handle> = actors.iter().copied().filter(here).collect();
+        self.state.session_things.retain(|t| !gone.contains(t));
         self.state.things_touched = true;
-        cx.index.rebuild(cx.world);
+        cx.index.remove_things(cx.world, cx.log, &gone);
     }
     fn log(&mut self, category: &str, message: &str) {
         if let Some(log) = self.state.log.as_mut() {
@@ -719,12 +756,11 @@ impl<'a> IoHost for Host<'a> {
         // first asked and kept until a connection or the scene changes.
         let key = (
             fio_logic::connection::io_revision(),
-            self.world.brushes.len(),
-            self.world.things.len(),
-            self.world.epoch,
+            self.world.brush_epoch(),
         );
-        if let Some((k, idx)) = self.state.target_index.borrow().as_ref() {
-            if *k == key {
+        if let Some(wired) = self.state.target_index.borrow_mut().as_mut() {
+            if wired.key == key && wired.still(self.world, self.index) {
+                let idx = &wired.index;
                 return idx.count_incoming_connections(target_name, target_id, input_name);
             }
         }
@@ -754,7 +790,15 @@ impl<'a> IoHost for Host<'a> {
             .collect();
         let idx = TargetIndex::build(&brushes, &things);
         let n = idx.count_incoming_connections(target_name, target_id, input_name);
-        *self.state.target_index.borrow_mut() = Some((key, idx));
+        let wires = |s: &&SceneEntity<'_>| !s.connections.is_empty() || aimed_at(&idx, s.props);
+        let things = things.iter().filter(wires);
+        let things = things.filter_map(|s| self.index.thing_handle(s.entity));
+        *self.state.target_index.borrow_mut() = Some(Wired {
+            key,
+            thing_epoch: self.world.thing_epoch,
+            things: things.collect(),
+            index: idx,
+        });
         n
     }
     fn player_inside_trigger(&self, e: EntityRef) -> Option<bool> {
@@ -1324,14 +1368,51 @@ impl<'a> TriggerHost for Host<'a> {
                 .then(|| fio_physics::gravity_frame::flat_forward(p)),
         })
     }
-    fn player_ids(&self) -> Vec<u32> {
-        self.players.iter().map(|p| p.id).collect()
+    fn player_ids(&self, ids: &mut Vec<u32>) {
+        ids.extend(self.players.iter().map(|p| p.id));
     }
-    fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
-        self.actors("propphysics")
+    fn actors(&self, who: ActorCategory, reach: &Reach) -> Vec<(EntityRef, [f64; 3])> {
+        let kind = match who {
+            ActorCategory::Player => return Vec::new(),
+            ActorCategory::Props => Kind::PropPhysics,
+            ActorCategory::Monsters => Kind::Monster,
+        };
+        let t = &self.world.things;
+        t.of_kind(kind)
+            .filter(|&r| !t.disabled(r))
+            .map(|r| (r, t.pos[r].to_array()))
+            .filter(|&(_, pos)| reach.has(pos))
+            .filter_map(|(r, pos)| {
+                let e = self.index.lookup(ObjectRef::Thing(t.handle(r)))?;
+                Some((e, pos))
+            })
+            .collect()
     }
-    fn monsters(&self) -> Vec<(EntityRef, [f64; 3])> {
-        self.actors("monster")
+    /// By the triggers' own cursor of the brush journal. (Parking a brush
+    /// writes no record.)
+    fn changed_brushes(&mut self, changed: &mut Vec<EntityRef>) -> bool {
+        self.flush();
+        let Some(cursor) = self.state.trigger_cursor else {
+            return true;
+        };
+        let epoch = self.world.brush_epoch();
+        if std::mem::replace(&mut self.state.trigger_epoch, epoch) != epoch {
+            self.world.drain_brushes(cursor);
+            return true;
+        }
+        if self.world.brush_cursor_caught_up(cursor) {
+            return false;
+        }
+        let Drained::Rows(rows) = self.world.drain_brushes(cursor) else {
+            return true;
+        };
+        let b = &self.world.brushes;
+        let brushes = rows.iter().filter_map(|&(slot, _)| b.slot_row(slot));
+        changed.extend(brushes.filter_map(|r| self.index.lookup(ObjectRef::Brush(b.handle(r)))));
+        false
+    }
+    fn trigger_moves(&self, e: EntityRef) -> bool {
+        self.props(e).is_some_and(is_dynamic)
     }
     fn trigger_bounds(&self, e: EntityRef) -> [f64; 6] {
         let Some(h) = self.index.brush_handle(e) else {
@@ -1350,7 +1431,7 @@ impl<'a> TriggerHost for Host<'a> {
         let Some(rec) = self.brush_rec(h) else {
             return [0.0; 3];
         };
-        if truthy(rec, "is_mover") || truthy(rec, "is_door") || truthy(rec, "is_physics") {
+        if is_dynamic(rec) {
             let b = world_bounds(rec, self.solver, self.state.movers.runtime(h).as_ref());
             return [
                 (b[0] + b[3]) * 0.5,
@@ -1467,19 +1548,6 @@ impl<'a> TriggerHost for Host<'a> {
         self.players
             .dolly
             .update(step, at, crate::dolly_zoom::PLAYER_FOV, forward);
-    }
-}
-
-impl<'a> Host<'a> {
-    fn actors(&self, kind: &str) -> Vec<(EntityRef, [f64; 3])> {
-        let t = &self.world.things;
-        (0..t.len())
-            .filter(|&r| &*t.kind[r] == kind && !t.disabled(r))
-            .filter_map(|r| {
-                let e = self.index.lookup(ObjectRef::Thing(t.handle(r)))?;
-                Some((e, t.pos[r].to_array()))
-            })
-            .collect()
     }
 }
 

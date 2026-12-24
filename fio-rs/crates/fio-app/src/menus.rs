@@ -284,11 +284,11 @@ const fn camera(m: CameraMode) -> Item {
     check(m.name(), "", A::Camera(m), CAMERA_TIP)
 }
 const CAMERA: &[Item] = &[
+    Item::Sub("Editor", EDITOR_CAMERA),
+    Item::Sep,
     camera(CameraMode::ALL[0]),
     camera(CameraMode::ALL[1]),
     camera(CameraMode::ALL[2]),
-    Item::Sep,
-    Item::Sub("Editor", EDITOR_CAMERA),
 ];
 const EDITOR_CAMERA: &[Item] = &[Item::Sub("Streaming", EDITOR_STREAMING)];
 const STREAMING_TIP: &str =
@@ -1561,6 +1561,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {name}"))
         };
         let camera = sub(&menus[view], "Camera");
+        // The editor's own at the top, a line under it (owner).
+        assert!(matches!(&camera[0], Node::Sub(t, _) if t == "Editor"));
+        assert!(matches!(camera[1], Node::Sep));
         let lines = sub(&sub(&camera, "Editor"), "Streaming");
         ["On (Default)", "Off (Whole world)"].map(|name| match find(&lines, name) {
             Some(Node::Item { enabled, check, .. }) => (*enabled, *check == Some(true)),

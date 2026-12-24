@@ -11,7 +11,9 @@ use fio_json::{Map, Value};
 use fio_logic::groups::{GroupScene, Visgroup};
 use fio_logic::index::{SceneEntity, TargetIndex};
 use fio_logic::store::{apply_logic_state_defaults, LogicStateMut};
-use fio_logic::triggers::{Contact, PlayerView, TriggerEvent, TriggerHost, TriggerKey};
+use fio_logic::triggers::{
+    ActorCategory, Contact, PlayerView, Reach, TriggerEvent, TriggerHost, TriggerKey,
+};
 use fio_logic::{
     EntityKind, EntityRef, HostEvent, HostInput, IoHost, IoManager, OutputConnection, StateMap,
     StoreRegistry,
@@ -59,6 +61,9 @@ pub struct MockHost {
     pub prompts: Vec<(String, bool)>,
     pub monster_spawn_health: Vec<(String, i64)>,
     pub player_inside: Option<bool>,
+    /// The entities written to since the triggers last asked; `None` while
+    /// that is not kept.
+    pub written: Option<Vec<EntityRef>>,
 }
 
 pub type ActorTag = &'static str;
@@ -174,6 +179,9 @@ impl MockHost {
     }
     pub fn set_prop(&mut self, e: EntityRef, k: &str, v: Value) {
         self.ents[e.0 as usize].props.insert(k, v);
+        if let Some(written) = self.written.as_mut() {
+            written.push(e);
+        }
     }
     pub fn get(&self, e: EntityRef, k: &str) -> Option<&Value> {
         self.ents[e.0 as usize].props.get(k)
@@ -337,6 +345,9 @@ impl IoHost for MockHost {
         self.ents.get(e.0 as usize).map(|x| &x.props)
     }
     fn props_mut(&mut self, e: EntityRef) -> Option<&mut Map> {
+        if let Some(written) = self.written.as_mut() {
+            written.push(e);
+        }
         self.ents.get_mut(e.0 as usize).map(|x| &mut x.props)
     }
     fn parked(&self, e: EntityRef) -> (bool, bool) {
@@ -433,28 +444,31 @@ impl TriggerHost for MockHost {
             .find(|p| p.id == self.acting)
             .cloned()
     }
-    fn player_ids(&self) -> Vec<u32> {
-        self.player
-            .iter()
-            .chain(&self.others)
-            .map(|p| p.id)
-            .collect()
+    fn player_ids(&self, ids: &mut Vec<u32>) {
+        ids.extend(self.player.iter().chain(&self.others).map(|p| p.id));
     }
-    fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
+    fn actors(&self, who: ActorCategory, reach: &Reach) -> Vec<(EntityRef, [f64; 3])> {
+        let kind = match who {
+            ActorCategory::Monsters => "monster",
+            _ => "prop_physics",
+        };
         self.live()
             .filter(|(_, e)| e.kind == EntityKind::Thing)
-            .filter(|(_, e)| e.props.get("type").and_then(Value::as_str) == Some("prop_physics"))
+            .filter(|(_, e)| e.props.get("type").and_then(Value::as_str) == Some(kind))
             .filter(|(_, e)| !e.props.get("disabled").map(Value::truthy).unwrap_or(false))
+            .filter(|(_, e)| reach.has(e.pos))
             .map(|(r, e)| (r, e.pos))
             .collect()
     }
-    fn monsters(&self) -> Vec<(EntityRef, [f64; 3])> {
-        self.live()
-            .filter(|(_, e)| e.kind == EntityKind::Thing)
-            .filter(|(_, e)| e.props.get("type").and_then(Value::as_str) == Some("monster"))
-            .filter(|(_, e)| !e.props.get("disabled").map(Value::truthy).unwrap_or(false))
-            .map(|(r, e)| (r, e.pos))
-            .collect()
+    fn changed_brushes(&mut self, changed: &mut Vec<EntityRef>) -> bool {
+        match self.written.as_mut() {
+            Some(written) => changed.append(written),
+            None => return true,
+        }
+        false
+    }
+    fn trigger_moves(&self, _e: EntityRef) -> bool {
+        self.written.is_none()
     }
     fn trigger_bounds(&self, e: EntityRef) -> [f64; 6] {
         let p = self.props_of(e);

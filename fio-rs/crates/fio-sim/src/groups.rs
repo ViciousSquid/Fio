@@ -34,7 +34,7 @@ use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::model_rotate::Rotations;
-use crate::movers::{Follow, MoverTable};
+use crate::movers::MoverTable;
 use crate::players::Players;
 use crate::watch::{Watch, CARRIED};
 use crate::writes::WriteLog;
@@ -149,6 +149,8 @@ pub struct Groups {
     links: Vec<Link>,
     /// Each leader's link.
     link_of: FastMap<Handle, u32>,
+    /// The mover table's generation when it was last asked who moved.
+    asked: Option<u64>,
     /// Scratch: the leaders that moved, and their links.
     moved: Vec<Handle>,
     due: Vec<u32>,
@@ -274,13 +276,6 @@ impl Groups {
         }
     }
 
-    /// The mover table is to tell of the leaders from now on.
-    pub fn follow(&self, table: &mut MoverTable) {
-        for link in &self.links {
-            table.follow(link.leader, Follow::Group);
-        }
-    }
-
     pub fn is_empty(&self) -> bool {
         self.links.is_empty() && self.models.items.is_empty()
     }
@@ -377,10 +372,13 @@ impl Groups {
         players: &mut Players,
     ) {
         use fio_physics::MoverRuntime;
-        table.take_stirred(Follow::Group, &mut self.moved);
         self.due.clear();
-        let links = self.moved.iter().filter_map(|h| self.link_of.get(h));
-        self.due.extend(links);
+        if table.take_moved_since(&mut self.asked, &mut self.moved) {
+            let links = self.moved.iter().filter_map(|h| self.link_of.get(h));
+            self.due.extend(links);
+        } else {
+            self.due.extend(0..self.links.len() as u32);
+        }
         self.due.sort_unstable();
         self.due.dedup();
         for &i in &self.due {

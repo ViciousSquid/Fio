@@ -1556,25 +1556,10 @@ impl PlaySession {
             .sync(world, &self.gameplay.state.movers, &self.solver);
         self.portals.rebuild_links(world);
         self.portals.sync(world);
-        let (at, n) = self.players.positions();
-        self.fit_streaming();
-        if let Some(streaming) = self.streaming.as_mut() {
-            // Everything is filed where it was put, then the cells round
-            // the player are switched on.
-            let all: Vec<Handle> = (0..world.things.len())
-                .map(|r| world.things.handle(r))
-                .collect();
-            streaming.refile_things(world, &mut self.write_log, &all, &at[..n]);
-            streaming.tick(world, &mut self.write_log, &at[..n]);
-            self.write_log.flush(world);
-            self.grid
-                .sync(world, &self.gameplay.state.movers, &self.solver);
-        }
-        self.explosions.effects.project(
-            world,
-            &mut self.gameplay.state.watch,
-            &mut self.monsters.combat.rng,
-        );
+        self.stream_restored(world);
+        self.explosions
+            .effects
+            .project(world, &mut self.monsters.combat.rng);
         // Drawn where it is, not on its way there.
         for p in self.players.iter_mut() {
             p.prev_eye_pos = crate::session::eye_of(&p.body).pos;

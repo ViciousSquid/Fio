@@ -1,7 +1,7 @@
 //! Who of the World's things the tick's stages keep a row for, and which of
 //! those have been written since the stage last asked.
 //!
-//! A stage's table (the timers that run, the models that turn, the Effects)
+//! A stage's table (the timers that run, the models that turn)
 //! is made at Play start and changes when a thing it was made from does. The
 //! thing journal says what changed; [`Watch`] reads it once for all of them
 //! and leaves each stage the things that are its own. A stage whose list is
@@ -30,25 +30,11 @@ pub const CARRIED: Role = 1 << 4;
 pub const TURNS: Role = 1 << 5;
 /// Lights that travel (`crate::light_paths`).
 pub const TRAVELS: Role = 1 << 6;
-/// Effects (`crate::explosions::effects`).
-pub const EFFECT: Role = 1 << 7;
-/// Props, which may be explosive (`crate::explosions`).
-pub const PROP: Role = 1 << 8;
 
-const ROLES: usize = 9;
+const ROLES: usize = 7;
 
 /// What each role is told of (coming and going besides).
-const HEARS: [u8; ROLES] = [
-    STATE,
-    STATE | MOVED,
-    MOVED,
-    MOVED,
-    MOVED,
-    STATE,
-    STATE,
-    STATE | MOVED,
-    STATE,
-];
+const HEARS: [u8; ROLES] = [STATE, STATE | MOVED, MOVED, MOVED, MOVED, STATE, STATE];
 
 /// The roles every thing of a kind has. (The others are given by the stage
 /// that made a row for the thing: [`Watch::add`].)
@@ -56,8 +42,6 @@ fn of_kind(kind: &str) -> Role {
     match kind {
         "logictimer" => TIMER,
         "pathnode" => NODE,
-        crate::explosions::effects::EFFECT_KIND => EFFECT,
-        "prop" | "propphysics" => PROP,
         _ => 0,
     }
 }
@@ -289,7 +273,7 @@ mod tests {
     fn world(n: usize) -> World {
         let t: Vec<String> = (0..n)
             .map(|i| {
-                let kind = ["logic_timer", "path_node", "light", "effect"][i % 4];
+                let kind = ["logic_timer", "path_node", "light", "logic_timer"][i % 4];
                 format!(r#"{{"type":"{kind}","pos":[{i},0,0],"properties":{{"id":"t{i}"}}}}"#)
             })
             .collect();
@@ -315,7 +299,7 @@ mod tests {
         assert!(watch.waits(&w, TIMER) && !watch.waits(&w, LIGHT_ON));
         watch.sync(&mut w);
         assert!(watch.take(TIMER, &mut out));
-        assert_eq!(out, [of(&w, 0), of(&w, 4)]);
+        assert_eq!(out, [0, 3, 4, 7].map(|r| of(&w, r)));
         assert!(watch.take(LIGHT_ON, &mut out));
         assert!(out.is_empty(), "written, not moved");
         assert_eq!(watch.nodes, 6);
@@ -327,15 +311,15 @@ mod tests {
         // One goes and another has its slot: both are told of.
         let gone = of(&w, 3);
         w.remove_thing(gone);
-        let rec = r#"{"type":"effect","pos":[0,0,0],"properties":{"id":"new"}}"#;
+        let rec = r#"{"type":"logic_timer","pos":[0,0,0],"properties":{"id":"new"}}"#;
         let rec = fio_json::parse(rec).unwrap();
         let new = w.add_thing_record(rec.as_object().unwrap());
         assert_eq!(new.slot, gone.slot);
         watch.sync(&mut w);
         out.clear();
-        assert!(watch.take(EFFECT, &mut out));
+        assert!(watch.take(TIMER, &mut out));
         assert!(out.contains(&gone) && out.contains(&new), "{out:?}");
-        assert!(watch.has(EFFECT, new) && !watch.has(EFFECT, gone));
+        assert!(watch.has(TIMER, new) && !watch.has(TIMER, gone));
         // Nothing written, nothing looked at.
         let looked = watch.looked;
         watch.sync(&mut w);
