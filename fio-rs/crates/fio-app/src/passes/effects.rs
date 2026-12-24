@@ -20,6 +20,7 @@
 //! haze a copy of the frame; Advanced converts each classic program's
 //! output from a display colour to scene light (`hdr.classic_source`).
 
+use fio_app::drawn::Draw as _;
 use fio_app::effects::{DecalInstance, FireInstance};
 use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
@@ -911,10 +912,10 @@ impl ScenePass for Effects {
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.decals.buf.slice(..));
                     pass.set_pipeline(&p.decal);
-                    pass.draw(0..36, 0..self.decals.count);
+                    pass.draw_list(0..36, 0..self.decals.count);
                     if self.blood_set {
                         pass.set_pipeline(&p.blood_gloss);
-                        pass.draw(0..36, 0..self.decals.count);
+                        pass.draw_list(0..36, 0..self.decals.count);
                     }
                 }
             }
@@ -932,14 +933,14 @@ impl ScenePass for Effects {
                             continue;
                         }
                         pass.set_bind_group(3, &a.bind, &[]);
-                        pass.draw(0..4, first..first + count);
+                        pass.draw_strip(0..4, first..first + count);
                     }
                 }
                 if let (Some(fx), true) = (fx, self.explosions.count > 0) {
                     pass.set_pipeline(&p.explosion);
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
-                    pass.draw(0..4, 0..self.explosions.count);
+                    pass.draw_strip(0..4, 0..self.explosions.count);
                 }
             }
             // Blood in the air: after the sprites, in front of whose it flies.
@@ -948,7 +949,7 @@ impl ScenePass for Effects {
                     pass.set_pipeline(&p.drop);
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.drops.buf.slice(..));
-                    pass.draw(0..4, 0..self.drops.count);
+                    pass.draw_strip(0..4, 0..self.drops.count);
                 }
             }
             Stage::Haze => {
@@ -957,16 +958,16 @@ impl ScenePass for Effects {
                 if self.explosions.count > 0 && self.explosion_haze {
                     pass.set_pipeline(&p.explosion_haze);
                     pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
-                    pass.draw(0..4, 0..self.explosions.count);
+                    pass.draw_strip(0..4, 0..self.explosions.count);
                 }
                 if self.hazes.count > 0 {
                     pass.set_pipeline(&p.heat_haze);
                     pass.set_vertex_buffer(0, self.hazes.buf.slice(..));
-                    pass.draw(0..4, 0..self.hazes.count);
+                    pass.draw_strip(0..4, 0..self.hazes.count);
                 }
                 if self.particles.count > 0 {
                     pass.set_pipeline(&p.particle);
-                    pass.draw(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
+                    pass.draw_strip(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
                 }
             }
             _ => {}

@@ -19,6 +19,9 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**Antialiasing (owner, 2026-12-24), Rust only:** the console's `antialiasing 0|1|2|4|8|default` (`aa`): PARITY.md,
+"Antialiasing". 2 and 8 samples a pixel have not been drawn yet: the software renderer they were made on has only 4.
+
 **Moving things drawn smoothly (owner, 2026-12-24; Rust only):** "moving objects look wrong and weirdly juddery". Monsters
 went 30 times a second, loose bodies in 60ths, movers by the tick and held Props by the hands' tick, under a camera that
 glides. All of it is drawn at the camera's moment now (`fio_sim::motion`; PARITY.md, "Drawn between ticks"; DATA_LAYOUT.md for
@@ -2478,7 +2481,7 @@ capture is time-based, not tick-aligned).
   Advanced frame has no break there. Advanced's depth is now kept when its shafts
   read it at the finish (it was discarded when nothing split).
 * Tools: `--view-shot FILE.ppm` (the 3D target, no UI), `ViewWork` counters printed
-  by `--frames` ("render passes, colour copies, depth copies, hooks"), scripted
+  by `--frames` ("render passes, draws, colour copies, depth copies, hooks"), scripted
   render clocks (`fio_app::clock`; Advanced's frame clock read on the main thread)
   so captures repeat exactly.
 * Checked (Xvfb, lavapipe; `mesa-vulkan-drivers` had to be installed): before vs
@@ -3410,6 +3413,24 @@ table's row is **not** a row of `world.things`: go from one to the other with `E
 read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
 **A fault mended on the way:** when a thing went, every walking soldier after it in the map took over another's step (drawn only).
 
+## The System Monitor measures (owner, 2026-12-24)
+
+What each figure is, where it is counted and what it costs: ARCHITECTURE.md, "The figures Fio shows". Every render pass and draw goes
+through `fio_app::drawn` (`begin_counted`, `draw_list`, ...); a new one that does not fails `drawn::tests::every_pass_and_draw_is_counted`.
+`frame_figures.rs` keeps them by view and reads the culling's answer back; `sysmon.rs` (`Monitor`) says which frame is measured and what
+is shown. Tests: `figures_tests.rs` (scenes counted by hand, both renderers, no window), `cull.rs`, `sysmon.rs`, `present_stats.rs`.
+Checked besides in Play (Xvfb, lavapipe): passes, draws and triangles against a Vulkan layer that counted the same frames at the driver,
+the triangles by its pipeline statistics: 255 measured frames on DevTest, Portal_Test and _SHOWCASE, all equal but for the passes of the first one or two of a run, in which wgpu
+clears new textures with passes of its own.
+
+**More of it (owner, 2026-12-24):** lines for Lights and Shadows, Things without the lights, the FPS in one place only, and GPU memory
+on Metal (it said "N/A" on an Apple M5: wgpu has no allocator report there). Chosen where it was open: a shadow is a light in view with a
+map and an object in its reach, and the sun's are all that its map draws; only Light and LightVolume things are Lights; Apple's memory is
+shown without a total, marked "shared". Read safely: `MTLCopyAllDevices`, the device of wgpu's adapter name, `currentAllocatedSize`; no
+`unsafe`, no new crate (objc2-metal 0.3.2 was in the lock). It compiles for aarch64-apple-darwin; it has **not been run on a Mac**. To look
+at there: the line reads "GPU mem N MB shared" and not "Textures N MB" (then the device was not found, or said 0), N grows with a
+larger map or window or in Advanced, and is near what Metal's HUD (`MTL_HUD_ENABLED=1`) says.
+
 ## What rests on a mover goes with it (2026-12-24)
 
 A body asleep on a lift was not woken by it and the lift went up through it. `fio_physics::soma::aboard` now asks, before each step of the
@@ -3418,3 +3439,27 @@ the grid of the bodies' boxes that finds them. `Soma::board` must be called befo
 otherwise than in Python, and the two recordings in which bodies ride (`play_inputs`, `io_table`, listed there with where they have to be):
 `PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
 whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
+
+## Radiosity (owner, 2026-12-24)
+
+Console command `radiosity [1|0]`: Advanced's sky light goes on from the surfaces it meets, in their colours, up to 5 times
+(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. Never saved (as `reflections`); a map may run it, and what it set goes
+with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded
+with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
+
+* **Light sent through the volume** along 26 directions, on cells of twice the size: first the sky's (and the sun's on what it
+  reaches), then what the surfaces give back, bounce by bounce, at the surfaces only; what they give together goes out once more to
+  every cell. It stops when no more of a bounce can be seen.
+* **Six ways a cell** in one small texture of its own (`Rg11b10Ufloat`): what falls on a surface facing each. So a box has red on
+  the side of a red wall and green on the other. A brush's flat side reads it once a pixel, a slanted or curved one two or three
+  times. Its size and its reads are the same however many bounces.
+* **What is there stays.** The sky light volume and its light are as before; that lets more grey light into a room than truly gets
+  there, so the bounces are added to it with the hue all the true light would have (`shown`).
+* **Against the true answer**: `radiosity_truth.rs` follows rays in two scenes of boxes and holds the volume to them. At 15 places
+  the hue is off by 5 to 12 %, and the bounces add as much light within a tenth (0.39 for 0.39, 0.64 for 0.65, .. of the sky's).
+* **Relative to the sky's light**, so a sky cycle remakes nothing. The sun is held against the sky the exposure goes by.
+* **Brushes only** give light back: terrain, models and what moves are lit by it and give none (they are not in the volume). A
+  brush's side has the mean colour of the texture most of it has, times its tint. Lamps do not bounce.
+* **The window on a large map** moves with the view: of a street grid, one place in a hundred changes by up to 0.03 of the sky's light.
+
+Tests: `radiosity_truth.rs`, `radiosity_tests.rs`, `skylight.rs`. Figures: `PERFORMANCE.md`.

@@ -74,6 +74,8 @@ pub struct Settings {
     /// scale and texture LOD bias (`hd_material`).
     pub parallax: f32,
     pub lod_bias: f32,
+    /// `[Renderer] antialiasing` (Rust-only, the console's `antialiasing`).
+    pub antialias: crate::antialias::Antialias,
     /// What the editor and Play read as they go.
     pub prefs: crate::prefs::Prefs,
     /// The plugins switched on (`[Plugins] disabled`), and those the open
@@ -392,6 +394,7 @@ impl Settings {
             }),
             parallax: crate::hd_material::parallax_from_settings(&text),
             lod_bias: crate::hd_material::lod_bias_from_settings(&text),
+            antialias: crate::antialias::from_settings(&text),
             prefs: crate::prefs::Prefs::load(&text),
             plugins: crate::plugins::Switches::load(&text),
             colours: crate::colours::Colours::from_ini(&text),
@@ -1038,9 +1041,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     },
                 ],
             ),
-            bare(&[
-                check("Enable V-Sync", "Display", "vsync", true),
-            ]),
+            bare(&[check("Enable V-Sync", "Display", "vsync", true)]),
             g(
                 "Window Mode (Fullscreen Mode F1)",
                 &[Field::Choice {
@@ -1345,6 +1346,7 @@ impl Settings {
             .unwrap_or(false);
         self.parallax = crate::hd_material::parallax_from_settings(&out);
         self.lod_bias = crate::hd_material::lod_bias_from_settings(&out);
+        self.antialias = crate::antialias::from_settings(&out);
         self.prefs = crate::prefs::Prefs::load(&out);
         Ok(())
     }

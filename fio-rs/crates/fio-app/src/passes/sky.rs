@@ -19,6 +19,8 @@
 //! where the map has none, and the clouds over it. The cube map's alpha is
 //! how much of the picture is sky: a skyline stands before them.
 
+use crate::multisample::Sampled;
+use fio_app::drawn::{Begin as _, Draw as _};
 use std::collections::HashMap;
 
 use fio_app::brush_shapes::Display;
@@ -39,11 +41,11 @@ pub struct Sky {
     face_pipe: crate::later::RenderPipeline,
     face_layout: wgpu::BindGroupLayout,
     pano_samp: wgpu::Sampler,
-    classic: crate::later::RenderPipeline,
-    hd: crate::later::RenderPipeline,
+    classic: Sampled,
+    hd: Sampled,
     /// The same with the cloud layer, Classic's and Advanced's: their group
     /// has the clouds' noise too.
-    clouded: [crate::later::RenderPipeline; 2],
+    clouded: [Sampled; 2],
     cloud_layout: wgpu::BindGroupLayout,
     /// While there are clouds: what they are drawn with.
     cloud_bind: Option<wgpu::BindGroup>,
@@ -193,7 +195,8 @@ impl Sky {
         };
         let own_layout = group("sky", &entries[..4]);
         let cloud_layout = group("clouds", &entries);
-        let module = b.module("sky", &format!("{CLOUD_SKY_WGSL}{SHADER}"));
+        let sky_wgsl = || format!("{CLOUD_SKY_WGSL}{SHADER}");
+        let module = b.module("sky", &sky_wgsl());
         let layout = b.layout("sky", &[&own_layout]);
         // Without the lights' group: Classic keeps to 16 textures a shader.
         let over_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -214,36 +217,40 @@ impl Sky {
             operation: wgpu::BlendOperation::Add,
         };
         let pipe = |entry: &str, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("sky"),
-                layout: Some(layout),
-                vertex: crate::later::VertexState {
-                    module: &module,
-                    entry_point: Some("sky_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            Sampled::new(
+                d,
+                b.again("sky", sky_wgsl),
+                &crate::later::RenderPipelineDescriptor {
+                    label: Some("sky"),
+                    layout: Some(layout),
+                    vertex: crate::later::VertexState {
+                        module: &module,
+                        entry_point: Some("sky_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(crate::later::FragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(wgpu::BlendState {
+                                color: mix,
+                                alpha: mix,
+                            }),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: Default::default(),
+                    // At the far plane: drawn where the depth is still as
+                    // cleared (GL_LEQUAL), never written.
+                    depth_stencil: Some(b.depth(false)),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(crate::later::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState {
-                            color: mix,
-                            alpha: mix,
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                // At the far plane: drawn where the depth is still as
-                // cleared (GL_LEQUAL), never written.
-                depth_stencil: Some(b.depth(false)),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         Sky {
             face_pipe,
@@ -338,7 +345,7 @@ impl Sky {
                 array_layer_count: Some(1),
                 ..Default::default()
             });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: Some("sky cube face"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -353,7 +360,7 @@ impl Sky {
             });
             pass.set_pipeline(&self.face_pipe);
             pass.set_bind_group(0, &bind, &[]);
-            pass.draw(0..3, face..face + 1);
+            pass.draw_list(0..3, face..face + 1);
         }
         queue.submit([enc.finish()]);
         let cube = cube.create_view(&CUBE_VIEW);
@@ -539,6 +546,12 @@ impl ScenePass for Sky {
         &[Stage::Sky]
     }
 
+    fn free_samples(&mut self) {
+        self.classic.free();
+        self.hd.free();
+        self.clouded.iter_mut().for_each(Sampled::free);
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         if view.hd && self.procedural {
             return;
@@ -553,7 +566,7 @@ impl ScenePass for Sky {
             (None, Some(bind)) => (&self.classic, bind, self.opacity),
             (None, None) => return,
         };
-        pass.set_pipeline(pipe);
+        pass.set_pipeline(pipe.at(view.samples));
         let o = f64::from(opacity);
         pass.set_blend_constant(wgpu::Color {
             r: o,
@@ -562,7 +575,7 @@ impl ScenePass for Sky {
             a: o,
         });
         pass.set_bind_group(3, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

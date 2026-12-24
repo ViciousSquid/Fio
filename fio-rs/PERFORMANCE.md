@@ -636,6 +636,34 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### The sky light volume, and `radiosity` (2026-12-24)
+
+A cloud container (4 cores, software graphics), release build, median of 7, on one thread of its own (`volume_cost` in
+`radiosity_tests.rs`; "before" is the same code of before, timed the same way):
+
+| | Office_1970s | conference_room | a white room |
+|---|---|---|---|
+| cells | 1,100,800 of 32 | 32,164 of 16 | 430,944 of 16 |
+| the volume made, before | 154.5 ms | 3.4 ms | 36.2 ms |
+| `radiosity` off | 66.8 ms | 1.3 ms | 16.3 ms |
+| 1 bounce | 153.1 ms | 3.2 ms | 50.7 ms |
+| 2 | 180.2 ms | 3.7 ms | 58.0 ms |
+| 4 | 209.7 ms | 4.7 ms (3 were enough) | 70.6 ms |
+| 8 | 293.8 ms | 4.7 ms (3 were enough) | 96.3 ms |
+| its texture, off and on | 4,300 KB | 125 KB | 1,683 KB |
+| the bounces' texture, only on | 3,300 KB | 96 KB | 1,262 KB |
+| the brushes' colours, only on | 978 KB | 5 KB | under 1 KB |
+
+A sun adds up to 16 ms on the office map. The light of the volume was spread along z and y a line at a time, against the order the
+cells lie in; now a layer or a row of lines goes side by side, to the same bits. On the frame's thread: 8 ms once when it is switched
+on (office map), 0.4 ms each time a volume is made, and the two uploads.
+
+From how many no more is seen (the same view against 8, texels of the picture more than 2 of 255 levels off): the white room 98 %
+at 1, 83 % at 2, 42 % at 4, 8 % at 5, 0.2 % at 6; the office 42 %, 19 %, 0.7 % at 4; conference_room none at 1.
+
+A frame at 1280x720 in software drawing (mean of the runs' means; before, off, 1, 8): white room 87.7, 87.4, 90.0, 90.4 ms;
+office 1,250, 1,243, 1,256, 1,258 ms. Nothing here says how a real graphics card does.
+
 ### Start-up: what a map shows is loaded first (2026-12-24)
 
 What was changed and why: [THREADING.md](THREADING.md), "Start-up". This is the

@@ -4,6 +4,7 @@
 //! fills, then lines the scene hides, then lines over everything. Nothing
 //! is uploaded or drawn while all three are off.
 
+use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
 
 const LINE_WIDTH: f32 = 1.5;
@@ -188,13 +189,13 @@ impl ScenePass for DebugDraw {
         if fills > 0 {
             pass.set_pipeline(&self.fill[hd]);
             pass.set_vertex_buffer(0, self.fills.slice(..));
-            pass.draw(0..fills, 0..1);
+            pass.draw_list(0..fills, 0..1);
         }
         pass.set_vertex_buffer(0, self.lines.slice(..));
         for (pipe, rows) in [(&self.line, 0..lines), (&self.over, lines..lines + over)] {
             if !rows.is_empty() {
                 pass.set_pipeline(&pipe[hd]);
-                pass.draw(0..6, rows);
+                pass.draw_list(0..6, rows);
             }
         }
     }

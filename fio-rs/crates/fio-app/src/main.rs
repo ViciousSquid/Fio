@@ -38,6 +38,8 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod ai_debug_ui;
+#[cfg(test)]
+mod antialias_tests;
 mod asset_pick;
 mod autosave_ui;
 mod bench_suite;
@@ -67,12 +69,15 @@ mod edit_tools;
 mod editor_cost_tests;
 #[cfg(test)]
 mod example_game_tests;
+#[cfg(test)]
+mod figures_tests;
 mod file_dialog;
 #[cfg(test)]
 mod files_tests;
 mod files_ui;
 mod focus_ui;
 mod forms_ui;
+mod frame_figures;
 #[cfg(test)]
 mod frame_rate_tests;
 #[cfg(test)]
@@ -124,6 +129,7 @@ mod marks_gfx;
 mod marks_ui;
 mod mirror_gfx;
 mod mirror_ui;
+mod multisample;
 mod nav_bar;
 mod nav_draw;
 mod nav_edit;
@@ -878,7 +884,9 @@ impl App {
             self.give_back_view();
             // (A map may have changed them for its Play.)
             let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
+            let antialias = self.ui.settings.antialias;
             if let Some(g) = self.gfx_home() {
+                g.set_antialias(antialias);
                 g.set_parallax(parallax);
                 g.set_lod_bias(lod_bias);
             }
@@ -1252,6 +1260,7 @@ impl App {
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
+        self.scene.sync_radiosity(&self.ed.world);
         // The sky panorama: the map's, or the sky cycle's, faded (sky.rs).
         self.scene.sync_sky(&self.ed.world, self.session.as_ref());
         self.upload_scene();
@@ -1489,7 +1498,7 @@ impl App {
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
-            self.sysmon.ask_renderer(&g, &cam);
+            self.ask_figures(&mut g);
             let frame = render_thread::FrameJob {
                 views,
                 sizes: std::mem::take(&mut self.view_sizes),
@@ -1580,19 +1589,19 @@ impl App {
                 }
             }
             if let Some(g) = &self.gfx {
-                let w = g.view_work;
+                let (w, drawn) = (g.view_work, g.figures.picture(0));
                 println!(
-                    "fio-app: last 3D view: {} render passes, {} colour copies, {} depth copies, {} hooks",
-                    w.passes, w.colour_copies, w.depth_copies, w.hooks
+                    "fio-app: last 3D view: {} render passes, {} draws, {} colour copies, {} depth copies, {} hooks",
+                    drawn.passes, drawn.draws, w.colour_copies, w.depth_copies, w.hooks
                 );
                 if let Some(t) = &self.scene.textures {
                     let ([_, small], [made, maps_made]) =
                         (<[usize; 2]>::from(t.how_many()), g.texture_bytes());
-                    let (maps, maps_small) = t.maps_use;
+                    let ([textures, maps], maps_small) = (t.held(), t.maps_use.1);
                     let mb = |b: u64| b as f64 / fio_app::texture_budget::MB as f64;
                     println!(
                         "fio-app: textures: {:.1} MB used, {:.1} allocated, {small} of {} shrunk, {:.1} at their own sizes; material maps: {:.1} used, {:.1} allocated, {maps_small} shrunk",
-                        mb(t.places.held()), mb(made), t.how_many().0, mb(t.places.wanted()), mb(maps), mb(maps_made)
+                        mb(textures), mb(made), t.how_many().0, mb(t.places.wanted()), mb(maps), mb(maps_made)
                     );
                 }
             }
@@ -1603,6 +1612,7 @@ impl App {
         if self.audit_frame(el, now) {
             return;
         }
+        let sysmon_wait = self.sysmon_wait();
         let again = self.playing()
             || self.links_travel().is_some()
             || self.looking()
@@ -1628,6 +1638,7 @@ impl App {
             || self.opts.max_frames.is_some()
             || self.ui.flying
             || panels_wait.is_zero()
+            || sysmon_wait.is_zero()
             || full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
@@ -1635,12 +1646,13 @@ impl App {
         if again {
             window.request_redraw();
         } else {
+            self.tools.rest = true;
             // What to wake for (`new_events`), rather than draw every display
             // refresh: the UI's own time (a console toast about to fade).
             let ui = full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
-                .map(|v| v.repaint_delay.min(panels_wait))
+                .map(|v| v.repaint_delay.min(panels_wait).min(sysmon_wait))
                 .filter(|d| *d < std::time::Duration::from_secs(3600));
             if let Some(next) = ui {
                 el.set_control_flow(ControlFlow::WaitUntil(now + next));
@@ -1699,6 +1711,8 @@ impl ApplicationHandler for App {
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_hd_preset(self.opts.hd_preset);
+        let wanted = self.ui.settings.antialias;
+        let antialias = gfx.set_antialias(wanted);
         gfx.set_anisotropy(self.ui.settings.anisotropy);
         gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
         gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
@@ -1720,6 +1734,7 @@ impl ApplicationHandler for App {
         gfx.marks.show_links = self.ui.settings.prefs.show_connections;
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
+        self.sysmon.memory = gfx.memory.source();
         self.view_ids = gfx.view_ids();
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
@@ -1735,6 +1750,9 @@ impl ApplicationHandler for App {
         let budget = Budget::new(&self.ui.settings.read_text(), &gfx.adapter_info);
         let found = format!("{machine}. {}", budget.line());
         self.start_banner(&gfx.adapter_info, found);
+        if antialias != wanted {
+            self.log("Warning", antialias.instead_of(wanted));
+        }
         if let Some(t) = self.scene.textures.as_mut() {
             t.set_budget(budget);
         }

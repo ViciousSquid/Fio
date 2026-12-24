@@ -17,6 +17,7 @@
 //! Animated: while water is drawn its clock moves every frame (Python's
 //! `time`, seconds since the view started).
 
+use fio_app::drawn::{self, Draw as _};
 use std::ops::Range;
 
 use fio_world::ObjectRef;
@@ -84,6 +85,8 @@ pub struct Water {
     probe_params: wgpu::Buffer,
     probes_seen: u64,
     waters: Vec<Body>,
+    /// How many brushes those are of.
+    brushes: usize,
     /// Moves when `waters` are made again, and their order back to front.
     made: u64,
     order: super::Order,
@@ -424,6 +427,7 @@ impl Water {
             mesh: None,
             mesh_index: None,
             waters: Vec::new(),
+            brushes: 0,
             made: 0,
             order: Default::default(),
             sky,
@@ -776,6 +780,7 @@ impl ScenePass for Water {
                 .values()
                 .filter(|p| !filtered.contains(&ObjectRef::Brush(p.handle)))
                 .collect();
+            self.brushes = panes.len();
             let cheap = s.scene.water_cheap;
             // One draw's record; `frame`: what the surface's own coordinate
             // runs over (its body's box: low corner, size).
@@ -1007,6 +1012,7 @@ impl ScenePass for Water {
             return;
         }
         let order = self.order.of(view.cam.pos, self.made);
+        drawn::brushes(self.brushes);
         pass.set_pipeline(&self.pipes[view.hd as usize]);
         let grid: Range<u32> = 0..GRID * GRID * 6;
         // Which buffers are bound: the unit box's, or the mesh's.
@@ -1044,10 +1050,10 @@ impl ScenePass for Water {
                 }
             }
             match part {
-                Part::Walls => pass.draw(0..24, instance),
-                Part::Grid => pass.draw_indexed(grid.clone(), 36, instance),
-                Part::Faces(v) => pass.draw(v.clone(), instance),
-                Part::Surface(t, vertex) => pass.draw_indexed(t.clone(), *vertex, instance),
+                Part::Walls => pass.draw_list(0..24, instance),
+                Part::Grid => pass.draw_list_indexed(grid.clone(), 36, instance),
+                Part::Faces(v) => pass.draw_list(v.clone(), instance),
+                Part::Surface(t, vertex) => pass.draw_list_indexed(t.clone(), *vertex, instance),
             }
         }
     }

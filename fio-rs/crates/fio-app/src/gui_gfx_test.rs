@@ -71,7 +71,7 @@ fn setup() -> Option<Setup> {
         count: None,
     };
     let [s2, s3, s4] = crate::passes::shadows::layout_entries();
-    let [e10, e11, e15, e12] = crate::hd_env::layout_entries();
+    let [e10, e11, e15, e16, e12] = crate::hd_env::layout_entries();
     let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("lights"),
         entries: &[
@@ -111,6 +111,7 @@ fn setup() -> Option<Setup> {
             e11,
             e12,
             e15,
+            e16,
             crate::passes::sun_map::layout_entry(),
             crate::cookies::layout_entry(),
         ],

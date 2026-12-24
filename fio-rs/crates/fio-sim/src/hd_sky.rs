@@ -414,6 +414,15 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
     }
 }
 
+/// The PlayerStart's property that has the map loaded with `radiosity` on.
+pub const RADIOSITY: &str = "radiosity";
+
+/// Whether the map has `radiosity` on. Only its primary PlayerStart says so.
+pub fn map_radiosity(world: &fio_world::World) -> bool {
+    let start = crate::session::pick_start(world).map(|s| &world.things.props[s.row]);
+    start.is_some_and(|p| truth(p.get("primary"), false) && truth(p.get(RADIOSITY), false))
+}
+
 /// The map's HD sky as the editor's view holds it (`hd_sky_settings`):
 /// the primary PlayerStart's values, else the other starts', and the map's
 /// sky image (the primary's, else the first start's that has one).

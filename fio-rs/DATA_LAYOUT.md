@@ -410,6 +410,10 @@ About 74 MB in all; the pools' 28 MB are on the graphics card as well.
   tick.
 * **The caster's positions** repeat the triangles' at 12 bytes instead of 64.
   Shadow maps read nothing else and the sky light reads them too. Leave them.
+* **The colours of a brush's sides** (`Item::skin`, `radiosity.rs`) are there only while the
+  console's `radiosity` is on: worked out from its triangles when the brush is, or for every brush
+  once when it is switched on (8,947 brushes: 10 ms). The volume's thread is handed them with the
+  textures' mean colours (`Textures::means`, worked out at the decode) only when a volume is made.
 * **A thing's `Item` is as large as a brush's** and uses little of it: about
   5 MB on this map. Small, and left.
 
@@ -641,6 +645,17 @@ the editor's undo puts a thing back between others.
 * `entity_table.rs` (its tests) holds the table to one read whole in every frame, number
   for number, over 500 frames of random comings and goings; `frame_rows.rs`
   does so for what the renderer makes of it.
+
+* **Drawn between ticks** (`fio_sim::motion`): its rows are its own, found by
+  handle, and it tells the table by handle. `smooth_scene.rs`
+  (`a_gap_and_rows_numbered_anew_break_no_step`) has a lift, its lamp and stain
+  and loose drums on their way while things go before them and come after, and
+  the rows are numbered anew six times: every step is the thing's speed times
+  the frame's time, and what is kept is what a fresh scene makes.
+* Whoever holds a `Handle` asks the table for its row (`EntityTable::row`), and
+  whoever holds a row and wants the record asks the World by its `handle`. A
+  row number is good in one of the two only. In a packed table the two are
+  equal, so a mix-up shows in no test but one in which something went.
 
 ### What a thing that comes or goes costs now
 
@@ -969,13 +984,15 @@ stages have a row for it, and leaves each stage the things of its own that
 were written, moved, came or went. It is the only reader; a stage whose list is
 empty is done. Who goes with a mover asks the mover table what has moved
 (`MoverRuntime::moved_since`). Debug builds compare the timers', the door
-sounds', the picture lights' and the on-screen GUIs' tables with the records.
+sounds', the picture lights' and the on-screen GUIs' tables with the records,
+and each look for a screen with all the carriers.
 
 | Stage | Went over, each tick | Goes over now |
 |---|---|---|
 | Delayed inputs (`IoManager::update`) | every one waiting, copied | those due (`fio_logic::due`) |
 | Logic timers | every timer's record, by name | those that run |
 | Door sounds | every door | those whose state was written |
+| GUI screens within reach of the aim (`GuiRuntime::near`) | every carrier, a player | those filed in the player's cell, filed again when written or moved (`file_moved`) |
 | The use key's doors, level changers | every one, a player | those in the player's cell (`fio_sim::reach`) |
 | Doors and movers | those open or started | the same, less those a tick leaves as they were |
 | Path followers, the path camera | a PathNode by name, its record | the node as kept, until a PathNode is written |
@@ -1006,6 +1023,10 @@ the rest at most 12 Rotates, 7 timers, 6 lights on movers, 4 by a picture):
 | movers at rest, brushes on them | 13.4 | 12.3 | 9,366 | 3,951 |
 | timers that are off | 1.9 | 1.6 | 26.7 | 3.1 |
 | lights on paths, stopped | 1.5 | 1.6 | 6.0 | 1.6 |
+
+GUI screens, timed later on their own (what they add to an empty map's tick,
+the middle of five runs, before and after): 0.2 and 0.1 with 8, 0.7 and 0.4
+with the office's 48, 29 and 0.1 with 2,000.
 
 With 8 of each the two are alike to within the noise (1.5 to 4). So the plain
 loops over timers and path lights were as quick as the lists up to about 75,
@@ -1160,7 +1181,6 @@ the script is what finds a new one of those.
 | `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
 | `Triggers::sample_use_prompt` triggers.rs:714 | the triggers that wait for the use key, a row each | a tick, a player | 0 | 1,230 | for now: 0.11 us for 50, and the office has 40, the most of any shipped map. By cell it is 0.010, faster from 10 on (0.023 against 0.009), but for those that go with a mover. To be filed with the GUI carriers |
 | `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
-| `GuiRuntime::near` gui_runtime.rs:834 | every GUI carrier, a dense row (its record until now) | a tick, a player | under 1,000 | 1,230 | for now: 0.09 us for 50, and the office has 48. By cell it is 0.009, faster at every number, but for the carriers that move. To be filed in `reach.rs`, as the doors are |
 | `Soma::rows_in_box` | the kept boxes | a player's move | under 1,000 | 2,340 | stays, up to some 1,000 bodies: "Loops over every body that remain" above |
 | `GravityVolumes::update` gravity_volumes.rs | every volume's blend, a dense row | a tick | 150 | 0 | stays: 0.019 us for 40, 0.007 for 2. No shipped map has more than one |
 
@@ -1256,7 +1276,7 @@ moves:
 |---|---|---|---|
 | the rows, a tick and a frame | what is on its way | below | that is the work |
 | the lights, decals, Effects and table rows drawn on their way | the same, each looked up by slot | below, in "entities" | the same |
-| the moving brushes, for a thing that steps near one | brushes that moved this tick | 12 us a tick, with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick |
+| the moving brushes, for a monster that steps near one | brushes that moved this tick | about 1 us a tick (0.2 to 2 over three runs), with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick. A body is looked for in no list of brushes: the step says what went with which (`PropPhysics::rides`) |
 | the panels of a screen that moved | that screen's | | the screens' buffer is uploaded whole: one `write_buffer` |
 | the table's rows and brushes, once | the map | things: 240 us on the office map, 83 with a Big World's 6,000 (`tick_at_rest`); brushes: 22 to 26 us on the office map | at Play's first tick or frame, after a saved game, and when a log was overrun: where each is |
 

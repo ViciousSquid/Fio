@@ -33,11 +33,6 @@ const STAYS: &[Stays] = &[
         why: "every gravity volume, a dense row: 19 ns for 40, no shipped map has over 1 (fio-physics GravityVolumes::update)",
     },
     Stays {
-        stage: "gui aim, use key",
-        most: [4800, 11520],
-        why: "every GUI carrier, a dense row: 90 ns for 50 and the office has 48, but by cell it would be 9 (gui_runtime.rs, GuiRuntime::near)",
-    },
-    Stays {
         stage: "triggers",
         most: [160, 984],
         why: "every trigger's time to its next poll changes each poll: 0.5 us for 125, a queue 1.4, and the office has 123 (trigger_table.rs, Table::advance)",

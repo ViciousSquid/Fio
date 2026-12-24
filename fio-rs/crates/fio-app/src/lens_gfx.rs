@@ -4,6 +4,7 @@
 //! small and out of focus. Under the HUD. Nothing is made or drawn while
 //! the glass is dry.
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::lens_water::MAX_DROPS;
 
 const SHADER: &str = r#"
@@ -111,7 +112,10 @@ impl Lens {
                         multisampled: false,
                     },
                 ),
-                entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(
+                    2,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let pipe_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -160,7 +164,14 @@ impl Lens {
     }
 
     /// Draw `rows` over the finished `view`.
-    pub fn draw(&mut self, d: &wgpu::Device, q: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, rows: &[[f32; 8]]) {
+    pub fn draw(
+        &mut self,
+        d: &wgpu::Device,
+        q: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        rows: &[[f32; 8]],
+    ) {
         let target = view.texture();
         let size = target.size();
         if self.copy.as_ref().is_none_or(|(t, _)| t.size() != size) {
@@ -178,23 +189,38 @@ impl Lens {
                 label: Some("lens water"),
                 layout: &self.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.drops.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.drops.as_entire_binding(),
+                    },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&copy.create_view(&Default::default())),
+                        resource: wgpu::BindingResource::TextureView(
+                            &copy.create_view(&Default::default()),
+                        ),
                     },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.samp) },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.samp),
+                    },
                 ],
             });
             self.copy = Some((copy, bind));
         }
-        let Some((copy, bind)) = &self.copy else { return };
+        let Some((copy, bind)) = &self.copy else {
+            return;
+        };
         let rows = &rows[..rows.len().min(MAX_DROPS)];
-        let mut data = vec![rows.len() as f32, size.width as f32 / size.height.max(1) as f32, 0.0, 0.0];
+        let mut data = vec![
+            rows.len() as f32,
+            size.width as f32 / size.height.max(1) as f32,
+            0.0,
+            0.0,
+        ];
         data.extend(rows.iter().flatten());
         q.write_buffer(&self.drops, 0, bytemuck::cast_slice(&data));
         enc.copy_texture_to_texture(target.as_image_copy(), copy.as_image_copy(), size);
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("lens water"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -209,6 +235,6 @@ impl Lens {
         });
         pass.set_pipeline(&self.pipe);
         pass.set_bind_group(0, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }

@@ -777,3 +777,184 @@ fn sleepers_do_not_sink_into_a_fast_lift() {
         assert!(g.brush(1).centre[1] - y > speed as f64, "it went");
     }
 }
+
+/// Bodies on what moves are drawn where they lie on it, seen from it as it is
+/// drawn: at rest or awake, one on another, on a slope, on what turns, on what
+/// goes its way in corners, and on a model that turns.
+#[test]
+fn what_rides_stays_on_the_drawn_mover() {
+    let body = |id: &str, at: [f64; 3]| {
+        prop(
+            &format!("{at:?}"),
+            r#","physics_enabled":true,"no_collision":false"#,
+        )
+        .replace(r#""p""#, &format!(r#""{id}""#))
+    };
+    let stack = |x: f64, top: f64| {
+        [16.0, 48.0, 80.0]
+            .map(|y| body(&format!("c{y:.0}"), [x, top + y, 0.0]))
+            .to_vec()
+    };
+    let one = |at: [f64; 3]| vec![body("c", at)];
+    let brush = |more: &str| {
+        format!(
+            r#"{{"id":"lift","name":"lift","pos":[600,40,0],"size":[256,16,256],"is_mover":true{more}}}"#
+        )
+    };
+    let (a, b) = (15f64.to_radians().sin(), 15f64.to_radians().cos());
+    let sides = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+    let plane = |n: String, d: f64| format!(r#"{{"n":{n},"d":{d},"texture":"default.png"}}"#);
+    let mut planes = sides.map(|n| plane(format!("{n:?}"), 128.0)).to_vec();
+    planes.push(plane("[0,-1,0]".into(), 40.0));
+    planes.push(plane(format!("[{a},{b},0]"), 0.0));
+    let slope = format!(
+        r#","distance":600,"speed":160,"direction":[0,1,0],"geometry":{{"planes":[{}]}}"#,
+        planes.join(",")
+    );
+    let turns = r#","distance":0,"speed":60,"rotate":true,"rot_axis":[0,1,0]"#;
+    let train = r#","distance":0,"speed":160,"path_target":"n0""#;
+    let nodes = [[600, 40, 0], [900, 40, 0], [900, 40, -300], [600, 40, -300]];
+    let nodes = (0..4).map(|i| {
+        let next = (i + 1) % 4;
+        format!(r#"{{"type":"path_node","pos":{:?},"properties":{{"id":"n{i}","name":"n{i}","next_node":"n{next}","speed":2.0}}}}"#, nodes[i])
+    });
+    let wheel = r#"{"type":"prop","pos":[600,40,0],"properties":{"id":"lift","name":"lift","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","scale":[6.0,1.0,6.0],"no_collision":false,"collision_shape":"mesh","rotate_enabled":true,"rotate_axis":"y","rotate_autostart":true,"rotate_mode":"continuous","rotate_speed":60.0}}"#;
+    let cases = [
+        (
+            "a crate on a lift",
+            LIFT.to_string(),
+            one([600.0, 64.0, 0.0]),
+        ),
+        ("a stack on a lift", LIFT.into(), stack(600.0, 48.0)),
+        (
+            "a crate on a tilted lift",
+            brush(&slope),
+            one([600.0, 58.0, 0.0]),
+        ),
+        ("a stack on a turntable", brush(turns), stack(680.0, 48.0)),
+        ("a stack on a train", brush(train), {
+            let mut all = stack(600.0, 48.0);
+            all.extend(nodes);
+            all
+        }),
+        (
+            "a crate on a turning model",
+            String::new(),
+            vec![wheel.into(), body("c", [650.0, 110.0, 0.0])],
+        ),
+    ];
+    let mut slipped = Vec::new();
+    for (what, mover, things) in &cases {
+        let model = mover.is_empty();
+        let make = |asleep: bool| {
+            let things: Vec<&str> = things.iter().map(String::as_str).collect();
+            let brushes: Vec<&str> = [mover.as_str()].into_iter().filter(|_| !model).collect();
+            let mut g = Game::new(world(&brushes, &things));
+            g.settle(150);
+            let bodies = g.s.props.things.len();
+            assert!(bodies > 0, "{what}");
+            if !asleep {
+                g.s.props.soma.controls.sleep_enabled = false;
+                (0..bodies).for_each(|row| g.s.props.soma.wake(row, None));
+            }
+            let input = match model {
+                true => "StartRotate",
+                false if what.contains("train") => "FollowPath",
+                false => "Open",
+            };
+            g.s.fire_input(&mut g.w, "lift", input, "");
+            g.settle(40);
+            g
+        };
+        // A place as something at `at`, turned by `turn` about up, sees it.
+        let from = |(at, turn): (V3, f64), p: V3| {
+            let (d, (s, c)) = (sub(p, at), turn.sin_cos());
+            [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c]
+        };
+        let yaw = |g: &Game, h: Handle| {
+            let m = g.table.model_base_matrix(g.w.things.row(h).unwrap());
+            f64::from(-m[2]).atan2(f64::from(m[0]))
+        };
+        for asleep in [true, false] {
+            // What each slides or hops there by itself, in a step of the
+            // bodies: the simulation, tick by tick.
+            let mut g = make(asleep);
+            let (mut own, mut last) = (0.0f64, Vec::new());
+            let mut steps = g.s.props.soma.physics_steps;
+            for _ in 0..130 {
+                g.settle(1);
+                let soma = &g.s.props.soma;
+                if std::mem::replace(&mut steps, soma.physics_steps) == steps {
+                    continue;
+                }
+                let there = match model {
+                    true => {
+                        let row = g.w.things.row(thing(&g.w, "lift")).unwrap();
+                        let turn = g.s.gameplay.state.rotations.items()[0].turn();
+                        (g.w.things.pos[row].to_array(), turn.angle.to_radians())
+                    }
+                    false => {
+                        let h = g.w.brushes.handle(1);
+                        let rt = g.s.brush_runtime().runtime(h).unwrap();
+                        (rt.centre, (rt.angle * rt.axis[1]).to_radians())
+                    }
+                };
+                let now = soma.rows.position.iter().map(|&p| from(there, p));
+                let now: Vec<V3> = now.collect();
+                for (a, b) in now.iter().zip(&last) {
+                    own = own.max(len(sub(*a, *b)));
+                }
+                last = now;
+            }
+            for hz in [60.0, 120.0, 144.0] {
+                let mut g = make(asleep);
+                let bodies: Vec<Handle> = g.s.props.things.clone();
+                let there = |g: &Game| match model {
+                    true => {
+                        let h = thing(&g.w, "lift");
+                        (g.at(h), yaw(g, h))
+                    }
+                    false => {
+                        let rt = g.brush(1);
+                        (rt.centre, (rt.angle * rt.axis[1]).to_radians())
+                    }
+                };
+                let seen = |g: &Game, h: Handle| {
+                    let there = there(g);
+                    (from(there, g.at(h)), yaw(g, h) - there.1)
+                };
+                let mut pace = Pace(hz, 5);
+                (0..20).for_each(|_| g.frame(pace.next()));
+                let began = there(&g);
+                let was: Vec<_> = bodies.iter().map(|&h| seen(&g, h)).collect();
+                let (mut most, mut turned) = (0.0f64, 0.0f64);
+                let (mut last, mut jump) = (was.clone(), 0.0f64);
+                for _ in 0..(hz * 1.5) as usize {
+                    g.frame(pace.next());
+                    for (k, &h) in bodies.iter().enumerate() {
+                        let now = seen(&g, h);
+                        most = most.max(len(sub(now.0, was[k].0)));
+                        jump = jump.max(len(sub(now.0, last[k].0)));
+                        turned = turned.max((now.1 - was[k].1).sin().abs());
+                        last[k] = now;
+                    }
+                }
+                let to = there(&g);
+                let went = len(sub(to.0, began.0)) + (to.1 - began.1).sin().abs() * 50.0;
+                println!(
+                    "{what}, asleep {asleep}, {hz} Hz: {most:.4} off its place, {jump:.4} in a frame ({own:.4} a step by itself), turned {turned:.4}"
+                );
+                assert!(went > 10.0, "{what}: it went {went}");
+                // (A frame is up to an eighth longer; a step is two ticks.)
+                let bound = own * 1.125 * 30.0 / hz + 0.01;
+                let still = !asleep || most < 0.01 && turned < 1e-3;
+                if jump > bound || !still {
+                    slipped.push(format!(
+                        "{what}, asleep {asleep}, {hz} Hz: {most} off, {jump} in a frame, turned {turned}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(slipped.is_empty(), "{}", slipped.join("\n"));
+}
