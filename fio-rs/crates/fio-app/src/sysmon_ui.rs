@@ -353,7 +353,19 @@ mod tests {
 
     /// Every text of a frame of the whole window.
     fn texts(a: &mut App, ctx: &egui::Context) -> Vec<String> {
+        texts_at(a, ctx, 0.0, None)
+    }
+
+    /// At `time`, the mouse moved to a place.
+    fn texts_at(
+        a: &mut App,
+        ctx: &egui::Context,
+        time: f64,
+        mouse: Option<egui::Pos2>,
+    ) -> Vec<String> {
         let input = egui::RawInput {
+            time: Some(time),
+            events: mouse.map(egui::Event::PointerMoved).into_iter().collect(),
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
             ..Default::default()
         };
@@ -437,5 +449,35 @@ mod tests {
         let all = texts(&mut a, &ctx);
         let last = |s: &str| all.iter().rposition(|t| t.starts_with(s)).unwrap();
         assert!(last("FPS: ") > last("Passes"), "{all:?}");
+    }
+
+    /// The mouse held over a line: what it says exactly.
+    #[test]
+    fn a_line_explains_itself() {
+        let mut a = app("tip");
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+        a.egui_ctx = ctx.clone();
+        (a.sysmon.on, a.sysmon.expanded) = (true, true);
+        a.sysmon.at = Some([10.0, 60.0]);
+        texts(&mut a, &ctx);
+        let view = a.ui.view3d.unwrap();
+        // (Under the strip of tools, if there is one.)
+        let top = a.strip_rect(view).map_or(view.top(), |s| s.bottom());
+        let panel = Rect::from_min_size(pos2(view.left() + 10.0, top + 60.0), vec2(WIDTH, 1.0));
+        let tips: Vec<_> = a.sysmon.lines().iter().map(|l| l.tip).collect();
+        let mut time = 0.0;
+        for (k, tip) in tips.iter().enumerate() {
+            let y = under_graph(panel) + (k as f32 + 1.5) * LINE;
+            let mut found = Vec::new();
+            for step in 0..6 {
+                time += 0.5;
+                let mouse = (step == 0).then_some(pos2(panel.left() + 80.0, y));
+                found = texts_at(&mut a, &ctx, time, mouse);
+            }
+            assert!(found.iter().any(|t| t == tip), "{k}: {tip}");
+            let others = tips.iter().filter(|t| found.iter().any(|f| f == *t));
+            assert_eq!(others.count(), 1, "one at a time");
+        }
     }
 }
