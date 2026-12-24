@@ -346,6 +346,8 @@ pub struct PropPhysics {
     /// A save was put back: the movers, and at the head of the next tick
     /// what follows them, go where it has them and carry nothing there.
     pub movers_loaded: bool,
+    /// There was no body to go with them: nobody has followed them since.
+    movers_missed: bool,
     /// The parked things their movers have carried since
     /// [`changed_cell`](Self::changed_cell) was last asked.
     carried: Vec<Handle>,
@@ -768,6 +770,7 @@ impl PropPhysics {
         delta: f64,
     ) {
         if self.soma.is_empty() && self.stowed.is_empty() && self.waiting.is_empty() {
+            self.movers_missed = true;
             return;
         }
         let mut writes = std::mem::take(&mut self.writes);
@@ -809,7 +812,7 @@ impl PropPhysics {
                 continue;
             }
             self.refresh_flags(world);
-            self.board(world, log, grid, movers, field, &mut writes);
+            self.board(world, log, grid, movers, field, true, &mut writes);
             {
                 let things = &self.things;
                 let w: &World = world;
@@ -866,6 +869,10 @@ impl PropPhysics {
     /// `moved`, in the grid's order.
     fn movers_that_moved(&mut self, grid: &SpatialGrid, movers: &dyn MoverRuntime) {
         self.moved.clear();
+        if std::mem::take(&mut self.movers_missed) {
+            self.movers_put(grid, movers);
+            return;
+        }
         // (As the grid has them, which the bodies meet.)
         let now = grid.mover_generation();
         if self.movers_seen == now {
@@ -873,6 +880,20 @@ impl PropPhysics {
         }
         let since = self.movers_seen.and_then(|g| movers.moved_since(g));
         self.movers_seen = now;
+        // One that is hidden has no row: it carries nothing, wherever it goes
+        // until it is shown.
+        let unseen: Vec<Handle> = match &since {
+            Some(hs) => hs.clone(),
+            None => self.movers_at.keys().copied().collect(),
+        };
+        for h in unseen {
+            if grid.row_of(h).is_none() {
+                match movers.runtime(h) {
+                    Some(at) => _ = self.movers_at.insert(h, at),
+                    None => _ = self.movers_at.remove(&h),
+                }
+            }
+        }
         let of = |h: &Handle| grid.row_of(*h);
         let mut rows: Vec<u32> = match &since {
             Some(hs) => hs.iter().filter_map(of).collect(),
@@ -893,7 +914,29 @@ impl PropPhysics {
         }
     }
 
-    /// What the movers have on them, before a step.
+    /// The bodies stand still in this tick, and the movers have gone on (a
+    /// cutscene plays): what is on them is put where they are.
+    pub fn carry_alone(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        grid: &SpatialGrid,
+        movers: &dyn MoverRuntime,
+        field: Option<&GravityVolumes>,
+    ) {
+        if self.soma.is_empty() && self.stowed.is_empty() {
+            self.movers_missed = true;
+            return;
+        }
+        let mut writes = std::mem::take(&mut self.writes);
+        self.refresh_flags(world);
+        self.board(world, log, grid, movers, field, false, &mut writes);
+        self.writes = writes;
+    }
+
+    /// What the movers have on them, before a step (or, with `steps` false,
+    /// in place of one).
+    #[allow(clippy::too_many_arguments)]
     fn board(
         &mut self,
         world: &mut World,
@@ -901,6 +944,7 @@ impl PropPhysics {
         grid: &SpatialGrid,
         movers: &dyn MoverRuntime,
         field: Option<&GravityVolumes>,
+        steps: bool,
         writes: &mut Vec<SyncWrite>,
     ) {
         self.movers_that_moved(grid, movers);
@@ -915,8 +959,15 @@ impl PropPhysics {
         };
         let mut parked = std::mem::take(&mut self.parked_writes);
         let cell = |p: [f64; 3]| cell_of_point(p[0], p[2], CELL_SIZE);
-        self.soma
-            .board(grid, field, &self.moved, only_parked, writes, &mut parked);
+        self.soma.board(
+            grid,
+            field,
+            &self.moved,
+            steps,
+            only_parked,
+            writes,
+            &mut parked,
+        );
         self.apply(world, log, writes);
         for w in parked.drain(..) {
             let h = self.stowed[w.row];

@@ -13,6 +13,9 @@
 //!   ([`crate::rigid::carry`]): walls and other bodies are met on the way;
 //! * one it has come into is woken, and pushed by the step (one that a fast
 //!   mover would be past before that goes with it for the step);
+//! * a mover that has gone further than a step can follow ([`PUT`]) was put
+//!   there. No body has that speed from it. What rests on it goes along, as
+//!   the player does, if nothing is between; else it stays, awake, and falls;
 //! * one that is not simulated (parked by the streaming, or in a distant
 //!   cell) and rests on it is put where the mover has taken it.
 //!
@@ -43,8 +46,14 @@ const UNDER: [f64; 4] = [0.25, 0.5, 1.0, REACH];
 const SUNK: f64 = world::SEAM;
 /// How far a body and what it stands on must be over each other.
 const OVER: f64 = 0.1;
-/// Places a body's points are looked at on a fast mover's way.
+/// Places a body's points are looked at on a fast mover's way, and on that of
+/// one that was put somewhere.
 const MOST_PARTS: f64 = 16.0;
+const MOST_PARTS_PUT: f64 = 512.0;
+/// A mover that has gone further than this in a step was put there: a step of
+/// the bodies takes four parts of its way at the most, each longer then than
+/// a small body.
+const PUT: f64 = 64.0;
 
 /// A mover's grid row, and where it was at the last step (as a runtime
 /// transform; where it is now the grid has).
@@ -200,11 +209,14 @@ impl Soma {
         let least = h[0].min(h[1]).min(h[2]).max(1.0);
         if points.iter().any(|p| grid.solid_at(m.row, inner(p))) {
             // (Too far in for the step to part them.)
-            return if way > least {
+            return if way > least && !m.is_put {
                 Meets::Past
             } else {
                 Meets::Into
             };
+        }
+        if m.is_put {
+            return Meets::Nothing;
         }
         let parts = (way / least).ceil();
         let parts = parts.min(MOST_PARTS) as usize;
@@ -282,9 +294,8 @@ impl Soma {
         let own = self.world_box(i);
         let (to, turned) = m.carried(x, q);
         let after = self.box_at(i, to, turned);
-        // All of its way, but for what a body at rest may be in another.
-        let lo: [f64; 3] = std::array::from_fn(|k| own.0[k].min(after.0[k]) + rigid::SLOP);
-        let hi: [f64; 3] = std::array::from_fn(|k| own.1[k].max(after.1[k]) - rigid::SLOP);
+        let lo: [f64; 3] = std::array::from_fn(|k| own.0[k].min(after.0[k]));
+        let hi: [f64; 3] = std::array::from_fn(|k| own.1[k].max(after.1[k]));
         let r = rigid::qmat(q);
         let points = &mut sc.points;
         points.clear();
@@ -296,7 +307,23 @@ impl Soma {
         let h = self.rows.half[i];
         let way = norm_rows([to[0] - x[0], to[1] - x[1], to[2] - x[2]]);
         let parts = (way / h[0].min(h[1]).min(h[2]).max(1.0)).ceil();
-        let parts = parts.clamp(1.0, MOST_PARTS) as usize;
+        let most = if m.is_put { MOST_PARTS_PUT } else { MOST_PARTS };
+        let parts = parts.clamp(1.0, most) as usize;
+        // Whether it is in a box somewhere on its way, further than a body at
+        // rest may be in another.
+        let crosses = |b_lo: [f64; 3], b_hi: [f64; 3]| {
+            let at = |from: f64, to: f64, k: usize| from + (to - from) * k as f64 / parts as f64;
+            (0..parts).any(|k| {
+                (0..3).all(|i| {
+                    let (l, h) = (
+                        |k| at(own.0[i], after.0[i], k),
+                        |k| at(own.1[i], after.1[i], k),
+                    );
+                    b_lo[i] < h(k).max(h(k + 1)) - rigid::SLOP
+                        && b_hi[i] > l(k).min(l(k + 1)) + rigid::SLOP
+                })
+            })
+        };
         let in_solid = |solid: &dyn Fn([f64; 3]) -> bool| {
             points.iter().any(|p| {
                 let under = |by: &f64| solid(std::array::from_fn(|k| p[k] - up[k] * by));
@@ -324,7 +351,7 @@ impl Soma {
                 return;
             }
             let plain = grid.row_kind(row) & row_kind::SHAPED == 0;
-            held = plain && (0..3).all(|k| b[k] < hi[k] && b[k + 3] > lo[k])
+            held = plain && crosses([b[0], b[1], b[2]], [b[3], b[4], b[5]])
                 || in_solid(&|p| grid.solid_at(row, p));
         });
         if held {
@@ -345,7 +372,7 @@ impl Soma {
                 return false;
             }
             let b = self.filed_box(o);
-            (0..3).all(|k| b.0[k] < hi[k] && b.1[k] > lo[k]) || stands_on(own, b, up)
+            crosses(b.0, b.1) || stands_on(own, b, up)
         })
     }
 
@@ -357,12 +384,16 @@ impl Soma {
     /// taken them: the live ones' poses into `writes`, the parked ones' into
     /// `parked_writes` (their rows being places in the stash).
     ///
-    /// To be called before every step, with no mover too.
+    /// To be called before every step, with no mover too. With `steps` false
+    /// no step comes (a cutscene plays, the bodies stand still while movers
+    /// go on): all are put where their movers are.
+    #[allow(clippy::too_many_arguments)]
     pub fn board(
         &mut self,
         grid: &SpatialGrid,
         field: Option<&GravityVolumes>,
         moved: &[Moved],
+        steps: bool,
         mut parked_may: impl FnMut(usize) -> bool,
         writes: &mut Vec<SyncWrite>,
         parked_writes: &mut Vec<SyncWrite>,
@@ -382,7 +413,14 @@ impl Soma {
             let row = mover.row;
             let to = grid.mover_at(row).or_else(|| grid.mover_home(row))?;
             let met = grid.row_passes(row) & PASS_PROPS == 0;
-            Motion::between(row, &mover.from, &to).filter(|_| met)
+            let mut m = Motion::between(row, &mover.from, &to).filter(|_| met)?;
+            let b = grid.row_bounds(row);
+            m.is_put = (0..8).any(|corner| {
+                let p: [f64; 3] = std::array::from_fn(|k| b[k + 3 * (corner >> k & 1)]);
+                let was = m.before(p);
+                norm_rows(std::array::from_fn(|k| p[k] - was[k])) > PUT
+            });
+            Some(m)
         }));
         debug_assert!(sc.motions.is_sorted_by_key(|m| m.row));
         let mut carry = std::mem::take(&mut self.fixed_scratch.step.carry);
@@ -391,12 +429,12 @@ impl Soma {
         let mut near: Vec<Option<usize>> = vec![None; sc.motions.len()];
         for (with, near) in near.iter_mut().enumerate() {
             let live = self.find_aboard(grid, field, with, &mut stash, &mut parked_may, &mut sc);
-            if live {
+            if live && steps && !sc.motions[with].is_put {
                 *near = Some(carry.motions.len());
                 carry.motions.push(sc.motions[with]);
             }
         }
-        self.send_off(grid, &near, &mut stash, &mut carry, &mut sc);
+        self.send_off(grid, &near, steps, &mut stash, &mut carry, &mut sc);
         if let Some(s) = &mut stash {
             if !sc.parked.is_empty() {
                 s.sync(&sc.parked, |_| (true, true), parked_writes);
@@ -517,6 +555,7 @@ impl Soma {
         &mut self,
         grid: &SpatialGrid,
         near: &[Option<usize>],
+        steps: bool,
         stash: &mut Option<Box<Soma>>,
         carry: &mut Carry,
         sc: &mut Scratch,
@@ -525,41 +564,52 @@ impl Soma {
         sc.parked.clear();
         sc.stirs.clear();
         sc.stirs.resize(sc.goes.len(), false);
-        let paused = !(self.time_scale > 0.0);
-        let steps =
-            |s: &Soma, g: &Goes| !g.body.parked && s.tier[g.body.row] < TIER_DISTANT && !paused;
+        let paused = !steps || !(self.time_scale > 0.0);
+        let live = |s: &Soma, g: &Goes| !g.body.parked && s.tier[g.body.row] < TIER_DISTANT;
         for k in 0..sc.goes.len() {
             let g = sc.goes[k];
-            if steps(self, &g) && !sc.stirs[g.lowest] {
-                let i = g.body.row;
-                sc.stirs[g.lowest] = self.rows.awake[i] || self.kept_back(grid, g.with, i, sc);
+            if live(self, &g) && !sc.stirs[g.lowest] {
+                let (i, put) = (g.body.row, paused || sc.motions[g.with].is_put);
+                sc.stirs[g.lowest] =
+                    !put && self.rows.awake[i] || self.kept_back(grid, g.with, i, sc);
             }
         }
         for k in 0..sc.goes.len() {
             let g = sc.goes[k];
-            let (m, i) = (sc.motions[g.with], g.body.row);
-            if !g.body.parked {
-                self.went_with.push((i as u32, m.row));
-            }
-            if !steps(self, &g) {
-                match (g.body.parked, stash.as_mut()) {
-                    (true, Some(s)) => {
-                        s.take_along(&m, i);
-                        sc.parked.push(i);
-                    }
-                    _ => {
-                        self.take_along(&m, i);
-                        sc.placed.push(i);
-                    }
+            let (m, i, stirs) = (sc.motions[g.with], g.body.row, sc.stirs[g.lowest]);
+            if g.body.parked {
+                if let Some(s) = stash.as_mut() {
+                    s.take_along(&m, i);
+                    sc.parked.push(i);
                 }
-            } else if !sc.stirs[g.lowest] {
-                carry.add_sleeper(&self.rows, i, &m);
-            } else if let Some(motion) = near[g.with] {
+                continue;
+            }
+            let goes = if !live(self, &g) {
+                sc.placed.push(i);
+                true
+            } else if stirs {
                 if !self.rows.awake[i] {
                     self.stir(i);
                 }
-                self.grounded[i] = true;
-                carry.add(i, motion);
+                // (Else its mover has gone without it: it falls.)
+                let rides = near[g.with];
+                self.grounded[i] = rides.is_some();
+                if let Some(motion) = rides {
+                    carry.add(i, motion);
+                }
+                rides.is_some()
+            } else if paused || self.rows.awake[i] {
+                sc.placed.push(i);
+                true
+            } else {
+                carry.add_sleeper(&self.rows, i, &m);
+                true
+            };
+            if sc.placed.last() == Some(&i) {
+                self.take_along(&m, i);
+            }
+            if goes {
+                self.went_with.push((i as u32, m.row));
             }
         }
         self.went_with.sort_unstable();

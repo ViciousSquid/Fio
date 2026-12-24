@@ -30,6 +30,10 @@ pub struct Motion {
     /// axis, as long as the angle in radians.
     turned: Option<Mat3>,
     pub spin: [f64; 3],
+    /// It has gone further than a step can follow: it was put there (by an
+    /// input, or after time in which the bodies stood still), and is met as
+    /// a thing that stands there.
+    pub is_put: bool,
 }
 
 fn apply(m: &Mat3, v: [f64; 3]) -> [f64; 3] {
@@ -53,6 +57,7 @@ impl Motion {
             to: to.centre,
             turned: None,
             spin: [0.0; 3],
+            is_put: false,
         };
         if a != b {
             const NOT: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -122,6 +127,9 @@ pub struct Sleeper {
     spin: [f64; 3],
     /// Awake when the step began, for some other reason: it moves itself.
     awake: bool,
+    /// Its mover was put there ([`Motion::is_put`]): it is there already,
+    /// and meets nothing at such a speed.
+    put: bool,
 }
 
 /// The movers and the riders of one step.
@@ -180,6 +188,7 @@ impl Carry {
             velocity: [0.0; 3],
             spin: m.spin,
             awake: false,
+            put: m.is_put,
         });
     }
 
@@ -200,7 +209,7 @@ impl Carry {
             b.spin[i] = add(b.spin[i], r.spin);
             r.had = [b.velocity[i], b.spin[i]];
         }
-        for s in &mut self.sleepers {
+        for s in self.sleepers.iter_mut().filter(|s| !s.put) {
             let i = s.body as usize;
             let way = sub(s.to.0, s.from.0);
             s.velocity = scale(way, 1.0 / dt);
@@ -221,7 +230,7 @@ impl Carry {
     /// Those that sleep a share of the step further (one that was knocked
     /// awake goes on with them to its end).
     pub fn advance(&self, b: &mut Bodies, share: f64) {
-        for s in self.sleepers.iter().filter(|s| !s.awake) {
+        for s in self.sleepers.iter().filter(|s| !s.awake && !s.put) {
             let x = &mut b.position[s.body as usize];
             *x = add(*x, scale(sub(s.to.0, s.from.0), share));
         }
@@ -248,7 +257,7 @@ impl Carry {
             b.velocity[i] = own(b.velocity[i], r.had[0], r.velocity);
             b.spin[i] = own(b.spin[i], r.had[1], r.spin);
         }
-        for s in &self.sleepers {
+        for s in self.sleepers.iter().filter(|s| !s.put) {
             let i = s.body as usize;
             if b.awake[i] {
                 b.velocity[i] = own(b.velocity[i], s.velocity, s.velocity);

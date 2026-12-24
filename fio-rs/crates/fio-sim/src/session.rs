@@ -1913,6 +1913,16 @@ impl PlaySession {
             for p in self.players.iter_mut() {
                 p.input.consume_tick();
             }
+            // The movers have gone on all the same, with what is on them.
+            self.grid
+                .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
+            self.props.carry_alone(
+                world,
+                &mut self.write_log,
+                &self.grid,
+                &self.gameplay.state.movers,
+                Some(&self.gameplay.state.gravity),
+            );
             self.ticks += 1;
             self.clock += TICK_DT;
             self.explosions

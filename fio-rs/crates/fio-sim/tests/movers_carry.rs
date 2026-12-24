@@ -879,3 +879,245 @@ fn what_is_elsewhere_is_not_looked_at() {
     let awake = p.s.props.soma.rows.awake.iter().filter(|a| **a).count();
     assert_eq!(awake, 0, "it sleeps on");
 }
+
+/// Neither thrown nor left hanging: at every tick each is slower than a fall
+/// from here gives, and in the end asleep, `on` high over the lift or on the
+/// floor at 0 under it all.
+fn comes_to_rest(p: &mut Play, ids: &[&str], ticks: usize) {
+    for t in 0..ticks {
+        p.run(1);
+        for id in ids {
+            let at = p.at(id);
+            let v = p.s.props.soma.rows.velocity[p.row(id)];
+            let still = v.iter().all(|v| v.abs() < 900.0);
+            let near = at[0].abs() < 1200.0 && (-1.0..900.0).contains(&at[1]);
+            assert!(still && near, "tick {t}: {id} at {at:?}, going {v:?}");
+        }
+    }
+    let top = p.mover("lift");
+    for id in ids {
+        assert!(p.asleep(id), "{id} rests");
+        let (at, v) = (p.at(id), (p.at(id)[1] - top[1] - 8.0) / 16.0);
+        let on_lift = (at[0] - top[0]).abs() < 56.0 && (v - v.floor() - 0.5).abs() < 0.1;
+        let on_floor = ((at[1] / 16.0).fract() - 0.5).abs() < 0.1;
+        assert!(on_lift || on_floor, "{id} hangs at {at:?}, lift {top:?}");
+    }
+}
+
+/// A lift at a height over a wide floor whose top is at 0, two crates on it.
+fn over_a_floor(way: [i32; 3], more: &[String]) -> Play {
+    let mut brushes = vec![
+        brush("ground", [0.0, -8.0, 0.0], [4000.0, 16.0, 1200.0], ""),
+        lift([0.0, 48.0, 0.0], way, 400.0, 80.0, ""),
+    ];
+    brushes.extend_from_slice(more);
+    let things = [
+        a_crate("crate", [0.0, 56.0, 0.0]),
+        a_crate("over", [0.0, 72.0, 0.0]),
+    ];
+    let mut p = play(&brushes, &things);
+    p.run(60);
+    assert!(p.asleep("crate") && p.asleep("over"));
+    p
+}
+
+/// Put elsewhere by an input: what lies on it goes along, as the player does,
+/// where nothing is between; it is not thrown.
+#[test]
+fn what_is_on_a_lift_that_is_put_elsewhere_goes_along() {
+    for way in [[0, 1, 0], [1, 0, 0]] {
+        let mut p = over_a_floor(way, &[]);
+        let (at, over, l) = (p.at("crate"), p.at("over"), p.mover("lift"));
+        for to in ["1", "0.25", "0.9", "0"] {
+            p.s.fire_input(&mut p.w, "lift", "Open", "");
+            p.s.fire_input(&mut p.w, "lift", "SetPosition", to);
+            p.run(2);
+            p.tell("lift", "Stop");
+            comes_to_rest(&mut p, &["crate", "over"], 60);
+            assert!(p.off("crate", at, l) < 1.0 && p.off("over", over, l) < 1.0);
+        }
+    }
+}
+
+/// With a wall between, it stays, wakes and falls.
+#[test]
+fn what_is_on_a_lift_that_is_put_past_a_wall_falls() {
+    let wall = brush("wall", [200.0, 200.0, 0.0], [16.0, 400.0, 1200.0], "");
+    let mut p = over_a_floor([1, 0, 0], &[wall]);
+    p.s.fire_input(&mut p.w, "lift", "Open", "");
+    p.s.fire_input(&mut p.w, "lift", "SetPosition", "1");
+    p.run(2);
+    p.tell("lift", "Stop");
+    comes_to_rest(&mut p, &["crate", "over"], 120);
+    assert!(p.at("crate")[0].abs() < 60.0 && p.at("crate")[1] < 9.0);
+}
+
+/// Put into a body or past one, a mover throws it nowhere.
+#[test]
+fn a_mover_put_onto_bodies_throws_none() {
+    let mut p = play(
+        &[
+            brush("ground", [0.0, -8.0, 0.0], [4000.0, 16.0, 1200.0], ""),
+            lift([0.0, 16.0, 0.0], [1, 0, 0], 400.0, 80.0, ""),
+        ],
+        &[
+            a_crate("passed", [200.0, 8.0, 0.0]),
+            a_crate("met", [440.0, 8.0, 0.0]),
+        ],
+    );
+    p.run(60);
+    let passed = p.at("passed");
+    p.s.fire_input(&mut p.w, "lift", "Open", "");
+    p.s.fire_input(&mut p.w, "lift", "SetPosition", "1");
+    p.run(2);
+    p.tell("lift", "Stop");
+    p.run(120);
+    assert_eq!(p.at("passed"), passed);
+    let met = p.at("met");
+    assert!((met[0] - 440.0).abs() < 80.0 && met[1] < 40.0, "{met:?}");
+}
+
+/// Hidden, a mover goes on; shown again, it has carried nothing meanwhile.
+#[test]
+fn a_mover_that_travelled_while_hidden_throws_nothing() {
+    for ticks in [20, 60, 150, 280] {
+        for way in [[0, 1, 0], [1, 0, 0]] {
+            let mut p = over_a_floor(way, &[]);
+            p.tell("lift", "Open");
+            p.run(20);
+            p.tell("lift", "Hide");
+            p.run(ticks);
+            p.tell("lift", "Show");
+            for t in 0..120 {
+                let before = ["crate", "over"].map(|id| p.at(id));
+                p.run(1);
+                for (id, was) in ["crate", "over"].into_iter().zip(before) {
+                    let (at, v) = (p.at(id), p.s.props.soma.rows.velocity[p.row(id)]);
+                    // (Two ticks of a long fall, or of the lift.)
+                    let ok = (0..3).all(|k| (at[k] - was[k]).abs() < 30.0)
+                        && v.iter().all(|v| v.abs() < 900.0);
+                    assert!(ok, "{ticks} {way:?} {t}: {id} {was:?} to {at:?}, {v:?}");
+                }
+            }
+        }
+    }
+}
+
+/// While a cutscene plays, the bodies stand still and the movers do not: what
+/// is on one is on it when it is over, and all the time.
+#[test]
+fn a_cutscene_leaves_nothing_behind() {
+    let dir = std::env::temp_dir().join(format!("fio-carry-film-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("cutscenes")).unwrap();
+    let key = |t: f64| format!(r#"{{"time":{t},"pos":[0,100,300],"yaw":0,"pitch":0,"fov":90}}"#);
+    let film = format!(
+        r#"{{"version":2,"name":"film","actors":[],"camera":[{},{}],"actor_tracks":{{}}}}"#,
+        key(0.0),
+        key(3.0)
+    );
+    std::fs::write(dir.join("cutscenes/film.json"), film).unwrap();
+    let turns = r#","is_mover":true,"speed":120,"distance":300,"direction":[0,1,0],"rotate":true,"rot_axis":[0,1,0]"#;
+    let b = [
+        brush("floor", [-400.0, -8.0, 0.0], [128.0, 16.0, 128.0], ""),
+        brush("lift", [0.0, -8.0, 0.0], [200.0, 16.0, 200.0], turns),
+    ];
+    let t = [
+        thing("playerstart", "Start", PLAYER, r#","primary":true"#),
+        thing(
+            "logic_camera",
+            "cam",
+            [0.0; 3],
+            r#","cutscene_file":"cutscenes/film.json""#,
+        ),
+        a_crate("crate", [60.0, 8.0, 0.0]),
+    ];
+    let doc = format!(
+        r#"{{"version":5,"mass_unit":"kg","brushes":[{}],"things":[{}]}}"#,
+        b.join(","),
+        t.join(",")
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let s = PlaySession::start_in(&mut w, &dir).unwrap();
+    let mut p = Play { w, s };
+    p.run(60);
+    p.tell("lift", "Open");
+    p.run(10);
+    p.tell("cam", "Start");
+    assert!(p.s.cutscene.active());
+    let mut played = 0;
+    for t in 0..300 {
+        p.run(1);
+        played += usize::from(p.s.cutscene.active());
+        let (at, l) = (p.at("crate"), p.mover("lift"));
+        assert!(
+            (at[1] - l[1] - 16.0).abs() < 16.0,
+            "tick {t}: {at:?}, {l:?}"
+        );
+        assert!((at[0].hypot(at[2]) - 60.0).abs() < 1.0, "tick {t}: {at:?}");
+    }
+    assert!(played > 150, "{played}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The first body of a session comes to where a mover is, not to where it was
+/// when there was none.
+#[test]
+fn a_body_that_comes_when_a_mover_has_gone_is_not_taken() {
+    let mut p = play(&[lift([0.0; 3], [0, 1, 0], 400.0, 80.0, "")], &[]);
+    p.run(10);
+    p.tell("lift", "Open");
+    p.run(200);
+    let y = p.mover("lift")[1] + 16.0;
+    let rec = fio_json::parse(&a_crate("late", [0.0; 3])).unwrap();
+    let props = rec.get("properties").unwrap().as_object().unwrap().clone();
+    let h =
+        p.s.spawn_thing(&mut p.w, "prop_physics", [0.0, y, 0.0], props);
+    let h = h.unwrap();
+    for _ in 0..60 {
+        p.run(1);
+        let row = p.w.things.row(h).unwrap();
+        let (at, l) = (p.w.things.pos[row], p.mover("lift"));
+        assert!((at.y - l[1] - 16.0).abs() < 8.0, "{at:?}, {l:?}");
+    }
+}
+
+/// A group whose lift is put elsewhere takes what lies over its joint along.
+#[test]
+fn what_is_on_a_group_that_is_put_elsewhere_goes_along() {
+    let group = r#","brush_group":"g""#;
+    let lead = lift([-48.0, 0.0, 0.0], [0, 1, 0], 400.0, 80.0, group);
+    let half = brush("half", [48.0, -8.0, 0.0], [96.0, 16.0, 96.0], group);
+    let mut p = play(&[lead, half], &[a_crate("crate", [0.0, 8.0, 0.0])]);
+    p.run(60);
+    let (at, l) = (p.at("crate"), p.mover("lift"));
+    for to in ["1", "0"] {
+        p.tell("lift", "Open");
+        p.s.fire_input(&mut p.w, "lift", "SetPosition", to);
+        p.run(2);
+        p.tell("lift", "Stop");
+        p.run(60);
+        assert!(p.asleep("crate") && p.off("crate", at, l) < 1.0, "{to}");
+    }
+}
+
+/// A save with the lift up, put into a session that has just begun, where the
+/// lift is down.
+#[test]
+fn a_load_into_a_new_session_throws_nothing() {
+    let new = || over_a_floor([0, 1, 0], &[]);
+    let mut p = new();
+    p.tell("lift", "Open");
+    p.run(180);
+    p.tell("lift", "Stop");
+    p.run(30);
+    let saved = p.s.capture_save(&p.w, "m", "now");
+    let (at, over, l) = (p.at("crate"), p.at("over"), p.mover("lift"));
+    assert!(l[1] > 100.0);
+    let mut p = new();
+    let plan = fio_format::savegame::plan(saved, None, "m", false).unwrap();
+    p.s.restore_save(&mut p.w, plan);
+    comes_to_rest(&mut p, &["crate", "over"], 60);
+    assert!(p.off("crate", at, l) < 1.0 && p.off("over", over, l) < 1.0);
+    p.tell("lift", "Open");
+    p.rides(&["crate", "over"], 60, 80.0);
+}

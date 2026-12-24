@@ -825,6 +825,12 @@ the lift goes up through it, and one awake is left behind by a train. In Rust
   that has rested there since Play began or was parked since. How well it
   holds on is friction's matter.
 * A load carries nothing: movers and bodies are where the save has them.
+* A mover that goes more than 64 units in a step of the bodies (`SetPosition`,
+  or a very fast train) was put there: nothing is given its speed. What rests
+  on it goes along, as the player does, where nothing is between; else it
+  stays, awake, and falls. One that travels while it is hidden carries nothing.
+  While a cutscene plays the bodies stand still, but what is on a mover stays
+  on it.
 
 * In a Big World a body whose cell nobody has come near is not made yet
   (`fio_sim::approach`). As a mover leaves its authored place, those over it
