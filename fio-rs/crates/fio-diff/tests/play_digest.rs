@@ -228,6 +228,8 @@ struct Stop {
     object: ObjectRef,
     id: String,
     inputs: Vec<String>,
+    /// Where it was when Play began.
+    first: Option<[f64; 3]>,
 }
 
 /// What the roving player goes to: some of each kind in turn, no kind left
@@ -258,6 +260,7 @@ fn stops(w: &World) -> Vec<Stop> {
             object,
             id,
             inputs: io.get_input_names(&kind),
+            first: place(w, object),
         };
         match kinds.iter_mut().find(|k| k.0 == kind) {
             Some(k) => k.1.push(stop),
@@ -304,7 +307,7 @@ const WORDS: [&str; 13] = [
     "a=3",
 ];
 
-fn rove(s: &mut PlaySession, w: &mut World, stops: &[Stop], t: u64) -> Held {
+fn rove(s: &mut PlaySession, w: &mut World, stops: &[Stop], t: u64, on_disk: bool) -> Held {
     if t % 600 == 2 {
         // (Those the map has not set up are refused.)
         for what in fio_sim::items::ITEM_IDS
@@ -323,7 +326,11 @@ fn rove(s: &mut PlaySession, w: &mut World, stops: &[Stop], t: u64) -> Held {
     }
     let round = n / stops.len();
     let stop = &stops[n % stops.len()];
-    let Some(at) = place(w, stop.object) else {
+    // What is on the disk is not in the world: it is sought where it was
+    // when Play began, and is in the world again once the player is there.
+    // (Without this a `PLAY_DISK` run stands still for every far stop, and
+    // its times are those of a shorter journey.)
+    let Some(at) = place(w, stop.object).or(stop.first.filter(|_| on_disk)) else {
         return Held::default();
     };
     if phase == 0 {
@@ -430,6 +437,7 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
     };
     assert!(s.game.is_none(), "a map with no game code has a game"); // newer only
     s.grid.monsters_miss_terrain = std::env::var_os("PLAY_MISS_TERRAIN").is_some(); // newer only
+    let mut on_disk = false;
     if std::env::var_os("PLAY_DISK").is_some() {
         let dir = std::env::temp_dir().join("fio-play-digest");
         let store = fio_sim::streaming::page_store::StoreOptions {
@@ -441,6 +449,7 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
             &fio_sim::streaming::paging::PagingOptions { store, map: None },
         );
         println!("the far cells are on the disk: {on}");
+        on_disk = on;
     }
     s.gameplay.state.outputs = Some(Vec::new());
     s.gameplay.state.log = Some(Vec::new());
@@ -453,7 +462,7 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
     for t in 1..=ticks {
         let held = match script {
             Script::Walk => walk(&mut s, t),
-            _ => rove(&mut s, w, &stops, t),
+            _ => rove(&mut s, w, &stops, t, on_disk),
         };
         if script == Script::Pair {
             pair(&mut s, w, t, ticks / 2 + 7);
