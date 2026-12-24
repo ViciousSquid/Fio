@@ -617,8 +617,11 @@ cells. The stage "player", us a tick, the middle of 15 times 240 ticks
 | before | 1.1 | 7.3 | 374 | 8,398 | 45 |
 | after | 0.9 | 0.9 | 0.9 | 0.9 | 10 |
 
-Every mover is still gathered, once, for a player that goes over 60 units in a
-tick, and where there are fewer than three. A mover off the travel it is filed
+Every mover is still gathered, once or twice a tick, for a player in a gravity
+frame, one that holds the jump key in water, one that goes over 60 units in a
+tick, and where there are fewer than three. For the first two that is as it
+was, and has to be: a turned mover anywhere in the level decides whether the
+capsule's pass runs, and that picks between two floors of the same height. A mover off the travel it is filed
 for (one on a path) is still met wherever it is (`SpatialGrid::off_range`), by
 every query of the grid.
 
