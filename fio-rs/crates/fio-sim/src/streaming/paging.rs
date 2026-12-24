@@ -42,7 +42,7 @@ use std::sync::atomic::Ordering;
 use fio_json::{Key, Map, Value};
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::{FastMap, FastSet};
-use fio_world::spatial::{cells_within, Cell};
+use fio_world::spatial::{cells_in, cells_within, Cell};
 use fio_world::{Handle, ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
@@ -142,8 +142,6 @@ pub(crate) struct Paging {
     lights_stay: bool,
     brushes: Vec<State>,
     things: Vec<State>,
-    /// How many of the wanted cells each brush is filed in, by slot.
-    brush_want: Vec<u16>,
     /// The cells whose objects are kept or brought to memory.
     wanted: FastSet<Cell>,
     near: f64,
@@ -378,7 +376,6 @@ impl Paging {
             lights_stay: false,
             brushes: vec![State::default(); cells.brush_handles.len()],
             things: vec![State::default(); cells.thing_handles.len()],
-            brush_want: vec![0; cells.brush_handles.len()],
             wanted: FastSet::default(),
             near: 0.0,
             far: 0.0,
@@ -491,7 +488,17 @@ impl Paging {
     /// Whether some wanted cell holds `o`.
     fn is_wanted(&self, cells: &Cells, o: ObjectRef) -> bool {
         match o {
-            ObjectRef::Brush(h) => self.brush_want.get(h.slot as usize).is_none_or(|&n| n > 0),
+            ObjectRef::Brush(h) => match cells.brush_range.get(h.slot as usize) {
+                Some(&range) => {
+                    let (x0, z0, x1, z1) = range;
+                    let many = (x1 - x0 + 1).saturating_mul(z1 - z0 + 1);
+                    match many > self.wanted.len() as i64 {
+                        true => self.wanted.iter().any(|&c| super::in_range(range, c)),
+                        false => cells_in(range).any(|c| self.wanted.contains(&c)),
+                    }
+                }
+                None => true,
+            },
             ObjectRef::Thing(h) => match cells.filing.get(h.slot as usize) {
                 Some(Filing::Point) => {
                     let id = cells.thing_cell[h.slot as usize];
@@ -556,7 +563,7 @@ impl Paging {
             self.take(reply);
         }
         // Where each is, and where a fast one will be in a second.
-        let mut ahead = [[0.0f64; 4]; crate::players::MAX_PLAYERS];
+        let mut ahead = [[0.0f64; 4]; super::play::MOST_PLACES];
         let ahead = &mut ahead[..players.len()];
         for (i, (to, p)) in ahead.iter_mut().zip(players).enumerate() {
             let (px, pz) = (p[0], p[2]);
@@ -604,7 +611,6 @@ impl Paging {
         for c in coming {
             let id = cells.ids[&c] as usize;
             for &s in &cells.cell_brushes[id] {
-                self.brush_want[s as usize] += 1;
                 ask.extend(cells.brush_handle(s).map(ObjectRef::Brush));
             }
             let things = cells.cell_things[id].iter().chain(&cells.cell_lights[id]);
@@ -618,7 +624,6 @@ impl Paging {
         for c in going {
             let id = cells.ids[&c] as usize;
             for &s in &cells.cell_brushes[id] {
-                self.brush_want[s as usize] -= 1;
                 if let Some(h) = cells.brush_handle(s) {
                     self.left(cells, ObjectRef::Brush(h));
                 }
