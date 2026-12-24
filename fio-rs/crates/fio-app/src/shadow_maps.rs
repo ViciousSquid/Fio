@@ -15,19 +15,28 @@
 //!   when more are in play. A light keeps its slot while it keeps a map.
 //! * A map is drawn again only when its signature changes: the light's
 //!   place, reach and map size, and the casters in its reach with their
-//!   geometry (a brush's derived mesh, a model's pose). Only the cube faces
+//!   geometry (a brush's derived mesh, a model's box). Only the cube faces
 //!   a changed caster reaches, where it was or is, are drawn again
 //!   (HD_High's `_cube_faces_touched`; the same depth either way, so
 //!   Classic takes it too). A still frame draws nothing and uploads
 //!   nothing.
-//! * The casters live in one pool of world-space triangle positions, by
-//!   object, rewritten in place when an object changes (as the scene's
-//!   pools are); a light's map draws the spans of the casters in its reach.
+//! * The casters live in two pools of world-space triangle positions, the
+//!   brushes' and the models', by object, rewritten in place when an object
+//!   changes (as the scene's pools are); a light's map draws the spans of the
+//!   casters in its reach.
+//! * What changed is handed on, never looked for: the scene and the entity
+//!   table say which casters did, a pool which boxes they left and took
+//!   ([`CasterPool::changes`]), and a map is touched by those in its reach
+//!   ([`Drawn::follow`]). A light that comes or moves finds its casters by
+//!   the cells they are filed in.
 
 use fio_json::{Map, Value};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+
+use crate::cells::Cells;
+use fio_world::change_log::ChangeLog;
 
 /// `shaders.MAX_SHADOW_LIGHTS`.
 pub const MAX_SHADOW_LIGHTS: usize = 8;
@@ -315,6 +324,52 @@ pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
         .collect()
 }
 
+/// [`pick`]'s lights, kept while they must be the same ones: until the lights
+/// change, or the camera has gone so far that another could be nearer.
+#[derive(Clone, Debug, Default)]
+pub struct Picked {
+    pub lights: Vec<ShadowLight>,
+    /// The lights' version, where the camera was and how far it may go.
+    from: Option<(u64, [f64; 3], f64)>,
+    /// Lights measured by the last call (tests).
+    pub looked: usize,
+}
+
+impl Picked {
+    /// Bring them up to date with `lights` (of `version`) seen from `camera`.
+    pub fn update(&mut self, lights: &[ShadowLight], version: u64, camera: [f64; 3]) {
+        self.looked = 0;
+        let gone = |at: [f64; 3]| {
+            let d = [0, 1, 2].map(|a| camera[a] - at[a]);
+            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+        };
+        if let Some((v, at, room)) = self.from {
+            if v == version && (gone(at) < room || at == camera) {
+                return;
+            }
+        }
+        self.looked = lights.len();
+        self.lights = pick(lights, camera);
+        // No light comes nearer, or goes farther, by more than the camera
+        // went: the set stands for half the way between its last and the
+        // next. (A little less, for the rounding.)
+        let far = |l: &ShadowLight| gone(l.pos.map(f64::from));
+        let room = if lights.len() <= MAX_SHADOW_LIGHTS {
+            f64::INFINITY
+        } else {
+            let last = self.lights.last().map_or(0.0, far);
+            let picked = |l: &&ShadowLight| !self.lights.iter().any(|p| p.key == l.key);
+            let next = lights
+                .iter()
+                .filter(picked)
+                .map(far)
+                .fold(f64::INFINITY, f64::min);
+            (next - last) * 0.499
+        };
+        self.from = Some((version, camera, room));
+    }
+}
+
 /// The slots' owners (`_shadow_slot_owner`): a light keeps its slot while
 /// it is picked; a newly picked light takes the first free one.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -465,8 +520,19 @@ pub struct Entry {
     pub start: u32,
     pub len: u32,
     cap: u32,
-    /// What it was made from: a brush's caster, a model's pose.
+    /// What it was made from: a brush's caster, a model's box.
     source: Source,
+}
+
+impl Entry {
+    /// Whether a light at `l` reaching `reach` takes it.
+    fn in_reach(&self, l: [f64; 3], reach: f64) -> bool {
+        if self.model {
+            model_in_reach(self.center, l, reach)
+        } else {
+            brush_in_reach(self.center, self.half, l, reach)
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -475,36 +541,53 @@ enum Source {
     /// no later one can be made in its place and pass for it (a pool does
     /// not follow the scene while no light casts shadows).
     Brush(Arc<Caster>),
-    Model([u64; 4], i32, [u32; 16]),
+    /// (A model that turns casts the box it did.)
+    Model([[u64; 3]; 2]),
 }
 
 impl PartialEq for Source {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Source::Brush(a), Source::Brush(b)) => Arc::ptr_eq(a, b),
-            (Source::Model(p, r, m), Source::Model(q, s, n)) => (p, r, m) == (q, s, n),
+            (Source::Model(p), Source::Model(q)) => p == q,
             _ => false,
         }
     }
 }
 
+/// A model caster: its position and its box's half.
+pub type ModelCaster = ([f64; 3], [f64; 3]);
+
 /// A caster's key: a brush slot, or a model's thing slot with the high bit.
 pub type CasterKey = u64;
 pub const MODEL_KEY: u64 = 1 << 32;
 
-/// Every caster's triangles in one array, by object (see the module docs).
+/// A caster that changed: its key, and the bounds it left or took (each a
+/// change of its own).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moved {
+    pub key: CasterKey,
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+}
+
+/// Casters' triangles in one array, by object (see the module docs): a pool
+/// is of brushes or of models, not of both.
 #[derive(Default)]
 pub struct CasterPool {
     pub data: Vec<[f32; 3]>,
     pub entries: HashMap<CasterKey, Entry>,
-    /// Bumped when any entry comes, goes or changes.
-    pub version: u64,
+    /// Which came, went or changed; its version moves with each.
+    pub changes: ChangeLog<Moved>,
+    cells: Cells<CasterKey>,
     stamps: u64,
     retired: usize,
     dirty: Vec<Range<usize>>,
     full: bool,
     /// Keys seen by the scan in progress.
     seen: Vec<CasterKey>,
+    /// Casters and cells looked at so far (tests).
+    pub looked: std::cell::Cell<usize>,
 }
 
 impl CasterPool {
@@ -521,7 +604,7 @@ impl CasterPool {
         let (lo, hi) = bounds(tris);
         self.stamps += 1;
         let stamp = self.stamps;
-        let old = self.entries.remove(&key);
+        let old = self.take(key);
         let (start, cap) = match old {
             Some(e) if n <= e.cap => (e.start, e.cap),
             old => {
@@ -554,7 +637,20 @@ impl CasterPool {
                 source,
             },
         );
-        self.version += 1;
+        self.cells.insert(center, half, key);
+        self.changes.note(Moved { key, lo, hi });
+    }
+
+    /// Take `key` out of the entries and its cell, noting the bounds it left.
+    fn take(&mut self, key: CasterKey) -> Option<Entry> {
+        let e = self.entries.remove(&key)?;
+        self.cells.remove(e.center, e.half, key);
+        self.changes.note(Moved {
+            key,
+            lo: e.lo,
+            hi: e.hi,
+        });
+        Some(e)
     }
 
     fn retire(&mut self, start: u32, cap: u32) {
@@ -567,9 +663,8 @@ impl CasterPool {
     }
 
     fn remove(&mut self, key: CasterKey) {
-        if let Some(e) = self.entries.remove(&key) {
+        if let Some(e) = self.take(key) {
             self.retire(e.start, e.cap);
-            self.version += 1;
         }
     }
 
@@ -578,53 +673,68 @@ impl CasterPool {
     pub fn sync_brushes<'a>(&mut self, casters: impl Iterator<Item = (u32, &'a Arc<Caster>)>) {
         self.seen.clear();
         for (slot, c) in casters {
-            let key = slot as u64;
-            self.seen.push(key);
-            let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
-            if self.entries.get(&key).is_some_and(held) {
-                continue;
-            }
-            self.place(
-                key,
-                c.center,
-                c.reach,
-                false,
-                &c.tris,
-                Source::Brush(Arc::clone(c)),
-            );
+            self.seen.push(slot as u64);
+            self.sync_brush(slot, Some(c));
         }
         self.sweep(false);
     }
 
-    /// Take the model casters (`(thing slot, pos, recipe, base matrix,
-    /// box half)`): each casts its marker box, as the 3D view draws it
+    /// Take one brush's caster, or that it has none.
+    pub fn sync_brush(&mut self, slot: u32, caster: Option<&Arc<Caster>>) {
+        let key = slot as u64;
+        self.looked.set(self.looked.get() + 1);
+        let Some(c) = caster else {
+            return self.remove(key);
+        };
+        let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
+        if self.entries.get(&key).is_some_and(held) {
+            return;
+        }
+        self.place(
+            key,
+            c.center,
+            c.reach,
+            false,
+            &c.tris,
+            Source::Brush(Arc::clone(c)),
+        );
+    }
+
+    /// Take the model casters, by table row: each casts its marker box, as the 3D view draws it
     /// until models are drawn.
-    pub fn sync_models(
-        &mut self,
-        models: impl Iterator<Item = (u32, [f64; 3], i32, [f32; 16], [f64; 3])>,
-    ) {
+    pub fn sync_models(&mut self, models: impl Iterator<Item = (u32, ModelCaster)>) {
         self.seen.clear();
-        for (slot, pos, recipe, base, half) in models {
-            let key = MODEL_KEY | slot as u64;
-            self.seen.push(key);
-            let src = Source::Model(
-                [
-                    pos[0].to_bits(),
-                    pos[1].to_bits(),
-                    pos[2].to_bits(),
-                    half[0].to_bits()
-                        ^ half[1].to_bits().rotate_left(21)
-                        ^ half[2].to_bits().rotate_left(42),
-                ],
-                recipe,
-                base.map(f32::to_bits),
-            );
-            if self.entries.get(&key).is_some_and(|e| e.source == src) {
-                continue;
-            }
-            self.place(key, pos, 0.0, true, &box_tris(pos, half), src);
+        for (slot, m) in models {
+            self.seen.push(MODEL_KEY | slot as u64);
+            self.sync_model(slot, Some(m));
         }
         self.sweep(true);
+    }
+
+    /// Take one model caster, or that `slot` is none.
+    pub fn sync_model(&mut self, slot: u32, model: Option<ModelCaster>) {
+        let key = MODEL_KEY | slot as u64;
+        self.looked.set(self.looked.get() + 1);
+        let Some((pos, half)) = model else {
+            return self.remove(key);
+        };
+        let src = Source::Model([pos, half].map(|v| v.map(f64::to_bits)));
+        if self.entries.get(&key).is_some_and(|e| e.source == src) {
+            return;
+        }
+        self.place(key, pos, 0.0, true, &box_tris(pos, half), src);
+    }
+
+    /// Whether it holds just these brushes' casters (a debug build's check of
+    /// one that followed the changes).
+    pub fn holds<'a>(&self, casters: impl Iterator<Item = (u32, &'a Arc<Caster>)>) -> bool {
+        let mut n = 0;
+        let held = |(slot, c): (u32, &'a Arc<Caster>)| {
+            let e = self.entries.get(&u64::from(slot));
+            n += 1;
+            e.is_some_and(|e| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c)))
+        };
+        casters.map(held).fold(true, |all, one| all & one) && n == self.entries.len()
     }
 
     /// Drop the entries of one kind the last scan did not see.
@@ -639,7 +749,14 @@ impl CasterPool {
         for k in gone {
             self.remove(k);
         }
-        // Lay everything out again once half the pool is retired.
+        self.looked.set(self.looked.get() + self.entries.len());
+        self.tidy();
+    }
+
+    /// Lay everything out again once half the pool is retired; after any
+    /// casters were taken.
+    pub fn tidy(&mut self) {
+        self.changes.trim(0);
         if self.retired > 4096 && self.retired * 2 > self.data.len() {
             self.compact();
         }
@@ -691,20 +808,21 @@ impl CasterPool {
         self.dirty.clear();
     }
 
-    /// The casters a light at `l` reaching `reach` takes, sorted by key.
+    /// The casters a light at `l` reaching `reach` takes, sorted by key, from
+    /// the cells they may be in.
     pub fn in_reach(&self, l: [f64; 3], reach: f64) -> Vec<CasterKey> {
-        let mut out: Vec<CasterKey> = self
-            .entries
-            .iter()
-            .filter(|(_, e)| {
-                if e.model {
-                    model_in_reach(e.center, l, reach)
-                } else {
-                    brush_in_reach(e.center, e.half, l, reach)
-                }
-            })
-            .map(|(k, _)| *k)
-            .collect();
+        let mut out: Vec<CasterKey> = Vec::new();
+        let mut looked = 0;
+        // (A model is taken within twice the reach.)
+        let twice = self.entries.values().next().is_some_and(|e| e.model);
+        let far = if twice { reach * 2.0 } else { reach };
+        let cells = self.cells.near(l, far, |keys| {
+            looked += keys.len();
+            let near = |k: &&CasterKey| self.entries[*k].in_reach(l, reach);
+            out.extend(keys.iter().filter(near));
+        });
+        looked += cells;
+        self.looked.set(self.looked.get() + looked);
         out.sort_unstable();
         out
     }
@@ -739,6 +857,54 @@ pub struct Drawn {
 }
 
 impl Drawn {
+    /// What the map of `l` would be drawn from now, of every pool.
+    pub fn now(pools: [&CasterPool; 2], l: &ShadowLight, size: u32) -> Drawn {
+        let at = l.pos.map(f64::from);
+        let mut now = Drawn::of(pools[0], l, size, &[]);
+        for pool in pools {
+            let keys = pool.in_reach(at, l.far() as f64);
+            now.casters.extend(Drawn::of(pool, l, size, &keys).casters);
+        }
+        now
+    }
+
+    /// Whether it is still of this light, at this size.
+    pub fn is_of(&self, l: &ShadowLight, size: u32) -> bool {
+        let light = [l.pos[0], l.pos[1], l.pos[2], l.radius].map(f32::to_bits);
+        self.light == light && self.size == size
+    }
+
+    /// Take what `pool` changed: the casters of `moved` that came in reach
+    /// of the light, left it or changed in it. Returns the faces they reach,
+    /// to be drawn again.
+    pub fn follow(&mut self, pool: &CasterPool, moved: &[Moved], l: &ShadowLight) -> [bool; 6] {
+        let at = l.pos.map(f64::from);
+        let mut boxes = Vec::new();
+        pool.looked.set(pool.looked.get() + moved.len());
+        for m in moved {
+            let held = self.casters.binary_search_by_key(&m.key, |c| c.0);
+            let now = pool.entries.get(&m.key);
+            let now = now.filter(|e| e.in_reach(at, l.far() as f64));
+            match (held, now) {
+                (Ok(i), Some(e)) if self.casters[i].1 != e.stamp => {
+                    boxes.push((self.casters[i].2, self.casters[i].3));
+                    boxes.push((e.lo, e.hi));
+                    self.casters[i] = (m.key, e.stamp, e.lo, e.hi);
+                }
+                (Ok(i), None) => {
+                    let c = self.casters.remove(i);
+                    boxes.push((c.2, c.3));
+                }
+                (Err(i), Some(e)) => {
+                    boxes.push((e.lo, e.hi));
+                    self.casters.insert(i, (m.key, e.stamp, e.lo, e.hi));
+                }
+                _ => {}
+            }
+        }
+        faces_touched(&boxes, at, l.far() as f64)
+    }
+
     pub fn of(pool: &CasterPool, l: &ShadowLight, size: u32, keys: &[CasterKey]) -> Drawn {
         let casters = keys
             .iter()
@@ -799,12 +965,13 @@ impl Drawn {
     }
 }
 
-/// `[Renderer] shadows_enabled` (fallback: not a low-power machine) and
-/// `shadow_map_size`.
+/// `[Renderer] shadows_enabled` and `shadow_map_size`. Shadows are on unless
+/// the user has switched them off: no machine is too weak for them (Python
+/// left them off on low-power ARM).
 pub fn read_settings(text: &str) -> (bool, u32) {
     let enabled = crate::settings::get_ini(text, "Renderer", "shadows_enabled")
         .and_then(|v| crate::settings::parse_bool(&v))
-        .unwrap_or(!crate::settings::detect_low_power().0);
+        .unwrap_or(true);
     let size =
         renderer_map_size(crate::settings::get_ini(text, "Renderer", "shadow_map_size").as_deref());
     (enabled, size)
@@ -827,6 +994,20 @@ mod tests {
         assert_eq!(packed_place(1, &[], 5), 1);
         assert_eq!(packed_place(1, &[0, 3, 9], 5), 3);
         assert_eq!(packed_place(0, &[7], 5), 0);
+    }
+
+    /// Fio never switches shadows off: only the user's own setting does.
+    #[test]
+    fn shadows_are_on_unless_switched_off_by_hand() {
+        for text in [
+            "",
+            "[Renderer]\nlowpower_mode = True\n",
+            "[Renderer]\nshadows_enabled = maybe\n",
+            "[Renderer]\nshadows_enabled = True\n",
+        ] {
+            assert!(read_settings(text).0, "{text:?}");
+        }
+        assert!(!read_settings("[Renderer]\nshadows_enabled = False\n").0);
     }
 
     #[test]
@@ -983,9 +1164,9 @@ mod tests {
         assert_eq!(keys, vec![0, 1]);
         let drawn = Drawn::of(&pool, &l, 1024, &keys);
         // Nothing changed: nothing to draw, nothing to upload.
-        let v = pool.version;
+        let v = pool.changes.version();
         pool.sync_brushes([(0, &a), (1, &b)].into_iter());
-        assert_eq!(pool.version, v);
+        assert_eq!(pool.changes.version(), v);
         assert_eq!(pool.take_uploads(), None);
         assert_eq!(
             drawn.faces_to(&Drawn::of(&pool, &l, 1024, &keys), &l),
@@ -1007,7 +1188,7 @@ mod tests {
             [false, false, false, true, false, false]
         );
         // A model comes in reach on +Z, then goes.
-        pool.sync_models([(3, [0.0, 0.0, 60.0], 0, [0.0; 16], [8.0; 3])].into_iter());
+        pool.sync_models([(3, ([0.0, 0.0, 60.0], [8.0; 3]))].into_iter());
         let with = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
         assert_eq!(
             next.faces_to(&with, &l),
@@ -1041,5 +1222,123 @@ mod tests {
             assert_eq!(pool.entries[&0].center[0], f64::from(step));
             // (`caster` goes here, and the next takes its memory.)
         }
+    }
+
+    /// A caster at a place of its own making.
+    fn boxed(at: [f64; 3], half: f64) -> Arc<Caster> {
+        let tris = box_tris(at, [half; 3]);
+        let (lo, hi) = bounds(&tris);
+        Arc::new(Caster {
+            center: at,
+            reach: half,
+            lo,
+            hi,
+            tris,
+        })
+    }
+
+    /// Casters that come, go and move at random, a light among them: the
+    /// cells give what looking at every caster gives, and a map that follows
+    /// the changes holds and draws what one found afresh would.
+    #[test]
+    fn following_the_changes_is_finding_everything_afresh() {
+        let mut seed = 7u64;
+        let mut roll = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let place = |roll: &mut dyn FnMut(u64) -> u64| {
+            let at = [0; 3].map(|_| roll(6000) as f64 - 3000.0);
+            let half = [4.0, 60.0, 700.0, 3000.0][roll(4) as usize];
+            (at, half)
+        };
+        let (mut brushes, mut models) = (CasterPool::default(), CasterPool::default());
+        let lights = [150.0, 900.0, 40000.0].map(|radius| ShadowLight {
+            pos: [100.0, -40.0, 900.0],
+            radius,
+            ..light(1, 0.0)
+        });
+        let mut drawn = lights.map(|l| Drawn::now([&brushes, &models], &l, 256));
+        let mut seen = [0, 0];
+        for step in 0..600 {
+            for _ in 0..roll(4) {
+                let (at, half) = place(&mut roll);
+                let slot = roll(300) as u32;
+                let there = roll(4) > 0;
+                if roll(3) > 0 {
+                    brushes.sync_brush(slot, there.then(|| boxed(at, half)).as_ref());
+                } else {
+                    let m = (at, [8.0; 3]);
+                    models.sync_model(slot, there.then_some(m));
+                }
+            }
+            brushes.tidy();
+            models.tidy();
+            for (l, held) in lights.iter().zip(&mut drawn) {
+                let was = held.clone();
+                let mut faces = [false; 6];
+                for (pool, v) in [&brushes, &models].into_iter().zip(seen) {
+                    let some = held.follow(pool, pool.changes.since(v).unwrap(), l);
+                    faces = std::array::from_fn(|f| faces[f] | some[f]);
+                }
+                let now = Drawn::now([&brushes, &models], l, 256);
+                assert_eq!(*held, now, "step {step}");
+                // (One that came and went between two looks touches nothing.)
+                assert_eq!(faces, was.faces_to(&now, l), "step {step}");
+                let all = |p: &CasterPool| {
+                    let near = |e: &Entry| e.in_reach(l.pos.map(f64::from), l.far() as f64);
+                    let mut keys: Vec<_> = p
+                        .entries
+                        .iter()
+                        .filter(|(_, e)| near(e))
+                        .map(|(k, _)| *k)
+                        .collect();
+                    keys.sort_unstable();
+                    keys
+                };
+                let keys: Vec<_> = now.casters.iter().map(|c| c.0).collect();
+                assert_eq!(keys, [all(&brushes), all(&models)].concat(), "step {step}");
+            }
+            seen = [brushes.changes.version(), models.changes.version()];
+        }
+    }
+
+    /// The lights kept while the camera goes about are those a fresh look
+    /// picks, and most steps look at none.
+    #[test]
+    fn the_picked_lights_stand_until_another_can_be_nearer() {
+        let lights: Vec<_> = (0..200)
+            .map(|k| ShadowLight {
+                pos: [
+                    (k * 37 % 200) as f32 * 40.0,
+                    0.0,
+                    (k * 91 % 200) as f32 * 40.0,
+                ],
+                ..light(k, 0.0)
+            })
+            .collect();
+        let (mut held, mut looks) = (Picked::default(), 0);
+        for step in 0..2000 {
+            let camera = [f64::from(step) * 3.0, 50.0, 4000.0 - f64::from(step)];
+            held.update(&lights, 1, camera);
+            looks += usize::from(held.looked > 0);
+            let set = |v: &[ShadowLight]| {
+                let mut keys: Vec<u32> = v.iter().map(|l| l.key).collect();
+                keys.sort_unstable();
+                keys
+            };
+            assert_eq!(
+                set(&held.lights),
+                set(&pick(&lights, camera)),
+                "step {step}"
+            );
+        }
+        assert!(looks < 1000, "{looks} looks in 2000 steps");
+        held.update(&lights, 1, [6000.0 - 3.0, 50.0, 2001.0]);
+        assert_eq!(held.looked, 0, "still");
+        held.update(&lights, 2, [6000.0 - 3.0, 50.0, 2001.0]);
+        assert_eq!(held.looked, 200, "the lights changed");
     }
 }

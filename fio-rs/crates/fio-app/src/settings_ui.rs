@@ -6,14 +6,14 @@
 //! `Form` and written to settings.ini only by OK, which puts it all in
 //! force at once (Python restarts for some of it).
 
-use crate::sysmon_ui::SysMon;
 use crate::qt::ShowDialog;
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
+use crate::sysmon_ui::SysMon;
 use crate::App;
-use fio_entities::core_types::{helmets_of, HELMETS};
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_app::monster_looks::{Look, CHARACTERS};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
+use fio_entities::core_types::{helmets_of, HELMETS};
 
 /// The Python window's size (618 x 553), plus the Layout group.
 const W: f32 = 618.0;
@@ -295,14 +295,24 @@ impl App {
                 self.ui.status = format!("Saved {}", self.ui.settings.path.display());
                 // The HUD's `[Display]` settings, its runtime style kept.
                 let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
-                self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
+                self.scene.sprites.look =
+                    fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
                 self.scene.looks = self.player_looks();
                 if self.ui.settings.prefs.preload_assets {
                     self.scene.precache(&self.ed.world);
                 }
                 let look = &mut self.play_hud.look;
-                (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
-                    (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
+                (
+                    look.show_hud,
+                    look.show_fps,
+                    look.damage_indicators,
+                    look.opacity,
+                ) = (
+                    fresh.show_hud,
+                    fresh.show_fps,
+                    fresh.damage_indicators,
+                    fresh.opacity,
+                );
                 if self.ui.settings.layout != layout_was {
                     self.layout_changed();
                 }
@@ -486,14 +496,11 @@ impl App {
         b.check(row, "Editor", "preload_assets");
         let tip = "Off: a map opens at once, and what it shows is loaded as it is seen. For very large maps or textures.\n\
                    Until a picture has loaded it is a question mark.";
-        b.ui.interact(row, sid("settings-preload-tip"), Sense::hover()).on_hover_text(tip);
+        b.ui.interact(row, sid("settings-preload-tip"), Sense::hover())
+            .on_hover_text(tip);
         let row = r.row(COMBO_H);
         let cache_lw = b.text_w("Max size:") + 6.0;
-        let c = columns(
-            row,
-            &[None, Some(cache_lw), Some(117.0), Some(100.0)],
-            6.0,
-        );
+        let c = columns(row, &[None, Some(cache_lw), Some(117.0), Some(100.0)], 6.0);
         qt::label(b.ui, c[0], &win.cache_text, qt::p().text);
         qt::label(b.ui, c[1], "Max size:", qt::p().text);
         b.spin(c[2], "Editor", "cache_limit_mb", 256);
@@ -586,13 +593,18 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
             let views = Rect::from_min_max(r.min, pos2(side - 2.0, r.max.y));
             let c = views.center();
             let row = |y0: f32, y1: f32| {
-                [(views.min.x, c.x - 1.0), (c.x + 1.0, views.max.x)].map(|(a, b)| Rect::from_min_max(pos2(a, y0), pos2(b, y1)))
+                [(views.min.x, c.x - 1.0), (c.x + 1.0, views.max.x)]
+                    .map(|(a, b)| Rect::from_min_max(pos2(a, y0), pos2(b, y1)))
             };
             let [a, b] = row(views.min.y, c.y - 1.0);
             let [d, e] = row(c.y + 1.0, views.max.y);
             let panes = [a, b, d, e];
             for (y0, y1) in [(r.min.y, c.y - 1.0), (c.y + 1.0, r.max.y)] {
-                p.rect_filled(Rect::from_min_max(pos2(side, y0), pos2(r.max.x, y1)), 0.0, bar);
+                p.rect_filled(
+                    Rect::from_min_max(pos2(side, y0), pos2(r.max.x, y1)),
+                    0.0,
+                    bar,
+                );
             }
             for (i, w) in panes.into_iter().enumerate() {
                 p.rect_filled(
@@ -683,7 +695,14 @@ fn display_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         if let Some(f) = ui.style_mut().text_styles.get_mut(&egui::TextStyle::Body) {
             f.size *= 1.2;
         }
-        qt::button(ui, adv, sid("settings-advanced"), "Advanced Graphics Settings...", false).clicked()
+        qt::button(
+            ui,
+            adv,
+            sid("settings-advanced"),
+            "Advanced Graphics Settings...",
+            false,
+        )
+        .clicked()
     });
     if clicked.inner {
         win.tab = 5;
@@ -763,13 +782,24 @@ fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
 fn player_colours(player: usize) -> [Color32; 2] {
     match player {
         0 => [qt::p().accent, qt::p().accent_hover],
-        _ => [Color32::from_rgb(0x3F, 0xA3, 0x48), Color32::from_rgb(0x4C, 0xB5, 0x55)],
+        _ => [
+            Color32::from_rgb(0x3F, 0xA3, 0x48),
+            Color32::from_rgb(0x4C, 0xB5, 0x55),
+        ],
     }
 }
 
 /// One picture to choose by, its name under it; those not chosen are faint,
 /// less so under the pointer. `mark` frames the chosen. Whether it was clicked.
-fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::TextureHandle>, name: &str, chosen: bool, mark: Color32) -> bool {
+fn look_choice(
+    ui: &mut egui::Ui,
+    r: Rect,
+    id: Id,
+    picture: Option<&egui::TextureHandle>,
+    name: &str,
+    chosen: bool,
+    mark: Color32,
+) -> bool {
     let resp = ui.interact(r, id, Sense::click());
     let mut p = ui.painter().clone();
     if !chosen {
@@ -781,10 +811,21 @@ fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::Textur
         let size = t.resolution_vec2();
         let k = (area.width() / size.x).min(area.height() / size.y);
         let img = Rect::from_center_size(area.center(), size * k);
-        p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        p.image(
+            t.id(),
+            img,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
     let font = if chosen { qt::bold(ui) } else { qt::font(ui) };
-    p.text(pos2(r.center().x, r.max.y - 11.0), egui::Align2::CENTER_CENTER, name, font, Color32::WHITE);
+    p.text(
+        pos2(r.center().x, r.max.y - 11.0),
+        egui::Align2::CENTER_CENTER,
+        name,
+        font,
+        Color32::WHITE,
+    );
     let (w, c) = if chosen {
         (3.0, mark)
     } else if resp.hovered() {
@@ -798,17 +839,36 @@ fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::Textur
 
 /// Settings > Appearance > Character (Rust only, for Python's glasses): who
 /// each player is.
-fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, root: &std::path::Path) {
+fn character_group(
+    ui: &mut egui::Ui,
+    rows: &mut Rows,
+    win: &mut SettingsWin,
+    root: &std::path::Path,
+) {
     let g = rows.row(group_h(26.0 + 6.0 + 146.0 + 6.0 + 92.0));
     group_frame(ui, g, "Character", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let top = columns(r.row(26.0), &[Some(90.0), Some(90.0), Some(4.0), None], 4.0);
     for (i, name) in ["Player 1", "Player 2"].into_iter().enumerate() {
-        if qt::button_in(ui, top[i], sid(("character-player", i)), name, win.player == i, player_colours(i)).clicked() {
+        if qt::button_in(
+            ui,
+            top[i],
+            sid(("character-player", i)),
+            name,
+            win.player == i,
+            player_colours(i),
+        )
+        .clicked()
+        {
             win.player = i;
         }
     }
-    qt::label(ui, top[3], "How others, mirrors and the outside cameras see you.", qt::p().note);
+    qt::label(
+        ui,
+        top[3],
+        "How others, mirrors and the outside cameras see you.",
+        qt::p().note,
+    );
     let [mark, _] = player_colours(win.player);
     let keys = Look::keys(win.player);
     let [v, h, t] = keys.map(|k| win.form.get("Appearance", k).to_string());
@@ -817,11 +877,17 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
         let slot = &mut win.looks[slot];
         if slot.as_ref().is_none_or(|(was, _)| *was != shown) {
-            *slot = shown.portrait(root, pose, size, size[0] == size[1]).map(|img| {
-                let size = [img.width() as usize, img.height() as usize];
-                let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
-                (shown, ui.ctx().load_texture("character", img, egui::TextureOptions::LINEAR))
-            });
+            *slot = shown
+                .portrait(root, pose, size, size[0] == size[1])
+                .map(|img| {
+                    let size = [img.width() as usize, img.height() as usize];
+                    let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
+                    (
+                        shown,
+                        ui.ctx()
+                            .load_texture("character", img, egui::TextureOptions::LINEAR),
+                    )
+                });
         }
         slot.as_ref().map(|(_, t)| t.clone())
     };
@@ -829,7 +895,10 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     // walking at the game's pace).
     let cells = columns(r.row(146.0), &[None; 3], 6.0);
     let who = |i: usize| CHARACTERS[i].0;
-    let shown = |i: usize| Look { tint: look.tint, ..Look::new(who(i), "", "") };
+    let shown = |i: usize| Look {
+        tint: look.tint,
+        ..Look::new(who(i), "", "")
+    };
     let at = ui.input(|i| i.time) * fio_sim::play_camera::WALK_FPS;
     let step = at as usize % 4;
     let men: Vec<_> = (0..CHARACTERS.len())
@@ -838,36 +907,73 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
             false => picture(i, shown(i), "idle", [160, 240]),
         })
         .collect();
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(((1.0 - at.fract()) / fio_sim::play_camera::WALK_FPS).max(0.01)));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(
+            ((1.0 - at.fract()) / fio_sim::play_camera::WALK_FPS).max(0.01),
+        ));
     let can = helmets_of(look.variant);
-    let cells2 = columns(r.row(92.0), &[Some(92.0), Some(92.0), Some(92.0), None], 6.0);
+    let cells2 = columns(
+        r.row(92.0),
+        &[Some(92.0), Some(92.0), Some(92.0), None],
+        6.0,
+    );
     let mut heads = Vec::new();
     for (i, (helmet, _)) in HELMETS.iter().enumerate() {
         if can.len() > 1 && can.contains(helmet) {
-            heads.push((*helmet, picture(4 + i, Look { helmet, ..look }, "idle", [140, 140])));
+            heads.push((
+                *helmet,
+                picture(4 + i, Look { helmet, ..look }, "idle", [140, 140]),
+            ));
         }
     }
     for (i, cell) in cells.iter().enumerate() {
-        if look_choice(ui, *cell, sid(("character", i)), men[i].as_ref(), CHARACTERS[i].1, who(i) == look.variant, mark) {
+        if look_choice(
+            ui,
+            *cell,
+            sid(("character", i)),
+            men[i].as_ref(),
+            CHARACTERS[i].1,
+            who(i) == look.variant,
+            mark,
+        ) {
             win.form.set("Appearance", keys[0], who(i).to_string());
-            win.form.set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
+            win.form
+                .set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
         }
     }
     for (i, (helmet, tex)) in heads.iter().enumerate() {
-        let name = if *helmet == "<None>" { "No helmet" } else { helmet };
-        if look_choice(ui, cells2[i], sid(("helmet", i)), tex.as_ref(), name, *helmet == look.helmet, mark) {
+        let name = if *helmet == "<None>" {
+            "No helmet"
+        } else {
+            helmet
+        };
+        if look_choice(
+            ui,
+            cells2[i],
+            sid(("helmet", i)),
+            tex.as_ref(),
+            name,
+            *helmet == look.helmet,
+            mark,
+        ) {
             win.form.set("Appearance", keys[1], helmet.to_string());
         }
     }
     if look.colour().is_some() {
-        let side = Rows::new(cells2[3], 6.0).row(26.0).translate(vec2(10.0, 8.0));
+        let side = Rows::new(cells2[3], 6.0)
+            .row(26.0)
+            .translate(vec2(10.0, 8.0));
         qt::label(ui, side, "Suit Colour:", qt::p().text);
         let at = Rect::from_min_size(side.min + vec2(0.0, 30.0), vec2(200.0, 32.0));
         let mut rgb = look.tint;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt("suit-colour"));
         qt::colour_button(&mut child, &mut rgb, true);
         if rgb != look.tint {
-            win.form.set("Appearance", keys[2], format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]));
+            win.form.set(
+                "Appearance",
+                keys[2],
+                format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]),
+            );
         }
     }
 }
@@ -921,10 +1027,7 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     b.combo(rest, "Renderer", "anisotropy");
 
     let row = rows.row(CHECK_H);
-    let vw = 22.0 + 6.0 + b.text_w("Enable V-Sync") + 8.0;
-    let c = columns(row, &[Some(vw), None], 0.0);
-    b.check(c[0], "Display", "vsync");
-    b.check(c[1], "Kiosk", "native_surface");
+    b.check(row, "Display", "vsync");
 
     let g = rows.row(group_h(COMBO_H));
     group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);
@@ -998,37 +1101,21 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     .clicked()
     {
         // `_auto_detect_settings_for`: offer only what differs.
-        let all: [(&'static str, bool, &'static str, &'static str); 2] = if low_power {
-            [
-                (
-                    "lowpower_mode",
-                    true,
-                    "Low-power Mode",
-                    "a smaller light budget, for low-power hardware",
-                ),
-                (
-                    "shadows_enabled",
-                    false,
-                    "Dynamic Shadows",
-                    "shadow maps cost the most on low-power hardware",
-                ),
-            ]
+        // (Shadows are never offered off: `shadow_maps::read_settings`.)
+        let light = if low_power {
+            "a smaller light budget, for low-power hardware"
         } else {
-            [
-                (
-                    "lowpower_mode",
-                    false,
-                    "Low-power Mode",
-                    "the full light budget",
-                ),
-                (
-                    "shadows_enabled",
-                    true,
-                    "Dynamic Shadows",
-                    "this hardware can afford shadow maps",
-                ),
-            ]
+            "the full light budget"
         };
+        let all = [
+            ("lowpower_mode", low_power, "Low-power Mode", light),
+            (
+                "shadows_enabled",
+                true,
+                "Dynamic Shadows",
+                "shadows are part of the picture on any hardware",
+            ),
+        ];
         let offers: Vec<_> = all
             .into_iter()
             .filter(|o| win_checked(b.form, o.0) != o.1)

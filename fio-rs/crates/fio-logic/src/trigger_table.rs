@@ -305,14 +305,16 @@ impl Table {
         self.all_unread = false;
         self.unread.clear();
         #[cfg(debug_assertions)]
-        for row in &self.rows {
-            let now = Rule::read(host, row.brush);
-            let kept = row.rule.placed(host, row.brush);
-            debug_assert_eq!(kept.bits(), now.bits(), "{:?} changed untold", row.brush);
-            if now.uses {
-                debug_assert_eq!(row.prompt, use_prompt(host.props(row.brush)));
+        fio_prof::tally::aside(|| {
+            for row in &self.rows {
+                let now = Rule::read(host, row.brush);
+                let kept = row.rule.placed(host, row.brush);
+                debug_assert_eq!(kept.bits(), now.bits(), "{:?} changed untold", row.brush);
+                if now.uses {
+                    debug_assert_eq!(row.prompt, use_prompt(host.props(row.brush)));
+                }
             }
-        }
+        });
     }
 
     // -- the polls ---------------------------------------------------------
@@ -321,6 +323,7 @@ impl Table {
     /// `told` is given the key of each. Whether there are any.
     pub fn advance(&mut self, tick: f64, epsilon: f64, mut told: impl FnMut(&TriggerKey)) -> bool {
         let mut any = false;
+        fio_prof::tally::rows(self.rows.len());
         for (r, row) in self.rows.iter().enumerate() {
             let slot = &mut self.slots[row.slot as usize];
             let interval = row.rule.interval;
