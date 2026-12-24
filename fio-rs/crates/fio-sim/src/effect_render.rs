@@ -574,6 +574,8 @@ impl EffectRender {
 #[derive(Debug, Default)]
 pub struct EffectTable {
     pub rows: Vec<EffectRender>,
+    /// Those drawn elsewhere than they are ([`EffectTable::place`]).
+    placed: Vec<Handle>,
     /// The render clock's origin (`_CLOCK_ORIGIN`): an Effect with no
     /// playback start animates from it.
     pub origin: f64,
@@ -745,6 +747,33 @@ impl EffectTable {
             self.version += 1;
         }
         moved
+    }
+
+    /// Draw the Effects that are on their way (a burning barrel's fire, one a
+    /// lift carries) where [`crate::motion`] has them, and those that have
+    /// come where they are. After [`EffectTable::sync`].
+    pub fn place(&mut self, world: &World, motion: Option<&crate::motion::Motion>) {
+        let t = &world.things;
+        let of = |at: [f64; 3]| at.map(|v| v as f32);
+        let mut changed = false;
+        for h in std::mem::take(&mut self.placed) {
+            let row = self.rows.iter_mut().find(|r| r.thing == h);
+            if let (Some(row), Some(r)) = (row, t.row(h)) {
+                let at = of(t.pos[r].to_array());
+                changed |= std::mem::replace(&mut row.pos, at) != at;
+            }
+        }
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            if t.row(h).is_none_or(|r| &*t.kind[r] != EFFECT_KIND) {
+                continue;
+            }
+            if let Some(row) = self.rows.iter_mut().find(|r| r.thing == h) {
+                row.pos = of(d.at);
+                self.placed.push(h);
+                changed = true;
+            }
+        }
+        self.version += u64::from(changed);
     }
 
     /// The execution state of a row with no store (the editor): its

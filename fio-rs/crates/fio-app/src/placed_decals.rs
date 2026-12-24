@@ -108,6 +108,10 @@ pub struct PlacedDecals {
 
     /// The rows, by [`Paint`], in the map's order within each.
     pub rows: Vec<Row>,
+    /// The slot of the decal each row is of, and the rows drawn elsewhere
+    /// than their decal is ([`PlacedDecals::place`]).
+    of: Vec<u32>,
+    placed: Vec<usize>,
     /// How many rows of each [`Paint`].
     pub counts: [u32; 3],
     pub version: u64,
@@ -357,6 +361,9 @@ impl PlacedDecals {
         let at: HashMap<&Layer, usize> =
             self.keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
         let side = self.side;
+        self.of.clear();
+        let drawn = order.iter().filter(|(_, _, s)| self.entries[s].1.is_some());
+        self.of.extend(drawn.map(|o| o.2));
         let mut rows = Vec::with_capacity(entries.len());
         self.counts = [0; 3];
         for e in &entries {
@@ -374,6 +381,39 @@ impl PlacedDecals {
             self.rows = rows;
             self.version += 1;
         }
+    }
+
+    /// Draw the decals a mover carries where [`fio_sim::motion`] has them, and
+    /// those that have come as they are laid out. After
+    /// [`sync`](Self::sync).
+    pub fn place(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+        let mut changed = false;
+        for i in std::mem::take(&mut self.placed) {
+            let slot = self.of.get(i).copied();
+            let laid = slot.and_then(|s| self.entries.get(&s)?.1.as_ref());
+            if let (Some(row), Some(e)) = (self.rows.get_mut(i), laid) {
+                (row.model, row.inverse) = (e.row.model, e.row.inverse);
+                changed = true;
+            }
+        }
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            // (A decal, by the slot; nearly nothing that moves is one.)
+            if self.entries.get(&h.slot).is_none_or(|e| e.0 != h) {
+                continue;
+            }
+            let Some(i) = self.of.iter().position(|s| *s == h.slot) else {
+                continue;
+            };
+            let row = &mut self.rows[i];
+            row.model = fio_sim::entity_rows::turned_on(d.q, row.model);
+            for k in 0..3 {
+                row.model[12 + k] = d.at[k] as f32;
+            }
+            row.inverse = box_inverse(&row.model);
+            self.placed.push(i);
+            changed = true;
+        }
+        self.version += u64::from(changed);
     }
 
     /// Every layer's pixels, at the side that holds the largest image

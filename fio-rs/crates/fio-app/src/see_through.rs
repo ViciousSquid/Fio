@@ -8,7 +8,7 @@
 //! names are looked at again, and [`SeeThrough::version`] moves only when a
 //! glass, water or fog brush came, went or changed. GPU-free.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use fio_geometry::{brush, kinds};
 use fio_json::{Map, Value};
@@ -123,7 +123,7 @@ pub struct SeeThrough {
     /// with the centre their runtime transform carries them from.
     dynamic: BTreeMap<u32, (Kind, Pane, [f64; 3])>,
     /// The dynamic panes drawn away from where they were authored.
-    posed: BTreeSet<u32>,
+    posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
 }
 
 /// A runtime transform as Python's renderer applies it to a dynamic
@@ -470,11 +470,14 @@ impl SeeThrough {
                 .and_then(|r| r.runtime(h));
             let now = match rt {
                 Some(rt) => {
-                    self.posed.insert(slot);
+                    // (Where it was drawn last: most stand still.)
+                    if self.posed.insert(slot, rt) == Some(rt) {
+                        continue;
+                    }
                     authored.posed(&Pose::new(*home, &rt))
                 }
                 None => {
-                    if !self.posed.remove(&slot) {
+                    if self.posed.remove(&slot).is_none() {
                         continue;
                     }
                     authored.clone()

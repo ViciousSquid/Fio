@@ -671,7 +671,8 @@ impl App {
                 }
             }
         }
-        // Where this frame is seen from.
+        // Where what moves is this frame, and where it is seen from.
+        s.place_things(&self.ed.world);
         for place in 0..s.players.len() {
             s.place_camera_of(place, &self.ed.world);
         }
@@ -1073,7 +1074,7 @@ impl App {
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
         // Play's movers, doors and brush bodies drawn where they are now.
-        let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        let runtime = self.session.as_ref().map(|s| s.drawn_runtime());
         self.scene.sync_brush_poses(
             &self.ed.world,
             runtime
@@ -1209,7 +1210,7 @@ impl App {
             .session
             .as_ref()
             .map_or(0.0, |s| s.texture_lights.clock);
-        let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        let runtime = self.session.as_ref().map(|s| s.drawn_runtime());
         self.scene.aux_lights.sync(
             &self.root,
             &mut self.ed.world,

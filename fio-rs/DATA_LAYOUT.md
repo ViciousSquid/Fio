@@ -57,6 +57,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_world::journal` | which slots changed, and how | an append-only log, one cursor a reader | every derived store | keep; trimming fixed |
 | `fio_sim::writes::WriteLog` | what Play wrote and what was there before | a map from object to its changed keys | Stop, saves | keep; typed and bulk paths added |
 | `fio_sim::entity_table` | what the renderer draws of each thing | dense columns for filters, one 32-byte row for sprites, `matrix` alone, shared `Look`s | sprites, models, lights | **changed** |
+| `fio_sim::motion` | where what moves is drawn between ticks | a dense row for each thing and brush that moved in its last step; by thing slot, where each was last (32 bytes) | the entity table, moving brushes, lights, effects, decals, portals, once a frame | new (2026-12-24) |
 | `fio_sim::brush_table` | where each brush is now | one `Row` a brush | debug tables, the parity harness (shadows resolve a row by the same rule) | **changed** |
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
@@ -294,6 +295,42 @@ It would turn a return from *all that are parked* into *those that return*. It
 is **not built**, because after the batched repack the stash does not show in
 the ticks that matter. It is the thing to build if a map parks many thousands
 of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
+
+## Drawn between ticks
+
+`fio_sim::motion` (2026-12-24). Its one writer is the end of the tick, from the
+lists the tick leaves: the mover table's published rows
+(`MoverTable::take_moved`), Soma's `stepped`, the things journal. A row goes
+when its thing has stood a step. With nothing moving a tick looks at three empty
+lists and a frame at none, and no reader is told of a change. The loops in it:
+
+| Loop | Over | Why it stays |
+|---|---|---|
+| the rows, a tick and a frame | what is on its way | that is the work |
+| the Rotate animations, a tick | every rotating model | the tick has just stepped each of them, in that order |
+| the moving brushes, for a thing that steps near one | brushes that moved this tick | only inside the box round them all |
+| every thing, once | the map | at Play's first tick and after a saved game: where each is |
+
+Measured (`smooth_motion many_at_once`, release, the 4-core Xeon container) with
+650 on their way, 500 props, 100 monsters and 50 lifts: 0.041 ms a tick, of a
+tick of 0.19 ms, and 0.024 ms a frame.
+
+What a frame costs beyond that is its readers', who now have something to do at
+every frame in which something moves and not only at every tick (`scene_cost`,
+`FIO_HZ`, with and without `FIO_STEPS`; the office map, mean ms a frame):
+
+| | 60 Hz, before | 60 Hz | 144 Hz, before | 144 Hz |
+|---|---|---|---|---|
+| place | 0 | 0.000 | 0 | 0.000 |
+| brush poses | 0.007 | 0.007 | 0.003 | 0.004 |
+| entities | 0.082 | 0.085 | 0.039 | 0.074 |
+| shadow casters | 0.097 | 0.100 | 0.048 | 0.052 |
+
+A shadow map's faces are drawn again when a caster or the light in them is
+drawn elsewhere. That was once a tick for a moving brush or light, and is now
+once a frame: the same at 60 Hz, up to 2.4 times as often at 144 Hz, and for as
+long as it moves. It is not held back to the ticks, for a shadow that steps
+under a lift that glides is the fault this is there to mend.
 
 ## Left, in the order they look worth doing
 

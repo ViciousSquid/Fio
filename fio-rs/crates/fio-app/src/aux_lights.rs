@@ -526,6 +526,9 @@ pub struct AuxLights {
     root: PathBuf,
     cursor: Option<Cursor>,
     moved: Option<u64>,
+    /// Where each was when it was last worked out: only one that has moved
+    /// is again.
+    at: HashMap<u32, Option<placement::Runtime>>,
     solver: GeoCache,
     /// The emissive brushes' lights, by row, and their film faces.
     glows: BTreeMap<u32, (LightRow, f32)>,
@@ -564,6 +567,7 @@ impl AuxLights {
             root: PathBuf::new(),
             cursor: None,
             moved: None,
+            at: HashMap::new(),
             solver: GeoCache::default(),
             glows: BTreeMap::new(),
             films: BTreeMap::new(),
@@ -613,7 +617,12 @@ impl AuxLights {
         };
         if moved != self.moved {
             self.moved = moved;
-            slots.extend(self.glows.keys().chain(self.films.keys()));
+            let at = |slot: u32| {
+                let h = world.brushes.handle(world.brushes.slot_row(slot)?);
+                runtime.and_then(|r| r.runtime(h))
+            };
+            let all = self.glows.keys().chain(self.films.keys()).copied();
+            slots.extend(all.filter(|s| self.at.get(s) != Some(&at(*s))));
         }
         slots.sort_unstable();
         slots.dedup();
@@ -633,6 +642,7 @@ impl AuxLights {
                 continue;
             }
             let now = runtime.and_then(|r| r.runtime(h));
+            self.at.insert(slot, now);
             if let Some(l) = brush_light(rec, &self.solver, now.as_ref()) {
                 self.glows.insert(slot, l);
             }

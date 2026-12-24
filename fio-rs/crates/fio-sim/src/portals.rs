@@ -54,13 +54,13 @@
 use fio_math::det;
 use std::collections::HashMap;
 
+use crate::players::PlayerSlot;
 use fio_geometry::placement::{self, rotation_matrix};
 use fio_json::Value;
 use fio_math::DVec3;
 use fio_physics::gravity_frame::carry_view_through;
 use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_PLAYER};
 use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
-use crate::players::PlayerSlot;
 use fio_physics::{Extras, GravityState, MeshWorld, Player, Scene};
 use fio_world::world::ObjectRef;
 use fio_world::{Handle, World};
@@ -759,6 +759,11 @@ impl Portals {
     }
 
     /// Whether a portal is parented to a mover.
+    /// The mover a portal is carried by.
+    pub(crate) fn mover_of(&self, h: Handle) -> Option<Handle> {
+        Some(self.carried.iter().find(|c| c.portal == h)?.mover)
+    }
+
     pub fn any_carried(&self) -> bool {
         !self.carried.is_empty()
     }
@@ -885,7 +890,10 @@ impl Portals {
     ) {
         use crate::sounds::{is_water_transition_sound, Play, SoundRequest, TRANSIT_SOUND_RADIUS};
         let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else {
-            eprintln!("[Portal] transit sound '{}' is not in assets/sounds or assets/music; not played", fio_format::user_files::said(name));
+            eprintln!(
+                "[Portal] transit sound '{}' is not in assets/sounds or assets/music; not played",
+                fio_format::user_files::said(name)
+            );
             return;
         };
         if is_water_transition_sound(name) {
@@ -1109,7 +1117,12 @@ impl Portals {
     }
 
     /// Push `player` out of a hole that closed on it since last tick.
-    fn pushed_out(&self, player: &mut Player, scene: &Scene<'_>, meshes: Option<&MeshWorld>) -> bool {
+    fn pushed_out(
+        &self,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+    ) -> bool {
         let mut pushed = false;
         let half = Self::player_half(player);
         for k in 0..self.scratch.len() {

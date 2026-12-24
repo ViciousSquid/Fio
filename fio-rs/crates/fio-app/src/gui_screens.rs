@@ -219,6 +219,8 @@ pub struct GuiScreens {
     play: bool,
     /// The Play movers' generation the brush faces were placed for.
     moved: Option<u64>,
+    /// Where each brush carrier was placed last.
+    drawn_at: HashMap<u32, Option<fio_geometry::placement::Runtime>>,
     solver: fio_geometry::brush::GeoCache,
     assets: fio_sim::assets::Assets,
     models: ModelScreens,
@@ -283,6 +285,7 @@ impl GuiScreens {
             thing_cursor: None,
             play: false,
             moved: None,
+            drawn_at: HashMap::new(),
             solver: Default::default(),
             assets: fio_sim::assets::Assets::new(root),
             models: ModelScreens::default(),
@@ -520,17 +523,19 @@ impl GuiScreens {
         let mut full = play != self.play;
         self.play = play;
         let mut touched: Vec<Slot> = std::mem::take(&mut self.posed);
-        // Play moved a brush: every brush carrier placed again (a lift's
-        // panel is drawn on its face where the lift is now).
+        // Play moved a brush: a carrier that is drawn elsewhere now is placed
+        // again (a lift's panel is drawn on its face where the lift is).
         let moved = runtime.map(|r| r.generation());
         if moved != self.moved {
             self.moved = moved;
-            touched.extend(
-                self.carriers
-                    .keys()
-                    .filter(|s| matches!(s, Slot::Brush(_)))
-                    .copied(),
-            );
+            for s in self.carriers.keys() {
+                let &Slot::Brush(slot) = s else { continue };
+                let row = world.brushes.slot_row(slot);
+                let now = row.and_then(|r| runtime?.runtime(world.brushes.handle(r)));
+                if self.drawn_at.insert(slot, now) != Some(now) {
+                    touched.push(*s);
+                }
+            }
         }
         // (These screens outlive a map: the cursor of the last one's World
         // is none on this one, which would answer "everything" for ever.)
@@ -570,6 +575,7 @@ impl GuiScreens {
         };
         if full {
             self.poses_seen = None;
+            self.drawn_at.clear();
             self.carriers.clear();
             let slots: Vec<Slot> = (0..world.brushes.len())
                 .map(|r| Slot::Brush(world.brushes.handle(r).slot))
@@ -686,7 +692,7 @@ impl GuiScreens {
     ) {
         let play = session.is_some();
         let changed = {
-            let runtime = session.as_deref().map(|s| s.brush_runtime());
+            let runtime = session.as_deref().map(|s| s.drawn_runtime());
             self.follow(
                 world,
                 play,

@@ -203,7 +203,7 @@ pub struct Shapes {
     /// The rows Play may move, as authored, with the centre their runtime
     /// transform carries them from.
     dynamic: BTreeMap<u32, (Shape, [f64; 3])>,
-    posed: std::collections::BTreeSet<u32>,
+    posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
 }
 
 impl Shapes {
@@ -288,7 +288,9 @@ impl Shapes {
                 .and_then(|r| r.runtime(authored.handle));
             let now = match rt {
                 Some(rt) => {
-                    self.posed.insert(slot);
+                    if self.posed.insert(slot, rt) == Some(rt) {
+                        continue;
+                    }
                     let pose = Pose::new(*home, &rt);
                     let mut s = authored.clone();
                     for v in &mut s.tris {
@@ -299,7 +301,7 @@ impl Shapes {
                     }
                     s
                 }
-                None if self.posed.remove(&slot) => authored.clone(),
+                None if self.posed.remove(&slot).is_some() => authored.clone(),
                 None => continue,
             };
             if self.rows.get(&slot) != Some(&now) {
@@ -335,10 +337,7 @@ mod tests {
     }
 
     fn handle() -> Handle {
-        Handle {
-            slot: 0,
-            gen: 0,
-        }
+        Handle { slot: 0, gen: 0 }
     }
 
     #[test]
@@ -377,7 +376,10 @@ mod tests {
         assert_eq!(k("{}", bf::HIDDEN), None);
         assert_eq!(k(r#"{"shader": "Glass"}"#, t), Some(Kind::Body));
         let glow = |off| k(&format!(r#"{{"shader": "Glow", "glow_off": {off}}}"#), t);
-        assert_eq!((glow(false), glow(true)), (Some(Kind::Body), Some(Kind::Trigger)));
+        assert_eq!(
+            (glow(false), glow(true)),
+            (Some(Kind::Body), Some(Kind::Trigger))
+        );
         let all = r#"{"textures": {"top": "tools/clip.jpg", "down": "tools/clip.jpg", "north": "tools/clip.jpg", "south": "tools/clip.jpg", "east": "tools/clip.jpg", "west": "tools/clip.jpg"}}"#;
         assert_eq!(k(all, 0), Some(Kind::Clip));
     }

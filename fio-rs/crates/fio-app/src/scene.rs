@@ -441,6 +441,9 @@ pub struct Scene {
     /// position) when it is an enabled Light; journalled by
     /// `lights_version`, so the renderer packs them only on a change.
     pub lights: Vec<Option<LightRow>>,
+    /// The slots of those drawn on their way, with the row as drawn and as
+    /// it is ([`Scene::place_lights`]).
+    lights_placed: Vec<(usize, LightRow, LightRow)>,
     pub lights_version: u64,
     /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
     /// lit light that casts shadows; journalled with `lights_version`.
@@ -617,6 +620,7 @@ impl Scene {
             placed_seen: 0,
             textures: None,
             lights: Vec::new(),
+            lights_placed: Vec::new(),
             lights_version: 0,
             light_shadows: Vec::new(),
             aux_lights: Default::default(),
@@ -1573,6 +1577,9 @@ impl Scene {
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
+        let motion = session.map(|s| &s.motion);
+        self.placed.place(motion);
+        self.place_lights(motion);
         self.things_full = false;
         self.thing_changes.clear();
         self.sync_probes(world);
@@ -1639,7 +1646,7 @@ impl Scene {
         });
         let frame = crate::sprites::PickupFrame {
             world,
-            clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
+            clock: session.map_or(0.0, |s| s.drawn_pickup_clock()),
             lights: &self.pickup_lights,
             lights_key: self.pickup_lights_version,
             sight: sight
@@ -1813,13 +1820,41 @@ impl Scene {
         out
     }
 
+    /// The Lights that move (on a path, on a mover, with an actor) shine from
+    /// where [`fio_sim::motion`] has them, and those that have come from
+    /// where they are.
+    fn place_lights(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+        let mut changed = false;
+        for (slot, drawn, row) in std::mem::take(&mut self.lights_placed) {
+            // (One read again since is where it is already.)
+            if self.lights.get(slot) == Some(&Some(drawn)) {
+                self.lights[slot] = Some(row);
+                changed = true;
+            }
+        }
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            let slot = h.slot as usize;
+            let Some(Some(light)) = self.lights.get_mut(slot) else {
+                continue;
+            };
+            let row = *light;
+            for k in 0..3 {
+                light[k] += d.shift[k] as f32;
+                light[8 + k] += d.shift[k] as f32;
+            }
+            self.lights_placed.push((slot, *light, row));
+            changed = true;
+        }
+        self.lights_version += u64::from(changed);
+    }
+
     /// Play's portals for this frame (`EntityTable`'s portal columns):
     /// none outside Play. `portals_version` moves only when a row changed
     /// (a fade, a carried portal, an edit of its look).
     pub fn sync_portals(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         let mut rows = Vec::new();
         if let Some(s) = session {
-            crate::portal_views::rows_of(world, &s.portals, &mut rows);
+            crate::portal_views::rows_of(world, &s.portals, Some(&s.motion), &mut rows);
         }
         if rows != self.portals {
             self.portals = rows;
