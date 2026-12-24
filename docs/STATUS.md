@@ -37,13 +37,22 @@ smooth_scene.rs` holds each pass to it. The passes that follow what changed look
 rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
 steps it is put back.
 
-**Office_1970s has wide corridors (owner, 2026-12-24).** 224 units, as in Office_Floor (the main ones were 116), with 72 by 140
-doorways or wider; what stood in the way of a corridor or a doorway was moved. **Nothing past the streaming radius (2,048,
-`bigworldsettings`) can be seen**: fire doors that open by themselves divide the corridors and the two halls. Counted on a
-grid of standing places, sight lines longer than 2,048: 2,971 places before, none now, a door being open included when one
-stands within 200 of it. Python's recordings are of the map as it was, kept in
-`tests/diff/fixtures/assets/recorded_maps.fiopak` (`fio_diff::map_file`). A door's `door_speed` is the way its free edge goes in
-a second, not degrees.
+**Office_1970s has wide corridors that turn (owner, 2026-12-24).** 224 units, as in Office_Floor (the main ones were 116), with
+72 by 140 doorways or wider; what stood in the way of a corridor or a doorway was moved. **Nothing past the streaming radius
+(2,048, `bigworldsettings`) can be seen**, and no fire doors are needed for it: upstairs the long corridors step aside through
+90 degree bends with their corners cut at 45, and the entrance hall has screens before them. **The basement's main feature is
+one wide curved corridor**, 352 across and 5,977 long, that hides its own end; it is made of the textures and models the pack
+had. Longest lines of sight, counted on a grid of standing places: 2,032 on the ground floor, 2,000 in the gallery and in the
+basement, 2,008 through any open door (before: 2,971 places that saw past 2,048). Python's recordings are of the map as it was,
+kept in `tests/diff/fixtures/assets/recorded_maps.fiopak` (`fio_diff::map_file`). A door's `door_speed` is the way its free edge
+goes in a second, not degrees. In a map of version 5 a brush's `geometry.planes` are measured from its own `pos`.
+
+**The lights drawn are the nearest, not the first (2026-12-24).** The shader takes 128 (`MAX_LIGHTS`), and got the first 128 in
+the map's order: with more than that live, as in most of Office_1970s (up to 284), some corridors by the player were dark while
+lights far off were on the card. Now, when they do not all fit, the nearest are packed: by the way to where they shine, one on another
+floor or out of sight counting four times as far (`LightTable::choose`, `fio-app::light_table`). A map with fewer lights than
+that pays two compares a frame; else the choice is made again only when the player has come 128 units further or turned by 15
+degrees, or a light has changed. Python packs the first 128: a deviation, by the owner's word on engine faults.
 
 **Nothing that moves puts the player into a wall or through the floor (2026-12-24).** A door that swung or slid shut against
 the player squeezed them into the jamb, and the pass that lands them on floors then threw them the shorter way up or down:
@@ -889,7 +898,7 @@ without embedding a developer machine's absolute checkout path.
   `textured.frag`'s: `(0.1 + ambient) * base` plus each light in range,
   `diff * colour * intensity * (1 - d / r)^2`; Light and LightVolume rows
   (`scene::light_of`, journalled: repacked only when one changes; the first
-  128 in slot order, as the editor's light list), a volume lit from its
+  128 in slot order, the nearest when there are more), a volume lit from its
   source with Python's box falloff (round / flat, 16-unit edge); then
   distance fog (0.60..0.92 of 4096, colour (0.10, 0.10, 0.15), also the
   clear colour) and the far plane at the view distance. Back faces are
