@@ -310,6 +310,113 @@ fn on_models_that_are_carried_and_that_turn() {
     assert!(went > 10.0, "{drum:?}, then {now:?}");
 }
 
+/// A brush of these planes round its middle: `(normal, distance)`.
+fn cut(half: [f64; 3], more: &[([f64; 3], f64)]) -> String {
+    let mut planes = Vec::new();
+    for k in 0..3 {
+        for sign in [1.0, -1.0] {
+            let mut n = [0.0; 3];
+            n[k] = sign;
+            planes.push((n, half[k]));
+        }
+    }
+    planes.extend_from_slice(more);
+    let of = |(n, d): &([f64; 3], f64)| {
+        format!(
+            r#"{{"n":[{},{},{}],"d":{d},"texture":"default.png"}}"#,
+            n[0], n[1], n[2]
+        )
+    };
+    let planes: Vec<String> = planes.iter().map(of).collect();
+    format!(r#","geometry":{{"planes":[{}]}}"#, planes.join(","))
+}
+
+/// On the flat of a lift with a corner cut off, and none of it past the cut.
+#[test]
+fn on_a_clipped_brush() {
+    let half = 0.5f64.sqrt();
+    let corner = cut([48.0, 8.0, 48.0], &[([half, 0.0, half], 40.0)]);
+    for way in [[0, 1, 0], [0, -1, 0], [1, 0, 0]] {
+        let mut p = play(
+            &[lift([0.0; 3], way, 400.0, 80.0, &corner)],
+            &[
+                a_crate("crate", [-10.0, 8.0, -5.0]),
+                a_crate("over", [-10.0, 24.0, -5.0]),
+                a_crate("past", [40.0, 8.0, 40.0]),
+            ],
+        );
+        p.run(60);
+        assert!(p.at("past")[1] < -100.0, "nothing is there");
+        assert!(p.asleep("crate") && p.asleep("over"));
+        p.tell("lift", "Open");
+        p.run(4);
+        assert!(p.asleep("crate") && p.asleep("over"), "carried as it lies");
+        p.rides(&["crate", "over"], 200, 80.0);
+    }
+}
+
+/// On a lift whose top slopes: held by friction, it does not slide off for
+/// being carried, on the way or when the lift stops.
+#[test]
+fn on_a_sloped_brush() {
+    let a = 12f64.to_radians();
+    let slope = cut([48.0, 24.0, 48.0], &[([a.sin(), a.cos(), 0.0], 10.0)]);
+    for way in [[0, 1, 0], [0, -1, 0], [0, 0, 1]] {
+        let mut p = play(
+            &[lift([0.0; 3], way, 400.0, 80.0, &slope)],
+            &[a_crate("crate", [0.0, 14.0, 0.0])],
+        );
+        p.run(120);
+        assert!(p.asleep("crate"), "it holds: {:?}", p.at("crate"));
+        let turn = p.s.props.soma.rows.orientation[p.row("crate")];
+        assert!(turn[3].abs() > 0.08, "it lies on the slope: {turn:?}");
+        let (at, l) = (p.at("crate"), p.mover("lift"));
+        p.tell("lift", "Open");
+        p.rides(&["crate"], 200, 80.0);
+        p.tell("lift", "Stop");
+        p.run(40);
+        assert!(p.asleep("crate") && p.off("crate", at, l) < 0.01);
+        assert_eq!(p.s.props.soma.rows.orientation[p.row("crate")], turn);
+    }
+}
+
+/// Where a volume pulls up, or to the side, a mover's other face is its top.
+#[test]
+fn under_a_gravity_volume() {
+    // (The way it pulls, and from the lift's middle to a crate on it.)
+    for (pull, on) in [("up", [0.0, -1.0, 0.0]), ("east", [-1.0, 0.0, 0.0])] {
+        for way in [[0, 1, 0], [0, -1, 0], [1, 0, 0], [0, 0, 1]] {
+            let chamber = format!(
+                r#","is_gravity_volume":true,"gravity_direction":"{pull}","gravity_strength":1.0,"gravity_enabled":true"#
+            );
+            let chamber = brush("chamber", [0.0; 3], [1600.0; 3], &chamber);
+            let [x, y, z] = way;
+            let more =
+                format!(r#","is_mover":true,"speed":80,"distance":400,"direction":[{x},{y},{z}]"#);
+            let cube = brush("lift", [0.0; 3], [64.0; 3], &more);
+            let at = |far: f64| on.map(|v| v * far);
+            // (A mover's side holds a body that is pulled to it only once that
+            // is some way in, whether it moves or not; so no stack there.)
+            let (sunk, ids) = match pull {
+                "up" => (1.0, &["crate", "over"][..]),
+                _ => (4.0, &["crate"][..]),
+            };
+            let far = [40.0, 56.0];
+            let crates = ids.iter().zip(far).map(|(id, far)| a_crate(id, at(far)));
+            let mut p = play(&[cube, chamber], &crates.collect::<Vec<_>>());
+            p.run(90);
+            for (id, far) in ids.iter().zip(far) {
+                let (now, want) = (p.at(id), at(far));
+                let near = (0..3).all(|k| (now[k] - want[k]).abs() <= sunk);
+                assert!(near && p.asleep(id), "{pull}: {id} at {now:?}");
+            }
+            p.tell("lift", "Open");
+            p.rides(ids, 200, 80.0);
+            assert!(ids.iter().all(|id| p.asleep(id)), "{pull} {way:?}");
+        }
+    }
+}
+
 /// Dropped on a lift that goes already: it comes to rest there and is taken.
 #[test]
 fn what_falls_on_a_lift_on_its_way_stays_on_it() {

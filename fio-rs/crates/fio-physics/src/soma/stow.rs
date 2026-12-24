@@ -193,6 +193,7 @@ impl Soma {
             last_contact_pairs: _,
             fixed_scratch: _,
             cells,
+            went_with,
             aboard_scratch: _,
             keep,
         } = self;
@@ -319,6 +320,13 @@ impl Soma {
         *boxes_fresh = false;
         *moved_all = true;
         cells.renumbered();
+        went_with.retain_mut(|(r, _)| match to(*r as usize) {
+            Some(m) => {
+                *r = m as u32;
+                true
+            }
+            None => false,
+        });
         *settle_due = pending_settle.iter().any(|&p| p);
         self.keep.clear();
     }
@@ -428,6 +436,7 @@ impl Soma {
             fixed_scratch: _,
             // (It sees that there are more rows by itself.)
             cells: _,
+            went_with: _,
             aboard_scratch: _,
             keep: _,
         } = self;

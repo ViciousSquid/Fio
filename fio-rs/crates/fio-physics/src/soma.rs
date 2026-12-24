@@ -269,6 +269,9 @@ pub struct Soma {
     // -- what moves under bodies (soma::aboard) --
     /// The bodies by where they are, from when something first moved.
     cells: cells::BodyCells,
+    /// The rows that went with a mover in the last step, ascending, each
+    /// with the mover's row in the grid: what is to be drawn going with it.
+    pub went_with: Vec<(u32, u32)>,
     aboard_scratch: aboard::Scratch,
 }
 

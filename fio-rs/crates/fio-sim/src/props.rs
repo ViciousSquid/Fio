@@ -1462,6 +1462,79 @@ mod tests {
     use fio_geometry::GeoCache;
     use fio_physics::Still;
 
+    /// What asking every mover costs: once at Play start and after a load
+    /// ([`PropPhysics::movers_put`]), and in a step for which the table's
+    /// list does not go back far enough; beside a step of which the list
+    /// tells one mover. A tenth of them are away from home. Middle of 41,
+    /// microseconds. `cargo test --release -p fio-sim --lib -- --ignored
+    /// --nocapture every_mover_asked`.
+    #[test]
+    #[ignore]
+    fn every_mover_asked_timed() {
+        use fio_physics::inputs::RuntimeTable;
+        /// The table, with a list of its last mover or with none.
+        struct Told(RuntimeTable, Option<Handle>);
+        impl MoverRuntime for Told {
+            fn runtime(&self, h: Handle) -> Option<Runtime> {
+                self.0.runtime(h)
+            }
+            fn generation(&self) -> u64 {
+                self.0.generation
+            }
+            fn moved_since(&self, _: u64) -> Option<Vec<Handle>> {
+                self.1.map(|h| vec![h])
+            }
+        }
+        println!("movers |  movers_put  no list  one told");
+        for n in [10usize, 100, 1000, 5000] {
+            let brush = |k: usize| {
+                let (x, z) = (k % 71 * 100, k / 71 * 100);
+                format!(
+                    r#"{{"id":"b{k}","pos":[{x},0,{z}],"size":[64,16,64],"is_mover":true,"distance":64,"speed":10,"direction":[0,1,0]}}"#
+                )
+            };
+            let brushes: Vec<String> = (0..n).map(brush).collect();
+            let doc = format!(
+                r#"{{"version":5,"brushes":[{}],"things":[]}}"#,
+                brushes.join(",")
+            );
+            let mut world = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+            let mut told = Told(RuntimeTable::default(), None);
+            let up = |r: usize, y: f64| {
+                let (x, z) = ((r % 71 * 100) as f64, (r / 71 * 100) as f64);
+                Runtime::moved([x, y, z])
+            };
+            for r in (0..n).step_by(10) {
+                told.0.set(world.brushes.handle(r), up(r, 8.0));
+            }
+            let mut grid = SpatialGrid::new();
+            grid.populate(&mut world, &told, &GeoCache::new());
+            let mut p = PropPhysics::default();
+            let us = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e6;
+            let mut took: [Vec<f64>; 3] = Default::default();
+            for round in 0..41 {
+                let t = std::time::Instant::now();
+                p.movers_put(&grid, &told);
+                took[0].push(us(t));
+                for (k, list) in [(1, None), (2, Some(world.brushes.handle(0)))] {
+                    let y = 9.0 + (2 * round + k) as f64 * 0.1;
+                    told.0.set(world.brushes.handle(0), up(0, y));
+                    told.1 = list;
+                    grid.refresh_movers(&told);
+                    let t = std::time::Instant::now();
+                    p.movers_that_moved(&grid, &told);
+                    took[k].push(us(t));
+                    assert_eq!(p.moved.len(), 1);
+                }
+            }
+            let [a, b, c] = took.map(|mut v| {
+                v.sort_by(f64::total_cmp);
+                v[20]
+            });
+            println!("{n:>6} | {a:>11.2} {b:>8.2} {c:>9.2}");
+        }
+    }
+
     fn world_of(things: &str) -> World {
         let doc = fio_json::parse(&format!(
             r#"{{"version":5,"mass_unit":"kg","brushes":[{{"pos":[0,-8,0],"size":[512,16,512],"id":"floor"}}],"things":[{things}]}}"#

@@ -38,6 +38,8 @@ use crate::rigid::{self, world};
 /// How far under a body what holds it up is looked for, and how far into it
 /// the body may be (`SEAM`: as deep as a contact is still with the top).
 const REACH: f64 = 2.0;
+/// The depths it is looked for at: a table's top is thinner than that.
+const UNDER: [f64; 4] = [0.25, 0.5, 1.0, REACH];
 const SUNK: f64 = world::SEAM;
 /// How far a body and what it stands on must be over each other.
 const OVER: f64 = 0.1;
@@ -164,7 +166,9 @@ impl Soma {
         let along = |p: [f64; 3], by: f64| std::array::from_fn(|k| p[k] + up[k] * by);
         // (As it was before the mover went: with it, where both are now.)
         let on = |p: &[f64; 3]| {
-            grid.solid_at(m.row, m.after(along(*p, -REACH)))
+            UNDER
+                .iter()
+                .any(|u| grid.solid_at(m.row, m.after(along(*p, -u))))
                 && !grid.solid_at(m.row, m.after(along(*p, SUNK)))
         };
         if stands.is_some() && points.iter().any(on) {
@@ -230,6 +234,11 @@ impl Soma {
             if goes && !sc.taken.contains(&body) && may(row) {
                 sc.taken.insert(body);
                 sc.goes.push(Goes { body, ..like });
+                // (Of one at rest since Play began it was not known.)
+                self.support[row] = match like.body.parked == parked {
+                    true => like.body.row as i64,
+                    false => -1,
+                };
             }
         }
     }
@@ -269,11 +278,11 @@ impl Soma {
         let parts = parts.clamp(1.0, MOST_PARTS) as usize;
         let in_solid = |solid: &dyn Fn([f64; 3]) -> bool| {
             points.iter().any(|p| {
-                let under = std::array::from_fn(|k| p[k] - up[k] * REACH);
+                let under = |by: &f64| solid(std::array::from_fn(|k| p[k] - up[k] * by));
                 let over = std::array::from_fn(|k| p[k] + up[k] * SUNK);
                 let l = norm_rows([x[0] - p[0], x[1] - p[1], x[2] - p[2]]).max(1e-9);
                 let inner = std::array::from_fn(|k| p[k] + (x[k] - p[k]) / l * rigid::SLOP);
-                solid(under) && !solid(over)
+                UNDER.iter().any(under) && !solid(over)
                     || (1..=parts).any(|k| solid(m.after_part(inner, k as f64 / parts as f64)))
             })
         };
@@ -338,6 +347,7 @@ impl Soma {
         parked_writes: &mut Vec<SyncWrite>,
     ) {
         self.fixed_scratch.step.carry.clear();
+        self.went_with.clear();
         if moved.is_empty() {
             return;
         }
@@ -505,6 +515,9 @@ impl Soma {
         for k in 0..sc.goes.len() {
             let g = sc.goes[k];
             let (m, i) = (sc.motions[g.with], g.body.row);
+            if !g.body.parked {
+                self.went_with.push((i as u32, m.row));
+            }
             if !steps(self, &g) {
                 match (g.body.parked, stash.as_mut()) {
                     (true, Some(s)) => {
@@ -526,6 +539,7 @@ impl Soma {
                 carry.add(i, motion);
             }
         }
+        self.went_with.sort_unstable();
         carry.rides.sort_unstable_by_key(|r| r.body);
         carry.sleepers.sort_unstable_by_key(|r| r.body);
     }
@@ -622,5 +636,42 @@ impl Soma {
         let any = sc.goes.len() > brushes;
         self.aboard_scratch = sc;
         any
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::soma::tests::desc;
+
+    /// What the look for brushes among the bodies awake costs a step, one of
+    /// them in ten a brush that stands still. Middle of 41, nanoseconds.
+    /// `cargo test --release -p fio-physics --lib -- --ignored --nocapture
+    /// brushes_among`.
+    #[test]
+    #[ignore]
+    fn brushes_among_the_awake_timed() {
+        println!("awake | wake_on_brushes");
+        for n in [10usize, 100, 1000, 5000] {
+            let mut s = Soma::new();
+            for k in 0..n {
+                s.register(&desc([k as f64 * 32.0, 8.0, 0.0], [8.0; 3]));
+                s.brush[k] = k % 10 == 0;
+                s.rows.awake[k] = true;
+            }
+            let all: Vec<usize> = (0..n).collect();
+            let mut took: Vec<f64> = (0..41)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    for _ in 0..100 {
+                        let woke = s.wake_on_brushes(std::hint::black_box(&all));
+                        assert!(!std::hint::black_box(woke));
+                    }
+                    t.elapsed().as_secs_f64() * 1e9 / 100.0
+                })
+                .collect();
+            took.sort_by(f64::total_cmp);
+            println!("{n:>5} | {:>8.0}", took[20]);
+        }
     }
 }

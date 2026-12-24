@@ -415,6 +415,7 @@ fn step_rows(
         );
     }
     s.carry.alight(b);
+    s.carry.land(b, out, dt, up);
     fio_prof::scope!("soma rest");
     if own {
         s.slowing.clear();

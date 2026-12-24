@@ -260,6 +260,34 @@ impl Carry {
         }
     }
 
+    /// After the last substep, whose contacts are `c`: a body that came down
+    /// on a mover in this step has its velocity told against the mover from
+    /// now on (it rides in the next, and would have the mover's twice).
+    /// `up`: each body's own (`None`: the world's).
+    pub fn land(&self, b: &mut Bodies, c: &Contacts, dt: f64, up: Option<&[[f64; 3]]>) {
+        let mut last = u32::MAX;
+        for &(k, motion) in &self.met {
+            let (body, n) = (c.body[k as usize], c.normal[k as usize]);
+            let i = body as usize;
+            let along = up.map_or(n[1], |u| dot_p(n, u[i]));
+            let rides = self.rides.binary_search_by_key(&body, |r| r.body);
+            // (A body's contacts with the world follow each other; and one
+            // told already has nothing left of the mover's to take.)
+            if along <= 0.5 || body == last || rides.is_ok() || !b.movable(i) {
+                continue;
+            }
+            last = body;
+            let m = &self.motions[motion as usize];
+            let x = b.position[i];
+            let under = scale(sub(x, m.before(x)), 1.0 / dt);
+            let all = dot_p(under, under);
+            if all > 0.0 {
+                let has = (dot_p(b.velocity[i], under) / all).clamp(0.0, 1.0);
+                b.velocity[i] = sub(b.velocity[i], scale(under, has));
+            }
+        }
+    }
+
     /// A substep's contacts from here on.
     pub fn meet(&mut self) {
         self.met.clear();
