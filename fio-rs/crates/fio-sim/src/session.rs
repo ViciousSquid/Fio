@@ -28,6 +28,7 @@ use fio_physics::gravity_frame;
 use fio_physics::gravity_volumes::AFFECTS_PLAYER;
 use fio_physics::rules::SV_GRAVITY;
 use fio_physics::{GravityState, MoveInput, Player, Scene, SpatialGrid, Still};
+use fio_prof::tally;
 use fio_world::{Handle, Mode, ObjectRef, World};
 
 pub const TICK_HZ: f64 = 60.0;
@@ -1771,16 +1772,20 @@ impl PlaySession {
     /// `advance`) runs exactly this.
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
+        tally::stage("game: begins");
         self.game_begins(world);
         self.keep_players_in_world();
         self.play_tick(world);
+        tally::stage("game: its turn");
         // The game's own code, last: all that the tick did is there to be
         // told, in a cinematic too, and what it asks for is in the frame.
         self.game_turn(world);
         self.keep_players_in_world();
         self.stream_put(world);
+        tally::stage("grid: the tick's end");
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
+        tally::stage("streaming: paged out");
         // What the streaming has parked far away goes to the disk.
         let Some(streaming) = self.streaming.as_mut() else {
             return;
@@ -1809,12 +1814,14 @@ impl PlaySession {
     fn play_tick(&mut self, world: &mut World) {
         // The tick's `time.perf_counter()` (the clock this tick ends on).
         let now = self.clock + TICK_DT;
+        tally::stage("explosions: finished");
         // `_tick`: explosions that have played go back to their type (a
         // FIRE burns again), before the play tick (`finish_explosions`).
         self.explosions
             .finish_explosions(&mut blast_cx!(self, world, now));
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
+        tally::stage("movers, doors, groups");
         let _span = fio_prof::Scope::new("movers");
         // What each player stands on, and how it is turned, before it moves.
         let mut spins = [None; MAX_PLAYERS];
@@ -1825,6 +1832,7 @@ impl PlaySession {
         // `groups.update()` ends with `models.follow()`.
         self.follow_models(world);
         drop(_span);
+        tally::stage("carried lights, paths, rotations");
         // What movers carry, and what moves by itself: parented lights, the
         // lights on paths, the Rotate animations (then
         // `groups.follow_models()`), parented portals and decals.
@@ -1843,15 +1851,19 @@ impl PlaySession {
             let table = &self.gameplay.state.movers;
             crate::ride_spin::carry(spin, table, world, &self.solver, &mut p.body);
         }
+        tally::stage("game keys");
         // The keys the map gives its game, in every tick: what they set off
         // is done with what follows.
         self.tell_game_keys(world);
+        tally::stage("io, gravity volumes, timers, fades");
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.run_requests(world, now);
+        tally::stage("sky cycle");
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
+        tally::stage("texture lights");
         // The animation clock and the lights that follow a picture: after
         // the sky cycle, which tints them.
         for (thing, colour) in self.sky_cycle.tints.drain(..) {
@@ -1859,6 +1871,7 @@ impl PlaySession {
         }
         self.texture_lights
             .update(world, &mut self.write_log, TICK_DT);
+        tally::stage("cutscene");
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
         {
@@ -1901,8 +1914,10 @@ impl PlaySession {
                 .project(world, &mut self.monsters.combat.rng);
             return;
         }
+        tally::stage("grid: before the player");
         self.grid
             .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
+        tally::stage("player");
         let _span = fio_prof::Scope::new("player");
         self.hear_outputs();
         for place in 0..self.players.len() {
@@ -1946,9 +1961,11 @@ impl PlaySession {
             );
         }
         drop(_span);
+        tally::stage("gui boards");
         // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
         // before doors do.
         self.gui.tick_boards(&mut gui_cx!(self, world));
+        tally::stage("gui aim, use key");
         for place in 0..self.players.len() {
             self.players.act_as(place);
             let pressed = self.players.last.does(Action::Use);
@@ -1959,6 +1976,7 @@ impl PlaySession {
         }
         self.players.act_as(0);
         self.run_requests(world, now);
+        tally::stage("pickups");
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
             fio_prof::scope!("props");
@@ -1981,6 +1999,7 @@ impl PlaySession {
                 self.pickups.monsters_take(&mut cx, takers, reaching);
             }
         }
+        tally::stage("monsters: left behind");
         // What the monsters that have died carried, for this session.
         for (pos, kit) in self.monsters.left_behind(world, &mut self.write_log) {
             if let Ok(Some(rec)) = self.spawn_factory().build("prop_physics", pos, kit) {
@@ -1988,6 +2007,7 @@ impl PlaySession {
                 self.pickups.let_fall(h);
             }
         }
+        tally::stage("held transits");
         // A held body the hands took through a portal
         // (`take_held_through`): its event and transit sound.
         if !self.portals.held_transits.is_empty() {
@@ -2000,6 +2020,7 @@ impl PlaySession {
         for p in self.players.iter_mut() {
             p.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
         }
+        tally::stage("physics");
         // `physics_world.step(delta, player)`, after the player and props.
         // (Soma reads the flags the journal names in each step itself.)
         self.gameplay.state.things_touched = false;
@@ -2017,6 +2038,7 @@ impl PlaySession {
             TICK_DT,
         );
         drop(_span);
+        tally::stage("physics: after");
         // `ExplosionRuntime._impact`: a barrel knocked hard is hurt by it.
         for knock in self.props.take_impacts() {
             let now = self.clock;
@@ -2046,6 +2068,7 @@ impl PlaySession {
         if wanted {
             self.emit_physics_events();
         }
+        tally::stage("monsters meet bodies");
         // `meet.after_step(physics_world)`: bodies and monsters meet
         // (`crate::monster_physics`); nothing at all on a map without
         // monsters.
@@ -2069,6 +2092,7 @@ impl PlaySession {
             self.props.flush_writes(world, &mut self.write_log);
             self.meet_monsters = handles;
         }
+        tally::stage("crossed cells");
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
         // bodies that crossed a cell back into line, and the crossed-cell
         // event goes out (Big World re-files the same bodies).
@@ -2096,6 +2120,7 @@ impl PlaySession {
             self.stream_bodies(world, &bodies);
         }
         self.crossed_bodies = bodies;
+        tally::stage("triggers");
         let _span = fio_prof::Scope::new("triggers");
         self.gameplay.triggers(parts!(self, world));
         // A thing a trigger teleported: its body takes where it is now.
@@ -2110,6 +2135,7 @@ impl PlaySession {
                 self.strike_player(world, place, damage as f64, &blow);
             }
         }
+        tally::stage("tidy prompt");
         // `plugins.tick`, after the triggers and before the portals: Tidy's
         // prompt, then the streaming.
         for p in self.players.iter_mut() {
@@ -2118,10 +2144,12 @@ impl PlaySession {
                 p.hud.set_message(&line);
             }
         }
+        tally::stage("streaming");
         self.fit_streaming();
         let _span = fio_prof::Scope::new("streaming");
         self.stream(world);
         drop(_span);
+        tally::stage("portals");
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         let _span = fio_prof::Scope::new("portals");
         self.portals_phase(world);
@@ -2131,12 +2159,14 @@ impl PlaySession {
         // Whoever went through a portal has the other side there at once
         // (Python: a tick later, the floor included).
         self.stream_put(world);
+        tally::stage("player combat");
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
         for place in 0..self.players.len() {
             self.players.act_as(place);
             judged!(self, self.player_combat(world, now));
         }
         self.players.act_as(0);
+        tally::stage("marks, noise, projectiles");
         let cx = combat_cx!(self, world, now);
         self.gunfire.update_bullet_marks(now);
         cx.monsters
@@ -2148,6 +2178,7 @@ impl PlaySession {
             self.gunfire
                 .update_projectiles(&mut combat_cx!(self, world, now), TICK_DT)
         );
+        tally::stage("explosions");
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
         judged!(
@@ -2158,6 +2189,7 @@ impl PlaySession {
             self.gunfire
                 .bleed_blasted(&mut combat_cx!(self, world, now));
         }
+        tally::stage("effects");
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
         self.explosions
@@ -2733,6 +2765,7 @@ impl PlaySession {
     /// projection, the monster AI runs every other tick with two ticks'
     /// worth of time. Call it after [`PlaySession::publish`].
     pub fn step_monster_ai(&mut self, world: &mut World) {
+        tally::stage("monster ai");
         fio_prof::scope!("monster ai");
         if self.ticks == 0 || (self.ticks - 1) % 2 != 0 {
             return;
