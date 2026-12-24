@@ -1204,6 +1204,7 @@ impl App {
         };
         if let Some(g) = self.gfx.as_mut() {
             g.last_cam = eye;
+            g.last_look = Some(forward);
         }
         // Split screen: the same for the second player's.
         let second = self.session.as_ref().filter(|s| s.players.len() > 1);

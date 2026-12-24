@@ -1,4 +1,4 @@
-//! Lights and decals parented to a mover (`parent_mover`).
+//! Lights, Speakers and decals parented to a mover (`parent_mover`).
 //!
 //! Python reference: `engine/logic_parenting.py` (`decal_frame`,
 //! `decal_angles`, `LogicParenting._init_parented_lights`,
@@ -7,7 +7,9 @@
 //! `engine/logic_thread.py::_tick_play_mode`: the lights right after the
 //! movers and doors, the decals after the Rotate animations.
 //!
-//! A light keeps its offset from the mover's centre. A decal follows
+//! A light keeps its offset from the mover's centre, and so does a Speaker
+//! (Python has none on a mover), whose loop is then heard from where it has
+//! gone (`SoundRequest::Move`). A decal follows
 //! rigidly: its place and its frame are kept in the mover's own frame and
 //! carried by its slide and its turn about any axis, so a sign on a lift's
 //! wall, or a mark on a turning door, stays on it. A mover that slides
@@ -35,6 +37,7 @@ use fio_world::{Handle, ObjectRef, World};
 
 use crate::movers::MoverTable;
 use crate::portals::{rotate_frame, unrotate_frame};
+use crate::sounds::{Owner, SoundRequest};
 use crate::watch::{Role, Watch, DECAL_ON, LIGHT_ON};
 use crate::writes::WriteLog;
 
@@ -116,9 +119,11 @@ pub fn decal_angles([fx, fy, fz]: P3, up: P3) -> P3 {
     [yaw.to_degrees(), pitch.to_degrees(), roll.to_degrees()]
 }
 
+/// A light, or a Speaker.
 #[derive(Clone, Debug)]
 struct Light {
     light: Handle,
+    speaker: bool,
     mover: Handle,
     offset: P3,
     last: Option<P3>,
@@ -185,6 +190,8 @@ pub struct Parenting {
     decals: Vec<Decal>,
     lights_due: Due,
     decals_due: Due,
+    /// The Speakers that went somewhere this tick.
+    heard: Vec<(Handle, P3)>,
 }
 
 /// The first mover brush named what `props` is parented to; `None` (with a
@@ -253,10 +260,15 @@ impl Parenting {
         let t = &world.things;
         for r in 0..t.len() {
             let kind = &*t.kind[r];
-            if kind != "light" && kind != "decal" {
+            let speaker = kind == "speaker";
+            if kind != "light" && kind != "decal" && !speaker {
                 continue;
             }
-            let what = if kind == "light" { "Light" } else { "Decal" };
+            let what = match kind {
+                "light" => "Light",
+                "decal" => "Decal",
+                _ => "Speaker",
+            };
             let Some(mover) = mover_of(world, r, what) else {
                 continue;
             };
@@ -265,13 +277,14 @@ impl Parenting {
             };
             let from = sub(t.pos[r].to_array(), centre);
             let props = &t.props[r];
-            if kind == "light" {
+            if kind != "decal" {
                 let given = props
                     .get("parent_offset")
                     .and_then(Value::as_vec3)
                     .filter(|o| *o != [0.0; 3]);
                 out.lights.push(Light {
                     light: t.handle(r),
+                    speaker,
                     mover,
                     offset: given.unwrap_or(from),
                     last: None,
@@ -334,8 +347,17 @@ impl Parenting {
                 continue;
             }
             log.set_thing_pos(world, l.light, pos, false);
+            if l.speaker && l.last.is_some_and(|c| c != centre) {
+                self.heard.push((l.light, pos.to_array()));
+            }
             l.last = Some(centre);
         }
+    }
+
+    /// Where the Speakers that moved are heard from now.
+    pub(crate) fn tell_sounds(&mut self, sounds: &mut Vec<SoundRequest>) {
+        let moved = self.heard.drain(..);
+        sounds.extend(moved.map(|(h, at)| SoundRequest::Move(Owner::Thing(h), at)));
     }
 
     /// `_update_parented_decals()`.

@@ -295,6 +295,10 @@ pub fn skipped(class: Class, key: &str) -> bool {
                 "path_target",
                 "path_speed",
                 "path_start_on",
+                "spot_enabled",
+                "spot_yaw",
+                "spot_pitch",
+                "spot_angle",
             ]) =>
         {
             return true

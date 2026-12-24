@@ -215,6 +215,7 @@ impl Gameplay {
             parts.solver,
             &mut state.watch,
         );
+        state.parenting.tell_sounds(&mut state.sounds);
         let mut host = Host::new(parts, state);
         crate::light_paths::update(io, &mut host, TICK_DT);
         crate::model_rotate::update(io, &mut host, TICK_DT);

@@ -28,7 +28,7 @@
 //! smooth one is reflected by the resolve as Python's surface programs
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
-use super::{Both, Build, ScenePass, Sides, Stage, Sync, View};
+use super::{Both, Build, LampCaster, ScenePass, Sides, Stage, Sync, View};
 use fio_app::drawn::Draw as _;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -51,6 +51,11 @@ pub struct Models {
     /// Instances moved, for the sun's map: where they were and are, each
     /// with a version ([`ScenePass::sun_casters_moved`]).
     sun: ChangeLog<[u32; 4]>,
+    /// The same for the lamps' maps, which a small thing that turns where it
+    /// stands (a tape reel) does not touch ([`turn_of`]).
+    lamps: ChangeLog<[u32; 4]>,
+    /// How each instance is turned ([`turn_of`]).
+    turns: Vec<u32>,
     /// `Models::kinds`.
     kinds: Vec<Kind>,
     /// The runs as last taken (a copy: the pass draws from it).
@@ -330,6 +335,8 @@ impl Models {
             places: Vec::new(),
             near: Near::default(),
             sun: ChangeLog::default(),
+            lamps: ChangeLog::default(),
+            turns: Vec::new(),
             kinds: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
@@ -361,8 +368,13 @@ impl Models {
             .unwrap_or_default();
         let now = placed(&models.instances[i].model, ball);
         let was = std::mem::replace(&mut self.places[i], now);
+        let turn = turn_of(&models.instances[i].model, now[3]);
+        let turned = std::mem::replace(&mut self.turns[i], turn) != turn;
         for sphere in [was, now] {
             self.sun.note(sphere.map(f32::to_bits));
+            if turned || was != now {
+                self.lamps.note(sphere.map(f32::to_bits));
+            }
         }
     }
 
@@ -579,10 +591,13 @@ impl ScenePass for Models {
             self.kinds.resize(models.instances.len(), Kind::default());
             self.places.clear();
             self.places.resize(models.instances.len(), [0.0; 4]);
+            self.turns.clear();
+            self.turns.resize(models.instances.len(), 0);
             for i in 0..models.instances.len() {
                 self.place(i, models);
             }
             self.sun.all();
+            self.lamps.all();
             let data: &[u8] = bytemuck::cast_slice(&models.instances);
             if data.len() as u64 > self.inst_buf.size() {
                 self.inst_buf = instances(s.device, (data.len() as u64).next_power_of_two());
@@ -599,8 +614,10 @@ impl ScenePass for Models {
                 self.runs.clone_from(&models.runs);
                 self.kinds.resize(models.instances.len(), Kind::default());
                 self.places.resize(models.instances.len(), [0.0; 4]);
+                self.turns.resize(models.instances.len(), 0);
                 // (What left a run casts no more, and is in no list.)
                 self.sun.all();
+                self.lamps.all();
             }
             let need = (models.instances.len() * size) as u64;
             if need > self.inst_buf.size() {
@@ -631,6 +648,7 @@ impl ScenePass for Models {
             dirty.clear();
             models.dirty = dirty;
             self.sun.trim(0);
+            self.lamps.trim(0);
             self.key += 1;
         }
     }
@@ -715,6 +733,59 @@ impl ScenePass for Models {
         })
     }
 
+    fn lamp_casters_key(&self) -> u64 {
+        self.lamps.version()
+    }
+
+    fn lamp_casters_moved(&self, since: u64, at: [f32; 3], far: f32) -> bool {
+        self.lamps.since(since).is_none_or(|spheres| {
+            spheres
+                .iter()
+                .any(|s| within(s.map(f32::from_bits), at, far))
+        })
+    }
+
+    /// Every instance in the lamp's reach of the runs that cast: not a fading
+    /// row's, nor the editor's own models'.
+    fn lamp_casters(&self, at: [f32; 3], far: f32, out: &mut Vec<LampCaster>) {
+        for (r, run) in self.runs.iter().enumerate() {
+            let mesh = self.meshes.get(run.model as usize);
+            if run.class != fio_app::models::OPAQUE
+                || run.opaque.is_empty()
+                || !mesh.is_some_and(Option::is_some)
+            {
+                continue;
+            }
+            for i in run.instances.clone() {
+                let place = self.places[i as usize];
+                if within(place, at, far) {
+                    out.push(LampCaster {
+                        model: run.model,
+                        place: place.map(f32::to_bits),
+                        turn: self.turns[i as usize],
+                        run: r as u32,
+                        instance: i,
+                    });
+                }
+            }
+        }
+    }
+
+    fn draw_lamp_casters(&self, pass: &mut wgpu::RenderPass<'_>, casters: &[LampCaster]) {
+        pass.set_vertex_buffer(1, self.inst_buf.slice(..));
+        for of in casters.chunk_by(|a, b| a.run == b.run) {
+            let run = &self.runs[of[0].run as usize];
+            let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
+                continue;
+            };
+            pass.set_vertex_buffer(0, buf.slice(..));
+            for next in of.chunk_by(|a, b| a.instance + 1 == b.instance) {
+                let first = next[0].instance;
+                pass.draw_list(run.opaque.clone(), first..first + next.len() as u32);
+            }
+        }
+    }
+
     fn stages(&self) -> &'static [Stage] {
         &[Stage::Opaque, Stage::Decals]
     }
@@ -743,6 +814,27 @@ impl ScenePass for Models {
         }
         self.draw_runs(pass, view, false, true, false);
     }
+}
+
+/// Whether a lamp at `at` that reaches `far` lights any of the ball.
+fn within([x, y, z, r]: [f32; 4], at: [f32; 3], far: f32) -> bool {
+    let d = [x - at[0], y - at[1], z - at[2]];
+    r > 0.0 && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < (far + r) * (far + r)
+}
+
+/// A thing smaller than this (its ball's radius) keeps its shadow in the
+/// lamps' maps as it turns where it stands: a tape reel or a clock's hand
+/// would have six faces drawn again each frame for no change to be seen.
+const SMALL: f32 = 12.0;
+
+/// How a model is turned, as one number to tell it from another turn.
+fn turn_of(m: &[[f32; 4]; 4], radius: f32) -> u32 {
+    if radius < SMALL {
+        return 0;
+    }
+    m[..3].iter().flat_map(|c| &c[..3]).fold(0u32, |h, v| {
+        (h.rotate_left(5) ^ v.to_bits()).wrapping_mul(0x9E37_79B9)
+    })
 }
 
 const SHADER: &str = r#"

@@ -145,7 +145,7 @@ pub struct Effects {
 /// What the fx uniform holds besides the presets: `(time, proj00, proj11,
 /// 0)`, `(near, far, width, height)` and `Camera::cut_depth`.
 const FX_HEAD: usize = 12;
-const FX_FLOATS: usize = FX_HEAD + 36 * 4;
+const FX_FLOATS: usize = FX_HEAD + 42 * 4;
 
 fn one_pixel(b: &Build<'_>, label: &str) -> wgpu::TextureView {
     let tex = b.device.create_texture(&wgpu::TextureDescriptor {
@@ -988,7 +988,7 @@ impl ScenePass for Effects {
 
 const SHADER: &str = r#"
 // ---- The Effects pass (passes/effects.rs) ----
-struct FX { a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, presets: array<vec4<f32>, 36> };
+struct FX { a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, presets: array<vec4<f32>, 42> };
 @group(3) @binding(0) var<uniform> fx: FX;
 @group(3) @binding(1) var sheet: texture_2d<f32>;
 @group(3) @binding(2) var scorch: texture_2d<f32>;
@@ -1210,6 +1210,8 @@ struct PO {
     @location(4) wp: vec3<f32>,
     @location(5) depth: f32,
     @location(6) noise: vec2<f32>,
+    // It is seen by the lamps' light alone (DUST).
+    @location(7) @interpolate(flat) lamps: f32,
 };
 fn hash_u(v: u32) -> u32 {
     var x = v;
@@ -1238,6 +1240,7 @@ fn collapsed() -> PO {
     o.wp = vec3<f32>(0.0);
     o.depth = 0.0;
     o.noise = vec2<f32>(0.0);
+    o.lamps = 0.0;
     return o;
 }
 @vertex fn particle_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PO {
@@ -1246,7 +1249,7 @@ fn collapsed() -> PO {
     let i = i32(ii % 48u);
     let preset = i32(row.emit.x + 0.5);
     let count = i32(row.emit.y + 0.5);
-    if (i >= count || preset <= 0 || preset >= 6) { return collapsed(); }
+    if (i >= count || preset <= 0 || preset >= 7) { return collapsed(); }
     let bi = preset * 6;
     let p0 = fx.presets[bi];
     let p1 = fx.presets[bi + 1];
@@ -1341,6 +1344,7 @@ fn collapsed() -> PO {
     o.wp = pos;
     o.depth = depth;
     o.noise = r2.yz * 37.0;
+    o.lamps = p5.z;
     return o;
 }
 fn hash12(p: vec2<f32>) -> f32 {
@@ -1354,6 +1358,23 @@ fn value_noise(p: vec2<f32>) -> f32 {
     let w = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), w.x),
                mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
+// The lamps' light at a mote, in display units: all round it, as it scatters.
+fn mote_light(p: vec3<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    let bits = cell_bits(p);
+    for (var word = 0u; word < 4u; word++) {
+        var b = bits[word];
+        while (b != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(b));
+            b = b & (b - 1u);
+            if (lights.l[6 * k + 3].w > 0.0 || lights.l[6 * k + 2].w < 0.0) { continue; }
+            let to = lights.l[6 * k].xyz - p;
+            let att = max(1.0 - length(to) / lights.l[6 * k + 1].w, 0.0);
+            light += lights.l[6 * k + 1].rgb * (lights.l[6 * k].w * att * att * spot_lit(k, p));
+        }
+    }
+    return min(light, vec3<f32>(1.5));
 }
 fn particle_colour(i: PO) -> vec4<f32> {
     let r2 = dot(i.uv, i.uv);
@@ -1369,6 +1390,7 @@ fn particle_colour(i: PO) -> vec4<f32> {
     if (alpha < 0.003) { discard; }
     let light = mix(vec3<f32>(1.0), min(vec3<f32>(0.75) + u.ambient.rgb, vec3<f32>(1.5)), i.colour.a);
     var rgb = i.colour.rgb * light + i.glow.rgb;
+    if (i.lamps > 0.0) { rgb = i.colour.rgb * mote_light(i.wp); }
     let opacity = i.glow.a;
     let fog = fog_amount(i.wp);
     rgb = mix(rgb * (1.0 - fog), mix(rgb, u.fog_col.rgb, fog), opacity);

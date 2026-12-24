@@ -18,7 +18,11 @@ pub struct IoDef {
 
 impl IoDef {
     pub fn new(name: &str, description: &str, param_type: &str) -> Self {
-        IoDef { name: name.into(), description: description.into(), param_type: param_type.into() }
+        IoDef {
+            name: name.into(),
+            description: description.into(),
+            param_type: param_type.into(),
+        }
     }
 }
 
@@ -36,8 +40,16 @@ pub const SOLID_TOOL_TYPES: [&str; 2] = ["clip", "nodraw"];
 pub const SOLID_TOOL_INPUTS: [&str; 2] = ["hide", "show"];
 
 /// `IOManager.GENERIC_INPUTS`: inputs every entity accepts.
-pub const GENERIC_INPUTS: [&str; 8] =
-    ["enable", "disable", "kill", "hide", "show", "togglevisibility", "settint", "cleartint"];
+pub const GENERIC_INPUTS: [&str; 8] = [
+    "enable",
+    "disable",
+    "kill",
+    "hide",
+    "show",
+    "togglevisibility",
+    "settint",
+    "cleartint",
+];
 
 pub fn is_generic_input(lower: &str) -> bool {
     GENERIC_INPUTS.contains(&lower)
@@ -81,7 +93,11 @@ impl IoRegistry {
     /// what the shipped plugins add to it at start-up.
     pub fn with_shipped_plugins() -> Self {
         let mut r = Self::with_defaults();
-        let mk = |list: DefList| list.iter().map(|(n, d, p)| IoDef::new(n, d, p)).collect::<Vec<_>>();
+        let mk = |list: DefList| {
+            list.iter()
+                .map(|(n, d, p)| IoDef::new(n, d, p))
+                .collect::<Vec<_>>()
+        };
         for &(entity_type, inputs, outputs) in PLUGIN_IO {
             r.register_io(entity_type, mk(inputs), mk(outputs));
         }
@@ -124,30 +140,46 @@ impl IoRegistry {
         self.defs(entity_type).is_some()
     }
     pub fn get_inputs(&self, entity_type: &str) -> &[IoDef] {
-        self.defs(entity_type).map(|d| d.inputs.as_slice()).unwrap_or(&[])
+        self.defs(entity_type)
+            .map(|d| d.inputs.as_slice())
+            .unwrap_or(&[])
     }
     pub fn get_outputs(&self, entity_type: &str) -> &[IoDef] {
-        self.defs(entity_type).map(|d| d.outputs.as_slice()).unwrap_or(&[])
+        self.defs(entity_type)
+            .map(|d| d.outputs.as_slice())
+            .unwrap_or(&[])
     }
     pub fn get_input_names(&self, entity_type: &str) -> Vec<String> {
-        self.get_inputs(entity_type).iter().map(|d| d.name.clone()).collect()
+        self.get_inputs(entity_type)
+            .iter()
+            .map(|d| d.name.clone())
+            .collect()
     }
     pub fn get_output_names(&self, entity_type: &str) -> Vec<String> {
-        self.get_outputs(entity_type).iter().map(|d| d.name.clone()).collect()
+        self.get_outputs(entity_type)
+            .iter()
+            .map(|d| d.name.clone())
+            .collect()
     }
 
     /// `declared_outputs(entity_type)`: lowercased, memoised.
     pub fn declared_outputs(&mut self, entity_type: &str) -> &BTreeSet<String> {
         let t = io_type(entity_type);
         if !self.declared_outputs_cache.contains_key(&t) {
-            let set = self.get_outputs(&t).iter().map(|d| d.name.to_lowercase()).collect();
+            let set = self
+                .get_outputs(&t)
+                .iter()
+                .map(|d| d.name.to_lowercase())
+                .collect();
             self.declared_outputs_cache.insert(t.clone(), set);
         }
         &self.declared_outputs_cache[&t]
     }
 
     pub fn is_abstract(&self, entity_type: &str, name: &str) -> bool {
-        self.abstract_io.iter().any(|((t, n), _)| t == entity_type && n == name)
+        self.abstract_io
+            .iter()
+            .any(|((t, n), _)| t == entity_type && n == name)
     }
 
     /// `entity_inputs(entity)`: the type's inputs, then the entity's own
@@ -161,7 +193,10 @@ impl IoRegistry {
     }
 
     /// `group_input_names(members)` given the members' I/O types.
-    pub fn group_input_names<'a>(&self, member_types: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    pub fn group_input_names<'a>(
+        &self,
+        member_types: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<String> {
         let mut names = Vec::new();
         let mut seen = BTreeSet::new();
         for t in member_types {
@@ -176,9 +211,14 @@ impl IoRegistry {
 
     /// `audit_io_coverage(io_manager)` given the manager's handler keys
     /// (lowercased `(entity_type, input)` pairs).
-    pub fn audit_io_coverage<'a>(&self, handler_keys: impl IntoIterator<Item = (&'a str, &'a str)>) -> IoAudit {
-        let handlers: BTreeSet<(String, String)> =
-            handler_keys.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    pub fn audit_io_coverage<'a>(
+        &self,
+        handler_keys: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> IoAudit {
+        let handlers: BTreeSet<(String, String)> = handler_keys
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
         let mut declared = BTreeSet::new();
         let mut unimplemented = Vec::new();
         for (entity_type, defs) in &self.types {
@@ -205,20 +245,30 @@ impl IoRegistry {
             }
         }
         unimplemented.sort();
-        IoAudit { unimplemented_inputs: unimplemented, undeclared_inputs: undeclared, unknown_types: unknown }
+        IoAudit {
+            unimplemented_inputs: unimplemented,
+            undeclared_inputs: undeclared,
+            unknown_types: unknown,
+        }
     }
 
     /// `register_default_io()`.
     pub fn register_default_io(&mut self) {
         for (entity_type, inputs, outputs) in DEFAULT_IO {
-            let mk = |list: &[(&str, &str, &str)]| list.iter().map(|(n, d, p)| IoDef::new(n, d, p)).collect();
+            let mk = |list: &[(&str, &str, &str)]| {
+                list.iter().map(|(n, d, p)| IoDef::new(n, d, p)).collect()
+            };
             self.register_io(entity_type, mk(inputs), mk(outputs));
         }
         for (kind, what) in [("clip", "clip brush"), ("nodraw", "nodraw brush")] {
             self.register_io(
                 kind,
                 vec![
-                    IoDef::new("Hide", &format!("Hide this {what}: it stops being solid"), ""),
+                    IoDef::new(
+                        "Hide",
+                        &format!("Hide this {what}: it stops being solid"),
+                        "",
+                    ),
                     IoDef::new("Show", &format!("Show this {what}: it is solid again"), ""),
                 ],
                 vec![],
@@ -238,7 +288,11 @@ impl IoRegistry {
 fn merge_defs(declared: &[IoDef], own: &[IoDef]) -> Vec<IoDef> {
     let seen: BTreeSet<String> = declared.iter().map(|d| d.name.to_lowercase()).collect();
     let mut out = declared.to_vec();
-    out.extend(own.iter().filter(|d| !seen.contains(&d.name.to_lowercase())).cloned());
+    out.extend(
+        own.iter()
+            .filter(|d| !seen.contains(&d.name.to_lowercase()))
+            .cloned(),
+    );
     out
 }
 
@@ -246,7 +300,11 @@ type DefList = &'static [(&'static str, &'static str, &'static str)];
 
 /// What Tidy adds to every Prop.
 const TIDY_PROP: (DefList, DefList) = (
-    &[("Reset", "Return this tidy Prop to its authored position", "")],
+    &[(
+        "Reset",
+        "Return this tidy Prop to its authored position",
+        "",
+    )],
     &[("OnTidied", "Fired when this Prop is put away", "")],
 );
 
@@ -292,7 +350,11 @@ const PLUGIN_IO: &[(&str, DefList, DefList)] = &[
             ("Disable", "Refuse new objects", ""),
         ],
         &[
-            ("OnObjectPlaced", "Fired each time an object is stowed here", "int"),
+            (
+                "OnObjectPlaced",
+                "Fired each time an object is stowed here",
+                "int",
+            ),
             ("OnFull", "Fired when the receptacle reaches capacity", ""),
         ],
     ),
@@ -304,7 +366,11 @@ const PLUGIN_IO: &[(&str, DefList, DefList)] = &[
         ],
         &[
             ("OnProgress", "Fired on every stow: 'done/need'", "string"),
-            ("OnComplete", "Fired once when the tidy target is reached", ""),
+            (
+                "OnComplete",
+                "Fired once when the tidy target is reached",
+                "",
+            ),
         ],
     ),
 ];
@@ -657,7 +723,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("SetOrbTexture", "Select ORB variant number 1-5", "string"),
         ("SetCustomGif", "Set the CUSTOM GIF path", "string"),
         ("SetLoop", "Set whether a CUSTOM GIF loops", "bool"),
-        ("SetEmitter", "Set the particle emitter (NONE, SMOKE, STEAM, SPARKS, SPLASH, or MIST)", "string"),
+        ("SetEmitter", "Set the particle emitter (NONE, SMOKE, STEAM, SPARKS, SPLASH, MIST, or DUST)", "string"),
         ("Hide", "Hide this Effect", ""),
         ("Show", "Show this Effect", ""),
         ("ToggleVisibility", "Toggle Effect visibility", ""),

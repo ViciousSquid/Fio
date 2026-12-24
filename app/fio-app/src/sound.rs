@@ -56,6 +56,10 @@ pub fn request(world: &World, r: &SoundRequest) -> Request {
         SoundRequest::Stop(o) => Request::Stop {
             owner: owner_key(*o),
         },
+        SoundRequest::Move(o, position) => Request::Move {
+            owner: owner_key(*o),
+            position: *position,
+        },
         SoundRequest::Play(p) => Request::Play(Play {
             file: p.file.to_string(),
             volume: p.volume,

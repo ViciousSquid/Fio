@@ -18,7 +18,7 @@
 //! `passes::all`: the world's surfaces read what it makes, so the light
 //! group is rebuilt when its array is ([`Shadows::bind_version`]).
 
-use super::{ScenePass, Stage, Sync, View};
+use super::{LampCaster, ScenePass, Stage, Sync, View};
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::shadow_maps::{
     self as sm, CasterPool, Drawn, Picked, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS,
@@ -45,12 +45,11 @@ pub struct Shadows {
     /// is read (`Knob::ShadowLimit`, `Knob::ShadowEdges`).
     size_limit: u32,
     edges: f32,
-    /// The brushes' casters and the models', and their buffers.
-    pools: [CasterPool; 2],
-    pool_bufs: [wgpu::Buffer; 2],
+    /// The brushes' casters, and their buffer.
+    pool: CasterPool,
+    pool_buf: wgpu::Buffer,
     /// What the pool and the lights were last taken at.
     scene_seen: Option<u64>,
-    entities_seen: Option<u64>,
     lights_seen: Option<u64>,
     /// The thing slots of the Effects' lights when `lights` was made.
     fx_seen: Vec<usize>,
@@ -63,8 +62,10 @@ pub struct Shadows {
     /// The view key's part: moves when what the maps hold may have.
     version: u64,
     owners: SlotOwners,
-    /// What each slot's map holds, and the pools' versions it has followed.
-    drawn: [Option<(Drawn, [u64; 2])>; MAX_SHADOW_LIGHTS],
+    /// What each slot's map holds, and the pool's version it has followed.
+    drawn: [Option<(Drawn, u64)>; MAX_SHADOW_LIGHTS],
+    /// The same of the models ([`Shapes`]).
+    shapes: [Shapes; MAX_SHADOW_LIGHTS],
     array: wgpu::Texture,
     array_size: u32,
     array_slots: u32,
@@ -74,6 +75,7 @@ pub struct Shadows {
     block_buf: wgpu::Buffer,
     block: Vec<u8>,
     pipeline: crate::later::RenderPipeline,
+    mesh_pipeline: crate::later::RenderPipeline,
     face_buf: wgpu::Buffer,
     face_bind: wgpu::BindGroup,
     args_buf: wgpu::Buffer,
@@ -210,38 +212,59 @@ impl Shadows {
             bind_group_layouts: &[Some(&face_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-            label: Some("depth_cube"),
-            layout: Some(&layout),
-            vertex: crate::later::VertexState {
-                module: &module,
-                entry_point: Some("depth_vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 12,
+        let pipe = |vs: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("depth_cube"),
+                layout: Some(&layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some("depth_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                // Both sides, as Python draws them (GL_CULL_FACE off).
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = pipe(
+            "depth_vs",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: 12,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+            })],
+        );
+        let mesh_pipeline = pipe(
+            "depth_mesh_vs",
+            &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<fio_app::model_obj::ModelVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                })],
-            },
-            fragment: Some(crate::later::FragmentState {
-                module: &module,
-                entry_point: Some("depth_fs"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            // Both sides, as Python draws them (GL_CULL_FACE off).
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<fio_app::models::ModelInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4],
+                }),
+            ],
+        );
         let face_buf = buffer(
             device,
             "shadow faces",
@@ -290,11 +313,9 @@ impl Shadows {
             default_size: sm::SHADOW_MAP_SIZE,
             size_limit: sm::SHADOW_MAP_SIZE_MAX as u32,
             edges: 2.0,
-            pools: Default::default(),
-            pool_bufs: ["shadow casters", "shadow models"]
-                .map(|l| buffer(device, l, 16, wgpu::BufferUsages::VERTEX)),
+            pool: Default::default(),
+            pool_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
             scene_seen: None,
-            entities_seen: None,
             lights_seen: None,
             fx_seen: Vec::new(),
             lights: Vec::new(),
@@ -305,6 +326,7 @@ impl Shadows {
             version: 0,
             owners: SlotOwners::default(),
             drawn: Default::default(),
+            shapes: Default::default(),
             array,
             array_size: 1,
             array_slots: 1,
@@ -314,6 +336,7 @@ impl Shadows {
             block_buf,
             block,
             pipeline,
+            mesh_pipeline,
             face_buf,
             face_bind,
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
@@ -449,6 +472,7 @@ impl Shadows {
                 let slot = self.owners.owner.iter().position(|o| *o == Some(l.key));
                 if let (true, Some(s)) = (l.packed.is_some_and(&lit), slot) {
                     n += self.drawn[s].as_ref().map_or(0, |(d, _)| d.shadows);
+                    n += self.shapes[s].held.len() as u32;
                 }
             }
         }
@@ -458,40 +482,35 @@ impl Shadows {
             sun.and_then(|s| s.want),
             sun.and_then(|s| s.frame),
         ) {
-            n += (self.pools[0].entries.len() + models) as u32;
+            n += (self.pool.entries.len() + models) as u32;
         }
         n
     }
 
-    fn upload_pools(&mut self) -> usize {
-        let mut n = 0;
-        for (pool, buf) in self.pools.iter_mut().zip(&mut self.pool_bufs) {
-            let need = (pool.data.len() * 12) as u64;
-            if need > buf.size() {
-                *buf = buffer(
-                    &self.device,
-                    "shadow casters",
-                    need.next_power_of_two(),
-                    wgpu::BufferUsages::VERTEX,
-                );
-                pool.upload_all();
-            }
-            let uploads = pool.take_uploads();
-            let data: &[u8] = bytemuck::cast_slice(&pool.data);
-            match uploads {
-                None => {}
-                Some(r) if r.is_empty() => {
-                    if !data.is_empty() {
-                        self.queue.write_buffer(buf, 0, data);
-                    }
-                    n += data.len();
-                }
-                Some(ranges) => {
-                    n += crate::uploads::write_ranges(&self.queue, buf, &pool.data, &ranges);
-                }
-            }
+    fn upload_pool(&mut self) -> usize {
+        let (pool, buf) = (&mut self.pool, &mut self.pool_buf);
+        let need = (pool.data.len() * 12) as u64;
+        if need > buf.size() {
+            *buf = buffer(
+                &self.device,
+                "shadow casters",
+                need.next_power_of_two(),
+                wgpu::BufferUsages::VERTEX,
+            );
+            pool.upload_all();
         }
-        n
+        let uploads = pool.take_uploads();
+        let data: &[u8] = bytemuck::cast_slice(&pool.data);
+        match uploads {
+            None => 0,
+            Some(r) if r.is_empty() => {
+                if !data.is_empty() {
+                    self.queue.write_buffer(buf, 0, data);
+                }
+                data.len()
+            }
+            Some(ranges) => crate::uploads::write_ranges(&self.queue, buf, &pool.data, &ranges),
+        }
     }
 }
 
@@ -512,138 +531,84 @@ fn initial_block() -> Vec<u8> {
     b
 }
 
+/// The models a slot's map holds.
+#[derive(Default)]
+struct Shapes {
+    /// The model pass's version they were followed to; none for a map that
+    /// is new.
+    seen: Option<u64>,
+    /// In the order of [`LampCaster::shape`].
+    held: Vec<LampCaster>,
+}
+
+impl Shapes {
+    /// Hold what is in the reach of `l` now. Returns the faces that what
+    /// came, went, moved or turned reaches.
+    fn follow(&mut self, passes: &[Box<dyn ScenePass>], l: &ShadowLight) -> [bool; 6] {
+        let key = passes.iter().map(|p| p.lamp_casters_key()).sum();
+        if let Some(seen) = self.seen.replace(key) {
+            let moved = |p: &Box<dyn ScenePass>| p.lamp_casters_moved(seen, l.pos, l.far());
+            if seen == key || !passes.iter().any(moved) {
+                return [false; 6];
+            }
+        }
+        let mut now = casters_of(passes, l);
+        now.sort_unstable();
+        let was = std::mem::replace(&mut self.held, now);
+        let (mut a, mut b) = (was.iter().peekable(), self.held.iter().peekable());
+        let mut boxes = Vec::new();
+        loop {
+            let of = |c: Option<&&LampCaster>| c.map(|c| c.shape());
+            match (of(a.peek()), of(b.peek())) {
+                (None, None) => break,
+                (x, y) if x == y => {
+                    (a.next(), b.next());
+                }
+                (Some(x), y) if y.is_none_or(|y| x < y) => {
+                    boxes.extend(a.next().map(LampCaster::bounds));
+                }
+                _ => boxes.extend(b.next().map(LampCaster::bounds)),
+            }
+        }
+        sm::faces_touched(&boxes, l.pos.map(f64::from), l.far() as f64)
+    }
+}
+
+fn casters_of(passes: &[Box<dyn ScenePass>], l: &ShadowLight) -> Vec<LampCaster> {
+    let mut out = Vec::new();
+    for p in passes {
+        p.lamp_casters(l.pos, l.far(), &mut out);
+    }
+    out
+}
+
 /// One map to draw this frame.
 struct Job {
     slot: usize,
     light: ShadowLight,
     size: u32,
     faces: [bool; 6],
-    /// Its draws in the frame's indirect buffer: first and count, and their
-    /// triangles, of the brushes and of the models.
-    draws: [(u32, u32, u64); 2],
+    /// The brushes' draws in the frame's indirect buffer: first and count,
+    /// and their triangles.
+    draws: (u32, u32, u64),
+    /// The models drawn over them, in the order the model pass has them.
+    models: Vec<LampCaster>,
 }
 
-impl ScenePass for Shadows {
-    fn name(&self) -> &'static str {
-        "shadow maps"
-    }
-
-    /// (The sun's map is handed over whole: `Shadows::sun_map`.)
-    fn advanced(&mut self, _b: Option<&super::Build<'_>>) {}
-
-    /// The lights that cast shadows (when the lights change) and the casters
-    /// that changed (as the scene and the entity table say), while shadows
-    /// are on and some light casts them.
-    fn sync(&mut self, s: &mut Sync<'_>) {
-        let scene = &*s.scene;
-        // The Effects' lights are packed among the entities' by thing slot
-        // (`Gfx::sync_scene`): which there are moves the places after them.
-        let fx = &scene.effects.lights;
-        let fx_same = fx.len() == self.fx_seen.len()
-            && fx
-                .iter()
-                .zip(&self.fx_seen)
-                .all(|((s, _), seen)| *s as usize == *seen);
-        if self.lights_seen != Some(scene.lights_version) || !fx_same {
-            self.lights_seen = Some(scene.lights_version);
-            self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
-            self.lights.clear();
-            for (packed, l) in scene.lights.iter().enumerate() {
-                let k = sm::packed_place(packed, &self.fx_seen, l.slot as usize);
-                let Some(filter) = l.shadow else { continue };
-                self.lights.push(ShadowLight {
-                    key: l.slot,
-                    packed: (k < PACKED).then_some(k),
-                    pos: [l.row[0], l.row[1], l.row[2]],
-                    radius: l.row[7],
-                    filter,
-                });
-            }
-            self.lights_version += 1;
-            self.version += 1;
-        }
-        let wants_sun = self.sun.as_mut().filter(|s| s.want.is_some());
-        let sun = wants_sun.is_some();
-        let stale = self.sun_box_seen != Some(scene.standing_version);
-        if let Some(map) = wants_sun.filter(|_| stale) {
-            // The box the map frames: the casters that stand still, whole
-            // units (`_env_caster_box`).
-            self.sun_box_seen = Some(scene.standing_version);
-            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-            for c in scene.standing_shadow_casters() {
-                for i in 0..3 {
-                    lo[i] = lo[i].min(c.lo[i] as f64);
-                    hi[i] = hi[i].max(c.hi[i] as f64);
-                }
-            }
-            map.frame_box = (lo[0] <= hi[0]).then(|| (lo.map(f64::floor), hi.map(f64::ceil)));
-        }
-        if !self.enabled || (self.lights.is_empty() && !sun) {
-            return;
-        }
-        let versions = |p: &[CasterPool; 2]| [p[0].changes.version(), p[1].changes.version()];
-        let before = versions(&self.pools);
-        let [brushes, models] = &mut self.pools;
-        let seen = self.scene_seen.replace(scene.caster_changes.version());
-        if seen != self.scene_seen {
-            match seen.and_then(|v| scene.caster_changes.since(v)) {
-                Some(slots) => slots
-                    .iter()
-                    .for_each(|&slot| brushes.sync_brush(slot, scene.shadow_caster(slot))),
-                None => brushes.sync_brushes(scene.shadow_casters()),
-            }
-            brushes.tidy();
-            #[cfg(debug_assertions)]
-            if self.checks.due() {
-                let holds = || brushes.holds(scene.shadow_casters());
-                assert!(fio_prof::tally::aside(holds), "the shadow casters");
-            }
-        }
-        let t = &scene.entities;
-        let caster = |slot: usize| {
-            let bits = t.class_bits(slot);
-            sm::is_model_caster(bits, t.hidden(slot)).then(|| {
-                // The marker box the 3D view draws for it (scene::thing_half).
-                let half = if bits & fio_sim::entity_rows::ENT_MONSTER != 0 {
-                    [25.0, 50.0, 25.0]
-                } else {
-                    [8.0; 3]
-                };
-                (t.pos(slot), half)
-            })
-        };
-        // (The sun's map draws the models themselves.)
-        if !self.lights.is_empty() {
-            let seen = self.entities_seen.replace(t.version());
-            if seen != self.entities_seen {
-                match seen.and_then(|v| t.changes_since(v)) {
-                    Some(rows) => rows
-                        .iter()
-                        .for_each(|&row| models.sync_model(row, caster(row as usize))),
-                    None => models.sync_models(
-                        (0..t.count()).filter_map(|row| Some((row as u32, caster(row)?))),
-                    ),
-                }
-                models.tidy();
-            }
-        }
-        if versions(&self.pools) != before {
-            self.version += 1;
-        }
-        s.uploaded += self.upload_pools();
-    }
-
-    fn key(&self) -> u64 {
-        self.version ^ self.sun.as_ref().map_or(0, |s| s.version).rotate_left(32)
-    }
-
+impl Shadows {
     /// `render_shadow_maps`: pick the lights, give them slots, and draw the
     /// faces whose casters changed; then the slots and filters the lit
     /// passes read.
-    fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+    /// `passes` draw the models that cast ([`ScenePass::draw_lamp_casters`]).
+    pub fn draw_maps(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        view: &View<'_>,
+        passes: &[Box<dyn ScenePass>],
+    ) {
         self.faces_drawn_last = 0;
         self.sun_redrawn = self.sun.as_mut().is_some_and(|sun| {
-            let (pool, buf) = (&self.pools[0], &self.pool_bufs[0]);
+            let (pool, buf) = (&self.pool, &self.pool_buf);
             sun.prepare(enc, pool, buf, self.sun_models_moved)
         });
         let mut block = initial_block();
@@ -711,58 +676,51 @@ impl ScenePass for Shadows {
         // afresh and all are drawn.
         let mut jobs = Vec::new();
         let mut args: Vec<u32> = Vec::new();
-        let versions = [0, 1].map(|p: usize| self.pools[p].changes.version());
+        let version = self.pool.changes.version();
         for &(k, s) in &slots {
             let l = light_of(k);
             let size = size_of(&l);
-            let changes = |seen: &[u64; 2]| {
-                let [a, b] = [0, 1].map(|p: usize| self.pools[p].changes.since(seen[p]));
-                Some([a?, b?])
-            };
-            let faces = match self.drawn[s].as_mut().filter(|(d, _)| d.is_of(&l, size)) {
-                Some((_, seen)) if *seen == versions => continue,
-                Some((d, seen)) => match changes(seen) {
+            let of_brushes = match self.drawn[s].as_mut().filter(|(d, _)| d.is_of(&l, size)) {
+                Some((_, seen)) if *seen == version => [false; 6],
+                Some((d, seen)) => match self.pool.changes.since(*seen) {
                     Some(moved) => {
-                        *seen = versions;
-                        let [a, b] = [0, 1].map(|p: usize| d.follow(&self.pools[p], moved[p], &l));
-                        std::array::from_fn(|f| a[f] || b[f])
+                        *seen = version;
+                        d.follow(&self.pool, moved, &l)
                     }
                     None => {
-                        let next = Drawn::now([&self.pools[0], &self.pools[1]], &l, size);
+                        let next = Drawn::now(&self.pool, &l, size);
                         let faces = d.faces_to(&next, &l);
-                        (*d, *seen) = (next, versions);
+                        (*d, *seen) = (next, version);
                         faces
                     }
                 },
                 None => {
-                    self.drawn[s] = Some((
-                        Drawn::now([&self.pools[0], &self.pools[1]], &l, size),
-                        versions,
-                    ));
+                    self.drawn[s] = Some((Drawn::now(&self.pool, &l, size), version));
+                    self.shapes[s] = Shapes::default();
                     [true; 6]
                 }
             };
+            let of_models = self.shapes[s].follow(passes, &l);
+            let faces: [bool; 6] = std::array::from_fn(|f| of_brushes[f] || of_models[f]);
             if !faces.contains(&true) {
                 continue;
             }
             let held = &self.drawn[s].as_ref().expect("drawn").0.casters;
             let keys: Vec<_> = held.iter().map(|c| c.0).collect();
-            let (brushes, models) = keys.split_at(keys.partition_point(|k| *k < sm::MODEL_KEY));
-            let draws = [(0, brushes), (1, models)].map(|(p, keys): (usize, _)| {
-                let first = (args.len() / 4) as u32;
-                let mut tris = 0;
-                for r in self.pools[p].runs(keys) {
-                    tris += u64::from(r.end - r.start) / 3;
-                    args.extend([r.end - r.start, 1, r.start, 0]);
-                }
-                (first, (args.len() / 4) as u32 - first, tris)
-            });
+            let first = (args.len() / 4) as u32;
+            let mut tris = 0;
+            for r in self.pool.runs(&keys) {
+                tris += u64::from(r.end - r.start) / 3;
+                args.extend([r.end - r.start, 1, r.start, 0]);
+            }
+            let draws = (first, (args.len() / 4) as u32 - first, tris);
             jobs.push(Job {
                 slot: s,
                 light: l,
                 size,
                 faces,
                 draws,
+                models: casters_of(passes, &l),
             });
         }
         if jobs.is_empty() {
@@ -814,9 +772,6 @@ impl ScenePass for Shadows {
                     }),
                     ..Default::default()
                 });
-                if job.draws.iter().all(|d| d.1 == 0) {
-                    continue;
-                }
                 pass.set_viewport(0.0, 0.0, job.size as f32, job.size as f32, 0.0, 1.0);
                 pass.set_scissor_rect(0, 0, job.size, job.size);
                 pass.set_pipeline(&self.pipeline);
@@ -825,14 +780,109 @@ impl ScenePass for Shadows {
                     &self.face_bind,
                     &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32],
                 );
-                for (buf, (first, count, tris)) in self.pool_bufs.iter().zip(job.draws) {
-                    if count > 0 {
-                        pass.set_vertex_buffer(0, buf.slice(..));
-                        pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
+                let (first, count, tris) = job.draws;
+                if count > 0 {
+                    pass.set_vertex_buffer(0, self.pool_buf.slice(..));
+                    pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
+                }
+                let at = job.light.pos.map(f64::from);
+                let far = job.light.far() as f64;
+                let mut models = job.models.clone();
+                models.retain(|c| sm::faces_touched(&[c.bounds()], at, far)[face]);
+                if !models.is_empty() {
+                    pass.set_pipeline(&self.mesh_pipeline);
+                    for p in passes {
+                        p.draw_lamp_casters(&mut pass, &models);
                     }
                 }
             }
         }
+    }
+}
+
+impl ScenePass for Shadows {
+    fn name(&self) -> &'static str {
+        "shadow maps"
+    }
+
+    /// (The sun's map is handed over whole: `Shadows::sun_map`.)
+    fn advanced(&mut self, _b: Option<&super::Build<'_>>) {}
+
+    /// The lights that cast shadows (when the lights change) and the casters
+    /// that changed (as the scene and the entity table say), while shadows
+    /// are on and some light casts them.
+    fn sync(&mut self, s: &mut Sync<'_>) {
+        let scene = &*s.scene;
+        // The Effects' lights are packed among the entities' by thing slot
+        // (`Gfx::sync_scene`): which there are moves the places after them.
+        let fx = &scene.effects.lights;
+        let fx_same = fx.len() == self.fx_seen.len()
+            && fx
+                .iter()
+                .zip(&self.fx_seen)
+                .all(|((s, _), seen)| *s as usize == *seen);
+        if self.lights_seen != Some(scene.lights_version) || !fx_same {
+            self.lights_seen = Some(scene.lights_version);
+            self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
+            self.lights.clear();
+            for (packed, l) in scene.lights.packed().enumerate() {
+                let k = sm::packed_place(packed, &self.fx_seen, l.slot as usize);
+                let Some(filter) = l.shadow else { continue };
+                self.lights.push(ShadowLight {
+                    key: l.slot,
+                    packed: (k < PACKED).then_some(k),
+                    pos: [l.row[0], l.row[1], l.row[2]],
+                    radius: l.row[7],
+                    filter,
+                });
+            }
+            self.lights_version += 1;
+            self.version += 1;
+        }
+        let wants_sun = self.sun.as_mut().filter(|s| s.want.is_some());
+        let sun = wants_sun.is_some();
+        let stale = self.sun_box_seen != Some(scene.standing_version);
+        if let Some(map) = wants_sun.filter(|_| stale) {
+            // The box the map frames: the casters that stand still, whole
+            // units (`_env_caster_box`).
+            self.sun_box_seen = Some(scene.standing_version);
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for c in scene.standing_shadow_casters() {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(c.lo[i] as f64);
+                    hi[i] = hi[i].max(c.hi[i] as f64);
+                }
+            }
+            map.frame_box = (lo[0] <= hi[0]).then(|| (lo.map(f64::floor), hi.map(f64::ceil)));
+        }
+        if !self.enabled || (self.lights.is_empty() && !sun) {
+            return;
+        }
+        let before = self.pool.changes.version();
+        let brushes = &mut self.pool;
+        let seen = self.scene_seen.replace(scene.caster_changes.version());
+        if seen != self.scene_seen {
+            match seen.and_then(|v| scene.caster_changes.since(v)) {
+                Some(slots) => slots
+                    .iter()
+                    .for_each(|&slot| brushes.sync_brush(slot, scene.shadow_caster(slot))),
+                None => brushes.sync_brushes(scene.shadow_casters()),
+            }
+            brushes.tidy();
+            #[cfg(debug_assertions)]
+            if self.checks.due() {
+                let holds = || brushes.holds(scene.shadow_casters());
+                assert!(fio_prof::tally::aside(holds), "the shadow casters");
+            }
+        }
+        if self.pool.changes.version() != before {
+            self.version += 1;
+        }
+        s.uploaded += self.upload_pool();
+    }
+
+    fn key(&self) -> u64 {
+        self.version ^ self.sun.as_ref().map_or(0, |s| s.version).rotate_left(32)
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -853,6 +903,15 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
     var o: VO;
     o.pos = face.m * vec4<f32>(p, 1.0);
     o.wp = p;
+    return o;
+}
+// A model's: its instance's place too (passes/models.rs).
+@vertex fn depth_mesh_vs(@location(0) p: vec3<f32>, @location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>,
+                         @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>) -> VO {
+    var o: VO;
+    let w = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0);
+    o.pos = face.m * w;
+    o.wp = w.xyz;
     return o;
 }
 @fragment fn depth_fs(i: VO) -> @builtin(frag_depth) f32 {

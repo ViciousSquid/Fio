@@ -2473,10 +2473,60 @@ pub const LIGHT: &[Field] = &[
         label: "Colour",
         default: [255, 255, 255],
     },
+    Field::Check {
+        key: "spot_enabled",
+        label: "Spotlight",
+        default: false,
+        invert: false,
+        tip: "Shine one way only, in a cone. Its beam shows in volumetric\nfog and lights drifting DUST.",
+    },
+    spot(
+        "spot_yaw",
+        "Spot Yaw",
+        (-360.0, 360.0),
+        0.0,
+        "Which way it shines, level: 0 is +X, 90 is -Z.",
+    ),
+    spot(
+        "spot_pitch",
+        "Spot Pitch",
+        (-90.0, 90.0),
+        -90.0,
+        "How far up it shines: -90 is straight down.",
+    ),
+    spot(
+        "spot_angle",
+        "Spot Angle",
+        (2.0, 170.0),
+        45.0,
+        "How wide the cone is, from edge to edge.",
+    ),
     Field::AttachMover,
     Field::FollowPath,
     Field::Rows(TEXTURE_ROWS),
 ];
+
+/// A row of a Light's Spotlight, in degrees.
+const fn spot(
+    key: &'static str,
+    label: &'static str,
+    (min, max): (f64, f64),
+    default: f64,
+    tip: &'static str,
+) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min,
+        max,
+        step: 5.0,
+        decimals: 1,
+        suffix: "°",
+        default,
+        store: Store::Float,
+        tip,
+    }
+}
 
 /// The Cookie Image row, in place of the `cookie_texture` row.
 pub const COOKIE: &[Field] = &[Field::Asset {
@@ -3652,6 +3702,7 @@ const EMITTERS: &[(&str, &str)] = &[
     ("SPARKS", "SPARKS"),
     ("SPLASH", "SPLASH"),
     ("MIST", "MIST"),
+    ("DUST", "DUST"),
 ];
 
 /// A slider over hundredths (`add_scaled_slider`).
@@ -4265,7 +4316,9 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
         Class::Light => LIGHT,
         Class::LightVolume => TEXTURE_ROWS,
         Class::Portal => PORTAL,
-        Class::Other if token(kind) == "decal" => &[Field::AttachMover],
+        Class::Other if matches!(token(kind).as_str(), "decal" | "speaker") => {
+            &[Field::AttachMover]
+        }
         Class::Other if token(kind) == "effect" => EFFECT,
         _ => &[],
     }
@@ -4631,6 +4684,7 @@ mod tests {
         assert!(row_fields("light", "cookie_texture").is_some());
         assert!(row_fields("light", "intensity").is_none());
         assert!(matches!(thing_before("decal"), [Field::AttachMover]));
+        assert!(matches!(thing_before("speaker"), [Field::AttachMover]));
         assert!(matches!(
             thing_before("monster"),
             [Field::Check { key: "awake", .. }, Field::MonsterType]

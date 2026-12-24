@@ -114,20 +114,22 @@ pub enum SoundRequest {
     Play(Play),
     /// `{'action': 'stop', 'entity_id': ...}`.
     Stop(Owner),
+    /// The owner's loop is heard from here now: a Speaker on a lift.
+    Move(Owner, [f64; 3]),
 }
 
 impl SoundRequest {
     pub fn owner(&self) -> Option<Owner> {
         match self {
             SoundRequest::Play(p) => p.owner,
-            SoundRequest::Stop(o) => Some(*o),
+            SoundRequest::Stop(o) | SoundRequest::Move(o, _) => Some(*o),
         }
     }
 
     pub fn file(&self) -> Option<&str> {
         match self {
             SoundRequest::Play(p) => Some(&p.file),
-            SoundRequest::Stop(_) => None,
+            SoundRequest::Stop(_) | SoundRequest::Move(..) => None,
         }
     }
 }
@@ -139,7 +141,9 @@ pub fn sound_key(name: &str) -> Option<String> {
 
 /// `is_water_transition_sound(name)`: never a portal's transit sound.
 pub fn is_water_transition_sound(name: &str) -> bool {
-    let Some(key) = sound_key(name) else { return false };
+    let Some(key) = sound_key(name) else {
+        return false;
+    };
     [ENTER_WATER_SOUND, EXIT_WATER_SOUND]
         .iter()
         .any(|n| sound_key(n).as_deref() == Some(key.as_str()))

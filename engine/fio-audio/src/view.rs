@@ -45,7 +45,14 @@ pub const DEFAULT_RADIUS: f64 = 512.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Play(Play),
-    Stop { owner: u64 },
+    Stop {
+        owner: u64,
+    },
+    /// The owner's loop is heard from here now (nothing for one not playing).
+    Move {
+        owner: u64,
+        position: [f64; 3],
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,10 +296,29 @@ impl AudioView {
                     self.untrack(owner);
                 }
                 Request::Play(p) => self.play(p, listeners),
+                Request::Move { owner, position } => self.shift(owner, position),
             }
         }
         self.mix_loops(listeners);
         self.poll_preview();
+    }
+
+    /// The owner's loop goes on from another place.
+    fn shift(&mut self, owner: u64, position: [f64; 3]) {
+        let Some(t) = self.tracked.get_mut(&owner) else {
+            return;
+        };
+        if t.meta.position.is_none_or(|p| p == position) {
+            return;
+        }
+        let before = Places::span(&t.meta);
+        let old = t.meta.clone();
+        t.meta.position = Some(position);
+        if Places::span(&t.meta) != before {
+            self.places.remove(owner, &old);
+            self.places.add(owner, &t.meta);
+        }
+        self.mixed = None;
     }
 
     /// The owner's loop stops and is forgotten.

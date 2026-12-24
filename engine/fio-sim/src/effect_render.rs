@@ -60,13 +60,14 @@ pub const HAZE_FLOATS: usize = 6;
 /// `EMITTER_MAX_PARTICLES` (`PARTICLES_PER_EMITTER`).
 pub const PARTICLES_PER_EMITTER: u32 = 48;
 /// `EMITTER_PRESETS`: the index is the preset id.
-pub const EMITTER_PRESETS: [&str; 6] = ["NONE", "SMOKE", "STEAM", "SPARKS", "SPLASH", "MIST"];
+pub const EMITTER_PRESETS: [&str; 7] =
+    ["NONE", "SMOKE", "STEAM", "SPARKS", "SPLASH", "MIST", "DUST"];
 /// `EMITTER_SCALE_RANGE`.
 pub const EMITTER_SCALE_RANGE: (f64, f64) = (0.1, 8.0);
 /// `PARTICLE_PRESET_VEC4S` and `PARTICLE_PRESETS` in preset-id order
 /// (NONE's rows are zero): `particle_preset_table()`.
 pub const PARTICLE_PRESET_VEC4S: usize = 6;
-pub const PARTICLE_PRESETS: [[[f32; 4]; PARTICLE_PRESET_VEC4S]; 6] = [
+pub const PARTICLE_PRESETS: [[[f32; 4]; PARTICLE_PRESET_VEC4S]; 7] = [
     [[0.0; 4]; 6],
     // SMOKE
     [
@@ -113,6 +114,16 @@ pub const PARTICLE_PRESETS: [[[f32; 4]; PARTICLE_PRESET_VEC4S]; 6] = [
         [0.0, 0.15, 0.0, 1.0],
         [0.0, 0.0, 0.0, 0.0],
     ],
+    // DUST (not in Python): motes that hang and drift, seen only where a
+    // lamp shines on them (the last row's third float).
+    [
+        [9.0, 3.0, 1.0, 0.25],
+        [-0.15, 1.6, 0.9, 0.9],
+        [1.0, 0.97, 0.9, 0.0],
+        [0.9, 0.2, 0.7, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.5, 1.0, 0.0],
+    ],
 ];
 
 /// `particle_preset_lives()`: each preset's particle life, seconds (as the
@@ -124,6 +135,7 @@ pub fn preset_life(id: u8) -> f64 {
         3 => 0.8,
         4 => 0.7,
         5 => 4.0,
+        6 => 9.0,
         _ => 0.0,
     }
 }

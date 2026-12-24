@@ -261,6 +261,16 @@ fn light_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
     if (lights.l[6 * k + 2].w < 0.0) { return caustic_from(k, wp); }
     return lights.l[6 * k].xyz - wp;
 }
+// How much of light `k` a Spotlight's cone lets through to `wp` (all of it for
+// any other light): `scene::spot_of` holds its way and its edge.
+fn spot_lit(k: i32, wp: vec3<f32>) -> f32 {
+    let code = lights.l[6 * k + 2].w;
+    if (code <= 0.0 || code >= 1.0) { return 1.0; }
+    let edge = code * 4.0 - 2.0;
+    let from_light = wp - lights.l[6 * k].xyz;
+    let c = dot(from_light, lights.l[6 * k + 3].xyz) / max(length(from_light), 0.001);
+    return smoothstep(edge, mix(edge, 1.0, 0.45), c);
+}
 // fioLightColor's cookie: the image light `k` projects at `wp` (white for a
 // light without one), its mip by the fragment's size `px` (fioCookiePixel)
 // and softened towards the light's radius (COOKIE_SOFTEN_LODS 3).
@@ -268,7 +278,7 @@ fn cookie_tint(k: i32, wp: vec3<f32>, px: f32) -> vec3<f32> {
     let code = lights.l[6 * k + 2].w;
     if (code < 1.0) {
         if (code < 0.0) { return caustic_tint(k, wp); }
-        return vec3<f32>(1.0);
+        return vec3<f32>(spot_lit(k, wp));
     }
     let from_light = wp - lights.l[6 * k].xyz;
     let dist = max(length(from_light), 0.001);
@@ -1502,6 +1512,8 @@ pub struct Gfx {
     cookies: crate::cookies::Cookies,
     /// The 3D view's eye when last drawn (at first: where it will be).
     pub last_cam: [f64; 3],
+    /// Which way it looked, if anybody said.
+    pub last_look: Option<[f64; 3]>,
     /// The finish of the 3D view (`scene.look`) and the `look_version`
     /// it was copied at.
     look: fio_app::hd::Look,
@@ -2889,6 +2901,7 @@ impl Gfx {
             caster_boxes_seen: None,
             env_scene_seen: None,
             last_cam: [0.0; 3],
+            last_look: None,
             look: Default::default(),
             look_seen: None,
             clouds,
@@ -3186,8 +3199,18 @@ impl Gfx {
             self.hd_exposure =
                 fio_app::hd::final_exposure(self.hd_base_exposure, self.look.exposure_ev);
         }
-        // The lights, packed only when one changed: the first MAX_LIGHTS
-        // enabled ones in slot order (the editor's whole light list).
+        // The lights, packed only when one changed: MAX_LIGHTS enabled ones
+        // in slot order, the nearest when there are more. The Effects', the
+        // rockets' and the screens' have a quarter of the places at most.
+        let others = scene.effects.lights.len()
+            + scene.sprites.rocket_lights.len()
+            + scene.caustics.lights.len()
+            + scene.aux_lights.rows.len();
+        let eyes = [self.last_cam, scene.eye2.unwrap_or(self.last_cam)];
+        let look = self.last_look.filter(|_| scene.eye2.is_none());
+        if (scene.lights).choose(eyes, look, MAX_LIGHTS - others.min(MAX_LIGHTS / 4)) {
+            scene.lights_version += 1;
+        }
         if !scene.see_through.water.is_empty() {
             self.water_time = fio_app::clock::since(self.water_started) as f32;
         }
@@ -3296,7 +3319,7 @@ impl Gfx {
                     .zip(&sizes)
                     .flat_map(|(r, size)| {
                         let mut row = gpu_light_row(r.try_into().expect("16 floats"), *size);
-                        if row[11] > 0.0 && !self.graphics.on(Knob::Cookies) {
+                        if row[11] >= 1.0 && !self.graphics.on(Knob::Cookies) {
                             row[11] = 0.0;
                         }
                         row
@@ -4537,7 +4560,7 @@ impl Gfx {
         clear: wgpu::Color,
         hd: bool,
     ) {
-        use crate::passes::{Plan, Read, Reads, ScenePass, Stage};
+        use crate::passes::{Plan, Read, Reads, Stage};
         if let Some(a) = self.advanced.as_ref().filter(|_| hd) {
             // Advanced's frame targets, made at this size once.
             let t = self.targets[slot].as_mut().expect("target");
@@ -4622,7 +4645,7 @@ impl Gfx {
                     _ => true,
                 };
             }
-            self.shadows.prepare(enc, &view);
+            self.shadows.draw_maps(enc, &view, &self.passes);
             // The models' meshes over the sun's brushes, when it was drawn.
             if let Some(sun) = self
                 .shadows

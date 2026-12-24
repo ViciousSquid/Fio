@@ -432,7 +432,8 @@ impl Host<'_> {
                 on.to_string()
             }
             "setemitter" => {
-                const EMITTERS: [&str; 6] = ["NONE", "SMOKE", "STEAM", "SPARKS", "SPLASH", "MIST"];
+                const EMITTERS: [&str; 7] =
+                    ["NONE", "SMOKE", "STEAM", "SPARKS", "SPLASH", "MIST", "DUST"];
                 if !EMITTERS.contains(&word.as_str()) || had("emitter") {
                     return;
                 }

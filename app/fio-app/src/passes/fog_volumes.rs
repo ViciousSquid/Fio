@@ -834,7 +834,10 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
         let d = sqrt(d2);
         var att = 1.0 - d / r.w;
         att = att * att;
-        let l = r.rgb * (a.w * att * 1.5);
+        // (A Spotlight's beam is a shaft in the fog.)
+        let shaft = spot_lit(k, p);
+        if (shaft <= 0.0) {{ continue; }}
+        let l = r.rgb * (a.w * att * 1.5 * shaft);
         let lum = dot(l, vec3<f32>(0.2126, 0.7152, 0.0722));
         light += l;
         dir += lum * (to / max(d, 1e-3));

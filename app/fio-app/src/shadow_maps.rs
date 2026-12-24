@@ -15,15 +15,16 @@
 //!   when more are in play. A light keeps its slot while it keeps a map.
 //! * A map is drawn again only when its signature changes: the light's
 //!   place, reach and map size, and the casters in its reach with their
-//!   geometry (a brush's derived mesh, a model's box). Only the cube faces
+//!   geometry (a brush's derived mesh, a model's shape). Only the cube faces
 //!   a changed caster reaches, where it was or is, are drawn again
 //!   (HD_High's `_cube_faces_touched`; the same depth either way, so
 //!   Classic takes it too). A still frame draws nothing and uploads
 //!   nothing.
-//! * The casters live in two pools of world-space triangle positions, the
-//!   brushes' and the models', by object, rewritten in place when an object
-//!   changes (as the scene's pools are); a light's map draws the spans of the
-//!   casters in its reach.
+//! * The brushes' triangles live in a pool of world-space positions, by
+//!   object, rewritten in place when an object changes (as the scene's pools
+//!   are); a light's map draws the spans of the casters in its reach. The
+//!   models cast their own shape: their meshes are drawn over the brushes
+//!   by the model pass (`ScenePass::draw_lamp_casters`), as into the sun's map.
 //! * What changed is handed on, never looked for: the scene and the entity
 //!   table say which casters did, a pool which boxes they left and took
 //!   ([`CasterPool::changes`]), and a map is touched by those in its reach
@@ -248,17 +249,6 @@ pub fn box_tris(c: [f64; 3], h: [f64; 3]) -> Vec<[f32; 3]> {
     out
 }
 
-/// A model entity's shadow caster: `_dense_shadow_model_slots`' mask (not
-/// skipped, not an editor model, not always a sprite, a model drawn as a
-/// model, not hidden).
-pub fn is_model_caster(bits: u16, hidden: bool) -> bool {
-    use fio_sim::entity_rows::*;
-    !hidden
-        && bits & (ENT_SKIP | ENT_EDITOR_MODEL | ENT_ALWAYS_SPRITE) == 0
-        && bits & ENT_HAS_MODEL != 0
-        && bits & ENT_MODE_MODEL != 0
-}
-
 /// `_casters_in_reach`: a brush counts when the light reaches the sphere
 /// of radius its largest half-extent about its centre.
 pub fn brush_in_reach(center: [f64; 3], half: f64, light: [f64; 3], reach: f64) -> bool {
@@ -269,12 +259,6 @@ pub fn brush_in_reach(center: [f64; 3], half: f64, light: [f64; 3], reach: f64) 
     );
     let limit = reach + half;
     dx * dx + dy * dy + dz * dz <= limit * limit
-}
-
-/// `_collect_dense_shadow_models`: a model counts within twice the reach.
-pub fn model_in_reach(pos: [f64; 3], light: [f64; 3], reach: f64) -> bool {
-    let (dx, dy, dz) = (pos[0] - light[0], pos[1] - light[1], pos[2] - light[2]);
-    dx * dx + dy * dy + dz * dz <= reach * reach * 4.0
 }
 
 /// A light that casts shadows, as the frame has it.
@@ -544,56 +528,29 @@ pub struct Entry {
     /// Bumped (from the pool's counter) whenever its geometry changes.
     pub stamp: u64,
     pub center: [f64; 3],
-    /// A brush's largest half extent (unused for a model).
+    /// Its largest half extent.
     pub half: f64,
-    pub model: bool,
     pub lo: [f32; 3],
     pub hi: [f32; 3],
     /// Its vertices in the pool, and the span it owns there.
     pub start: u32,
     pub len: u32,
     cap: u32,
-    /// What it was made from: a brush's caster, a model's box.
-    source: Source,
+    /// What it was made from, told from others by where it is: held, so that
+    /// no later one can be made in its place and pass for it (a pool does
+    /// not follow the scene while no light casts shadows).
+    source: Arc<Caster>,
 }
 
 impl Entry {
     /// Whether a light at `l` reaching `reach` takes it.
     fn in_reach(&self, l: [f64; 3], reach: f64) -> bool {
-        if self.model {
-            model_in_reach(self.center, l, reach)
-        } else {
-            brush_in_reach(self.center, self.half, l, reach)
-        }
+        brush_in_reach(self.center, self.half, l, reach)
     }
 }
 
-#[derive(Clone, Debug)]
-enum Source {
-    /// The caster itself, told from others by where it is: held, so that
-    /// no later one can be made in its place and pass for it (a pool does
-    /// not follow the scene while no light casts shadows).
-    Brush(Arc<Caster>),
-    /// (A model that turns casts the box it did.)
-    Model([[u64; 3]; 2]),
-}
-
-impl PartialEq for Source {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Source::Brush(a), Source::Brush(b)) => Arc::ptr_eq(a, b),
-            (Source::Model(p), Source::Model(q)) => p == q,
-            _ => false,
-        }
-    }
-}
-
-/// A model caster: its position and its box's half.
-pub type ModelCaster = ([f64; 3], [f64; 3]);
-
-/// A caster's key: a brush slot, or a model's thing slot with the high bit.
+/// A caster's key: a brush slot.
 pub type CasterKey = u64;
-pub const MODEL_KEY: u64 = 1 << 32;
 
 /// A caster that changed: its key, and the bounds it left or took (each a
 /// change of its own).
@@ -629,9 +586,8 @@ impl CasterPool {
         key: CasterKey,
         center: [f64; 3],
         half: f64,
-        model: bool,
         tris: &[[f32; 3]],
-        source: Source,
+        source: Arc<Caster>,
     ) {
         let n = tris.len() as u32;
         let (lo, hi) = bounds(tris);
@@ -661,7 +617,6 @@ impl CasterPool {
                 stamp,
                 center,
                 half,
-                model,
                 lo,
                 hi,
                 start,
@@ -709,7 +664,7 @@ impl CasterPool {
             self.seen.push(slot as u64);
             self.sync_brush(slot, Some(c));
         }
-        self.sweep(false);
+        self.sweep();
     }
 
     /// Take one brush's caster, or that it has none.
@@ -719,43 +674,11 @@ impl CasterPool {
         let Some(c) = caster else {
             return self.remove(key);
         };
-        let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
+        let held = |e: &Entry| Arc::ptr_eq(&e.source, c);
         if self.entries.get(&key).is_some_and(held) {
             return;
         }
-        self.place(
-            key,
-            c.center,
-            c.reach,
-            false,
-            &c.tris,
-            Source::Brush(Arc::clone(c)),
-        );
-    }
-
-    /// Take the model casters, by table row: each casts its marker box, as the 3D view draws it
-    /// until models are drawn.
-    pub fn sync_models(&mut self, models: impl Iterator<Item = (u32, ModelCaster)>) {
-        self.seen.clear();
-        for (slot, m) in models {
-            self.seen.push(MODEL_KEY | slot as u64);
-            self.sync_model(slot, Some(m));
-        }
-        self.sweep(true);
-    }
-
-    /// Take one model caster, or that `slot` is none.
-    pub fn sync_model(&mut self, slot: u32, model: Option<ModelCaster>) {
-        let key = MODEL_KEY | slot as u64;
-        self.looked.set(self.looked.get() + 1);
-        let Some((pos, half)) = model else {
-            return self.remove(key);
-        };
-        let src = Source::Model([pos, half].map(|v| v.map(f64::to_bits)));
-        if self.entries.get(&key).is_some_and(|e| e.source == src) {
-            return;
-        }
-        self.place(key, pos, 0.0, true, &box_tris(pos, half), src);
+        self.place(key, c.center, c.reach, &c.tris, Arc::clone(c));
     }
 
     /// Whether it holds just these brushes' casters (a debug build's check of
@@ -765,19 +688,19 @@ impl CasterPool {
         let held = |(slot, c): (u32, &'a Arc<Caster>)| {
             let e = self.entries.get(&u64::from(slot));
             n += 1;
-            e.is_some_and(|e| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c)))
+            e.is_some_and(|e| Arc::ptr_eq(&e.source, c))
         };
         casters.map(held).fold(true, |all, one| all & one) && n == self.entries.len()
     }
 
     /// Drop the entries of one kind the last scan did not see.
-    fn sweep(&mut self, models: bool) {
+    fn sweep(&mut self) {
         fio_prof::tally::rows(self.entries.len());
         self.seen.sort_unstable();
         let gone: Vec<CasterKey> = self
             .entries
             .iter()
-            .filter(|(k, e)| e.model == models && self.seen.binary_search(k).is_err())
+            .filter(|(k, _)| self.seen.binary_search(k).is_err())
             .map(|(k, _)| *k)
             .collect();
         for k in gone {
@@ -847,10 +770,7 @@ impl CasterPool {
     pub fn in_reach(&self, l: [f64; 3], reach: f64) -> Vec<CasterKey> {
         let mut out: Vec<CasterKey> = Vec::new();
         let mut looked = 0;
-        // (A model is taken within twice the reach.)
-        let twice = self.entries.values().next().is_some_and(|e| e.model);
-        let far = if twice { reach * 2.0 } else { reach };
-        let cells = self.cells.near(l, far, |keys| {
+        let cells = self.cells.near(l, reach, |keys| {
             looked += keys.len();
             let near = |k: &&CasterKey| self.entries[*k].in_reach(l, reach);
             out.extend(keys.iter().filter(near));
@@ -895,17 +815,10 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// What the map of `l` would be drawn from now, of every pool.
-    pub fn now(pools: [&CasterPool; 2], l: &ShadowLight, size: u32) -> Drawn {
-        let at = l.pos.map(f64::from);
-        let mut now = Drawn::of(pools[0], l, size, &[]);
-        for pool in pools {
-            let keys = pool.in_reach(at, l.far() as f64);
-            let its = Drawn::of(pool, l, size, &keys);
-            now.casters.extend(its.casters);
-            now.shadows += its.shadows;
-        }
-        now
+    /// What the map of `l` would be drawn from now.
+    pub fn now(pool: &CasterPool, l: &ShadowLight, size: u32) -> Drawn {
+        let keys = pool.in_reach(l.pos.map(f64::from), l.far() as f64);
+        Drawn::of(pool, l, size, &keys)
     }
 
     /// Whether it is still of this light, at this size.
@@ -1229,14 +1142,6 @@ mod tests {
             drawn.faces_to(&next, &l),
             [false, false, false, true, false, false]
         );
-        // A model comes in reach on +Z, then goes.
-        pool.sync_models([(3, ([0.0, 0.0, 60.0], [8.0; 3]))].into_iter());
-        let with = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
-        assert_eq!(
-            next.faces_to(&with, &l),
-            [false, false, false, false, true, false]
-        );
-        pool.sync_models(std::iter::empty());
         assert_eq!(pool.entries.len(), 2);
         assert_eq!(pool.runs(&[0, 1]), vec![0..72]);
     }
@@ -1296,36 +1201,26 @@ mod tests {
             let half = [4.0, 60.0, 700.0, 3000.0][roll(4) as usize];
             (at, half)
         };
-        let (mut brushes, mut models) = (CasterPool::default(), CasterPool::default());
+        let mut brushes = CasterPool::default();
         let lights = [150.0, 900.0, 40000.0].map(|radius| ShadowLight {
             pos: [100.0, -40.0, 900.0],
             radius,
             ..light(1, 0.0)
         });
-        let mut drawn = lights.map(|l| Drawn::now([&brushes, &models], &l, 256));
-        let mut seen = [0, 0];
+        let mut drawn = lights.map(|l| Drawn::now(&brushes, &l, 256));
+        let mut seen = 0;
         for step in 0..600 {
             for _ in 0..roll(4) {
                 let (at, half) = place(&mut roll);
                 let slot = roll(300) as u32;
                 let there = roll(4) > 0;
-                if roll(3) > 0 {
-                    brushes.sync_brush(slot, there.then(|| boxed(at, half)).as_ref());
-                } else {
-                    let m = (at, [8.0; 3]);
-                    models.sync_model(slot, there.then_some(m));
-                }
+                brushes.sync_brush(slot, there.then(|| boxed(at, half)).as_ref());
             }
             brushes.tidy();
-            models.tidy();
             for (l, held) in lights.iter().zip(&mut drawn) {
                 let was = held.clone();
-                let mut faces = [false; 6];
-                for (pool, v) in [&brushes, &models].into_iter().zip(seen) {
-                    let some = held.follow(pool, pool.changes.since(v).unwrap(), l);
-                    faces = std::array::from_fn(|f| faces[f] | some[f]);
-                }
-                let now = Drawn::now([&brushes, &models], l, 256);
+                let faces = held.follow(&brushes, brushes.changes.since(seen).unwrap(), l);
+                let now = Drawn::now(&brushes, l, 256);
                 assert_eq!(*held, now, "step {step}");
                 // (One that came and went between two looks touches nothing.)
                 assert_eq!(faces, was.faces_to(&now, l), "step {step}");
@@ -1341,9 +1236,9 @@ mod tests {
                     keys
                 };
                 let keys: Vec<_> = now.casters.iter().map(|c| c.0).collect();
-                assert_eq!(keys, [all(&brushes), all(&models)].concat(), "step {step}");
+                assert_eq!(keys, all(&brushes), "step {step}");
             }
-            seen = [brushes.changes.version(), models.changes.version()];
+            seen = brushes.changes.version();
         }
     }
 

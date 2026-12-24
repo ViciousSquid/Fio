@@ -584,6 +584,31 @@ pub struct View<'a> {
     pub queue: &'a crate::uploads::Queue,
 }
 
+/// A model in a lamp's reach: what it is and how it stands (what its shadow
+/// is drawn from), and where the model pass has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LampCaster {
+    pub model: u32,
+    /// Its ball in the world: centre and radius, as bits.
+    pub place: [u32; 4],
+    pub turn: u32,
+    pub run: u32,
+    pub instance: u32,
+}
+
+impl LampCaster {
+    /// What its shadow is drawn from.
+    pub fn shape(&self) -> (u32, [u32; 4], u32) {
+        (self.model, self.place, self.turn)
+    }
+
+    /// The box about its ball.
+    pub fn bounds(&self) -> ([f32; 3], [f32; 3]) {
+        let [x, y, z, r] = self.place.map(f32::from_bits);
+        ([x - r, y - r, z - r], [x + r, y + r, z + r])
+    }
+}
+
 /// One feature of the 3D view.
 pub trait ScenePass: Send {
     /// For the profiler and logs.
@@ -657,6 +682,25 @@ pub trait ScenePass: Send {
     fn sun_casters_moved(&self, _since: u64, _frame: &[f32; 16]) -> bool {
         false
     }
+
+    /// The lamps' shadow maps (shadows.rs): moves when a model that casts
+    /// came, went, moved or turned.
+    fn lamp_casters_key(&self) -> u64 {
+        0
+    }
+
+    /// Whether any did since the key was `since` in the reach `far` of a
+    /// lamp at `at`.
+    fn lamp_casters_moved(&self, _since: u64, _at: [f32; 3], _far: f32) -> bool {
+        false
+    }
+
+    /// The models that cast in the light of a lamp at `at` reaching `far`.
+    fn lamp_casters(&self, _at: [f32; 3], _far: f32, _out: &mut Vec<LampCaster>) {}
+
+    /// Draw those of `lamp_casters`, the vertex buffers as for the sun's map;
+    /// the pipeline and group 0 are bound.
+    fn draw_lamp_casters(&self, _pass: &mut wgpu::RenderPass<'_>, _casters: &[LampCaster]) {}
 
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).

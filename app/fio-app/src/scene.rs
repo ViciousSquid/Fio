@@ -1812,6 +1812,9 @@ impl Scene {
                             }
                         };
                         r[11] = cookie_code(id, floor);
+                    } else if let Some((way, code)) = spot_of(&world.things.props[row]) {
+                        r[12..15].copy_from_slice(&way);
+                        r[11] = code;
                     }
                 }
             }
@@ -3320,6 +3323,27 @@ pub const COOKIE_SHADOW_FLOOR: f64 = 0.15;
 /// its shadow floor; 0 for none (`cookie_tint` in gfx.rs unpacks it).
 pub fn cookie_code(id: usize, floor: f32) -> f32 {
     id as f32 + floor.clamp(0.0, 1.0) * 0.5
+}
+
+/// A Light's Spotlight (`spot_enabled`): the way it shines, by `spot_yaw` and
+/// `spot_pitch` (degrees, as a decal's), and the cosine of its cone's edge
+/// (half of `spot_angle`) packed between 0 and 1, where neither no cookie (0)
+/// nor one (1 and up) nor a caustic (below 0) is (`spot_lit` in gfx.rs).
+pub fn spot_of(props: &fio_json::Map) -> Option<([f32; 3], f32)> {
+    if !props.get("spot_enabled").is_some_and(Value::truthy) {
+        return None;
+    }
+    let num = |k: &str, d: f64| {
+        let v = props.get(k).and_then(Value::as_f64);
+        v.filter(|v| v.is_finite()).unwrap_or(d)
+    };
+    let (yaw, pitch) = (num("spot_yaw", 0.0), num("spot_pitch", -90.0));
+    let ((ys, yc), (ps, pc)) = (yaw.to_radians().sin_cos(), pitch.to_radians().sin_cos());
+    let edge = (num("spot_angle", 45.0).clamp(2.0, 170.0) / 2.0)
+        .to_radians()
+        .cos();
+    let way = [pc * yc, ps, -pc * ys].map(|v| v as f32);
+    Some((way, ((edge + 2.0) / 4.0) as f32))
 }
 
 /// Whether the view filters in `mask` leave `it` out: its group, or (a
