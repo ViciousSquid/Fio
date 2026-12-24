@@ -13,9 +13,9 @@
 pub mod fasthash;
 pub mod ids;
 pub mod journal;
-pub mod rowlog;
 pub mod load;
 pub mod reach;
+pub mod rowlog;
 pub mod slots;
 pub mod spatial;
 pub mod store;
