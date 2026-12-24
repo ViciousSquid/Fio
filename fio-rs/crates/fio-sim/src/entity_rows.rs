@@ -619,6 +619,66 @@ pub fn neon_recipe(icon: usize) -> SpriteRecipe {
     vec![prop_sprite_candidate(WEAPON_ICONS[icon].2)]
 }
 
+/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
+pub fn spin_phase(id: &str) -> f32 {
+    let crc = fio_format::crc32::crc32(id.as_bytes());
+    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
+}
+
+/// `_flag(properties.get('collect_lit'), True)`.
+fn lit_flag(v: Option<&Value>) -> bool {
+    use Value;
+    match v {
+        None => true,
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
+pub fn is_lit_pickup(props: &Map) -> bool {
+    props
+        .get("collect_enabled")
+        .is_some_and(Value::truthy)
+        && props
+            .get("render_mode")
+            .map(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
+            .unwrap_or(false)
+        && lit_flag(props.get("collect_lit"))
+}
+
+/// A Prop row's pickup columns (`_resolve_pickup`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pickup {
+    /// `pickup_icon`.
+    pub icon: Option<u8>,
+    pub lit: bool,
+    /// [`spin_phase`] of its id.
+    pub phase: f32,
+}
+
+/// The pickup columns of a Prop with `props` (`None`: no weapon pickup, nor a
+/// lit one).
+pub fn pickup_of(props: &Map) -> Option<Pickup> {
+    let icon = icon_of(props).map(|i| i as u8);
+    let lit = is_lit_pickup(props);
+    if icon.is_none() && !lit {
+        return None;
+    }
+    let id = match props.get("id") {
+        Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
+        _ => String::new(),
+    };
+    Some(Pickup {
+        icon,
+        lit,
+        phase: spin_phase(&id),
+    })
+}
+
 /// `pickup_look.icon_of(properties)`: the weapon icon index, if any.
 pub fn icon_of(props: &Map) -> Option<usize> {
     if !truthy(props.get("collect_enabled")) {

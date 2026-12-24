@@ -79,11 +79,12 @@ use std::sync::Arc;
 use fio_entities::class::Registry;
 use fio_entities::EntityEnv;
 use fio_json::{Map, Value};
+use fio_world::rowlog::RowLog;
 use fio_world::{Handle, World};
 
 use crate::entity_rows::{
-    self as rows, ClassFacts, ModelRecipe, ModelTurn, MonsterState, SpriteRecipe, ENT_MONSTER,
-    ENT_PROP, SPRITE_NONE,
+    self as rows, ClassFacts, ModelRecipe, ModelTurn, MonsterState, Pickup, SpriteRecipe,
+    ENT_MONSTER, ENT_PROP, SPRITE_NONE,
 };
 use crate::session::PlaySession;
 
@@ -269,7 +270,8 @@ macro_rules! same_bits_by_eq {
         }
     })*};
 }
-same_bits_by_eq!(bool, u8, u16, u32, i32);
+// (A pickup's phase is no NaN.)
+same_bits_by_eq!(bool, u8, u16, u32, i32, Option<Pickup>);
 
 /// Dense ids in first-sight order (`dict` + `list` in Python).
 #[derive(Clone, Debug)]
@@ -369,17 +371,17 @@ pub struct EntityTable {
     /// `model_base_matrix`, column-major.
     matrix: Vec<[f32; 16]>,
     sprite: Vec<SpriteRow>,
-    /// `monster_alert`: the icon over each row's head (0: none), and how
-    /// many rows have one.
+    /// `monster_alert`: the icon over each row's head (0: none), and the
+    /// rows that have one, in order.
     alert: Vec<u8>,
-    alerted: usize,
+    alerted: Vec<u32>,
+    /// `_resolve_pickup`'s columns: a weapon pickup's icon and spin, whether
+    /// the world lights it.
+    pickup: Vec<Option<Pickup>>,
     /// `visible_thing_slots`.
     visible: Vec<u32>,
     /// `visible` is to be made again.
     visible_stale: bool,
-    /// Bumped by every change to a row or the visible slots: a reader knows
-    /// an unchanged table by it.
-    version: u64,
     // -- what resolving a row reads --
     sources: Vec<Source>,
     /// The world they are of (`World::identity`).
@@ -411,21 +413,12 @@ pub struct EntityTable {
     /// Whether the last frame was of Play.
     play: bool,
     old_slots: HashMap<Handle, u32>,
-    /// The rows written since the current refresh began, for readers that
-    /// patch what they built rather than rebuild it (the model pass): see
-    /// [`EntityTable::changes_since`].
-    changes: Changes,
-}
-
-/// [`EntityTable::changes_since`]'s log: the rows a refresh wrote (in write
-/// order, a row repeated only when other rows were written between), the
-/// version the refresh started at, and whether it changed more than rows
-/// (the row set or the visible slots).
-#[derive(Clone, Debug, Default)]
-struct Changes {
-    rows: Vec<u32>,
-    base: u64,
-    all: bool,
+    /// The rows written, for readers that patch what they built rather than
+    /// rebuild it: see [`EntityTable::changes_since`]. The table's version is
+    /// the log's: it moves with every change to a row or the visible slots.
+    changes: RowLog,
+    /// Moves when a row comes to be another thing's.
+    rows_version: u64,
 }
 
 impl std::fmt::Debug for EntityTable {
@@ -482,12 +475,18 @@ impl EntityTable {
     /// Count a new table's versions from `at`, where no table a reader
     /// followed before has been.
     pub fn count_from(&mut self, at: u64) {
-        (self.version, self.changes.base) = (at, at);
+        self.changes.count_from(at);
     }
 
     /// Bumped by every change to a column or the visible slots.
     pub fn version(&self) -> u64 {
-        self.version
+        self.changes.version()
+    }
+
+    /// Moves when a row comes to be another thing's: who keeps rows by their
+    /// number looks them up again then, not when one is written.
+    pub fn rows_version(&self) -> u64 {
+        self.rows_version
     }
 
     /// The interned sprite recipes, by `sprite_key_id` (`sprite_recipes()`).
@@ -561,14 +560,14 @@ impl EntityTable {
     /// their heads (1 heard, 2 seen, 3 investigating, 4 lost). Nothing is
     /// read while there is none.
     pub fn alerts(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
-        let rows = if self.alerted > 0 {
-            fio_prof::count::rows(self.alert.len());
-            &self.alert[..]
-        } else {
-            &[]
-        };
-        let shown = rows.iter().enumerate().filter(|(_, &a)| a != 0);
-        shown.map(|(row, &a)| (row, a))
+        fio_prof::count::rows(self.alerted.len());
+        let rows = self.alerted.iter().map(|&row| row as usize);
+        rows.map(|row| (row, self.alert[row]))
+    }
+    /// Its pickup columns (`None`: no pickup).
+    #[inline]
+    pub fn pickup(&self, slot: usize) -> Option<Pickup> {
+        self.pickup[slot]
     }
     /// `model_recipe_id[slot]` (-1: none).
     #[inline]
@@ -581,42 +580,40 @@ impl EntityTable {
         self.visible.iter().map(|&slot| slot as usize)
     }
 
+    /// Whether `row` is among the visible slots (`visible_thing_slots`): in
+    /// Play a collected Prop is not.
+    #[inline]
+    pub fn is_visible(&self, row: usize) -> bool {
+        let s = &self.state[row];
+        !(self.play && s.collected && !s.authored_collected)
+    }
+
+    /// The lists kept by the row's writes, against the rows gone over (debug
+    /// builds, now and then: `Scene::check_tables`).
+    #[cfg(debug_assertions)]
+    pub fn check(&self) {
+        let rows = 0..self.count as u32;
+        let shown: Vec<u32> = rows
+            .clone()
+            .filter(|&r| self.is_visible(r as usize))
+            .collect();
+        assert_eq!(self.visible, shown, "the visible slots");
+        let alerted: Vec<u32> = rows.filter(|&r| self.alert[r as usize] != 0).collect();
+        assert_eq!(self.alerted, alerted, "the alerted monsters");
+    }
+
     /// Note that `row` was written.
     #[inline]
     fn wrote(&mut self, row: usize) {
-        self.version += 1;
-        self.note_row(row);
-    }
-
-    /// Log a written row (see [`EntityTable::changes_since`]).
-    #[inline]
-    fn note_row(&mut self, slot: usize) {
-        if self.changes.rows.last() != Some(&(slot as u32)) {
-            self.changes.rows.push(slot as u32);
-        }
-    }
-
-    /// Start the change log of a refresh.
-    fn start_changes(&mut self) {
-        self.changes.rows.clear();
-        self.changes.all = false;
-        self.changes.base = self.version;
+        self.changes.note(row as u32);
     }
 
     /// The rows written since the table was at `version`, when the table
-    /// can say: `Some(rows)` (possibly repeated, never missing one) when
-    /// `version` is the current one or the one the last refresh started
-    /// at and that refresh changed rows only; `None` when the reader must
-    /// look at every row (it is further behind, or the row set or the
-    /// visible slots changed).
+    /// can say: `Some(rows)` (possibly repeated, never missing one); `None`
+    /// when the reader must look at every row (it is far behind, or the row
+    /// set or the visible slots changed).
     pub fn changes_since(&self, version: u64) -> Option<&[u32]> {
-        if version == self.version {
-            Some(&[])
-        } else if version == self.changes.base && !self.changes.all {
-            Some(&self.changes.rows)
-        } else {
-            None
-        }
+        self.changes.since(version)
     }
 
     /// `self.pos[slot] = thing.pos`, plus the row's light offset once any
@@ -639,9 +636,12 @@ impl EntityTable {
             _ if self.hidden[row] || props.get("dead").is_some_and(Value::truthy) => 0,
             _ => props.get("alert_icon").and_then(Value::as_i64).unwrap_or(0) as u8,
         };
-        self.alerted += usize::from(alert != 0);
-        self.alerted -= usize::from(self.alert[row] != 0);
         self.alert[row] = alert;
+        match self.alerted.binary_search(&(row as u32)) {
+            Ok(at) if alert == 0 => drop(self.alerted.remove(at)),
+            Err(at) if alert != 0 => self.alerted.insert(at, row as u32),
+            _ => {}
+        }
     }
 
     /// `refresh_rows` for one slot: `_resolve_row`, then the position.
@@ -712,6 +712,12 @@ impl EntityTable {
             rows::float_property(props, "angle", 0.0)
         );
 
+        let pickup = match bits & ENT_PROP {
+            0 => None,
+            _ => rows::pickup_of(props),
+        };
+        put!(self, row, self.pickup[row], pickup);
+
         // -- model --
         let (recipe, matrix) = match rows::model_recipe(class, props) {
             Some(recipe) => (
@@ -722,6 +728,12 @@ impl EntityTable {
         };
         put!(self, row, self.model_recipe[row], recipe);
         put!(self, row, self.matrix[row], matrix);
+
+        if bits & rows::ENT_PROBE != 0 {
+            // What it reaches is in no column: whoever keeps the probes reads
+            // its record again.
+            self.wrote(row);
+        }
 
         // -- light offset, then the position --
         let offset = rows::light_offset(class, bits, props);
@@ -739,15 +751,26 @@ impl EntityTable {
         }
         if collected != state.collected {
             state.collected = collected;
-            self.visible_changed();
+            self.any_collected |= collected;
+            self.wrote(row);
+            self.show(row);
+        }
+    }
+
+    /// `row` into the visible slots, or out of them.
+    fn show(&mut self, row: usize) {
+        let on = self.is_visible(row);
+        match self.visible.binary_search(&(row as u32)) {
+            Ok(at) if !on => drop(self.visible.remove(at)),
+            Err(at) if on => self.visible.insert(at, row as u32),
+            _ => {}
         }
     }
 
     /// The visible slots are to be made again, and every row looked at.
     fn visible_changed(&mut self) {
         self.visible_stale = true;
-        self.version += 1;
-        self.changes.all = true;
+        self.changes.all();
     }
 
     /// The [`Look`] of `row`: the one it has while its class and inputs
@@ -875,7 +898,11 @@ impl EntityTable {
         carry(&mut self.matrix, &from, [0.0; 16]);
         carry(&mut self.sprite, &from, SpriteRow::NEW);
         carry(&mut self.alert, &from, 0);
-        self.alerted = self.alert.iter().filter(|&&a| a != 0).count();
+        self.alerted.clear();
+        let rows = self.alert.iter().zip(0u32..);
+        self.alerted
+            .extend(rows.filter(|(&a, _)| a != 0).map(|(_, row)| row));
+        carry(&mut self.pickup, &from, None);
         carry(&mut self.state, &from, RowState::default());
         let no_source = Source {
             handle: Handle {
@@ -887,6 +914,7 @@ impl EntityTable {
         };
         carry(&mut self.sources, &from, no_source);
         self.count = n;
+        self.rows_version += 1;
         self.visible_changed();
     }
 
@@ -897,7 +925,7 @@ impl EntityTable {
         let n = things.len();
         fio_prof::count::rows(n);
         self.rows_read = 0;
-        self.start_changes();
+        self.changes.begin(self.count);
         self.note_play(session.is_some());
         if self.world != world.identity() {
             self.world = world.identity();
@@ -941,7 +969,7 @@ impl EntityTable {
         }
         self.rows_read = 0;
         fio_prof::count::rows(slots.len());
-        self.start_changes();
+        self.changes.begin(self.count);
         self.note_play(session.is_some());
         for &s in slots {
             if let Some(row) = things.slot_row(s) {
@@ -1339,7 +1367,8 @@ mod tests {
         let v1 = t.version();
         w.set_thing_pos(monster, DVec3::from_array([11.0, 0.0, -5.0]));
         t.begin_frame_changes(&w, None, &[monster.slot]);
-        assert_eq!(t.changes_since(v0), None, "two refreshes behind");
+        let rows = t.changes_since(v0).expect("two refreshes behind");
+        assert!(!rows.is_empty() && rows.iter().all(|&r| r == 1), "{rows:?}");
         assert!(t.changes_since(v1).is_some());
         // A thing added: every row.
         let v2 = t.version();
