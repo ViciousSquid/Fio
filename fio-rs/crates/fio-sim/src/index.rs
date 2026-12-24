@@ -40,11 +40,40 @@ impl KeptStores {
     }
 }
 
+/// The refs of one store's objects, by slot: whose (the generation) and
+/// which.
+#[derive(Clone, Debug, Default)]
+struct Slots {
+    now: Vec<Option<(u32, EntityRef)>>,
+    /// Those of removed objects whose slots others have now.
+    before: FastMap<Handle, EntityRef>,
+}
+
+impl Slots {
+    fn get(&self, h: Handle) -> Option<EntityRef> {
+        match self.now.get(h.slot as usize) {
+            Some(&Some((gen, e))) if gen == h.gen => Some(e),
+            _ => self.before.get(&h).copied(),
+        }
+    }
+
+    fn insert(&mut self, h: Handle, e: EntityRef) {
+        let slot = h.slot as usize;
+        if self.now.len() <= slot {
+            self.now.resize(slot + 1, None);
+        }
+        if let Some((gen, was)) = self.now[slot].replace((h.gen, e)) {
+            self.before.insert(Handle { slot: h.slot, gen }, was);
+        }
+    }
+}
+
 /// The I/O view of the world's objects for one session.
 #[derive(Debug, Default)]
 pub struct EntityIndex {
     refs: Vec<ObjectRef>,
-    of: FastMap<ObjectRef, EntityRef>,
+    of_brush: Slots,
+    of_thing: Slots,
     /// `name_cache`: brushes first, then things, the last holder of a name
     /// winning (a Python dict assigned in that order). What finds an object
     /// by its UUID asks the World ([`EntityIndex::find_by_id`]): there is one
@@ -85,18 +114,24 @@ fn kind_token(world: &World, h: Handle) -> &str {
 impl EntityIndex {
     /// The ref for a world object, allocating one the first time.
     pub fn ref_of(&mut self, o: ObjectRef) -> EntityRef {
-        if let Some(e) = self.of.get(&o) {
-            return *e;
+        if let Some(e) = self.lookup(o) {
+            return e;
         }
         let e = EntityRef(self.refs.len() as u32);
         self.refs.push(o);
-        self.of.insert(o, e);
+        match o {
+            ObjectRef::Brush(h) => self.of_brush.insert(h, e),
+            ObjectRef::Thing(h) => self.of_thing.insert(h, e),
+        }
         self.conns.push(Vec::new());
         self.conn_source.push(Vec::new());
         e
     }
     pub fn lookup(&self, o: ObjectRef) -> Option<EntityRef> {
-        self.of.get(&o).copied()
+        match o {
+            ObjectRef::Brush(h) => self.of_brush.get(h),
+            ObjectRef::Thing(h) => self.of_thing.get(h),
+        }
     }
     pub fn object(&self, e: EntityRef) -> Option<ObjectRef> {
         self.refs.get(e.0 as usize).copied()
@@ -221,7 +256,6 @@ impl EntityIndex {
             .extend((0..nb).map(|r| world.brushes.handle(r)));
         self.thing_order
             .extend((0..nt).map(|r| world.things.handle(r)));
-        self.of.reserve((nb + nt).saturating_sub(self.of.len()));
         fio_prof::scope!("index rebuilt");
         let mut refs = Vec::with_capacity(nb + nt);
         for r in 0..nb {
@@ -233,22 +267,19 @@ impl EntityIndex {
         // Each record read on its own, on every core; filed in that order.
         let this = &*self;
         let read = fio_par::map_range(nb + nt, REBUILD_PARALLEL_MIN, |i| {
-            let props = if i < nb {
-                &world.brushes.records[i]
-            } else {
-                &world.things.props[i - nb]
-            };
             // (One that is away, `crate::paging`, left its name here.)
-            let name = props
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(String::from);
+            let name = match i.checked_sub(nb) {
+                Some(r) => &*world.things.names[r],
+                None => {
+                    let name = world.brushes.records[i].get("name");
+                    name.and_then(Value::as_str).unwrap_or("")
+                }
+            };
             (name, this.changed_connections(world, refs[i]))
         });
         for (&e, (name, conns)) in refs.iter().zip(read) {
-            if let Some(n) = name {
-                self.name_cache.insert(n, e);
+            if !name.is_empty() {
+                self.name_cache.insert(name.to_string(), e);
             }
             if let Some((authored, conns)) = conns {
                 self.conns[e.0 as usize] = conns;
