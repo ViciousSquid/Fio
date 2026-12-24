@@ -347,8 +347,8 @@ brushes.
 | `convert.rs` `brush_at_2d_of` | places and sizes of the brushes | 9,406 | a right click in a 2D view |
 | `collision_edit.rs` `pieces`; `forms.rs` `Lists::of`; `paths.rs` `walkers` | `flags` of the brushes | 9,406 | a page made; the paths read again |
 
-`snap_target` is asked at each move, not each click; at about 45 us a move (worked out
-from the table, not timed) it is the of these to go by cells.
+`snap_target` is asked at each move, not each click, at about 45 us a move
+(worked out from the table, not timed): it is the first of these to go by cells.
 
 **Go over what is on show, or wired, not over the map:**
 
