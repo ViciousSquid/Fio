@@ -27,7 +27,11 @@
 use fio_ai::rng::PyRandom;
 use fio_json::Map;
 use fio_logic::pystr::{py_float_of, py_str};
+use fio_world::fasthash::FastSet;
+use fio_world::journal::ALL;
 use fio_world::{Handle, World};
+
+use crate::watch::{Heard, Watch};
 
 /// `FAMILY_FIRE` ... `FAMILY_PARTICLES`.
 pub const FAMILY_FIRE: u8 = 0;
@@ -97,6 +101,10 @@ pub struct EffectStore {
     pub generation: u64,
     /// The world epoch [`EffectStore::project`] last reconciled at.
     projected: Option<u64>,
+    watch: Watch,
+    /// The slots of the things that changed since then; `None`: all may
+    /// have.
+    changed: Option<FastSet<u32>>,
 }
 
 impl EffectStore {
@@ -278,22 +286,37 @@ impl EffectStore {
     /// The frame's projection (the entity table's reconcile): rows of
     /// Effects gone from the world are dropped, an Effect with no row yet
     /// gets one (one draw each, in thing order), and every row re-reads its
-    /// authored position and lifetime (`refresh_authored`).
-    pub fn project(&mut self, world: &World, rng: &mut PyRandom) {
+    /// authored position and lifetime (`refresh_authored`). Of the things,
+    /// only those that changed since the last one are looked at.
+    pub fn project(&mut self, world: &mut World, rng: &mut PyRandom) {
+        match self.watch.hear(world, ALL) {
+            Heard::All => self.changed = None,
+            Heard::Slots(slots) => {
+                if let Some(changed) = &mut self.changed {
+                    changed.extend(slots.iter().map(|s| s.0));
+                }
+            }
+        }
         // Only when things came or went (the reconcile runs on a changed
         // row set); a fire that moves updates its row where it is moved.
         if self.projected == Some(world.epoch) {
             return;
         }
         self.projected = Some(world.epoch);
-        fio_prof::tally::rows(self.rows.len() + world.things.len());
+        let t = &world.things;
+        let mut looked: Vec<usize> = match self.changed.take() {
+            Some(changed) => changed.iter().filter_map(|&s| t.slot_row(s)).collect(),
+            None => (0..t.len()).collect(),
+        };
+        self.changed = Some(FastSet::default());
+        looked.sort_unstable();
+        fio_prof::tally::rows(self.rows.len() + looked.len());
         let before = self.rows.len();
-        self.rows.retain(|r| world.things.row(r.thing).is_some());
+        self.rows.retain(|r| t.row(r.thing).is_some());
         if self.rows.len() != before {
             self.generation += 1;
         }
-        let t = &world.things;
-        for r in 0..t.len() {
+        for r in looked {
             if &*t.kind[r] != EFFECT_KIND {
                 continue;
             }
@@ -303,7 +326,7 @@ impl EffectStore {
                     self.append(world, h, rng);
                 }
                 Some(i) => {
-                    let pos = [t.pos[r].x as f32, t.pos[r].y as f32, t.pos[r].z as f32];
+                    let pos = Self::pos_of(world, h);
                     let lifetime = lifetime_of(&t.props[r]);
                     let row = &mut self.rows[i];
                     if row.pos != pos || row.lifetime != lifetime {
@@ -314,12 +337,28 @@ impl EffectStore {
                 }
             }
         }
+        #[cfg(debug_assertions)]
+        fio_prof::tally::aside(|| {
+            for r in (0..t.len()).filter(|&r| &*t.kind[r] == EFFECT_KIND) {
+                let row = self.row(t.handle(r)).expect("every Effect has a row");
+                assert_eq!(row.pos, Self::pos_of(world, t.handle(r)));
+            }
+        });
+    }
+
+    /// Play stops.
+    pub(crate) fn detach(&mut self, world: &mut World) {
+        self.watch.detach(world);
+        self.changed = None;
     }
 
     /// A moved Effect's row (`set_position`: no new generation).
     pub fn set_position(&mut self, h: Handle, pos: [f64; 3]) {
         if let Some(i) = self.index_of(h) {
             self.rows[i].pos = [pos[0] as f32, pos[1] as f32, pos[2] as f32];
+            if let Some(changed) = &mut self.changed {
+                changed.insert(h.slot);
+            }
         }
     }
 

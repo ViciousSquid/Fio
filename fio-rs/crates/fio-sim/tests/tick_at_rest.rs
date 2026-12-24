@@ -1,7 +1,7 @@
 //! What a tick costs on a large map, at rest and in use, and what comes of
 //! it: a digest of the World, for one build against another.
 //!
-//! `cargo test --release -p fio-sim --test tick_at_rest -- --ignored --nocapture`
+//! `cargo test --release -p fio-sim --test tick_at_rest -- --include-ignored --nocapture`
 
 use fio_sim::input::{Keys, TickInput};
 use fio_sim::PlaySession;
@@ -68,7 +68,8 @@ fn digest(w: &World) -> u64 {
 }
 
 /// A minute in which all of it is set going, and the player goes to the far
-/// monsters and back.
+/// monsters and back. (In a debug build every list the stages keep is held
+/// against a rebuild as it goes.)
 fn in_use(workers: usize) -> Vec<u64> {
     fio_par::with_threads(workers, || {
         let mut w = big_world(5);
@@ -160,7 +161,6 @@ fn in_use(workers: usize) -> Vec<u64> {
 }
 
 #[test]
-#[ignore]
 fn what_comes_of_a_minute_in_use() {
     let one = in_use(1);
     println!("digests every ten seconds, and after Stop: {one:x?}");

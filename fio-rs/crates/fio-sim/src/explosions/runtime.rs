@@ -27,6 +27,8 @@ use fio_geometry::kinds::PASS_SHOTS;
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::num::{py_hypot, v3};
+use fio_world::fasthash::FastSet;
+use fio_world::journal::STATE;
 use fio_world::spatial::TIER_DISTANT;
 use fio_world::{Handle, ObjectRef, World};
 
@@ -38,6 +40,7 @@ use crate::io_host::Parts;
 use crate::obj_bounds::ModelBounds;
 use crate::props::Knock;
 use crate::sounds::{Owner, Play, SoundRequest};
+use crate::watch::{Heard, Watch};
 
 /// A burning barrel (`burning[id(prop)] = [prop, when it goes, fire]`).
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +101,9 @@ pub struct Explosions {
     pub serial: u64,
     /// `_explosives`: the thing count it was read at, and the standing ones.
     standing: Option<(usize, Vec<Handle>)>,
+    /// The slots of the things that changed since that list was read.
+    changed: FastSet<u32>,
+    watch: Watch,
     /// `scans`, `sight_tests`.
     pub scans: u64,
     pub sight_tests: u64,
@@ -149,6 +155,8 @@ impl Default for Explosions {
             clock: None,
             serial: 0,
             standing: None,
+            changed: FastSet::default(),
+            watch: Watch::default(),
             scans: 0,
             sight_tests: 0,
             transient: Vec::new(),
@@ -310,6 +318,7 @@ impl Explosions {
     /// Effect's new type and the shakes;
     /// after each, what its chain of connections had still to do.
     pub fn run_requests(&mut self, cx: &mut Cx<'_>) {
+        self.hear_explosives(cx.parts.world);
         if !cx.gameplay.state.explosion_requests.is_empty() {
             self.take_requests(cx);
             cx.gameplay.io.end_chain();
@@ -398,6 +407,7 @@ impl Explosions {
         let key = world.things.len();
         if self.standing.as_ref().is_none_or(|s| s.0 != key) {
             self.scans += 1;
+            self.changed.clear();
             let t = &world.things;
             fio_prof::tally::rows(t.len());
             let standing = (0..t.len())
@@ -408,6 +418,46 @@ impl Explosions {
             self.standing = Some((key, standing));
         }
         &self.standing.as_ref().unwrap().1
+    }
+
+    /// Things came or went: the standing list put right by those that changed
+    /// since it was read, before anybody asks for it.
+    fn hear_explosives(&mut self, world: &mut World) {
+        match self.watch.hear(world, STATE) {
+            Heard::Slots(slots) => self.changed.extend(slots.iter().map(|s| s.0)),
+            Heard::All => self.standing = None,
+        }
+        let t = &world.things;
+        let Some((key, standing)) = self.standing.as_mut() else {
+            return;
+        };
+        if *key == t.len() {
+            return;
+        }
+        *key = t.len();
+        fio_prof::tally::rows(self.changed.len());
+        standing.retain(|h| !self.changed.contains(&h.slot));
+        for slot in self.changed.drain() {
+            let Some(r) = t.slot_row(slot) else { continue };
+            let h = t.handle(r);
+            if is_explosive(&t.kind[r], &t.props[r]) && !self.exploded.iter().any(|e| e.0 == h) {
+                let at = standing.partition_point(|&o| t.row(o) < Some(r));
+                standing.insert(at, h);
+            }
+        }
+        #[cfg(debug_assertions)]
+        fio_prof::tally::aside(|| {
+            let is = |&r: &usize| is_explosive(&t.kind[r], &t.props[r]);
+            let all = (0..t.len()).filter(is).map(|r| t.handle(r));
+            let all = all.filter(|h| !self.exploded.iter().any(|e| e.0 == *h));
+            assert!(all.eq(standing.iter().copied()), "the standing explosives");
+        });
+    }
+
+    /// Play stops: the World's journal is read no more.
+    pub(crate) fn detach(&mut self, world: &mut World) {
+        self.watch.detach(world);
+        self.effects.detach(world);
     }
 
     /// Whether any explosive Prop stands (`bool(explosives())`).
@@ -1045,6 +1095,7 @@ impl Explosions {
     pub fn update(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
         let last = self.clock.replace(now);
+        self.hear_explosives(cx.parts.world);
         if self.physics_enabled && self.any_standing(cx.parts.world) {
             self.listen_for_impacts(cx);
         }

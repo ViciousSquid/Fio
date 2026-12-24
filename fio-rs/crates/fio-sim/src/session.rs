@@ -1142,6 +1142,7 @@ impl PlaySession {
         self.grid.detach(world);
         self.props.detach(world);
         self.monsters.detach(world);
+        self.explosions.detach(world);
         (self.grid.take_prep(), kept)
     }
 
