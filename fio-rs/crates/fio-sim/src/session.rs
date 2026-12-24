@@ -2944,6 +2944,17 @@ impl PlaySession {
         h
     }
 
+    /// Take away things added for this session ([`PlaySession::clone_thing`]),
+    /// as a tick does with a blast's debris: they go from the World and the
+    /// index, and whoever lists them hears of it in the next tick.
+    pub fn remove_session_things(&mut self, world: &mut World, gone: &[Handle]) {
+        let own = &mut self.gameplay.state.session_things;
+        let gone: Vec<Handle> = gone.iter().copied().filter(|h| own.contains(h)).collect();
+        own.retain(|h| !gone.contains(h));
+        self.index.remove_things(world, &self.write_log, &gone);
+        self.gameplay.state.things_touched = true;
+    }
+
     fn add_session_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
         self.write_log.flush(world);
         let h = world.add_thing_record(rec);

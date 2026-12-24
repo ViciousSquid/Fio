@@ -410,6 +410,11 @@ impl List {
         }
     }
 
+    /// For a table of `count` rows.
+    fn make_room(&mut self, count: usize) {
+        self.at.resize(count.max(self.at.len()), f64::NAN);
+    }
+
     /// One row of the table.
     fn put_row(&mut self, row: u32, now: Option<(f64, SpriteInstance)>) -> bool {
         let was = Some(self.at[row as usize]).filter(|d| !d.is_nan());
@@ -676,6 +681,8 @@ pub struct Sprites {
     stepping: std::collections::BTreeSet<u32>,
     arrived: Vec<u32>,
     walkers_seen: Option<u64>,
+    /// The numbering of the table's rows all that is kept by row is in.
+    rows_version: u64,
     /// The walk pictures of each sprite recipe.
     walk_by_recipe: Vec<Walk>,
     /// The recipes whose walk pictures, and whose pictures from above, are
@@ -949,6 +956,7 @@ impl Sprites {
     /// `now`: Play's clock; `None` while editing.
     pub fn step_walkers(&mut self, table: &EntityTable, now: Option<f64>) {
         self.rows_read = 0;
+        self.renumber(table);
         let Some(now) = now else {
             if !self.gaits.is_empty() {
                 self.gaits.clear();
@@ -1001,6 +1009,34 @@ impl Sprites {
                 };
                 self.touched.push(row);
             }
+        }
+    }
+
+    /// The rows numbered anew: the soldiers' steps go with them.
+    fn renumber(&mut self, table: &EntityTable) {
+        let version = table.rows_version();
+        let was = std::mem::replace(&mut self.rows_version, version);
+        if was == version {
+            return;
+        }
+        // (Further behind than one, where they went is not known.)
+        let next = was + 1 == version;
+        let now = |row: u32| table.renumbered(row).filter(|_| next);
+        // (The players' are at the far end, above every row.)
+        self.gaits = std::mem::take(&mut self.gaits)
+            .into_iter()
+            .filter_map(|(row, gait)| match row >= FIRST_PLAYER {
+                true => Some((row, gait)),
+                false => Some((now(row)?, gait)),
+            })
+            .collect();
+        self.walking = std::mem::take(&mut self.walking)
+            .into_iter()
+            .filter_map(|(row, step)| Some((now(row)?, step)))
+            .collect();
+        self.stepping = self.stepping.iter().filter_map(|&row| now(row)).collect();
+        for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
+            *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
     }
 
@@ -1128,8 +1164,6 @@ impl Sprites {
         let mut touched = std::mem::take(&mut self.touched);
         touched.sort_unstable();
         touched.dedup();
-        // (A row no thing has any more: the lists are made again anyway.)
-        touched.retain(|&row| (row as usize) < table.count());
         let mut draw = |s: &mut Self, list: &mut List, eye, above, players: &[SpriteInstance]| {
             s.draw(
                 table,
@@ -1218,6 +1252,7 @@ impl Sprites {
         }
         let mut news = false;
         self.rows_read += touched.len();
+        list.make_room(table.count());
         for &row in touched {
             let now = match self.sprite_rows.binary_search(&row) {
                 Ok(_) => self.sprite_of(table, row, eye, above, frame, picked_slot, load),
@@ -1680,7 +1715,7 @@ impl Sprites {
                 continue;
             };
             let tall = f64::from(table.sprite_size(row)[1]);
-            let at = alert_icon_pos(table.pos(row), tall, row, s.render_clock());
+            let at = alert_icon_pos(table.pos(row), tall, table.rank(row), s.render_clock());
             play.push(SpriteInstance::billboard(at, ALERT_ICON_SIZE, t));
         }
         if play != self.play || rockets != self.rockets {
@@ -1705,6 +1740,7 @@ impl Sprites {
     /// `classify_slots` over the rows that changed since the last call, or
     /// all of them, noting them in `touched`.
     fn split(&mut self, table: &EntityTable, play: bool) {
+        self.renumber(table);
         let version = table.version();
         let changes = match self.split_for {
             Some((seen, p)) if p == play => table.changes_since(seen),
@@ -1730,6 +1766,13 @@ impl Sprites {
         self.rows_read += rows.len();
         for &row in rows {
             let is = self.is_sprite(table, row, play);
+            if table.handle(row as usize).is_none() {
+                // Its thing has gone, and what was kept of it goes too.
+                self.gaits.remove(&row);
+                self.walking.remove(&row);
+                self.stepping.remove(&row);
+                self.pickup_light.remove(&row);
+            }
             match (self.sprite_rows.binary_search(&row), is) {
                 (Err(at), true) => {
                     self.sprite_rows.insert(at, row);

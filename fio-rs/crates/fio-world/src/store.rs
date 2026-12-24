@@ -292,7 +292,8 @@ impl BrushStore {
 /// object, the editor's, a session's or an input's, ends here.
 fn hold_id(held: &mut Box<str>, rec: &mut Map) {
     if held.is_empty() {
-        return mirror_str(held, rec.get("id"));
+        mirror_str(held, rec.get("id"));
+        return;
     }
     if rec.get("id").and_then(Value::as_str) != Some(held) {
         rec.insert("id", Value::Str(held.to_string()));
@@ -300,12 +301,14 @@ fn hold_id(held: &mut Box<str>, rec: &mut Map) {
 }
 
 /// Mirror a string property into its column, allocating only when it
-/// changed (most commits change neither the id nor the name).
-fn mirror_str(col: &mut Box<str>, v: Option<&Value>) {
+/// changed (most commits change neither the id nor the name). Whether it did.
+fn mirror_str(col: &mut Box<str>, v: Option<&Value>) -> bool {
     let now = v.and_then(Value::as_str).unwrap_or("");
-    if &**col != now {
+    let changed = &**col != now;
+    if changed {
         *col = now.into();
     }
+    changed
 }
 
 /// Entity flags mirrored from properties.
@@ -381,6 +384,9 @@ pub struct ThingStore {
     /// (the editor's Convert): with `World::thing_epoch`, whether a list of
     /// the things of one kind is still right.
     pub rekinded: u64,
+    /// Counts the things given another name where they stand: with
+    /// `World::thing_epoch`, whether what was found by name is still right.
+    pub renamed: u64,
     pub pos: Vec<DVec3>,
     pub props: Vec<Map>,
     /// `io_connections` as authored (the logic crate parses them).
@@ -578,55 +584,47 @@ impl ThingStore {
         h
     }
 
-    fn swap_rows(&mut self, a: usize, b: usize) {
-        self.slots.swap_rows(a, b);
-        self.shape.swap(a, b);
-        self.away.swap(a, b);
-        self.kind.swap(a, b);
-        self.kinds.swap(a, b);
-        self.pos.swap(a, b);
-        self.props.swap(a, b);
-        self.io.swap(a, b);
-        self.ids.swap(a, b);
-        self.names.swap(a, b);
-        self.flags.swap(a, b);
-        self.tier.swap(a, b);
-        self.revision.swap(a, b);
-    }
-
     /// Move the last row to `row`, shifting later rows down one.
     pub(crate) fn move_last_to(&mut self, row: usize) {
-        let mut r = self.len() - 1;
-        while r > row {
-            self.swap_rows(r - 1, r);
-            r -= 1;
+        fn put<T>(column: &mut Vec<T>, row: usize) {
+            if let Some(last) = column.pop() {
+                column.insert(row, last);
+            }
         }
+        self.slots.move_last_to(row);
+        put(&mut self.shape, row);
+        put(&mut self.away, row);
+        put(&mut self.kind, row);
+        put(&mut self.kinds, row);
+        put(&mut self.pos, row);
+        put(&mut self.props, row);
+        put(&mut self.io, row);
+        put(&mut self.ids, row);
+        put(&mut self.names, row);
+        put(&mut self.flags, row);
+        put(&mut self.tier, row);
+        put(&mut self.revision, row);
     }
 
-    /// Remove preserving authored order (O(n), editor-rate operation).
-    /// The caller has already read the record it needs.
+    /// Remove preserving authored order. The caller has already read the
+    /// record it needs. What lies after it moves up by one, a block a column:
+    /// a saved map, the write log and the play digests go by this order.
     pub(crate) fn remove_ordered(&mut self, h: Handle, journal: &mut Journal) -> bool {
-        let Some(row) = self.slots.row(h) else {
+        let Some(row) = self.slots.free_ordered(h) else {
             return false;
         };
-        for r in row..self.len() - 1 {
-            self.swap_rows(r, r + 1);
-        }
-        if self.slots.free(h).is_none() {
-            return false;
-        }
-        self.shape.pop();
-        self.away.pop();
-        self.kind.pop();
-        self.kinds.pop();
-        self.pos.pop();
-        self.props.pop();
-        self.io.pop();
-        self.ids.pop();
-        self.names.pop();
-        self.flags.pop();
-        self.tier.pop();
-        self.revision.pop();
+        self.shape.remove(row);
+        self.away.remove(row);
+        self.kind.remove(row);
+        self.kinds.remove(row);
+        self.pos.remove(row);
+        self.props.remove(row);
+        self.io.remove(row);
+        self.ids.remove(row);
+        self.names.remove(row);
+        self.flags.remove(row);
+        self.tier.remove(row);
+        self.revision.remove(row);
         journal.record(h.slot, STATE);
         true
     }
@@ -675,7 +673,7 @@ impl ThingStore {
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, self.written(r, flags));
@@ -705,7 +703,7 @@ impl ThingStore {
         self.props[r].insert(key, value);
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, self.written(r, change_kind(key)));
@@ -727,7 +725,7 @@ impl ThingStore {
         }
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, self.written(r, change_kind(key)));

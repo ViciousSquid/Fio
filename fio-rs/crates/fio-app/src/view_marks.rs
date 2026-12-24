@@ -903,7 +903,8 @@ impl Ctx<'_> {
     }
 
     fn model(&self, row: usize) -> Model {
-        let Some(models) = self.models.filter(|_| row < self.table.count()) else {
+        let row = self.table.row(self.world.things.handle(row));
+        let (Some(models), Some(row)) = (self.models, row) else {
             return Model::None;
         };
         let Some(id) = models.model_of(self.table.model_recipe_id(row)) else {

@@ -660,6 +660,10 @@ impl Models {
                 // (Quicker planned again than run by run.)
                 Some(rows) if rows.len() > table.count().max(1024) => full = true,
                 Some(rows) => {
+                    // (Those of things that came.)
+                    self.row_class.resize(table.count(), NONE);
+                    self.row_recipe.resize(table.count(), -1);
+                    self.row_instance.resize(table.count(), u32::MAX);
                     for &row in rows {
                         let row = row as usize;
                         self.rows_read += 1;

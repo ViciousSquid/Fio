@@ -212,9 +212,12 @@ impl Frame {
     fn drawn(&self) -> Vec<String> {
         let s = &self.scene;
         let m = s.models.as_ref().unwrap();
+        // (Told by their places in the map: the rows may have gaps.)
+        let rows = s.sprites.sprite_rows.iter();
+        let rows: Vec<usize> = rows.map(|&row| s.entities.rank(row as usize)).collect();
         let mut out = vec![
             format!("{:?}", s.sprites.instances()),
-            format!("{:?}", s.sprites.sprite_rows),
+            format!("{rows:?}"),
             format!("{:?}", s.lights.iter().collect::<Vec<_>>()),
             format!("{:?}", s.probes),
             format!("{:?} {:?}", s.placed.rows, s.placed.counts),
@@ -297,6 +300,56 @@ fn one_change_costs_the_same_on_a_larger_map() {
     }
 }
 
+/// One thing of each kind comes, and one goes, of the last room's and of the
+/// first's, with all the others after it: as much is looked at in nine rooms
+/// as in eighty-one, and the next frame looks at nothing.
+#[test]
+fn one_coming_and_one_going_cost_the_same_on_a_larger_map() {
+    let run = |n: usize| -> Vec<Looked> {
+        let mut f = Frame::new(n);
+        let numbered = f.scene.entities.rows_version();
+        let mut out = Vec::new();
+        let mut look = |f: &mut Frame| {
+            out.push(f.frame());
+            // (A soldier's step is looked for in the frame after it came.)
+            f.frame();
+            assert_eq!(f.frame(), STILL);
+        };
+        for kind in 0..8 {
+            let last = f.ed.world.things.len() - 8 + kind;
+            let rec = f.ed.world.thing_record(last);
+            let new = f.ed.world.add_thing_record(&rec);
+            look(&mut f);
+            f.ed.world.remove_thing(new);
+            look(&mut f);
+            // The first room's, which the camera and the lamp are in; put
+            // last again, so that the next is where it was.
+            let old = f.thing(0);
+            let rec = f.ed.world.remove_thing(old).unwrap();
+            look(&mut f);
+            f.ed.world.add_thing_record(&rec);
+            look(&mut f);
+        }
+        let t = &f.scene.entities;
+        assert_eq!(t.rows_version(), numbered, "no row was numbered anew");
+        assert_eq!((t.len(), t.count()), (n * n * 8, n * n * 8 + 16));
+        out
+    };
+    let (small, large) = (run(3), run(9));
+    for (i, (a, b)) in small.iter().zip(&large).enumerate() {
+        println!("{i}: {a:?}\n   {b:?}");
+        assert!(a.table <= 1, "step {i}: {a:?}");
+        // (The run of drums is laid out whole when one joins or leaves it; a
+        // light, the first two of a room, is held against the lit pick-ups.)
+        let but = |l: &Looked| Looked {
+            models: 0,
+            sprites: if i < 8 { 0 } else { l.sprites },
+            ..l.clone()
+        };
+        assert_eq!(but(a), but(b), "step {i}");
+    }
+}
+
 /// A shadow map is drawn again, and only the faces reached, when a caster in
 /// its light's reach changed.
 #[test]
@@ -348,7 +401,7 @@ fn what_is_kept_is_what_is_made_afresh() {
             let w = &mut f.ed.world;
             let row = roll(w.things.len());
             let h = w.things.handle(row);
-            match roll(9) {
+            match roll(11) {
                 0..=2 => {
                     let p = w.things.pos[row];
                     let by = [0; 3].map(|_| roll(200) as f64 - 100.0);
@@ -368,13 +421,13 @@ fn what_is_kept_is_what_is_made_afresh() {
                     let b = w.brushes.handle(roll(w.brushes.len()));
                     w.set_brush_field(b, "hidden", Value::Bool(roll(2) == 0));
                 }
-                _ if step % 10 == 0 => {
-                    if roll(2) == 0 && row > 0 {
-                        w.remove_thing(h);
-                    } else {
-                        let rec = w.thing_record(row);
-                        w.add_thing_record(&rec);
-                    }
+                // (The first room's lamp stays: the frame draws its map.)
+                8 if row > 0 => {
+                    w.remove_thing(h);
+                }
+                9 => {
+                    let rec = w.thing_record(row);
+                    w.add_thing_record(&rec);
                 }
                 _ => {
                     w.set_thing_property(h, "angle", Value::Int(roll(360) as i64));

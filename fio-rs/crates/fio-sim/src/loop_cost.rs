@@ -404,3 +404,104 @@ fn loop_cost() {
         cost(name, &doc);
     }
 }
+
+/// What the tick after one thing came, and the tick after one went, cost
+/// more than a quiet one, stage by stage, on maps of 100, 800 and 8,192
+/// things (DATA_LAYOUT.md, "Rows that keep their place"):
+/// `cargo test --release -p fio-sim --lib one_passes -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn one_passes() {
+    use std::collections::BTreeMap;
+    type Took = BTreeMap<&'static str, Vec<f64>>;
+    let middle = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    for n in [100usize, 800, 8192] {
+        let mut doc = plain((n * 3 / 4).max(784), n / 20);
+        // (As many props and lights as make up the number.)
+        let things = doc.as_object_mut().unwrap().get_mut("things").unwrap();
+        let things = things.as_array_mut().unwrap();
+        for i in things.len()..n {
+            let (x, z) = ((i % 90) * 140, (i / 90) * 140);
+            let kind = if i % 3 == 0 { "Light" } else { "prop_physics" };
+            let text = format!(
+                r#"{{"type":"{kind}","pos":[{},20,{}],"properties":{{"name":"T{i}"}}}}"#,
+                x as f64 - 6300.0,
+                z as f64 - 6300.0
+            );
+            things.push(fio_json::parse(&text).unwrap());
+        }
+        things.truncate(n);
+        let mut w = load(&doc);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.players[0].vitals.god_mode = true;
+        let quiet = TickInput::default();
+        for _ in 0..240 {
+            s.step(&mut w, &quiet);
+            s.step_monster_ai(&mut w);
+        }
+        println!("{} things, {} brushes", w.things.len(), w.brushes.len());
+        fio_prof::set_enabled(true);
+        for kind in ["Light", "prop_physics", "Monster"] {
+            let mut took: [Took; 3] = Default::default();
+            let mut passing = None;
+            for i in 0..240 {
+                // Comes, a quiet one, goes, a quiet one.
+                let at = [1, 0, 2, 0][i % 4];
+                fio_prof::take();
+                let from = Instant::now();
+                match at {
+                    1 => passing = Some(come(&mut s, &mut w, kind)),
+                    2 => go(&mut s, &mut w, passing.take().unwrap()),
+                    _ => {}
+                }
+                let us = |from: Instant| from.elapsed().as_secs_f64() * 1e6;
+                let changed = us(from);
+                let from = Instant::now();
+                s.step(&mut w, &quiet);
+                s.step_monster_ai(&mut w);
+                let mut one: BTreeMap<&str, f64> = BTreeMap::new();
+                one.insert("(the change itself)", changed);
+                one.insert("(the whole tick)", us(from));
+                for span in fio_prof::take().iter().flat_map(|t| &t.spans) {
+                    *one.entry(span.name).or_default() +=
+                        (span.end_ns - span.start_ns) as f64 * 1e-3;
+                }
+                for (name, us) in one {
+                    took[at].entry(name).or_default().push(us);
+                }
+            }
+            let [still, came, went] = &mut took;
+            println!("  {kind}: us in a quiet tick, when it came, when it went");
+            let names: std::collections::BTreeSet<_> =
+                came.keys().chain(went.keys()).copied().collect();
+            for name in names {
+                let mut of = |t: &mut Took| t.get_mut(name).map_or(0.0, middle);
+                let (a, b, c) = (of(still), of(came), of(went));
+                if (b - a).max(c - a) > 0.5 {
+                    println!("    {name:<34} {a:>9.2} {b:>9.2} {c:>9.2}");
+                }
+            }
+        }
+        fio_prof::set_enabled(false);
+        // The World's own row, the first of the map's and the last.
+        for (what, at) in [("first", 1), ("last", usize::MAX)] {
+            let mut took = Vec::new();
+            for _ in 0..200 {
+                let row = at.min(w.things.len() - 1);
+                let rec = w.thing_record(row);
+                let h = w.things.handle(row);
+                let from = Instant::now();
+                w.remove_thing(h);
+                took.push(from.elapsed().as_secs_f64() * 1e6);
+                w.insert_thing_record_at(row, &rec);
+            }
+            println!(
+                "  World::remove_thing, the {what}: {:.2} us",
+                middle(&mut took)
+            );
+        }
+    }
+}

@@ -63,7 +63,7 @@ use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
 use fio_physics::{Extras, GravityState, MeshWorld, Player, Scene};
 use fio_world::fasthash::FastMap;
 use fio_world::world::ObjectRef;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::writes::WriteLog;
 
@@ -336,7 +336,23 @@ pub(crate) fn portal_rows(world: &World) -> Vec<usize> {
 }
 
 fn is_portal(world: &World, row: usize) -> bool {
-    &*world.things.kind[row] == "portal"
+    world.things.kinds[row] == Kind::Portal
+}
+
+/// The name a portal leads to ("": none).
+fn target_of(world: &World, row: usize) -> &str {
+    let target = world.things.props[row].get("portal_target");
+    target.and_then(Value::as_str).unwrap_or("")
+}
+
+/// What a portal's link was resolved from.
+#[derive(Clone, Debug)]
+struct Link {
+    target: Box<str>,
+    /// The last thing named `target`, a portal or not.
+    answer: Option<Handle>,
+    /// The portal's `ThingStore::revision` when the groups were made.
+    revision: u32,
 }
 
 /// `portal_group(portal, things)`: the thing rows of `row`'s portal and
@@ -531,6 +547,10 @@ struct AutoOpen {
 #[derive(Debug, Default)]
 pub struct Portals {
     pub rows: Vec<PortalRow>,
+    /// By row, what its link was resolved from.
+    links: Vec<Link>,
+    /// `ThingStore::renamed` then.
+    renamed: u64,
     epoch: Option<u64>,
     /// `World::thing_epoch` then.
     thing_epoch: u64,
@@ -613,17 +633,47 @@ impl Portals {
             .map(Into::into);
     }
 
+    /// Whether the links stand though these came (`true`) and went: none is a
+    /// portal, or has or had the name one leads to, no thing was given another
+    /// name, and the portals lead where they did.
+    fn links_stand(&self, world: &World, passed: &[(Handle, bool)]) -> bool {
+        let t = &world.things;
+        let away = |&(h, came): &(Handle, bool)| match t.row(h) {
+            _ if !came => {
+                let mut answers = self.links.iter().map(|l| l.answer);
+                let mut portals = self.rows.iter().map(|r| r.handle);
+                !answers.any(|a| a == Some(h)) && !portals.any(|p| p == h)
+            }
+            // (Gone again since.)
+            None => true,
+            Some(r) => {
+                let name = &t.names[r];
+                let mut links = self.links.iter();
+                !is_portal(world, r) && !links.any(|l| !l.target.is_empty() && l.target == *name)
+            }
+        };
+        self.renamed == t.renamed
+            && self.links.len() == self.rows.len()
+            && passed.iter().all(away)
+            && self.rows.iter().zip(&self.links).all(|(r, l)| {
+                t.row(r.handle)
+                    .is_some_and(|at| is_portal(world, at) && target_of(world, at) == &*l.target)
+            })
+    }
+
     /// `rebuild_links()`: resolve `portal_target` names to partner rows.
+    /// Every thing is looked at only when a link may be another.
     pub fn rebuild_links(&mut self, world: &World) {
         let t = &world.things;
-        // With no portal among those there were, only one that came can be.
         let passed = self
             .epoch
             .and_then(|_| world.things_since(self.thing_epoch));
         self.thing_epoch = world.thing_epoch;
-        let came = |p: &(Handle, bool)| t.row(p.0).is_some_and(|r| is_portal(world, r));
-        let none = self.rows.is_empty() && passed.is_some_and(|p| !p.iter().any(came));
-        let thing_rows = if none { Vec::new() } else { portal_rows(world) };
+        let stand = passed.is_some_and(|passed| self.links_stand(world, &passed));
+        let thing_rows: Vec<usize> = match stand {
+            true => self.rows.iter().filter_map(|r| t.row(r.handle)).collect(),
+            false => portal_rows(world),
+        };
         let old = std::mem::take(&mut self.rows);
         for &row in &thing_rows {
             let handle = t.handle(row);
@@ -658,14 +708,35 @@ impl Portals {
             Self::read_row(world, row, &mut pr);
             self.rows.push(pr);
         }
-        // The last thing of a name answers for it.
-        let target_of = |row: usize| {
-            let target = t.props[row].get("portal_target");
-            target.and_then(Value::as_str).unwrap_or("")
-        };
+        if !stand {
+            self.resolve_links(world, &thing_rows);
+        }
+        // A carried portal whose thing has gone is carried no longer.
+        let rows = &self.rows;
+        self.carried
+            .retain(|c| rows.iter().any(|r| r.handle == c.portal));
+        // (The groups are of what the portals' records say.)
+        let mut unwritten = stand;
+        for (l, &row) in self.links.iter_mut().zip(&thing_rows) {
+            unwritten &= l.revision == t.revision[row];
+            l.revision = t.revision[row];
+        }
+        if !unwritten {
+            self.auto_open = self.auto_open_groups(world);
+        }
+        self.epoch = Some(world.epoch);
+        self.body_sides.clear();
+        self.body_step = None;
+        self.sight_signature = None;
+    }
+
+    /// The partner of each portal, by its name; the last thing of a name
+    /// answers for it.
+    fn resolve_links(&mut self, world: &World, thing_rows: &[usize]) {
+        let t = &world.things;
         let mut named: FastMap<&str, Option<usize>> = FastMap::default();
-        for &row in &thing_rows {
-            named.insert(target_of(row), None);
+        for &row in thing_rows {
+            named.insert(target_of(world, row), None);
         }
         named.remove("");
         if !named.is_empty() {
@@ -675,21 +746,20 @@ impl Portals {
                 }
             }
         }
-        for (pr, &row) in self.rows.iter_mut().zip(&thing_rows) {
-            let to = named.get(target_of(row)).copied().flatten();
+        self.renamed = t.renamed;
+        self.links.clear();
+        for (pr, &row) in self.rows.iter_mut().zip(thing_rows) {
+            let target = target_of(world, row);
+            let to = named.get(target).copied().flatten();
             pr.target = to
                 .and_then(|to| thing_rows.iter().position(|&r| r == to))
                 .map(|p| p as u32);
+            self.links.push(Link {
+                target: target.into(),
+                answer: to.map(|to| t.handle(to)),
+                revision: t.revision[row],
+            });
         }
-        // A carried portal whose thing has gone is carried no longer.
-        let rows = &self.rows;
-        self.carried
-            .retain(|c| rows.iter().any(|r| r.handle == c.portal));
-        self.auto_open = self.auto_open_groups(world);
-        self.epoch = Some(world.epoch);
-        self.body_sides.clear();
-        self.body_step = None;
-        self.sight_signature = None;
     }
 
     /// `_auto_open_groups()`.
@@ -1875,6 +1945,51 @@ mod tests {
             p.insert("active", Value::Str(text.into()));
             assert_eq!(is_active(&p), want, "{text}");
         }
+    }
+
+    /// What comes and goes leaves the links alone, unless it is a portal or
+    /// has the name one leads to; so does a name given to another.
+    #[test]
+    fn links_are_sought_again_when_a_name_may_be_anothers() {
+        let mut w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "A", [500.0, 0.0, 0.0], 0.0, &[]),
+        ]);
+        let mut p = Portals::default();
+        let mut linked = |w: &World| {
+            p.refresh(w);
+            let mut fresh = Portals::default();
+            fresh.refresh(w);
+            let of = |p: &Portals| -> Vec<_> {
+                let rows = p.rows.iter();
+                rows.map(|r| (r.row, r.handle, r.target)).collect()
+            };
+            assert_eq!(of(&p), of(&fresh));
+            p.rows.iter().map(|r| r.target).collect::<Vec<_>>()
+        };
+        let lamp = |w: &mut World, name: &str| {
+            let text =
+                format!(r#"{{"type":"light","pos":[0,0,0],"properties":{{"name":"{name}"}}}}"#);
+            w.add_thing_record(fio_json::parse(&text).unwrap().as_object().unwrap())
+        };
+        let both = [Some(1), Some(0)];
+        assert_eq!(linked(&w), both);
+        let passing = lamp(&mut w, "Lamp");
+        assert_eq!(linked(&w), both);
+        // The last thing of a name answers for it.
+        let other = lamp(&mut w, "B");
+        assert_eq!(linked(&w), [None, Some(0)]);
+        w.remove_thing(other);
+        assert_eq!(linked(&w), both);
+        w.set_thing_property(passing, "name", Value::Str("A".into()));
+        let third = lamp(&mut w, "Lamp");
+        assert_eq!(linked(&w), [Some(1), None]);
+        // A portal goes, and what lay after it moves up.
+        w.remove_thing(passing);
+        w.remove_thing(w.things.handle(0));
+        assert_eq!(linked(&w), [None]);
+        w.remove_thing(third);
+        assert_eq!(linked(&w), [None]);
     }
 
     #[test]

@@ -1617,7 +1617,7 @@ impl Scene {
         self.thing_changes.clear();
         self.entities_play = Some(play);
         let picked_slot = match picked {
-            Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
+            Some(ObjectRef::Thing(h)) => self.entities.row(h).map(|row| row as u32),
             _ => None,
         };
         self.sync_pickup_lights(world, play);
@@ -1710,13 +1710,13 @@ impl Scene {
             views.push((eye, view_of(1)));
         }
         self.sprites.set_views(&views, now, textures.as_mut());
-        // (By row, which another object's going changes.)
+        // (By row, of which there are new ones now and then.)
         let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
             let row = |o: &ObjectRef| {
                 if let ObjectRef::Thing(h) = o {
-                    world.things.row(*h)
+                    self.entities.row(*h)
                 } else {
                     None
                 }
@@ -1814,8 +1814,9 @@ impl Scene {
         }
     }
 
-    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the things
-    /// journal named, or all when things came or went.
+    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the table
+    /// wrote and the things journal named (a radius is no column of the
+    /// table's), or all when the rows were numbered anew.
     fn sync_probes(&mut self, world: &World) {
         let t = &self.entities;
         let things = &world.things;
@@ -1823,7 +1824,7 @@ impl Scene {
             if t.class_bits(row) & fio_sim::entity_rows::ENT_PROBE == 0 {
                 return None;
             }
-            let radius = things.props[row]
+            let radius = things.props[things.row(t.handle(row)?)?]
                 .get("radius")
                 .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
             Some(crate::water_joins::Probe {
@@ -1831,17 +1832,16 @@ impl Scene {
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
             })
         };
-        let rows_version = t.rows_version();
-        if self.things_full || self.probes_seen != Some(rows_version) {
-            self.probes_seen = Some(rows_version);
+        let seen = self.probes_seen.replace(t.version());
+        let written = seen.and_then(|v| t.changes_since(v));
+        let Some(written) = written.filter(|_| !self.things_full) else {
             let found = (0..t.count()).filter_map(|r| Some((r as u32, read(r)?)));
             (self.probe_rows, self.probes) = found.unzip();
             return;
-        }
-        for &slot in &self.thing_changes {
-            let Some(row) = things.slot_row(slot) else {
-                continue;
-            };
+        };
+        let named = self.thing_changes.iter();
+        let named = named.filter_map(|&slot| t.row(things.handle(things.slot_row(slot)?)));
+        for row in named.chain(written.iter().map(|&row| row as usize)) {
             let at = self.probe_rows.binary_search(&(row as u32));
             match (at, read(row)) {
                 (Ok(i), Some(p)) => self.probes[i] = p,
