@@ -173,8 +173,8 @@ pub fn shipped(root: &Path, path: &Path) -> bool {
     is_packaged() && inside(path, root)
 }
 
-/// The version of this build: `fio-rs/version.txt`, which the release
-/// workflow reads too (`editor/version.txt` is the Python Fio's).
+/// The version of this build: `version.txt`, which the release workflow
+/// reads too.
 pub fn version() -> &'static str {
     include_str!("../../../version.txt").trim()
 }
