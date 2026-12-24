@@ -169,6 +169,16 @@ impl App {
         (self.window.is_some() || self.splash.is_some()) && self.opts.max_frames.is_none()
     }
 
+    /// The map just opened, seen from the camera: a Big World map streamed
+    /// round it, and what it shows asked for.
+    pub(crate) fn show_first(&mut self) {
+        let eye = self.cam.pos.map(f64::from);
+        self.editor_stream
+            .frame(&mut self.ed.world, &fio_geometry::GeoCache::new(), eye);
+        self.scene.set_editing(true);
+        self.scene.ask(&self.ed.world, eye);
+    }
+
     /// A map opened before there is a window (Fio was given it) is waited for
     /// on the splash.
     pub(crate) fn wait_behind_splash(&mut self) {

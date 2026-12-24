@@ -156,6 +156,8 @@ mod settings_ui;
 mod sheet2d;
 mod splash;
 mod split_screen;
+#[cfg(test)]
+mod start_up_tests;
 mod sysmon_ui;
 mod terrain_brush;
 mod terrain_edit_ui;

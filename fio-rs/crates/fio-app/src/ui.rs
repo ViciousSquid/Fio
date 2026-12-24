@@ -935,11 +935,7 @@ impl App {
         // when Fio starts (`App::load_rest` has the rest).
         self.rest_waits = self.waits_for_loads();
         if self.rest_waits {
-            let eye = self.cam.pos.map(f64::from);
-            self.editor_stream
-                .frame(&mut self.ed.world, &fio_geometry::GeoCache::new(), eye);
-            self.scene.set_editing(true);
-            self.scene.ask(&self.ed.world, eye);
+            self.show_first();
         }
         self.sync_scene();
         if self.ui.settings.prefs.preload_assets {
