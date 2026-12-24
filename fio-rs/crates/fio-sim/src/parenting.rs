@@ -14,7 +14,9 @@
 //! without turning leaves a decal's angles as authored.
 //!
 //! Everything goes through the write log, so Stop puts each back as it was
-//! placed. A tick whose movers stand still writes nothing.
+//! placed. Only what goes with a mover that has moved is looked at, and what
+//! has itself been moved from its place: the mover table and the thing journal
+//! tell of both (`MoverTable::take_moved_since`, `crate::watch`).
 //!
 //! Deviation: Python writes the offset it measures into the light's
 //! `parent_offset` and leaves it there after Stop, so a light moved in the
@@ -28,10 +30,12 @@ use fio_geometry::GeoCache;
 use fio_json::{Map, Value};
 use fio_math::{det, DVec3};
 use fio_physics::MoverRuntime;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::movers::MoverTable;
 use crate::portals::{rotate_frame, unrotate_frame};
+use crate::watch::{Role, Watch, DECAL_ON, LIGHT_ON};
 use crate::writes::WriteLog;
 
 type P3 = [f64; 3];
@@ -133,11 +137,54 @@ struct Decal {
 
 const ANGLES: [&str; 3] = ["yaw", "pitch", "roll"];
 
+/// Which rows go with which mover, and which are to be looked at this tick.
+#[derive(Clone, Debug, Default)]
+struct Due {
+    on: FastMap<Handle, Vec<u32>>,
+    of: FastMap<Handle, u32>,
+    rows: Vec<u32>,
+    /// The mover table's generation when it was last asked who moved.
+    asked: Option<u64>,
+    /// Scratch.
+    told: Vec<Handle>,
+}
+
+impl Due {
+    fn add(&mut self, row: usize, thing: Handle, mover: Handle) {
+        self.on.entry(mover).or_default().push(row as u32);
+        self.of.insert(thing, row as u32);
+    }
+
+    /// The rows whose mover or whose thing has moved since the last call,
+    /// ascending, into `rows`.
+    fn find(&mut self, movers: &MoverTable, watch: &mut Watch, role: Role) {
+        self.rows.clear();
+        if movers.take_moved_since(&mut self.asked, &mut self.told) {
+            for h in &self.told {
+                self.rows.extend(self.on.get(h).into_iter().flatten());
+            }
+        } else {
+            self.rows.extend(self.of.values());
+        }
+        if watch.take(role, &mut self.told) {
+            let rows = self.told.iter().filter_map(|h| self.of.get(h));
+            self.rows.extend(rows);
+        } else {
+            self.rows.extend(self.of.values());
+        }
+        self.rows.sort_unstable();
+        self.rows.dedup();
+        fio_prof::tally::rows(self.rows.len());
+    }
+}
+
 /// `LogicParenting`'s lights and decals.
 #[derive(Clone, Debug, Default)]
 pub struct Parenting {
     lights: Vec<Light>,
     decals: Vec<Decal>,
+    lights_due: Due,
+    decals_due: Due,
 }
 
 /// The first mover brush named what `props` is parented to; `None` (with a
@@ -196,7 +243,12 @@ fn add(a: P3, b: P3) -> P3 {
 impl Parenting {
     /// `_init_parented_lights()`, `_init_parented_decals()`: each one's place
     /// relative to its mover, from where both stand as Play starts.
-    pub fn start(world: &World, movers: &MoverTable, solver: &GeoCache) -> Parenting {
+    pub fn start(
+        world: &World,
+        movers: &MoverTable,
+        solver: &GeoCache,
+        watch: &mut Watch,
+    ) -> Parenting {
         let mut out = Parenting::default();
         let t = &world.things;
         for r in 0..t.len() {
@@ -240,6 +292,14 @@ impl Parenting {
                 });
             }
         }
+        for (row, l) in out.lights.iter().enumerate() {
+            out.lights_due.add(row, l.light, l.mover);
+            watch.add(LIGHT_ON, l.light);
+        }
+        for (row, d) in out.decals.iter().enumerate() {
+            out.decals_due.add(row, d.decal, d.mover);
+            watch.add(DECAL_ON, d.decal);
+        }
         out
     }
 
@@ -255,8 +315,14 @@ impl Parenting {
         log: &mut WriteLog,
         movers: &MoverTable,
         solver: &GeoCache,
+        watch: &mut Watch,
     ) {
-        for l in &mut self.lights {
+        if self.lights.is_empty() {
+            return;
+        }
+        self.lights_due.find(movers, watch, LIGHT_ON);
+        for &i in &self.lights_due.rows {
+            let l = &mut self.lights[i as usize];
             let Some((centre, _)) = placement(world, movers, solver, l.mover) else {
                 continue;
             };
@@ -279,8 +345,15 @@ impl Parenting {
         log: &mut WriteLog,
         movers: &MoverTable,
         solver: &GeoCache,
+        watch: &mut Watch,
     ) {
-        for d in &mut self.decals {
+        if self.decals.is_empty() {
+            return;
+        }
+        watch.sync(world);
+        self.decals_due.find(movers, watch, DECAL_ON);
+        for &i in &self.decals_due.rows {
+            let d = &mut self.decals[i as usize];
             let Some((centre, spin)) = placement(world, movers, solver, d.mover) else {
                 continue;
             };

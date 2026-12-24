@@ -464,6 +464,42 @@ fn loops_that_stay() {
             });
             black_box(near.count());
         });
+        // Triggers that wait for the use key, against the player: a row as
+        // large as fio-logic's (`trigger_table::Row`), found by its number.
+        struct Use {
+            centre: [f64; 3],
+            radius: f64,
+            moves: bool,
+            _rest: [u64; 14],
+        }
+        let used: Vec<Use> = at
+            .iter()
+            .map(|&centre| Use {
+                centre,
+                radius: 96.0,
+                moves: false,
+                _rest: [0; 14],
+            })
+            .collect();
+        let uses: Vec<u32> = (0..n as u32).collect();
+        let hit = |i: u32, me: [f64; 3]| {
+            let row = &used[i as usize];
+            let d = [0, 1, 2].map(|k| row.centre[k] - me[k]);
+            !row.moves && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= row.radius * row.radius
+        };
+        let prompt = best(20, || {
+            let me = black_box([10.0, 20.0, 30.0]);
+            black_box(uses.iter().find(|&&i| hit(i, me)));
+        });
+        let prompt_filed = best(20, || {
+            let me = black_box([10.0f64, 20.0, 30.0]);
+            let cell = (
+                (me[0] / 512.0).floor() as i64,
+                (me[2] / 512.0).floor() as i64,
+            );
+            let here = cells.get(&cell).map_or(&[][..], |c| c);
+            black_box(here.iter().find(|&&i| hit(i, me)));
+        });
         // A step of the triggers' schedule: polled every quarter second.
         let mut left: Vec<(f64, bool)> = (0..n).map(|i| ((i % 3) as f64 * 0.1, false)).collect();
         let advance = best(20, || {
@@ -490,9 +526,33 @@ fn loops_that_stay() {
         });
         println!(
             "{n:>6}: GUI carriers {walk:>8.0} | by cell {filed:>6.0}    \
+             use prompt {prompt:>8.0} | by cell {prompt_filed:>6.0}    \
              trigger schedule {advance:>8.0} | a queue {queued:>8.0}"
         );
     }
+    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
+    let mut most: Vec<(usize, String)> = Vec::new();
+    for map in fio_format::pack_maps::files(&maps) {
+        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&map).unwrap()).unwrap();
+        let brushes = doc.get("brushes").and_then(Value::as_array);
+        let used = brushes
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object)
+            .filter(|b| {
+                b.get("is_trigger").is_some_and(Value::truthy)
+                    && fio_logic::triggers::trigger_activation(b) == "use"
+            });
+        most.push((
+            used.count(),
+            map.file_stem().unwrap().to_string_lossy().into(),
+        ));
+    }
+    most.sort();
+    println!(
+        "use triggers in the shipped maps, the most: {:?}",
+        most.iter().rev().take(3).collect::<Vec<_>>()
+    );
     // The gravity volumes' blends and the portals' tick, as the session does
     // them.
     for n in [1usize, 2, 8, 40, 200] {

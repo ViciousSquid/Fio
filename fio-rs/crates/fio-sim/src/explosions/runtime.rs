@@ -100,6 +100,8 @@ pub struct Explosions {
     /// read at, and the standing ones. (Python goes by the count alone: one
     /// gone and another come in one step left it stale.)
     standing: Option<(u64, usize, Vec<Handle>)>,
+    /// The husks and debris: none is to go before this.
+    wrecks_due: f64,
     /// `scans`, `sight_tests`.
     pub scans: u64,
     pub sight_tests: u64,
@@ -151,6 +153,7 @@ impl Default for Explosions {
             clock: None,
             serial: 0,
             standing: None,
+            wrecks_due: f64::INFINITY,
             scans: 0,
             sight_tests: 0,
             transient: Vec::new(),
@@ -261,6 +264,7 @@ impl Explosions {
         self.clock = None;
         self.serial = 0;
         self.standing = None;
+        self.wrecks_due = f64::INFINITY;
         self.transient.clear();
         self.transient_due.clear();
     }
@@ -1057,7 +1061,7 @@ impl Explosions {
         } else {
             self.scald_due = None;
         }
-        if !self.husks.is_empty() || !self.debris.is_empty() {
+        if self.wrecks_due <= now {
             self.clear_wrecks(cx);
         }
         if !self.transient_due.is_empty() {
@@ -1237,6 +1241,9 @@ impl Explosions {
         if !hidden.is_empty() {
             cx.gameplay.state.things_touched = true;
         }
+        let left = self.husks.iter().map(|k| k.when);
+        let left = left.chain(self.debris.iter().map(|d| d.1));
+        self.wrecks_due = left.fold(f64::INFINITY, f64::min);
         if !hidden.is_empty() || !expired.is_empty() {
             self.sync_bodies(cx, &hidden, &expired);
         }
@@ -1255,6 +1262,7 @@ impl Explosions {
         let launched = wreck_of(props) == "launched";
         let launch = setting(props, "husk_launch");
         let when = cx.now + setting(props, "husk_time").max(0.0);
+        self.wrecks_due = self.wrecks_due.min(when);
         self.husks.push(Husk {
             prop: h,
             when,
@@ -1427,8 +1435,9 @@ impl Explosions {
             ];
             let spin = [(b - 0.5) * 24.0, (c - 0.5) * 12.0, (0.5 - c) * 24.0];
             cx.physics.wake(piece, velocity, Some(spin));
-            self.debris
-                .push((piece, now + DEBRIS_TIME * (0.8 + 0.4 * c)));
+            let when = now + DEBRIS_TIME * (0.8 + 0.4 * c);
+            self.wrecks_due = self.wrecks_due.min(when);
+            self.debris.push((piece, when));
         }
         made
     }
@@ -1997,9 +2006,11 @@ impl Explosions {
                     .get("tint")
                     .cloned()
                     .filter(|v| !matches!(v, Value::Null));
+                let when = now + finite(saved.get("left"), 0.0);
+                self.wrecks_due = self.wrecks_due.min(when);
                 self.husks.push(Husk {
                     prop: h,
-                    when: now + finite(saved.get("left"), 0.0),
+                    when,
                     tint: tint.clone(),
                 });
                 self.tinted.push((h, tint));

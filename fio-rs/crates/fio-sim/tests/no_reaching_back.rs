@@ -28,24 +28,9 @@ struct Stays {
 /// test, and so does one listed here that no longer grows.
 const STAYS: &[Stays] = &[
     Stays {
-        stage: "movers, doors, groups",
-        most: [2400, 0],
-        why: "every group's leader and door (agent/sweep-world)",
-    },
-    Stays {
-        stage: "carried lights, paths, rotations",
-        most: [33600, 4920],
-        why: "every parented light, decal and Rotate, its record opened (agent/sweep-world)",
-    },
-    Stays {
         stage: "io, gravity volumes, timers, fades",
-        most: [7200, 3501],
-        why: "every logic timer's record (agent/sweep-world); every gravity volume, a dense row: 19 ns for 40, no shipped map has over 1",
-    },
-    Stays {
-        stage: "player",
-        most: [8220, 55740],
-        why: "every mover's row looked up by handle, each move (fio-physics Player::update_in, collider_of)",
+        most: [2400, 0],
+        why: "every gravity volume, a dense row: 19 ns for 40, no shipped map has over 1 (fio-physics GravityVolumes::update)",
     },
     Stays {
         stage: "gui aim, use key",

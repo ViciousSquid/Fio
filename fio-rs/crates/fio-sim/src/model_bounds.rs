@@ -9,7 +9,10 @@
 //! `fio_physics::model_mesh`. [`crate::model_cache::bounds`] keeps the
 //! answer per file; `crate::obj_bounds` has the OBJ's.
 
+use fio_format::gltf::Gltf;
 use fio_json::Value;
+
+use crate::obj_bounds::Bounds;
 
 fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
@@ -32,34 +35,52 @@ fn index_or_zero(map: &Value, key: &str) -> Option<usize> {
 }
 
 /// The bounds of every primitive's POSITION accessor in a `.glb`.
-pub fn glb_bounds(data: &[u8]) -> Option<([f64; 3], [f64; 3])> {
-    match embedded_bounds(data)? {
+pub fn glb_bounds(data: &[u8]) -> Option<Bounds> {
+    let (doc, blob) = chunks(data)?;
+    match embedded_bounds(&doc, blob)? {
         Read::Done(bounds) => bounds,
         Read::Whole => {
-            let model = fio_format::gltf::load(data, "", &mut fio_format::gltf::NoExternal).ok()?;
-            let mut span = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-            for v in model.primitives().flat_map(|p| &p.positions) {
-                for (axis, v) in v.iter().enumerate() {
-                    if !v.is_finite() {
-                        return None;
-                    }
-                    span.0[axis] = span.0[axis].min(f64::from(*v));
-                    span.1[axis] = span.1[axis].max(f64::from(*v));
-                }
-            }
-            (span.0[0] <= span.1[0]).then_some(span)
+            bounds_of(&fio_format::gltf::load(data, "", &mut fio_format::gltf::NoExternal).ok()?)
         }
     }
 }
 
+/// [`glb_bounds`] of a `.glb` already read: its document and buffer
+/// ([`fio_format::gltf::open`]), and the model made of them, if one was.
+pub(crate) fn read_bounds(
+    doc: &Value,
+    blob: Option<&[u8]>,
+    model: Option<&Gltf>,
+) -> Option<Bounds> {
+    match embedded_bounds(doc, blob.unwrap_or(&[]))? {
+        Read::Done(bounds) => bounds,
+        Read::Whole => bounds_of(model?),
+    }
+}
+
+/// The span of a model's positions; None with one that is no number.
+fn bounds_of(model: &Gltf) -> Option<Bounds> {
+    let mut span = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for v in model.primitives().flat_map(|p| &p.positions) {
+        for (axis, v) in v.iter().enumerate() {
+            if !v.is_finite() {
+                return None;
+            }
+            span.0[axis] = span.0[axis].min(f64::from(*v));
+            span.1[axis] = span.1[axis].max(f64::from(*v));
+        }
+    }
+    (span.0[0] <= span.1[0]).then_some(span)
+}
+
 enum Read {
-    Done(Option<([f64; 3], [f64; 3])>),
+    Done(Option<Bounds>),
     /// Not all of it is floats of the embedded buffer.
     Whole,
 }
 
-/// `None`: no `.glb`.
-fn embedded_bounds(data: &[u8]) -> Option<Read> {
+/// A `.glb`'s document and buffer; `None`: no `.glb`.
+fn chunks(data: &[u8]) -> Option<(Value, &[u8])> {
     const JSON: u32 = 0x4E4F_534A;
     const BIN: u32 = 0x004E_4942;
     let total = u32_at(data, 8)? as usize;
@@ -78,6 +99,12 @@ fn embedded_bounds(data: &[u8]) -> Option<Read> {
             blob = data.get(offset + 8..offset + 8 + len as usize)?;
         }
     }
+    Some((doc, blob))
+}
+
+/// The bounds of the positions that are floats of the embedded buffer
+/// `blob`, read where they lie.
+fn embedded_bounds(doc: &Value, blob: &[u8]) -> Option<Read> {
     let empty = Vec::new();
     let list = |key: &str| doc.get(key).and_then(Value::as_array).unwrap_or(&empty);
     let (accessors, views, buffers) = (list("accessors"), list("bufferViews"), list("buffers"));
@@ -144,9 +171,9 @@ fn embedded_bounds(data: &[u8]) -> Option<Read> {
             if stride < ELEM {
                 continue;
             }
-            let start = view_offset + acc_offset;
-            let view_end = blob.len().min(view_offset + view_len);
-            if count == 0 || view_end < start + ELEM {
+            let start = view_offset.saturating_add(acc_offset);
+            let view_end = blob.len().min(view_offset.saturating_add(view_len));
+            if count == 0 || view_end < start.saturating_add(ELEM) {
                 continue;
             }
             let count = count.min((view_end - start - ELEM) / stride + 1);

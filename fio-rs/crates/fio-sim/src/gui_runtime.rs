@@ -911,13 +911,8 @@ impl GuiRuntime {
         reach: f64,
         nearer_than: Option<f64>,
     ) -> Option<Found> {
-        let pairs: Vec<_> = scene
-            .portals
-            .open_pairs()
-            .map(|(a, b)| (a.clone(), b.clone()))
-            .collect();
         let mut best: Option<Found> = None;
-        for (portal, target) in pairs {
+        for (portal, target) in scene.portals.open_pairs() {
             let normal = portal.basis[2];
             let denom = dot(dir, normal);
             let ahead = dot(sub(origin, portal.pos), normal);

@@ -59,12 +59,12 @@ fn a_parked_brush_has_its_bounds_and_2d_views_and_its_3d_part_when_it_comes() {
         s.sync(&mut w, &[]);
         assert_eq!(s.bounds, whole.bounds, "{name}");
         assert!(flat(&s) == flat(&whole), "{name}");
-        assert!(s.brushes_drawn <= whole.brushes_drawn);
-        parked += whole.brushes_drawn - s.brushes_drawn;
+        assert!(s.brushes_drawn() <= whole.brushes_drawn());
+        parked += whole.brushes_drawn() - s.brushes_drawn();
         // It comes near.
         w.unpark_all();
         s.sync(&mut w, &[]);
-        assert_eq!(s.brushes_drawn, whole.brushes_drawn, "{name}");
+        assert_eq!(s.brushes_drawn(), whole.brushes_drawn(), "{name}");
         assert!(triangles(&s) == triangles(&whole), "{name}");
         // Parked again, and again there, it is not made anew.
         for on in [true, false] {

@@ -20,7 +20,11 @@ struct Net {
 
 impl Net {
     fn new() -> Self {
-        Net { io: IoManager::new(), host: MockHost::new(), log: new_log() }
+        Net {
+            io: IoManager::new(),
+            host: MockHost::new(),
+            log: new_log(),
+        }
     }
     fn add(&mut self, name: &str, flag: Option<&str>) -> EntityRef {
         match flag {
@@ -32,10 +36,20 @@ impl Net {
         use fio_logic::IoHost;
         self.host.find_by_name(name).unwrap()
     }
-    fn connect(&mut self, source: &str, output: &str, target: &str, f: impl FnOnce(OutputConnection) -> OutputConnection) -> usize {
+    fn connect(
+        &mut self,
+        source: &str,
+        output: &str,
+        target: &str,
+        f: impl FnOnce(OutputConnection) -> OutputConnection,
+    ) -> usize {
         let src = self.by(source);
         use fio_logic::IoHost;
-        let tid = self.host.find_by_name(target).map(|e| self.host.id(e)).unwrap_or_default();
+        let tid = self
+            .host
+            .find_by_name(target)
+            .map(|e| self.host.id(e))
+            .unwrap_or_default();
         let c = f(OutputConnection::new(output, target, "Fire").with_target_id(&tid));
         self.host.add_conn(src, c)
     }
@@ -65,7 +79,10 @@ fn firing_an_output_runs_the_targets_input() {
     n.connect("button", "OnTrigger", "door", id_conn);
     recording_handler(&mut n.io, &n.log, "door", "Fire");
     n.fire("button", "OnTrigger", None);
-    assert_eq!(n.log_entries(), vec![("door".into(), "Fire".into(), "".into())]);
+    assert_eq!(
+        n.log_entries(),
+        vec![("door".into(), "Fire".into(), "".into())]
+    );
 }
 
 #[test]
@@ -102,7 +119,10 @@ fn the_stable_id_is_preferred_over_the_name() {
     let real = n.host.brush("door", &[("is_door", t())]);
     let real_id = n.host.id(real);
     let src = n.by("button");
-    n.host.add_conn(src, OutputConnection::new("OnTrigger", "door", "Fire").with_target_id(&real_id));
+    n.host.add_conn(
+        src,
+        OutputConnection::new("OnTrigger", "door", "Fire").with_target_id(&real_id),
+    );
     let hit: std::sync::Arc<std::sync::Mutex<Vec<EntityRef>>> = Default::default();
     let h2 = hit.clone();
     n.io.register_custom("door", "Fire", move |_io, _h, e, _p| {
@@ -132,7 +152,11 @@ fn name_fallback_and_missing_targets() {
     recording_handler(&mut n.io, &n.log, "door", "Fire");
     n.fire("button", "OnTrigger", None);
     assert_eq!(n.names(), ["door"]);
-    assert!(n.host.errors().iter().any(|m| m == "I/O: Target 'ghost' (id=) not found!"));
+    assert!(n
+        .host
+        .errors()
+        .iter()
+        .any(|m| m == "I/O: Target 'ghost' (id=) not found!"));
 }
 
 #[test]
@@ -156,11 +180,22 @@ fn deleted_targets_are_skipped() {
     let doomed = n.by("doomed");
     let log = n.log.clone();
     n.io.register_custom("door", "Fire", move |_io, host, e, p| {
-        let name = host.props(e).unwrap().get("name").unwrap().as_str().unwrap().to_string();
-        log.lock().unwrap().push((name.clone(), "Fire".into(), p.into()));
+        let name = host
+            .props(e)
+            .unwrap()
+            .get("name")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        log.lock()
+            .unwrap()
+            .push((name.clone(), "Fire".into(), p.into()));
         if name == "first" {
             // Delete it (the mock's finders skip entities marked removed).
-            host.props_mut(doomed).unwrap().insert("__removed", Value::Bool(true));
+            host.props_mut(doomed)
+                .unwrap()
+                .insert("__removed", Value::Bool(true));
         }
         Ok(())
     });
@@ -225,7 +260,10 @@ fn delays() {
     n.io.update(&mut n.host, 1.0);
     assert!(n.names().is_empty());
     n.io.update(&mut n.host, 1.0);
-    assert_eq!(n.log_entries(), vec![("door".into(), "Fire".into(), "".into())]);
+    assert_eq!(
+        n.log_entries(),
+        vec![("door".into(), "Fire".into(), "".into())]
+    );
     // test_a_delayed_connection_fires_exactly_once
     let mut n = Net::new();
     n.add("button", Some("is_trigger"));
@@ -309,7 +347,11 @@ fn fire_once_connections() {
         n.fire("button", "OnTrigger", None);
     }
     assert_eq!(n.names().len(), 1);
-    assert!(n.host.log.iter().any(|(c, m)| c == "IO" && m.ends_with("SKIPPED (fire_once)")));
+    assert!(n
+        .host
+        .log
+        .iter()
+        .any(|(c, m)| c == "IO" && m.ends_with("SKIPPED (fire_once)")));
     // test_resetting_a_fire_once_connection_re_arms_it
     let b = n.by("button");
     n.host.conn_mut(b, ci).reset();
@@ -390,13 +432,22 @@ fn a_handler_that_fails_does_not_stop_the_rest() {
     n.add("button", Some("is_trigger"));
     n.add("boom", Some("is_door"));
     n.add("after", Some("is_door"));
-    n.connect("button", "OnTrigger", "boom", |c| OutputConnection { input_name: "Explode".into(), ..c });
+    n.connect("button", "OnTrigger", "boom", |c| OutputConnection {
+        input_name: "Explode".into(),
+        ..c
+    });
     n.connect("button", "OnTrigger", "after", id_conn);
-    n.io.register_custom("door", "Explode", |_io, _h, _e, _p| Err("handler failed on purpose".into()));
+    n.io.register_custom("door", "Explode", |_io, _h, _e, _p| {
+        Err("handler failed on purpose".into())
+    });
     recording_handler(&mut n.io, &n.log, "door", "Fire");
     n.fire("button", "OnTrigger", None);
     assert_eq!(n.names(), ["after"]);
-    assert!(n.host.errors().iter().any(|m| m == "door.Explode handler failed: handler failed on purpose"));
+    assert!(n
+        .host
+        .errors()
+        .iter()
+        .any(|m| m == "door.Explode handler failed: handler failed on purpose"));
 }
 
 #[test]
@@ -405,15 +456,24 @@ fn unregistered_and_generic_inputs() {
     let mut n = Net::new();
     n.add("button", Some("is_trigger"));
     n.add("plain", None);
-    n.connect("button", "OnTrigger", "plain", |c| OutputConnection { input_name: "NoSuchInput".into(), ..c });
+    n.connect("button", "OnTrigger", "plain", |c| OutputConnection {
+        input_name: "NoSuchInput".into(),
+        ..c
+    });
     n.fire("button", "OnTrigger", None);
     assert!(n.names().is_empty());
     // test_the_generic_hide_and_show_inputs_work_without_a_registered_handler
     let mut n = Net::new();
     n.add("button", Some("is_trigger"));
     let prop = n.add("prop", None);
-    n.connect("button", "Off", "prop", |c| OutputConnection { input_name: "Hide".into(), ..c });
-    n.connect("button", "On", "prop", |c| OutputConnection { input_name: "Show".into(), ..c });
+    n.connect("button", "Off", "prop", |c| OutputConnection {
+        input_name: "Hide".into(),
+        ..c
+    });
+    n.connect("button", "On", "prop", |c| OutputConnection {
+        input_name: "Show".into(),
+        ..c
+    });
     n.fire("button", "Off", None);
     assert_eq!(n.host.get(prop, "hidden"), Some(&Value::Bool(true)));
     n.fire("button", "On", None);
@@ -421,9 +481,16 @@ fn unregistered_and_generic_inputs() {
     // A brush whose authored hidden flag changed asks for a collision rebuild.
     assert_eq!(n.host.collision_dirty, 2);
     // SetTint / ClearTint
-    n.connect("button", "Tint", "prop", |c| OutputConnection { input_name: "SetTint".into(), parameter: "300 -5 12".into(), ..c });
+    n.connect("button", "Tint", "prop", |c| OutputConnection {
+        input_name: "SetTint".into(),
+        parameter: "300 -5 12".into(),
+        ..c
+    });
     n.fire("button", "Tint", None);
-    assert_eq!(n.host.get(prop, "tint"), Some(&fio_json::parse("[255, 0, 12]").unwrap()));
+    assert_eq!(
+        n.host.get(prop, "tint"),
+        Some(&fio_json::parse("[255, 0, 12]").unwrap())
+    );
 }
 
 #[test]
@@ -432,14 +499,23 @@ fn manager_wiring() {
     let mut n = Net::new();
     n.host.no_finder = true;
     n.add("button", Some("is_trigger"));
-    n.connect("button", "OnTrigger", "door", |c| OutputConnection { input_name: "Open".into(), ..c });
+    n.connect("button", "OnTrigger", "door", |c| OutputConnection {
+        input_name: "Open".into(),
+        ..c
+    });
     n.fire("button", "OnTrigger", None);
-    assert!(n.host.errors().contains(&"I/O: No entity finder set!".to_string()));
+    assert!(n
+        .host
+        .errors()
+        .contains(&"I/O: No entity finder set!".to_string()));
     // test_handlers_are_keyed_case_insensitively
     let mut n = Net::new();
     n.add("button", Some("is_trigger"));
     n.add("door", Some("is_door"));
-    n.connect("button", "OnTrigger", "door", |c| OutputConnection { input_name: "fire".into(), ..c });
+    n.connect("button", "OnTrigger", "door", |c| OutputConnection {
+        input_name: "fire".into(),
+        ..c
+    });
     recording_handler(&mut n.io, &n.log, "door", "Fire");
     n.fire("button", "OnTrigger", None);
     assert_eq!(n.names(), ["door"]);
@@ -482,11 +558,21 @@ fn clip_and_nodraw_take_hide_and_show_alone() {
     n.add("button", Some("is_trigger"));
     let clip = n.add("clip", None);
     n.host.ents[clip.0 as usize].solid_tool = Some("clip");
-    n.connect("button", "Off", "clip", |c| OutputConnection { input_name: "Disable".into(), ..c });
-    n.connect("button", "Hide", "clip", |c| OutputConnection { input_name: "Hide".into(), ..c });
+    n.connect("button", "Off", "clip", |c| OutputConnection {
+        input_name: "Disable".into(),
+        ..c
+    });
+    n.connect("button", "Hide", "clip", |c| OutputConnection {
+        input_name: "Hide".into(),
+        ..c
+    });
     n.fire("button", "Off", None);
     assert_eq!(n.host.get(clip, "disabled"), None);
-    assert!(n.host.log.iter().any(|(_, m)| m == "A clip brush accepts only Hide and Show, not Disable: ignored"));
+    assert!(n
+        .host
+        .log
+        .iter()
+        .any(|(_, m)| m == "A clip brush accepts only Hide and Show, not Disable: ignored"));
     n.fire("button", "Hide", None);
     assert_eq!(n.host.get(clip, "hidden"), Some(&Value::Bool(true)));
 }
@@ -498,7 +584,12 @@ fn foreign_outputs_are_delivered_at_the_next_update() {
     n.add("door", Some("is_door"));
     n.connect("button", "OnTrigger", "door", id_conn);
     recording_handler(&mut n.io, &n.log, "door", "Fire");
-    n.io.queue_foreign_output(fio_logic::ForeignOutput { source: b, output_name: "OnTrigger".into(), value: None, activator: None });
+    n.io.queue_foreign_output(fio_logic::ForeignOutput {
+        source: b,
+        output_name: "OnTrigger".into(),
+        value: None,
+        activator: None,
+    });
     assert!(n.names().is_empty());
     n.io.update(&mut n.host, 0.0);
     assert_eq!(n.names(), ["door"]);
@@ -517,8 +608,14 @@ fn cancel_pending_during_an_update_does_not_stop_the_iterated_list() {
     let sink = host.brush("sink", &[]);
     let killer = host.brush("killer", &[("is_trigger", Value::Bool(true))]);
     recording_handler(&mut io, &log, "brush", "Fire");
-    host.add_conn(relay, OutputConnection::new("OnTrigger", "sink", "Fire").with_delay(1.0));
-    host.add_conn(killer, OutputConnection::new("OnTrigger", "relay", "CancelPending").with_delay(0.5));
+    host.add_conn(
+        relay,
+        OutputConnection::new("OnTrigger", "sink", "Fire").with_delay(1.0),
+    );
+    host.add_conn(
+        killer,
+        OutputConnection::new("OnTrigger", "relay", "CancelPending").with_delay(0.5),
+    );
     send(&mut io, &mut host, relay, "Trigger", "");
     io.fire_output(&mut host, killer, "OnTrigger", None, None);
     // Outside an update, CancelPending works.
@@ -529,7 +626,11 @@ fn cancel_pending_during_an_update_does_not_stop_the_iterated_list() {
     assert!(io2.pending_events().is_empty());
     // Inside one, it does not.
     io.update(&mut host, 0.6);
-    assert_eq!(io.pending_events().len(), 1, "the relay's event survived the cancel");
+    assert_eq!(
+        io.pending_events().len(),
+        1,
+        "the relay's event survived the cancel"
+    );
     io.update(&mut host, 0.6);
     assert_eq!(names(&log), ["sink"]);
     let _ = sink;
@@ -550,7 +651,11 @@ fn fire_input(n: &mut Net, name: &str) {
 }
 
 fn loop_errors(n: &Net) -> Vec<String> {
-    n.host.errors().into_iter().filter(|m| m.contains("zero-delay loop")).collect()
+    n.host
+        .errors()
+        .into_iter()
+        .filter(|m| m.contains("zero-delay loop"))
+        .collect()
 }
 
 #[test]
@@ -564,7 +669,11 @@ fn a_zero_delay_cycle_is_stopped_at_the_depth_limit() {
     assert_eq!(calls.lock().unwrap().len(), MAX_CHAIN_DEPTH);
     let errs = loop_errors(&n);
     assert_eq!(errs.len(), 1);
-    assert!(errs[0].contains("a.Fire") && errs[0].contains("b.Fire"), "{}", errs[0]);
+    assert!(
+        errs[0].contains("a.Fire") && errs[0].contains("b.Fire"),
+        "{}",
+        errs[0]
+    );
     assert!(!n.host.errors().iter().any(|m| m.contains("handler failed")));
 }
 
@@ -709,15 +818,31 @@ fn explained_lines_say_the_value_who_and_why_not() {
     n.connect("button", "OnTrigger", "door", |c| c);
     recording_handler(&mut n.io, &n.log, "door", "Fire");
     let (b, w) = (n.by("button"), n.by("walker"));
-    let said = |n: &mut Net| std::mem::take(&mut n.host.log).into_iter().filter(|(c, _)| c == "IO").map(|(_, m)| m).collect::<Vec<_>>();
+    let said = |n: &mut Net| {
+        std::mem::take(&mut n.host.log)
+            .into_iter()
+            .filter(|(c, _)| c == "IO")
+            .map(|(_, m)| m)
+            .collect::<Vec<_>>()
+    };
     n.io.fire_output(&mut n.host, b, "OnTrigger", Some("5"), Some(w));
-    assert_eq!(said(&mut n), ["button.OnTrigger -> door.Fire"], "Python's words");
+    assert_eq!(
+        said(&mut n),
+        ["button.OnTrigger -> door.Fire"],
+        "Python's words"
+    );
     n.io.explain = true;
     n.io.fire_output(&mut n.host, b, "OnTrigger", Some("5"), Some(w));
-    assert_eq!(said(&mut n), ["button.OnTrigger -> door.Fire = 5 by walker"]);
+    assert_eq!(
+        said(&mut n),
+        ["button.OnTrigger -> door.Fire = 5 by walker"]
+    );
     let d = n.by("door");
     n.io.deliver_input(&mut n.host, d, "door", "Opne", "", None, "", "");
-    assert_eq!(said(&mut n), ["door.Opne: nothing done, a door has no such input"]);
+    assert_eq!(
+        said(&mut n),
+        ["door.Opne: nothing done, a door has no such input"]
+    );
 }
 
 // --- What one map may ask of the machine (Rust only) ---------------------------------------------
@@ -736,8 +861,17 @@ fn a_chain_that_branches_at_every_step_comes_to_an_end() {
         n.connect(&w[0], "OnFired", &w[1], id_conn);
     }
     fire_input(&mut n, "n0");
-    assert_eq!(calls.lock().unwrap().len(), fio_logic::manager::MAX_DELIVERIES);
-    let told = |n: &Net| n.host.errors().iter().filter(|m| m.contains("in one tick")).count();
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        fio_logic::manager::MAX_DELIVERIES
+    );
+    let told = |n: &Net| {
+        n.host
+            .errors()
+            .iter()
+            .filter(|m| m.contains("in one tick"))
+            .count()
+    };
     assert_eq!((told(&n), n.io.chain_depth()), (1, 0));
     // The next tick is another matter.
     n.io.update(&mut n.host, 0.1);
@@ -752,7 +886,9 @@ fn a_chain_that_branches_at_every_step_comes_to_an_end() {
 fn a_value_that_doubles_round_a_loop_stops_growing() {
     let mut n = Net::new();
     n.add("a", Some("is_door"));
-    n.connect("a", "OnFired", "a", |c| c.with_delay(0.1).with_parameter("{value}{value}"));
+    n.connect("a", "OnFired", "a", |c| {
+        c.with_delay(0.1).with_parameter("{value}{value}")
+    });
     let longest = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let seen = longest.clone();
     n.io.register_custom("door", "Fire", move |io, host, e, p| {
@@ -765,7 +901,10 @@ fn a_value_that_doubles_round_a_loop_stops_growing() {
     for _ in 0..26 {
         n.io.update(&mut n.host, 0.1);
     }
-    assert_eq!(longest.load(std::sync::atomic::Ordering::Relaxed), fio_logic::manager::MAX_VALUE);
+    assert_eq!(
+        longest.load(std::sync::atomic::Ordering::Relaxed),
+        fio_logic::manager::MAX_VALUE
+    );
 }
 
 /// Each delayed wire waits twice for each that came: too many are not kept.
@@ -781,4 +920,46 @@ fn delayed_inputs_that_multiply_stop_multiplying() {
         n.io.update(&mut n.host, 0.11);
     }
     assert!(n.io.pending_events().len() <= fio_logic::manager::MAX_PENDING);
+}
+
+// --- Rust only: what waits is not looked at -----------------------------------------------------
+
+#[test]
+fn a_delayed_input_is_looked_at_when_it_is_due_and_not_before() {
+    let mut io = IoManager::new();
+    fio_logic::register_all_input_handlers(&mut io);
+    let mut host = MockHost::new();
+    let log = new_log();
+    let relay = host.relay("relay", &[]);
+    host.brush("sink", &[]);
+    host.brush("other", &[]);
+    recording_handler(&mut io, &log, "brush", "Fire");
+    for i in 0..500 {
+        host.add_conn(
+            relay,
+            OutputConnection::new("OnTrigger", "sink", "Fire").with_delay(100.0 + f64::from(i)),
+        );
+    }
+    host.add_conn(
+        relay,
+        OutputConnection::new("OnTrigger", "other", "Fire").with_delay(1.0),
+    );
+    send(&mut io, &mut host, relay, "Trigger", "");
+    for _ in 0..90 {
+        io.update(&mut host, 0.01);
+    }
+    assert_eq!((io.looked, io.pending_events().len()), (0, 501));
+    io.update(&mut host, 0.2);
+    assert_eq!((io.looked, names(&log)), (1, vec!["other".to_string()]));
+    // Sent and cancelled over and over, they do not pile up; and those of the
+    // rest that are due at one update come in the order they were sent.
+    for _ in 0..50 {
+        send(&mut io, &mut host, relay, "Trigger", "");
+        send(&mut io, &mut host, relay, "CancelPending", "");
+    }
+    assert!(io.pending_events().is_empty());
+    let looked = io.looked;
+    io.update(&mut host, 1e6);
+    assert!(io.looked - looked <= 64, "{}", io.looked - looked);
+    assert_eq!(names(&log), ["other"]);
 }

@@ -34,28 +34,47 @@ def lines(path):
     return cost, where
 
 
+# As in `ACTIONS` of fio-sim/tests/tick_at_rest.rs.
+ACTIONS = ("shots", "doors", "cells", "fight", "blasts")
+
+
+def growth(small, large):
+    """By function: what it costs more on the larger map, what it costs there,
+    and its lines."""
+    a, _ = lines(small)
+    b, where = lines(large)
+    by = collections.defaultdict(lambda: [0, 0, collections.Counter()])
+    for key in set(a) | set(b):
+        grew = b[key] - a[key]
+        if grew <= 0:
+            continue
+        # Standard library lines are their caller's.
+        for fn, n in where[key].items():
+            part = grew * n / b[key]
+            by[fn][0] += part
+            by[fn][1] += b[key] * n / b[key]
+            if "/fio-rs/crates/" in key[0] or key[0].startswith("crates/"):
+                by[fn][2][(key[0].split("crates/")[-1], key[1])] += part
+    return sum(a.values()), sum(b.values()), by
+
+
 def main(out):
     for small, large in (("big", "bigger"), ("office", "offices")):
-        a, _ = lines(f"{out}/{small}.cg")
-        b, where = lines(f"{out}/{large}.cg")
-        print(f"\n== {small}: {sum(a.values()) // TICKS} instructions a tick, doubled {sum(b.values()) // TICKS}")
-        by = collections.defaultdict(lambda: [0, 0, collections.Counter()])
-        for key in set(a) | set(b):
-            grew = b[key] - a[key]
-            if grew <= 0:
-                continue
-            # Standard library lines are their caller's.
-            for fn, n in where[key].items():
-                part = grew * n / b[key]
-                by[fn][0] += part
-                by[fn][1] += b[key] * n / b[key]
-                if "/fio-rs/crates/" in key[0] or key[0].startswith("crates/"):
-                    by[fn][2][(key[0].split("crates/")[-1], key[1])] += part
-        for fn, (grew, total, at) in sorted(by.items(), key=lambda e: -e[1][0]):
-            if grew / TICKS < 20:
-                continue
-            spots = ", ".join(f"{f}:{n}" for (f, n), _ in at.most_common(3))
-            print(f"{grew / TICKS:>9.0f} of {total / TICKS:>9.0f}  {fn[:110]}  {spots}")
+        rest = {}
+        for i, what in enumerate(("at rest",) + ACTIONS):
+            end = f"action.cg.{i}" if i else "cg"
+            a, b, by = growth(f"{out}/{small}.{end}", f"{out}/{large}.{end}")
+            # Of an action: what grows with it that did not at rest.
+            more = " (only what grows more than at rest)" if i else ""
+            print(f"\n== {what}, {small}: {a // TICKS} instructions a tick, doubled {b // TICKS}{more}")
+            least = 200 if i else 20
+            for fn, (grew, total, at) in sorted(by.items(), key=lambda e: rest.get(e[0], 0) - e[1][0]):
+                if (grew - rest.get(fn, 0)) / TICKS < least:
+                    continue
+                spots = ", ".join(f"{f}:{n}" for (f, n), _ in at.most_common(3))
+                print(f"{(grew - rest.get(fn, 0)) / TICKS:>9.0f} of {total / TICKS:>9.0f}  {fn[:110]}  {spots}")
+            if not i:
+                rest = {fn: v[0] for fn, v in by.items()}
 
 
 main(sys.argv[1])

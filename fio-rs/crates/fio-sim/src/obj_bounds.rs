@@ -1,8 +1,7 @@
 //! A model file's bounds, for collision boxes and physics bodies.
 //!
 //! Python reference: `engine/obj_loader.py` (`obj_vertices`,
-//! `_line_vertices`, `_vertices_of`, `_oriented`, `up_axis_tag`,
-//! `scale_tag`, `detect_up_axis`) and `engine/logic_collision.py`
+//! `_line_vertices`, `_vertices_of`, `_oriented`) and `engine/logic_collision.py`
 //! (`_read_model_bounds`, `compute_model_bounds`, `body_local_box`,
 //! `model_file_path`).
 //!
@@ -15,7 +14,9 @@
 //! kept (narrowing, the Z-up swap and a positive scale are all monotonic,
 //! so the bounds of the transformed vertices are the transformed bounds;
 //! a negative scale cannot occur -- `scale_tag` admits `0 < s < 1e6`).
-//! Bounds are cached per model path for the session.
+//! Bounds are cached per model path for the session. Where the whole model
+//! is read anyway (to draw it, or for its triangles), they come of that
+//! reading (`read_bounds`, `crate::model_file`).
 //!
 //! A `.glb` model's bounds are its positions' (`crate::model_bounds::
 //! glb_bounds`). Not ported: an OBJ whose `v` record has a coordinate
@@ -23,59 +24,18 @@
 
 use std::collections::HashMap;
 
+use fio_physics::obj::{self, Obj};
+pub(crate) use fio_physics::obj::{scale_tag, up_axis_tag};
+
 use crate::assets::Assets;
 
 /// `(min, max)` of a model's vertices.
 pub type Bounds = ([f64; 3], [f64; 3]);
 
-/// `up_axis_tag(comment)`.
-pub(crate) fn up_axis_tag(comment: &str) -> Option<char> {
-    let text: String = comment
-        .trim_start_matches('#')
-        .trim()
-        .to_lowercase()
-        .replace(' ', "");
-    let value = text.strip_prefix("fio:up=")?.chars().next()?;
-    matches!(value, 'y' | 'z').then_some(value)
-}
-
-/// `scale_tag(comment)`: `[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?` at the start.
-pub(crate) fn scale_tag(comment: &str) -> Option<f64> {
-    let text: String = comment
-        .trim_start_matches('#')
-        .trim()
-        .to_lowercase()
-        .replace(' ', "");
-    let rest = text.strip_prefix("fio:scale=")?.as_bytes();
-    let digits = |from: usize| {
-        rest[from..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count()
-    };
-    let int = digits(0);
-    let mut end = int;
-    if rest.get(int) == Some(&b'.') && digits(int + 1) > 0 {
-        end = int + 1 + digits(int + 1);
-    } else if int == 0 {
-        return None;
-    }
-    if matches!(rest.get(end), Some(b'e' | b'E')) {
-        let sign = usize::from(matches!(rest.get(end + 1), Some(b'+' | b'-')));
-        let exp = digits(end + 1 + sign);
-        if exp > 0 {
-            end += 1 + sign + exp;
-        }
-    }
-    let value: f64 = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
-    (0.0 < value && value < 1e6 && value.is_finite()).then_some(value)
-}
-
 /// `obj_vertices(path)` reduced to its bounds, tags applied (`f64`).
 pub fn obj_vertex_bounds(text: &str) -> Option<Bounds> {
-    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let mut span = obj::NOTHING;
     let (mut up_tag, mut scale) = (None, None);
-    let mut any = false;
     for line in text.split(['\n', '\r']) {
         let body = line.trim_start_matches([' ', '\t']);
         if body.starts_with('#') {
@@ -99,31 +59,20 @@ pub fn obj_vertex_bounds(text: &str) -> Option<Bounds> {
             y.parse::<f64>().ok()?,
             z.parse::<f64>().ok()?,
         ]
-        .map(|c| if (c as f32).is_finite() { c } else { 0.0 });
-        any = true;
-        for k in 0..3 {
-            lo[k] = lo[k].min(v[k]);
-            hi[k] = hi[k].max(v[k]);
-        }
+        .map(obj::finite);
+        obj::widen(&mut span, &v);
     }
-    if !any {
+    tagged(&span, up_tag, scale)
+}
+
+/// The bounds of vertices whose span is `span` before the file's tags
+/// apply; None for no vertices.
+fn tagged(span: &obj::Span, up_tag: Option<char>, scale: Option<f64>) -> Option<Bounds> {
+    if *span == obj::NOTHING {
         return None;
     }
-    // `detect_up_axis`.
-    let z_up = match up_tag {
-        Some(tag) => tag == 'z',
-        None => {
-            let (y_min, y_size) = (lo[1], hi[1] - lo[1]);
-            let (z_min, z_size) = (lo[2], hi[2] - lo[2]);
-            z_size > 0.0
-                && y_size > 0.0
-                && z_min.abs() <= 0.01 * z_size
-                && !(y_min.abs() <= 0.01 * y_size)
-                && y_min < -0.01 * y_size
-                && z_size >= 0.5 * y_size
-        }
-    };
-    if z_up {
+    let (mut lo, mut hi) = *span;
+    if obj::is_z_up(span, up_tag) {
         // (x, z, -y)
         (lo, hi) = ([lo[0], lo[2], -hi[1]], [hi[0], hi[2], -lo[1]]);
     }
@@ -137,7 +86,21 @@ pub fn obj_vertex_bounds(text: &str) -> Option<Bounds> {
 /// `_read_model_bounds` for an OBJ's text: `float32` vertices, the
 /// import-origin offset removed.
 pub fn obj_model_bounds(text: &str) -> Option<Bounds> {
-    let (lo, hi) = obj_vertex_bounds(text)?;
+    recentred(obj_vertex_bounds(text)?)
+}
+
+/// [`obj_model_bounds`] of an OBJ already read from `text` (None: it was
+/// refused, which its bounds are not). The same bits: the span is widened
+/// by the same vertices in the same order, and what only the text can tell
+/// is read from it.
+pub(crate) fn read_bounds(d: Option<&Obj>, text: &str) -> Option<Bounds> {
+    match d.and_then(|d| Some((d.span?, d.up_tag, d.scale))) {
+        Some((span, up_tag, scale)) => recentred(tagged(&span, up_tag, scale)?),
+        None => obj_model_bounds(text),
+    }
+}
+
+fn recentred((lo, hi): Bounds) -> Option<Bounds> {
     let (mut min, mut max) = ([0.0f64; 3], [0.0f64; 3]);
     for k in 0..3 {
         let (lo32, hi32) = (lo[k] as f32, hi[k] as f32);

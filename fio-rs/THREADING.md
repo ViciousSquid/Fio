@@ -272,9 +272,69 @@ at a time), the entity index (8%) and waking floating bodies (5%). None of
 it reads a file. (A warm F5 measured slower on 4 work-pool threads than on
 1 here; looked into below: it was noise.)
 
-Not done: the drawing side (`fio-app/src/models.rs`) reads and parses the
-same model files again for the GPU. (Every `Assets` indexed the `.fiopak`
-archives again, 1-3 ms each: done since, see "Files" below.)
+Not done then: the drawing side (`fio-app/src/models.rs`) read and parsed the
+same model files again for the GPU (done since, see "One parse of a model"
+below), and every `Assets` indexed the `.fiopak` archives again, 1-3 ms each
+(done since, see "Files" below).
+
+## Done: one parse of a model (2026-12-24)
+
+The model cache kept what collision makes of a model, but made it from up to
+two readings of the file (one looked through for its bounds, one parsed for
+its triangles), and the renderer's loader read and parsed it once more. On
+Office_1970s, 236 model files: 202 opened and parsed twice, 33 three times.
+
+Now `fio_sim::model_file` opens and parses a file once. The renderer, bounds
+and collision hold the same parsed model (an `Arc`, never written after), and
+each makes of it, on the workers as before, what it keeps. OBJs have one
+parser for all three (`fio_physics::obj`), glTFs had one (`fio_format::gltf`).
+
+- **As a person opens a map** the models drawn come first and collision is read
+  ahead once they are all there. So the open map says beforehand what it
+  collides with (`model_cache::want`), and the renderer's loader, while it
+  holds a parsed model, makes that too (`model_cache::note`: the bounds, and
+  the triangles where they are wanted). The read-ahead then opens only what is
+  not drawn, and simplifies.
+- **As a script opens one** the two run at once. A file one has finished with
+  is kept while the other is still to come to it: until the read-ahead holds
+  all its files, and until the renderer has every model it asked for
+  (`expect`, `all_taken`, `drawing_settled`; no timer). Nothing is kept where
+  there is no read-ahead.
+- **Bounds.** Of a file parsed whole they come with the parsing: the OBJ
+  parser notes the span bounds would find, or that it cannot tell (words
+  parted by unusual spaces, `1_0`), and then the text is looked through as
+  before. A file wanted for its bounds alone, that no one has open, is still
+  only looked through: a full parse would cost more.
+- **GUI screens** on models (`gui_models`) are looked for in the file's text by
+  a reader of their own, as before: one more opening, not counted below.
+- **glTF with its buffers in files beside it.** Collision reads these as
+  empty, the renderer reads them, so such a model is still parsed twice. No
+  shipped model is one.
+- **A difference.** Digits grouped by `_` in an OBJ (`1_0`) are now read by
+  the renderer as Python and collision read them; it had taken them for no
+  number.
+
+Tests: `fio_sim::model_file` (bounds bit for bit for thousands of damaged
+files, sharing, keeping and dropping), `fio-app/tests/models_once.rs` (a map
+opened and played: each file parsed once, none held after). By hand, against
+the build before: the 339 shipped models and 3,000 damaged ones give the same
+bits for bounds, triangles, simplified collision (the damaged ones) and drawn
+vertices, whoever reads first.
+
+Measured, release, a 4-core cloud container (noisy), nothing drawn, medians of
+7, against the build with the start-up's changes (`models_once`'s ignored test,
+Office_1970s, everything loaded at once):
+
+| | before | after |
+|---|---|---|
+| model files opened and parsed | 504 | 236 |
+| models ready to draw | 1,018 ms | 1,005 ms |
+| collision read ahead too, and the first F5 done | 1,468 ms | 1,154 ms |
+| processor time, all of it | 4.1 s | 2.9 s |
+| memory at the peak, over the map's own (medians of 5) | +138 MB | +124 MB |
+
+The models are drawn no sooner to speak of: what is saved is the second and
+third reading, which come after.
 
 ## Done: placed meshes kept between Play sessions (2026-12-21)
 
@@ -531,7 +591,8 @@ Streaming at "Off" brings all of it, as ever.
   *asked for*, not when it is decoded, so waiting changes neither. Only the
   order of asking is another: the players and the monsters' poses now come
   after the things' icons and the near models' pictures. It matters only past
-  4 GB of layers or 2,048 of one size; what is near is then the sharper.
+  the budget for textures (`DATA_LAYOUT.md`, "The textures' memory") or 2,048 of
+  one size; what is near is then the sharper.
 * **A model** goes from its file to its mesh on one core, and is sent as soon as
   it is done. It went with its whole batch through four stages, each as slow as
   its slowest.

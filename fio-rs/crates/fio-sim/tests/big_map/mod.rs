@@ -1,4 +1,6 @@
 //! Large maps to count and time a tick on.
+// (Each test takes some of them.)
+#![allow(dead_code)]
 
 use fio_json::{Map, Value};
 use fio_world::World;
@@ -15,7 +17,7 @@ fn world(brushes: &[String], things: &[String]) -> World {
 fn thing(kind: &str, id: &str, at: [i32; 3], more: &str) -> String {
     let [x, y, z] = at;
     format!(
-        r#"{{"type":"{kind}","pos":[{x},{y},{z}],"properties":{{"id":"{id}","name":"{id}"{more}}}}}"#
+        r#"{{"type":"{kind}","pos":[{x},{y},{z}],"properties":{{"type":"{kind}","id":"{id}","name":"{id}"{more}}}}}"#
     )
 }
 
@@ -167,6 +169,20 @@ pub fn big_world(far: usize) -> World {
         gadgets(i, at, &mut brushes, &mut things);
     }
     world(&brushes, &things)
+}
+
+/// A floor and `n` lifts 400 apart, the start in their middle.
+pub fn lifts(n: usize) -> World {
+    let mut brushes = vec![brush("floor", [0, -8, 0], [65536, 16, 65536], "")];
+    let wide = (n as f64).sqrt().ceil() as i32;
+    for i in 0..n as i32 {
+        let at = |k: i32| 400 * (k - wide / 2) + 200;
+        let more = r#","is_mover":true,"speed":60,"distance":120"#;
+        let lift = [at(i % wide), 40, at(i / wide)];
+        brushes.push(brush(&format!("lift{i}"), lift, [64, 16, 64], more));
+    }
+    let start = thing("playerstart", "start", [0, 48, 0], r#","primary":true"#);
+    world(&brushes, &[start])
 }
 
 /// Office_1970s: `copies` more of all that is in it but the start and the
