@@ -411,6 +411,14 @@ What a mapper or player sees differently after the fixes is listed in
 
 ## Kept changes
 
+### The tick's stages go over what is awake (2026-12-24)
+
+Timers, delayed inputs, doors and movers, what is carried, lights, Effects and
+explosives, cutscenes, looping sounds. What each went over and goes over now,
+the times and what is left: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The stages between
+the player and the physics". 38 maps played by three scripts for 1,800 ticks
+(`play_digest`), at 1 and at 8 workers, are to the last bit what they were.
+
 ### Data layout, and monsters by tier (2026-12-24)
 
 What was changed and why: [DATA_LAYOUT.md](DATA_LAYOUT.md). Same container as

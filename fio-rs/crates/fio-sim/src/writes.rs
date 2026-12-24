@@ -140,6 +140,11 @@ impl WriteLog {
         !self.pending.is_empty()
     }
 
+    /// The objects handed out to be written and not told of yet.
+    pub fn pending(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.pending.iter().map(|(o, _, _)| *o)
+    }
+
     /// Record every pending mutation and commit it to the world (columns,
     /// id index, journal). Returns the objects that actually changed.
     pub fn flush(&mut self, world: &mut World) -> Vec<ObjectRef> {

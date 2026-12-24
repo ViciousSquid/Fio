@@ -592,15 +592,7 @@ fn relay_cancel_pending(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef,
             ev.source_id == id
         }
     };
-    let before = io.pending_events().len();
-    let kept: Vec<_> = io
-        .pending_events()
-        .iter()
-        .filter(|ev| !own(ev))
-        .cloned()
-        .collect();
-    let cancelled = before - kept.len();
-    io.set_pending_events(kept);
+    let cancelled = io.cancel_pending(own);
     if cancelled > 0 {
         host.log(
             "IO",

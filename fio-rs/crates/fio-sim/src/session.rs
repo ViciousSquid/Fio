@@ -649,11 +649,18 @@ impl PlaySession {
         gameplay.state.groups = groups;
         // `_init_parented_lights()`, `_init_parented_decals()`,
         // `light_path_runtime.start()`.
-        gameplay.state.parenting =
-            crate::parenting::Parenting::start(world, &gameplay.state.movers, &solver);
-        gameplay.state.light_paths = crate::light_paths::LightPaths::start(world, &index);
+        let state = &mut gameplay.state;
+        state.parenting =
+            crate::parenting::Parenting::start(world, &state.movers, &solver, &mut state.watch);
+        state.light_paths = crate::light_paths::LightPaths::start(world, &index);
+        for light in state.light_paths.lights() {
+            state.watch.add(crate::watch::TRAVELS, light);
+        }
         let mut assets = crate::assets::Assets::new(root).holding();
         gameplay.state.rotations = crate::model_rotate::Rotations::start(world, &mut assets);
+        for item in gameplay.state.rotations.items() {
+            gameplay.state.watch.add(crate::watch::TURNS, item.handle);
+        }
         // `logic_session`: after the movers, parented lights and light
         // paths, the sky cycle reads the lights' authored values and shows
         // its first moment (`sky_cycle_runtime.start()`).
@@ -1042,7 +1049,9 @@ impl PlaySession {
     /// are now. What was built at Play start is set aside and put back
     /// (Python builds it all again).
     pub fn toggle_model_collision(&mut self, world: &mut World) -> bool {
-        let carried = &mut self.gameplay.state.groups.models.items;
+        let models = &mut self.gameplay.state.groups.models;
+        models.all = true;
+        let carried = &mut models.items;
         let on = match self.models_off.take() {
             Some(off) => {
                 self.grid.swap_scenery(off.boxes);
@@ -1099,31 +1108,26 @@ impl PlaySession {
         };
         off.boxes.retain(|c| !proxies.contains(&c.handle));
         off.meshes.retain(|m| !proxies.contains(&m.source));
-        let mut models = crate::groups::CarriedModels {
-            items: std::mem::take(&mut off.carried),
-        };
+        let mut models = crate::groups::CarriedModels::default();
+        models.items = std::mem::take(&mut off.carried);
         models.forget(gone, &off.meshes, curves);
         off.carried = models.items;
     }
 
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
-    pub(crate) fn follow_models(&mut self, world: &World) {
+    pub(crate) fn follow_models(&mut self, world: &mut World) {
         let state = &mut self.gameplay.state;
         if state.groups.models.items.is_empty() {
+            state.rotations.nobody_follows();
             return;
         }
-        let rotations = &state.rotations;
+        state.watch.sync(world);
         state.groups.models.follow(
             &mut state.movers,
             world,
-            |t| {
-                rotations
-                    .items()
-                    .iter()
-                    .find(|r| r.handle == t)
-                    .map(|r| (r.motion.angle, r.axis))
-            },
+            &mut state.watch,
+            &mut state.rotations,
             &mut self.meshes,
             &mut self.grid,
             &mut self.players,
@@ -1852,7 +1856,7 @@ impl PlaySession {
             let (log, solver) = (&mut self.write_log, &self.solver);
             state
                 .parenting
-                .update_decals(world, log, &state.movers, solver);
+                .update_decals(world, log, &state.movers, solver, &mut state.watch);
         }
         // A rider turns with what turned under them (owner, 2026-12-16).
         for (i, (spin, p)) in spins.into_iter().zip(self.players.iter_mut()).enumerate() {
@@ -1885,6 +1889,13 @@ impl PlaySession {
         tally::stage("cutscene");
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
+        if self.cutscene.active() {
+            let state = &mut self.gameplay.state;
+            state.watch.sync(world);
+            let known = !self.write_log.has_pending();
+            let version = state.watch.nodes.wrapping_add(self.index.epoch);
+            self.cutscene.nodes = known.then_some(version);
+        }
         {
             let mut cx = crate::cutscene::Cx {
                 world,
