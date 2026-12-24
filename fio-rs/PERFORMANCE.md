@@ -794,10 +794,39 @@ workers. The AI runs every other tick; ms a tick:
 | spread | 0.029 → 0.021 | 0.068 → 0.058 | 0.14 → 0.13 | 0.17 → 0.14 |
 | office | 0.242 → 0.221 | 0.804 → 0.802 | 2.39 → 2.44 | 4.4 → 4.4 |
 
-One run each; runs differ by a tenth or so, and the worst tick by more. The
-battle's worst tick (hundreds of shots and deaths in one step) has not improved.
+One run each; runs differ by a tenth or so, and the worst tick by more. (The
+battle's worst tick is mended below.)
 "gathered" went from 0.010 to 0.0015 ms a tick in the battle, "monster physics"
 from 0.105 to 0.058 in the office (both against `535fc60`).
+
+### Monsters ticked on their own (2026-12-24)
+
+The same method; before is `40d5ab6`, which has not the standing table, and in the
+middle, where given, `afcf2ab`, which has it. One run each, one worker. Hashes are
+the same as `40d5ab6`'s in all eleven scenes on 1 and 4 workers, and with the
+disk in `spread` and `office`. The last five scenes are `monster_scale`'s of
+monsters that are not in the batch; ms a tick:
+
+| Scene | AI, mean | Logic, mean | Worst tick |
+|---|---|---|---|
+| battle | 0.324 → 0.225 → 0.243 | 0.01 → 0.02 | 4.9 → 6.0 → 4.0 |
+| horde | 0.115 → 0.062 → 0.064 | 0.01 | 2.4 → 1.2 → 1.1 |
+| maze | 0.165 → 0.126 → 0.126 | 0.01 | 0.89 → 0.67 → 0.58 |
+| asleep | 0.015 → 0.001 → 0.001 | 0.002 | 0.08 → 0.04 → 0.05 |
+| spread | 0.034 → 0.021 → 0.024 | 0.01 | 0.33 → 0.17 → 0.34 |
+| office | 0.241 → 0.218 → 0.175 | 0.41 → 0.35 → 0.38 | 4.4 → 4.4 → 4.0 |
+| patrol (nobody hostile) | 0.306 → 0.256 → 0.133 | 0.01 | 2.4 → 2.3 → 0.95 |
+| told (to walk somewhere) | 0.244 → 0.217 → 0.128 | 0.01 | 0.68 → 0.94 → 0.36 |
+| supplies (few shots, pickups) | 4.28 → 0.58 → 0.43 | 0.93 → 0.82 → 0.13 | 22.8 → 6.0 → 5.4 |
+| arms (weapons, keys) | 3.91 → 0.40 → 0.32 | 0.84 → 0.68 → 0.09 | 23.7 → 8.0 → 7.3 |
+| named (told whom to fight) | 0.470 → 0.371 → 0.163 | 0.01 | 1.5 → 1.3 → 0.73 |
+
+**The battle's worst tick** is number 88: they all fire in one step, every 90
+ticks, 761 shots and 449 deaths. The standing table had made it half a millisecond
+dearer (five runs each, the middle: 4.8 before it, 5.3 with it) though it took
+fewer instructions: each death opened the state of everyone in sight to pass over
+those who had an enemy already. The step's own pass knows that of its rows
+(`MonsterAi::sees`): 3.9 ms, against 5.0 run beside it.
 
 ## Tried and dropped
 

@@ -557,7 +557,8 @@ nothing in play. What does differ from going over all of them each step:
   after its time to, where it could miss it.
 * In the tick in which a monster comes or goes, who is near a shot or a death is
   asked of where the monsters are then, not where the last step left them.
-* `drops_items` counts from when it is set. It was read once a session.
+* `drops_items`, and what kinds of pickup it takes, count from when they are
+  set. They were read once a session.
 * Debug Tables' MonsterTable has the parked monsters' rows too, as Python's
   does. A row at rest shows what its last step made of it.
 
