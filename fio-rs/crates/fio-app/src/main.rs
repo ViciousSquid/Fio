@@ -336,6 +336,10 @@ pub(crate) struct App {
     /// A Big World map streamed round the 3D view's camera while it is
     /// edited (View > Camera > Editor > Streaming).
     pub(crate) editor_stream: fio_sim::streaming::editor::EditorStream,
+    /// The map open has more to load once it is on the screen
+    /// ([`App::load_rest`]), and since when that has been loading.
+    pub(crate) rest_waits: bool,
+    pub(crate) rest_since: Option<Instant>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
     /// The start in greys, Play alone in colour.
@@ -904,6 +908,7 @@ impl App {
                 self.stores = Default::default();
             }
             let stores = self.next_stores.take();
+            self.rest_for_play();
             // Play streams the world itself, from all of it.
             self.editor_stream.stop(&mut self.ed.world);
             self.session = PlaySession::start_with_stores(
@@ -1491,6 +1496,10 @@ impl App {
                 // The keyboard was the splash's.
                 window.focus_window();
             }
+            if self.splash.is_none() && self.loading.is_none() {
+                self.load_rest();
+            }
+            self.rest_has_come();
             if last {
                 capture = self.render_home();
             }
@@ -2092,13 +2101,12 @@ fn report(s: &PlaySession, label: &str) {
 /// its angle (what Play will show first); else framing the whole world.
 /// Settings' "Place camera at PlayerStart" off (`at_start`): above and
 /// behind the start instead, looking down at it.
-pub(crate) fn start_camera(ed: &Editor, scene: &Scene, at_start: bool) -> (Camera, f32) {
+pub(crate) fn start_camera(ed: &Editor, at_start: bool) -> Camera {
     // As Python's open_level (place_camera_at_player_start, on by
     // default): exactly at the start, facing the way the player spawns
     // (yaw = angle - 180), level; with no start, (0, 150, 400) facing -Z,
     // 20 degrees down.
-    let (_, speed) = frame_camera(scene);
-    let cam = match fio_sim::session::pick_start(&ed.world) {
+    match fio_sim::session::pick_start(&ed.world) {
         Some(st) if !at_start => Camera {
             pos: [
                 st.pos[0] as f32,
@@ -2130,8 +2138,7 @@ pub(crate) fn start_camera(ed: &Editor, scene: &Scene, at_start: bool) -> (Camer
             view: None,
             clip: None,
         },
-    };
-    (cam, speed)
+    }
 }
 
 /// A free-fly camera framing the editor's world.
@@ -2252,6 +2259,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         inspectors: Default::default(),
         big_world: None,
         editor_stream: Default::default(),
+        rest_waits: false,
+        rest_since: None,
         splash: None,
         grey: Default::default(),
         sysmon: Default::default(),
@@ -2530,13 +2539,36 @@ fn main() {
         eprintln!("fio-app: {e:?}");
         std::process::exit(1)
     });
-    // The map's model collision, read ahead in the background
-    // (`warm_level_collision`), unless a scripted run measures the machine.
-    if bench.is_none() && suite_out.is_none() {
-        fio_sim::model_cache::warm(
-            root.clone(),
-            fio_sim::model_cache::Want::of_world(&ed.world),
-        );
+    let ini = fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&root));
+    let prefs = fio_app::prefs::Prefs::load(&ini);
+    let mut cam = start_camera(&ed, prefs.camera_at_start);
+    if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
+        cam.pos = [n[0], n[1], n[2]];
+        cam.yaw = n[3].to_radians();
+        cam.pitch = n[4].to_radians();
+    }
+    let eye = cam.pos.map(f64::from);
+    // A person looks at the map from where the camera is: a Big World map is
+    // streamed round it from the start (and is no scene of the whole first),
+    // and what it shows now is loaded before what it does not. The map's
+    // model collision is read in the background when it is on the screen
+    // (`App::load_rest`).
+    let mut editor_stream = fio_sim::streaming::editor::EditorStream::default();
+    let mut screens = None;
+    if scripted {
+        // (Not where a script measures the machine.)
+        if bench.is_none() && suite_out.is_none() {
+            fio_sim::model_cache::warm(
+                root.clone(),
+                fio_sim::model_cache::Want::of_world(&ed.world),
+            );
+        }
+    } else {
+        editor_stream.frame(&mut ed.world, &fio_geometry::GeoCache::new(), eye);
+        // The GUI screens of the models shown, which mean reading them.
+        let t = &ed.world.things;
+        let shown = (0..t.len()).filter(|&r| !t.hidden(r));
+        screens = loading::warm_screens(&root, shown.map(|r| &t.props[r]));
     }
     stage(
         40,
@@ -2556,34 +2588,25 @@ fn main() {
     scene.terrain.wait = max_frames.is_some() || bench.is_some() || suite_out.is_some();
     // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
     scene.sky.panoramas.set_root(&root);
-    scene.sky.cube_size = fio_app::sky::read_cube_size(&fio_app::settings::read_ini(
-        &fio_app::settings::Settings::default_path(&root),
-    ));
+    scene.sky.cube_size = fio_app::sky::read_cube_size(&ini);
+    scene.looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
+    if !scripted {
+        scene.set_editing(true);
+        scene.ask(&ed.world, eye);
+    }
     scene.sync(&mut ed.world, &ed.selection);
-    let ini = fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&root));
-    if !scripted && fio_app::prefs::Prefs::load(&ini).preload_assets {
-        // Every picture and model the map uses, and the players', is here
-        // before the window opens.
-        stage(50, "Finding its pictures and models");
-        scene.looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
-        scene.precache(&ed.world);
-        let began = Instant::now();
-        let mut bar = 50.0f32;
-        loop {
-            // (A model that has come asks for its pictures here.)
-            scene.sync_entities(&ed.world, None, [0.0; 3]);
-            if let Some(t) = scene.textures.as_mut() {
-                t.poll();
-            }
-            let Some((what, part)) = scene.waiting().filter(|_| began.elapsed().as_secs() < 60)
-            else {
-                break;
-            };
-            // (A model's own pictures start another count: the bar never goes back.)
-            bar = bar.max(50.0 + 35.0 * part);
-            stage(bar as u32, &what);
-            std::thread::sleep(std::time::Duration::from_millis(15));
+    if !scripted && prefs.preload_assets {
+        // Every picture and model the map shows is here before the window
+        // opens; all of them, where it is played at once.
+        if play || kiosk {
+            scene.load_rest(&ed.world, true);
         }
+        let say = |what: &str, part: f32| stage(50 + (24.0 * part) as u32, what);
+        scene.wait_for_loads(&ed.world, eye, loading::LONGEST, say);
+    }
+    // (Quicker than the first frame would read them, one by one.)
+    if let Some(s) = screens {
+        let _ = s.join();
     }
     // Textures decode in the background; a scripted run (--frames, --bench)
     // waits for them so it draws the same frame every time.
@@ -2678,12 +2701,7 @@ fn main() {
     }
     let mut settings =
         fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
-    let (mut cam, fly_speed) = start_camera(&ed, &scene, settings.prefs.camera_at_start);
-    if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
-        cam.pos = [n[0], n[1], n[2]];
-        cam.yaw = n[3].to_radians();
-        cam.pitch = n[4].to_radians();
-    }
+    let (_, fly_speed) = frame_camera(&scene);
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
     egui_ctx.set_theme(egui::ThemePreference::Dark);
@@ -2793,7 +2811,9 @@ fn main() {
         ai_debug: Default::default(),
         inspectors: Default::default(),
         big_world: None,
-        editor_stream: Default::default(),
+        editor_stream,
+        rest_waits: !scripted,
+        rest_since: None,
         splash,
         grey: Default::default(),
         sysmon,
@@ -2833,7 +2853,7 @@ fn main() {
     app.nav_map_changed();
     app.read_autosave_settings();
     // What the map names and the project lacks, told in the console.
-    if app.opts.bench.is_none() && app.suite.is_none() {
+    if scripted && app.opts.bench.is_none() && app.suite.is_none() {
         app.scan_missing_files();
     }
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).

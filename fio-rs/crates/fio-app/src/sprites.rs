@@ -749,7 +749,9 @@ impl Sprites {
         if named.is_empty() {
             return;
         }
-        textures.preload_paths(named.iter().map(String::as_str));
+        // (Nobody walks while a map opens.)
+        let now = !textures.shown_first;
+        textures.preload_paths_some_now(named.iter().map(String::as_str), |_| now);
         for walk in &mut self.walk_by_recipe {
             if let Walk::Named(paths) = walk {
                 let ids = paths.each_ref().map(|p| textures.lookup_path(p));
@@ -1107,7 +1109,8 @@ impl Sprites {
                 paths.extend(body_images(look, pose));
             }
         }
-        t.preload_paths(paths.iter().map(String::as_str));
+        let now = !t.shown_first;
+        t.preload_paths_some_now(paths.iter().map(String::as_str), |_| now);
         let text = |p: &fio_json::Map, k: &str| p.get(k).map(fio_logic::pystr::py_str).unwrap_or_default();
         let words = ["monster_type", "variant", "helmet", "custom_idle", "custom_shoot", "custom_dead"];
         let mut kinds = std::collections::BTreeMap::new();
@@ -1134,7 +1137,7 @@ impl Sprites {
                 paths.extend(found.into_iter().chain(walk.into_iter().flatten()));
             }
         }
-        t.preload_paths(paths.iter().map(String::as_str));
+        t.preload_paths_some_now(paths.iter().map(String::as_str), |_| now);
     }
 
     /// The image each recipe not resolved yet tries first: decoded together
@@ -1148,6 +1151,21 @@ impl Sprites {
             .iter()
             .filter_map(|recipe| first_image(recipe))
             .collect()
+    }
+
+    /// Of [`Self::pending_images`], those of the rows that are shown.
+    pub fn shown_images(table: &EntityTable) -> std::collections::HashSet<String> {
+        let mut seen = vec![false; table.sprite_recipes().len()];
+        for row in table.visible_slots().filter(|&row| !table.hidden(row)) {
+            let views = table.sprite_directions(row).unwrap_or_default();
+            for id in views.into_iter().chain([table.sprite_key(row)]) {
+                if let Some(s) = seen.get_mut(id as usize) {
+                    *s = true;
+                }
+            }
+        }
+        let shown = table.sprite_recipes().iter().zip(seen).filter(|(_, s)| *s);
+        shown.filter_map(|(recipe, _)| first_image(recipe)).collect()
     }
 
     /// `_resolve_pickup` for the sprite rows: each Prop's icon, whether it

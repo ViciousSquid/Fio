@@ -69,20 +69,32 @@ pub(crate) struct Loading {
 /// A map read sooner than this shows no panel: it would only flash.
 const PATIENCE: Duration = Duration::from_millis(150);
 /// What is still loading after this is not waited for.
-const LONGEST: Duration = Duration::from_secs(60);
+pub(crate) const LONGEST: Duration = Duration::from_secs(60);
 /// Between two pictures of the panel.
 const BEAT: Duration = Duration::from_millis(33);
 
 fn read(source: &Source, root: &Path, say: impl Fn(String)) -> Read {
     let ed = read_map(source, root, &say)?;
-    // The models' GUI screens, which mean reading every model.
-    let props = ed.world.things.props.iter();
-    let models = props.clone().filter(|p| p.contains_key("model_path")).count();
-    if models > 0 {
-        say(format!("Reading the screens of {models} models"));
+    // The models' GUI screens, which mean reading the models: of a Big World
+    // map those round the start, where it will be seen from.
+    let things = &ed.world.things;
+    let near = fio_sim::streaming::resident_rows(&ed.world, &fio_geometry::GeoCache::new());
+    let rows = near.map_or_else(|| (0..things.len()).collect(), |(_, rows)| rows);
+    let props = || rows.iter().map(|&r| &things.props[r]).filter(|p| p.contains_key("model_path"));
+    if props().next().is_some() {
+        say(format!("Reading the screens of {} models", props().count()));
     }
-    fio_sim::gui_models::warm(root, props.filter(|p| p.contains_key("model_path")).map(|p| fio_sim::gui_models::model_path_of(p)));
+    fio_sim::gui_models::warm(root, props().map(fio_sim::gui_models::model_path_of));
     Ok(ed)
+}
+
+/// Read the GUI screens of the models `props` name, on a thread of its own.
+pub(crate) fn warm_screens<'a>(root: &Path, props: impl Iterator<Item = &'a fio_json::Map>) -> Option<std::thread::JoinHandle<()>> {
+    let props = props.filter(|p| p.contains_key("model_path"));
+    let models: std::collections::BTreeSet<String> = props.map(fio_sim::gui_models::model_path_of).collect();
+    let root = root.to_path_buf();
+    let read = move || fio_par::background(|| fio_sim::gui_models::warm(&root, models));
+    std::thread::Builder::new().name("fio-screens".into()).spawn(read).ok()
 }
 
 fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
@@ -125,6 +137,63 @@ fn said(e: &fio_editor::EditorError) -> String {
 }
 
 impl App {
+    /// Whether what a map shows is loaded first and the rest once it is on
+    /// the screen: not where nobody looks (a test, a script), which has
+    /// everything at once, in one order.
+    pub(crate) fn waits_for_loads(&self) -> bool {
+        (self.window.is_some() || self.splash.is_some()) && self.opts.max_frames.is_none()
+    }
+
+    /// A map opened before there is a window (Fio was given it) is waited for
+    /// on the splash.
+    pub(crate) fn wait_behind_splash(&mut self) {
+        if let Some(s) = self.splash.as_mut().filter(|_| self.window.is_none()) {
+            let eye = self.cam.pos.map(f64::from);
+            self.scene.wait_for_loads(&self.ed.world, eye, LONGEST, |what, _| s.progress(75, what));
+        }
+    }
+
+    /// The map's model collision, read ahead in the background
+    /// (`warm_level_collision`): F5 finds it read.
+    pub(crate) fn warm_collision(&self) {
+        fio_sim::model_cache::warm(self.root.clone(), fio_sim::model_cache::Want::of_world(&self.ed.world));
+    }
+
+    /// The map is on the screen: load what nothing on it needed. The pictures
+    /// and models of what is far away, those Play wants at any moment, the
+    /// screens and collision of the models; and look for missing files.
+    pub(crate) fn load_rest(&mut self) {
+        if !std::mem::take(&mut self.rest_waits) {
+            return;
+        }
+        self.rest_since = Some(Instant::now());
+        self.scene.load_rest(&self.ed.world, self.ui.settings.prefs.preload_assets);
+        warm_screens(&self.root, self.ed.world.things.props.iter());
+        self.warm_collision();
+        self.scan_missing_files();
+    }
+
+    /// Note when the last of it has come.
+    pub(crate) fn rest_has_come(&mut self) {
+        if let Some(since) = self.rest_since.filter(|_| !self.scene.arriving()) {
+            self.rest_since = None;
+            crate::splash::all_here(since);
+        }
+    }
+
+    /// Play starts: what was left for later is wanted now. Whoever is so
+    /// quick waits for it as they would have for the map, under the same
+    /// panel, and Play stands still meanwhile.
+    pub(crate) fn rest_for_play(&mut self) {
+        self.load_rest();
+        let waits = self.rest_since.is_some() && self.loading.is_none() && self.ui.settings.prefs.preload_assets;
+        if waits && self.scene.waiting().is_some() {
+            let stage = Arc::new(Mutex::new("Loading".to_string()));
+            let name = self.ed.path.as_deref().and_then(Path::file_name).map_or("the map".into(), |n| n.to_string_lossy().into_owned());
+            self.loading = Some(Loading { name, stage, since: Instant::now(), rx: channel().1, read: None, what: None });
+        }
+    }
+
     /// `[Appearance]`: what each player looks like.
     pub(crate) fn player_looks(&self) -> [fio_app::monster_looks::Look; 2] {
         let text = self.ui.settings.read_text();

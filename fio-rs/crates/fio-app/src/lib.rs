@@ -83,6 +83,7 @@ pub mod procedural;
 pub mod preview;
 pub mod props;
 pub mod renderers;
+pub mod resample;
 pub mod scene;
 pub mod see_through;
 pub mod settings;

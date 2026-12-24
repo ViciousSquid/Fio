@@ -17,10 +17,17 @@ use winit::window::{Window, WindowId, WindowLevel};
 const BAR: u32 = 4;
 const TEXT: u32 = 22;
 
+/// Between two drawings of one stage: a count that runs is read well enough
+/// so, and the thread that draws it has the loading to do.
+const BEAT: Duration = Duration::from_millis(66);
+
 struct Picture {
     size: [u32; 2],
     rgba: Vec<u8>,
     font: Option<FontVec>,
+    /// The picture's own rows as the window shows them, at the size they were
+    /// made for: made once, for only the bar and its text ever change.
+    shown: ([u32; 2], Vec<u32>),
 }
 
 type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
@@ -30,6 +37,9 @@ pub struct Splash {
     surface: Surface,
     picture: Picture,
     times: Option<Times>,
+    /// The furthest the bar has been, and what was drawn last and when.
+    percent: u32,
+    drawn: Option<(String, Instant)>,
 }
 
 /// With `FIO_LOAD_TIMES` set: how long each stage took, printed as the next
@@ -77,11 +87,7 @@ impl Times {
     }
 
     fn next(&mut self, stage: &str) {
-        let stage = stage
-            .split(|c: char| c.is_ascii_digit())
-            .next()
-            .unwrap_or("")
-            .trim_end();
+        let stage = stage_of(stage);
         if stage != self.stage {
             let now = Self::now();
             Self::line(&self.stage, self.began, now);
@@ -95,6 +101,21 @@ impl Drop for Times {
         self.next("");
         Self::line("all of it, to the first picture", self.start, Self::now());
     }
+}
+
+/// With `FIO_LOAD_TIMES` set: how long after the first picture the last of
+/// what was left for later had come.
+pub fn all_here(since: Instant) {
+    if std::env::var_os("FIO_LOAD_TIMES").is_some() {
+        let now = Times::now();
+        Times::line("the rest, after the first picture", (since, now.1), now);
+    }
+}
+
+/// A stage without its counts.
+fn stage_of(text: &str) -> &str {
+    let end = text.find(|c: char| c.is_ascii_digit());
+    text[..end.unwrap_or(text.len())].trim_end()
 }
 
 /// Opens the window, and is done once it has been drawn.
@@ -135,6 +156,8 @@ impl Opening {
             surface,
             picture,
             times: Times::new(),
+            percent: 0,
+            drawn: None,
         })
     }
 }
@@ -175,6 +198,7 @@ impl Splash {
             size: [image.width(), image.height()],
             rgba: image.into_raw(),
             font: font.and_then(|b| FontVec::try_from_vec(b).ok()),
+            shown: Default::default(),
         };
         let until = Instant::now() + Duration::from_millis(250);
         let mut opening = Opening {
@@ -186,11 +210,21 @@ impl Splash {
         opening.splash
     }
 
-    /// `set_progress(value, message)`: drawn at once.
+    /// `set_progress(value, message)`: a new stage is drawn at once, a count
+    /// within one every [`BEAT`]. The bar never goes back.
     pub fn progress(&mut self, percent: u32, stage: &str) {
         if let Some(t) = &mut self.times {
             t.next(stage);
         }
+        self.percent = self.percent.max(percent);
+        let percent = self.percent;
+        let soon = |(last, at): &(String, Instant)| {
+            stage_of(last) == stage_of(stage) && at.elapsed() < BEAT
+        };
+        if self.drawn.as_ref().is_some_and(soon) {
+            return;
+        }
+        self.drawn = Some((stage.to_string(), Instant::now()));
         let size = self.window.inner_size();
         let (Some(w), Some(h)) = (size.width.try_into().ok(), size.height.try_into().ok()) else {
             return;
@@ -210,7 +244,7 @@ impl Splash {
 
 impl Picture {
     /// Everything, into `out` (0RGB) of `size` pixels.
-    fn draw(&self, out: &mut [u32], size: [u32; 2], percent: u32, text: &str) {
+    fn draw(&mut self, out: &mut [u32], size: [u32; 2], percent: u32, text: &str) {
         let k = size[0] as f32 / self.size[0] as f32;
         let ground = [0x2b, 0x2b, 0x2bu8];
         let pack = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
@@ -221,14 +255,25 @@ impl Picture {
         let tall = (self.size[1] as f32 * k) as u32;
         let bar = tall + (BAR as f32 * k) as u32;
         let done = size[0] * percent.min(100) / 100;
-        for (i, px) in out.iter_mut().enumerate() {
-            let (x, y) = (i as u32 % size[0], i as u32 / size[0]);
-            *px = pack(if y < tall {
+        let above = (tall.min(size[1]) * size[0]) as usize;
+        if self.shown.0 != size {
+            let pixel = |i: usize| {
+                let (x, y) = (i as u32 % size[0], i as u32 / size[0]);
                 let at = |v: u32, n: u32| ((v as f32 / k) as u32).min(n - 1);
                 let j = 4 * (at(y, self.size[1]) * self.size[0] + at(x, self.size[0])) as usize;
                 let c = &self.rgba[j..j + 4];
-                mix(ground, [c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
-            } else if y < bar && x < done {
+                pack(mix(
+                    ground,
+                    [c[0], c[1], c[2]],
+                    f32::from(c[3]) / 255.0,
+                ))
+            };
+            self.shown = (size, (0..above).map(pixel).collect());
+        }
+        out[..above].copy_from_slice(&self.shown.1);
+        for (i, px) in out.iter_mut().enumerate().skip(above) {
+            let (x, y) = (i as u32 % size[0], i as u32 / size[0]);
+            *px = pack(if y < bar && x < done {
                 [0xf0, 0x80, 0x00]
             } else if y < bar {
                 [0x3c, 0x3f, 0x41]
@@ -281,14 +326,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_count_is_no_new_stage() {
+        assert_eq!(stage_of("Loading pictures 3 of 7: a.png"), "Loading pictures");
+        assert_eq!(stage_of("Loading models 3 of 7"), "Loading models");
+        assert_eq!(stage_of("Starting the renderer"), "Starting the renderer");
+    }
+
+    #[test]
     fn the_bar_fills_under_the_picture() {
-        let p = Picture {
+        let mut p = Picture {
             size: [100, 20],
             rgba: vec![255; 100 * 20 * 4],
             font: None,
+            shown: Default::default(),
         };
         let size = [200, 92];
         let mut out = vec![0; 200 * 92];
+        p.draw(&mut out, [100, 92], 25, "");
+        // (Another size, then twice the same: the picture is kept.)
+        p.draw(&mut out, size, 75, "");
         p.draw(&mut out, size, 25, "");
         let at = |x: usize, y: usize| out[y * 200 + x];
         assert_eq!(

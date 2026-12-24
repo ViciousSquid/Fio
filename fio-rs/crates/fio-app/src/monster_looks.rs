@@ -86,16 +86,9 @@ fn of(path: &str) -> Parts {
     Parts { body, head: Some((head, up)) }
 }
 
-/// The picture, as a file's bytes: `head` over the body's top rows (all of
-/// it, when it is as tall), and the cloth keyed.
-pub fn make(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<Vec<u8>> {
-    let img = compose(body, head, colour)?;
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Bmp).ok()?;
-    Some(out.into_inner())
-}
-
-fn compose(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<RgbaImage> {
+/// The picture: `head` over the body's top rows (all of it, when it is as
+/// tall), and the cloth keyed.
+pub fn compose(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<RgbaImage> {
     let mut img = fio_sim::pictures::load(body).ok()?.into_rgba8();
     if let Some((head, up)) = head {
         let head = fio_sim::pictures::load(head).ok()?.into_rgba8();
@@ -333,8 +326,7 @@ mod tests {
         };
         let body = png(2, 8, &|_| [200, 200, 200, 254]);
         let head = png(2, 4, &|y| [90, 60, 80, if y == 3 { 254 } else { 255 }]);
-        let made = make(&body, Some((&head, 1)), true).unwrap();
-        let made = fio_sim::pictures::load(&made).unwrap().into_rgba8();
+        let made = compose(&body, Some((&head, 1)), true).unwrap();
         let at = |y| made.get_pixel(0, y).0;
         assert_eq!(at(0), [90, 80, 80, 255]); // not cloth: no magenta left in it
         assert_eq!(at(2), [90, 0, 90, 255]);
