@@ -25,7 +25,7 @@ use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
 };
 
-use super::{Both, Build, EffectShare, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, EffectShare, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// A GPU buffer grown to fit, uploaded when its version moves.
 struct Rows {
@@ -764,7 +764,7 @@ impl ScenePass for Effects {
     /// The opaque depth for the decals, the fireballs' and the particles'
     /// soft edges (taken before the decals, as Python's
     /// `_capture_scene_depth`); the frame before the heat haze.
-    fn reads(&self, r: &mut Reads) {
+    fn reads(&self, r: &mut Reads, _sides: &Sides) {
         if self.explosions.count > 0 || self.particles.count > 0 {
             r.before(Stage::Decals, Read::DEPTH);
         }
@@ -779,7 +779,7 @@ impl ScenePass for Effects {
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         // Only what reads the frame uses the uniform and group 3.
         let mut r = Reads::default();
-        self.reads(&mut r);
+        self.reads(&mut r, &view.sides);
         if r == Reads::default() {
             return;
         }

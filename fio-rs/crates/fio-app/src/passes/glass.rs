@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Both, Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// Position, normal, `glass_color`, `glass_params` (opacity, distortion,
 /// refraction index, roughness, Fresnel).
@@ -31,6 +31,8 @@ pub struct Glass {
     buf: Option<wgpu::Buffer>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
+    /// All of them together (low corner, high corner).
+    bounds: ([f32; 3], [f32; 3]),
     /// The glass's version and `filtered_version` taken.
     seen: Option<(u64, u64)>,
     version: u64,
@@ -85,6 +87,7 @@ impl Glass {
             pipes: Both::new(pipes(b)),
             buf: None,
             panes: Vec::new(),
+            bounds: ([0.0; 3], [0.0; 3]),
             seen: None,
             version: 0,
             order: Default::default(),
@@ -113,6 +116,7 @@ impl ScenePass for Glass {
         self.version += 1;
         self.panes.clear();
         let mut data: Vec<f32> = Vec::new();
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let filtered = &s.scene.filtered;
         for p in s.scene.see_through.glass.values() {
             if filtered.contains(&ObjectRef::Brush(p.handle)) {
@@ -120,6 +124,10 @@ impl ScenePass for Glass {
             }
             let first = (data.len() / FLOATS) as u32;
             for v in &p.tris {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(v[k]);
+                    hi[k] = hi[k].max(v[k]);
+                }
                 data.extend_from_slice(v);
                 data.extend_from_slice(&p.colour);
                 data.extend_from_slice(&p.params[..5]);
@@ -127,6 +135,7 @@ impl ScenePass for Glass {
             self.panes
                 .push((p.centre, p.convex, first..(data.len() / FLOATS) as u32));
         }
+        self.bounds = (lo, hi);
         if data.is_empty() {
             self.buf = None;
             return;
@@ -162,8 +171,8 @@ impl ScenePass for Glass {
         &[Stage::Translucent]
     }
 
-    fn reads(&self, r: &mut Reads) {
-        if !self.panes.is_empty() {
+    fn reads(&self, r: &mut Reads, sides: &Sides) {
+        if !self.panes.is_empty() && sides.see(self.bounds.0, self.bounds.1) {
             r.before(Stage::Translucent, Read::COLOUR);
         }
     }

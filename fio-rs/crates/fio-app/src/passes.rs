@@ -151,10 +151,9 @@ pub fn wgsl_for(advanced: bool, wgsl: &str) -> String {
             "//#advanced" => marked = true,
             "//#both" => marked = false,
             _ if marked => {}
-            // To its own last line: the `}` it ends in, or that alone.
-            _ if within || own_entry(line) => {
-                within = !line.starts_with('}') && !line.ends_with('}')
-            }
+            // To its last line: the `}` alone, or the first if it is all there.
+            _ if within => within = line != "}",
+            _ if own_entry(line) => within = !line.ends_with('}'),
             _ => {
                 out.push_str(line);
                 out.push('\n');
@@ -479,6 +478,27 @@ pub struct Sync<'a> {
     pub uploaded: usize,
 }
 
+/// The four sides of what a view sees.
+pub struct Sides([[f32; 4]; 4]);
+
+impl Sides {
+    /// Of the view-projection matrix `vp`.
+    pub fn of(vp: &[f32; 16]) -> Sides {
+        let [a, b, c, d, ..] = fio_app::cull::planes_of(vp);
+        Sides([a, b, c, d])
+    }
+
+    /// Whether anything in the box may show, before the eye or behind it
+    /// (never no where something does).
+    pub fn see(&self, lo: [f32; 3], hi: [f32; 3]) -> bool {
+        self.0.iter().all(|p| {
+            let far = |k: usize| p[k] * if p[k] >= 0.0 { hi[k] } else { lo[k] };
+            let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            far(0) + far(1) + far(2) + p[3] >= -0.01 * len - 1e-4 * p[3].abs()
+        })
+    }
+}
+
 /// One view a pass draws into.
 #[allow(dead_code)] // `groups`: for the offscreen passes (shadows, portals).
 pub struct View<'a> {
@@ -493,6 +513,7 @@ pub struct View<'a> {
     /// The view is a reflection probe's: as in Play, of what stands still
     /// (no monster, effect or billboard).
     pub probe: bool,
+    pub sides: Sides,
     pub probes: &'a crate::probe_gfx::Probes,
     /// The target's size in pixels.
     pub size: [u32; 2],
@@ -575,8 +596,10 @@ pub trait ScenePass: Send {
 
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).
-    /// Asked once a drawn view, before `prepare`; nothing, the default.
-    fn reads(&self, _r: &mut Reads) {}
+    /// Asked once a drawn view, before `prepare`; nothing, the default. A
+    /// split or a copy is the whole frame's: what `sides` do not see at all
+    /// is not worth one.
+    fn reads(&self, _r: &mut Reads, _sides: &Sides) {}
 
     /// Work outside the view's pass, before `stage` (where [`reads`] asked
     /// for a hook), with the depth drawn so far readable through
@@ -622,9 +645,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
     let fx = std::sync::Arc::new(std::sync::Mutex::new(EffectShare::default()));
     let mut all: Vec<Box<dyn ScenePass>> = Vec::new();
-    if b.card.ground {
-        all.push(Box::new(terrain::Terrain::new(b)));
-    }
+    all.push(Box::new(terrain::Terrain::new(b)));
     all.push(Box::new(models::Models::new(b)));
     all.push(Box::new(placed_decals::PlacedDecals::new(b)));
     if b.card.effects {
@@ -636,9 +657,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     all.push(Box::new(shapes::Wire::new(b)));
     // The volumes of one stage before the water, as Python draws them.
     all.push(Box::new(shapes::Tools::new(b)));
-    if b.card.ground {
-        all.push(Box::new(water::Water::new(b, sky, fx)));
-    }
+    all.push(Box::new(water::Water::new(b, sky, fx)));
     all.push(Box::new(glass::Glass::new(b)));
     if b.card.fog {
         all.push(Box::new(fog_volumes::FogVolumes::new(b)));
@@ -773,6 +792,38 @@ mod tests {
             &[],
         );
         assert_eq!(p.counts(), (4, 2));
+    }
+
+    /// What is beside the view or behind the eye is not seen; what is in it,
+    /// about the eye or past every side is.
+    #[test]
+    fn sides_see_what_may_show() {
+        let cam = Camera {
+            pos: [100.0, 50.0, 0.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            fov_y: 90.0,
+            near: 0.1,
+            view: None,
+            clip: None,
+        };
+        let sides = Sides::of(&cam.view_proj(1.5, 1000.0));
+        let see = |c: [f32; 3], h: f32| sides.see(c.map(|v| v - h), c.map(|v| v + h));
+        assert!(see([300.0, 50.0, 0.0], 10.0) && see([100.0, 50.0, 0.0], 10.0));
+        assert!(see([300.0, 50.0, 320.0], 40.0), "over the edge");
+        assert!(see([0.0, 0.0, 0.0], 5000.0), "all about");
+        assert!(!see([-200.0, 50.0, 0.0], 10.0), "behind");
+        assert!(!see([300.0, 50.0, 400.0], 40.0) && !see([300.0, 500.0, 0.0], 40.0));
+    }
+
+    /// Classic's WGSL is without Advanced's entry points and marked lines.
+    #[test]
+    fn classic_is_given_nothing_of_advanced() {
+        let wgsl = "fn a() {}\n@fragment fn b_fs() -> f32 {\n    x\n}\n@fragment fn b_fs_hd() -> f32 {\n    if (p) { y }\n    y\n}\n\
+                    @fragment fn c_hd_blend() { z }\n//#advanced\nvar sun: f32;\n//#both\nfn d() {}\n";
+        assert_eq!(wgsl_for(true, wgsl), wgsl);
+        let classic = "fn a() {}\n@fragment fn b_fs() -> f32 {\n    x\n}\nfn d() {}\n";
+        assert_eq!(wgsl_for(false, wgsl), classic);
     }
 
     #[test]

@@ -42,6 +42,8 @@ pub struct Probes {
     pub version: u64,
     /// Whether the world can be drawn as it is meant to look.
     pub ready: bool,
+    /// Whether anything shows them: they are taken only then.
+    pub wanted: bool,
     seen: Option<(bool, u64)>,
     gpu: Option<Pipes>,
 }
@@ -95,12 +97,12 @@ impl Probes {
 
     /// The probe to take a picture from next, if it can be taken now.
     pub fn next(&self) -> Option<usize> {
-        self.held.iter().position(|h| !h.taken).filter(|_| self.ready)
+        self.held.iter().position(|h| !h.taken).filter(|_| self.ready && self.wanted)
     }
 
     /// Whether a picture is still to be taken.
     pub fn waiting(&self) -> bool {
-        self.held.iter().any(|h| !h.taken)
+        self.wanted && self.held.iter().any(|h| !h.taken)
     }
 
     /// Advanced's: the one nearest `eye`, once it has its picture.

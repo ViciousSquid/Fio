@@ -94,7 +94,9 @@ impl App {
     /// when Fio starts, with Classic. The world, the editor and Play are not
     /// touched.
     pub(crate) fn graphics_again(&mut self, why: &str) {
-        let Some(window) = self.window.clone() else { return };
+        let Some(window) = self.window.clone() else {
+            return;
+        };
         let had = self.renderer;
         self.graphics_lost += 1;
         if self.graphics_lost > TRIES {
@@ -182,7 +184,9 @@ impl App {
         eprintln!("fio-app: {why}");
         self.gfx = None;
         self.keep_unsaved_work();
-        self.ended = Some(format!("{why}\n\nFio cannot go on without graphics. Press a key to close it."));
+        self.ended = Some(format!(
+            "{why}\n\nFio cannot go on without graphics. Press a key to close it."
+        ));
     }
 
     /// Fio has ended with a message: it stays till a key or a click.

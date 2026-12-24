@@ -248,7 +248,9 @@ impl Gfx {
         let advanced = r == Renderer::Advanced;
         // (After a trouble all that follows is noted: `Trouble::note`.)
         let lost = self.trouble.any.load(Ordering::Acquire);
-        self.trouble.advanced.store(advanced || lost, Ordering::Release);
+        self.trouble
+            .advanced
+            .store(advanced || lost, Ordering::Release);
         if self.renderer != r {
             self.renderer = r;
             // Each renderer's own anisotropy (Classic 2x..4x, Advanced 8x..16x).
@@ -299,7 +301,9 @@ impl Gfx {
         self.show(Renderer::Classic);
         self.let_go();
         // (What a card lacks is said as a whole sentence already.)
-        let here = fio_app::renderers::advanced_here().err();
+        let here = self
+            .advanced_unmet()
+            .map(|why| fio_app::renderers::not_here(&why));
         self.news = Some(Err(here.unwrap_or_else(|| {
             format!("The Advanced renderer could not be started: {why}. Classic is used.")
         })));
@@ -319,9 +323,16 @@ impl Gfx {
         (self.hd_sky, self.env_scene_seen) = (Default::default(), None);
     }
 
+    /// What of Advanced's needs this card does not meet.
+    fn advanced_unmet(&self) -> Option<String> {
+        fio_app::card::advanced_unmet(&self.adapter, &self.device.limits())
+    }
+
     /// Make all of it but the pipelines, and have threads make those.
     fn make_advanced(&mut self) -> Result<(), String> {
-        fio_app::renderers::advanced_here()?;
+        if let Some(why) = self.advanced_unmet() {
+            return Err(why);
+        }
         let began = std::time::Instant::now();
         let device = self.device.clone();
         let made = crate::later::asked(&device, || {
@@ -329,8 +340,15 @@ impl Gfx {
             self.advanced = Some(Box::new(a));
             // Room for the frames of the views as they are now.
             let post = &self.advanced.as_ref().expect("just made").post;
-            for (slot, t) in self.targets.iter_mut().enumerate().filter(|(i, _)| is_3d(*i)) {
-                let Some(t) = t.as_mut().filter(|t| t.size != [1, 1]) else { continue };
+            for (slot, t) in self
+                .targets
+                .iter_mut()
+                .enumerate()
+                .filter(|(i, _)| is_3d(*i))
+            {
+                let Some(t) = t.as_mut().filter(|t| t.size != [1, 1]) else {
+                    continue;
+                };
                 if let (Some(depth), true) = (&t.depth, slot == 0) {
                     t.hd = Some(post.target(&device, t.size, depth));
                 }
@@ -348,7 +366,10 @@ impl Gfx {
 
     fn build_advanced(&mut self) -> Advanced {
         let later = crate::later::Device::checked(&self.device);
-        let prelude = shader_3d(self.device.features().contains(wgpu::Features::SUBGROUP), true);
+        let prelude = shader_3d(
+            self.device.features().contains(wgpu::Features::SUBGROUP),
+            true,
+        );
         let light_layout = light_layout(&self.device, true);
         let (view_layout, tex_layout) = (self.view_layout.clone(), self.tex_layout.clone());
         let queue = self.queue.clone();
@@ -371,7 +392,10 @@ impl Gfx {
         materials.set_lod_bias(self.hd_set.lod_bias);
         materials.wait = self.hd_set.wait;
         let pipeline = world_pipe(&b, &shader, &[&materials.layout], false);
-        let lines = self.device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        let lines = self
+            .device
+            .features()
+            .contains(wgpu::Features::POLYGON_MODE_LINE);
         let line_pipe = lines.then(|| world_pipe(&b, &shader, &[], true));
         self.passes.iter_mut().for_each(|p| p.advanced(Some(&b)));
         self.gui.advanced(Some((&b, &shader)));
@@ -380,7 +404,13 @@ impl Gfx {
         let sun = crate::passes::sun_map::SunMap::new(&later, &self.queue);
         self.shadows.sun_map(Some(sun));
         let env = crate::hd_env::HdEnv::new(&later, &self.queue);
-        let post = crate::hd_post::Post::new(&later, HDR_FORMAT, SCENE_FORMAT, env.env_view.clone(), env.noise.clone());
+        let post = crate::hd_post::Post::new(
+            &later,
+            HDR_FORMAT,
+            SCENE_FORMAT,
+            env.env_view.clone(),
+            env.noise.clone(),
+        );
         let f = &self.frame_stand_in;
         let light_bind = light_bind_group(
             &self.device,
@@ -419,9 +449,15 @@ impl Gfx {
         let Some(a) = &self.advanced else { return };
         let mut made = Ok(());
         for slot in views.iter().map(ViewJob::slot).filter(|s| is_3d(*s)) {
-            let Some(t) = self.targets[slot].as_mut().filter(|t| t.hd.is_none()) else { continue };
-            let Some(depth) = t.depth.as_ref() else { continue };
-            made = crate::later::asked(&self.device, || t.hd = Some(a.post.target(&self.device, t.size, depth)));
+            let Some(t) = self.targets[slot].as_mut().filter(|t| t.hd.is_none()) else {
+                continue;
+            };
+            let Some(depth) = t.depth.as_ref() else {
+                continue;
+            };
+            made = crate::later::asked(&self.device, || {
+                t.hd = Some(a.post.target(&self.device, t.size, depth))
+            });
             if made.is_err() {
                 break;
             }
@@ -469,7 +505,12 @@ impl Gfx {
     /// still being made.
     pub fn materials_loading(&self) -> bool {
         let shown = self.renderer == Renderer::Advanced;
-        self.settling() || (shown && self.advanced.as_ref().is_some_and(|a| a.materials.loading()))
+        self.settling()
+            || (shown
+                && self
+                    .advanced
+                    .as_ref()
+                    .is_some_and(|a| a.materials.loading()))
     }
 }
 

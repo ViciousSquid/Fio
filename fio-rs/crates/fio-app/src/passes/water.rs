@@ -21,7 +21,7 @@ use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Both, Build, EffectShare, Read, Reads, ScenePass, SkyShare, Stage, Sync, View};
+use super::{Both, Build, EffectShare, Read, Reads, ScenePass, Sides, SkyShare, Stage, Sync, View};
 
 /// The surface grid's cells a side (`_create_water_surface_vao`).
 const GRID: u32 = 64;
@@ -1022,8 +1022,13 @@ impl ScenePass for Water {
 
     /// The frame behind it and its depth (`_capture_glass_scene`,
     /// `_capture_scene_depth`).
-    fn reads(&self, r: &mut Reads) {
-        if !self.waters.is_empty() {
+    fn reads(&self, r: &mut Reads, sides: &Sides) {
+        // (Its waves rise 30 units at most: `wave_height`.)
+        let (lo, hi) = (
+            self.bounds.0.map(|v| v - 32.0),
+            self.bounds.1.map(|v| v + 32.0),
+        );
+        if !self.waters.is_empty() && sides.see(lo, hi) {
             r.before(Stage::Blended, Read::COLOUR | Read::DEPTH);
         }
     }

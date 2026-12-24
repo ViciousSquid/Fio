@@ -26,7 +26,7 @@ use fio_app::fog_volume::{self as fog, NX, NY, NZ};
 use fio_app::see_through::Pane;
 use fio_world::ObjectRef;
 
-use super::{Both, Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// `_load_3d_texture`'s file and its side.
 const NOISE: &str = "assets/noise_3d.bin";
@@ -76,6 +76,8 @@ pub struct FogVolumes {
     table: Option<wgpu::Buffer>,
     verts: Option<wgpu::Buffer>,
     volumes: Vec<Volume>,
+    /// All of them together (low corner, high corner).
+    bounds: ([f32; 3], [f32; 3]),
     lit: BTreeMap<u32, Lit>,
     lights_seen: (u64, u64, u64),
     /// The fog's version and `filtered_version` taken.
@@ -321,6 +323,7 @@ impl FogVolumes {
             table: None,
             verts: None,
             volumes: Vec::new(),
+            bounds: ([0.0; 3], [0.0; 3]),
             lit: BTreeMap::new(),
             lights_seen: (0, 0, 0),
             seen: None,
@@ -334,6 +337,7 @@ impl FogVolumes {
     /// The volumes' vertices, their table and their bind groups.
     fn rebuild(&mut self, s: &mut Sync<'_>) {
         self.volumes.clear();
+        self.bounds = ([f32::MAX; 3], [f32::MIN; 3]);
         let filtered = &s.scene.filtered;
         let panes: Vec<(u32, &Pane)> = s
             .scene
@@ -420,6 +424,10 @@ impl FogVolumes {
                 entries: &entries,
             });
             let (lo, hi) = fog::world_box(p);
+            for k in 0..3 {
+                self.bounds.0[k] = self.bounds.0[k].min(lo[k]);
+                self.bounds.1[k] = self.bounds.1[k].max(hi[k]);
+            }
             let n = p.tris.len() as u32;
             self.volumes.push(Volume {
                 slot,
@@ -486,8 +494,8 @@ impl ScenePass for FogVolumes {
         &[Stage::Translucent]
     }
 
-    fn reads(&self, r: &mut Reads) {
-        if !self.volumes.is_empty() {
+    fn reads(&self, r: &mut Reads, sides: &Sides) {
+        if !self.volumes.is_empty() && sides.see(self.bounds.0, self.bounds.1) {
             r.before(Stage::Translucent, Read::DEPTH);
         }
     }

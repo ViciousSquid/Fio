@@ -80,9 +80,10 @@ const ADVANCED_FORMATS: [(wgpu::TextureFormat, wgpu::TextureFormatFeatureFlags);
 
 /// Classic's: less than this and Fio cannot draw at all.
 pub const CLASSIC: [Need; 4] = [
+    // (The sky's two pictures with the rest.)
     Need {
         what: "textures read at once",
-        least: CLASSIC_TEXTURES,
+        least: CLASSIC_TEXTURES + 2,
         has: |l| l.max_sampled_textures_per_shader_stage,
     },
     Need {
@@ -137,8 +138,7 @@ pub fn advanced_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<
 /// | textures at once than 16 | water without the reflections of fires and explosions |
 /// | than 15 | no fires, explosions, particles, blood |
 /// | than 13 | no fog volumes |
-/// | than 12 | no water, no terrain |
-/// | than 11 | no sky picture, no placed decals, mirrors or portals: not run, see [`CLASSIC`] |
+/// | than 12 | (not run: [`CLASSIC`]) |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Classic {
     /// Layers in a texture.
@@ -148,7 +148,6 @@ pub struct Classic {
     pub water_fires: bool,
     pub effects: bool,
     pub fog: bool,
-    pub ground: bool,
 }
 
 impl Classic {
@@ -159,7 +158,6 @@ impl Classic {
         water_fires: true,
         effects: true,
         fog: true,
-        ground: true,
     };
 
     /// On a device given `limits`, as [`Classic`]'s table has it.
@@ -174,7 +172,6 @@ impl Classic {
             water_fires: textures >= CLASSIC_TEXTURES + 6,
             effects: textures >= CLASSIC_TEXTURES + 5,
             fog: textures >= CLASSIC_TEXTURES + 3,
-            ground: textures >= CLASSIC_TEXTURES + 2,
         }
     }
 
@@ -192,7 +189,6 @@ impl Classic {
             (self.water_fires, "no fires reflected in water"),
             (self.effects, "no fires, explosions, particles or blood"),
             (self.fog, "no fog volumes"),
-            (self.ground, "no terrain or water"),
         ] {
             if !there {
                 less.push(what.to_owned());
@@ -245,4 +241,147 @@ pub fn levels_for(mut mips: Vec<Vec<u8>>, mut side: u32, to: u32) -> Vec<Vec<u8>
         side *= 2;
     }
     mips
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Over every limit there is, on adapters of several sizes: no more is
+    /// asked for than the adapter has, and no less than is wanted where it
+    /// has it.
+    #[test]
+    fn no_limit_is_asked_for_that_the_adapter_lacks() {
+        let basic = wgpu::Limits::downlevel_defaults();
+        let below = wgpu::Limits {
+            max_texture_array_layers: 40,
+            max_sampled_textures_per_shader_stage: 12,
+            max_texture_dimension_2d: 1024,
+            max_buffer_size: 1 << 20,
+            min_uniform_buffer_offset_alignment: 1024,
+            ..wgpu::Limits::downlevel_webgl2_defaults()
+        };
+        let adapters = [
+            wgpu::Limits::unlimited(),
+            wgpu::Limits::default(),
+            basic,
+            wgpu::Limits::downlevel_webgl2_defaults(),
+            below,
+        ];
+        for (i, has) in adapters.iter().enumerate() {
+            let asks = asked(has);
+            asks.check_limits_with_fail_fn(has, false, |name, asks, has| {
+                panic!("adapter {i}, {name}: {asks} asked for, {has} there")
+            });
+            // Each is the one or the other's: asked again of a card that has
+            // exactly that, nothing changes; and nothing is above what is
+            // wanted.
+            assert_eq!(asked(&asks), asks);
+            asks.check_limits_with_fail_fn(&wanted(), false, |name, asks, wants| {
+                panic!("adapter {i}, {name}: {asks} asked for, {wants} wanted")
+            });
+        }
+        assert_eq!(asked(&adapters[0]), wanted());
+        let small = asked(&adapters[4]);
+        assert_eq!(small.max_texture_array_layers, 40);
+        assert_eq!(small.max_sampled_textures_per_shader_stage, 12);
+        assert_eq!(small.min_uniform_buffer_offset_alignment, 1024);
+    }
+
+    /// The table of what goes first; never the shadows.
+    #[test]
+    fn classic_gives_up_in_its_order() {
+        let on = |textures, layers| {
+            Classic::on(&wgpu::Limits {
+                max_sampled_textures_per_shader_stage: textures,
+                max_texture_array_layers: layers,
+                ..wgpu::Limits::downlevel_defaults()
+            })
+        };
+        // The basic card has everything.
+        let basic = on(16, 256);
+        assert_eq!(
+            Classic {
+                layers: 2048,
+                ..basic
+            },
+            Classic::ALL
+        );
+        assert_eq!(basic.told(), None);
+        let parts = |c: Classic| [c.water_fires, c.effects, c.fog];
+        let mut had = 3;
+        for textures in (12..=16).rev() {
+            let c = on(textures, 256);
+            let has = parts(c).iter().filter(|p| **p).count();
+            assert!(has <= had && c.shadows == 8, "{textures}: {c:?}");
+            // The first of the table go first.
+            assert!(parts(c).windows(2).all(|w| w[0] <= w[1]), "{c:?}");
+            had = has;
+        }
+        assert_eq!(had, 0);
+        for layers in [14, 20, 48, 64, 255] {
+            let c = on(16, layers);
+            assert!(c.shadows >= 1 && c.shadows * 6 <= layers, "{c:?}");
+            assert!(c.told().is_some());
+        }
+        println!("{}", on(12, 20).told().unwrap());
+    }
+
+    /// Advanced's needs, each short by one.
+    #[test]
+    fn what_advanced_lacks_is_said() {
+        let large = wanted();
+        assert_eq!(unmet(&ADVANCED, &large), None);
+        assert_eq!(unmet(&CLASSIC, &wgpu::Limits::downlevel_defaults()), None);
+        let mut small = large.clone();
+        small.max_sampled_textures_per_shader_stage = 19;
+        let why = unmet(&ADVANCED, &small).unwrap();
+        assert_eq!(
+            why,
+            "it needs 20 textures read at once, and this one has 19"
+        );
+        small = large.clone();
+        small.max_texture_array_layers = 255;
+        assert!(unmet(&ADVANCED, &small).unwrap().contains("256 layers"));
+    }
+
+    /// Textures past what a class holds go a size smaller, then larger.
+    #[test]
+    fn a_full_class_sends_the_rest_to_the_next() {
+        let mut taken = [0, 0, 0];
+        let mut room = Room {
+            taken: &mut taken,
+            most: 2,
+        };
+        let got: Vec<_> = (0..7).map(|_| room.take(1)).collect();
+        assert_eq!(
+            got,
+            [
+                Some((1, 0)),
+                Some((1, 1)),
+                Some((0, 0)),
+                Some((0, 1)),
+                Some((2, 0)),
+                Some((2, 1)),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn a_picture_fits_another_size() {
+        let level = |side: u32| -> Vec<u8> {
+            (0..side * side)
+                .flat_map(|i| [i as u8, side as u8, 0, 255])
+                .collect()
+        };
+        let mips = vec![level(4), level(2), level(1)];
+        assert_eq!(levels_for(mips.clone(), 4, 4), mips);
+        assert_eq!(levels_for(mips.clone(), 4, 2), mips[1..]);
+        let up = levels_for(mips[1..].to_vec(), 2, 4);
+        assert_eq!(up[1..], mips[1..]);
+        assert_eq!(up[0].len(), 4 * 4 * 4);
+        let at = |x: usize, y: usize| up[0][(y * 4 + x) * 4];
+        assert_eq!([at(0, 0), at(1, 1), at(2, 0), at(3, 3)], [0, 0, 1, 3]);
+    }
 }

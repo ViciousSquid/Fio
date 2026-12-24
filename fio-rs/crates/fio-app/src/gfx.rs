@@ -2845,6 +2845,8 @@ impl Gfx {
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
         self.probes.ready = !scene.arriving();
+        // (Five views and a picture each: in Classic only water shows them.)
+        self.probes.wanted = self.renderer == fio_app::renderers::Renderer::Advanced || !scene.see_through.water.is_empty();
         self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
@@ -3588,6 +3590,8 @@ impl Gfx {
             None => slot.checked_sub(PORTAL_SLOT).and_then(|k| self.portal_lists[k]),
         };
         let probe = slot == PROBE_SLOT;
+        let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
+        let sides = crate::passes::Sides::of(&vp);
         {
             fio_prof::scope!("shadow maps");
             let view = crate::passes::View {
@@ -3596,6 +3600,7 @@ impl Gfx {
                 cam,
                 seen_from,
                 probe,
+                sides: crate::passes::Sides::of(&vp),
                 probes: &self.probes,
                 size,
                 groups: [&self.binds[slot], &self.textures.bind, lights_of(&self.light_bind, &self.advanced, hd)],
@@ -3644,7 +3649,7 @@ impl Gfx {
         let frame = hd.then(|| self.hd_frame(slot, cam));
         let mut reads = Reads::default();
         for p in self.passes.iter().filter(|p| p.shown(self.display) && (!probe || p.in_probes())) {
-            p.reads(&mut reads);
+            p.reads(&mut reads, &sides);
         }
         if frame.as_ref().is_some_and(|f| f.fx.resolves()) {
             reads.before(Stage::Decals, Read::HOOK);
@@ -3683,6 +3688,7 @@ impl Gfx {
             cam,
             seen_from,
             probe,
+            sides,
             probes: &self.probes,
             size,
             far: self.fog.far,
@@ -3921,7 +3927,7 @@ impl Gfx {
                     }
                     for p in passes.iter().filter(|p| p.shown(self.display) && (!view.probe || p.in_probes())) {
                         let mut r = Reads::default();
-                        p.reads(&mut r);
+                        p.reads(&mut r, &view.sides);
                         if r.at(st).hook {
                             fio_prof::scope!(p.name());
                             p.hook(st, enc, view, colour);

@@ -207,6 +207,88 @@ Dependency direction is strictly downward in the table above; no cycles.
   text: some editing tools decode them. Build such strings at runtime, e.g.
   `"%u00e9".replace('%', "\\")`.
 
+## Classic is independent; Advanced is made when it is picked
+
+A rule (owner, 2026-12-24): "Make Classic independent. Do not construct the
+Advanced pipeline unless it is selected and supported. A failure to initialise
+Advanced should never prevent Classic from starting." "Make GPU limits
+capability-driven. Do not request limits that exceed what the adapter actually
+supports. Reduce or disable features where necessary." "The Classic renderer is
+designed for integrated graphics/low performance GPUs." "Advanced does not need
+to carry the baggage of burden of running on low power GPUs." "Never disable
+shadows."
+
+What it comes to in `fio-app`:
+
+* **`Gfx` is Classic.** All that is Advanced's alone (its WGSL, pipelines,
+  layouts, frame targets, noise and environment textures, material maps, sun
+  map) is in `advanced::Advanced`, the `Both`s of the passes
+  (`ScenePass::advanced`) and `Shadows::sun`. None of it exists before
+  `Gfx::set_renderer(Advanced)`; a test counts what the card holds.
+  New code of Advanced's goes there, never into `Gfx::make` or a pass's `new`.
+* **Classic binds what Classic uses.** The two have their own lights' group
+  (`light_layout`) and their own WGSL: `wgsl_for` leaves out of Classic's the
+  entry points with `_hd` in their names and what stands between `//#advanced`
+  and `//#both`. Textures a shader reads at once, of the 16 a basic card has:
+
+  | | Classic | was | Advanced |
+  |---|---|---|---|
+  | any shader (brush textures 6, shadow maps, cookies, the frame's copy and depth) | 10 | 14 | 14 |
+  | models | 10 | 20 | 20 |
+  | the world's surfaces | 10 | 14 | 20 |
+  | GUI screens, mirrors, portals, placed decals | 11 | 15 | 15 |
+  | terrain | 11 | 16 | 16 |
+  | the sky | 12 | 16 | 16 |
+  | lit fog | 13 | 17 | 17 |
+  | fires, explosions, blood | 15 | 19 | 19 |
+  | water | 16 | 20 | 20 |
+
+* **A limit is asked for as the lesser of what is wanted and what the card
+  has** (`card::asked`, over the whole of `wgpu::Limits`), with no least value.
+  What Classic does with less is one table, on `card::Classic`, with one line
+  in the log. The shadows are not in it: with fewer layers fewer lights have a
+  map at a time, the nearest, and a map is no wider than the card's pictures.
+* **Advanced's needs are one table**, `card::ADVANCED` (and the picture formats
+  beside it). A card that lacks one is not offered it:
+  `renderers::advanced_here()` says so, and why, to whoever offers it. Advanced
+  has no lesser variants and no fallbacks inside it. Classic is the fallback.
+* **Whatever stops Advanced, Classic goes on**, with one plain message, and the
+  saved setting is not written. While Advanced is made, all it asks of the card
+  is asked in error scopes (`later::asked`, `later::Device::checked`), Classic
+  draws, and Advanced draws only when its pipelines are all there. Once it
+  draws, what goes wrong is noted by the card's callbacks (`gfx::Trouble`), and
+  the graphics are made again with Classic (`App::graphics_again`), as they are
+  when the card is lost. The world, the editor and Play are not touched.
+  `FIO_ADVANCED_FAILS=limit|feature|shader|pipeline|memory|lost|"lost later"`
+  brings each about.
+* **No graphics at all** ends Fio with a message in a window that needs no
+  card (`App::no_graphics`), unsaved work kept.
+
+What Classic does over the whole of a frame, in order; there is nothing else.
+Each line but the first and the last is there only when what it is for is.
+
+| Step | For | Reads | Writes |
+|---|---|---|---|
+| The view's pass: cleared, the world, the passes by stage | always | | colour, depth |
+| The sky (one triangle, where the depth is still clear) | a sky picture | its cube maps | colour |
+| The pass ended and begun again, its depth kept (no copy) | decals, explosions, particles; fog volumes and water in view | | |
+| A copy of the colour before the decals | blood and scorches, a portal's shimmer | colour | the copy |
+| ... before the effects | wet patches | colour | the copy |
+| ... before the haze | heat haze, an explosion's | colour | the copy |
+| ... before the water | water in view | colour | the copy |
+| ... before the glass | glass in view | colour | the copy |
+| The sky cycle's tint (one triangle) | a sky cycle with a tint | | colour, multiplied |
+| Drops on the lens: a copy, then one triangle | Play, water on the lens | colour | colour |
+| A mirror's or portal's view: all of the above, only the part that shows | one in view | | its own picture |
+| A probe's picture: five small views and one triangle, once | a map with a reflection probe *and water* | | its own picture |
+| The interface, with the view as a picture in it | always | the view | the window |
+
+A copy is made again only if something drew since the last one
+(`passes::Plan`). Taken out 2026-12-24, the pictures the same: the splits and
+copies for water, glass and fog of which nothing is in view (one box each, kept
+with their rows, against the view's sides), and the probes' pictures where
+nothing in Classic shows them.
+
 ## World streaming is core; BigWorld is the switch
 
 In Python, world streaming is the shipped `bigworld` plugin. In Rust it is

@@ -490,7 +490,7 @@ mod tests {
     /// told where it is drawn with, or by `make_all`.
     #[test]
     fn a_refused_pipeline_is_told() {
-        let Some(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
+        let Ok(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
             eprintln!("no adapter: skipped");
             return;
         };

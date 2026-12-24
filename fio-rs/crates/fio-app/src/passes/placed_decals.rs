@@ -12,7 +12,7 @@
 
 use fio_app::placed_decals::Row;
 
-use super::{Both, Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 struct Pipes {
     stain: crate::later::RenderPipeline,
@@ -263,7 +263,7 @@ impl ScenePass for PlacedDecals {
         h.finish()
     }
 
-    fn reads(&self, r: &mut Reads) {
+    fn reads(&self, r: &mut Reads, _sides: &Sides) {
         if self.lit() > 0 {
             r.before(Stage::Decals, Read::DEPTH);
         }
