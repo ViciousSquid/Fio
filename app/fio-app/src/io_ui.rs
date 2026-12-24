@@ -2215,6 +2215,36 @@ mod tests {
         assert_eq!(d.names, ["pad", "lamp", "Lights", "crew"]);
     }
 
+    /// A trigger is wired to a section as to a door: it is in the list, by
+    /// its name, with the inputs that switch it.
+    #[test]
+    fn a_section_can_be_wired_to() {
+        let doc = DOC.replace(
+            r#"{"id": "gate-id","#,
+            r#"{"id": "sec-id", "name": "Basement", "pos": [0,0,0], "size": [512,512,512], "is_section": true}, {"id": "gate-id","#,
+        );
+        let w = world(&doc);
+        let tab = IoTab::build(&w, pad(&w));
+        let mut d = Dialog::open(&w, &tab, None);
+        let section = ObjectRef::Brush(w.brushes.handle(1));
+        let listed = d.menu.iter().any(|l| {
+            matches!(l, MenuLine::Entity { label, object }
+                if label == "Basement  [section]" && *object == section)
+        });
+        assert!(listed);
+        d.pick_entity(&w, section);
+        for input in ["TurnOff", "TurnOn", "Toggle"] {
+            assert!(d.input_options.iter().any(|i| i == input), "{input}");
+        }
+        let c = d.connection(&w);
+        assert_eq!(c.get("target"), Some(&Value::Str("Basement".into())));
+        assert_eq!(c.get("target_id"), Some(&Value::Str("sec-id".into())));
+        assert_eq!(
+            IoTab::build(&w, section).outputs,
+            registry().get_output_names("section")
+        );
+    }
+
     #[test]
     fn copy_and_remove_lists() {
         let w = world(DOC);

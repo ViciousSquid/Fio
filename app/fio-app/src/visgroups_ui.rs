@@ -20,11 +20,11 @@ use fio_json::Value;
 use fio_world::{Handle, ObjectRef};
 
 const TABS: [&str; 5] = ["User", "Groups", "Auto", "Sections", "Cordon"];
-/// Python's 320, and room for the padlock beside the tabs.
-const W: f32 = 350.0;
+/// Room for the five tabs and the padlock beside them.
+const W: f32 = 420.0;
 const ROW_H: f32 = 24.0;
 const BUTTON_H: f32 = 30.0;
-/// The lists' height: the window opens at Python's 320 x 560.
+/// The lists' height: the window opens at Python's 560.
 const LIST_H: f32 = 330.0;
 
 /// The window's own state; the visgroups themselves are `ui.view_filters`.
@@ -803,7 +803,7 @@ impl App {
         self.ui.sections.count();
         Self::header(ui, ["Section", "Objects"]);
         // Room for what is set of the chosen one.
-        let list_h = LIST_H - 3.0 * ROW_H - 6.0;
+        let list_h = LIST_H - 3.0 * ROW_H - 18.0;
         let playing = self.playing();
         let mut toggle = None;
         let mut rename_done = None;

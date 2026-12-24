@@ -1800,7 +1800,7 @@ pub const SECTION: &[Field] = &[
         invert: false,
         tip: "A player inside turns it on; with nobody inside it is off.",
     },
-    Field::Note("Everything the box touches belongs to it. Where sections overlap, a thing stays on while any of them is on."),
+    Field::Hint("Everything the box touches belongs to it. Where sections overlap, a thing stays on while any of them is on."),
 ];
 
 const fn slider(key: &'static str, label: &'static str, default: f64, tip: &'static str) -> Field {

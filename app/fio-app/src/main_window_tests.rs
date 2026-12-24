@@ -327,3 +327,26 @@ fn the_sections_tab_lists_hides_and_makes_them() {
     click(&mut w, p);
     assert!(w.app.ui.sections.rows().is_empty() && w.app.ed.world.brushes.sections() == 0);
 }
+
+/// Hidden in the editor, a section is as its brush says in Play, hidden
+/// again after it, and the map is as it was.
+#[test]
+fn a_section_hidden_in_the_editor_is_there_in_play() {
+    let mut w = Window::new("sections-play");
+    let near = w.brush(0);
+    w.app.edit(Command::SetBrushField { brush: near, key: "size".into(), value: fio_json::parse("[256, 256, 2000]").unwrap() });
+    w.app.edit(Command::ToggleSections(vec![near]));
+    w.frame(vec![]);
+    let text = w.app.ed.map_text(false).unwrap().0;
+    w.app.ui.sections.show(near, false);
+    w.frame(vec![]);
+    let off = |w: &Window| w.app.ed.world.brushes.section_off();
+    assert_eq!(off(&w), 1);
+    w.app.toggle_play();
+    assert!(w.app.playing(), "{}", w.app.ui.status);
+    assert_eq!(off(&w), 0, "on at start");
+    w.app.toggle_play();
+    w.frame(vec![]);
+    assert_eq!(off(&w), 1);
+    assert_eq!(w.app.ed.map_text(false).unwrap().0, text);
+}
