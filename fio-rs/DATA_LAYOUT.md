@@ -58,6 +58,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_world::journal` | which slots changed, and how | an append-only log, one cursor a reader | every derived store | keep; trimming fixed |
 | `fio_sim::writes::WriteLog` | what Play wrote and what was there before | a map from object to its changed keys | Stop, saves | keep; typed and bulk paths added |
 | `fio_sim::entity_table` | what the renderer draws of each thing | dense columns for filters, one 32-byte row for sprites, `matrix` alone, shared `Look`s | sprites, models, lights | **changed** |
+| `fio_sim::motion` | where what moves is drawn between ticks | a dense row for each thing and brush that moved in its last step; by thing slot, where each was last (32 bytes) | the entity table, moving brushes, lights, effects, decals, portals, once a frame | new (2026-12-24) |
 | `fio_sim::brush_table` | where each brush is now | one `Row` a brush | debug tables, the parity harness (shadows resolve a row by the same rule) | **changed** |
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
@@ -408,11 +409,10 @@ were timed where there are two (us, median):
 * **A prop with a Rotate animation:** each is turned every frame of Play, seen
   or not (hidden ones not). About 1 us each; 12 at most on a shipped map. The
   view distance is not known where the table is made.
-* **A mover moved:** each pane and glowing brush that Play may move is asked
-  where it is, and `Scene::sync_brush_poses` goes over every brush (22 to 26 us
-  on the office map, 140 on a map of 9,461 loaded brushes). The runtime can
-  now say which (`MoverRuntime::moved_since`, number 17 above); the renderer
-  does not ask it yet.
+* **Play begins:** `Scene::sync_brush_poses`, the panes, glowing brushes and
+  screens ask every brush of theirs where it is, once; and again should more
+  have moved than the log of it keeps. (A mover that moved is one brush for
+  each of them now: see "Drawn between ticks".)
 * **A decal that comes or goes, a water that changes, a glowing brush that
   does:** all of that kind, laid out again (0.2 ms with 1,024 decals). The most
   on a shipped map: 9, 1 and 9.
@@ -596,6 +596,63 @@ has or had a name one leads to (`ThingStore::renamed` tells of a new name).
 
 The times are the best of 200 (`cargo test --release -p fio-sim --lib
 loops_that_stay -- --ignored --nocapture`), cloud container.
+
+## Drawn between ticks
+
+`fio_sim::motion` (2026-12-24). Its one writer is the end of the tick, from the
+lists the tick leaves: who the mover table says moved
+(`MoverRuntime::moved_since`), Soma's `stepped`, the things journal. A row goes
+when its thing has stood a step. With nothing moving a tick looks at three empty
+lists and a frame at none, and no reader is told of a change.
+
+**How a reader is told.** Of things, by the log of the table it reads
+(`EntityTable`, `LightTable`): a row between two poses is written at each frame,
+once more in the frame in which it comes to rest, and then not. Of brushes, by
+one log in `Motion`: those drawn elsewhere than the frame before. It is what
+`drawn_runtime()` answers `moved_since` from, and `inputs::Following` is how
+far a reader has read it. The scene's brushes and shadows, the glass, water and
+fog, the edges, the glowing brushes and the screens each look at those, and at
+what was written since as authored. `frame_rows.rs` counts it: with a lift, a
+lamp and a stain on it, two doors and a drum going, three brushes are asked
+where they are in each frame, on nine rooms and on eighty-one.
+`smooth_scene.rs` plays at random and holds what is kept against a scene made
+afresh.
+
+The loops in it, and in those that read it at every frame in which something
+moves:
+
+| Loop | Over | Cost | Why it stays |
+|---|---|---|---|
+| the rows, a tick and a frame | what is on its way | below | that is the work |
+| the lights, decals, Effects and table rows drawn on their way | the same, each looked up by slot | below, in "entities" | the same |
+| the moving brushes, for a thing that steps near one | brushes that moved this tick | 12 us a tick, with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick |
+| the panels of a screen that moved | that screen's | | the screens' buffer is uploaded whole: one `write_buffer` |
+| the table's rows and brushes, once | the map | things: 240 us on the office map, 83 with a Big World's 6,000 (`tick_at_rest`); brushes: 22 to 26 us on the office map | at Play's first tick or frame, after a saved game, and when a log was overrun: where each is |
+
+Measured in the container (4 cores, release). A tick at rest is what it was:
+34.6 us on the office map, 34.8 without it; the table's own part is 0.13 to
+0.22 us, with up to 20,000 things. With things going (`moving_cost`: 400
+furnished rooms at rest, and 0; 40 drums, 6 monsters and 4 lifts; 500, 100 and
+50, each lift with a lamp and a stain on it), frames at 144 Hz, mean us:
+
+| On their way | | A tick | of it motion | Place | Scene sync | Brush poses | Entities | Effects, glows | A frame |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | in ticks | 140 | | | 0.2 | 0.05 | 0.5 | 0.1 | 0.9 |
+| | between them | 142 | 0.2 | 0.05 | 0.2 | 0.05 | 0.5 | 0.15 | 1.0 |
+| 50 | in ticks | 212 | | | 7.0 | 13.6 | 7.7 | 0.3 | 28.6 |
+| | between them | 217 | 4.0 | 1.7 | 6.9 | 2.3 | 13.2 | 0.4 | 24.5 |
+| 650 | in ticks | 540 | | | 57.5 | 27.7 | 94.5 | 0.9 | 181 |
+| | between them | 582 | 41 | 22 | 55.9 | 27.5 | 199 | 2.1 | 307 |
+
+"In ticks" is the code without it: what moves is drawn again in 60 frames of
+each 144, between them in every one. The brush poses cost no more for that, as
+one brush is looked at for each that moved, and not all 1,651.
+
+A shadow map's faces are drawn again when a caster or the light in them is
+drawn elsewhere. That was once a tick for a moving brush or light, and is now
+once a frame: the same at 60 Hz, up to 2.4 times as often at 144 Hz, and for as
+long as it moves. It is not held back to the ticks, for a shadow that steps
+under a lift that glides is the fault this is there to mend.
 
 ## Left, in the order they look worth doing
 

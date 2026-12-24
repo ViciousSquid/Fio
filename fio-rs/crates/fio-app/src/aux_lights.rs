@@ -19,8 +19,10 @@ use std::sync::{mpsc, Arc};
 use fio_geometry::brush::GeoCache;
 use fio_geometry::{faces, placement};
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_sim::gui::{ElementView, FaceFrame};
 use fio_sim::texture_light::{self, FrameColours, Region};
+use fio_world::change_log::ChangeLog;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{Handle, World};
 
@@ -527,7 +529,7 @@ type Worker = (mpsc::Sender<Job>, mpsc::Receiver<Found>);
 pub struct AuxLights {
     root: PathBuf,
     cursor: Option<Cursor>,
-    moved: Option<u64>,
+    moved: Following,
     solver: GeoCache,
     /// The emissive brushes' lights, by row, and their film faces.
     glows: BTreeMap<u32, (LightRow, f32)>,
@@ -558,8 +560,9 @@ pub struct AuxLights {
     pub ids: Vec<u32>,
     /// How many of them are brushes'.
     pub brushes: usize,
-    /// Moves when `rows` or `sizes` changed.
+    /// Moves when `rows` or `sizes` changed; and which rows did.
     pub version: u64,
+    pub changes: ChangeLog<u32>,
     /// Moves when their number or reach changed.
     pub lamps_version: u64,
 }
@@ -575,7 +578,7 @@ impl AuxLights {
         AuxLights {
             root: PathBuf::new(),
             cursor: None,
-            moved: None,
+            moved: Following::default(),
             solver: GeoCache::default(),
             glows: BTreeMap::new(),
             films: BTreeMap::new(),
@@ -597,17 +600,18 @@ impl AuxLights {
             ids: Vec::new(),
             brushes: 0,
             version: 0,
+            changes: ChangeLog::default(),
             lamps_version: 0,
         }
     }
 
-    /// Take the changes of the brushes: whether a brush's light changed, and
-    /// whether a film face did.
+    /// Take the changes of the brushes: those whose light may have changed,
+    /// and whether a film face did.
     fn follow(
         &mut self,
         world: &mut World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
-    ) -> (bool, bool) {
+    ) -> (Vec<u32>, bool) {
         let slots: Option<Vec<u32>> = match self.cursor {
             None => {
                 self.cursor = Some(world.subscribe_brushes(ALL));
@@ -618,7 +622,6 @@ impl AuxLights {
                 Drained::Rows(rows) => Some(rows.into_iter().map(|(s, _)| s).collect()),
             },
         };
-        let moved = runtime.map(|r| r.generation());
         let mut slots = match slots {
             Some(s) => s,
             None => {
@@ -630,22 +633,30 @@ impl AuxLights {
                     .collect()
             }
         };
-        if moved != self.moved {
-            self.moved = moved;
-            self.looked += self.movable.len();
-            let elsewhere = self.movable.iter().filter(|(_, (h, at))| {
-                let there = runtime.filter(|_| world.brushes.row(*h).is_some());
-                there.and_then(|r| r.runtime(*h)) != *at
-            });
-            slots.extend(elsewhere.map(|(slot, _)| *slot));
+        // Of those Play may move, the ones that did.
+        let elsewhere = |slot: &u32| {
+            let (h, at) = self.movable.get(slot)?;
+            let there = runtime.filter(|_| world.brushes.row(*h).is_some());
+            (there.and_then(|r| r.runtime(*h)) != *at).then_some(*slot)
+        };
+        match self.moved.look(runtime) {
+            Moved::These(moved) => {
+                slots.extend(moved.iter().filter_map(|h| elsewhere(&h.slot)));
+            }
+            Moved::Any => {
+                self.looked += self.movable.len();
+                slots.extend(self.movable.keys().filter_map(elsewhere));
+            }
         }
         slots.sort_unstable();
         slots.dedup();
         self.looked += slots.len();
-        let (mut lit, mut changed) = (false, false);
+        let (mut lit, mut changed) = (Vec::new(), false);
         for slot in slots {
             let had = self.films.remove(&slot).is_some();
-            lit |= self.glows.remove(&slot).is_some();
+            if self.glows.remove(&slot).is_some() {
+                lit.push(slot);
+            }
             self.movable.remove(&slot);
             changed |= had;
             let Some(row) = world.brushes.slot_row(slot) else {
@@ -664,7 +675,7 @@ impl AuxLights {
             }
             if let Some(l) = brush_light(rec, &self.solver, now.as_ref()) {
                 self.glows.insert(slot, l);
-                lit = true;
+                lit.push(slot);
             }
             if !brush_screens_emit(rec) {
                 continue;
@@ -833,7 +844,16 @@ impl AuxLights {
             let playing = |g: &&usize| self.groups[**g].iter().any(film);
             self.playing = (0..self.groups.len()).filter(|g| playing(&g)).collect();
         }
-        if !lit && !again {
+        // One that only moved is written where it stands.
+        let there = |slot: &u32| {
+            let at = self.ids[..self.brushes].binary_search(slot).ok()?;
+            Some((at, *self.glows.get(slot)?))
+        };
+        let moved: Option<Vec<_>> = lit.iter().map(there).collect();
+        if let Some(moved) = moved.filter(|_| !again) {
+            for (at, (row, size)) in moved {
+                self.write(at, row, size);
+            }
             // As they were, but for the films' frames.
             if self.clock != clock {
                 self.clock = clock;
@@ -867,24 +887,30 @@ impl AuxLights {
         self.ids.extend((SCREEN..).take(self.groups.len()));
         self.brushes = brushes;
         self.version += 1;
+        self.changes.all();
         self.lamps_version += (reach(&self.rows) != before) as u64;
     }
 
     /// The lights of the groups with a film in them, at `clock`.
     fn play(&mut self, clock: f64) {
         self.looked += self.playing.len();
-        let (mut changed, mut reach) = (false, false);
-        for &g in &self.playing {
+        for i in 0..self.playing.len() {
+            let g = self.playing[i];
             let (row, size) = shape(&self.screens, &self.groups[g], clock);
-            let at = self.brushes + g;
-            if self.rows[at] != row || self.sizes[at] != size {
-                reach |= self.rows[at][7] != row[7];
-                (self.rows[at], self.sizes[at]) = (row, size);
-                changed = true;
-            }
+            self.write(self.brushes + g, row, size);
         }
-        self.version += u64::from(changed);
-        self.lamps_version += u64::from(reach);
+    }
+
+    /// The light at `at` is this now.
+    fn write(&mut self, at: usize, row: LightRow, size: f32) {
+        if self.rows[at] == row && self.sizes[at] == size {
+            return;
+        }
+        self.lamps_version += u64::from(self.rows[at][7] != row[7]);
+        (self.rows[at], self.sizes[at]) = (row, size);
+        self.version += 1;
+        self.changes.note(at as u32);
+        self.changes.trim(self.rows.len());
     }
 }
 
