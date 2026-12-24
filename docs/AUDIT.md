@@ -1,6 +1,31 @@
-# For the audit: Fio 4.0, frozen 23 December 2026
+# For the audit: Fio 4.0, frozen 24 December 2026
 
-**The frozen build is `2db7d6ca`.** Later commits only change documents, unless said here. (The one after it took the `wiki/` folder out, with the console test that read a page of it; the next made `fio-diff/tests/trace.rs`, which compares with Python, allow for terrain's solid walls, as two other tests did. Nothing in Fio itself.) It takes the place of `a58bff66`; what
+**The frozen build is `19f622d1`** ("The folders: engine, editor, app and tests at the top"). Later commits only change documents, unless
+said here. It takes the place of `2db7d6ca`; what came between, `git log 2db7d6ca..19f622d1`, all asked for by the owner:
+
+| | Where |
+|---|---|
+| **The data layout gone over, end to end**: a tick and a frame read dense tables and what changed, and look at nothing else. Tests count it; every loop that remains is listed with its cost and reason | `docs/DATA_LAYOUT.md`, `docs/ARCHITECTURE.md`, `fio-sim/tests/no_reaching_back.rs`, `fio-app/src/frame_count_tests.rs` |
+| **No two objects share a UUID**; a map that breaks this is mended as it opens | `fio-world/src/ids.rs` |
+| Big World: four tiers, Play starts what is near, the editor streams as Play does | `fio-sim/src/streaming.rs` |
+| **What moves is drawn between ticks**; what rests on a lift goes with it | `fio-sim/src/motion.rs`, `fio-physics` (`soma::aboard`) |
+| **Classic needs nothing of Advanced**, and goes on when Advanced cannot be made or the card is lost | `fio-app/src/advanced.rs`, `card.rs`, `gfx_app.rs` |
+| Scrolling clouds, radiosity, antialiasing, a light's colour that fades; the Advanced tab; texture memory that fits the machine | `docs/GRAPHICS.md`, `docs/STATUS.md` |
+| The Python program is gone; what was recorded of it is what the tests compare with | `tests/diff/fixtures` |
+| The folders | the READMEs |
+
+**Where Python was right to the last bit and Rust now differs** is in `PARITY.md`.
+
+Not tested of these: any of it by hand on a real graphics card, or timed on one; a card that truly has too little for Classic or
+Advanced (the limits were imposed, the failures made); a driver's own refusal; antialiasing of 2 and 8 samples. Known: a card that gives a
+shader fewer than five storage buffers cannot run Fio, and is told so; what rides a lift is drawn up to 1.8 units low while it moves and
+right when it stops; in Play a brush or light that moves takes somewhat longer on a larger map, and it is not found why.
+
+What follows was written for `2db7d6ca` and the build before it.
+
+## Frozen 23 December 2026
+
+**The frozen build was `2db7d6ca`.** Later commits only change documents, unless said here. (The one after it took the `wiki/` folder out, with the console test that read a page of it; the next made `fio-diff/tests/trace.rs`, which compares with Python, allow for terrain's solid walls, as two other tests did. Nothing in Fio itself.) It takes the place of `a58bff66`; what
 came between, `git log a58bff66..2db7d6ca`, all asked for by the owner:
 
 | | Where |
