@@ -455,6 +455,7 @@ impl PlacedDecals {
 
     /// The rows in draw order, and the layers they name.
     fn lay_out(&mut self, world: &World, textures: &mut Textures) {
+        fio_prof::tally::rows(self.entries.len());
         let mut order: Vec<(Paint, usize, u32)> = self
             .entries
             .iter()

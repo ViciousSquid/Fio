@@ -3021,6 +3021,7 @@ impl Gfx {
     }
 
     pub fn apply(&mut self, scene: &mut Scene) {
+        let _stage = fio_prof::tally::within("uploads and lights");
         let before = drawn::now();
         self.clock = fio_app::clock::since(self.started);
         if self.no_reflections != scene.no_reflections {
@@ -3227,6 +3228,7 @@ impl Gfx {
         {
             use crate::passes::ScenePass;
             fio_prof::scope!("shadow maps");
+            let _stage = fio_prof::tally::within("shadow maps");
             // Advanced's sun casts its shadow map (`_env_sun_shadows`).
             let sun = self.look.sun.filter(|_| {
                 self.renderer == fio_app::renderers::Renderer::Advanced
@@ -3242,6 +3244,7 @@ impl Gfx {
         // The Lights' cookie images, loaded as they first appear.
         let cookies_grown = {
             fio_prof::scope!("light cookies");
+            let _stage = fio_prof::tally::within("light cookies");
             let scene = &mut *s.scene;
             let textures = &mut scene.textures;
             self.cookies.sync(d, q, &scene.cookies, |p| {
@@ -3263,6 +3266,7 @@ impl Gfx {
     /// frame's sky, every caster's box (the openness) and the sky light
     /// volume when the scene or the sky changed.
     fn sync_env(&mut self, scene: &Scene) {
+        let _stage = fio_prof::tally::within("sky light");
         self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
         let ambient = self.fog.ambient.map(f64::from);
         self.hd_env.sync_map(
@@ -3362,7 +3366,10 @@ impl Gfx {
             let boxes = &self.caster_boxes;
             let open = self.hd_env.openness(
                 self.hd_sky,
-                || boxes.iter().flatten().copied().collect(),
+                || {
+                    fio_prof::tally::rows(boxes.len());
+                    boxes.iter().flatten().copied().collect()
+                },
                 eye,
                 self.clock,
             );
@@ -3606,6 +3613,21 @@ impl Gfx {
         (times, capture)
     }
 
+    /// These views recorded and thrown away: what a frame costs the
+    /// processor, with nothing drawn (`frame_count_tests`).
+    #[cfg(test)]
+    pub(crate) fn record_views(&mut self, views: &[ViewJob]) {
+        for job in views {
+            self.view_texture(job.slot(), 96, 60);
+        }
+        self.draw_again();
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.draw_views(&mut enc, views, u64::MAX);
+        drop(enc);
+        self.queue.submit([]);
+        let _ = self.device.poll(wgpu::PollType::Poll);
+    }
+
     /// The 3D views are drawn next frame, whatever changed.
     fn draw_again(&mut self) {
         for slot in [0, SECOND_SLOT] {
@@ -3718,6 +3740,7 @@ impl Gfx {
 
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
+        let _stage = fio_prof::tally::within("draw");
         self.views_drawn_last = 0;
         let before = drawn::now();
         if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
@@ -4399,6 +4422,7 @@ impl Gfx {
         let probe = slot == PROBE_SLOT;
         {
             fio_prof::scope!("shadow maps");
+            let _stage = fio_prof::tally::within("shadow maps");
             let view = crate::passes::View {
                 display: self.display,
                 hd,

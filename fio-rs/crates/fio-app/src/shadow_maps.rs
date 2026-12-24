@@ -308,6 +308,7 @@ pub fn packed_place(before: usize, effects: &[usize], slot: usize) -> usize {
 /// The lights that get a map: all of them up to the budget, else the
 /// budget's nearest the camera (a stable sort, as `np.argsort(kind='stable')`).
 pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
+    fio_prof::tally::rows(lights.len());
     if lights.len() <= MAX_SHADOW_LIGHTS {
         return lights.to_vec();
     }
@@ -747,6 +748,7 @@ impl CasterPool {
 
     /// Drop the entries of one kind the last scan did not see.
     fn sweep(&mut self, models: bool) {
+        fio_prof::tally::rows(self.entries.len());
         self.seen.sort_unstable();
         let gone: Vec<CasterKey> = self
             .entries
@@ -830,6 +832,7 @@ impl CasterPool {
             out.extend(keys.iter().filter(near));
         });
         looked += cells;
+        fio_prof::tally::rows(looked);
         self.looked.set(self.looked.get() + looked);
         out.sort_unstable();
         out

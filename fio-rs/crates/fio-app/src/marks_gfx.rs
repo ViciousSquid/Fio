@@ -189,6 +189,7 @@ impl Marks2D {
         n += self.links.sync(d, q, &mut m.links_pool);
         n += self.pairs.sync(d, q, &mut m.pairs_pool);
         if self.placed_seen != Some(m.wires_version) {
+            let _stage = fio_prof::tally::within("2D wireframes");
             self.placed_seen = Some(m.wires_version);
             self.placed.clear();
             for p in m.wires() {
@@ -216,6 +217,7 @@ impl Marks2D {
                     scale,
                 });
             }
+            fio_prof::tally::rows(self.placed.len());
             self.placed.sort_by_key(|p| p.model);
         }
         n

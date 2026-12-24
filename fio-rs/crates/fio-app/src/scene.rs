@@ -542,6 +542,7 @@ pub struct Scene {
     /// Play's portals as the 3D view draws them (`portal_views`), and a
     /// version moved whenever a row changes ([`Scene::sync_portals`]).
     pub portals: Vec<crate::portal_views::PortalRow>,
+    portal_looks: Vec<crate::portal_views::Look>,
     pub portals_version: u64,
     /// What the players look like (Settings > Appearance).
     pub looks: [crate::monster_looks::Look; 2],
@@ -642,6 +643,10 @@ pub struct Scene {
     /// runtime transforms), and how far [`Scene::sync_brush_poses`] has
     /// followed what moves.
     posed: HashSet<u32>,
+    /// The hidden brushes that may keep the item they showed (`Item::shown`).
+    kept: HashSet<u32>,
+    /// The World's count of records gone away when those were last asked.
+    kept_seen: Option<u64>,
     pose_seen: Following,
     /// The slots of the brushes Play may move that were written as authored
     /// since.
@@ -719,6 +724,7 @@ impl Scene {
             terrain: Default::default(),
             objects_version: 0,
             portals: Vec::new(),
+            portal_looks: Vec::new(),
             portals_version: 0,
             looks: Default::default(),
             eye2: None,
@@ -764,6 +770,8 @@ impl Scene {
             labels_seen: None,
             labels_version: 0,
             posed: HashSet::new(),
+            kept: HashSet::new(),
+            kept_seen: None,
             pose_seen: Following::default(),
             pose_due: Vec::new(),
             poses_looked: 0,
@@ -908,6 +916,7 @@ impl Scene {
         session: Option<&fio_sim::session::PlaySession>,
         eye: crate::terrain::Eye,
     ) {
+        let _stage = fio_prof::tally::within("terrain");
         self.terrain.hidden = self.filter_mask & (1 << crate::filters::group::TERRAIN) != 0;
         let (at, bounds) = (self.objects_version, self.bounds);
         self.terrain
@@ -979,6 +988,7 @@ impl Scene {
             return;
         }
         self.caustics_seen = Some(key);
+        fio_prof::tally::rows(self.see_through.water.len());
         let shown =
             |p: &&crate::see_through::Pane| !self.filtered.contains(&ObjectRef::Brush(p.handle));
         let waters: Vec<_> = self.see_through.water.values().filter(shown).collect();
@@ -1007,6 +1017,7 @@ impl Scene {
     /// Bring the pools up to date with `world` and the selection; returns
     /// whether anything changed (and so needs uploading and drawing).
     pub fn sync(&mut self, world: &mut World, selection: &[ObjectRef]) -> bool {
+        let _stage = fio_prof::tally::within("scene");
         self.see_through.sync(world);
         self.tools
             .shapes
@@ -1078,6 +1089,7 @@ impl Scene {
             return true;
         }
         // The selection is a handful of objects: compared as a set.
+        fio_prof::tally::rows(selection.len() + touched.len());
         if selection.len() != self.selected.len()
             || selection.iter().any(|o| !self.selected.contains(o))
         {
@@ -1139,16 +1151,28 @@ impl Scene {
             let pre = pre.map(|d| self.take_bounds(d));
             self.update_with(world, k, geometry, pre);
         }
-        if world.away() > 0 {
+        debug_assert!(
+            self.brushes.iter().zip(0..).all(|(it, slot)| {
+                let keeps = it.as_ref().is_some_and(|it| it.shown.is_some());
+                !keeps || self.kept.contains(&slot)
+            }),
+            "a hidden brush keeps its item untold"
+        );
+        // (Asked again when a record went, or another brush was hidden.)
+        let gone = Some(world.brushes_gone_away());
+        if world.away() > 0 && self.kept_seen != gone {
+            self.kept_seen = gone;
             // What is on the disk is parked far away: its geometry goes too.
-            for (slot, it) in self.brushes.iter_mut().enumerate() {
-                if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
-                    let row = world.brushes.slot_row(slot as u32);
-                    if row.is_none_or(|r| world.brushes.is_away(r)) {
-                        it.shown = None;
-                    }
+            fio_prof::tally::rows(self.kept.len());
+            let brushes = &mut self.brushes;
+            self.kept.retain(|&slot| {
+                let row = world.brushes.slot_row(slot);
+                let away = row.is_none_or(|r| world.brushes.is_away(r));
+                if let (true, Some(it)) = (away, &mut brushes[slot as usize]) {
+                    it.shown = None;
                 }
-            }
+                !away
+            });
         }
         self.rebuilt_total += self.rebuilt_last;
         self.caster_changes.trim(0);
@@ -1262,6 +1286,7 @@ impl Scene {
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
         self.epoch += 1;
         self.posed.clear();
+        self.kept.clear();
         self.mirror_slots.clear();
         self.label_slots.clear();
         self.labels_seen = None;
@@ -1406,6 +1431,14 @@ impl Scene {
             |s: &Scene| [s.shadow_caster(slot), s.standing_caster(slot)].map(|c| c.cloned());
         let was = casters(self);
         self.update_item(world, k, geometry, pre);
+        let it = self.brushes.get(slot as usize).and_then(Option::as_ref);
+        if it.is_some_and(|it| it.shown.is_some()) {
+            if self.kept.insert(slot) {
+                self.kept_seen = None;
+            }
+        } else {
+            self.kept.remove(&slot);
+        }
         let now = casters(self);
         let same = |i: usize| match (&was[i], &now[i]) {
             (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
@@ -1704,6 +1737,7 @@ impl Scene {
     /// whose table says where the models are). `groups` moves when the
     /// visgroups change.
     pub fn sync_marks(&mut self, world: &mut World, selection: &[ObjectRef], groups: u64) -> bool {
+        let _stage = fio_prof::tally::within("marks");
         self.marks.sync(
             world,
             crate::view_marks::Sources {
@@ -1720,6 +1754,8 @@ impl Scene {
 
     /// The 3D view's aids, after [`Scene::sync_marks`].
     pub fn sync_aids(&mut self, world: &World, want: &crate::view_aids::Want<'_>) -> bool {
+        let _stage = fio_prof::tally::within("aids");
+        fio_prof::tally::rows(want.selection.len());
         self.aids.sync(world, &self.marks, want)
     }
 
@@ -1779,6 +1815,7 @@ impl Scene {
         eye: [f64; 3],
         picked: Option<ObjectRef>,
     ) -> bool {
+        let stage = fio_prof::tally::within("entity table");
         let play = session.is_some();
         let toggled = self.entities_play != Some(play);
         if self.things_full {
@@ -1792,6 +1829,8 @@ impl Scene {
             self.entities
                 .begin_frame_changes(world, session, &self.thing_changes);
         }
+        drop(stage);
+        let stage = fio_prof::tally::within("placed decals");
         // The Effects read the same journal (at `sync_effects`).
         self.effects
             .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
@@ -1811,8 +1850,13 @@ impl Scene {
         );
         let motion = session.map(|s| &s.motion);
         self.placed.place(motion);
+        drop(stage);
+        let stage = fio_prof::tally::within("lights that move");
         self.place_lights(motion);
+        drop(stage);
+        let stage = fio_prof::tally::within("probes");
         self.sync_probes(world);
+        drop(stage);
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);
@@ -1820,7 +1864,10 @@ impl Scene {
             Some(ObjectRef::Thing(h)) => self.entities.row(h).map(|row| row as u32),
             _ => None,
         };
+        let stage = fio_prof::tally::within("pickup lights");
         self.sync_pickup_lights(world, play);
+        drop(stage);
+        let _stage = fio_prof::tally::within("sprites");
         let textures = &mut self.textures;
         if let Some(t) = textures.as_mut() {
             let images = self.sprites.pending_images(&self.entities);
@@ -1919,6 +1966,7 @@ impl Scene {
         let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
+            fio_prof::tally::rows(self.filtered.len());
             let row = |o: &ObjectRef| {
                 if let ObjectRef::Thing(h) = o {
                     self.entities.row(*h)
@@ -2096,6 +2144,7 @@ impl Scene {
 
     /// The mirror faces drawn, where their brushes are now.
     pub(crate) fn mirror_triangles(&mut self) -> Vec<crate::mirror_views::Tri> {
+        fio_prof::tally::rows(self.mirror_slots.len());
         let mut out = Vec::new();
         let (brushes, tris) = (&self.brushes, &self.pools.tris.data);
         self.mirror_slots.retain(|&slot| {
@@ -2152,9 +2201,16 @@ impl Scene {
     /// none outside Play. `portals_version` moves only when a row changed
     /// (a fade, a carried portal, an edit of its look).
     pub fn sync_portals(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
+        let _stage = fio_prof::tally::within("portals");
         let mut rows = Vec::new();
         if let Some(s) = session {
-            crate::portal_views::rows_of(world, &s.portals, Some(&s.motion), &mut rows);
+            crate::portal_views::rows_of(
+                world,
+                &s.portals,
+                Some(&s.motion),
+                &mut self.portal_looks,
+                &mut rows,
+            );
         }
         if rows != self.portals {
             self.portals = rows;
@@ -2171,6 +2227,7 @@ impl Scene {
         session: Option<&fio_sim::session::PlaySession>,
         eye: [f64; 3],
     ) {
+        let _stage = fio_prof::tally::within("effects");
         let now = match session {
             Some(s) => s.render_clock(),
             None => self.effects.editor_clock(),
@@ -2189,6 +2246,7 @@ impl Scene {
         world: &World,
         session: Option<&fio_sim::session::PlaySession>,
     ) -> bool {
+        let _stage = fio_prof::tally::within("look and sky");
         let cycle = session.map(|s| &s.sky_cycle).filter(|c| c.active());
         let key = match cycle {
             Some(c) => (true, c.look_version()),
@@ -2230,6 +2288,7 @@ impl Scene {
         world: &World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
     ) -> bool {
+        let _stage = fio_prof::tally::within("brush poses");
         // Glass and water are drawn by their own passes.
         let mut wrote = self.see_through.pose(world, runtime);
         if self.wants_edges() {
@@ -2243,6 +2302,7 @@ impl Scene {
             Moved::Any => slots.extend(&self.posed),
         }
         self.poses_looked = slots.len();
+        fio_prof::tally::rows(slots.len());
         let mut moved: Vec<Vertex> = Vec::new();
         let mut mirrors = false;
         for slot in slots {
@@ -2313,6 +2373,7 @@ impl Scene {
     /// only when a PlayerStart changed), or in Play its sky cycle's, faded
     /// as Python fades it. Call after [`Scene::sync_look`].
     pub fn sync_sky(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
+        let _stage = fio_prof::tally::within("look and sky");
         if self.sky_map.0 != Some(self.starts_version) {
             self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
         }

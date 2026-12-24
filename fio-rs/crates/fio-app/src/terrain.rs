@@ -243,6 +243,7 @@ impl TerrainView {
             return false;
         };
         let far = fio_sim::terrain::grass::MAX_DISTANCE;
+        fio_prof::tally::rows(self.chunks());
         src.set
             .terrains
             .iter()
@@ -484,6 +485,7 @@ impl TerrainView {
 
     fn advance(&mut self, eye: &Eye, stream: Option<f64>) {
         let at = [eye.pos[0], eye.pos[2]];
+        fio_prof::tally::rows(self.chunks());
         let ([x, y, z], [a, b, c]) = (eye.pos, eye.forward);
         let ahead = [[a, b, c, -(a * x + b * y + c * z)]; 6];
         let planes = Some(&ahead);

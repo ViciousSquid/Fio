@@ -689,6 +689,7 @@ impl Models {
         mut textures: Option<&mut crate::textures::Textures>,
         picked_slot: Option<u32>,
     ) -> bool {
+        let _stage = fio_prof::tally::within("models (scene)");
         self.rows_read = 0;
         // Recipes seen for the first time: their models are asked for.
         let recipes = table.model_recipes();
@@ -738,6 +739,7 @@ impl Models {
                     for &row in rows {
                         let row = row as usize;
                         self.rows_read += 1;
+                        fio_prof::tally::rows(1);
                         let class = self.classify(table, row, play);
                         let recipe = table.model_recipe_id(row);
                         let was = (self.row_class[row], self.row_recipe[row]);
@@ -805,7 +807,7 @@ impl Models {
             }
             #[cfg(debug_assertions)]
             if self.checks.due() {
-                self.check(table, play, picked_slot);
+                fio_prof::tally::aside(|| self.check(table, play, picked_slot));
             }
             self.version += 1;
             return true;
@@ -887,6 +889,7 @@ impl Models {
         rows.extend(moved.iter().filter(|r| of(r)));
         rows.sort_unstable();
         self.rows_read += rows.len();
+        fio_prof::tally::rows(rows.len());
         let n = rows.len() as u32;
         let (start, room) = if n <= room {
             (old.start, room)
@@ -968,6 +971,7 @@ impl Models {
     }
 
     fn editor_inside(&self, table: &EntityTable, eye: [f64; 3]) -> Vec<u32> {
+        fio_prof::tally::rows(self.editor_rows.len());
         let around = |row: &&u32| editor_model_around(table.pos(**row as usize), eye);
         self.editor_rows.iter().filter(around).copied().collect()
     }
@@ -981,6 +985,7 @@ impl Models {
         mut textures: Option<&mut crate::textures::Textures>,
     ) {
         let recipes = table.model_recipes();
+        fio_prof::tally::rows(recipes.len());
         let grown_from = self.materials.len();
         // The groups' image files, decoded together in the background.
         if let Some(t) = textures.as_deref_mut() {
@@ -1125,6 +1130,7 @@ impl Models {
     fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3], picked_slot: Option<u32>) {
         let n = table.count();
         self.rows_read += n;
+        fio_prof::tally::rows(n);
         self.moved.clear();
         self.row_class.clear();
         self.row_recipe.clear();

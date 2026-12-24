@@ -117,6 +117,7 @@ impl ScenePass for Glass {
         self.panes.clear();
         let mut data: Vec<f32> = Vec::new();
         let filtered = &s.scene.filtered;
+        fio_prof::tally::rows(s.scene.see_through.glass.len());
         for p in s.scene.see_through.glass.values() {
             if filtered.contains(&ObjectRef::Brush(p.handle)) {
                 continue;

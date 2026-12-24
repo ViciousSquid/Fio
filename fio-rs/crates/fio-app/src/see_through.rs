@@ -412,6 +412,7 @@ impl SeeThrough {
             },
         };
         let mut changed = false;
+        fio_prof::tally::rows(slots.len());
         for s in slots {
             let now = world.brushes.slot_row(s).and_then(|row| {
                 pane(

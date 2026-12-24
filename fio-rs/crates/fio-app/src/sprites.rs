@@ -880,6 +880,7 @@ impl Sprites {
         if self.above {
             self.load_tops(textures);
         }
+        fio_prof::tally::rows(self.walks_waiting.len());
         let mut named = Vec::new();
         for &recipe in &self.walks_waiting {
             let walk = &mut self.walk_by_recipe[recipe as usize];
@@ -917,6 +918,7 @@ impl Sprites {
 
     /// The same for the pictures from above.
     fn load_tops(&mut self, textures: &mut crate::textures::Textures) {
+        fio_prof::tally::rows(self.tops_waiting.len());
         let mut named = Vec::new();
         for &recipe in &self.tops_waiting {
             let top = &mut self.top_by_recipe[recipe as usize];
@@ -983,6 +985,7 @@ impl Sprites {
         rows.sort_unstable();
         rows.dedup();
         self.rows_read += rows.len();
+        fio_prof::tally::rows(rows.len());
         for row in rows {
             if table.sprite_directions(row as usize).is_none() {
                 self.stepping.remove(&row);
@@ -1242,6 +1245,7 @@ impl Sprites {
             let mut rows = Vec::with_capacity(self.sprite_rows.len() + players.len());
             let sprite_rows = std::mem::take(&mut self.sprite_rows);
             self.rows_read += sprite_rows.len();
+            fio_prof::tally::rows(sprite_rows.len());
             for &row in &sprite_rows {
                 let i = self.sprite_of(table, row, eye, above, frame, picked_slot, load);
                 rows.extend(i.map(|i| (depth_of(table.pos(row as usize), eye), row, i)));
@@ -1254,6 +1258,7 @@ impl Sprites {
         }
         let mut news = false;
         self.rows_read += touched.len();
+        fio_prof::tally::rows(touched.len());
         list.make_room(table.count());
         for &row in touched {
             let now = match self.sprite_rows.binary_search(&row) {
@@ -1270,17 +1275,19 @@ impl Sprites {
         if self.checks.due() {
             let (mut fresh, looked) = (List::default(), self.rows_read);
             let all = (&[][..], true);
-            self.draw(
-                table,
-                eye,
-                above,
-                frame,
-                picked_slot,
-                players,
-                &mut fresh,
-                all,
-                load,
-            );
+            fio_prof::tally::aside(|| {
+                self.draw(
+                    table,
+                    eye,
+                    above,
+                    frame,
+                    picked_slot,
+                    players,
+                    &mut fresh,
+                    all,
+                    load,
+                )
+            });
             self.rows_read = looked;
             assert_eq!(
                 fresh.instances, list.instances,
@@ -1543,6 +1550,7 @@ impl Sprites {
             self.sight_seen.clear();
         }
         self.rows_read += rows.len();
+        fio_prof::tally::rows(rows.len());
         let (mut ids, mut near) = (Vec::new(), Vec::new());
         for row in rows {
             // float32 positions, as the table's columns.
@@ -1627,6 +1635,7 @@ impl Sprites {
         }
         let store = &s.monsters.combat.projectiles;
         let armed = s.gunfire.armed();
+        fio_prof::tally::rows(store.len());
         let mut tex = |path: &str| -> Option<u32> {
             if let Some(t) = self.play_tex.get(path) {
                 return *t;
@@ -1777,6 +1786,7 @@ impl Sprites {
             self.pickup_light.clear();
             (self.under, self.light_key, self.walkers_seen) = (None, None, None);
             self.rows_read += table.count();
+            fio_prof::tally::rows(table.count());
             for row in 0..table.count() as u32 {
                 if self.is_sprite(table, row, play) {
                     self.sprite_rows.push(row);
@@ -1786,6 +1796,7 @@ impl Sprites {
             return;
         };
         self.rows_read += rows.len();
+        fio_prof::tally::rows(rows.len());
         for &row in rows {
             let is = self.is_sprite(table, row, play);
             if table.handle(row as usize).is_none() {
@@ -1812,7 +1823,8 @@ impl Sprites {
         #[cfg(debug_assertions)]
         if self.checks.due() {
             let rows = 0..table.count() as u32;
-            let fresh: Vec<u32> = rows.filter(|&r| self.is_sprite(table, r, play)).collect();
+            let there = rows.filter(|&r| self.is_sprite(table, r, play));
+            let fresh: Vec<u32> = fio_prof::tally::aside(|| there.collect());
             assert_eq!(fresh, self.sprite_rows, "the sprites' rows");
         }
     }
