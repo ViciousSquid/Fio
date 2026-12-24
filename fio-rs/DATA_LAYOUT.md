@@ -684,8 +684,13 @@ each thing that moves, tells or can be used) and on `Office_1970s`, each as it
 is and with twice as much in it, and names every line that costs more on the
 larger. What a loop costs is that growth: about what the smaller map's share
 of it is, in instructions a tick. With `FIO_COMES=1` a light comes or goes
-before every tick. On commit 3c0d3f27 with the two loops mended below; the
-lines are that tree's.
+before every tick. It then plays 60 ticks each of shots, doors, crossed cells,
+a fight and blasts beside the player, and names what grows beyond that. Lines
+in the first two tables are commit 3c0d3f27's.
+
+A tick at rest, in instructions, and on the doubled map: Big World 255,900 and
+490,900, the office 153,900 and 170,000. (Before the player's own loop was
+mended the office's were 578,700 and 1,509,700.)
 
 `fio-sim/tests/no_reaching_back.rs` holds the stages to it: one that looks at
 more on the larger map has to be in its list `STAYS`, within a limit, and a
@@ -697,14 +702,12 @@ the script is what finds a new one of those.
 
 | Loop | Goes over | How often | Big World | Office | Stays, or who mends it |
 |---|---|---|---|---|---|
-| `Player::canonical` player.rs:453 | every mover, for each it gathers | a player's move | 35,900 | **776,700** | agent/sweep-world. Half the office's tick, and it grows with the square |
-| `Player::update_in`, `collider_of`, `SpatialGrid::collider` player.rs:709, 461; grid.rs:1524 | every mover | the same | 12,900 | 60,900 | agent/sweep-world |
 | `Pace::choose`, `pace::seen` pace.rs:135, 43 | every monster | an AI step | 37,300 | 0 | agent/sweep-ai |
 | `Monsters::left_behind`, `takers` monsters.rs:511, 487; `Pickups::monsters_take` pickups.rs:1118 | every monster that drops or takes things, its record opened | a tick | 4,100 and the records | 0 | agent/sweep-ai |
 | `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
 | `CarriedModels::follow` groups.rs:530 | every carried or turning model | twice a tick | 7,600 | 0 | agent/sweep-world |
 | `TextureLights::refresh` texture_light.rs:301 (`py_round`: text and back) | every light that follows a picture | a tick | about 60,000 | 0 | agent/sweep-world |
-| `Triggers::sample_use_prompt` triggers.rs:720 | the triggers that wait for the use key, a dense row | a tick, a player | 0 | 1,480 | stays: under 0.5 us for the office's 123. The other way, by cell, not timed |
+| `Triggers::sample_use_prompt` triggers.rs:714 | the triggers that wait for the use key, a row each | a tick, a player | 0 | 1,230 | for now: 0.11 us for 50, and the office has 40, the most of any shipped map. By cell it is 0.010, faster from 10 on (0.023 against 0.009), but for those that go with a mover. To be filed with the GUI carriers |
 | `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
 | `GuiRuntime::near` gui_runtime.rs:834 | every GUI carrier, a dense row (its record until now) | a tick, a player | under 1,000 | 1,230 | for now: 0.09 us for 50, and the office has 48. By cell it is 0.009, faster at every number, but for the carriers that move. To be filed in `reach.rs` when agent/sweep-world brings it |
 | `interact::handle` interact.rs:171 | every door | a tick, a player | under 1,000 | 1,000 | agent/sweep-world |
@@ -727,10 +730,47 @@ whatever had come or gone: 423,000 of a tick on the Big World map. The links
 are kept now while nothing that came, went or was written to is a portal, or
 has or had a name one leads to (`ThingStore::renamed` tells of a new name).
 
+### While something happens, besides
+
+What grows beyond a tick at rest, spread over the 60 ticks of each action (10
+shots; a door opened and shut and a lift sent off; 10 crossings; one monster
+awake; 6 barrels blown up).
+
+| When | Loop | Goes over | Big World | Office | Who mends it |
+|---|---|---|---|---|---|
+| a mover has moved, and from then on | `MoverTable::runtime` movers.rs:432, for `Parenting::update_lights`, `update_decals`, `Groups::update` | every parented light and decal and every group, looked up by handle | 13,700 | 2,500 | agent/sweep-world, with those three above |
+| a shot | `Targets::refresh`, `living` targets.rs:107, 124 | every monster, a dense row | 4,600 | 900 | agent/sweep-ai |
+| a shot | `Explosions::trace`, `model_box` explosions/runtime.rs:590, 452 | every explosive Prop, its record opened | 2,500 | 0 | agent/sweep-world |
+| a cell crossed | `Tiers::update`, `Cells::update`, `cells_within` streaming.rs | the cells within the radii | 1,500 | 600 | stays: it is the crossing's own work, and grows with what is near |
+| a cell crossed | `Soma::retain_rows`, from `stow` and `unstow` | every body in the arrays | under 200 | 1,200 of 136,500 | agent/sweep-world. It hardly grows with the map, but it is a fifth of the office's tick |
+| a monster awake | `PortalSight::aim` portal_sight.rs:59 | every open pair, a dense row | 1,500 | 0 | stays: no shipped map has more than one pair |
+| a blast | `Monsters::relist`, `monster_handles`, then `takers`, `left_behind` monsters.rs:572 | every thing's kind; every monster's record | about 50,000 | 5,800 | agent/sweep-ai |
+| a blast | `PropPhysics::refresh_flags`, `Journal::drain` | what was written since the last step, once | 32,600 | under 200 | stays: a list of what changed, read when something first moves |
+| a blast | `Soma::portal_candidates` query.rs:411 | the kept boxes, for each portal | 9,600 | 0 | stays with the portals |
+| a blast | `MonsterPhysics::pass`, `MonsterAi::about` | every monster | 8,100 | 0 | agent/sweep-ai |
+
+`Player::canonical` went over every mover and door for each of them, and
+`update_in` looked each up by handle, twice a move. The list is kept now
+(`fio_physics::Moving`) and a move takes the movers near it from the grid's
+cells. The stage "player", us a tick, the middle of 15 times 240 ticks
+(`tick_at_rest.rs`, `a_player_among_movers`), before and after:
+
+| Movers | 8 | 100 | 1,000 | 5,000 | Office |
+|---|---|---|---|---|---|
+| before | 1.1 | 7.3 | 374 | 8,398 | 45 |
+| after | 0.9 | 0.9 | 0.9 | 0.9 | 10 |
+
+Every mover is still gathered, once, for a player that goes over 60 units in a
+tick, and where there are fewer than three. A mover off the travel it is filed
+for (one on a path) is still met wherever it is (`SpatialGrid::off_range`), by
+every query of the grid.
+
+`GuiRuntime::through_portal` copied every open pair of portals, each tick:
+38,000 instructions for the Big World map's 20.
+
 ### Not in these tables
 
-* **What runs only while something happens** (a shot, a blast, a door on its
-  way, a fight, a cell crossed, a brush hidden) is not played by the script.
+* A brush hidden or shown, a save, a level change: not played by the script.
   `fio-sim/src/loop_cost.rs` times the shots, the grid and the lists.
 * `BrushTable::sync` goes over every brush; no tick and no frame calls it, only
   the debug tables and the parity harness.

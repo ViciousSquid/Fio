@@ -43,11 +43,6 @@ const STAYS: &[Stays] = &[
         why: "every logic timer's record (agent/sweep-world); every gravity volume, a dense row: 19 ns for 40, no shipped map has over 1",
     },
     Stays {
-        stage: "player",
-        most: [8220, 55740],
-        why: "every mover's row looked up by handle, each move (fio-physics Player::update_in, collider_of)",
-    },
-    Stays {
         stage: "gui aim, use key",
         most: [4800, 11520],
         why: "every GUI carrier, a dense row: 90 ns for 50 and the office has 48, but by cell it would be 9 (gui_runtime.rs, GuiRuntime::near)",

@@ -47,6 +47,7 @@ pub use portal_fit::SAFE_EXIT_SKIN;
 
 use fio_geometry::brush::Solver;
 use fio_math::{Mat4, Vec3};
+use fio_world::fasthash::FastSet;
 use fio_world::{Handle, World};
 
 use crate::classify;
@@ -126,14 +127,59 @@ impl MoveInput {
     }
 }
 
+/// The level's movers and doors, each once: movers first, then doors, the
+/// order the passes meet them in. Made at Play start; a move finds the place
+/// of one near it here and does not go over the rest.
+#[derive(Clone, Debug, Default)]
+pub struct Moving {
+    list: Vec<Handle>,
+    /// By slot: its place in `list`, or `NO_PLACE`.
+    place: Vec<u32>,
+}
+
+const NO_PLACE: u32 = u32::MAX;
+
+impl Moving {
+    /// A level without any.
+    pub const NONE: Moving = Moving {
+        list: Vec::new(),
+        place: Vec::new(),
+    };
+
+    pub fn new(movers: &[Handle], doors: &[Handle]) -> Self {
+        let mut m = Moving::default();
+        for &h in movers.iter().chain(doors) {
+            let slot = h.slot as usize;
+            if m.place.len() <= slot {
+                m.place.resize(slot + 1, NO_PLACE);
+            }
+            if m.place[slot] == NO_PLACE {
+                m.place[slot] = m.list.len() as u32;
+                m.list.push(h);
+            }
+        }
+        m
+    }
+
+    pub fn list(&self) -> &[Handle] {
+        &self.list
+    }
+
+    /// Where in the list `h` is, if it is one of them.
+    #[inline]
+    pub fn place(&self, h: Handle) -> Option<u32> {
+        let at = *self.place.get(h.slot as usize)?;
+        (at != NO_PLACE && self.list[at as usize] == h).then_some(at)
+    }
+}
+
 /// What the player collides with this tick.
 pub struct Scene<'a> {
     pub world: &'a World,
     /// The collision grid; `None` is the no-grid fallback (every brush).
     pub grid: Option<&'a SpatialGrid>,
-    /// The level's movers and doors (canonical order: movers, then doors).
-    pub movers: &'a [Handle],
-    pub doors: &'a [Handle],
+    /// The level's movers and doors.
+    pub moving: &'a Moving,
     pub runtime: &'a dyn MoverRuntime,
     pub terrain: Option<&'a dyn Terrain>,
     pub solver: &'a dyn Solver,
@@ -265,6 +311,8 @@ pub struct Player {
 pub const MOVER_ROOM: f64 = 80.0;
 /// From this many movers and doors the broad phase runs (`MOVER_NEAR_FROM`).
 pub const MOVER_NEAR_FROM: usize = 3;
+/// How far beyond the body a water jump looks for a ledge.
+const WATERJUMP_PROBES: [f64; 2] = [10.0, 26.0];
 pub const DUCK_VIEW_TIME: f64 = 0.5;
 pub const KILL_HEIGHT_DEFAULT: f64 = -2000.0;
 pub const RESPAWN_DEFAULT: [f64; 3] = [0.0, 100.0, 0.0];
@@ -447,17 +495,6 @@ impl Player {
     // Gathering
     // ------------------------------------------------------------------
 
-    /// `_moving(movers, doors)`: each once, movers first.
-    fn canonical(movers: &[Handle], doors: &[Handle]) -> Vec<Handle> {
-        let mut out: Vec<Handle> = Vec::with_capacity(movers.len() + doors.len());
-        for &h in movers.iter().chain(doors) {
-            if !out.contains(&h) {
-                out.push(h);
-            }
-        }
-        out
-    }
-
     pub(crate) fn collider_of(scene: &Scene<'_>, h: Handle) -> Option<Collider> {
         if let Some(grid) = scene.grid {
             if let Some(row) = grid.row_of(h) {
@@ -475,6 +512,26 @@ impl Player {
         ))
     }
 
+    /// Every mover and door, wherever it is: without a grid, for a player
+    /// that leaves what its cover holds in one tick, or where there are
+    /// fewer than [`MOVER_NEAR_FROM`].
+    pub(crate) fn all_moving(scene: &Scene<'_>) -> Vec<Collider> {
+        let list = scene.moving.list();
+        fio_prof::tally::rows(list.len());
+        list.iter()
+            .filter_map(|&h| Self::collider_of(scene, h))
+            .collect()
+    }
+
+    /// The movers and doors the grid has no row for though they may block:
+    /// what a query of its cells does not give.
+    pub(crate) fn unfiled_moving(scene: &Scene<'_>, grid: &SpatialGrid) -> Vec<Collider> {
+        grid.unfiled(scene.world)
+            .filter(|&h| scene.moving.place(h).is_some() && grid.row_of(h).is_none())
+            .filter_map(|h| Self::collider_of(scene, h))
+            .collect()
+    }
+
     /// `_gather(colliders, moving)`.
     fn gather(
         colliders: &[Collider],
@@ -483,14 +540,17 @@ impl Player {
         ex: &Extras<'_>,
         cache: &mut ShapeCache,
     ) -> Gathered {
-        let mut g = Gathered::default();
-        let mut held: Vec<Handle> = Vec::new();
+        let most = colliders.len() + moving.len();
+        let mut g = Gathered {
+            aabb: Vec::with_capacity(most),
+            mesh: Vec::with_capacity(most),
+        };
+        let mut held: FastSet<Handle> = FastSet::default();
         for c in colliders.iter().chain(moving) {
             if c.kind & crate::grid::kind::MOVER_KEY != 0 {
-                if held.contains(&c.handle) {
+                if !held.insert(c.handle) {
                     continue;
                 }
-                held.push(c.handle);
             }
             if !c.blocks_player {
                 continue;
@@ -519,9 +579,15 @@ impl Player {
         g
     }
 
-    /// `_near_movers`: the movers near enough for a pass to reach, and the
-    /// cover; `None` cover means every mover.
-    fn near_movers(&self, grid: &SpatialGrid, moving: &[Handle]) -> Option<(Reach, Vec<Handle>)> {
+    /// `_near_movers`: the movers near enough for a pass to reach, as grid
+    /// rows in the list's order, and the cover; `None` means every mover.
+    /// From the cells about the player, so what is far costs nothing.
+    fn near_movers(
+        &self,
+        grid: &SpatialGrid,
+        moving: &Moving,
+        frame: Option<&GravityFrame>,
+    ) -> Option<(Reach, Vec<u32>)> {
         let (pad, pad_turned, allowed) = reach_pads(
             self.width,
             self.stand_height,
@@ -533,7 +599,22 @@ impl Player {
             pad.iter().copied().fold(f64::NEG_INFINITY, py_max),
             pad_turned[0],
         );
-        let (x, y, z) = (rd(self.pos.x), rd(self.pos.y), rd(self.pos.z));
+        let at = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
+        // (A water jump looks for room to stand on a ledge as high as it climbs.)
+        let pad = [
+            pad[0],
+            py_max(pad[1], WATERJUMP_MAX_CLIMB + self.stand_height),
+            pad[2],
+        ];
+        // The cells and the filed boxes are the world's. A frame turns by
+        // right angles, so a box about the player is one there too.
+        let (pad, [x, y, z]) = match frame {
+            None => (pad, at),
+            Some(f) => (
+                f.to_world(pad[0], pad[1], pad[2]).map(f64::abs),
+                f.to_world(at[0], at[1], at[2]),
+            ),
+        };
         let cs = grid.cell_size;
         let span = [
             py_floordiv(x - reach, cs),
@@ -550,49 +631,56 @@ impl Player {
             span[2] as i64,
             span[3] as i64,
         );
+        // Whether the player is within the pads of all of a mover's travel.
+        let within = |row: u32| {
+            grid.mover_filed(row).is_some_and(|(filed, turns)| {
+                let p = if turns { pad_turned } else { pad };
+                filed[0] - p[0] <= x
+                    && x <= filed[3] + p[0]
+                    && filed[1] - p[1] <= y
+                    && y <= filed[4] + p[1]
+                    && filed[2] - p[2] <= z
+                    && z <= filed[5] + p[2]
+            })
+        };
         let by_cell = grid.movers_by_cell();
-        let mut near_set: Vec<Handle> = Vec::new();
-        let place = |h: Handle| moving.iter().position(|m| *m == h);
+        let mut near: Vec<(u32, u32)> = Vec::new();
         for cx in x0..=x1 {
             for cz in z0..=z1 {
                 let Some(rows) = by_cell.get(&(cx, cz)) else {
                     continue;
                 };
+                fio_prof::tally::rows(rows.len());
                 for &row in rows {
-                    let h = grid.handle(row);
-                    if place(h).is_none() || near_set.contains(&h) {
-                        continue;
-                    }
-                    let Some((filed, turns)) = grid.mover_filed(row) else {
+                    let Some(place) = moving.place(grid.handle(row)) else {
                         continue;
                     };
-                    let p = if turns { pad_turned } else { pad };
-                    let b = [
-                        filed[0] - p[0],
-                        filed[1] - p[1],
-                        filed[2] - p[2],
-                        filed[3] + p[0],
-                        filed[4] + p[1],
-                        filed[5] + p[2],
-                    ];
-                    if b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5] {
-                        near_set.push(h);
+                    if within(row) {
+                        near.push((place, row));
                     }
                 }
             }
         }
+        fio_prof::tally::rows(grid.off_range().len());
         for &row in grid.off_range() {
-            let h = grid.handle(row);
-            if place(h).is_some() && !near_set.contains(&h) {
-                near_set.push(h);
+            if let Some(place) = moving.place(grid.handle(row)) {
+                near.push((place, row));
             }
         }
-        let near: Vec<Handle> = moving
-            .iter()
-            .copied()
-            .filter(|h| near_set.contains(h))
-            .collect();
+        // One in several cells, or in a cell and off its range, is there
+        // more than once.
+        near.sort_unstable();
+        near.dedup();
         let room = allowed - 1e-6 * py_max(py_max(x.abs(), y.abs()), z.abs());
+        let [x, y, z] = at;
+        let near: Vec<u32> = near.into_iter().map(|(_, row)| row).collect();
+        if cfg!(debug_assertions) {
+            fio_prof::tally::aside(|| {
+                let rows = moving.list().iter().filter_map(|&h| grid.row_of(h));
+                let all = rows.filter(|&r| within(r) || grid.off_range().contains(&r));
+                assert!(all.eq(near.iter().copied()), "the cells missed a mover");
+            });
+        }
         Some((Reach { x, y, z, room }, near))
     }
 
@@ -615,7 +703,22 @@ impl Player {
         ex: &Extras<'_>,
     ) {
         let mut cache = std::mem::take(&mut self.frame_cache);
-        self.update_in(delta, input, scene, ex, &mut cache);
+        // Debug builds play the tick with every mover too: the same.
+        let all = (cfg!(debug_assertions) && scene.grid.is_some()).then(|| {
+            fio_prof::tally::aside(|| {
+                let mut all = self.clone();
+                all.update_in(delta, input, scene, ex, &mut FrameCache::default(), false);
+                all
+            })
+        });
+        self.update_in(delta, input, scene, ex, &mut cache, true);
+        if let Some(all) = all {
+            assert_eq!(
+                format!("{self:?}"),
+                format!("{all:?}"),
+                "a mover the player met was not among those near"
+            );
+        }
         self.frame_cache = cache;
     }
 
@@ -626,6 +729,7 @@ impl Player {
         scene: &Scene<'_>,
         ex: &Extras<'_>,
         cache: &mut FrameCache,
+        near: bool,
     ) {
         let frame = ex.frame;
         self.settle_view(delta);
@@ -662,10 +766,10 @@ impl Player {
                 if let Some(w) = ex.meshes {
                     w.potential(lo, hi, &mut model_ids);
                 }
-                grid.get_potential_colliders(lo, hi)
-                    .into_iter()
-                    .map(|r| grid.collider(r))
-                    .collect()
+                let rows = grid.get_potential_colliders(lo, hi);
+                let mut met = Vec::with_capacity(rows.len() + ex.bodies.len());
+                met.extend(rows.into_iter().map(|r| grid.collider(r)));
+                met
             }
             None => {
                 if let Some(w) = ex.meshes {
@@ -703,59 +807,24 @@ impl Player {
             (None, _) => Vec::new(),
         };
         let shape_cache = std::cell::RefCell::new(shape_cache);
-        let moving_handles = Self::canonical(scene.movers, scene.doors);
-        let full_moving: Vec<Collider> = moving_handles
-            .iter()
-            .filter_map(|&h| Self::collider_of(scene, h))
-            .collect();
-        let mut cover: Option<Reach> = None;
-        let mut g = if let (Some(grid), true, true) = (
-            scene.grid,
-            moving_handles.len() >= MOVER_NEAR_FROM,
-            frame.is_none(),
-        ) {
-            match self.near_movers(grid, &moving_handles) {
-                Some((reach, near)) => {
-                    cover = Some(reach);
-                    let near_c: Vec<Collider> = full_moving
-                        .iter()
-                        .filter(|c| near.contains(&c.handle))
-                        .cloned()
-                        .collect();
-                    Self::gather(
-                        &colliders,
-                        &near_c,
-                        scene,
-                        ex,
-                        &mut shape_cache.borrow_mut(),
-                    )
-                }
-                None => Self::gather(
-                    &colliders,
-                    &full_moving,
-                    scene,
-                    ex,
-                    &mut shape_cache.borrow_mut(),
-                ),
-            }
-        } else {
-            Self::gather(
-                &colliders,
-                &full_moving,
-                scene,
-                ex,
-                &mut shape_cache.borrow_mut(),
-            )
+        let near = match scene.grid {
+            Some(grid) if near && scene.moving.list().len() >= MOVER_NEAR_FROM => self
+                .near_movers(grid, scene.moving, frame.as_ref())
+                .map(|(reach, rows)| (reach, rows.iter().map(|&r| grid.collider(r)).collect())),
+            _ => None,
         };
+        let (mut cover, moving): (Option<Reach>, Vec<Collider>) = match near {
+            Some((reach, near)) => (Some(reach), near),
+            None => (None, Self::all_moving(scene)),
+        };
+        let gather = |moving: &[Collider]| {
+            let cache = &mut shape_cache.borrow_mut();
+            Self::gather(&colliders, moving, scene, ex, cache)
+        };
+        let mut g = gather(&moving);
         let full = |cover: &mut Option<Reach>, g: &mut Gathered| {
             *cover = None;
-            *g = Self::gather(
-                &colliders,
-                &full_moving,
-                scene,
-                ex,
-                &mut shape_cache.borrow_mut(),
-            );
+            *g = gather(&Self::all_moving(scene));
         };
 
         // --- water ---------------------------------------------------------
@@ -903,9 +972,7 @@ impl Player {
 
         // --- 2b. waterjump -----------------------------------------------------
         if self.in_water && input.jump {
-            if cover.is_some() {
-                full(&mut cover, &mut g);
-            }
+            // (Where it probes, every mover is near: `near_movers`.)
             self.try_water_jump(&g.aabb, wish_dir);
         }
 
@@ -1198,7 +1265,7 @@ impl Player {
         let feet_y = rd(self.pos.y) - rd(self.half.y);
         let surface_y = self.water_surface_y.unwrap_or(feet_y);
         let body_r = py_max(rd(self.half.x), rd(self.half.z));
-        for probe in [body_r + 10.0, body_r + 26.0] {
+        for probe in WATERJUMP_PROBES.map(|p| body_r + p) {
             let px = rd(self.pos.x) + rd(wish_dir.x) * probe;
             let pz = rd(self.pos.z) + rd(wish_dir.z) * probe;
             let mut ledge_top: Option<f64> = None;
