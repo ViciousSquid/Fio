@@ -212,6 +212,68 @@ fn a_solid_whose_kind_changes_in_play_is_filed_again() {
     }
 }
 
+/// Scenery given while Play runs is met where it would be had it been there
+/// from the start, whether brushes come and go before it or after.
+#[test]
+fn scenery_added_late_is_filed_as_if_it_had_been_there() {
+    use fio_physics::grid::{box_collider, scenery_handle};
+    let mut rng = Lcg(7);
+    let boxes: Vec<_> = (0..40)
+        .map(|i| {
+            let at = [rng.uniform(-900.0, 900.0), 20.0, rng.uniform(-900.0, 900.0)];
+            let size = [rng.uniform(20.0, 700.0), 40.0, 60.0];
+            box_collider(scenery_handle(i), at, size)
+        })
+        .collect();
+    let brushes = || world_of(pillar_grid(5, 5, 400.0, [64.0, 256.0, 64.0]));
+    let kept = |w: &mut fio_world::World| {
+        let mut g = grid_of(w);
+        g.adopt_prep(Default::default());
+        g
+    };
+    let met = |g: &SpatialGrid| -> BTreeSet<_> {
+        let of = |rows: &[u32]| rows.iter().map(|&r| g.handle(r).slot).collect::<Vec<_>>();
+        g.cells().iter().map(|(c, rows)| (*c, of(rows))).collect()
+    };
+    let (mut w, mut v) = (brushes(), brushes());
+    let (mut late, mut whole) = (kept(&mut w), kept(&mut v));
+    whole.set_scenery(boxes.clone(), Vec::new());
+    let some = |of: &dyn Fn(usize) -> bool| -> Vec<_> {
+        let some = boxes.iter().enumerate().filter(|(i, _)| of(*i));
+        some.map(|(_, c)| c.clone()).collect()
+    };
+    late.set_scenery(some(&|i| i % 4 == 1), Vec::new());
+    for (k, rest) in [2, 0, 3].into_iter().enumerate() {
+        // Twice: the first may file everything, the next puts it in place.
+        for hidden in [true, false, true] {
+            for (w, g) in [(&mut w, &mut late), (&mut v, &mut whole)] {
+                let h = w.brushes.handle(3 + 7 * k);
+                w.set_brush_field(h, "hidden", Value::Bool(hidden));
+                g.sync(w, &Still, &Solve);
+            }
+        }
+        late.add_scenery(some(&|i| i % 4 == rest), Vec::new());
+    }
+    assert!(met(&late) == met(&whole));
+    let sight = |g: &SpatialGrid| {
+        let mut rng = Lcg(11);
+        let mut at = || rng.uniform(-1000.0, 1000.0) as f32;
+        let mut end = || Vec3::new(at(), 30.0, at());
+        let ends: Vec<_> = (0..300).map(|_| (end(), end())).collect();
+        ends.iter()
+            .map(|(a, b)| g.has_line_of_sight(*a, *b, true))
+            .collect::<Vec<_>>()
+    };
+    assert!(sight(&late) == sight(&whole));
+    // And the next brush that changes has all of it in one order again.
+    for (w, g) in [(&mut w, &mut late), (&mut v, &mut whole)] {
+        let h = w.brushes.handle(0);
+        w.set_brush_field(h, "hidden", Value::Bool(true));
+        g.sync(w, &Still, &Solve);
+    }
+    assert!(late.filing_dump() == whole.filing_dump());
+}
+
 // test_mesh_collision_brushes_are_indexed_by_their_mesh_bounds
 #[test]
 fn mesh_proxies_are_filed_by_mesh_bounds() {

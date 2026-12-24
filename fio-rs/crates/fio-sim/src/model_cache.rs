@@ -54,7 +54,7 @@ impl Want {
     /// `LogicCollision.read_key(thing)`: what building the thing's
     /// collision reads from its model file, or `None` (no model, an
     /// authored `collision_size`, a billboard).
-    pub fn of(kind: &str, props: &Map) -> Option<Want> {
+    pub fn of(kind: fio_world::Kind, props: &Map) -> Option<Want> {
         let path = model_file_path(
             &props
                 .get("model_path")
@@ -83,7 +83,7 @@ impl Want {
         if sized {
             return None;
         }
-        let body = kind == "propphysics"
+        let body = kind == fio_world::Kind::PropPhysics
             || props.get("type").and_then(fio_json::Value::as_str) == Some("prop_physics");
         Some(Want {
             path,
@@ -96,7 +96,7 @@ impl Want {
     pub fn of_world(world: &fio_world::World) -> Vec<Want> {
         let t = &world.things;
         let mut wants: Vec<Want> =
-            fio_par::map_range(t.len(), 512, |r| Want::of(&t.kind[r], &t.props[r]))
+            fio_par::map_range(t.len(), 512, |r| Want::of(t.kinds[r], &t.props[r]))
                 .into_iter()
                 .flatten()
                 .collect();

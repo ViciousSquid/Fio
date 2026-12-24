@@ -286,6 +286,27 @@ pub fn collider_from_record(
     }
 }
 
+/// The collider of a plain solid box that never moves, `size` round
+/// `centre`: [`collider_from_record`]'s of a record that says only that.
+pub fn box_collider(h: Handle, centre: [f64; 3], size: [f64; 3]) -> Collider {
+    let b = [
+        centre[0],
+        centre[1],
+        centre[2],
+        size[0] * 0.5,
+        size[1] * 0.5,
+        size[2] * 0.5,
+    ];
+    Collider {
+        handle: h,
+        aabb: aabb_of(&b),
+        bounds: to_bounds(&b),
+        shape: None,
+        kind: 0,
+        blocks_player: true,
+    }
+}
+
 /// A mover's or door's filing state.
 #[derive(Clone, Debug)]
 struct MoverRow {
@@ -499,6 +520,11 @@ pub struct SpatialGrid {
     /// world's brushes by every population, as Python's
     /// `world_collision_brushes()` lists them.
     scenery: Vec<Collider>,
+    /// Some were added after the others ([`add_scenery`](Self::add_scenery)):
+    /// put in order before they are filed again.
+    scenery_added: bool,
+    /// The row from which on the scenery is filed.
+    scenery_from: u32,
     /// The Mesh / Simplified ones' triangles, by scenery handle; their
     /// boxes are in `scenery` with the others.
     scenery_mesh: HashMap<Handle, Arc<ProxyMesh>>,
@@ -895,6 +921,10 @@ impl SpatialGrid {
     /// File the scenery boxes after the brushes (`populate`'s list goes on
     /// with `_model_collision_brushes`; a box too large is left out).
     fn file_scenery(&mut self, movers: Option<&dyn MoverRuntime>) {
+        if std::mem::take(&mut self.scenery_added) {
+            self.scenery.sort_by_key(|c| c.handle.slot);
+        }
+        self.scenery_from = self.handles.len() as u32;
         for i in 0..self.scenery.len() {
             if let Some(rec) = self.scenery_carried.get(&self.scenery[i].handle).cloned() {
                 let h = self.scenery[i].handle;
@@ -935,24 +965,29 @@ impl SpatialGrid {
 
     /// File one proxy that never moves (`_passes` 0).
     fn file_proxy(&mut self, c: Collider) {
-        {
-            if self.too_large(&c.bounds) {
-                return;
-            }
-            let b = c.bounds;
-            let row = self.handles.len() as u32;
-            self.handles.push(c.handle);
-            self.bounds.push(c.bounds);
-            self.aabb.push(c.aabb);
-            self.shape.push(c.shape);
-            self.row_mesh.push(None);
-            self.kinds.push(c.kind);
-            self.passes.push(0);
-            self.live.push(live::now(c.blocks_player, false));
-            self.shots.push(0);
-            self.row_of_slot.insert(c.handle.slot, row);
+        let b = c.bounds;
+        if let Some(row) = self.push_proxy(c) {
             self.file_row(row, &b);
         }
+    }
+
+    /// Its row, in no cell yet; `None` for one too large.
+    fn push_proxy(&mut self, c: Collider) -> Option<u32> {
+        if self.too_large(&c.bounds) {
+            return None;
+        }
+        let row = self.handles.len() as u32;
+        self.handles.push(c.handle);
+        self.bounds.push(c.bounds);
+        self.aabb.push(c.aabb);
+        self.shape.push(c.shape);
+        self.row_mesh.push(None);
+        self.kinds.push(c.kind);
+        self.passes.push(0);
+        self.live.push(live::now(c.blocks_player, false));
+        self.shots.push(0);
+        self.row_of_slot.insert(c.handle.slot, row);
+        Some(row)
     }
 
     /// The solid scenery models' boxes for the session (Play start's
@@ -972,6 +1007,17 @@ impl SpatialGrid {
     ) {
         debug_assert!(self.scenery.is_empty(), "scenery is set once per session");
         self.scenery = boxes;
+        self.keep_meshes(meshes);
+        // In the things' order, boxes and meshes among each other.
+        self.scenery.sort_by_key(|c| c.handle.slot);
+        self.filed_whole = false;
+        self.file_scenery(None);
+        self.recompute_off_range();
+        self.build_los();
+    }
+
+    /// The rows of mesh proxies, among the scenery, and their triangles.
+    fn keep_meshes(&mut self, meshes: Vec<(Handle, Arc<crate::mesh::MeshShape>)>) {
         for (handle, shape) in meshes {
             let mesh = ProxyMesh::new(shape);
             let b = mesh.centre_half();
@@ -985,12 +1031,58 @@ impl SpatialGrid {
             });
             self.scenery_mesh.insert(handle, Arc::new(mesh));
         }
-        // In the things' order, boxes and meshes among each other.
-        self.scenery.sort_by_key(|c| c.handle.slot);
         self.filed_whole = false;
-        self.file_scenery(None);
-        self.recompute_off_range();
-        self.build_los();
+    }
+
+    /// More of the scenery ([`set_scenery`](Self::set_scenery)'s, none of it
+    /// moving), filed while Play runs: what the cells hold then is what they
+    /// would hold had it been given with the rest. Costs what is added.
+    pub fn add_scenery(
+        &mut self,
+        boxes: Vec<Collider>,
+        meshes: Vec<(Handle, Arc<crate::mesh::MeshShape>)>,
+    ) {
+        let first = self.scenery.len();
+        self.scenery.extend(boxes);
+        self.keep_meshes(meshes);
+        if self.scenery.len() == first {
+            return;
+        }
+        // (In the cells it is where a filing would have it; its row is not,
+        // so the next brush that changes has everything filed, once.)
+        self.scenery_added = true;
+        self.filed_whole = false;
+        for i in first..self.scenery.len() {
+            let c = self.scenery[i].clone();
+            let (slot, b) = (c.handle.slot, c.bounds);
+            let Some(row) = self.push_proxy(c) else {
+                continue;
+            };
+            let range = cell_range(b[0], b[2], b[3], b[5], self.cell_size);
+            self.filed_at.push((i64::MAX, i64::MAX, row as usize));
+            self.los_static_rows.push(row);
+            for coord in spatial::cells_in(range) {
+                // Before the scenery of later things, and what was filed
+                // after the scenery.
+                let before = |&r: &u32| {
+                    let s = self.handles[r as usize].slot;
+                    r < self.scenery_from || (s >= SCENERY_SLOT && s < slot)
+                };
+                let cell = self.index.cells.entry(coord).or_default();
+                let at = cell.partition_point(before);
+                cell.insert(at, row);
+                if (coord.0, coord.1) == (range.0, range.1) {
+                    self.filed_at[row as usize] = (coord.0, coord.1, at);
+                }
+                for (k, &r) in cell.iter().enumerate().skip(at + 1) {
+                    let filed = &mut self.filed_at[r as usize];
+                    if (filed.0, filed.1) == coord {
+                        filed.2 = k;
+                    }
+                }
+                self.los.entry(coord).or_default().statics.push(row);
+            }
+        }
     }
 
     /// [`set_scenery`](Self::set_scenery), with the proxies a brush group
@@ -1014,6 +1106,7 @@ impl SpatialGrid {
     /// back: what the grid holds changes at the next population. A mesh's
     /// triangles stay, for when its box is back.
     pub fn swap_scenery(&mut self, boxes: Vec<Collider>) -> Vec<Collider> {
+        self.scenery_added = true;
         self.filed_whole = false;
         std::mem::replace(&mut self.scenery, boxes)
     }
@@ -1039,7 +1132,8 @@ impl SpatialGrid {
             take(self.index.cell(cell));
         }
         take(&self.off_range);
-        out.sort_unstable();
+        // In the things' order: one made late has a late row.
+        out.sort_unstable_by_key(|&r| self.handles[r as usize].slot);
         out
     }
 

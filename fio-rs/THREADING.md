@@ -222,6 +222,9 @@ The whole F5 is still 0.6-1.1 s, the models' share (next).
 
 ## Done: one model cache for the editor and Play (2026-12-21)
 
+(In a Big World F5 asks only for the models near the start; the rest are read
+ahead by a thread as the player comes nearer, `fio-sim/src/approach.rs`.)
+
 Every F5 used to make a new asset reader, new bounds and a new collision
 cache, and read, inflate, parse and simplify every model again; the
 editor's collision view kept a second copy of its own. Python keeps all
