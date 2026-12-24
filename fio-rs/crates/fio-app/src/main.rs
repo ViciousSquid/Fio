@@ -1206,13 +1206,15 @@ impl App {
         times.sort_by(|a, b| a.total_cmp(b));
         let pick = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
         println!(
-            "fio-app: bench {n} frames at {w}x{h}, {} triangles, {} lights: min {:.2} ms, median {:.2} ms, p95 {:.2} ms, mean {:.2} ms",
+            "fio-app: bench {n} frames at {w}x{h}, {} triangles, {} lights: min {:.2} ms, median {:.2} ms, p95 {:.2} ms, mean {:.2} ms, p99 {:.2} ms, worst {:.2} ms",
             self.scene.triangles().len(),
             self.scene.lights.iter().flatten().count().min(gfx::MAX_LIGHTS),
             pick(0.0),
             pick(0.5),
             pick(0.95),
-            mean
+            mean,
+            pick(0.99),
+            pick(1.0)
         );
         if let (Some(c), Some(p)) = (shot, &self.opts.screenshot) {
             match c.write_ppm(p) {
