@@ -592,6 +592,9 @@ impl GuiScreens {
                     self.carriers.insert(slot, faces);
                 }
             }
+            let carriers = &self.carriers;
+            let shows = |s: u32| carriers.contains_key(&Slot::Thing(s));
+            self.poses.retain(|&s, _| shows(s));
         } else if touched.is_empty() {
             return false;
         } else {
@@ -622,6 +625,9 @@ impl GuiScreens {
                 }
                 if !faces.is_empty() {
                     self.carriers.insert(slot, faces);
+                } else if let Slot::Thing(s) = slot {
+                    // (What takes its slot later is not where it was.)
+                    self.poses.remove(&s);
                 }
             }
             if !changed {
