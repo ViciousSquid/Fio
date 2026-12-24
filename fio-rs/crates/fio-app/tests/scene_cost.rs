@@ -44,7 +44,8 @@ fn held(s: &Scene) -> (usize, usize) {
         .fold((0, 0), |a, r| (a.0 + r.1, a.1 + r.3))
 }
 
-/// (writes, bytes, whole pools) the next frame's upload is.
+/// (writes, bytes, whole pools) the next frame's upload is, ranges less than
+/// 1 KB apart written as one (`uploads::joined`).
 fn uploads(s: &mut Scene) -> (usize, usize, usize) {
     let mut out = (0, 0, 0);
     let mut take = |up: Uploads, len: usize, size: usize| match up {
@@ -53,8 +54,13 @@ fn uploads(s: &mut Scene) -> (usize, usize, usize) {
             out = (out.0 + 1, out.1 + len * size, out.2 + 1);
         }
         Uploads::Ranges(r) => {
-            out.0 += r.len();
-            out.1 += r.iter().map(|r| r.len() * size).sum::<usize>();
+            let mut end = None;
+            for r in r {
+                let gap = end.map(|e| (r.start - e) * size).filter(|g| *g < 1024);
+                out.0 += usize::from(gap.is_none());
+                out.1 += gap.unwrap_or(0) + r.len() * size;
+                end = Some(r.end);
+            }
         }
     };
     let p = &mut s.pools;
@@ -133,7 +139,7 @@ fn play_frames() {
         let on = session.stream_from_disk(&ed.world, &PagingOptions { store, map: None });
         println!("the far cells are on the disk: {on}");
     }
-    let mut drawn = scene.generation;
+    let (mut drawn, mut casters_seen) = (scene.generation, Default::default());
     let stops: Vec<[f64; 3]> = ed.world.things.pos.iter().map(|p| p.to_array()).collect();
     let frames: usize = std::env::var("FIO_FRAMES").map_or(1200, |v| v.parse().unwrap());
     let names = [
@@ -177,7 +183,10 @@ fn play_frames() {
         let entities = lap();
         // (When the shadow pass does.)
         if std::mem::replace(&mut drawn, scene.generation) != scene.generation {
-            casters.sync_brushes(scene.shadow_casters());
+            match scene.changed_casters(&mut casters_seen) {
+                Some(changed) => casters.change_brushes(changed),
+                None => casters.sync_brushes(scene.shadow_casters()),
+            }
         }
         let shadows = lap();
         let made = scene.rebuilt_last;

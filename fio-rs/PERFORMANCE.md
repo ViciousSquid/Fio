@@ -304,6 +304,9 @@ Run from the repository's root unless it says otherwise.
 | `fio-app --map maps/X.json --bench-suite OUT.json [--suite-frames N]` | works | The office map takes about 25 minutes on a software renderer. `--map maps/Office_1970s.json` finds the map inside its pack. |
 | `fio-app --map maps/X.json --play-audit 20 --audit-json OUT.json` | works | `--play-console ss` added to it gives split screen. |
 | `fio-app --bench N --bench-size 1280x720` | works | Printed no p99 and no worst frame: added (`bench … p99 … worst`). |
+| `fio-app --map maps/X.json --play --frames N` | works | Its last lines say what a frame wrote to the GPU's buffers (`buffer uploads a frame`: writes, bytes, copies, batches). |
+| `cargo test --release -p fio-app --bin fio-app what_writes_cost -- --ignored --nocapture` | works | N small buffer writes a frame, each on its own against gathered (`uploads.rs`), on this machine's driver. |
+| `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture` | works | What the Scene holds, writes and costs over 1,200 frames of the office map. `FIO_DISK=1`: far cells on the disk. |
 | `PLAY_TIME=1 cargo test --release -p fio-diff --test play_digest -- --ignored --nocapture` | **failed** on the frozen build | Stopped at the office map (in a pack). Mended, `11a6ce3`. |
 | The same with `PLAY_DISK=1` (far cells on the disk, as the app plays a Big World) | ran, but **measured the wrong thing** | The roving scripts stood still for every target on the disk. Mended, `26a7960`. |
 | `FIO_PROF=1 FIO_PRESSES=14 cargo test --release -p fio-app --test load_cost play_big_map -- --ignored --nocapture` | works | `HANDOFF.md` gave it without `--ignored`, which runs nothing. Corrected. |
