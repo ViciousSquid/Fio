@@ -136,12 +136,12 @@ impl LevelChangers {
     }
 
     /// `facing_levelchanger_row(centres, radii, eligible, pos, angle)`.
-    pub fn facing_levelchanger_row(&self, pos: [f64; 3], angle: f64) -> Option<usize> {
+    pub fn facing_levelchanger_row(&mut self, pos: [f64; 3], angle: f64) -> Option<usize> {
         if self.lc_centres.is_empty() {
             return None;
         }
         let (fx, fz) = (det::sin(angle), det::cos(angle));
-        for row in self.lc_near.at(pos[0], pos[2]) {
+        for &row in self.lc_near.at(pos[0], pos[2]) {
             let row = row as usize;
             if !self.lc_eligible[row] {
                 continue;
@@ -179,10 +179,8 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
 
     // The first door in reach, in door order.
     let mut found: Option<(usize, Handle)> = None;
-    let mut looked = 0;
-    for row in cx.host.state.movers.doors_near(px, pz) {
-        looked += 1;
-        let d = &cx.host.state.movers.doors[row];
+    for (row, d) in cx.host.state.movers.doors_near(px, pz) {
+        fio_prof::tally::rows(1);
         let (pos, size) = (d.reach_pos, d.reach_size);
         let dx = (pos[0] - px).abs();
         let dy = (pos[1] - py).abs();
@@ -195,7 +193,6 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
             break;
         }
     }
-    cx.host.state.movers.looked += looked;
 
     let mut door_consumed_use = false;
     if let Some((row, brush)) = found {
@@ -343,7 +340,7 @@ mod tests {
     #[test]
     fn the_levelchanger_radius_boundary_is_squared() {
         use std::f64::consts::PI;
-        let it = one(100.0, true);
+        let mut it = one(100.0, true);
         let angle = PI + PI / 4.0;
         // 80, 80: 12800 >= 10000, outside. 60, 60: 7200, inside and faced.
         assert_eq!(it.facing_levelchanger_row([80.0, 0.0, 80.0], angle), None);

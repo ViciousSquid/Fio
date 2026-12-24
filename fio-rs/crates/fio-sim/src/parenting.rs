@@ -174,7 +174,7 @@ impl Due {
         }
         self.rows.sort_unstable();
         self.rows.dedup();
-        watch.looked += self.rows.len() as u64;
+        fio_prof::tally::rows(self.rows.len());
     }
 }
 

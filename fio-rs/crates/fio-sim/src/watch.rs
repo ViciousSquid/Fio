@@ -70,9 +70,6 @@ pub struct Watch {
     /// Moves on when a PathNode comes, goes, moves or is written: what was
     /// worked out from them is right while it stands.
     pub nodes: u64,
-    /// How many records of the journal and rows of the stages' tables have
-    /// been looked at (`tests/idle.rs`).
-    pub looked: u64,
 }
 
 impl Watch {
@@ -143,12 +140,10 @@ impl Watch {
             slots,
             lists,
             nodes,
-            looked,
             moved,
             ..
         } = self;
         let told = world.visit_things(cursor, |things, slot, flags| {
-            *looked += 1;
             let i = slot as usize;
             if slots.len() <= i {
                 slots.resize(i + 1, Slot::default());
@@ -321,9 +316,9 @@ mod tests {
         assert!(out.contains(&gone) && out.contains(&new), "{out:?}");
         assert!(watch.has(TIMER, new) && !watch.has(TIMER, gone));
         // Nothing written, nothing looked at.
-        let looked = watch.looked;
+        fio_prof::tally::begin();
         watch.sync(&mut w);
-        assert_eq!(watch.looked, looked);
+        assert!(fio_prof::tally::take().is_empty());
     }
 
     #[test]

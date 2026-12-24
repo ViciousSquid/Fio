@@ -305,15 +305,18 @@ impl OnScreen {
     /// The facts of those whose carrier has been written read again; a face
     /// that has gone has none.
     fn read(&mut self, world: &World) {
+        fio_prof::tally::rows(self.faces.len());
         for f in &mut self.faces {
             let now = revision(world, f.at.0);
             if now.is_none() || f.read.as_ref().map(|r| r.0) != now {
                 f.read = now.and_then(|r| Some((r, Facts::of(layout(world, &f.at)?))));
             }
-            debug_assert_eq!(
-                f.read.as_ref().map(|r| r.1.clone()),
-                layout(world, &f.at).map(Facts::of)
-            );
+            fio_prof::tally::aside(|| {
+                debug_assert_eq!(
+                    f.read.as_ref().map(|r| r.1.clone()),
+                    layout(world, &f.at).map(Facts::of)
+                )
+            });
         }
     }
 

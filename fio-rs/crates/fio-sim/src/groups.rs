@@ -383,7 +383,7 @@ impl Groups {
         self.due.dedup();
         for &i in &self.due {
             let link = &mut self.links[i as usize];
-            table.looked += 1;
+            fio_prof::tally::rows(1);
             let Some(now) = table.position_of(link.leader) else {
                 continue;
             };
@@ -566,7 +566,7 @@ impl CarriedModels {
         }
         self.due.sort_unstable();
         self.due.dedup();
-        watch.looked += self.due.len() as u64;
+        fio_prof::tally::rows(self.due.len());
     }
 
     /// `follow(players)`: place each proxy where its model is drawn

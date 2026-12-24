@@ -826,8 +826,6 @@ pub struct SkyCycleRuntime {
     /// lights were last set: while it is the same they are right.
     shown: Option<u64>,
     lit: Option<(usize, usize, u64)>,
-    /// How many lights have been looked at.
-    pub looked: u64,
     skies: Vec<String>,
     hd_base: Map,
     /// The lights that follow a picture (`texture_light_runtime.follows`):
@@ -852,7 +850,6 @@ impl Default for SkyCycleRuntime {
             written: Vec::new(),
             shown: None,
             lit: None,
-            looked: 0,
             skies: Vec::new(),
             hd_base: Map::new(),
             tinting: Vec::new(),
@@ -1014,7 +1011,7 @@ impl SkyCycleRuntime {
         } else {
             self.lights.len()
         };
-        self.looked += lights as u64;
+        fio_prof::tally::rows(lights);
         for (index, light) in self.lights[..lights].iter().enumerate() {
             let first = self.matches[a][index].map(|i| &cycle.keyframes[a].lights[i]);
             let second = self.matches[b][index].map(|i| &cycle.keyframes[b].lights[i]);

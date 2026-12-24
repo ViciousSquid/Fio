@@ -592,7 +592,7 @@ pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
         moving.get(moving.partition_point(|&i| i < from))
     } {
         from = i + 1;
-        host.state.watch.looked += 1;
+        fio_prof::tally::rows(1);
         let r = &mut host.state.rotations;
         let item = &mut r.items[i as usize];
         item.refresh(host.world);

@@ -439,7 +439,8 @@ Movers and doors, timers and delayed inputs, what is carried, lights, sounds,
 Effects and explosives, cutscenes, the camera (2026-12-24). Each has a table of
 what is awake, written when something changes; `fio-sim/tests/idle.rs` counts
 what a second of Play looks at, with one and with 120 of everything idle, and
-wants the same number. (`looked` in each table is that count.)
+wants the same number; `no_reaching_back.rs` counts the whole tick on larger
+maps, and these stages are off its list of those that grow (`fio_prof::tally`).
 
 **How a stage hears of a change.** `fio_sim::watch::Watch` reads the thing
 journal once for all of them. It has a word for each thing's slot, saying which

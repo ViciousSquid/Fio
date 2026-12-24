@@ -201,8 +201,6 @@ pub struct LogicTiming {
     /// Timer key -> countdown, insertion ordered.
     timer_states: States,
     timers: TimerRows,
-    /// How many timers' rows and records have been looked at.
-    pub looked: u64,
     /// Entity -> fade, insertion ordered.
     light_fades: Vec<(EntityRef, LightFade)>,
     /// `entity._fade_nominal`: the intensity a light fades up to.
@@ -446,12 +444,12 @@ impl IoManager {
         if told && t.timers.listed {
             for e in &written {
                 if let Some(&row) = t.timers.of.get(e) {
-                    t.looked += 1;
+                    fio_prof::tally::rows(1);
                     t.timers.put(row, TimerRow::read(host.props(*e)));
                 }
             }
         } else {
-            t.looked += timer_things.len() as u64;
+            fio_prof::tally::rows(timer_things.len());
             let rows = timer_things.iter().map(|&e| TimerRow::read(host.props(e)));
             t.timers.rows = rows.collect();
             t.timers.of = timer_things.iter().zip(0..).map(|(&e, r)| (e, r)).collect();
@@ -464,7 +462,10 @@ impl IoManager {
 
     /// In debug builds: the rows against the records.
     pub fn check_timers(&self, host: &dyn IoHost, timer_things: &[EntityRef]) {
-        if cfg!(debug_assertions) && self.timing.timers.listed {
+        if !cfg!(debug_assertions) || !self.timing.timers.listed {
+            return;
+        }
+        fio_prof::tally::aside(|| {
             for (e, row) in timer_things.iter().zip(&self.timing.timers.rows) {
                 let now = TimerRow {
                     at: row.at,
@@ -472,7 +473,7 @@ impl IoManager {
                 };
                 assert_eq!(*row, now, "a timer was written and its row not told");
             }
-        }
+        });
     }
 
     /// `update_logic_timers(delta)`: only the timers that run are gone over.
@@ -493,7 +494,7 @@ impl IoManager {
         } {
             from = row + 1;
             let t = &mut self.timing;
-            t.looked += 1;
+            fio_prof::tally::rows(1);
             let r = &t.timers.rows[row as usize];
             let e = timer_things[row as usize];
             let known = r.at.filter(|&at| t.timer_states.get(at).is_some());

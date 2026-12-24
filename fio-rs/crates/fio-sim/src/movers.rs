@@ -448,8 +448,6 @@ pub struct MoverTable {
     reach: crate::reach::Reach,
     /// Doors whose state code was written since [`MoverTable::take_recoded`].
     recoded: Vec<u32>,
-    /// How many rows have been looked at, in the ticks and for the use key.
-    pub looked: u64,
     scratch_rows: Vec<u32>,
     scratch_players: Vec<([f64; 3], [f64; 3], Option<Handle>)>,
     /// The carried or turning models' collision proxies, by scenery handle
@@ -677,8 +675,10 @@ impl MoverTable {
     }
 
     /// The doors that may be in reach from `(x, z)`, in door order.
-    pub fn doors_near(&self, x: f64, z: f64) -> impl Iterator<Item = usize> + '_ {
-        self.reach.at(x, z).map(|r| r as usize)
+    pub fn doors_near(&mut self, x: f64, z: f64) -> impl Iterator<Item = (usize, &DoorRow)> {
+        let doors = &self.doors;
+        let near = self.reach.at(x, z).iter();
+        near.map(|&r| (r as usize, &doors[r as usize]))
     }
 
     /// The movers and doors that have moved or turned since the caller last
@@ -1564,7 +1564,7 @@ pub fn tick_movers<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().active_movers, cursor) {
         cursor = row + 1;
-        cx.table().looked += 1;
+        fio_prof::tally::rows(1);
         if mover_one(cx, row as usize, delta, &ride) {
             cx.sync_table();
         }
@@ -1815,7 +1815,7 @@ pub fn tick_doors<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().live_doors, cursor) {
         cursor = row + 1;
-        cx.table().looked += 1;
+        fio_prof::tally::rows(1);
         if !MoverTable::door_is_live(&cx.table().doors[row as usize]) {
             // Shut and at rest since it was listed.
             remove_sorted(&mut cx.table().live_doors, row);
@@ -1932,7 +1932,7 @@ fn give_way<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut rows = std::mem::take(&mut t.scratch_rows);
     rows.clear();
     // The moving rows are among the live ones.
-    t.looked += t.live_doors.len() as u64;
+    fio_prof::tally::rows(t.live_doors.len());
     for &r in &t.live_doors {
         let c = t.doors[r as usize].code;
         if c == OPENING || c == CLOSING {

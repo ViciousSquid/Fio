@@ -264,7 +264,7 @@ pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
         going.get(going.partition_point(|&i| i < from))
     } {
         from = i + 1;
-        host.state.watch.looked += 1;
+        fio_prof::tally::rows(1);
         let light = host.state.light_paths.journeys[i as usize].light;
         if host.world.things.row(light).is_some() {
             advance(io, host, i as usize, delta.max(0.0));

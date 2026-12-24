@@ -1236,6 +1236,7 @@ impl IoManager {
         if self.pending.due.take(self.current_time, &mut due) {
             self.updating = true;
             self.looked += due.len() as u64;
+            fio_prof::tally::rows(due.len());
             for n in &due {
                 // (They stay in the list until the last is delivered, as
                 // Python's do.)

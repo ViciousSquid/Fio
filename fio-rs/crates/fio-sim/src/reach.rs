@@ -24,6 +24,9 @@ pub struct Reach {
     cells: FastMap<Cell, Vec<u32>>,
     wide: Vec<u32>,
     filed: Vec<Filed>,
+    /// What [`Reach::at`] gave last, and for which cell.
+    last: Option<Cell>,
+    here: Vec<u32>,
 }
 
 fn put_in(list: &mut Vec<u32>, row: u32) {
@@ -62,6 +65,7 @@ impl Reach {
         if old == new {
             return;
         }
+        self.last = None;
         self.each(old, |list| take_out(list, row));
         self.each(new, |list| put_in(list, row));
         if let Filed::In(r) = old {
@@ -83,20 +87,19 @@ impl Reach {
         }
     }
 
-    /// The rows that may be reached from `(x, z)`, ascending.
-    pub fn at(&self, x: f64, z: f64) -> impl Iterator<Item = u32> + '_ {
-        let here = self.cells.get(&cell_of_point(x, z, CELL_SIZE));
-        let (mut a, mut b) = (here.map_or(&[][..], Vec::as_slice), &self.wide[..]);
-        std::iter::from_fn(move || {
-            let first = match (a.first(), b.first()) {
-                (Some(x), Some(y)) if y < x => &mut b,
-                (None, _) => &mut b,
-                _ => &mut a,
-            };
-            let (&row, rest) = first.split_first()?;
-            *first = rest;
-            Some(row)
-        })
+    /// The rows that may be reached from `(x, z)`, ascending: looked up when
+    /// that is in another cell than the last time.
+    pub fn at(&mut self, x: f64, z: f64) -> &[u32] {
+        let cell = cell_of_point(x, z, CELL_SIZE);
+        if self.last != Some(cell) {
+            self.last = Some(cell);
+            self.here.clear();
+            self.here
+                .extend(self.cells.get(&cell).into_iter().flatten());
+            self.here.extend(&self.wide);
+            self.here.sort_unstable();
+        }
+        &self.here
     }
 }
 
@@ -128,7 +131,7 @@ mod tests {
                 (0..2).all(|k| (c[k] - p[k]).abs() < h[k])
             };
             let want: Vec<u32> = (0..200).filter(inside).collect();
-            let near: Vec<u32> = reach.at(p[0], p[1]).collect();
+            let near: Vec<u32> = reach.at(p[0], p[1]).to_vec();
             assert!(near.windows(2).all(|w| w[0] < w[1]));
             assert_eq!(near.into_iter().filter(inside).collect::<Vec<_>>(), want);
         }

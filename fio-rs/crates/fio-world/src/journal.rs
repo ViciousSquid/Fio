@@ -173,6 +173,7 @@ impl Journal {
             Drained::Overflow
         } else {
             let start = (next - self.base) as usize;
+            fio_prof::tally::rows(self.log.len() - start);
             let mut seen: FastMap<Row, usize> = FastMap::default();
             let mut out: Vec<(Row, u8)> = Vec::new();
             for &(row, flags) in &self.log[start..] {
@@ -217,7 +218,9 @@ impl Journal {
         let Some(&(next, watch)) = at.filter(|at| head - at.0 <= PENDING_LIMIT as u64) else {
             return false;
         };
-        for &(row, flags) in &self.log[(next - self.base) as usize..] {
+        let new = &self.log[(next - self.base) as usize..];
+        fio_prof::tally::rows(new.len());
+        for &(row, flags) in new {
             if flags & watch != 0 {
                 see(row, flags & watch);
             }

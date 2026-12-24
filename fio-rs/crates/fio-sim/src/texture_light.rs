@@ -401,8 +401,6 @@ pub struct TextureLights {
     tinted: Vec<u64>,
     /// Scratch.
     now: Vec<u64>,
-    /// How many lights have been looked at.
-    pub looked: u64,
 }
 
 impl TextureLights {
@@ -488,7 +486,7 @@ impl TextureLights {
             now.sort_unstable();
             now.dedup();
         }
-        self.looked += now.len() as u64;
+        fio_prof::tally::rows(now.len());
         for &i in &now {
             let f = &mut self.lights[i as usize];
             let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);

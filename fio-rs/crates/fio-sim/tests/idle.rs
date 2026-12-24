@@ -80,19 +80,19 @@ fn world(n: usize) -> World {
     World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
 }
 
-/// What each stage has looked at so far.
-fn looked(s: &PlaySession) -> [(&'static str, u64); 6] {
-    let g = &s.gameplay;
-    [
-        ("movers and doors", g.state.movers.looked),
-        ("things of the stages", g.state.watch.looked),
-        ("timers", g.io.timing.looked),
-        ("delayed inputs", g.io.looked),
-        ("lights by a picture", s.texture_lights.looked),
-        ("the sky's lights", s.sky_cycle.looked),
-    ]
-}
+/// The stages of the tick this is about, as `PlaySession` names them.
+const STAGES: [&str; 8] = [
+    "explosions: finished",
+    "movers, doors, groups",
+    "carried lights, paths, rotations",
+    "io, gravity volumes, timers, fades",
+    "sky cycle",
+    "texture lights",
+    "cutscene",
+    "effects",
+];
 
+/// What each has looked at in a second.
 fn in_a_second(n: usize) -> Vec<(&'static str, u64)> {
     let mut w = world(n);
     let mut s = PlaySession::start_in(&mut w, Path::new(ROOT)).unwrap();
@@ -106,32 +106,36 @@ fn in_a_second(n: usize) -> Vec<(&'static str, u64)> {
     for _ in 0..5 {
         go(&mut s, &mut w);
     }
-    let before = looked(&s);
+    fio_prof::tally::begin();
     for _ in 0..60 {
         go(&mut s, &mut w);
     }
-    let after = looked(&s);
+    let seen = fio_prof::tally::take();
     let light = w.lookup_id("rides").unwrap();
     let fio_world::ObjectRef::Thing(light) = light else {
         panic!()
     };
     let row = w.things.row(light).unwrap();
     assert_ne!(w.things.pos[row].y, 220.0, "the one that rides has moved");
-    after
-        .iter()
-        .zip(before)
-        .map(|(a, b)| (a.0, a.1 - b.1))
-        .collect()
+    let of = |stage: &&'static str| {
+        let found = seen.iter().find(|s| s.0 == *stage);
+        (*stage, found.map_or(0, |s| s.1.total()))
+    };
+    STAGES.iter().map(of).collect()
 }
 
 #[test]
 fn what_a_tick_looks_at_does_not_grow_with_what_is_idle() {
-    let few = in_a_second(1);
-    assert_eq!(few, in_a_second(120));
-    // The lift, its light (moved, and seen to have moved), the timer.
-    assert_eq!(few[0].1, 60, "{few:?}");
-    assert!(few[2].1 >= 60 && few[2].1 < 80, "{few:?}");
-    assert_eq!((few[3].1, few[4].1, few[5].1), (0, 0, 0), "{few:?}");
+    if !cfg!(debug_assertions) {
+        return; // Nothing is counted.
+    }
+    let few = fio_par::with_threads(1, || in_a_second(1));
+    let many = fio_par::with_threads(1, || in_a_second(120));
+    println!("{few:?}");
+    assert_eq!(few, many);
+    assert_eq!((few[4].1, few[5].1), (0, 0), "the sky, the still picture");
+    // A lift, the light on it and a timer: a few rows each, 60 times.
+    assert!(few.iter().all(|s| s.1 <= 60 * 40), "{few:?}");
 }
 
 /// The loops that are left (DATA_LAYOUT.md, "The stages between the player and
