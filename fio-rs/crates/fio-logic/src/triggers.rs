@@ -112,10 +112,18 @@ pub struct Contact {
 
 impl Contact {
     pub fn player(id: u32) -> Contact {
-        Contact { category: ActorCategory::Player, entity: None, player: id }
+        Contact {
+            category: ActorCategory::Player,
+            entity: None,
+            player: id,
+        }
     }
     fn thing(category: ActorCategory, e: EntityRef) -> Contact {
-        Contact { category, entity: Some(e), player: 0 }
+        Contact {
+            category,
+            entity: Some(e),
+            player: 0,
+        }
     }
 }
 
@@ -550,7 +558,10 @@ impl TriggerRuntime {
         let theirs = |name: &str| -> Vec<((TriggerKey, u32), f64)> {
             let row = |v: &Value| {
                 let row = v.as_array()?;
-                Some(((key(row.first()?)?, player_of(row.get(2))), time(row.get(1)?)?))
+                Some((
+                    (key(row.first()?)?, player_of(row.get(2))),
+                    time(row.get(1)?)?,
+                ))
             };
             list(name).iter().filter_map(row).collect()
         };
@@ -703,7 +714,11 @@ impl IoManager {
         for &r in &t.table.uses {
             let row = &t.table.rows[r as usize];
             let rule = &row.rule;
-            let centre = if rule.moves { host.use_centre(row.brush) } else { rule.centre };
+            let centre = if rule.moves {
+                host.use_centre(row.brush)
+            } else {
+                rule.centre
+            };
             let off = [
                 centre[0] - player.pos[0],
                 centre[1] - player.pos[1],
@@ -766,14 +781,14 @@ impl IoManager {
             // (The poll before this one may have set something off.)
             self.triggers.table.refresh(host);
             let mut history = self.triggers.poll_history.is_some().then(Vec::new);
-            let any =
-                self.triggers
-                    .table
-                    .advance(TRIGGER_POLL_TICK, TRIGGER_POLL_EPSILON, |key| {
-                        if let Some(due) = history.as_mut() {
-                            due.push(key.clone());
-                        }
-                    });
+            let any = self
+                .triggers
+                .table
+                .advance(TRIGGER_POLL_TICK, TRIGGER_POLL_EPSILON, |key| {
+                    if let Some(due) = history.as_mut() {
+                        due.push(key.clone());
+                    }
+                });
             if any {
                 if let Some(h) = self.triggers.poll_history.as_mut() {
                     h.extend(history);
@@ -928,8 +943,11 @@ impl IoManager {
                 let interval = trigger_poll_interval(props);
                 let damage = trigger_damage(props);
                 let key = &self.triggers.table.slots[slot as usize].key;
-                for ((_, id), left) in
-                    self.triggers.hurt_timers.iter_mut().filter(|((k, _), _)| k == key)
+                for ((_, id), left) in self
+                    .triggers
+                    .hurt_timers
+                    .iter_mut()
+                    .filter(|((k, _), _)| k == key)
                 {
                     *left -= interval;
                     if *left <= 0.0 && host.act_as_player(*id) {
@@ -966,9 +984,8 @@ impl IoManager {
                 if theirs().next().is_none() {
                     continue;
                 }
-                let row = |(e, p): (EntityRef, [f64; 3])| {
-                    (Contact::thing(cat, e), p.map(|x| x as f32))
-                };
+                let row =
+                    |(e, p): (EntityRef, [f64; 3])| (Contact::thing(cat, e), p.map(|x| x as f32));
                 host.actors(cat, &reach).into_iter().map(row).collect()
             };
             rows.sort_by(|a, b| {
@@ -1071,7 +1088,13 @@ impl IoManager {
         host.act_as_player(0);
     }
 
-    fn enter<H: TriggerHost>(&mut self, host: &mut H, brush: EntityRef, key: &TriggerKey, c: Contact) {
+    fn enter<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        brush: EntityRef,
+        key: &TriggerKey,
+        c: Contact,
+    ) {
         let Some(props) = host.props(brush) else {
             return;
         };
@@ -1117,7 +1140,11 @@ impl IoManager {
                     let damage = host.props(brush).map(trigger_damage).unwrap_or(10);
                     host.apply_player_damage(damage);
                     if !once {
-                        set_kv(&mut self.triggers.hurt_timers, &(key.clone(), c.player), HURT_INTERVAL);
+                        set_kv(
+                            &mut self.triggers.hurt_timers,
+                            &(key.clone(), c.player),
+                            HURT_INTERVAL,
+                        );
                     }
                 }
             }
