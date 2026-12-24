@@ -1810,7 +1810,7 @@ impl Scene {
             to.set_rockets(&self.sprites.rocket_lights);
         }
         if !same(|s| s.aux) {
-            to.set_aux(&self.aux_lights.rows);
+            to.set_aux(&self.aux_lights.ids, &self.aux_lights.rows);
         }
     }
 

@@ -551,3 +551,113 @@ fn what_the_loops_left_cost() {
         });
     }
 }
+
+/// Two ways of the loops that stay, over as many rows as real maps have and
+/// more (the most of any shipped map: 530 lights, 9,458 model props, 9,406
+/// brushes, 5 Effects, 81 movers).
+#[test]
+#[ignore]
+fn two_ways_of_the_loops_left() {
+    use fio_app::cells::Cells;
+    use std::collections::BTreeSet;
+    use std::hint::black_box;
+    use std::time::Instant;
+    let time = |f: &mut dyn FnMut(usize)| {
+        let mut took: Vec<f64> = (0..300)
+            .map(|i| {
+                let t = Instant::now();
+                f(i);
+                t.elapsed().as_secs_f64() * 1e6
+            })
+            .collect();
+        took.sort_by(f64::total_cmp);
+        took[took.len() / 2]
+    };
+    let mut seed = 3u64;
+    let mut roll = move || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 40) as f32 / (1u64 << 24) as f32
+    };
+    for n in [8usize, 64, 530, 2000, 9500, 40000] {
+        // As thick on the ground as the office map's.
+        let across = (n as f32).sqrt() * 120.0;
+        let balls: Vec<[f32; 4]> = (0..n)
+            .map(|_| [roll() * across, roll() * 400.0, roll() * across, 40.0])
+            .collect();
+        // What of the models is within the view distance.
+        let far = 3000.0f32;
+        let eye = |i: usize| [across * 0.5 + i as f32, 60.0, across * 0.5];
+        let all = time(&mut |i| {
+            let e = eye(i);
+            let near = |b: &&[f32; 4]| {
+                (0..3).map(|k| (b[k] - e[k]).powi(2)).sum::<f32>().sqrt() - b[3] <= far
+            };
+            black_box(balls.iter().filter(near).count());
+        });
+        let mut cells = Cells::default();
+        for (b, i) in balls.iter().zip(0u32..) {
+            cells.insert([b[0], b[1], b[2]].map(f64::from), 40.0, i);
+        }
+        let mut found: Vec<u32> = Vec::new();
+        let filed = time(&mut |i| {
+            found.clear();
+            cells.near(eye(i).map(f64::from), f64::from(far), |k| {
+                found.extend_from_slice(k)
+            });
+            // (Drawn in the order they lie in.)
+            found.sort_unstable();
+            black_box(found.len());
+        });
+        // The box about them, one having moved.
+        let whole = time(&mut |_| {
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for b in &balls {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(b[a]);
+                    hi[a] = hi[a].max(b[a]);
+                }
+            }
+            black_box((lo, hi));
+        });
+        let mut edges: [BTreeSet<(u32, u32)>; 3] = Default::default();
+        for (b, i) in balls.iter().zip(0u32..) {
+            (0..3).for_each(|a| assert!(edges[a].insert((b[a].to_bits(), i))));
+        }
+        let sorted = time(&mut |i| {
+            let (i, b) = (i as u32 % n as u32, balls[i % n]);
+            for a in 0..3 {
+                edges[a].remove(&(b[a].to_bits(), i));
+                edges[a].insert((b[a].to_bits(), i));
+                black_box((edges[a].first(), edges[a].last()));
+            }
+        });
+        let lamps = time(&mut |_| {
+            let lamps = balls.iter().map(|b| (1.0, f64::from(b[0]) + 1.0, [0.5; 3]));
+            black_box(fio_app::hd::lamp_light(lamps));
+        });
+        println!(
+            "{n:>6} rows: within the view {all:7.2} us, by cell {filed:7.2}; their box {whole:7.2}, kept sorted {sorted:6.2}; lamps' light {lamps:7.2}"
+        );
+    }
+    // The Effects, each frame: explosions that are not playing.
+    for n in [5usize, 100, 1000] {
+        let things: Vec<String> = (0..n)
+            .map(|i| {
+                format!(
+                    r#"{{"type":"effect","pos":[{i},0,0],"properties":{{"name":"E{i}","id":"e{i}","effect_type":"EXPLOSION"}}}}"#
+                )
+            })
+            .collect();
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{}]}}"#,
+            things.join(",")
+        );
+        let world = fio_world::World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let mut effects = fio_app::effects::Effects::default();
+        effects.note_changes(None);
+        let us = time(&mut |i| effects.sync(&world, None, [0.0; 3], i as f64 * 0.016, None));
+        println!("{n:>6} idle Effects: {us:7.2} us a frame");
+    }
+}

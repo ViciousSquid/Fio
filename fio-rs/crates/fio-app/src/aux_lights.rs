@@ -44,6 +44,8 @@ const HUE_BINS: i64 = 12;
 const BRIGHTNESS_STEP: f64 = 1.6;
 const GREY_SATURATION: f64 = 0.12;
 const FALLOFF_ROUND: f32 = 1.0;
+/// The first of the ids of the screens' lights, past every brush slot.
+pub const SCREEN: u32 = 1 << 31;
 /// Looks remembered (`CACHE_LIMIT`).
 const CACHE_LIMIT: usize = 1024;
 
@@ -552,6 +554,8 @@ pub struct AuxLights {
     /// The lights: brushes' first, then the screens', and each source's size.
     pub rows: Vec<LightRow>,
     pub sizes: Vec<f32>,
+    /// What each is of: a brush's slot, or a screen's group ([`SCREEN`]).
+    pub ids: Vec<u32>,
     /// How many of them are brushes'.
     pub brushes: usize,
     /// Moves when `rows` or `sizes` changed.
@@ -590,6 +594,7 @@ impl AuxLights {
             looked: 0,
             rows: Vec::new(),
             sizes: Vec::new(),
+            ids: Vec::new(),
             brushes: 0,
             version: 0,
             lamps_version: 0,
@@ -855,6 +860,9 @@ impl AuxLights {
         let reach = |rows: &[LightRow]| (rows.len(), rows.iter().map(|r| r[7]).sum::<f32>());
         let before = reach(&self.rows);
         (self.rows, self.sizes) = lights.into_iter().unzip();
+        self.ids.clear();
+        self.ids.extend(self.glows.keys());
+        self.ids.extend((SCREEN..).take(self.groups.len()));
         self.brushes = brushes;
         self.version += 1;
         self.lamps_version += (reach(&self.rows) != before) as u64;

@@ -13,7 +13,7 @@ use crate::scene::LightRow;
 use crate::sprites::PickupLight;
 
 /// A light's id: which of the lists below it is of, then its place there (a
-/// thing slot, or an index). Pick-ups add their light up in this order.
+/// thing or brush slot, or an index). Pick-ups add their light up in this order.
 pub type LightId = u64;
 
 const THINGS: u64 = 0;
@@ -24,8 +24,10 @@ const AUX: u64 = 2 << 32;
 pub struct PickupLights {
     lights: BTreeMap<LightId, PickupLight>,
     cells: Cells<LightId>,
-    /// The Effects' as last taken (thing slots, in order).
+    /// The Effects', projectiles' and brushes' as last taken, in order.
     effects: Vec<u32>,
+    rockets: Vec<u32>,
+    aux: Vec<u32>,
     /// The places the lights that changed reached and reach now.
     changes: ChangeLog<[u64; 4]>,
 }
@@ -79,35 +81,40 @@ impl PickupLights {
     /// The Effects' lights are `now`, in slot order.
     pub fn set_effects(&mut self, now: &[(u32, LightRow)]) {
         let was = std::mem::take(&mut self.effects);
-        for slot in was {
-            if now.binary_search_by_key(&slot, |l| l.0).is_err() {
-                self.set_thing(slot, None);
+        self.effects = self.set_list(THINGS, was, now.iter().map(|l| (l.0, &l.1)));
+    }
+
+    /// The armed projectiles' lights.
+    pub fn set_rockets(&mut self, now: &[LightRow]) {
+        let was = std::mem::take(&mut self.rockets);
+        self.rockets = self.set_list(ROCKETS, was, (0..).zip(now));
+    }
+
+    /// The emissive brushes' and screens' lights, and what each is of, rising
+    /// (one that goes is no news of those after it).
+    pub fn set_aux(&mut self, ids: &[u32], now: &[LightRow]) {
+        let was = std::mem::take(&mut self.aux);
+        self.aux = self.set_list(AUX, was, ids.iter().copied().zip(now));
+    }
+
+    fn set_list<'a>(
+        &mut self,
+        list: LightId,
+        was: Vec<u32>,
+        now: impl Iterator<Item = (u32, &'a LightRow)>,
+    ) -> Vec<u32> {
+        let mut ids = Vec::with_capacity(was.len());
+        for (id, row) in now {
+            ids.push(id);
+            self.set(list | u64::from(id), Some(PickupLight::of_row(row, false)));
+        }
+        for id in was {
+            if ids.binary_search(&id).is_err() {
+                self.set(list | u64::from(id), None);
             }
         }
-        for (slot, row) in now {
-            self.set_thing(*slot, Some(PickupLight::of_row(row, false)));
-        }
-        self.effects.extend(now.iter().map(|l| l.0));
         self.changes.trim(0);
-    }
-
-    /// The armed projectiles' lights, and the emissive brushes' and screens'.
-    pub fn set_rockets(&mut self, now: &[LightRow]) {
-        self.set_list(ROCKETS, now);
-    }
-
-    pub fn set_aux(&mut self, now: &[LightRow]) {
-        self.set_list(AUX, now);
-    }
-
-    fn set_list(&mut self, first: LightId, now: &[LightRow]) {
-        for (row, id) in now.iter().zip(first..) {
-            self.set(id, Some(PickupLight::of_row(row, false)));
-        }
-        let after = first + now.len() as u64..first + (1 << 32);
-        let gone: Vec<LightId> = self.lights.range(after).map(|l| *l.0).collect();
-        gone.into_iter().for_each(|id| self.set(id, None));
-        self.changes.trim(0);
+        ids
     }
 
     /// Drop every light.
@@ -115,6 +122,8 @@ impl PickupLights {
         self.lights.clear();
         self.cells.clear();
         self.effects.clear();
+        self.rockets.clear();
+        self.aux.clear();
         self.changes.all();
     }
 
@@ -163,9 +172,11 @@ mod tests {
         // The lists that go by their place get shorter.
         let mut row = [0.0; 16];
         row[7] = 100.0;
-        l.set_aux(&[row; 3]);
+        l.set_aux(&[4, 7, 9], &[row; 3]);
         l.set_rockets(&[row]);
-        l.set_aux(&[row]);
+        let v = l.version();
+        l.set_aux(&[7], &[row]);
+        assert_eq!(l.since(v).unwrap().count(), 1, "two went from one place");
         // (The next cell's lamp may reach, for all the cells know.)
         let mut here = |l: &PickupLights| {
             l.reaching([0.0; 3], &mut ids, &mut near);
@@ -173,9 +184,9 @@ mod tests {
             ids.retain(|id| *id != 1);
             ids.clone()
         };
-        assert_eq!(here(&l), [0, ROCKETS, AUX]);
+        assert_eq!(here(&l), [0, ROCKETS, AUX | 7]);
         l.set_effects(&[(500, row), (600, row)]);
         l.set_effects(&[(600, row)]);
-        assert_eq!(here(&l), [0, 600, ROCKETS, AUX]);
+        assert_eq!(here(&l), [0, 600, ROCKETS, AUX | 7]);
     }
 }
