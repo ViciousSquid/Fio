@@ -80,7 +80,10 @@ mod tests {
     fn handles_spread_and_look_up() {
         let mut m: FastMap<ObjectRef, usize> = FastMap::default();
         for slot in 0..10_000u32 {
-            let h = Handle { slot, gen: slot % 3 };
+            let h = Handle {
+                slot,
+                gen: slot % 3,
+            };
             m.insert(ObjectRef::Brush(h), slot as usize);
             m.insert(ObjectRef::Thing(h), slot as usize + 1);
         }
