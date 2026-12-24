@@ -170,7 +170,9 @@ pub struct Origin {
 impl Origin {
     /// What it does to whatever it reaches.
     pub fn blow(&self, centre: [f64; 3]) -> Blow {
-        Blow::new("explosion", self.by).with(self.weapon).from(centre)
+        Blow::new("explosion", self.by)
+            .with(self.weapon)
+            .from(centre)
     }
 }
 

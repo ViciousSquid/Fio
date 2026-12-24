@@ -11,9 +11,9 @@
 //! player health, a projectile store and a noise log, which is all the
 //! crate's own tests and a minimal simulation need.
 
+use crate::supplies::Want;
 use fio_json::Map;
 use fio_math::Vec3;
-use crate::supplies::Want;
 use fio_world::{Handle, World};
 
 use crate::blow::{Blow, By};
@@ -313,7 +313,9 @@ pub trait MonsterHost {
     /// The health and ammo `monster` began with.
     fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
         let p = props_of(world, monster);
-        p.map_or((0, 0), |p| (crate::supplies::health(p), crate::supplies::ammo(p)))
+        p.map_or((0, 0), |p| {
+            (crate::supplies::health(p), crate::supplies::ammo(p))
+        })
     }
     /// The nearest pickup within `range` of `at` that gives what is wanted
     /// (health, ammo), `clear` to get to, other than `not`.
