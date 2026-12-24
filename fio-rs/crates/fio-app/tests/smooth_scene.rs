@@ -2,6 +2,7 @@
 //! `fio_sim::motion` draws them: uneven frames at 144 Hz over ticks at 60, and
 //! each frame's step is the thing's speed times the frame's time.
 
+use fio_app::gui_screens::GuiScreens;
 use fio_app::mapview::Vertex;
 use fio_app::scene::Scene;
 use fio_physics::MoverRuntime;
@@ -173,4 +174,195 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
         f64::from(at(lamp) as f32)
     );
     assert_eq!(scene.placed.rows[0].model[13], at(mark) as f32);
+}
+
+/// Play at random, some frames not drawn at all: doors, a glass one, a
+/// glowing one, one with a mirror and one with a screen on it, a lamp and a
+/// stain on a lift and loose drums, set going, stopped and put elsewhere.
+/// What each pass has kept is what a scene that sees it all for the first
+/// time makes of the same frame.
+#[test]
+fn what_is_kept_of_what_moves_is_what_is_made_afresh() {
+    let root = fio_sim::assets::default_project_root();
+    let door = |id: &str, x: f64, more: &str| brush(id, x, more).replace("4000", "60");
+    let faces = r#""top":"tools/mirror.jpg","north":"tools/mirror.jpg","south":"tools/mirror.jpg","east":"tools/mirror.jpg","west":"tools/mirror.jpg","down":"tools/mirror.jpg""#;
+    let screen = r#","textures":{"north":"tools/gui.png"},"gui_faces":{"north":{"size":[64,64],"enabled":true,"elements":[{"type":"text","name":"t","rect":[0,0,64,32],"text":"READY"}]}}"#;
+    let on = r#","parent_mover":"lift""#;
+    let ids = ["lift", "pane", "water", "glow", "mirror", "screen", "plain"];
+    let mut brushes = vec![r#"{"id":"floor","pos":[0,-8,0],"size":[8192,16,8192]}"#.to_string()];
+    for (i, more) in [
+        "",
+        r#","shader":"Glass""#,
+        r#","is_water":true"#,
+        r#","shader":"Glow","emissive":true"#,
+        &format!(r#","textures":{{{faces}}}"#),
+        screen,
+        "",
+    ]
+    .iter()
+    .enumerate()
+    {
+        brushes.push(door(ids[i], 400.0 + 200.0 * i as f64, more));
+    }
+    let mut things = vec![
+        r#"{"type":"playerstart","pos":[0,48,0],"properties":{"id":"start","name":"start","primary":true}}"#.to_string(),
+        format!(r#"{{"type":"light","pos":[400,80,0],"properties":{{"id":"lamp","name":"lamp","casts_shadows":true{on}}}}}"#),
+        format!(r#"{{"type":"decal","pos":[400,48,0],"properties":{{"id":"mark","name":"mark","texture":"Banner01.png","pitch":-90{on}}}}}"#),
+    ];
+    for i in 0..4 {
+        things.push(format!(r#"{{"type":"prop_physics","pos":[{},{},-300],"properties":{{"id":"drum{i}","name":"drum{i}","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","collision_size":[32,48,32],"physics_enabled":true,"no_collision":false}}}}"#, i * 100, 60 + i * 40));
+    }
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+        brushes.join(","),
+        things.join(",")
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let draw = |scene: &mut Scene, screens: &mut GuiScreens, w: &mut World, s: &mut PlaySession| {
+        scene.sync(w, &[]);
+        let runtime = s.drawn_runtime();
+        let runtime = Some(&runtime as &dyn MoverRuntime);
+        scene.sync_brush_poses(w, runtime);
+        scene.aux_lights.sync(&root, w, runtime, &[], 0, 0.0);
+        scene.sync_portals(w, Some(s));
+        scene.sync_mirrors([0.0; 3], 8192.0);
+        scene.sync_entities(w, Some(s), [0.0; 3]);
+        scene.sync_effects(w, Some(s), [0.0; 3]);
+        screens.pose(w, &scene.entities);
+        screens.sync(w, Some(s), [0.0; 3], 0.0, 0.0);
+    };
+    let new = || {
+        let mut scene = Scene::new();
+        scene.set_display(fio_app::brush_shapes::Display::Overlay);
+        scene
+    };
+    // Everything a pass takes, whatever order the pools have it in.
+    let taken = |scene: &Scene, screens: &GuiScreens| -> Vec<(&'static str, String)> {
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v.join("\n")
+        };
+        let of = |v: Vec<[Vertex; 3]>| sorted(v.iter().map(|t| format!("{t:?}")).collect());
+        let shadows = scene.shadow_casters();
+        let shadows = shadows.map(|(slot, c)| format!("{slot} {:?} {:?} {:?}", c.lo, c.hi, c.tris));
+        let s = &scene.see_through;
+        let rows = |t: &fio_sim::entity_table::EntityTable| {
+            let row = |r| format!("{:?} {:?}", t.pos(r), t.model_base_matrix(r));
+            (0..t.count()).map(row).collect::<Vec<_>>().join("\n")
+        };
+        vec![
+            ("brushes", of(scene.triangles())),
+            ("shadows", shadows.collect::<Vec<_>>().join("\n")),
+            ("panes", format!("{:?} {:?} {:?}", s.glass, s.water, s.fog)),
+            ("edges", format!("{:?}", scene.edges.rows)),
+            (
+                "lights",
+                format!("{:?}", scene.lights.iter().collect::<Vec<_>>()),
+            ),
+            ("glows", format!("{:?}", scene.aux_lights.rows)),
+            ("decals", format!("{:?}", scene.placed.rows)),
+            ("mirrors", format!("{:?}", scene.mirrors.all)),
+            ("things", rows(&scene.entities)),
+            (
+                "screens",
+                of(screens
+                    .verts
+                    .chunks_exact(3)
+                    .map(|t| {
+                        std::array::from_fn(|i| {
+                            let mut v = [0.0; 16];
+                            v[..3].copy_from_slice(&t[i].pos);
+                            v
+                        })
+                    })
+                    .collect()),
+            ),
+        ]
+    };
+    let (mut scene, mut screens) = (new(), GuiScreens::new(&root));
+    scene.textures = Some(fio_app::textures::Textures::new(&root));
+    let mut seed = 5u64;
+    let mut roll = move |n: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    let (mut moving, mut still, mut saved) = (0, 0, None);
+    for frame in 0..900 {
+        match roll(24) {
+            0..=2 => {
+                let input = ["Open", "Close", "Toggle"][roll(3)];
+                s.fire_input(&mut w, ids[roll(ids.len())], input, "");
+            }
+            3 => {
+                let by = [0; 3].map(|_| roll(400) as f64 - 200.0);
+                let row = roll(s.props.soma.len());
+                s.props.soma.wake(row, Some(by));
+            }
+            // (The console's setpos.)
+            4 => {
+                let h = thing(&w, &format!("drum{}", roll(4)));
+                let at = [0; 3].map(|_| 30.0 + roll(300) as f64);
+                w.set_thing_pos(h, at.into());
+            }
+            // A saved game, put back later.
+            6 if frame % 2 == 0 || saved.is_none() => {
+                saved = Some(s.capture_save(&w, "m.json", "2026-01-01T00:00:00"));
+            }
+            6 => {
+                let save = saved.clone().unwrap();
+                let plan = fio_format::savegame::plan(save, None, "m.json", true).unwrap();
+                s.restore_save(&mut w, plan);
+            }
+            // Some frames of nothing to do, and a stall.
+            5 => _ = s.advance(&mut w, 0.5, Held::default()),
+            _ => {}
+        }
+        // (Now and then just on a tick.)
+        let dt = [1.0 / 144.0, 1.0 / 60.0, 1.0 / 75.0, 1.0 / 240.0][roll(4)];
+        if frame % 300 > 250 {
+            s.advance(&mut w, 0.1, Held::default());
+        }
+        s.advance(&mut w, dt, Held::default());
+        s.place_things(&w);
+        if roll(5) == 0 {
+            continue;
+        }
+        draw(&mut scene, &mut screens, &mut w, &mut s);
+        match s.motion.is_empty() {
+            true => still += 1,
+            false => moving += 1,
+        }
+        if frame % 13 != 0 {
+            continue;
+        }
+        let (mut afresh, mut screens_afresh) = (new(), GuiScreens::new(&root));
+        // (Its pictures are loaded.)
+        std::mem::swap(&mut afresh.textures, &mut scene.textures);
+        draw(&mut afresh, &mut screens_afresh, &mut w, &mut s);
+        std::mem::swap(&mut afresh.textures, &mut scene.textures);
+        let made = taken(&afresh, &screens_afresh);
+        for ((what, kept), (_, made)) in taken(&scene, &screens).iter().zip(&made) {
+            assert!(kept == made, "frame {frame}: {what}:\n{kept}\n\n{made}");
+            assert!(*what == "panes" || !made.is_empty(), "no {what} at all");
+        }
+    }
+    println!("{moving} frames of something moving, {still} of nothing");
+    assert!(moving > 100);
+    // And in the editor again, as authored.
+    s.stop(&mut w);
+    scene.sync(&mut w, &[]);
+    scene.sync_brush_poses(&w, None);
+    let set_of = |s: &Scene| {
+        let mut v: Vec<_> = s.triangles().iter().map(|t| format!("{t:?}")).collect();
+        v.sort();
+        v
+    };
+    let kept = set_of(&scene);
+    let mut afresh = new();
+    afresh.textures = scene.textures.take();
+    afresh.sync(&mut w, &[]);
+    assert!(kept == set_of(&afresh), "as authored after Stop");
 }

@@ -742,7 +742,14 @@ impl Motion {
             _ => None,
         };
         if let (ObjectRef::Thing(h), Some(r)) = (who, row) {
-            let fixed = match world.things.kinds[r] {
+            let kind = world.things.kinds[r];
+            // (What it is fixed to stays the same: found at its first step.)
+            if let (Kind::Decal | Kind::Portal, Some(row)) = (kind, self.row_of(who)) {
+                if let By::Ride(brush, _) = self.rows[row].by {
+                    return self.ride(brush);
+                }
+            }
+            let fixed = match kind {
                 Kind::Effect => {
                     let fires = &s.explosions.burning;
                     let on = fires.iter().find(|b| b.fire == Some(h));
