@@ -173,6 +173,7 @@ impl Journal {
             Drained::Overflow
         } else {
             let start = (next - self.base) as usize;
+            fio_prof::tally::rows(self.log.len() - start);
             let mut seen: FastMap<Row, usize> = FastMap::default();
             let mut out: Vec<(Row, u8)> = Vec::new();
             for &(row, flags) in &self.log[start..] {
