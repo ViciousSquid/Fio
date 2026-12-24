@@ -172,6 +172,11 @@ impl Pose {
         std::array::from_fn(|i| self.centre[i] + d[i])
     }
 
+    /// Its rows in the 3D view's tables.
+    pub fn rows(&self) -> [crate::mesh_table::ObjectRow; crate::mesh_table::POSE_ROWS] {
+        crate::mesh_table::pose_rows(self.home, self.centre, self.r)
+    }
+
     /// A position (`v[0..3]`) and, when `normal`, a normal (`v[3..6]`).
     pub fn vertex(&self, v: &mut [f32], normal: bool) {
         let p = self.point64([v[0] as f64, v[1] as f64, v[2] as f64]);

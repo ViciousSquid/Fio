@@ -60,7 +60,12 @@ fn same_as_fresh(s: &Scene, ed: &mut Editor) {
 /// Elements to upload across every pool; None when any pool is a full upload.
 fn upload_len(s: &mut Scene) -> Option<usize> {
     let p = &mut s.pools;
-    let ups = [p.tris.take_uploads()]
+    let solid = [
+        p.tris.take_uploads(),
+        p.faces.take_uploads(),
+        p.objects.take_uploads(),
+    ];
+    let ups = solid
         .into_iter()
         .chain(p.fills.iter_mut().map(|x| x.take_uploads()))
         .chain(p.segs.iter_mut().map(|x| x.take_uploads()))
@@ -134,10 +139,11 @@ fn incremental_scene_matches_full_build() {
     assert_eq!(s.rebuilt_last, 1);
     let t = tris_upload(&mut s).expect("ranges");
     assert_eq!(t, 36, "one box brush: 12 triangles");
-    // 2D: a rectangle per view (2 fill triangles, 4 outline segments), and
-    // the new brush is selected: its outline again in the overlay.
+    // Its six faces' rows and its own. 2D: a rectangle per view (2 fill
+    // triangles, 4 outline segments), and the new brush is selected: its
+    // outline again in the overlay.
     let rest = upload_len(&mut s).expect("ranges");
-    assert_eq!(rest, 3 * (6 + 4 + 4));
+    assert_eq!(rest, 6 + 1 + 3 * (6 + 4 + 4));
     same_as_fresh(&s, &mut ed);
 
     // Nudge the selected new brush: one re-solved, rewritten in place.
@@ -148,15 +154,15 @@ fn incremental_scene_matches_full_build() {
     assert_eq!(s.pools.tris.data.len(), len_before, "in place");
     same_as_fresh(&s, &mut ed);
 
-    // Selection change alone: re-tinted in place, nothing re-solved; the
-    // deselected brush's outline returns to the plain pen.
+    // Selection change alone: its row in the 3D tables, nothing re-solved;
+    // the deselected brush's outline returns to the plain pen.
     let segs_before = s.pools.segs[0].data.len();
     upload_len(&mut s);
     ed.set_selection([]);
     assert!(s.sync(&mut ed.world, &ed.selection));
     assert_eq!(s.rebuilt_last, 0);
     assert_eq!(s.pools.segs[0].data.len(), segs_before);
-    assert_eq!(upload_len(&mut s), Some(36 + 3 * (6 + 4 + 4)));
+    assert_eq!(upload_len(&mut s), Some(1 + 3 * (6 + 4 + 4)));
     assert!(
         s.pools
             .overlay
@@ -723,15 +729,102 @@ fn a_brush_at_rest_is_not_posed_again() {
     }
     let (lo, hi) = drawn_bounds(&s);
     assert_eq!((lo[1], hi[1]), (100.0, 229.0));
-    // Selected: its triangles are written again, and are where it is.
+    // Selected: its row is written, and it stands posed as it was.
     let picked = [fio_world::ObjectRef::Brush(a)];
     s.sync(&mut ed.world, &picked);
-    assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    assert!(!s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
     assert_eq!(drawn_bounds(&s), (lo, hi));
     // Stop: both where they were authored.
     assert!(s.sync_brush_poses(&ed.world, None));
     let (lo, hi) = drawn_bounds(&s);
     assert_eq!((lo[1], hi[1]), (0.0, 32.0));
+}
+
+/// (corners, faces' rows, objects' rows) the next upload writes, and the
+/// corners drawn elsewhere, or no more, or again.
+fn written_3d(s: &mut Scene) -> ([usize; 3], usize) {
+    let p = &mut s.pools;
+    let n = |u: Uploads, all: usize| match u {
+        Uploads::None => 0,
+        Uploads::Full => all,
+        Uploads::Ranges(r) => r.iter().map(|r| r.len()).sum(),
+    };
+    let out = [
+        n(p.tris.take_uploads(), p.tris.data.len()),
+        n(p.faces.take_uploads(), p.faces.data.len()),
+        n(p.objects.take_uploads(), p.objects.data.len()),
+    ];
+    (out, p.take_turned().iter().map(|r| r.len()).sum())
+}
+
+/// Selecting an object, filtering it, hiding it and Play moving it write its
+/// row in the 3D tables, or its transform's four, and none of its corners.
+#[test]
+fn selecting_filtering_hiding_and_moving_write_rows_and_no_corners() {
+    use fio_app::filters::group;
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[
+            {"id":"wall","pos":[0,16,0],"size":[64,32,16]},
+            {"id":"door","pos":[500,16,0],"size":[64,32,16],"is_door":true}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    // Row 0 of the faces and of the objects is nothing's.
+    assert_eq!(written_3d(&mut s), ([72, 1 + 12, 1 + 2], 0));
+    let (wall, door) = (ed.world.brushes.handle(0), ed.world.brushes.handle(1));
+
+    // The selection: the tint of one row, then of the two it moves between.
+    s.sync(&mut ed.world, &[fio_world::ObjectRef::Brush(wall)]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 0));
+    s.sync(&mut ed.world, &[fio_world::ObjectRef::Brush(door)]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 2], 0));
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 0));
+
+    // A filter, on and off.
+    let all = s.triangles();
+    assert!(s.set_filter_mask(1 << group::MOVERS));
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangle_count(), 12);
+    assert!(s.set_filter_mask(0));
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangles(), all);
+
+    // Hidden by a flag of its own (streaming), and shown.
+    for (parked, n) in [(true, 12), (false, 24)] {
+        ed.world.park_brushes([0], parked);
+        s.sync(&mut ed.world, &[]);
+        assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+        assert_eq!(s.triangle_count(), n);
+    }
+
+    // The door opens: four rows for where it is, and its own says which;
+    // then the four alone, turned or not.
+    let mut rt = RuntimeTable::default();
+    let mut to = |s: &mut Scene, at: Runtime| {
+        rt.set(door, at);
+        assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    };
+    to(&mut s, Runtime::moved([500.0, 17.0, 0.0]));
+    assert_eq!(written_3d(&mut s), ([0, 0, 5], 36));
+    to(&mut s, Runtime::moved([500.0, 40.0, 0.0]));
+    assert_eq!(written_3d(&mut s), ([0, 0, 4], 36));
+    let (lo, hi) = drawn_bounds(&s);
+    assert_eq!((lo[1], hi[1]), (0.0, 56.0));
+    // Stop: its own row again. (The four are given up, and say nothing.)
+    assert!(s.sync_brush_poses(&ed.world, None));
+    assert_eq!(written_3d(&mut s), ([0, 0, 5], 36));
+    assert_eq!(s.triangles(), all);
 }
 
 /// A filter put on and off gives what it shows again the spans it retired:

@@ -375,17 +375,17 @@ struct VO {
     @location(7) @interpolate(flat) tu: vec3<f32>,
     @location(8) @interpolate(flat) tv: vec3<f32>,
 };
-@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-              @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
-    return vs_common(p, n, c, bits, uv, layer);
+// A corner: where it was authored, its UV and its face's row (mesh_table.rs).
+@vertex fn vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) face: u32) -> VO {
+    return vs_common(placed(p, face), uv);
 }
 // Advanced's: also the material row of the face's texture and its axes
 // (six halves in three words, `hd_material::pack_axes`).
-@vertex fn vs_hd(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-                 @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32,
-                 @location(6) axes: vec3<u32>) -> VO {
-    var o = vs_common(p, n, c, bits, uv, layer);
-    o.mat = mat_row(u32(layer + 0.5));
+@vertex fn vs_hd(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) face: u32) -> VO {
+    let at = placed(p, face);
+    let axes = at.axes;
+    var o = vs_common(at, uv);
+    o.mat = mat_row(at.layer);
     o.tu = vec3<f32>(half(axes.x), half(axes.x >> 16u), half(axes.y));
     o.tv = vec3<f32>(half(axes.y >> 16u), half(axes.z), half(axes.z >> 16u));
     return o;
@@ -402,15 +402,17 @@ fn half(h: u32) -> f32 {
 // origin, `vp * p` would round z and w apart by more than what separates
 // two surfaces there (Python's `projection * view * p` keeps them together).
 fn clip_of(p: vec3<f32>) -> vec4<f32> { return u.vp * vec4<f32>(p - u.cam.xyz, 1.0); }
-fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>, layer: f32) -> VO {
+fn vs_common(at: Placed, uv: vec2<f32>) -> VO {
     var o: VO;
-    o.pos = clip_of(p); o.n = n; o.c = c; o.uv = uv; o.wp = p;
-    o.tex_id = tex_map[u32(layer + 0.5)];
+    o.pos = clip_of(at.p); o.n = at.n; o.c = at.c; o.uv = uv; o.wp = at.p;
+    o.tex_id = tex_map[at.layer];
     // 2: neon (FACE_NEON), lit by no lamp.
-    o.unlit = select(select(0u, 1u, bits > 1.5 && bits < 3.5), 2u, bits > 4.5);
-    if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
-    // An editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
-    if (abs(bits - 3.0) < 0.5 && u.ambient.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    o.unlit = select(select(0u, 1u, at.bits == 2u || at.bits == 3u), 2u, at.bits == 5u);
+    // Hidden; a nodraw face (FACE_NODRAW) where those are not drawn; an
+    // editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
+    if (!at.shown || (at.bits == 1u && u.cam.w > 0.5) || (at.bits == 3u && u.ambient.w > 0.5)) {
+        o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     return o;
 }
 // The light bits of the grid cell holding `wp`.
@@ -424,9 +426,8 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> { return shade_classic(i); }
 // The Overlay display's lines over the brushes' own triangles.
-@vertex fn lines_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-                    @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
-    var o = vs_common(p, n, c, bits, uv, layer);
+@vertex fn lines_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) face: u32) -> VO {
+    var o = vs_common(placed(p, face), uv);
     if (o.unlit == 1u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
 }
@@ -867,7 +868,8 @@ const TINT_SHADER: &str = r#"
 /// cell its subgroup touches (uniform loads, a loop that never diverges);
 /// without, its own cell's.
 pub(crate) fn shader_3d(subgroups: bool) -> String {
-    let all = format!("{SHADER}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL);
+    let tables = fio_app::mesh_table::wgsl();
+    let all = format!("{SHADER}{tables}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL);
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
     } else {
@@ -1268,6 +1270,8 @@ pub(crate) struct GpuPool {
     /// The element ranges the last sync wrote (the whole pool on a full
     /// upload).
     changed: Vec<std::ops::Range<usize>>,
+    /// The last sync made the buffer again: what binds it must too.
+    moved: bool,
 }
 
 impl GpuPool {
@@ -1277,6 +1281,7 @@ impl GpuPool {
             len: 0,
             usage,
             changed: Vec::new(),
+            moved: false,
         }
     }
 
@@ -1291,6 +1296,7 @@ impl GpuPool {
     ) -> usize {
         let elem = std::mem::size_of::<T>();
         self.changed.clear();
+        self.moved = false;
         let ups = pool.take_uploads();
         if ups == Uploads::None {
             return 0;
@@ -1299,7 +1305,7 @@ impl GpuPool {
         let mut full = ups == Uploads::Full;
         if need > self.buf.size() {
             self.buf = buffer(device, need.next_power_of_two(), self.usage);
-            full = true;
+            (full, self.moved) = (true, true);
         }
         self.len = pool.data.len() as u32;
         let all: &[u8] = bytemuck::cast_slice(&pool.data);
@@ -1417,7 +1423,12 @@ pub struct Gfx {
     /// Uniforms, one for each target slot.
     ubufs: Vec<wgpu::Buffer>,
     binds: Vec<wgpu::BindGroup>,
+    view_layout: wgpu::BindGroupLayout,
+    /// The 3D view's tables (`fio_app::mesh_table`): the corners, drawn from,
+    /// and the faces' and objects' rows, read from group 0.
     tris: GpuPool,
+    faces: GpuPool,
+    objects: GpuPool,
     fills: [GpuPool; 3],
     segs: [GpuPool; 3],
     overlay: [GpuPool; 3],
@@ -1594,13 +1605,14 @@ impl Cull {
         (bounds, args, bind)
     }
 
-    /// Re-derive the boxes of the chunks the triangle table's last sync
-    /// wrote, and upload them. Returns the bytes written.
-    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[fio_app::mapview::Vertex], changed: &[std::ops::Range<usize>]) -> usize {
-        if changed.is_empty() && data.len().div_ceil(fio_app::cull::CHUNK_VERTS) == self.cpu.rows.len() {
+    /// Re-derive the boxes of the chunks of the corners in `changed`: those
+    /// written, and those drawn elsewhere or not at all now. Upload them.
+    /// Returns the bytes written.
+    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tables: fio_app::mesh_table::Tables<'_>, changed: &[std::ops::Range<usize>]) -> usize {
+        if changed.is_empty() && tables.corners.len().div_ceil(fio_app::cull::CHUNK_VERTS) == self.cpu.rows.len() {
             return 0;
         }
-        let mut dirty = self.cpu.update(data, changed);
+        let mut dirty = self.cpu.update(tables, changed);
         let n = self.cpu.rows.len();
         if n > self.capacity {
             self.capacity = n.next_power_of_two();
@@ -1975,6 +1987,22 @@ fn begin_view<'e>(
     })
 }
 
+/// Every view's group 0: its uniform and the 3D tables' rows.
+fn view_binds(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, ubufs: &[wgpu::Buffer], rows: [&GpuPool; 2]) -> Vec<wgpu::BindGroup> {
+    let bind = |ub: &wgpu::Buffer| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("view"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: ub.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: rows[0].buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: rows[1].buf.as_entire_binding() },
+            ],
+        })
+    };
+    ubufs.iter().map(bind).collect()
+}
+
 fn buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -2036,36 +2064,33 @@ impl Gfx {
         config.usage |= wgpu::TextureUsages::COPY_SRC;
         surface.configure(&device, &config);
 
+        // A view's uniform, then the faces' and the objects' rows the 3D
+        // triangles are read through (mesh_table.rs).
+        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let rows = wgpu::BufferBindingType::Storage { read_only: true };
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            label: Some("view"),
+            entries: &[
+                entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BufferBindingType::Uniform),
+                entry(1, wgpu::ShaderStages::VERTEX, rows),
+                entry(2, wgpu::ShaderStages::VERTEX, rows),
+            ],
         });
+        let faces = GpuPool::new(&device, wgpu::BufferUsages::STORAGE);
+        let objects = GpuPool::new(&device, wgpu::BufferUsages::STORAGE);
         let mut ubufs = Vec::new();
-        let mut binds = Vec::new();
         // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
         let sizes = [u3d, 96, 96, 96, u3d].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS + 1));
         for size in sizes {
-            let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
-            binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &bgl,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: ub.as_entire_binding(),
-                }],
-            }));
-            ubufs.push(ub);
+            ubufs.push(buffer(&device, size, wgpu::BufferUsages::UNIFORM));
         }
+        let binds = view_binds(&device, &bgl, &ubufs, [&faces, &objects]);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&bgl)],
@@ -2184,7 +2209,8 @@ impl Gfx {
             label: Some("2d"),
             source: wgpu::ShaderSource::Wgsl(SHADER_2D.into()),
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32];
+        // The corners' table (`mesh_table::Corner`), the same in every one.
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map"),
             layout: Some(&layout3d),
@@ -2193,7 +2219,7 @@ impl Gfx {
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
+                    array_stride: std::mem::size_of::<fio_app::mesh_table::Corner>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &attrs,
                 })],
@@ -2218,7 +2244,7 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        // Advanced's surfaces: the same vertices (with the faces' axes),
+        // Advanced's surfaces: the same corners (their faces' axes read too),
         // into the HDR target, with the material maps as group 3.
         let hd_materials = crate::hd_material_gpu::HdMaterials::new(&device);
         let layout_hd = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2226,7 +2252,6 @@ impl Gfx {
             bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout), Some(&hd_materials.layout)],
             immediate_size: 0,
         });
-        let attrs_hd = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32x3];
         let pipeline_hd = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map hd"),
             layout: Some(&layout_hd),
@@ -2235,9 +2260,9 @@ impl Gfx {
                 entry_point: Some("vs_hd"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
+                    array_stride: std::mem::size_of::<fio_app::mesh_table::Corner>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attrs_hd,
+                    attributes: &attrs,
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -2272,7 +2297,7 @@ impl Gfx {
                         entry_point: Some("lines_vs"),
                         compilation_options: Default::default(),
                         buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
+                            array_stride: std::mem::size_of::<fio_app::mesh_table::Corner>() as u64,
                             step_mode: wgpu::VertexStepMode::Vertex,
                             attributes: &attrs,
                         })],
@@ -2500,7 +2525,10 @@ impl Gfx {
             grid_pipe,
             ubufs,
             binds,
+            view_layout: bgl,
             tris,
+            faces,
+            objects,
             fills,
             segs,
             overlay,
@@ -2694,7 +2722,13 @@ impl Gfx {
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
-        n += self.cull.sync(d, q, &p.tris.data, &self.tris.changed);
+        n += self.faces.sync(d, q, &mut p.faces) + self.objects.sync(d, q, &mut p.objects);
+        if self.faces.moved || self.objects.moved {
+            self.binds = view_binds(d, &self.view_layout, &self.ubufs, [&self.faces, &self.objects]);
+        }
+        let mut changed = p.take_turned();
+        changed.extend_from_slice(&self.tris.changed);
+        n += self.cull.sync(d, q, p.tables(), &changed);
         if let Some(t) = scene.textures.as_mut() {
             // Pixels decoded in the background since the last frame.
             t.poll();
@@ -4097,6 +4131,9 @@ impl Gfx {
 #[cfg(test)]
 #[path = "gui_gfx_test.rs"]
 mod gui_gfx_test;
+#[cfg(test)]
+#[path = "mesh_table_test.rs"]
+mod mesh_table_test;
 
 #[cfg(test)]
 mod tests {

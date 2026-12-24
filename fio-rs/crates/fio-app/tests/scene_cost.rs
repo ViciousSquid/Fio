@@ -58,7 +58,9 @@ fn uploads(s: &mut Scene) -> (usize, usize, usize) {
         }
     };
     let p = &mut s.pools;
-    take(p.tris.take_uploads(), p.tris.data.len(), 64);
+    take(p.tris.take_uploads(), p.tris.data.len(), 24);
+    take(p.faces.take_uploads(), p.faces.data.len(), 32);
+    take(p.objects.take_uploads(), p.objects.data.len(), 16);
     for f in &mut p.fills {
         take(f.take_uploads(), f.data.len(), 24);
     }
@@ -66,6 +68,38 @@ fn uploads(s: &mut Scene) -> (usize, usize, usize) {
         take(f.take_uploads(), f.data.len(), 36);
     }
     out
+}
+
+/// Corners the vertex shader is given: of every chunk with any to draw, and
+/// of those in the player's view (`fio_app::cull`), 90 degrees up and down
+/// and 16:9 across.
+fn corners(s: &Scene, eye: &fio_sim::session::Eye) -> (f64, f64) {
+    use fio_app::cull::{planes_of, visible, ChunkBounds};
+    let mut chunks = ChunkBounds::default();
+    chunks.update(s.pools.tables(), &[0..s.pools.tris.data.len()]);
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (e, f) = (eye.pos, eye.dir());
+    let r = cross(f, [0.0, 1.0, 0.0]);
+    let len = dot(r, r).sqrt().max(1e-9);
+    let r = r.map(|v| v / len);
+    let u = cross(r, f);
+    let (near, far, aspect) = (1.0, 8192.0, 16.0 / 9.0);
+    let b = far / (near - far);
+    let rows = [
+        [r[0] / aspect, r[1] / aspect, r[2] / aspect, -dot(r, e) / aspect],
+        [u[0], u[1], u[2], -dot(u, e)],
+        [-f[0] * b, -f[1] * b, -f[2] * b, dot(f, e) * b + near * b],
+        [f[0], f[1], f[2], -dot(f, e)],
+    ];
+    let vp: [f32; 16] = std::array::from_fn(|i| rows[i % 4][i / 4] as f32);
+    let (planes, at) = (planes_of(&vp), [e[0] as f32, e[1] as f32, e[2] as f32, far as f32]);
+    chunks.rows.iter().fold((0.0, 0.0), |n, c| {
+        let seen = if visible(c, &planes, at) { c[3] } else { 0.0 };
+        (n.0 + f64::from(c[3]), n.1 + f64::from(seen))
+    })
 }
 
 /// One column of the frames: "median / mean / p99 / worst".
@@ -111,6 +145,8 @@ fn play_frames() {
         "writes",
         "KB written",
         "caster writes",
+        "corners live",
+        "corners in view",
     ];
     let mut cols: Vec<Vec<f64>> = vec![Vec::new(); names.len()];
     let mut whole = 0;
@@ -155,6 +191,7 @@ fn play_frames() {
             continue;
         }
         whole += full;
+        let (live, seen) = corners(&scene, &session.render_eye());
         let row = [
             sync,
             poses,
@@ -164,6 +201,8 @@ fn play_frames() {
             n as f64,
             bytes as f64 / 1024.0,
             caster_writes as f64,
+            live,
+            seen,
         ];
         cols.iter_mut().zip(row).for_each(|(c, v)| c.push(v));
     }

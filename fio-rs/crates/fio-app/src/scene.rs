@@ -4,8 +4,10 @@
 //! Python editor's shape — a thin driver over dense tables — with the tables
 //! mirrored on the GPU: every frame draws the pools as they are; only objects
 //! the World's change journals name (edits, undo/redo, Play's runtime
-//! writes) are re-derived, and only their sub-ranges are re-uploaded. A
-//! selection flip re-colours an object in place without re-solving it.
+//! writes) are re-derived, and only their sub-ranges are re-uploaded. What
+//! the 3D view tells an object apart by (its selection's tint, whether it is
+//! shown, where Play has moved it) is in its own row of a table
+//! (`mesh_table`), so a change of those writes that row and no triangles.
 //! GPU-free: tested headless (`tests/scene.rs`).
 //!
 //! Pool layout: each object owns a fixed span per pool; when it changes and
@@ -17,6 +19,7 @@
 //! DATA_LAYOUT.md, "The Scene's storage".
 
 use crate::mapview::brush_mesh;
+use crate::mesh_table::{self, Corner, FaceRow, Mesh, ObjectRow, Tables, POSE_ROWS};
 use crate::sprites::Figure;
 use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
@@ -34,7 +37,7 @@ pub const SELECTED: [f32; 3] = [1.0, 0.55, 0.1];
 pub const SELECTED_2D: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 
 /// 3D: position, normal, colour, face bits, UV, texture layer
-/// (`mapview::Vertex`).
+/// (`mapview::Vertex`): a corner as it is derived, and as the tables draw it.
 pub type Vertex = crate::mapview::Vertex;
 /// 2D fill vertex: view-axis position, RGBA (straight alpha).
 pub type Fill = [f32; 6];
@@ -239,8 +242,12 @@ struct Item {
     hi: [f64; 3],
     /// Has a mirror face, and its own Fade Distance (`mirror_views`).
     mirror: Option<Option<f64>>,
+    /// Its triangles as derived, until they are first written
+    /// ([`Pools::write`]): from then on the 3D tables alone hold them.
+    mesh: Option<Mesh>,
+    /// Its colour in the 3D view, untinted.
+    colour: [f32; 3],
     /// Untinted derived data.
-    tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
     segs: [Vec<(Seg, Role)>; VIEWS],
     /// A door's, mover's, trigger's (...) description for the 2D views
@@ -250,8 +257,12 @@ struct Item {
     tag: Option<[u8; 3]>,
     /// A brush Play may move (a mover, a door, a brush made prop_physics:
     /// `brush_table`'s dynamic rows): the authored centre its runtime
-    /// transform carries it from (`placed_box`); `tris` stay authored.
+    /// transform carries it from (`placed_box`); its corners stay authored.
     home: Option<[f64; 3]>,
+    /// Its faces, its row and its runtime transform's in the 3D tables.
+    faces: Option<Span>,
+    object: Option<Span>,
+    pose: Option<Span>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
@@ -259,22 +270,30 @@ struct Item {
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
     /// In Play, `caster` where the brush's runtime transform has carried it.
     posed_caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
-    /// The runtime transform `spans[0]` and `posed_caster` are at (`None`:
-    /// as authored, as [`Pools::write`] leaves them).
+    /// The runtime transform `pose` and `posed_caster` are at (`None`: as
+    /// authored).
     posed_at: Option<fio_geometry::placement::Runtime>,
     /// What a brush's item was derived from: `BrushStore::content` and its
     /// flags. `None`: derive it again whatever they are.
     made_of: Option<(u32, u16)>,
-    /// A hidden brush's item as it was while it showed, writing nothing:
-    /// streaming hides and shows a cell's brushes as a player walks by, and
-    /// their geometry is what it was.
+    /// A hidden brush's item as it was while it showed: streaming hides and
+    /// shows a cell's brushes as a player walks by, and their geometry is
+    /// what it was. Its triangles keep their place in the 3D tables, its row
+    /// there saying that they are not shown.
     shown: Option<Box<Item>>,
 }
 
 /// The pools, apart from the item tables so an item can be written while
 /// its table is borrowed.
 pub struct Pools {
-    pub tris: Pool<Vertex>,
+    /// The 3D tables (`mesh_table`): the corners of every triangle, then the
+    /// faces' rows and the objects' that they are read through.
+    pub tris: Pool<Corner>,
+    pub faces: Pool<FaceRow>,
+    pub objects: Pool<ObjectRow>,
+    /// Corners whose object has been shown, hidden or moved since the last
+    /// [`Pools::take_turned`]: not written, but drawn elsewhere or not at all.
+    turned: Vec<Range<usize>>,
     pub fills: [Pool<Fill>; VIEWS],
     pub segs: [Pool<Seg>; VIEWS],
     /// The selected objects' outlines again, drawn last so a selection is
@@ -287,23 +306,47 @@ pub struct Pools {
 
 impl Pools {
     fn new() -> Self {
-        Pools {
-            tris: Pool::new([0.0; 16]),
+        let mut pools = Pools {
+            tris: Pool::new(Corner::default()),
+            faces: Pool::new(FaceRow::default()),
+            objects: Pool::new([0; 4]),
+            turned: Vec::new(),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
             plain: false,
-        }
+        };
+        pools.clear_3d();
+        pools
     }
     fn clear(&mut self) {
+        self.clear_3d();
+        self.clear_2d();
+    }
+    fn clear_3d(&mut self) {
         self.tris.clear();
+        self.faces.clear();
+        self.objects.clear();
+        self.turned.clear();
+        // Nothing's rows: what a retired corner is read through.
+        self.faces.data.push(FaceRow::default());
+        self.objects.data.push([0; 4]);
+    }
+    fn clear_2d(&mut self) {
         self.fills.iter_mut().for_each(Pool::clear);
         self.segs.iter_mut().for_each(Pool::clear);
         self.overlay.iter_mut().for_each(Pool::clear);
     }
-    fn retired_and_len(&self) -> (usize, usize) {
-        let mut r = self.tris.retired;
-        let mut n = self.tris.data.len();
+    /// (retired, held) of the 3D tables.
+    fn held_3d(&self) -> (usize, usize) {
+        (
+            self.tris.retired + self.faces.retired + self.objects.retired,
+            self.tris.data.len() + self.faces.data.len() + self.objects.data.len(),
+        )
+    }
+    /// The same of the 2D views' pools.
+    fn held_2d(&self) -> (usize, usize) {
+        let (mut r, mut n) = (0, 0);
         for p in &self.fills {
             r += p.retired;
             n += p.data.len();
@@ -325,7 +368,11 @@ impl Pools {
             )
         }
         let names = ["top", "front", "side"];
-        let mut out = vec![row("3d.triangles".into(), &self.tris)];
+        let mut out = vec![
+            row("3d.triangles".into(), &self.tris),
+            row("3d.faces".into(), &self.faces),
+            row("3d.objects".into(), &self.objects),
+        ];
         for v in 0..VIEWS {
             out.push(row(format!("{}.fills", names[v]), &self.fills[v]));
             out.push(row(format!("{}.segments", names[v]), &self.segs[v]));
@@ -333,10 +380,35 @@ impl Pools {
         }
         out
     }
-    fn drop_item(&mut self, it: &Item) {
+    /// The 3D tables, to read.
+    pub fn tables(&self) -> Tables<'_> {
+        Tables {
+            corners: &self.tris.data,
+            faces: &self.faces.data,
+            objects: &self.objects.data,
+        }
+    }
+    /// The corners drawn elsewhere since the last call, or no more, or
+    /// again, without having been written.
+    pub fn take_turned(&mut self) -> Vec<Range<usize>> {
+        std::mem::take(&mut self.turned)
+    }
+    fn drop_3d(&mut self, it: &Item) {
         if let Some(s) = it.spans[0] {
             self.tris.retire(s);
         }
+        if let Some(s) = it.faces {
+            self.faces.retire(s);
+        }
+        for s in [it.object, it.pose].into_iter().flatten() {
+            self.objects.retire(s);
+        }
+        if let Some(kept) = &it.shown {
+            self.drop_3d(kept);
+        }
+    }
+    fn drop_item(&mut self, it: &Item) {
+        self.drop_3d(it);
         for v in 0..VIEWS {
             if let Some(s) = it.spans[1 + v] {
                 self.fills[v].retire(s);
@@ -349,20 +421,110 @@ impl Pools {
             }
         }
     }
+    /// Write `it`'s triangles into the 3D tables, once they are derived, and
+    /// its row there as it is now.
+    fn write_3d(&mut self, it: &mut Item) {
+        if let Some(m) = it.mesh.take() {
+            it.colour = m.colour;
+            let row = self.row(it, Self::on_3d(it));
+            let row = if m.corners.is_empty() { &[][..] } else { &[row] };
+            it.object = self.objects.place(it.object, row, |r| *r);
+            let object = it.object.map_or(0, |s| s.start);
+            it.faces = self
+                .faces
+                .place(it.faces, &m.faces, |f| FaceRow { object, ..*f });
+            let first = it.faces.map_or(0, |s| s.start);
+            it.spans[0] = self.tris.place(it.spans[0], &m.corners, |c| Corner {
+                face: first + c.face,
+                ..*c
+            });
+        }
+        self.write_row(it, Self::on_3d(it));
+    }
+    /// Whether `it` is in the 3D view. One that is not keeps its place in the
+    /// tables: its row says so, and the chunks (`cull`) leave it out.
+    fn on_3d(it: &Item) -> bool {
+        !it.filtered
+    }
+    /// `it`'s row in the objects' table.
+    fn row(&self, it: &Item, shown: bool) -> ObjectRow {
+        let pose = it.pose.map_or(0, |s| s.start);
+        mesh_table::object_row(it.colour, shown, it.selected && !self.plain, pose)
+    }
+    /// Write it there, if it is not that already. Returns whether that shows,
+    /// hides or moves it.
+    fn write_row(&mut self, it: &Item, shown: bool) -> bool {
+        let Some(at) = it.object.map(|s| s.start as usize) else {
+            return false;
+        };
+        let row = self.row(it, shown);
+        let was = std::mem::replace(&mut self.objects.data[at], row);
+        if was == row {
+            return false;
+        }
+        self.objects.mark(at..at + 1);
+        // (Its tint alone changes nothing of where it is.)
+        let turned = (was[3] ^ row[3]) & !mesh_table::LIT != 0;
+        if turned {
+            self.turn(it);
+        }
+        turned
+    }
+    /// `it` is drawn elsewhere, or no more, or again.
+    fn turn(&mut self, it: &Item) {
+        let corners = |s: Span| s.start as usize..(s.start + s.cap) as usize;
+        self.turned.extend(it.spans[0].map(corners));
+    }
+    /// Draw `it` at the runtime transform `rows`, or where it was authored.
+    fn write_pose(&mut self, it: &mut Item, rows: Option<[ObjectRow; POSE_ROWS]>) {
+        if it.object.is_none() || (rows.is_none() && it.pose.is_none()) {
+            return;
+        }
+        it.pose = self
+            .objects
+            .place(it.pose, rows.as_ref().map_or(&[][..], |r| r), |r| *r);
+        if !self.write_row(it, Self::on_3d(it)) {
+            self.turn(it);
+        }
+    }
+    /// Take `it`'s triangles out of `tables`, as they were derived, to be
+    /// written again. Its runtime transform is written now.
+    fn lift(&mut self, tables: Tables<'_>, it: &mut Item) {
+        let pose = it.pose.take().map(|s| {
+            let at = s.start as usize;
+            <[ObjectRow; POSE_ROWS]>::try_from(&tables.objects[at..at + POSE_ROWS])
+        });
+        let (corners, faces) = (it.spans[0].take(), it.faces.take());
+        if let (Some(c), Some(f), Some(_)) = (corners, faces, it.object.take()) {
+            let of = |s: Span| s.start as usize..(s.start + s.cap) as usize;
+            // (Short of what its spans hold more than it.)
+            let mut m = Mesh {
+                corners: tables.corners[of(c)].to_vec(),
+                faces: Vec::new(),
+                colour: it.colour,
+            };
+            m.corners.retain(|c| c.face != 0);
+            let last = m.corners.iter().map(|c| c.face - f.start).max();
+            m.corners.iter_mut().for_each(|c| c.face -= f.start);
+            let n = last.map_or(0, |l| l as usize + 1);
+            m.faces.extend(&tables.faces[of(f)][..n]);
+            it.mesh = Some(m);
+            it.pose = pose
+                .and_then(Result::ok)
+                .and_then(|rows| self.objects.place(None, &rows, |r| *r));
+        }
+    }
     /// Write `it` (tinted for its selection) into its spans.
     fn write(&mut self, it: &mut Item) {
-        it.posed_at = None;
+        self.write_3d(it);
+        self.write_2d(it);
+    }
+    fn write_2d(&mut self, it: &mut Item) {
         let sel = it.selected;
-        let lit = sel && !self.plain;
         // A filtered item keeps its derived data and writes nothing: its
         // spans retire, and come back by a re-write when it shows again.
         let on = !it.filtered;
         let some = |n: usize| if on { n } else { 0 };
-        it.spans[0] = self
-            .tris
-            .place(it.spans[0], &it.tris[..some(it.tris.len())], |v| {
-                tint(v, lit)
-            });
         for v in 0..VIEWS {
             let (fill, segs) = (
                 &it.fill[v][..some(it.fill[v].len())],
@@ -565,16 +727,6 @@ impl Default for Scene {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn tint(v: &Vertex, sel: bool) -> Vertex {
-    let mut v = *v;
-    if sel {
-        for k in 0..3 {
-            v[6 + k] = v[6 + k] * 0.35 + SELECTED[k] * 0.65;
-        }
-    }
-    v
 }
 
 fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
@@ -981,7 +1133,10 @@ impl Scene {
         let joined = self.seams.update(world, brushes);
         for &s in &joined {
             if let Some(Some(it)) = self.brushes.get_mut(s as usize) {
-                (it.made_of, it.shown) = (None, None);
+                it.made_of = None;
+                if let Some(kept) = it.shown.take() {
+                    self.pools.drop_3d(&kept);
+                }
             }
         }
         touched.extend(joined.into_iter().map(|s| (Key::Brush(s), true)));
@@ -1024,7 +1179,9 @@ impl Scene {
                 if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
                     let row = world.brushes.slot_row(slot as u32);
                     if row.is_none_or(|r| world.brushes.is_away(r)) {
-                        it.shown = None;
+                        if let Some(kept) = it.shown.take() {
+                            self.pools.drop_3d(&kept);
+                        }
                     }
                 }
             }
@@ -1041,7 +1198,7 @@ impl Scene {
             .brushes
             .iter()
             .flatten()
-            .filter(|i| !i.tris.is_empty())
+            .filter(|i| i.spans[0].is_some())
             .count();
     }
 
@@ -1339,7 +1496,7 @@ impl Scene {
             match old {
                 // The same object: keep its spans (rewritten in place if it fits).
                 Some(mut old) if old.gen == h.gen => {
-                    fresh.spans = old.spans;
+                    fresh.spans[1..].copy_from_slice(&old.spans[1..]);
                     // Hidden, by nothing but its flags: kept for when it
                     // shows again. Hidden still, what was kept is.
                     let content = |it: &Item| it.made_of.map(|(content, _)| content);
@@ -1354,10 +1511,19 @@ impl Scene {
                         if hidden(&old) {
                             fresh.shown = old.shown.take();
                         } else {
-                            old.spans = [None; SPANS];
-                            (old.posed_caster, old.posed_at, old.shown) = (None, None, None);
+                            old.spans[1..].fill(None);
+                            (old.posed_caster, old.posed_at) = (None, None);
+                            self.pools.write_pose(&mut old, None);
+                            self.pools.write_row(&old, false);
                             fresh.shown = Some(Box::new(old));
                         }
+                    } else {
+                        // Derived again: where it was in the 3D tables too.
+                        if fresh.mesh.is_some() {
+                            fresh.spans[0] = old.spans[0].take();
+                            (fresh.faces, fresh.object) = (old.faces.take(), old.object.take());
+                        }
+                        self.pools.drop_3d(&old);
                     }
                 }
                 // A different object held this slot: retire its spans.
@@ -1762,18 +1928,27 @@ impl Scene {
     /// The mirror faces drawn, where their brushes are now.
     pub(crate) fn mirror_triangles(&mut self) -> Vec<crate::mirror_views::Tri> {
         let mut out = Vec::new();
-        let (brushes, tris) = (&self.brushes, &self.pools.tris.data);
+        let (brushes, tables) = (&self.brushes, self.pools.tables());
         self.mirror_slots.retain(|&slot| {
             let item = brushes.get(slot as usize).and_then(Option::as_ref);
             let Some((it, fade)) = item.and_then(|it| Some((it, it.mirror?))) else {
                 return false;
             };
             if let Some(s) = it.spans[0] {
-                let drawn = &tris[s.start as usize..(s.start + s.cap) as usize];
-                for t in drawn.chunks_exact(3) {
-                    if t[0][crate::mapview::V_BITS] == crate::mapview::FACE_MIRROR {
-                        let corner = |v: &Vertex| ([v[0], v[1], v[2]], [v[3], v[4], v[5]]);
-                        out.push(([corner(&t[0]), corner(&t[1]), corner(&t[2])], fade));
+                let pose = it.posed_at.as_ref().zip(it.home);
+                let pose = pose.map(|(rt, home)| crate::see_through::Pose::new(home, rt));
+                for t in (s.start as usize..(s.start + s.cap) as usize).step_by(3) {
+                    if tables.shown(t) && tables.is_mirror(t) {
+                        let corner = |at: usize| {
+                            let c = &tables.corners[at];
+                            let n = tables.faces[c.face as usize].normal;
+                            let mut v = [c.pos[0], c.pos[1], c.pos[2], n[0], n[1], n[2]];
+                            if let Some(pose) = &pose {
+                                pose.vertex(&mut v, true);
+                            }
+                            ([v[0], v[1], v[2]], [v[3], v[4], v[5]])
+                        };
+                        out.push(([corner(t), corner(t + 1), corner(t + 2)], fade));
                     }
                 }
             }
@@ -1850,9 +2025,9 @@ impl Scene {
         true
     }
 
-    /// Draw the brushes Play moves where they are now: each mover's, door's
-    /// and brush body's triangles carried from its authored centre to its
-    /// runtime transform (`runtime`: `None` while editing), as Python's
+    /// Draw the brushes Play moves where they are now: each mover, door and
+    /// brush body carried from its authored centre to its runtime transform,
+    /// which is written beside its row in the 3D tables (`runtime`: `None` while editing), as Python's
     /// renderer draws a render-table row from its `bounds` centre and `rot`
     /// (`model_matrices`: `centre + R (p - home)`). Only when the runtime's
     /// generation or the scene moved; of the dynamic brushes only those
@@ -1875,7 +2050,6 @@ impl Scene {
         if self.wants_edges() {
             self.edges.pose(world, runtime);
         }
-        let mut moved: Vec<Vertex> = Vec::new();
         for slot in 0..self.brushes.len() {
             let Some(it) = self.brushes[slot].as_mut() else {
                 continue;
@@ -1889,8 +2063,8 @@ impl Scene {
             let Some(rt) = rt else {
                 if self.posed.remove(&slot) {
                     // Back where it was authored.
-                    it.posed_caster = None;
-                    self.pools.write(it);
+                    (it.posed_caster, it.posed_at) = (None, None);
+                    self.pools.write_pose(it, None);
                     wrote = true;
                 }
                 continue;
@@ -1902,21 +2076,13 @@ impl Scene {
                 continue;
             }
             let pose = crate::see_through::Pose::new(home, &rt);
-            let n = if it.filtered { 0 } else { it.tris.len() };
-            moved.clear();
-            moved.extend(it.tris[..n].iter().map(|v| {
-                let mut o = *v;
-                pose.vertex(&mut o, true);
-                o
-            }));
             // Its shadow goes with it (a new caster: the shadow pass places
             // it again).
             it.posed_caster = it
                 .caster
                 .as_ref()
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
-            let sel = it.selected && !self.pools.plain;
-            it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
+            self.pools.write_pose(it, Some(pose.rows()));
             it.posed_at = Some(rt);
             self.posed.insert(slot);
             wrote = true;
@@ -1938,26 +2104,50 @@ impl Scene {
         self.sky.sync(world, session, &self.sky_map.1);
     }
 
-    /// [`compact`](Self::compact) once more than half of what the pools
-    /// hold is retired: after every sync, which may have retired spans.
+    /// Lay out again what more than half of is retired, the 3D tables or the
+    /// 2D views' pools: after every sync, which may have retired spans.
     fn tidy(&mut self) {
-        let (retired, len) = self.pools.retired_and_len();
-        if retired > 4096 && retired * 2 > len {
-            self.compact();
+        let much = |(retired, len): (usize, usize)| retired > 4096 && retired * 2 > len;
+        if much(self.pools.held_3d()) {
+            self.compact_3d();
+        }
+        if much(self.pools.held_2d()) {
+            self.compact_2d();
         }
     }
 
-    /// Lay every object out again tightly (drops retired spans).
-    fn compact(&mut self) {
-        self.pools.clear();
-        for it in self
-            .brushes
-            .iter_mut()
-            .chain(self.things.iter_mut())
-            .flatten()
-        {
-            it.spans = [None; SPANS];
-            self.pools.write(it);
+    /// Lay every object out again tightly in the 3D tables (drops retired
+    /// spans), those hidden for a while too.
+    fn compact_3d(&mut self) {
+        let p = &mut self.pools;
+        let corners = std::mem::take(&mut p.tris.data);
+        let faces = std::mem::take(&mut p.faces.data);
+        let objects = std::mem::take(&mut p.objects.data);
+        let old = Tables {
+            corners: &corners,
+            faces: &faces,
+            objects: &objects,
+        };
+        p.clear_3d();
+        let items = self.brushes.iter_mut().chain(self.things.iter_mut());
+        for it in items.flatten() {
+            p.lift(old, it);
+            p.write_3d(it);
+            if let Some(kept) = it.shown.as_mut() {
+                p.lift(old, kept);
+                p.write_3d(kept);
+                p.write_row(kept, false);
+            }
+        }
+    }
+
+    /// The same of the 2D views' pools.
+    fn compact_2d(&mut self) {
+        self.pools.clear_2d();
+        let items = self.brushes.iter_mut().chain(self.things.iter_mut());
+        for it in items.flatten() {
+            it.spans[1..].fill(None);
+            self.pools.write_2d(it);
         }
     }
 
@@ -2006,7 +2196,6 @@ impl Scene {
             let kept = || items().filter_map(|i| i.shown.as_deref());
             let bytes = |i: &Item| {
                 std::mem::size_of::<Item>()
-                    + i.tris.capacity() * std::mem::size_of::<Vertex>()
                     + i.fill
                         .iter()
                         .map(|f| f.capacity() * std::mem::size_of::<Fill>())
@@ -2023,8 +2212,6 @@ impl Scene {
                 items().count(),
                 vec(table.capacity(), std::mem::size_of::<Option<Item>>()),
             );
-            let n = items().map(|i| i.tris.capacity()).sum();
-            row("triangles", n, vec(n, std::mem::size_of::<Vertex>()));
             let n = items().flat_map(|i| &i.fill).map(Vec::capacity).sum();
             row("fills", n, vec(n, std::mem::size_of::<Fill>()));
             let n = items().flat_map(|i| &i.segs).map(Vec::capacity).sum();
@@ -2040,19 +2227,25 @@ impl Scene {
         out
     }
 
-    /// The drawn 3D triangles (degenerate ones dropped), for
-    /// layout-independent comparison in tests.
+    /// The drawn 3D triangles (degenerate ones dropped), as the shader has
+    /// them, for layout-independent comparison in tests.
     pub fn triangles(&self) -> Vec<[Vertex; 3]> {
-        live_triangles(&self.pools.tris.data)
+        let t = self.pools.tables();
+        let corner = |at| t.corner(at);
+        (0..t.corners.len())
+            .step_by(3)
+            .filter_map(|at| Some([corner(at)?, corner(at + 1)?, corner(at + 2)?]))
+            .filter(|t| live(t))
+            .collect()
     }
 
     /// How many [`Scene::triangles`] there are.
     pub fn triangle_count(&self) -> usize {
-        self.pools
-            .tris
-            .data
-            .chunks_exact(3)
-            .filter(|t| live(t))
+        let t = self.pools.tables();
+        let whole = |at: usize| live(&t.corners[at..at + 3]);
+        (0..t.corners.len())
+            .step_by(3)
+            .filter(|&at| t.shown(at) && whole(at))
             .count()
     }
 
@@ -2361,12 +2554,16 @@ fn empty_item() -> Item {
         id: Box::from(""),
         lo: [0.0; 3],
         hi: [0.0; 3],
-        tris: Vec::new(),
+        mesh: Some(Mesh::default()),
+        colour: [0.0; 3],
         fill: Default::default(),
         segs: Default::default(),
         label: None,
         tag: None,
         home: None,
+        faces: None,
+        object: None,
+        pose: None,
         spans: [None; SPANS],
         caster: None,
         posed_caster: None,
@@ -2401,14 +2598,13 @@ fn derive_brush(
         None => brush_mesh(rec, flags, &mut local, &mut idx, tex),
     };
     if drawn {
-        it.tris = idx.iter().map(|&i| local[i as usize]).collect();
+        it.mesh = Some(Mesh::new(&local, &idx));
         let bits = |v: &Vertex, b: f32| v[crate::mapview::V_BITS] == b;
-        it.mirror = it
-            .tris
+        it.mirror = local
             .iter()
             .any(|v| bits(v, crate::mapview::FACE_MIRROR))
             .then(|| crate::mirror_views::fade_of(rec));
-        it.all_nodraw = it.tris.iter().all(|v| bits(v, crate::mapview::FACE_NODRAW));
+        it.all_nodraw = local.iter().all(|v| bits(v, crate::mapview::FACE_NODRAW));
         for v in &local {
             for a in 0..3 {
                 bounds.0[a] = bounds.0[a].min(v[a] as f64);
@@ -2545,7 +2741,7 @@ fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool, editor_only: bool) ->
             }
         }
     }
-    it.tris = idx.iter().map(|&i| local[i as usize]).collect();
+    it.mesh = Some(Mesh::new(&local, &idx));
     // (The 2D views' icon, wireframe and name: `view_marks`.)
     it
 }

@@ -71,6 +71,7 @@ pub use fio_sim::pil_resize;
 pub mod placed_decals;
 pub mod platform;
 pub mod play;
+pub mod mesh_table;
 pub mod mirror_views;
 pub mod inspect;
 pub mod plugins;
