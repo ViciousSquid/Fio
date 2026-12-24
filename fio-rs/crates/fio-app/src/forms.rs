@@ -626,7 +626,7 @@ pub fn colour_of(b: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
 pub fn path_nodes(world: &fio_world::World) -> Vec<String> {
     let mut out = vec!["(none)".to_string()];
     for (r, kind) in world.things.kind.iter().enumerate() {
-        if crate::props::token(kind) == "pathnode" {
+        if &**kind == "pathnode" {
             let n = world.things.props[r]
                 .get("name")
                 .map(py_str)
@@ -934,7 +934,7 @@ impl Lists {
     pub fn of(world: &fio_world::World, root: &std::path::Path, cutscenes: bool) -> Lists {
         let mut nodes = Vec::new();
         for (r, kind) in world.things.kind.iter().enumerate() {
-            if crate::props::token(kind) == "pathnode" {
+            if &**kind == "pathnode" {
                 let p = &world.things.props[r];
                 let n = p.get("name").map(py_str).unwrap_or_default();
                 if !n.is_empty() {
@@ -961,7 +961,7 @@ impl Lists {
         }
         let mut movers = Vec::new();
         for (r, b) in world.brushes.records.iter().enumerate() {
-            if b.get("is_mover").is_some_and(Value::truthy) {
+            if world.brushes.flags[r] & fio_world::store::brush_flags::MOVER != 0 {
                 let n = b.get("name").map(py_str).unwrap_or_default();
                 if !n.is_empty() {
                     let p = world.brushes.pos[r];
@@ -985,7 +985,7 @@ impl Lists {
     pub fn places(world: &fio_world::World) -> Vec<String> {
         let t = &world.things;
         let named = (0..t.len())
-            .filter(|&r| crate::props::token(&t.kind[r]) != "pathnode")
+            .filter(|&r| &*t.kind[r] != "pathnode")
             .map(|r| t.names[r].to_string());
         let mut names: Vec<String> = named.filter(|n| !n.is_empty()).collect();
         names.sort();
@@ -2910,9 +2910,7 @@ pub fn shimmer_of(p: &Map) -> usize {
 /// to be made): the rows of every portal linked to it, in things order.
 pub fn portal_group_with(world: &fio_world::World, row: usize, target: &str) -> Vec<usize> {
     let t = &world.things;
-    let portals: Vec<usize> = (0..t.len())
-        .filter(|&r| crate::props::token(&t.kind[r]) == "portal")
-        .collect();
+    let portals: Vec<usize> = (0..t.len()).filter(|&r| &*t.kind[r] == "portal").collect();
     let Some(me) = portals.iter().position(|&r| r == row) else {
         return vec![row];
     };

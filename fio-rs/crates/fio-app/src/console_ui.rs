@@ -140,8 +140,7 @@ impl Blocks {
 pub(crate) struct LogCache {
     dock: Blocks,
     overlay: Blocks,
-    names: HashSet<String>,
-    names_key: Option<(u64, usize, usize, u64)>,
+    names: text::LinkedNames,
     /// Bumped when `names` changes: the words are laid out again.
     pub(crate) names_rev: u64,
     /// How full the letters' picture was when last looked at.
@@ -594,18 +593,10 @@ impl App {
         }
     }
 
-    /// The wired names (`linked_entity_names`), gathered again only when the
-    /// World's epoch or an edit moved, and while the World is here.
+    /// The wired names (`linked_entity_names`), brought up to date while the
+    /// World is here.
     fn refresh_console_names(&mut self) {
-        let w = &self.ed.world;
-        let key = (w.epoch, w.brushes.len(), w.things.len(), self.edits_applied);
-        if self.owner.away() || self.console_log.names_key == Some(key) {
-            return;
-        }
-        let names = text::linked_names(w);
-        self.console_log.names_key = Some(key);
-        if names != self.console_log.names {
-            self.console_log.names = names;
+        if !self.owner.away() && self.console_log.names.sync(&mut self.ed.world) {
             self.console_log.names_rev += 1;
         }
     }
@@ -950,7 +941,7 @@ impl App {
             console.shown_with_ids(),
             wrap,
             px,
-            (&cache.names, cache.names_rev),
+            (&cache.names.names, cache.names_rev),
         );
         cache.dock.trim(console);
         // Bring the cards' fades to now, and wake for the next of them.
@@ -1208,7 +1199,7 @@ impl App {
             latest(),
             r.width() - 20.0,
             px,
-            (&cache.names, cache.names_rev),
+            (&cache.names.names, cache.names_rev),
         );
         cache.overlay.trim(console);
         let height: f32 = latest()

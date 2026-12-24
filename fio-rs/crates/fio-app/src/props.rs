@@ -5,7 +5,13 @@
 
 use fio_geometry::kinds::{self, Kind};
 use fio_json::{Map, Value};
+use fio_logic::connection::OutputConnection;
+use fio_logic::index::{SceneEntity, TargetIndex};
+use fio_logic::manager::{EntityKind, EntityRef};
 use fio_logic::pystr::py_str;
+use fio_world::journal::{Cursor, Drained, STATE};
+use fio_world::World;
+use std::collections::{BTreeMap, HashSet};
 
 /// The General tab's shader choices.
 pub const SHADERS: [&str; 5] = ["<None>", "Glass", "Glow", "Water", "Fog"];
@@ -1048,68 +1054,161 @@ mod tests {
 // ---------------------------------------------------------------------------
 
 /// The I/O reverse index over the editor's World (`find_targeting_sources`),
-/// rebuilt only when `key` (the world's epoch, counts and the caller's edit
-/// count) changes.
+/// made of the objects that aim at something alone. The journals say which
+/// objects to look at again, and it is made again when one of them aims
+/// otherwise, or a row moved.
 #[derive(Default)]
 pub struct Targets {
-    key: Option<(u64, usize, usize, u64)>,
-    index: fio_logic::index::TargetIndex,
+    cursors: Option<(Cursor, Cursor)>,
+    /// The brushes, and the things, that aim at something, by slot.
+    aims: [BTreeMap<u32, Aim>; 2],
+    /// The ids aimed at that no object had.
+    unknown: HashSet<String>,
+    /// The World's epoch the index was made at: its sources are rows.
+    epoch: Option<u64>,
+    index: TargetIndex,
+}
+
+/// What an object aims at: its connections, and the older `target` of a
+/// trigger or a mover.
+#[derive(PartialEq)]
+struct Aim {
+    wires: Vec<OutputConnection>,
+    target: Option<(Value, bool)>,
+}
+
+impl Aim {
+    fn of(io: &[Value], target: Option<(Value, bool)>) -> Option<Aim> {
+        let wires = io
+            .iter()
+            .filter_map(|v| OutputConnection::from_value(v).ok());
+        let wires: Vec<OutputConnection> = wires.collect();
+        (!wires.is_empty() || target.is_some()).then_some(Aim { wires, target })
+    }
+
+    fn of_brush(w: &World, slot: u32) -> Option<Aim> {
+        let rec = &w.brushes.records[w.brushes.slot_row(slot)?];
+        let on = |k: &str| rec.get(k).is_some_and(Value::truthy);
+        let io = rec
+            .get("_io_connections")
+            .or_else(|| rec.get("io_connections"));
+        let trigger = on("is_trigger");
+        let target = rec
+            .get("target")
+            .filter(|t| t.truthy() && (trigger || on("is_mover")));
+        Aim::of(
+            io.and_then(Value::as_array).map_or(&[], |l| l),
+            target.map(|t| (t.clone(), trigger)),
+        )
+    }
+
+    fn of_thing(w: &World, slot: u32) -> Option<Aim> {
+        Aim::of(&w.things.io[w.things.slot_row(slot)?], None)
+    }
 }
 
 impl Targets {
+    /// The index as `world` is now.
+    fn follow(&mut self, world: &mut World) {
+        let known = self
+            .cursors
+            .filter(|c| world.owns_brush_cursor(c.0) && world.owns_thing_cursor(c.1));
+        let (b, t) = *self.cursors.insert(known.unwrap_or_else(|| {
+            (
+                world.subscribe_brushes(STATE),
+                world.subscribe_things(STATE),
+            )
+        }));
+        let drained = (world.drain_brushes(b), world.drain_things(t));
+        let w = &*world;
+        let [brushes, things] = &mut self.aims;
+        let mut stale = self.epoch != Some(w.epoch);
+        let (b, t): (Vec<u32>, Vec<u32>) = match drained {
+            (Drained::Rows(b), Drained::Rows(t)) if known.is_some() => (
+                b.into_iter().map(|r| r.0).collect(),
+                t.into_iter().map(|r| r.0).collect(),
+            ),
+            _ => {
+                brushes.clear();
+                things.clear();
+                stale = true;
+                (
+                    (0..w.brushes.len())
+                        .map(|r| w.brushes.handle(r).slot)
+                        .collect(),
+                    (0..w.things.len())
+                        .map(|r| w.things.handle(r).slot)
+                        .collect(),
+                )
+            }
+        };
+        let mut note =
+            |all: &mut BTreeMap<u32, Aim>, slot: u32, now: Option<Aim>, id: Option<&str>| {
+                // (An object may be given the id it was aimed at by.)
+                stale |=
+                    all.get(&slot) != now.as_ref() || id.is_some_and(|i| self.unknown.contains(i));
+                match now {
+                    Some(aim) => all.insert(slot, aim),
+                    None => all.remove(&slot),
+                };
+            };
+        for s in b {
+            let id = w.brushes.slot_row(s).map(|r| &*w.brushes.ids[r]);
+            note(brushes, s, Aim::of_brush(w, s), id);
+        }
+        for s in t {
+            let id = w.things.slot_row(s).map(|r| &*w.things.ids[r]);
+            note(things, s, Aim::of_thing(w, s), id);
+        }
+        if !stale {
+            return;
+        }
+        self.epoch = Some(w.epoch);
+        let nb = w.brushes.len();
+        let entity = |kind, row: usize, props, aim| SceneEntity {
+            entity: EntityRef(row as u32),
+            kind,
+            props,
+            connections: aim,
+            solid_tool: None, // (The index does not ask.)
+        };
+        // In the World's order.
+        let brushes = brushes.iter().filter_map(|(&s, aim)| {
+            let r = w.brushes.slot_row(s)?;
+            Some(entity(
+                EntityKind::Brush,
+                r,
+                &w.brushes.records[r],
+                &aim.wires[..],
+            ))
+        });
+        let mut brushes: Vec<SceneEntity<'_>> = brushes.collect();
+        brushes.sort_unstable_by_key(|e| e.entity);
+        let things = things.iter().filter_map(|(&s, aim)| {
+            let r = w.things.slot_row(s)?;
+            Some(entity(
+                EntityKind::Thing,
+                nb + r,
+                &w.things.props[r],
+                &aim.wires[..],
+            ))
+        });
+        let mut things: Vec<SceneEntity<'_>> = things.collect();
+        things.sort_unstable_by_key(|e| e.entity);
+        let wires = brushes.iter().chain(&things).flat_map(|e| e.connections);
+        self.unknown = wires
+            .filter(|c| !c.target_id.is_empty() && w.lookup_id(&c.target_id).is_none())
+            .map(|c| c.target_id.clone())
+            .collect();
+        self.index = TargetIndex::build_of(&brushes, &things, |id| w.lookup_id(id).is_some());
+    }
+
     /// `(source name, label)` for every connection aimed at `o`, by its
     /// UUID or its name.
-    pub fn sources(
-        &mut self,
-        world: &fio_world::World,
-        o: fio_world::ObjectRef,
-        edits: u64,
-    ) -> Vec<(String, String)> {
-        use fio_logic::connection::OutputConnection;
-        use fio_logic::index::{SceneEntity, TargetIndex};
-        use fio_logic::manager::{EntityKind, EntityRef};
+    pub fn sources(&mut self, world: &mut World, o: fio_world::ObjectRef) -> Vec<(String, String)> {
+        self.follow(world);
+        let world = &*world;
         let nb = world.brushes.len();
-        let key = (world.epoch, nb, world.things.len(), edits);
-        if self.key != Some(key) {
-            let parse = |list: &[Value]| -> Vec<OutputConnection> {
-                list.iter()
-                    .filter_map(|v| OutputConnection::from_value(v).ok())
-                    .collect()
-            };
-            let brush_conns: Vec<Vec<OutputConnection>> = (0..nb)
-                .map(|r| {
-                    let rec = &world.brushes.records[r];
-                    let list = rec
-                        .get("_io_connections")
-                        .or_else(|| rec.get("io_connections"));
-                    list.and_then(Value::as_array)
-                        .map(|l| parse(l))
-                        .unwrap_or_default()
-                })
-                .collect();
-            let thing_conns: Vec<Vec<OutputConnection>> =
-                world.things.io.iter().map(|l| parse(l)).collect();
-            let brushes: Vec<SceneEntity<'_>> = (0..nb)
-                .map(|r| SceneEntity {
-                    entity: EntityRef(r as u32),
-                    kind: EntityKind::Brush,
-                    props: &world.brushes.records[r],
-                    connections: &brush_conns[r],
-                    solid_tool: kinds::solid_tool_kind(&world.brushes.records[r]),
-                })
-                .collect();
-            let things: Vec<SceneEntity<'_>> = (0..world.things.len())
-                .map(|r| SceneEntity {
-                    entity: EntityRef((nb + r) as u32),
-                    kind: EntityKind::Thing,
-                    props: &world.things.props[r],
-                    connections: &thing_conns[r],
-                    solid_tool: None,
-                })
-                .collect();
-            self.index = TargetIndex::build(&brushes, &things);
-            self.key = Some(key);
-        }
         let (name, id) = match o {
             fio_world::ObjectRef::Brush(h) => match world.brushes.row(h) {
                 Some(r) => (

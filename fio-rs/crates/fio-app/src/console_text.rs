@@ -1,11 +1,12 @@
 //! How the Debug Console words and colours what it shows
 //! (`editor/debug_console.py`): the colours, bold file names and links in a
 //! line ([`highlight`]), what the toolbar and the filter column hide
-//! ([`Hide`]), which names may be links ([`linked_names`]) and how a toast's
+//! ([`Hide`]), which names may be links ([`LinkedNames`]) and how a toast's
 //! card fades ([`ToastFades`]). Window-free; `console_ui.rs` draws it.
 
 use crate::console::ToastLevel;
 use fio_json::Value;
+use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::World;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -361,71 +362,177 @@ pub fn says_empty(text: &str) -> bool {
     text.contains("(0 connections)") || text.contains("(no connections")
 }
 
-/// `linked_entity_names`: the brushes and entities that are wired -- a name,
-/// and an I/O connection out of them or into them (the older `target`
-/// included). Only these are links.
-pub fn linked_names(world: &World) -> HashSet<String> {
-    let text = |v: Option<&Value>| {
-        v.and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    let list = |v: Option<&Value>| v.and_then(Value::as_array).is_some_and(|a| !a.is_empty());
-    let mut aimed: HashSet<String> = HashSet::new();
-    let mut aim = |c: &Value| {
-        for k in ["target", "target_name", "target_id"] {
-            if let Some(s) = text(c.get(k)) {
-                aimed.insert(s);
+/// What the links read of one object: its name, whether it has a wire of its
+/// own, and what its wires aim at. There is none of a nameless one that aims
+/// at nothing: no link comes of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Wiring {
+    name: Box<str>,
+    id: Box<str>,
+    wired: bool,
+    aims: Vec<Box<str>>,
+}
+
+impl Wiring {
+    fn of(
+        rec: &fio_json::Map,
+        id: &str,
+        io: &[Value],
+        old_target: bool,
+        aimed: bool,
+    ) -> Option<Wiring> {
+        let text = |v: Option<&Value>| {
+            v.and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(Box::from)
+        };
+        let mut aims: Vec<Box<str>> = Vec::new();
+        for c in io {
+            aims.extend(
+                ["target", "target_name", "target_id"]
+                    .iter()
+                    .filter_map(|k| text(c.get(k))),
+            );
+        }
+        let old = text(rec.get("target")).filter(|_| old_target);
+        let wired = !io.is_empty() || old.is_some();
+        aims.extend(old.filter(|_| aimed));
+        let name: Box<str> = text(rec.get("name")).unwrap_or_default();
+        (!name.is_empty() || !aims.is_empty()).then(|| Wiring {
+            name,
+            id: id.into(),
+            wired,
+            aims,
+        })
+    }
+
+    fn of_brush(w: &World, r: usize) -> Option<Wiring> {
+        let rec = &w.brushes.records[r];
+        let list = |k: &str| rec.get(k).and_then(Value::as_array).map_or(&[][..], |a| a);
+        // (Either list wires it; the first there is aims.)
+        let io = if rec.contains_key("_io_connections") {
+            list("_io_connections")
+        } else {
+            list("io_connections")
+        };
+        // The older `target` property of a trigger or a mover aims too.
+        let aims = ["is_trigger", "is_mover"]
+            .iter()
+            .any(|k| rec.get(k).is_some_and(Value::truthy));
+        let mut e = Wiring::of(rec, &w.brushes.ids[r], io, true, aims)?;
+        e.wired |= !list("io_connections").is_empty();
+        Some(e)
+    }
+
+    fn of_thing(w: &World, r: usize) -> Option<Wiring> {
+        Wiring::of(
+            &w.things.props[r],
+            &w.things.ids[r],
+            &w.things.io[r],
+            false,
+            false,
+        )
+    }
+}
+
+/// `linked_entity_names`: the names of the brushes and entities that are
+/// wired -- a name, and an I/O connection out of them or into them (the older
+/// `target` included). Only these are links. Kept from one edit to the next:
+/// the journals say whose wires and name to read again, and the names are
+/// gathered again only when one of those is another.
+#[derive(Default)]
+pub struct LinkedNames {
+    pub names: HashSet<String>,
+    cursors: Option<(Cursor, Cursor)>,
+    /// By journal slot.
+    brushes: Vec<Option<Wiring>>,
+    things: Vec<Option<Wiring>>,
+    /// Some records were away when they were all read.
+    partial: bool,
+    /// How often the names were gathered.
+    pub gathered: usize,
+}
+
+impl LinkedNames {
+    /// The names as `world` has them now; whether they changed.
+    pub fn sync(&mut self, world: &mut World) -> bool {
+        let ours =
+            |c: &(Cursor, Cursor)| world.owns_brush_cursor(c.0) && world.owns_thing_cursor(c.1);
+        let known = self.cursors.filter(ours);
+        let (b, t) = *self.cursors.insert(known.unwrap_or_else(|| {
+            (
+                world.subscribe_brushes(STATE),
+                world.subscribe_things(STATE),
+            )
+        }));
+        let drained = (world.drain_brushes(b), world.drain_things(t));
+        let w = &*world;
+        let mut stale = false;
+        match drained {
+            (Drained::Rows(b), Drained::Rows(t))
+                if known.is_some() && !(self.partial && w.away() == 0) =>
+            {
+                for (slot, _) in b {
+                    let now = w
+                        .brushes
+                        .slot_row(slot)
+                        .and_then(|r| Wiring::of_brush(w, r));
+                    stale |= put(&mut self.brushes, slot, now);
+                }
+                for (slot, _) in t {
+                    let now = w.things.slot_row(slot).and_then(|r| Wiring::of_thing(w, r));
+                    stale |= put(&mut self.things, slot, now);
+                }
+            }
+            _ => {
+                self.partial = w.away() > 0;
+                self.brushes.clear();
+                self.things.clear();
+                for r in 0..w.brushes.len() {
+                    put(
+                        &mut self.brushes,
+                        w.brushes.handle(r).slot,
+                        Wiring::of_brush(w, r),
+                    );
+                }
+                for r in 0..w.things.len() {
+                    put(
+                        &mut self.things,
+                        w.things.handle(r).slot,
+                        Wiring::of_thing(w, r),
+                    );
+                }
+                stale = true;
             }
         }
-    };
-    for rec in world.brushes.records.iter() {
-        for c in rec
-            .get("_io_connections")
-            .or_else(|| rec.get("io_connections"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            aim(c);
+        if !stale {
+            return false;
         }
-    }
-    for io in world.things.io.iter() {
-        io.iter().for_each(&mut aim);
-    }
-    // The older `target` property of a trigger or a mover aims too.
-    for rec in world.brushes.records.iter() {
-        if ["is_trigger", "is_mover"]
-            .iter()
-            .any(|k| rec.get(k).is_some_and(Value::truthy))
-        {
-            aimed.extend(text(rec.get("target")));
-        }
-    }
-    let mut names = HashSet::new();
-    for (r, rec) in world.brushes.records.iter().enumerate() {
-        let Some(name) = text(rec.get("name")) else {
-            continue;
+        self.gathered += 1;
+        let every = || self.brushes.iter().chain(&self.things).flatten();
+        let aimed: HashSet<&str> = every().flat_map(|e| &e.aims).map(|a| &**a).collect();
+        let linked = |e: &&Wiring| {
+            !e.name.is_empty() && (e.wired || aimed.contains(&*e.name) || aimed.contains(&*e.id))
         };
-        let wired = list(rec.get("_io_connections"))
-            || list(rec.get("io_connections"))
-            || text(rec.get("target")).is_some();
-        if wired || aimed.contains(&name) || aimed.contains(&*world.brushes.ids[r].to_string()) {
-            names.insert(name);
-        }
+        let names: HashSet<String> = every().filter(linked).map(|e| e.name.to_string()).collect();
+        let changed = names != self.names;
+        self.names = names;
+        changed
     }
-    for (r, p) in world.things.props.iter().enumerate() {
-        let Some(name) = text(p.get("name")) else {
-            continue;
-        };
-        if !world.things.io[r].is_empty()
-            || aimed.contains(&name)
-            || aimed.contains(&*world.things.ids[r].to_string())
-        {
-            names.insert(name);
+}
+
+/// Whether what is held of `slot` is another now.
+fn put(table: &mut Vec<Option<Wiring>>, slot: u32, now: Option<Wiring>) -> bool {
+    let s = slot as usize;
+    if table.len() <= s {
+        if now.is_none() {
+            return false;
         }
+        table.resize(s + 1, None);
     }
-    names
+    let other = table[s] != now;
+    table[s] = now;
+    other
 }
 
 /// `TOAST_FADE_SECONDS`: how long a card stays in full colour;
@@ -578,6 +685,170 @@ mod tests {
 
     fn names(v: &[&str]) -> HashSet<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// `linked_entity_names` as Python has it: every object read.
+    fn linked_names(world: &World) -> HashSet<String> {
+        let text = |v: Option<&Value>| {
+            v.and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let list = |v: Option<&Value>| v.and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+        let mut aimed: HashSet<String> = HashSet::new();
+        let mut aim = |c: &Value| {
+            for k in ["target", "target_name", "target_id"] {
+                if let Some(s) = text(c.get(k)) {
+                    aimed.insert(s);
+                }
+            }
+        };
+        for rec in world.brushes.records.iter() {
+            for c in rec
+                .get("_io_connections")
+                .or_else(|| rec.get("io_connections"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                aim(c);
+            }
+        }
+        for io in world.things.io.iter() {
+            io.iter().for_each(&mut aim);
+        }
+        // The older `target` property of a trigger or a mover aims too.
+        for rec in world.brushes.records.iter() {
+            if ["is_trigger", "is_mover"]
+                .iter()
+                .any(|k| rec.get(k).is_some_and(Value::truthy))
+            {
+                aimed.extend(text(rec.get("target")));
+            }
+        }
+        let mut names = HashSet::new();
+        for (r, rec) in world.brushes.records.iter().enumerate() {
+            let Some(name) = text(rec.get("name")) else {
+                continue;
+            };
+            let wired = list(rec.get("_io_connections"))
+                || list(rec.get("io_connections"))
+                || text(rec.get("target")).is_some();
+            if wired || aimed.contains(&name) || aimed.contains(&*world.brushes.ids[r].to_string())
+            {
+                names.insert(name);
+            }
+        }
+        for (r, p) in world.things.props.iter().enumerate() {
+            let Some(name) = text(p.get("name")) else {
+                continue;
+            };
+            if !world.things.io[r].is_empty()
+                || aimed.contains(&name)
+                || aimed.contains(&*world.things.ids[r].to_string())
+            {
+                names.insert(name);
+            }
+        }
+        names
+    }
+
+    /// The names kept over any edits are those of a whole reading.
+    #[test]
+    fn the_names_kept_are_those_read_anew() {
+        let mut seed = 0x9E3779B97F4A7C15u64;
+        let mut below = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as usize % n
+        };
+        let obj = |text: &str| match fio_json::parse(text).unwrap() {
+            Value::Object(m) => m,
+            _ => unreachable!(),
+        };
+        let mut w = World::new();
+        let mut kept = LinkedNames::default();
+        let (mut linked, mut quiet) = (0, 0);
+        for step in 0..3000 {
+            let (n, to) = (below(9), below(9));
+            let wire = [
+                format!(r#"[{{"target":"n{to}"}}]"#),
+                format!(r#"[{{"target_id":"i{to}"}}]"#),
+                "[]".into(),
+                "3".into(),
+            ];
+            let wire = fio_json::parse(&wire[below(4)]).unwrap();
+            let name = [
+                Value::from(format!("n{n}").as_str()),
+                Value::from(""),
+                Value::Null,
+            ][below(3)]
+            .clone();
+            let (brush, thing) = (
+                (w.brushes.len() > 0).then(|| w.brushes.handle(below(w.brushes.len()))),
+                (w.things.len() > 0).then(|| w.things.handle(below(w.things.len()))),
+            );
+            match (below(11), brush, thing) {
+                (0, ..) => {
+                    let _ = w.add_brush(obj(&format!(
+                        r#"{{"id":"i{step}","pos":[0,0,0],"size":[8,8,8]}}"#
+                    )));
+                }
+                (1, ..) => {
+                    let _ = w.add_thing_record(&obj(&format!(
+                        r#"{{"type":"light","pos":[0,0,0],"properties":{{"id":"i{}"}}}}"#,
+                        step % 40
+                    )));
+                }
+                (2, Some(h), _) if below(3) == 0 => {
+                    let _ = w.remove_brush(h);
+                }
+                (3, _, Some(h)) if below(3) == 0 => {
+                    let _ = w.remove_thing(h);
+                }
+                (4, Some(h), _) => {
+                    let _ = w.set_brush_field(h, "name", name);
+                }
+                (5, _, Some(h)) => {
+                    let _ = w.set_thing_property(h, "name", name);
+                }
+                (6, Some(h), _) => {
+                    let _ =
+                        w.set_brush_field(h, ["io_connections", "_io_connections"][below(2)], wire);
+                }
+                (7, _, Some(h)) => {
+                    let _ = w.set_thing_io(h, wire.as_array().cloned().unwrap_or_default());
+                }
+                (8, Some(h), _) => {
+                    let _ = w.set_brush_field(h, "target", Value::from(format!("n{to}").as_str()));
+                }
+                (9, Some(h), _) => {
+                    let _ = w.set_brush_field(h, "is_trigger", Value::Bool(below(2) == 0));
+                }
+                (_, Some(h), Some(t)) => {
+                    w.set_brush_field(h, "shader", Value::Int(step));
+                    w.set_thing_property(t, "radius", Value::Int(step));
+                    // What no link comes of is not gathered for.
+                    kept.sync(&mut w);
+                    let before = kept.gathered;
+                    w.set_brush_field(h, "shader", Value::Int(-step));
+                    assert!(!kept.sync(&mut w) && kept.gathered == before);
+                    quiet += 1;
+                }
+                _ => {}
+            }
+            let before = kept.names.clone();
+            assert_eq!(kept.sync(&mut w), before != kept.names, "{step}");
+            assert_eq!(kept.names, linked_names(&w), "{step}");
+            linked += kept.names.len();
+        }
+        assert!(linked > 3000 && quiet > 100, "{linked} {quiet}");
+        // Another map's journals are not these.
+        let mut other = World::new();
+        assert!(kept.sync(&mut other) && kept.names.is_empty());
+        kept.sync(&mut w);
+        assert_eq!(kept.names, linked_names(&w));
     }
 
     /// The runs that are not plain, as (text, link target or colour).

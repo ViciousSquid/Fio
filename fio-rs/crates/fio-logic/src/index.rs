@@ -81,18 +81,28 @@ fn output_label(c: &OutputConnection) -> String {
 
 impl TargetIndex {
     pub fn build(brushes: &[SceneEntity<'_>], things: &[SceneEntity<'_>]) -> TargetIndex {
-        let mut map: HashMap<String, Vec<IndexEntry>> = HashMap::new();
-        let mut add = |key: &str, entry: IndexEntry| {
-            if !key.is_empty() {
-                map.entry(key.to_string()).or_default().push(entry);
-            }
-        };
         let ids: std::collections::HashSet<&str> = brushes
             .iter()
             .chain(things)
             .filter_map(|s| s.props.get("id").and_then(Value::as_str))
             .filter(|i| !i.is_empty())
             .collect();
+        Self::build_of(brushes, things, |id| ids.contains(id))
+    }
+
+    /// [`TargetIndex::build`] from the entities that aim at something alone;
+    /// `known`: whether any entity of the scene has that id.
+    pub fn build_of(
+        brushes: &[SceneEntity<'_>],
+        things: &[SceneEntity<'_>],
+        known: impl Fn(&str) -> bool,
+    ) -> TargetIndex {
+        let mut map: HashMap<String, Vec<IndexEntry>> = HashMap::new();
+        let mut add = |key: &str, entry: IndexEntry| {
+            if !key.is_empty() {
+                map.entry(key.to_string()).or_default().push(entry);
+            }
+        };
         for (is_brush, list) in [(true, brushes), (false, things)] {
             for s in list {
                 if is_brush {
@@ -129,7 +139,7 @@ impl TargetIndex {
                     };
                     add(&c.target_id, entry.clone());
                     if !c.target_name.is_empty() && c.target_name != c.target_id {
-                        let elsewhere = ids.contains(c.target_id.as_str());
+                        let elsewhere = known(&c.target_id);
                         add(&c.target_name, IndexEntry { elsewhere, ..entry });
                     }
                 }

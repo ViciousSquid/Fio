@@ -6,58 +6,65 @@ use std::collections::HashSet;
 use super::{hierarchy_ui, App};
 use crate::qt;
 use egui::{pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke, Ui};
-use fio_app::hierarchy::{self, Sort};
+use fio_app::hierarchy::{self, Changed, Objects, Sort};
 use fio_app::hierarchy_menu::{TAG_KEY, THING_TAG_KEY};
 use fio_app::hierarchy_tree::{self as tree, Item, Node, Open};
 use fio_editor::{Command, Editor};
 use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
-use fio_world::ObjectRef;
+use fio_world::{ObjectRef, World};
 
 const INDENT: f32 = 12.0;
 const HIDDEN: Color32 = Color32::from_rgb(0xFF, 0xAC, 0x1C);
 const LINE: Color32 = Color32::from_rgb(0x3a, 0x44, 0x56);
 
-/// The tree and what is open in it; rebuilt only when the journals report a
-/// structural or naming change (STATE) or what is asked of it changes.
+/// Names written into the tree as it stands; more, and it is built again.
+const FEW: usize = 8;
+
+/// The tree and what is open in it. What it shows of an object is read again
+/// when the journals name it (STATE); the tree is built again when that is
+/// another now, but for a name alone, or when what is asked of it changes.
 /// Movement and idle frames cost nothing.
 #[derive(Default)]
 pub(crate) struct Outline {
     cursors: Option<(Cursor, Cursor)>,
+    objects: Objects,
     nodes: Vec<Node>,
     rows: Vec<u32>,
     open: Open,
-    sort: Sort,
+    pub sort: Sort,
     whole_word: bool,
     /// What the tree was last built from.
     built: Option<(String, Sort, bool, Vec<String>)>,
     /// The selection last seen: a new one made elsewhere is scrolled to.
     seen: Vec<ObjectRef>,
     chosen: HashSet<ObjectRef>,
+    /// The nodes of the chosen, ascending: looked for once a tree and a
+    /// selection.
+    chosen_at: Option<Vec<u32>>,
     /// Where a Shift+click's range starts.
     anchor: Option<ObjectRef>,
     pub rebuilt: usize,
 }
 
 impl Outline {
-    fn refresh(&mut self, ed: &mut Editor, search: &str, terrains: Vec<String>, playing: bool) {
+    fn refresh(&mut self, w: &mut World, search: &str, terrains: Vec<String>, playing: bool) {
         // Play's writes rename nothing; its end is seen here as one change.
         if playing && self.built.is_some() {
             return;
         }
-        let mut stale = match self.cursors {
-            None => {
-                self.cursors = Some((
-                    ed.world.subscribe_things(STATE),
-                    ed.world.subscribe_brushes(STATE),
-                ));
-                true
+        let drained = self
+            .cursors
+            .map(|(t, b)| (w.drain_things(t), w.drain_brushes(b)));
+        let mut changed = match drained {
+            Some((Drained::Rows(t), Drained::Rows(b))) => self.objects.follow(w, &b, &t),
+            _ => {
+                if drained.is_none() {
+                    self.cursors = Some((w.subscribe_things(STATE), w.subscribe_brushes(STATE)));
+                }
+                self.objects = Objects::read(w);
+                Changed::More
             }
-            Some((t, b)) => [ed.world.drain_things(t), ed.world.drain_brushes(b)]
-                .into_iter()
-                .fold(false, |s, d| {
-                    s | !matches!(d, Drained::Rows(r) if r.is_empty())
-                }),
         };
         let asked = (
             search.trim().to_string(),
@@ -65,19 +72,66 @@ impl Outline {
             self.whole_word,
             terrains,
         );
-        stale |= self.built.as_ref() != Some(&asked);
-        if !stale {
-            return;
+        if self.built.as_ref() != Some(&asked) {
+            changed = Changed::More;
+        }
+        match changed {
+            Changed::Nothing => return,
+            // In the order they were made, a name moves nothing.
+            Changed::Names(of)
+                if of.len() <= FEW && asked.0.is_empty() && asked.1 == Sort::Default =>
+            {
+                for o in of {
+                    let node = self.nodes.iter_mut().find(|n| n.item == Item::Object(o));
+                    let label = hierarchy::label(w, o);
+                    if let Some((node, label)) = node.zip(label) {
+                        node.label = label;
+                    }
+                }
+                return;
+            }
+            _ => {}
         }
         let found: Option<HashSet<ObjectRef>> = (!asked.0.is_empty()).then(|| {
-            hierarchy::find(&ed.world, &asked.0, asked.2)
+            self.objects
+                .find(w, &asked.0, asked.2)
                 .into_iter()
                 .collect()
         });
-        self.nodes = tree::build(&ed.world, self.sort, &asked.3, found.as_ref());
+        self.nodes = tree::build(&self.objects, w, self.sort, &asked.3, found.as_ref());
         self.built = Some(asked);
+        self.chosen_at = None;
         self.rebuilt += 1;
         self.show_rows();
+    }
+
+    /// `objects` are the chosen ones.
+    fn choose(&mut self, objects: &[ObjectRef]) {
+        self.chosen = objects.iter().copied().collect();
+        self.chosen_at = None;
+    }
+
+    fn find_chosen(&mut self) {
+        if self.chosen_at.is_none() {
+            let (chosen, nodes) = (&self.chosen, &self.nodes);
+            let is = |n: &Node| matches!(n.item, Item::Object(o) if chosen.contains(&o));
+            let at = if chosen.is_empty() {
+                Vec::new()
+            } else {
+                (0..nodes.len())
+                    .filter(|&i| is(&nodes[i]))
+                    .map(|i| i as u32)
+                    .collect()
+            };
+            self.chosen_at = Some(at);
+        }
+    }
+
+    /// Whether a chosen object stands under row `i`, which ends at `end`.
+    fn holds_chosen(&self, i: usize, end: u32) -> bool {
+        let at = self.chosen_at.as_deref().unwrap_or_default();
+        at.get(at.partition_point(|&c| c <= i as u32))
+            .is_some_and(|&c| c < end)
     }
 
     fn searching(&self) -> bool {
@@ -220,12 +274,12 @@ impl App {
         let names = terrains.iter().map(|t| t.0.clone()).collect();
         self.ui
             .outline
-            .refresh(&mut self.ed, &self.ui.filter, names, playing);
+            .refresh(&mut self.ed.world, &self.ui.filter, names, playing);
         let o = &mut self.ui.outline;
         let mut scroll = None;
         if o.seen != self.ed.selection {
             o.seen.clone_from(&self.ed.selection);
-            o.chosen = o.seen.iter().copied().collect();
+            o.choose(&self.ed.selection);
             // Chosen in a view: open its folder and show its row.
             if let Some(&last) = o.seen.last().filter(|_| !playing) {
                 if let Some(at) = o.nodes.iter().position(|n| n.item == Item::Object(last)) {
@@ -261,6 +315,7 @@ impl App {
         let mut hit: Option<(usize, bool, bool, bool, bool)> = None;
         let mut act = None;
         let mut terrain_menu = None;
+        self.ui.outline.find_chosen();
         let rows = std::mem::take(&mut self.ui.outline.rows);
         let nodes = std::mem::take(&mut self.ui.outline.nodes);
         if rows.is_empty() {
@@ -298,12 +353,7 @@ impl App {
                 let opens = n.opens();
                 let open = opens && (o.searching() || o.open.is_open(n));
                 // A closed row that holds something chosen says so.
-                let holds = opens && !open && !o.chosen.is_empty() && {
-                    let under = &nodes[i + 1..n.end as usize];
-                    under
-                        .iter()
-                        .any(|n| matches!(n.item, Item::Object(ob) if o.chosen.contains(&ob)))
-                };
+                let holds = opens && !open && o.holds_chosen(i, n.end);
                 if sel {
                     p.rect_filled(r, 0.0, q.select);
                 } else if resp.hovered() {
@@ -491,7 +541,7 @@ impl App {
                 }
                 // Chosen here: the row is where it was clicked.
                 self.ui.outline.seen.clone_from(&self.ed.selection);
-                self.ui.outline.chosen = self.ed.selection.iter().copied().collect();
+                self.ui.outline.choose(&self.ed.selection);
             }
             Item::Group(_) if menu => {
                 let all = o.under(i);
@@ -501,7 +551,7 @@ impl App {
                 let all = o.under(i);
                 self.edit(Command::Select(all));
                 self.ui.outline.seen.clone_from(&self.ed.selection);
-                self.ui.outline.chosen = self.ed.selection.iter().copied().collect();
+                self.ui.outline.choose(&self.ed.selection);
             }
             _ if menu => {}
             _ => {
@@ -516,7 +566,7 @@ impl App {
             self.edit(Command::Select(targets.clone()));
         }
         self.ui.outline.seen.clone_from(&self.ed.selection);
-        self.ui.outline.chosen = targets.iter().copied().collect();
+        self.ui.outline.choose(&targets);
         self.ui.hierarchy_targets = targets;
     }
 
@@ -619,5 +669,149 @@ impl App {
         ) {
             self.ui.outline.sort = sort.next();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tree kept over any edits is the one built from every object read
+    /// anew, and an edit that shows nowhere in it leaves it as it is.
+    #[test]
+    fn the_tree_kept_is_the_one_built_anew() {
+        let mut seed = 0x9E3779B97F4A7C15u64;
+        let mut below = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as usize % n
+        };
+        let obj = |text: &str| fio_json::parse(text).unwrap().as_object().unwrap().clone();
+        let mut w = World::new();
+        let mut o = Outline::default();
+        let (mut search, mut named, mut quiet) = ("", 0, 0);
+        for step in 0..4000 {
+            let brush = (!w.brushes.is_empty()).then(|| w.brushes.handle(below(w.brushes.len())));
+            let thing = (!w.things.is_empty()).then(|| w.things.handle(below(w.things.len())));
+            let name = [
+                Value::from(["Wall", "door", "a lamp", "Exit"][below(4)]),
+                Value::from(""),
+                Value::Int(7),
+                Value::Str(format!("n{step}")),
+            ][below(4)]
+            .clone();
+            let on = Value::Bool(below(3) > 0);
+            let group = Value::from(["", "Table", "Chair", " Table "][below(4)]);
+            let built = o.rebuilt;
+            match (below(16), brush, thing) {
+                (0 | 1, ..) => {
+                    let more = [
+                        "",
+                        r#","is_trigger":true"#,
+                        r#","is_door":true"#,
+                        r#","patch":{"width":3,"height":3}"#,
+                    ][below(4)];
+                    w.insert_brush_at(
+                        below(30),
+                        obj(&format!(r#"{{"pos":[0,0,0],"size":[8,8,8]{more}}}"#)),
+                    );
+                }
+                (2 | 3, ..) => {
+                    let kind = [
+                        "light",
+                        "player_start",
+                        "playerstart",
+                        "monster",
+                        "prop_physics",
+                        "levelchanger",
+                    ][below(6)];
+                    w.insert_thing_record_at(
+                        below(30),
+                        &obj(&format!(
+                            r#"{{"type":"{kind}","pos":[0,0,0],"properties":{{"type":"{kind}"}}}}"#
+                        )),
+                    );
+                }
+                (4, Some(h), _) if below(2) == 0 => {
+                    let _ = w.remove_brush(h);
+                }
+                (5, _, Some(h)) if below(2) == 0 => {
+                    let _ = w.remove_thing(h);
+                }
+                (6 | 7, Some(h), _) => named += usize::from(w.set_brush_field(h, "name", name)),
+                (8 | 9, _, Some(h)) => named += usize::from(w.set_thing_property(h, "name", name)),
+                (10, Some(h), _) => {
+                    let _ = w.set_brush_field(
+                        h,
+                        [
+                            "is_trigger",
+                            "is_door",
+                            "is_water",
+                            "hidden",
+                            "is_physics",
+                            "color",
+                        ][below(6)],
+                        on,
+                    );
+                }
+                (11, _, Some(h)) => {
+                    let _ = w.set_thing_property(h, ["hidden", "color"][below(2)], on);
+                }
+                (12, Some(h), _) => {
+                    let _ = w.set_brush_field(h, "brush_group", group);
+                }
+                (13, _, Some(h)) => {
+                    let _ = w.set_thing_property(h, "brush_group", group);
+                }
+                (14, ..) if below(8) == 0 => match below(3) {
+                    0 => o.sort = o.sort.next(),
+                    1 => o.whole_word ^= true,
+                    _ => search = ["", "", "door", "brush 1", "exit"][below(5)],
+                },
+                (15, Some(b), Some(t)) if o.built.is_some() => {
+                    w.set_brush_field(b, "note", Value::Int(step));
+                    w.set_thing_property(t, "radius", Value::Int(step));
+                    o.refresh(&mut w, search, vec!["Hills".into()], false);
+                    assert_eq!(o.rebuilt, built, "{step}: nothing it shows");
+                    quiet += 1;
+                }
+                _ => {}
+            }
+            o.refresh(&mut w, search, vec!["Hills".into()], false);
+            let found: Option<HashSet<ObjectRef>> = (!search.is_empty()).then(|| {
+                hierarchy::find(&w, search, o.whole_word)
+                    .into_iter()
+                    .collect()
+            });
+            assert_eq!(
+                o.nodes,
+                tree::build(
+                    &Objects::read(&w),
+                    &w,
+                    o.sort,
+                    &["Hills".into()],
+                    found.as_ref()
+                ),
+                "{step}"
+            );
+            // Which rows hold the chosen, looked for once.
+            if let Some(h) = w.things.len().checked_sub(1).map(|r| w.things.handle(r)) {
+                o.choose(&[ObjectRef::Thing(h)]);
+            }
+            o.find_chosen();
+            for (i, n) in o.nodes.iter().enumerate().filter(|(_, n)| n.opens()) {
+                assert_eq!(
+                    o.holds_chosen(i, n.end),
+                    o.under(i).iter().any(|u| o.chosen.contains(u)),
+                    "{step} {i}"
+                );
+            }
+        }
+        assert!(
+            named > 300 && quiet > 100 && o.rebuilt < 3500,
+            "{named} {quiet} {}",
+            o.rebuilt
+        );
     }
 }

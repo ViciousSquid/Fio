@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use fio_json::{Map, Value};
 use fio_world::{ObjectRef, World};
 
-use crate::hierarchy::{self, Sort};
+use crate::hierarchy::{Is, Objects, Sort};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -104,68 +104,30 @@ struct Folder {
     rows: Vec<(ObjectRef, String, [f32; 3])>,
 }
 
+/// Which of [`BRUSH_KINDS`] a brush is.
+pub(crate) fn folder_of(rec: &Map) -> Option<usize> {
+    BRUSH_KINDS.iter().position(|(flag, ..)| match *flag {
+        "is_clip" => fio_geometry::faces::solid_tool_kind(rec) == Some("clip"),
+        flag => on(rec, flag),
+    })
+}
+
 /// The whole tree in the order drawn, every row after its parent. `found`:
-/// only these objects (a search).
+/// only these objects (a search). `all` is what is read of `w`'s objects.
 pub fn build(
+    all: &Objects,
     w: &World,
     sort: Sort,
     terrains: &[String],
     found: Option<&HashSet<ObjectRef>>,
 ) -> Vec<Node> {
-    let rows = hierarchy::build(w, sort);
+    let rows = all.rows(w, sort);
     let shown = |o: &ObjectRef| found.is_none_or(|f| f.contains(o));
     let mut groups: Vec<Folder> = Vec::new();
-    let mut group_at: HashMap<String, usize> = HashMap::new();
-    // The row goes to its group if it has one; else it is handed back.
-    let mut grouped =
-        |o: ObjectRef, label: &str, colour: [f32; 3], group: Option<[u8; 3]>| -> bool {
-            let Some(c) = group else { return false };
-            let name = crate::brush_groups::group_of(w, o);
-            let at = *group_at.entry(name.clone()).or_insert_with(|| {
-                groups.push(Folder {
-                    item: Item::Group(c),
-                    key: format!("group/{name}"),
-                    label: name,
-                    colour: c.map(|v| f32::from(v) / 255.0),
-                    rows: Vec::new(),
-                });
-                groups.len() - 1
-            });
-            groups[at].rows.push((o, label.to_string(), colour));
-            true
-        };
-
+    let mut group_at: HashMap<&str, usize> = HashMap::new();
     // Things, by type.
     let mut types: Vec<Folder> = Vec::new();
     let mut type_at: HashMap<&str, usize> = HashMap::new();
-    for row in rows.things.iter().filter(|r| shown(&r.object)) {
-        let ObjectRef::Thing(h) = row.object else {
-            continue;
-        };
-        let Some(r) = w.things.row(h) else { continue };
-        let colour = crate::scene::thing_colour(&w.things.kind[r]);
-        if grouped(row.object, &row.label, colour, row.group) {
-            continue;
-        }
-        let raw = w.things.shape[r]
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or(&w.things.kind[r]);
-        let at = *type_at.entry(raw).or_insert_with(|| {
-            let name = type_name(raw);
-            types.push(Folder {
-                item: Item::Kind,
-                key: format!("type/{raw}"),
-                label: name,
-                colour,
-                rows: Vec::new(),
-            });
-            types.len() - 1
-        });
-        types[at].rows.push((row.object, row.label.clone(), colour));
-    }
-    types.sort_by(|a, b| a.label.cmp(&b.label));
-
     // Brushes, by what they do; the plain ones after.
     let mut kinds: Vec<Folder> = BRUSH_KINDS
         .iter()
@@ -179,34 +141,61 @@ pub fn build(
         .collect();
     let mut plain = Vec::new();
     let mut curves = Vec::new();
-    for (row, curve) in rows
-        .brushes
-        .iter()
-        .map(|r| (r, false))
-        .chain(rows.curves.iter().map(|r| (r, true)))
+    for row in rows
+        .things
+        .into_iter()
+        .chain(rows.brushes)
+        .chain(rows.curves)
+        .filter(|r| shown(&r.object))
     {
-        let ObjectRef::Brush(h) = row.object else {
+        let Some(e) = all.get(row.object) else {
             continue;
         };
-        let Some(r) = w.brushes.row(h).filter(|_| shown(&row.object)) else {
-            continue;
+        let colour = match &e.is {
+            Is::Thing { kind, .. } => crate::scene::thing_colour(kind),
+            Is::Brush {
+                folder: Some(k), ..
+            } => BRUSH_KINDS[*k].2,
+            Is::Brush { curve, .. } => [BRUSH, CURVE][usize::from(*curve)],
         };
-        let rec = &w.brushes.records[r];
-        let kind = BRUSH_KINDS.iter().position(|(flag, ..)| match *flag {
-            "is_clip" => fio_geometry::faces::solid_tool_kind(rec) == Some("clip"),
-            flag => on(rec, flag),
-        });
-        let colour = kind.map_or(if curve { CURVE } else { BRUSH }, |k| BRUSH_KINDS[k].2);
-        if grouped(row.object, &row.label, colour, row.group) {
+        let entry = (row.object, row.label, colour);
+        // To its group if it has one.
+        if let Some(c) = row.group {
+            let at = *group_at.entry(&e.group).or_insert_with(|| {
+                groups.push(Folder {
+                    item: Item::Group(c),
+                    key: format!("group/{}", e.group),
+                    label: e.group.to_string(),
+                    colour: c.map(|v| f32::from(v) / 255.0),
+                    rows: Vec::new(),
+                });
+                groups.len() - 1
+            });
+            groups[at].rows.push(entry);
             continue;
         }
-        let entry = (row.object, row.label.clone(), colour);
-        match kind {
-            _ if curve => curves.push(entry),
-            Some(k) => kinds[k].rows.push(entry),
-            None => plain.push(entry),
+        match &e.is {
+            Is::Thing { raw, .. } => {
+                let at = *type_at.entry(raw).or_insert_with(|| {
+                    types.push(Folder {
+                        item: Item::Kind,
+                        key: format!("type/{raw}"),
+                        label: type_name(raw),
+                        colour,
+                        rows: Vec::new(),
+                    });
+                    types.len() - 1
+                });
+                types[at].rows.push(entry);
+            }
+            Is::Brush { curve: true, .. } => curves.push(entry),
+            Is::Brush {
+                folder: Some(k), ..
+            } => kinds[*k].rows.push(entry),
+            Is::Brush { .. } => plain.push(entry),
         }
     }
+    types.sort_by(|a, b| a.label.cmp(&b.label));
 
     let mut out = Vec::new();
     if !terrains.is_empty() && found.is_none() {
@@ -404,7 +393,13 @@ mod tests {
     #[test]
     fn objects_stand_under_their_group_or_kind() {
         let w = world();
-        let nodes = build(&w, Sort::Default, &["Hills".into()], None);
+        let nodes = build(
+            &Objects::read(&w),
+            &w,
+            Sort::Default,
+            &["Hills".into()],
+            None,
+        );
         let mut open = Open::default();
         let shut = drawn(&nodes, &open, false);
         assert_eq!(
@@ -434,8 +429,16 @@ mod tests {
     #[test]
     fn a_search_shows_what_it_found_and_where() {
         let w = world();
-        let found: HashSet<ObjectRef> = hierarchy::find(&w, "exit", false).into_iter().collect();
-        let nodes = build(&w, Sort::Default, &["Hills".into()], Some(&found));
+        let found: HashSet<ObjectRef> = crate::hierarchy::find(&w, "exit", false)
+            .into_iter()
+            .collect();
+        let nodes = build(
+            &Objects::read(&w),
+            &w,
+            Sort::Default,
+            &["Hills".into()],
+            Some(&found),
+        );
         assert_eq!(
             drawn(&nodes, &Open::default(), true),
             ["Brushes 1", "  Exit"]

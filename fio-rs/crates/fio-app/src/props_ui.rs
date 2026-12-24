@@ -340,7 +340,7 @@ impl App {
         if let Some(name) = self.page.form.select.take() {
             let w = &self.ed.world;
             let found = (0..w.things.len()).find(|&r| {
-                props::class_of(&w.things.kind[r]) == props::Class::Portal
+                &*w.things.kind[r] == "portal"
                     && !name.is_empty()
                     && w.things.props[r].get("name").map(py_str).as_deref() == Some(name.as_str())
             });
@@ -465,7 +465,6 @@ impl App {
             other_open: self.page.other_open,
             ..Default::default()
         };
-        let edits = self.edits_applied;
         page.form.live = live;
         match target {
             None => {}
@@ -491,7 +490,7 @@ impl App {
                 }
                 page.base = Some(b.clone());
                 page.brush = Some(b);
-                page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
+                page.targeted = targeted_text(self.targets.sources(&mut self.ed.world, o));
             }
             Some((o @ ObjectRef::Thing(h), _)) => {
                 let w = &self.ed.world;
@@ -575,9 +574,7 @@ impl App {
                 }
                 if class == props::Class::Portal {
                     page.form.portals = (0..w.things.len())
-                        .filter(|&o| {
-                            o != r && props::class_of(&w.things.kind[o]) == props::Class::Portal
-                        })
+                        .filter(|&o| o != r && &*w.things.kind[o] == "portal")
                         .map(|o| {
                             w.things.props[o]
                                 .get("name")
@@ -623,7 +620,7 @@ impl App {
                     page.io = crate::io_ui::IoTab::build(w, o);
                 }
                 page.kind = kind;
-                page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
+                page.targeted = targeted_text(self.targets.sources(&mut self.ed.world, o));
             }
         }
         page.tab = if keep_tab && page.tabs.contains(&self.page.tab) {
