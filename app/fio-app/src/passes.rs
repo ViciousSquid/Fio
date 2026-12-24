@@ -515,6 +515,7 @@ pub struct Sync<'a> {
 }
 
 /// The four sides of what a view sees.
+#[derive(Clone, Copy, PartialEq)]
 pub struct Sides([[f32; 4]; 4]);
 
 impl Sides {
@@ -532,6 +533,21 @@ impl Sides {
             let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
             far(0) + far(1) + far(2) + p[3] >= -0.01 * len - 1e-4 * p[3].abs()
         })
+    }
+
+    /// [`Sides::see`] of a ball (centre, radius), for a loop over many.
+    pub fn see_ball(&self) -> impl Fn(&[f32; 4]) -> bool + use<> {
+        // To the unit length, with the slack in.
+        let sides = self.0.map(|p| {
+            let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            let slack = 0.01 * len + 1e-4 * p[3].abs();
+            [p[0], p[1], p[2], p[3] + slack].map(|v| v / len.max(1e-12))
+        });
+        move |b| {
+            sides
+                .iter()
+                .all(|p| p[0] * b[0] + p[1] * b[1] + p[2] * b[2] + p[3] >= -b[3])
+        }
     }
 }
 
@@ -862,6 +878,42 @@ mod tests {
         assert!(see([0.0, 0.0, 0.0], 5000.0), "all about");
         assert!(!see([-200.0, 50.0, 0.0], 10.0), "behind");
         assert!(!see([300.0, 50.0, 500.0], 40.0) && !see([300.0, 500.0, 0.0], 40.0));
+        // A ball: the same, and yes wherever a point of it is on the screen.
+        let ball = sides.see_ball();
+        let see = |[x, y, z]: [f32; 3], r: f32| ball(&[x, y, z, r]);
+        assert!(see([300.0, 50.0, 0.0], 10.0) && see([100.0, 50.0, 0.0], 10.0));
+        assert!(see([0.0, 0.0, 0.0], 5000.0), "all about");
+        assert!(!see([-200.0, 50.0, 0.0], 10.0), "behind");
+        assert!(!see([300.0, 50.0, 500.0], 40.0) && !see([300.0, 500.0, 0.0], 40.0));
+        let vp = cam.view_proj(1.5, 1000.0);
+        let on_screen = |p: [f32; 3]| {
+            let at = |r: usize| vp[r] * p[0] + vp[4 + r] * p[1] + vp[8 + r] * p[2] + vp[12 + r];
+            at(3) > 0.0 && at(0).abs() <= at(3) && at(1).abs() <= at(3)
+        };
+        let (mut shown, mut left) = (0, 0);
+        for i in 0..40_000u32 {
+            // Points all about, each on the rim of a ball.
+            let part = |k: u32| (i.wrapping_mul(k) >> 7) as f32 / (1u32 << 25) as f32 * 2.0 - 1.0;
+            let p = [
+                part(2_654_435_769),
+                part(1_103_515_245),
+                part(3_266_489_917),
+            ];
+            let p = [100.0 + p[0] * 900.0, 50.0 + p[1] * 900.0, p[2] * 900.0];
+            let r = 5.0 + (i % 60) as f32;
+            let to = [part(668_265_263), part(374_761_393), part(2_246_822_519)];
+            let len = to.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-3);
+            let c = [0, 1, 2].map(|k| p[k] + to[k] / len * r);
+            if on_screen(p) {
+                shown += 1;
+                assert!(see(c, r), "{p:?} shows, of the ball at {c:?}, {r}");
+            }
+            left += u32::from(!see(c, r));
+        }
+        assert!(
+            shown > 2_000 && left > 20_000,
+            "{shown} shown, {left} left out"
+        );
     }
 
     /// Classic's WGSL is without Advanced's entry points and marked lines.

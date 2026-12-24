@@ -549,7 +549,7 @@ comes finds its casters by it, a pick-up its lights, a light its pick-ups.
 | every lit pick-up against every light | any thing moved, any fire flickered | the pick-ups in reach of a light that changed, against the lights that reach them |
 | every thing slot, for its light | any light changed (a fire: every frame) | the lit lights |
 | every sprite row, for a soldier's step | every frame of Play | the ones that moved |
-| every model instance against the view distance, up to three times | every drawn view | once a view, kept while neither moved |
+| every model instance against the view distance (and since 24 December the view's four sides), up to three times | every drawn view | once a view, kept while neither moved |
 | every model row planned again | one joined or left a run (a fade, a cell parked) | the runs concerned |
 | every placed decal against the selection | every frame | when the selection changed |
 | every scorch and blood mark, for its age | every frame of Play | from when the first begins to fade |
@@ -1319,7 +1319,7 @@ before the map had loaded, so it has yet to give a result.
 | Loop | Goes over | Rows, records, lookups | Why |
 |---|---|---|---|
 | `GuiScreens::sync` gui_screens.rs | the faces of every screen not parked, a few times; the values of those near | 1,380, 2,372, 119 a frame of Play | A value may come from a mover, a timer or the player, and nothing says that it moved. It is most of what a still frame of Play costs. Wants a list of what each screen reads, and its writers to tell |
-| `near_runs` passes/models.rs | every model instance against the view distance | 9,458 when the camera moves, in the editor | the loop is the quicker way at every size tried ("The renderer's rows") |
+| `near_runs` passes/models.rs | every model instance against the view distance and the view's four sides | 9,458 when the camera moves or turns, in the editor | the loop is the quicker way at every size tried ("The renderer's rows") |
 | `Gfx::sync_env` gfx.rs | the box of every brush slot, for Advanced's openness | when the camera moves | not timed; it wants the casters by cell |
 | Big World's figures bigworld_ui.rs | the active cells, on a map that shows them (the office does) | 578 lookups | a tool's own picture |
 

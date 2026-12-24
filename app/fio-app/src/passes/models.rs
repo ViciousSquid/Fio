@@ -28,7 +28,7 @@
 //! smooth one is reflected by the resolve as Python's surface programs
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
-use super::{Both, Build, ScenePass, Stage, Sync, View};
+use super::{Both, Build, ScenePass, Sides, Stage, Sync, View};
 use fio_app::drawn::Draw as _;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -64,7 +64,7 @@ pub struct Models {
     distance: f32,
 }
 
-/// What the last views drawn have within their view distance.
+/// What the last views drawn have in view.
 #[derive(Default)]
 struct Near {
     views: Vec<NearView>,
@@ -72,12 +72,22 @@ struct Near {
 
 /// One view's: of the runs in turn, the ranges of instances to draw.
 struct NearView {
-    /// The eye and view distance, whether monsters are left out (a probe's),
-    /// and the instances' version.
-    of: ([u32; 4], bool, u64),
+    of: NearOf,
     /// Each run's ranges, in `ranges`.
     runs: Vec<Range<usize>>,
     ranges: Vec<Range<u32>>,
+}
+
+/// What a view's choice depends on.
+#[derive(Clone, Copy, PartialEq)]
+struct NearOf {
+    /// The eye, and how far models are drawn from it.
+    eye: [f32; 4],
+    sides: Sides,
+    /// A probe's: monsters are left out.
+    probe: bool,
+    /// The instances' version.
+    key: u64,
 }
 
 /// Instances changed this near each other are written in one go, with those
@@ -330,10 +340,14 @@ impl Models {
         }
     }
 
-    fn near_key(&self, view: &View<'_>) -> ([u32; 4], bool, u64) {
+    fn near_key(&self, view: &View<'_>) -> NearOf {
         let [x, y, z] = view.cam.pos;
-        let far = view.far * self.distance;
-        ([x, y, z, far].map(f32::to_bits), view.probe, self.key)
+        NearOf {
+            eye: [x, y, z, view.far * self.distance],
+            sides: view.sides,
+            probe: view.probe,
+            key: self.key,
+        }
     }
 
     /// Take instance `i` as `models` has it: its sphere, and where it was and
@@ -453,11 +467,13 @@ fn placed(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
 }
 
 /// The parts of `instances` whose sphere (`places`) has anything within the
-/// view distance `eye[3]` of the camera, less those `leave` names, onto `out`.
+/// view distance `eye[3]` of the camera and may show (`see`: not behind the
+/// camera or off to a side), less those `leave` names, onto `out`.
 fn near_runs(
     places: &[[f32; 4]],
     instances: Range<u32>,
     eye: [f32; 4],
+    see: impl Fn(&[f32; 4]) -> bool,
     leave: impl Fn(u32) -> bool,
     out: &mut Vec<Range<u32>>,
 ) {
@@ -465,7 +481,7 @@ fn near_runs(
     for i in instances {
         let b = &places[i as usize];
         let d = (0..3).map(|k| (b[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
-        if d - b[3] > eye[3] || leave(i) {
+        if d - b[3] > eye[3] || !see(b) || leave(i) {
             continue;
         }
         match out[first..].last_mut() {
@@ -619,19 +635,20 @@ impl ScenePass for Models {
         }
     }
 
-    /// What of each run is within the view distance, once for the stages the
-    /// view is drawn in; kept while the eye and every instance stand.
+    /// What of each run is in view and within the view distance, once for the
+    /// stages the view is drawn in; kept while the camera and every instance
+    /// stand. (The shadow maps are drawn from all of them.)
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         let of = self.near_key(view);
         let views = &mut self.near.views;
-        views.retain(|n| n.of.2 == of.2);
+        views.retain(|n| n.of.key == of.key);
         if views.iter().any(|n| n.of == of) {
             return;
         }
         if views.len() == NEAR_VIEWS {
             views.remove(0);
         }
-        let [x, y, z] = view.cam.pos;
+        let see = of.sides.see_ball();
         let mut near = NearView {
             of,
             runs: Vec::with_capacity(self.runs.len()),
@@ -644,7 +661,8 @@ impl ScenePass for Models {
                 near_runs(
                     &self.places,
                     run.instances.clone(),
-                    [x, y, z, view.far * self.distance],
+                    of.eye,
+                    &see,
                     leave,
                     &mut near.ranges,
                 );
@@ -1025,7 +1043,7 @@ mod tests {
         let eye = [0.0, 0.0, 0.0, 1000.0];
         let near = |instances, eye, leave: &dyn Fn(u32) -> bool| {
             let mut out = Vec::new();
-            near_runs(&places, instances, eye, leave, &mut out);
+            near_runs(&places, instances, eye, |_| true, leave, &mut out);
             out
         };
         let none = |_| false;
@@ -1033,5 +1051,9 @@ mod tests {
         assert_eq!(near(4..5, eye, &none), []);
         assert_eq!(near(4..5, [1100.0, 0.0, 0.0, 1000.0], &none), [4..5]);
         assert_eq!(near(0..6, eye, &|i| i == 1), [0..1, 2..4, 5..6]);
+        // Nor is one drawn that is out of view, though it is near.
+        let mut out = Vec::new();
+        near_runs(&places, 0..6, eye, |b| b[0] < 500.0, none, &mut out);
+        assert_eq!(out, [0..2, 5..6]);
     }
 }
