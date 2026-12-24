@@ -1465,7 +1465,10 @@ impl SpatialGrid {
             let row = self.movers[i].row;
             let is = self.is_off_range(&self.movers[i]);
             match (is, self.off_range.binary_search(&row)) {
-                (true, Err(at)) => self.off_range.insert(at, row),
+                (true, Err(at)) => {
+                    self.off_range.insert(at, row);
+                    self.ground_stamp += 1;
+                }
                 (false, Ok(at)) => _ = self.off_range.remove(at),
                 _ => {}
             }
@@ -1561,7 +1564,12 @@ impl SpatialGrid {
 
     fn recompute_off_range(&mut self) {
         let off = self.movers.iter().filter(|m| self.is_off_range(m));
-        self.off_range = off.map(|m| m.row).collect();
+        let off: Vec<u32> = off.map(|m| m.row).collect();
+        // (It may be over anybody from here on: `moving_over`.)
+        if off.iter().any(|row| !self.off_range.contains(row)) {
+            self.ground_stamp += 1;
+        }
+        self.off_range = off;
         debug_assert!(self.off_range.is_sorted());
     }
 
@@ -2023,7 +2031,8 @@ impl SpatialGrid {
 
     /// The answer of a [`raycast_down`](Self::raycast_down) with nothing that
     /// can move over the point ([`moving_over`](Self::moving_over)), and the
-    /// terrain's, stay what they are until this number changes.
+    /// terrain's, stay what they are until this number changes. It changes as
+    /// well when a mover comes to be off its travel, and so over any point.
     pub fn ground_stamp(&self) -> u64 {
         self.ground_stamp
     }

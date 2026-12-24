@@ -234,8 +234,8 @@ goes over all of them.
   no list: hidden, off, waiting for its trigger, asleep, dead where it fell, or a
   bystander (awake, nobody's enemy) with nowhere to go. A write to it, or a move, puts it back. What else may concern one looks for it:
   a player or an enemy that moved asks who sleeps near, a new noise who sleeps in
-  its reach, and ground that is gone (`SpatialGrid::ground_stamp`) stirs the dead
-  and the bystanders, whom a body lying anywhere keeps up as well.
+  its reach, and ground that is gone, or a mover off its travel
+  (`SpatialGrid::ground_stamp`), stirs the dead and the bystanders, whom a body lying anywhere keeps up as well.
 * **Who is ticked on its own** (`MonsterAi::is_alone`), not in the batch, which
   only knows how to go for an enemy, shoot it and search:
 

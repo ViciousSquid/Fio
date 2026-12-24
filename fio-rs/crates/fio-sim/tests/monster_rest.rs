@@ -132,3 +132,44 @@ fn a_dead_one_falls_when_what_it_lies_on_goes() {
     ticks(&mut w, &mut s, 60);
     assert_eq!(y(&w, m), 96.0);
 }
+
+/// A raft that follows its PathNodes goes where the grid has no mover filed:
+/// whoever rests there is lifted by it, the dead and a bystander alike.
+#[test]
+fn a_mover_far_from_where_it_began_finds_those_at_rest() {
+    let monster = |id: &str, z: i32, more: &str| {
+        format!(
+            r#"{{"type":"monster","pos":[3000,96,{z}],"properties":{{"id":"{id}","sprite_height":192{more}}}}}"#
+        )
+    };
+    let stop = |id: &str, x: i32, next: &str| {
+        format!(
+            r#"{{"type":"pathnode","pos":[{x},20,0],"properties":{{"id":"{id}","name":"{id}","next_node":"{next}"}}}}"#
+        )
+    };
+    let things = [
+        r#"{"type":"playerstart","pos":[0,48,-9000],"properties":{"id":"start","primary":true}}"#
+            .into(),
+        monster("dead", -100, ""),
+        monster("by", 100, r#","non_hostile":true,"wake_on_sight":false"#),
+        stop("P", 0, "Q"),
+        stop("Q", 6000, "P"),
+    ];
+    let doc = format!(
+        r#"{{"version":5,"brushes":[
+            {{"id":"floor","pos":[0,-8,0],"size":[32768,16,32768]}},
+            {{"id":"raft","name":"raft","pos":[0,20,0],"size":[400,40,600],"is_mover":true,"start_on":true,"path_target":"P","speed":400}}],
+          "things":[{}]}}"#,
+        things.join(",")
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let [dead, by] = ["dead", "by"].map(|id| named(&w, id));
+    w.set_thing_property(dead, "dead", Value::Bool(true));
+    let mut top = [0.0f64; 2];
+    for _ in 0..900 {
+        ticks(&mut w, &mut s, 1);
+        top = [top[0].max(y(&w, dead)), top[1].max(y(&w, by))];
+    }
+    assert_eq!(top, [136.0; 2], "the raft's top is at 40");
+}
