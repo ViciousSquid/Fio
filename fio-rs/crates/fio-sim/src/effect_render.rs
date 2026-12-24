@@ -40,6 +40,8 @@
 //!   last bit for about one value in seven -- and the flicker multiplies it
 //!   by 43758.5 and keeps the fraction.
 
+use std::collections::BTreeSet;
+
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_math::det;
@@ -594,6 +596,8 @@ impl EffectRender {
 #[derive(Debug, Default)]
 pub struct EffectTable {
     pub rows: Vec<EffectRender>,
+    /// Those drawn elsewhere than they are ([`EffectTable::place`]).
+    placed: BTreeSet<Handle>,
     /// The render clock's origin (`_CLOCK_ORIGIN`): an Effect with no
     /// playback start animates from it.
     pub origin: f64,
@@ -762,6 +766,35 @@ impl EffectTable {
             self.version += 1;
         }
         moved
+    }
+
+    /// Draw the Effects that are on their way (a burning barrel's fire, one a
+    /// lift carries) where [`crate::motion`] has them, and those that have
+    /// come where they are. After [`EffectTable::sync`].
+    pub fn place(&mut self, world: &World, motion: Option<&crate::motion::Motion>) {
+        let t = &world.things;
+        let was = std::mem::take(&mut self.placed);
+        let mut changed = false;
+        let mut put = |rows: &mut [EffectRender], h: Handle, at: [f64; 3]| {
+            let row = self.by_slot.get(&h.slot).map(|&i| &mut rows[i as usize]);
+            let Some(row) = row.filter(|r| r.thing == h) else {
+                return false;
+            };
+            let at = at.map(|v| v as f32);
+            changed |= std::mem::replace(&mut row.pos, at) != at;
+            true
+        };
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            if put(&mut self.rows, h, d.at) {
+                self.placed.insert(h);
+            }
+        }
+        for h in was {
+            if let Some(r) = t.row(h).filter(|_| !self.placed.contains(&h)) {
+                put(&mut self.rows, h, t.pos[r].to_array());
+            }
+        }
+        self.version += u64::from(changed);
     }
 
     /// Where each row's thing is among them.

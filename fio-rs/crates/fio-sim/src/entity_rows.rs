@@ -947,6 +947,21 @@ pub fn body_matrix(q: [f64; 4], scale: [f64; 3]) -> [f32; 16] {
     out
 }
 
+/// A model matrix turned on by the unit quaternion `q`.
+pub fn turned_on(q: [f64; 4], m: [f32; 16]) -> [f32; 16] {
+    if q == [1.0, 0.0, 0.0, 0.0] {
+        return m;
+    }
+    let r = body_matrix(q, [1.0; 3]);
+    let mut out = m;
+    for col in 0..3 {
+        for row in 0..3 {
+            out[4 * col + row] = (0..3).map(|k| r[4 * k + row] * m[4 * col + k]).sum();
+        }
+    }
+    out
+}
+
 /// The `try` block of `_model_transform_columns`; `None` where it raises.
 fn model_mat4(class: &ClassFacts, props: &Map, turn: ModelTurn) -> Option<Mat4> {
     let (rot, scale): ([f64; 3], [f64; 3]) = if class.is(isa::EDITOR_MODEL) {

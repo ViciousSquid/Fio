@@ -11,6 +11,8 @@ use fio_editor::Editor;
 use fio_entities::EntityContext;
 use fio_json::Value;
 use fio_math::DVec3;
+use fio_physics::MoverRuntime;
+use fio_sim::session::{Held, PlaySession};
 use fio_world::ObjectRef;
 
 fn root() -> std::path::PathBuf {
@@ -20,6 +22,11 @@ fn root() -> std::path::PathBuf {
 /// `n` by `n` rooms, each with a wall, a lift, a glowing tube, two lamps (one
 /// casts shadows), a drum, two pick-ups, a monster, a stain and a probe.
 fn rooms(n: usize) -> Editor {
+    let (brushes, things) = furnished(n, "");
+    load(brushes, things)
+}
+
+fn furnished(n: usize, monster: &str) -> (Vec<String>, Vec<String>) {
     let (mut brushes, mut things) = (Vec::new(), Vec::new());
     for i in 0..n * n {
         let (x, z) = ((i % n) as f64 * 700.0, (i / n) as f64 * 700.0);
@@ -51,7 +58,7 @@ fn rooms(n: usize) -> Editor {
                 r#","render_mode":"billboard","sprite_path":"assets/sprites/bluekey.png","collect_enabled":true,"collect_type":"key""#,
             );
         }
-        thing("monster", -40.0, 40.0, "");
+        thing("monster", -40.0, 40.0, monster);
         thing(
             "decal",
             10.0,
@@ -60,6 +67,10 @@ fn rooms(n: usize) -> Editor {
         );
         thing("reflectionprobe", -10.0, 30.0, r#","radius":128"#);
     }
+    (brushes, things)
+}
+
+fn load(brushes: Vec<String>, things: Vec<String>) -> Editor {
     let doc = format!(
         r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
         brushes.join(","),
@@ -74,6 +85,35 @@ fn rooms(n: usize) -> Editor {
     .unwrap()
 }
 
+/// The same rooms to play in, each with a lift that carries a lamp and a
+/// stain, a glass and a glowing door, and a drum that floats.
+fn playrooms(n: usize) -> Editor {
+    let still = r#","non_hostile":true,"wake_on_sight":false"#;
+    let (mut brushes, mut things) = furnished(n, still);
+    brushes.push(r#"{"id":"floor","pos":[-9000,-8,-9000],"size":[512,16,512]}"#.into());
+    things.push(r#"{"type":"playerstart","pos":[-9000,48,-9000],"properties":{"name":"S","id":"s","primary":true}}"#.into());
+    for i in 0..n * n {
+        let (x, z) = ((i % n) as f64 * 700.0 + 300.0, (i / n) as f64 * 700.0);
+        for (what, dx, more) in [
+            ("up", 0.0, ""),
+            ("pane", 80.0, r#","shader":"Glass""#),
+            ("tube", 160.0, r#","shader":"Glow","emissive":true"#),
+        ] {
+            brushes.push(format!(
+                r#"{{"id":"{what}{i}","name":"{what}{i}","pos":[{},40,{z}],"size":[64,16,64],"is_mover":true,"distance":0,"is_door":true,"door_speed":120,"door_distance":100,"door_direction":"up","door_open_time":10000{more}}}"#,
+                x + dx
+            ));
+        }
+        let on = format!(r#","parent_mover":"up{i}""#);
+        things.extend([
+            format!(r#"{{"type":"light","pos":[{x},80,{z}],"properties":{{"name":"on{i}","id":"on{i}","radius":100{on}}}}}"#),
+            format!(r#"{{"type":"decal","pos":[{x},48,{z}],"properties":{{"name":"in{i}","id":"in{i}","texture":"staindecal02.png","width":32.0,"height":32.0,"depth":8.0{on}}}}}"#),
+            format!(r#"{{"type":"prop_physics","pos":[{x},300,{}],"properties":{{"name":"loose{i}","id":"loose{i}","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","collision_size":[32,48,32],"physics_enabled":true,"no_collision":false,"gravity":false}}}}"#, z + 200.0),
+        ]);
+    }
+    load(brushes, things)
+}
+
 /// The scene and what the shadow pass keeps, as `passes/shadows.rs` does.
 struct Frame {
     ed: Editor,
@@ -82,6 +122,8 @@ struct Frame {
     seen: Option<(u64, u64)>,
     /// One shadow light's map.
     map: Option<(Drawn, [u64; 2])>,
+    /// Play, drawn between its ticks.
+    session: Option<PlaySession>,
 }
 
 /// What one frame looked at, by stage.
@@ -94,6 +136,9 @@ struct Looked {
     glows: usize,
     casters: usize,
     faces: usize,
+    /// Brushes asked where they are, and rows of the table written.
+    poses: usize,
+    written: usize,
 }
 
 fn assets() -> (Textures, fio_app::models::Models) {
@@ -113,9 +158,53 @@ impl Frame {
             pools: Default::default(),
             seen: None,
             map: None,
+            session: None,
         };
         f.settle();
         f
+    }
+
+    /// [`playrooms`] in Play, all in them come to rest.
+    fn playing(n: usize) -> Frame {
+        let mut f = Frame::new(1);
+        f.ed = playrooms(n);
+        f.seen = None;
+        f.map = None;
+        f.scene = Scene::new();
+        f.pools = Default::default();
+        let (textures, models) = assets();
+        (f.scene.textures, f.scene.models) = (Some(textures), Some(models));
+        // (As the app has it.)
+        f.scene.set_prefs(true, true);
+        let mut s = PlaySession::start(&mut f.ed.world).unwrap();
+        for _ in 0..180 {
+            s.tick(&mut f.ed.world, Held::default());
+        }
+        f.session = Some(s);
+        f.settle();
+        f
+    }
+
+    /// Set a room's lift, pane and tube going, and its loose drum.
+    fn set_going(&mut self, room: usize) {
+        let (s, w) = (self.session.as_mut().unwrap(), &mut self.ed.world);
+        for what in ["up", "pane", "tube"] {
+            s.fire_input(w, &format!("{what}{room}"), "Open", "");
+        }
+        self.push_drum(room, 40.0);
+    }
+
+    fn push_drum(&mut self, room: usize, speed: f64) {
+        let drum = (0..self.ed.world.things.len())
+            .find(|&r| *self.ed.world.things.ids[r] == *format!("loose{room}"));
+        let drum = self.thing(drum.unwrap());
+        let s = self.session.as_mut().unwrap();
+        let row = s.props.row_of(drum).unwrap();
+        s.props.soma.wake(row, Some([speed, 0.0, 0.0]));
+    }
+
+    fn moving(&self) -> usize {
+        self.session.as_ref().unwrap().motion.len()
     }
 
     /// Until every picture has come.
@@ -129,11 +218,19 @@ impl Frame {
 
     fn frame(&mut self) -> Looked {
         let (s, world) = (&mut self.scene, &mut self.ed.world);
+        if let Some(p) = self.session.as_mut() {
+            p.advance(world, 1.0 / 144.0, Held::default());
+            p.place_things(world);
+        }
+        let session = self.session.as_ref();
+        let runtime = session.map(|p| p.drawn_runtime());
+        let runtime = runtime.as_ref().map(|r| r as &dyn MoverRuntime);
         let before = s.entities.version();
         s.sync(world, &self.ed.selection);
-        s.sync_entities(world, None, [300.0, 50.0, 400.0]);
-        s.sync_effects(world, None, [300.0, 50.0, 400.0]);
-        s.aux_lights.sync(&root(), world, None, &[], 0, 0.0);
+        s.sync_brush_poses(world, runtime);
+        s.sync_entities(world, session, [300.0, 50.0, 400.0]);
+        s.sync_effects(world, session, [300.0, 50.0, 400.0]);
+        s.aux_lights.sync(&root(), world, runtime, &[], 0, 0.0);
         let [brushes, models] = &mut self.pools;
         for p in [&*brushes, &*models] {
             p.looked.set(0);
@@ -201,6 +298,10 @@ impl Frame {
             glows: s.aux_lights.looked,
             casters,
             faces,
+            poses: s.poses_looked,
+            written: t
+                .changes_since(before)
+                .map_or(usize::MAX, |rows| rows.len()),
         }
     }
 
@@ -239,6 +340,8 @@ const STILL: Looked = Looked {
     glows: 0,
     casters: 0,
     faces: 0,
+    poses: 0,
+    written: 0,
 };
 
 #[test]
@@ -359,6 +462,79 @@ fn one_coming_and_one_going_cost_the_same_on_a_larger_map() {
     }
 }
 
+/// In Play, drawn between ticks at 144 Hz: a lift with a lamp and a stain on
+/// it, two doors and a drum on their way are looked at while they go and in
+/// the one frame in which each comes to rest, and nothing else is, on a map
+/// nine times as large as on the small one. Then nothing is.
+#[test]
+fn what_moves_is_looked_at_until_it_rests_and_nothing_else_is() {
+    let run = |n: usize| -> Vec<Looked> {
+        let mut f = Frame::playing(n);
+        assert_eq!((f.moving(), f.frame()), (0, STILL), "in Play, at rest");
+        f.set_going(n * n - 1);
+        let mut out = Vec::new();
+        let (mut went, mut rested) = (false, 0);
+        for frame in 0..144 * 6 {
+            if frame == 200 {
+                f.push_drum(n * n - 1, 0.0);
+            }
+            let looked = f.frame();
+            // (Between the ticks as at them: three brushes and three things,
+            // each perhaps where the tick left it and where it is drawn.)
+            assert!(
+                looked.poses <= 6 && looked.written <= 16 && looked.decals <= 1,
+                "frame {frame}: {looked:?}"
+            );
+            went |= f.moving() == 6;
+            rested = match looked == STILL {
+                true => rested + 1,
+                false => 0,
+            };
+            out.push(looked);
+            if went && rested == 60 {
+                break;
+            }
+        }
+        assert!(went, "all were on their way");
+        let last = &out[out.len() - 3..];
+        assert_eq!(
+            rested,
+            60,
+            "{} still go; {last:?}: come to rest, they cost nothing",
+            f.moving()
+        );
+        assert_eq!(f.moving(), 0);
+        // As a table made afresh has it.
+        let mut fresh = fio_sim::entity_table::EntityTable::default();
+        fresh.begin_frame(&f.ed.world, f.session.as_ref());
+        for r in 0..fresh.count() {
+            let t = &f.scene.entities;
+            let row = t.row(fresh.handle(r).unwrap()).unwrap();
+            assert_eq!(fresh.pos(r), t.pos(row));
+            assert_eq!(fresh.model_base_matrix(r), t.model_base_matrix(row));
+        }
+        out
+    };
+    let (large, small) = std::thread::scope(|s| {
+        let small = s.spawn(|| run(3));
+        (run(9), small.join().unwrap())
+    });
+    assert_eq!(small.len(), large.len());
+    for (frame, (a, b)) in small.iter().zip(&large).enumerate() {
+        // (The cells the pick-ups about a light are looked for in: at most
+        // 36 for each place one of the two lights was and is drawn at, or
+        // all there are, if there are fewer.)
+        let most = 8 * 36 + 8;
+        assert!(a.sprites <= most && b.sprites <= most, "{a:?}, {b:?}");
+        let but = |l: &Looked| Looked {
+            sprites: 0,
+            ..l.clone()
+        };
+        assert_eq!(but(a), but(b), "frame {frame}");
+    }
+    println!("{} frames; the first: {:?}", small.len(), &small[..4]);
+}
+
 /// A shadow map is drawn again, and only the faces reached, when a caster in
 /// its light's reach changed.
 #[test]
@@ -464,6 +640,7 @@ fn what_is_kept_is_what_is_made_afresh() {
             pools: Default::default(),
             seen: None,
             map: None,
+            session: None,
         };
         // (The same world, seen for the first time; its pictures are loaded.)
         std::mem::swap(&mut fresh.ed, &mut f.ed);

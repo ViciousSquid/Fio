@@ -15,7 +15,7 @@ pub(crate) struct SysMon {
     expanded: bool,
     /// Its place in the view, once it was moved.
     at: Option<[f32; 2]>,
-    frames: Frames,
+    pub(crate) frames: Frames,
     counts: Counts,
     /// The terrains' triangles, and those in view.
     ground: [usize; 2],
@@ -34,7 +34,11 @@ impl SysMon {
     /// At launch, and as it is set: `[Display] always_show_sysmon` shows it opened.
     pub(crate) fn from_ini(ini: &str) -> SysMon {
         let on = crate::hud::ini_bool(ini, "Display", "always_show_sysmon", false);
-        SysMon { on, expanded: on, ..Default::default() }
+        SysMon {
+            on,
+            expanded: on,
+            ..Default::default()
+        }
     }
 
     fn stale(&self) -> bool {
@@ -47,6 +51,8 @@ impl App {
     /// (Python frees the cursor over a panel that takes no clicks there).
     pub(crate) fn toggle_sysmon(&mut self) {
         self.sysmon.on = !self.sysmon.on;
+        // (Not the time it was shut as one long frame.)
+        self.sysmon.frames = Default::default();
         self.request_redraw();
     }
 
@@ -57,9 +63,14 @@ impl App {
         }
         let now = Instant::now();
         let tick = self.session.as_ref().map(|s| s.ticks);
-        let seconds = self.sysmon.tick.map_or(0.0, |(t, _)| (now - t).as_secs_f64());
+        let seconds = self
+            .sysmon
+            .tick
+            .map_or(0.0, |(t, _)| (now - t).as_secs_f64());
         let tps = match (self.sysmon.tick, tick) {
-            (Some((_, before)), Some(n)) if seconds > 0.0 => n.saturating_sub(before) as f64 / seconds,
+            (Some((_, before)), Some(n)) if seconds > 0.0 => {
+                n.saturating_sub(before) as f64 / seconds
+            }
             _ => 0.0,
         };
         let cam = self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam);
@@ -69,11 +80,14 @@ impl App {
         let eye = [cam.pos[0], cam.pos[1], cam.pos[2], far];
         let brushes = &self.ed.world.brushes;
         let seen = (0..brushes.len()).filter(|&r| {
-            self.ed.bounds.bounds(brushes.handle(r)).is_some_and(|(lo, hi)| {
-                let [a, b] = [lo, hi].map(|v| v.map(|x| x as f32));
-                let row = [a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 0.0];
-                fio_app::cull::visible(&row, &planes, eye)
-            })
+            self.ed
+                .bounds
+                .bounds(brushes.handle(r))
+                .is_some_and(|(lo, hi)| {
+                    let [a, b] = [lo, hi].map(|v| v.map(|x| x as f32));
+                    let row = [a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 0.0];
+                    fio_app::cull::visible(&row, &planes, eye)
+                })
         });
         let seen = seen.count();
         let ground = &self.scene.terrain.ground;
@@ -104,8 +118,11 @@ impl App {
         let [r, g, b] = self.ui.settings.colours.header;
         let header = Color32::from_rgb(r, g, b);
         let m = &mut self.sysmon;
-        m.frames.frame(ui.input(|i| i.time));
-        let high = height(if m.expanded { 1 + m.counts.lines().len() } else { 0 });
+        let high = height(if m.expanded {
+            1 + m.counts.lines().len()
+        } else {
+            0
+        });
         // Within the view, which may have shrunk since.
         let clamp = |[x, y]: [f32; 2]| {
             [
@@ -121,7 +138,10 @@ impl App {
             ui.interact(panel, id, Sense::click_and_drag());
             let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
             let button = |k: f32| {
-                Rect::from_min_size(pos2(panel.max.x - k * HEADER, panel.min.y), vec2(HEADER, HEADER))
+                Rect::from_min_size(
+                    pos2(panel.max.x - k * HEADER, panel.min.y),
+                    vec2(HEADER, HEADER),
+                )
             };
             let drag = ui.interact(head, id.with("title"), Sense::drag());
             if drag.dragged() {
@@ -160,37 +180,78 @@ impl SysMon {
         mid(panel.min.x + MARGIN, Align2::LEFT_CENTER, "SysMon (F3)");
         // (A shape: the font has no such letters.)
         let arrow = pos2(panel.max.x - 1.5 * HEADER, head.center().y);
-        let points = [[-2.5f32, -4.0f32], [4.0, 0.0], [-2.5, 4.0]]
-            .map(|[a, b]| arrow + if self.expanded { vec2(-b, a) } else { vec2(a, b) });
-        p.add(egui::Shape::convex_polygon(points.to_vec(), Color32::WHITE, Stroke::NONE));
-        crate::tool_icons::cross(p, Rect::from_center_size(pos2(panel.max.x - 0.5 * HEADER, head.center().y), vec2(8.0, 8.0)), Color32::WHITE);
+        let points = [[-2.5f32, -4.0f32], [4.0, 0.0], [-2.5, 4.0]].map(|[a, b]| {
+            arrow
+                + if self.expanded {
+                    vec2(-b, a)
+                } else {
+                    vec2(a, b)
+                }
+        });
+        p.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            Color32::WHITE,
+            Stroke::NONE,
+        ));
+        crate::tool_icons::cross(
+            p,
+            Rect::from_center_size(
+                pos2(panel.max.x - 0.5 * HEADER, head.center().y),
+                vec2(8.0, 8.0),
+            ),
+            Color32::WHITE,
+        );
 
-        let at = pos2(panel.min.x + ((WIDTH - GRAPH[0]) / 2.0).floor(), head.max.y + GAP);
+        let at = pos2(
+            panel.min.x + ((WIDTH - GRAPH[0]) / 2.0).floor(),
+            head.max.y + GAP,
+        );
         let graph = Rect::from_min_size(at, GRAPH.into());
         p.rect_filled(graph, 0.0, Color32::from_rgba_unmultiplied(10, 10, 15, 200));
         p.rect_stroke(graph, 0.0, edge, StrokeKind::Inside);
-        let line: Vec<_> = self.frames.graph().iter().map(|v| at + vec2(v[0], v[1])).collect();
+        let line: Vec<_> = self
+            .frames
+            .graph()
+            .iter()
+            .map(|v| at + vec2(v[0], v[1]))
+            .collect();
         let fill = Color32::from_rgba_unmultiplied(100, 200, 100, 40);
         for w in line.windows(2) {
             let foot = |q: egui::Pos2| pos2(q.x, graph.max.y);
             let quad = vec![w[0], w[1], foot(w[1]), foot(w[0])];
             p.add(egui::Shape::convex_polygon(quad, fill, Stroke::NONE));
         }
-        p.add(egui::Shape::line(line, Stroke::new(1.0, rgb(100, 255, 100))));
+        p.add(egui::Shape::line(
+            line,
+            Stroke::new(1.0, rgb(100, 255, 100)),
+        ));
 
         let [ms, fps] = self.frames.shown;
         let white = Color32::WHITE;
         if !self.expanded {
             let at = pos2(at.x + 4.0, graph.max.y - 5.0);
-            hud_text::shadowed(p, at, 1.0, &format!("{ms:.1} ms"), font, Color32::from_black_alpha(200), white);
+            hud_text::shadowed(
+                p,
+                at,
+                1.0,
+                &format!("{ms:.1} ms"),
+                font,
+                Color32::from_black_alpha(200),
+                white,
+            );
             return;
         }
         let x = panel.min.x + MARGIN;
         let y = |line: usize| graph.max.y + GAP + (line + 1) as f32 * LINE - 3.0;
         text(x, y(0), &format!("{ms:.1} ms"), white);
-        text(x + NAMES, y(0), &format!("{} FPS", fps as i64), white);
+        text(x + NAMES, y(0), &format!("{fps:.0} FPS"), white);
         let tps = format!("{:.0} TPS", self.counts.tps);
-        text(panel.max.x - MARGIN - hud_text::advance(p, font, &tps), y(0), &tps, white);
+        text(
+            panel.max.x - MARGIN - hud_text::advance(p, font, &tps),
+            y(0),
+            &tps,
+            white,
+        );
         for (k, (name, value)) in self.counts.lines().iter().enumerate() {
             text(x, y(k + 1), name, rgb(150, 156, 168));
             text(x + NAMES, y(k + 1), value, rgb(220, 220, 220));
@@ -199,7 +260,9 @@ impl SysMon {
 
     /// What the renderer knows, taken when it is home with the counts.
     pub(crate) fn ask_renderer(&mut self, g: &crate::gfx::Gfx, cam: &crate::gfx::Camera) {
-        let just = self.counted.is_some_and(|t| t.elapsed() < Duration::from_millis(500));
+        let just = self
+            .counted
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(500));
         if self.on && self.expanded && just {
             let (tris, memory) = g.sysmon_figures(cam);
             self.counts.tris = [0, 1].map(|k| tris[k] + self.ground[k]);

@@ -48,6 +48,7 @@ pub mod mesh;
 pub mod mesh_columns;
 pub mod model_mesh;
 pub mod num;
+pub mod obj;
 pub mod player;
 pub mod portal_holes;
 pub mod rigid;

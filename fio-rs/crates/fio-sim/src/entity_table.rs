@@ -1163,11 +1163,40 @@ impl EntityTable {
     /// (`Soma::render_poses`) -- `pos` and `model_base_matrix` only, never
     /// the thing -- and the rows blended last frame and not this one put
     /// back where their things are.
+    ///
+    /// Between ticks (the app's frames) it is all that is on its way, as
+    /// [`crate::motion`] has it.
     fn overlay_bodies(&mut self, world: &World, session: Option<&PlaySession>) {
         let things = &world.things;
         let mut poses = std::mem::take(&mut self.poses);
         poses.now.clear();
         match session {
+            Some(s) if s.motion.on() => {
+                for (handle, d) in s.motion.things() {
+                    let (Some(row), Some(at)) = (self.row(handle), things.row(handle)) else {
+                        continue;
+                    };
+                    poses.now.push(handle);
+                    let mut pos = d.at;
+                    if self.light_offsets {
+                        let offset = self.state[row].light_offset;
+                        pos = std::array::from_fn(|k| pos[k] + offset[k]);
+                    }
+                    put!(self, row, self.pos[row], pos);
+                    if self.model_recipe[row] < 0 {
+                        continue;
+                    }
+                    let state = &self.state[row];
+                    let matrix = if d.body {
+                        let facts = &self.classes.facts[state.class as usize];
+                        let scale = rows::turnable_scale(facts, &things.props[at], state.turn);
+                        rows::body_matrix(d.q, scale.unwrap_or([1.0; 3]))
+                    } else {
+                        rows::turned_on(d.q, self.placed_matrix(world, row, at))
+                    };
+                    put!(self, row, self.matrix[row], matrix);
+                }
+            }
             Some(s) => {
                 let props = &s.props;
                 props
@@ -1203,7 +1232,11 @@ impl EntityTable {
                 continue;
             };
             // `pos[slot] = entity.pos`, then `_model_transform_columns`.
-            put!(self, row, self.pos[row], things.pos[at].to_array());
+            if self.light_offsets && self.state[row].light_offset != [0.0; 3] {
+                self.write_pos(world, row, at);
+            } else {
+                put!(self, row, self.pos[row], things.pos[at].to_array());
+            }
             let facts = &self.classes.facts[self.state[row].class as usize];
             let matrix = match rows::model_recipe(facts, &things.props[at]) {
                 Some(_) => self.placed_matrix(world, row, at),
@@ -1228,7 +1261,10 @@ impl EntityTable {
         let busy = session.is_some_and(|s| {
             !s.gameplay.state.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
         });
-        let bodies = session.is_some_and(|s| !s.props.soma.stepped.is_empty());
+        let bodies = session.is_some_and(|s| match s.motion.on() {
+            true => !s.motion.is_empty(),
+            false => !s.props.soma.stepped.is_empty(),
+        });
         busy || bodies
             || !self.turned.is_empty()
             || self.preview.is_some()
@@ -1247,7 +1283,10 @@ impl EntityTable {
                 for item in items {
                     // (One that is hidden is turned when it shows.)
                     if self.row(item.handle).is_some_and(|row| !self.hidden[row]) {
-                        self.turn(world, item.handle, item.turn());
+                        let mut turn = item.turn();
+                        let motion = session.map(|s| &s.motion);
+                        turn.angle = motion.map_or(turn.angle, |m| m.spin(item.was, turn.angle));
+                        self.turn(world, item.handle, turn);
                     }
                     self.turned.push(item.handle);
                 }

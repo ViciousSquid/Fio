@@ -208,6 +208,9 @@ pub struct Contacts {
     pub speed: Vec<f64>,
     /// Depth: as found, then what separation left.
     pub depth: Vec<f64>,
+    /// The velocity of what the world has at the point ([`super::carry`]);
+    /// shorter than the rest, or empty: it stands still.
+    pub surface: Vec<[f64; 3]>,
 }
 
 impl Contacts {
@@ -226,6 +229,7 @@ impl Contacts {
         self.normal.clear();
         self.speed.clear();
         self.depth.clear();
+        self.surface.clear();
     }
 
     /// The contacts `range` of `from`, appended in order.

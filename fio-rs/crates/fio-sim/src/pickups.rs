@@ -638,19 +638,33 @@ pub struct Pickups {
     found: Vec<Handle>,
 }
 
+/// `h`'s `collect_collected` as Play starts it.
+pub(crate) fn uncollected(world: &mut World, log: &mut WriteLog, h: Handle) {
+    let Some(r) = world.things.row(h) else { return };
+    let collected = world.things.props[r].get("collect_collected");
+    if collected != Some(&Value::Bool(false)) {
+        set_property(world, log, h, "collect_collected", Value::Bool(false));
+    }
+}
+
 impl Pickups {
     /// Play start: every Prop un-collected (`reset_collection`), then
-    /// `PropSession.start()`.
-    pub fn start(world: &mut World, log: &mut WriteLog) -> Pickups {
+    /// `PropSession.start()`. One `later` says is to be made as the player
+    /// comes near it is given its first value then, unless it has one
+    /// ([`uncollected`]).
+    pub fn start(
+        world: &mut World,
+        log: &mut WriteLog,
+        later: &dyn Fn(&World, usize) -> bool,
+    ) -> Pickups {
         for r in 0..world.things.len() {
             // Scenery (a plain Prop) is never collected.
             if world.things.kinds[r] != Kind::PropPhysics {
                 continue;
             }
-            let collected = world.things.props[r].get("collect_collected");
-            if collected != Some(&Value::Bool(false)) {
-                let h = world.things.handle(r);
-                set_property(world, log, h, "collect_collected", Value::Bool(false));
+            let has_one = world.things.props[r].contains_key("collect_collected");
+            if has_one || !later(world, r) {
+                uncollected(world, log, world.things.handle(r));
             }
         }
         let mut p = Pickups {

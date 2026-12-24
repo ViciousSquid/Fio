@@ -73,15 +73,29 @@ impl PickupLights {
         }
     }
 
-    /// A thing's own light.
+    /// A thing's own light. (A slot has one: where it has none and an Effect
+    /// does, it is the Effect's that is there.)
     pub fn set_thing(&mut self, slot: u32, now: Option<PickupLight>) {
-        self.set(THINGS | u64::from(slot), now);
+        if now.is_some() || self.effects.binary_search(&slot).is_err() {
+            self.set(THINGS | u64::from(slot), now);
+        }
     }
 
-    /// The Effects' lights are `now`, in slot order.
-    pub fn set_effects(&mut self, now: &[(u32, LightRow)]) {
+    /// The Effects' lights are `now`, in slot order. Where one went, a light
+    /// may have come: `own` is the slot's own, if it has any.
+    pub fn set_effects(
+        &mut self,
+        now: &[(u32, LightRow)],
+        own: impl Fn(u32) -> Option<PickupLight>,
+    ) {
         let was = std::mem::take(&mut self.effects);
-        self.effects = self.set_list(THINGS, was, now.iter().map(|l| (l.0, &l.1)));
+        let gone: Vec<u32> = (was.iter().copied())
+            .filter(|id| now.binary_search_by_key(id, |l| l.0).is_err())
+            .collect();
+        self.effects = self.set_list(THINGS, Vec::new(), now.iter().map(|l| (l.0, &l.1)));
+        for id in gone {
+            self.set(THINGS | u64::from(id), own(id));
+        }
     }
 
     /// The armed projectiles' lights.
@@ -95,6 +109,12 @@ impl PickupLights {
     pub fn set_aux(&mut self, ids: &[u32], now: &[LightRow]) {
         let was = std::mem::take(&mut self.aux);
         self.aux = self.set_list(AUX, was, ids.iter().copied().zip(now));
+    }
+
+    /// One of those, which was there before.
+    pub fn set_aux_row(&mut self, id: u32, now: &LightRow) {
+        let light = PickupLight::of_row(now, false);
+        self.set(AUX | u64::from(id), Some(light));
     }
 
     fn set_list<'a>(
@@ -172,6 +192,19 @@ mod tests {
         // The lists that go by their place get shorter.
         let mut row = [0.0; 16];
         row[7] = 100.0;
+        let lit = |l: &PickupLights, id: u64| l.lights.contains_key(&id);
+        // A fire goes and a lamp has its slot, the fire's list a frame late;
+        // and the other way about.
+        l.set_effects(&[(200, row)], |_| None);
+        let lamp = light(0.0, 300.0, 1.0);
+        l.set_thing(200, Some(lamp));
+        l.set_effects(&[], |slot| (slot == 200).then_some(lamp));
+        assert!(lit(&l, 200), "the lamp's own");
+        l.set_effects(&[(200, row)], |_| None);
+        l.set_thing(200, None);
+        assert!(lit(&l, 200), "the fire's");
+        l.set_effects(&[], |_| None);
+        assert!(!lit(&l, 200), "neither");
         l.set_aux(&[4, 7, 9], &[row; 3]);
         l.set_rockets(&[row]);
         let v = l.version();
@@ -185,8 +218,8 @@ mod tests {
             ids.clone()
         };
         assert_eq!(here(&l), [0, ROCKETS, AUX | 7]);
-        l.set_effects(&[(500, row), (600, row)]);
-        l.set_effects(&[(600, row)]);
+        l.set_effects(&[(500, row), (600, row)], |_| None);
+        l.set_effects(&[(600, row)], |_| None);
         assert_eq!(here(&l), [0, 600, ROCKETS, AUX | 7]);
     }
 }

@@ -9,7 +9,7 @@ use super::{Build, ScenePass, Stage, Sync, View};
 const LINE_WIDTH: f32 = 1.5;
 
 /// One pipeline per target format: Classic's, Advanced's.
-type Pair = [wgpu::RenderPipeline; 2];
+type Pair = [crate::later::RenderPipeline; 2];
 
 pub struct DebugDraw {
     fill: Pair,
@@ -48,19 +48,21 @@ fn fill(s: &mut Sync<'_>, buf: &mut wgpu::Buffer, data: &[u8]) {
 impl DebugDraw {
     pub fn new(b: &Build<'_>) -> DebugDraw {
         let module = b.module("debug draw", SHADER);
-        let own = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("debug draw"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
+        let own = b
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("debug draw"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
         let layout = b.layout("debug draw", &[&own]);
         let line_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
         let fill_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
@@ -70,35 +72,44 @@ impl DebugDraw {
                 if !hidden {
                     depth.depth_compare = Some(wgpu::CompareFunction::Always);
                 }
-                b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("debug draw"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some(if lines { "debug_line_vs" } else { "debug_fill_vs" }),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: if lines { 40 } else { 28 },
-                            step_mode: if lines { wgpu::VertexStepMode::Instance } else { wgpu::VertexStepMode::Vertex },
-                            attributes: if lines { &line_attrs } else { &fill_attrs },
-                        })],
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: Some(super::mark_blend(b, format)),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: Some(depth),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                b.device
+                    .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                        label: Some("debug draw"),
+                        layout: Some(&layout),
+                        vertex: crate::later::VertexState {
+                            module: &module,
+                            entry_point: Some(if lines {
+                                "debug_line_vs"
+                            } else {
+                                "debug_fill_vs"
+                            }),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: if lines { 40 } else { 28 },
+                                step_mode: if lines {
+                                    wgpu::VertexStepMode::Instance
+                                } else {
+                                    wgpu::VertexStepMode::Vertex
+                                },
+                                attributes: if lines { &line_attrs } else { &fill_attrs },
+                            })],
+                        },
+                        fragment: Some(crate::later::FragmentState {
+                            module: &module,
+                            entry_point: Some(entry),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format,
+                                blend: Some(super::mark_blend(b, format)),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        primitive: Default::default(),
+                        depth_stencil: Some(depth),
+                        multisample: Default::default(),
+                        multiview_mask: None,
+                        cache: None,
+                    })
             })
         };
         let ubuf = b.device.create_buffer(&wgpu::BufferDescriptor {
@@ -110,7 +121,10 @@ impl DebugDraw {
         let bind = b.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("debug draw"),
             layout: &own,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: ubuf.as_entire_binding(),
+            }],
         });
         DebugDraw {
             fill: pipe(false, true),
@@ -155,7 +169,8 @@ impl ScenePass for DebugDraw {
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         if self.counts != [0; 3] {
             let u = [view.size[0] as f32, view.size[1] as f32, LINE_WIDTH, 0.0];
-            view.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
+            view.queue
+                .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
         }
     }
 

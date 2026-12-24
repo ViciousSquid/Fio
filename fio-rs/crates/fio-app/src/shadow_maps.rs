@@ -965,12 +965,13 @@ impl Drawn {
     }
 }
 
-/// `[Renderer] shadows_enabled` (fallback: not a low-power machine) and
-/// `shadow_map_size`.
+/// `[Renderer] shadows_enabled` and `shadow_map_size`. Shadows are on unless
+/// the user has switched them off: no machine is too weak for them (Python
+/// left them off on low-power ARM).
 pub fn read_settings(text: &str) -> (bool, u32) {
     let enabled = crate::settings::get_ini(text, "Renderer", "shadows_enabled")
         .and_then(|v| crate::settings::parse_bool(&v))
-        .unwrap_or(!crate::settings::detect_low_power().0);
+        .unwrap_or(true);
     let size =
         renderer_map_size(crate::settings::get_ini(text, "Renderer", "shadow_map_size").as_deref());
     (enabled, size)
@@ -993,6 +994,20 @@ mod tests {
         assert_eq!(packed_place(1, &[], 5), 1);
         assert_eq!(packed_place(1, &[0, 3, 9], 5), 3);
         assert_eq!(packed_place(0, &[7], 5), 0);
+    }
+
+    /// Fio never switches shadows off: only the user's own setting does.
+    #[test]
+    fn shadows_are_on_unless_switched_off_by_hand() {
+        for text in [
+            "",
+            "[Renderer]\nlowpower_mode = True\n",
+            "[Renderer]\nshadows_enabled = maybe\n",
+            "[Renderer]\nshadows_enabled = True\n",
+        ] {
+            assert!(read_settings(text).0, "{text:?}");
+        }
+        assert!(!read_settings("[Renderer]\nshadows_enabled = False\n").0);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 use crate::gfx::{View2DUniform, ViewJob};
 use crate::qt::ShowDialog;
-use crate::{new_context, start_camera, App};
+use crate::{frame_camera, new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
 use fio_app::console::ToastLevel;
 use fio_app::settings::{Settings, ViewLayout};
@@ -930,29 +930,33 @@ impl App {
         self.scene.sky = sky;
         self.scene.looks = self.player_looks();
         self.ui.filtered_seen = None;
+        self.cam = start_camera(&self.ed, self.ui.settings.prefs.camera_at_start);
+        // A person sees it from there: what that shows is loaded first, as
+        // when Fio starts (`App::load_rest` has the rest).
+        self.rest_waits = self.waits_for_loads();
+        if self.rest_waits {
+            self.show_first();
+        } else {
+            // (Before the scene asks for the models it draws: their files
+            // are then parsed once for both.)
+            self.warm_collision();
+        }
         self.sync_scene();
         if self.ui.settings.prefs.preload_assets {
-            self.scene.precache(&self.ed.world);
+            match self.rest_waits {
+                true => self.wait_behind_splash(),
+                false => self.scene.precache(&self.ed.world),
+            }
         }
-        let (cam, speed) = start_camera(
-            &self.ed,
-            &self.scene,
-            self.ui.settings.prefs.camera_at_start,
-        );
-        self.cam = cam;
-        self.fly_speed = speed;
+        self.fly_speed = frame_camera(&self.scene).1;
         self.ui.framed = [false; 3];
         self.ui.outline = Outline::default();
         self.logic_graph_map_changed();
         self.cutscene_map_changed();
         self.nav_map_changed();
-        self.scan_missing_files();
-        // The map's model collision, read ahead in the background
-        // (`warm_level_collision`): F5 finds it read.
-        fio_sim::model_cache::warm(
-            self.root.clone(),
-            fio_sim::model_cache::Want::of_world(&self.ed.world),
-        );
+        if !self.rest_waits {
+            self.scan_missing_files();
+        }
         // Its textures and thumbnails are new: the caches held to their size.
         self.prune_caches();
         // So are the pictures its lights take their colours from.

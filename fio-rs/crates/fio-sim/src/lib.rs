@@ -5,6 +5,7 @@
 //! Gameplay systems (I/O dispatch, movers, triggers, monster updates and
 //! render-table publication) are integrated in later milestones.
 
+mod approach;
 pub mod assets;
 mod base64;
 pub mod body_transit;
@@ -46,10 +47,12 @@ pub mod map_edits;
 pub mod model_bounds;
 pub mod model_cache;
 pub mod model_collision;
+pub mod model_file;
 pub mod model_rotate;
 pub mod monster_arms;
 pub mod monster_physics;
 pub mod monsters;
+pub mod motion;
 pub mod movers;
 pub mod nav;
 pub mod obj_bounds;

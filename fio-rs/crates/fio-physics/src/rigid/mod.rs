@@ -31,6 +31,7 @@ pub const ANGULAR_DAMPING: f64 = 0.6;
 /// `(w, x, y, z)`.
 pub type Quat = [f64; 4];
 pub mod bodies;
+pub mod carry;
 pub mod curves;
 pub mod edges;
 pub mod ledges;

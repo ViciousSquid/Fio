@@ -522,7 +522,7 @@ pub fn settle(
                 let query = world::Query {
                     sides: true,
                     centres: Some(&s.centres),
-                    centres_before: None,
+                    ..world::Query::default()
                 };
                 world::world_contacts_with(grid, &s.world, &s.world, query, &mut s.wc);
                 // Each point's deepest contact, then the side contacts of

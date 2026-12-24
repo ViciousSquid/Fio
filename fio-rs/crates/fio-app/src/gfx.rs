@@ -4,6 +4,7 @@
 //! when its camera, its size or the scene changed: an idle editor frame
 //! re-renders no view and uploads nothing. Then egui onto the surface.
 
+use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
@@ -61,9 +62,9 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // its shadow's strength), world to its shadow map's clip
            // space, and 1 / the map's size, its size, the normal offset.
            sun_dir: vec4<f32>, sun_col: vec4<f32>, sun_m: mat4x4<f32>, sun_params: vec4<f32>,
-           // A procedural sky's clouds (passes/atmosphere.rs): cover,
-           // softness, height, 1 / size; how far they have drifted, how
-           // dark their shadows are (0: none).
+           // The clouds (passes/atmosphere.rs `CLOUD_WGSL`): cover (0:
+           // none), softness, height, 1 / size; how far they have drifted,
+           // how dark their shadows are (0: none).
            cloud: vec4<f32>, cloud_off: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
@@ -113,9 +114,9 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 // Light cookies (cookies.rs): one octahedral image a layer, read through
 // the environment's sampler (linear, mipped).
 @group(2) @binding(14) var cookie_maps: texture_2d_array<f32>;
-// The clouds' noise (`hd_env::noise_texture`).
-@group(2) @binding(15) var noise_tex: texture_2d<f32>;
-fn cloud_texel(uv: vec2<f32>) -> f32 { return textureSampleLevel(noise_tex, samp, uv, 0.0).r; }
+// The clouds' noise (`fio_app::clouds::noise`), for their shadows.
+@group(2) @binding(15) var cloud_tex: texture_2d<f32>;
+fn cloud_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(cloud_tex, samp, uv, lod); }
 // fioOctahedral: a direction out of the light as the image's uv.
 fn octahedral(d0: vec3<f32>) -> vec2<f32> {
     let d = d0 / (abs(d0.x) + abs(d0.y) + abs(d0.z));
@@ -623,10 +624,10 @@ fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f3
     if (facing <= 0.0 || u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
     var lit = smoothstep(0.0, 0.08, facing) * sun_shadow(pos, ng);
     if (lit <= 0.0) { return vec3<f32>(0.0); }
-    // fioCloudShadow, only where the sun still reaches.
-    if (u.cloud_off.z > 0.0) {
+    // fioCloudShadow, only where the sun still reaches and under the clouds.
+    if (u.cloud_off.z > 0.0 && pos.y < u.cloud.z) {
         let q = pos.xz + u.sun_dir.xz * ((u.cloud.z - pos.y) / max(u.sun_dir.y, 0.15));
-        lit *= 1.0 - cloud_density_low(q, u.cloud, u.cloud_off.xy) * u.cloud_off.z;
+        lit *= 1.0 - cloud_shade(q, u.cloud, u.cloud_off) * u.cloud_off.z;
     }
     return fio_light(sf, u.sun_dir.xyz, u.sun_col.rgb) * lit * mix(1.0, occlusion, 0.5);
 }
@@ -867,7 +868,7 @@ const TINT_SHADER: &str = r#"
 /// cell its subgroup touches (uniform loads, a loop that never diverges);
 /// without, its own cell's.
 pub(crate) fn shader_3d(subgroups: bool) -> String {
-    let all = format!("{SHADER}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL);
+    let all = format!("{SHADER}{}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL, crate::passes::atmosphere::CLOUD_SHADE_WGSL);
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
     } else {
@@ -1350,12 +1351,14 @@ pub struct Gfx {
     /// The start's grey ([`Gfx::frame`]).
     grey: Option<fio_app::grey_start::GreyPass>,
     pub device: wgpu::Device,
+    /// The pipelines not made yet, and the threads making them.
+    pub later: crate::later::Device,
     pub queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pub egui: egui_wgpu::Renderer,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: crate::later::RenderPipeline,
     /// Advanced: its surface pipeline and its finishing passes.
-    pipeline_hd: wgpu::RenderPipeline,
+    pipeline_hd: crate::later::RenderPipeline,
     /// Advanced's material maps (normal, height, ORM), the parallax scale
     /// and the LOD bias: the surface pipeline's group 3.
     hd_materials: crate::hd_material_gpu::HdMaterials,
@@ -1409,12 +1412,12 @@ pub struct Gfx {
     look: fio_app::hd::Look,
     look_seen: Option<u64>,
     /// Classic's sky-cycle tint pass.
-    tint_pipe: wgpu::RenderPipeline,
+    tint_pipe: crate::later::RenderPipeline,
     /// `[Renderer] anisotropy` as set (0: the renderer's default).
     anisotropy_setting: u16,
-    fill_pipe: wgpu::RenderPipeline,
-    seg_pipe: wgpu::RenderPipeline,
-    grid_pipe: wgpu::RenderPipeline,
+    fill_pipe: crate::later::RenderPipeline,
+    seg_pipe: crate::later::RenderPipeline,
+    grid_pipe: crate::later::RenderPipeline,
     /// Uniforms, one for each target slot.
     ubufs: Vec<wgpu::Buffer>,
     binds: Vec<wgpu::BindGroup>,
@@ -1499,7 +1502,7 @@ pub struct Gfx {
     /// View > Display's mode, as Play shows it while playing.
     pub display: Display,
     /// The Overlay display's pipelines, Classic's and Advanced's.
-    line_pipes: Option<[wgpu::RenderPipeline; 2]>,
+    line_pipes: Option<[crate::later::RenderPipeline; 2]>,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
@@ -1635,44 +1638,12 @@ impl Cull {
     }
 }
 
-/// One size class of brush textures on the GPU: an RGBA8 2D array of
-/// `side`-square layers with full mip chains, grown by doubling (old layers
-/// copied on the GPU).
-struct Bucket {
-    tex: wgpu::Texture,
-    view: wgpu::TextureView,
-    capacity: u32,
-    side: u32,
-}
-
-impl Bucket {
-    fn new(device: &wgpu::Device, side: u32, capacity: u32) -> Bucket {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("brush textures"),
-            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: capacity },
-            mip_level_count: fio_app::textures::mips_of(side),
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: TEXTURE_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        Bucket { tex, view, capacity, side }
-    }
-}
-
 /// The brush textures on the GPU: one array per size class
 /// (`textures::BUCKETS`), each made when its first texture arrives (an
 /// unused class binds a 1 x 1 placeholder). Layers are uploaded once, as
 /// the texture table adds them, and their CPU copies dropped.
 pub struct TexArray {
-    buckets: Vec<Option<Bucket>>,
-    /// Layers the buckets have room for (`textures.layers[..grown_for]`).
-    grown_for: usize,
+    buckets: Arrays,
     /// The texture table's `map` on the GPU, its capacity in entries, and
     /// the `map_version` it holds.
     map_buf: wgpu::Buffer,
@@ -1735,12 +1706,12 @@ impl TexArray {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
         let anisotropy = fio_app::settings::classic_anisotropy(0);
         let sampler = Self::sampler(device, anisotropy);
-        let placeholder = Bucket::new(device, 1, 1).view;
-        let buckets: Vec<Option<Bucket>> = (0..fio_app::textures::BUCKETS.len()).map(|_| None).collect();
+        let buckets = Arrays::new("brush textures", TEXTURE_FORMAT);
+        let placeholder = buckets.array(device, 1, 1, 1).expect("a texel").view;
         let map_cap = 256;
         let map_buf = Self::map_buffer(device, map_cap);
-        let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler, &map_buf);
-        TexArray { buckets, grown_for: 0, map_buf, map_cap, map_seen: None, placeholder, sampler, bind, anisotropy }
+        let bind = Self::bind_group(device, layout, &buckets.of, &placeholder, &sampler, &map_buf);
+        TexArray { buckets, map_buf, map_cap, map_seen: None, placeholder, sampler, bind, anisotropy }
     }
 
     fn map_buffer(device: &wgpu::Device, entries: usize) -> wgpu::Buffer {
@@ -1755,7 +1726,7 @@ impl TexArray {
     fn bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        buckets: &[Option<Bucket>],
+        buckets: &[Option<Array>],
         placeholder: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         map: &wgpu::Buffer,
@@ -1778,72 +1749,33 @@ impl TexArray {
     /// them), and copy the id -> layer table when it changed. Returns the
     /// bytes uploaded; nothing to do is a few compares.
     fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
-        use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
-        let limit = device.limits().max_texture_array_layers.min(MAX_LAYERS);
-        let mut rebound = false;
-        if self.grown_for < t.layers.len() {
-            // How many layers each bucket needs, then make room once.
-            let mut need = vec![0u32; BUCKETS.len()];
-            for l in &t.layers[self.grown_for..] {
-                need[l.bucket] = need[l.bucket].max(l.index + 1);
+        let limit = device.limits().max_texture_array_layers.min(fio_app::textures::MAX_LAYERS);
+        let (mut rebound, moved) = (false, self.buckets.moved());
+        loop {
+            match self.buckets.fit(device, queue, &t.places, limit) {
+                Fit::Same => break,
+                Fit::New => rebound = true,
+                // Smaller, and asked again; as small as can be: without.
+                Fit::Refused => self.buckets.stuck = !t.refused(),
             }
-            let mut enc: Option<wgpu::CommandEncoder> = None;
-            for (b, &n) in need.iter().enumerate() {
-                let have = self.buckets[b].as_ref().map_or(0, |k| k.capacity);
-                if n <= have {
-                    continue;
+        }
+        if self.buckets.moved() != moved {
+            // What was drawn already is, from its place now.
+            for (layer, id) in (0..t.layers.len()).zip(0..) {
+                if t.is_shown(id) {
+                    t.uploaded(layer, id);
                 }
-                // Doubling what is large already would waste too much.
-                let cap = if n <= 128 { n.next_power_of_two().max(4) } else { n.next_multiple_of(64) }.min(limit);
-                if cap <= have {
-                    continue;
-                }
-                let grown = Bucket::new(device, BUCKETS[b], cap);
-                if let Some(old) = &self.buckets[b] {
-                    let e = enc.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
-                    for mip in 0..mips_of(old.side) {
-                        let side = (old.side >> mip).max(1);
-                        e.copy_texture_to_texture(
-                            wgpu::TexelCopyTextureInfo { texture: &old.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                            wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: old.capacity },
-                        );
-                    }
-                }
-                self.buckets[b] = Some(grown);
-                rebound = true;
             }
-            if let Some(e) = enc {
-                queue.submit([e.finish()]);
-            }
-            self.grown_for = t.layers.len();
         }
         let mut bytes = 0;
         for (layer, id) in std::mem::take(&mut t.ready) {
-            let l = &mut t.layers[layer];
-            if l.index >= limit {
-                l.mips = Vec::new();
-                continue;
+            // On the GPU from now on; a growth copies it there.
+            let mips = std::mem::take(&mut t.layers[layer].mips);
+            let at = t.places.at(layer);
+            if let Some(array) = self.buckets.at(at) {
+                bytes += crate::tex_arrays::upload(queue, array, at.index, &mips);
+                t.uploaded(layer, id);
             }
-            let bucket = self.buckets[l.bucket].as_ref().expect("made above");
-            for (mip, px) in l.mips.iter().enumerate() {
-                let side = (bucket.side >> mip).max(1);
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &bucket.tex,
-                        mip_level: mip as u32,
-                        origin: wgpu::Origin3d { x: 0, y: 0, z: l.index },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    px,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
-                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
-                );
-                bytes += px.len();
-            }
-            // On the GPU now; a growth copies it there.
-            l.mips = Vec::new();
-            t.uploaded(layer, id);
         }
         if self.map_seen != Some(t.map_version) {
             self.map_seen = Some(t.map_version);
@@ -1856,9 +1788,28 @@ impl TexArray {
             bytes += t.map.len() * 4;
         }
         if rebound {
-            self.bind = Self::bind_group(device, layout, &self.buckets, &self.placeholder, &self.sampler, &self.map_buf);
+            self.bind = Self::bind_group(device, layout, &self.buckets.of, &self.placeholder, &self.sampler, &self.map_buf);
         }
         bytes
+    }
+}
+
+#[cfg(test)]
+impl TexArray {
+    pub fn for_tests(device: &wgpu::Device) -> TexArray {
+        TexArray::new(device, &TexArray::layout(device))
+    }
+
+    pub fn sync_textures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, t: &mut fio_app::textures::Textures) {
+        self.sync(device, queue, &TexArray::layout(device), t);
+    }
+
+    pub fn arrays(&self) -> &Arrays {
+        &self.buckets
+    }
+
+    pub fn refuse_over(&mut self, bytes: u64) {
+        self.buckets.refuse_over = Some(bytes);
     }
 }
 
@@ -1924,7 +1875,7 @@ fn light_bind_group(
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&shadows.sun.view) },
             // The light cookies (cookies.rs).
             wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&env.noise) },
+            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&env.clouds) },
         ],
     })
 }
@@ -1991,16 +1942,23 @@ fn hash_f32(h: &mut std::collections::hash_map::DefaultHasher, f: &[f32]) {
     }
 }
 
-impl Gfx {
-    pub fn new(window: Arc<Window>) -> Self {
-        let size = window.inner_size();
-        let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(window).expect("surface");
+/// The graphics card, before anything is made on it.
+#[derive(Clone)]
+pub struct Card {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+impl Card {
+    /// The first adapter that can draw to `surface`, or the first of all.
+    pub fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Option<Card> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
+            compatible_surface: surface,
             ..Default::default()
         }))
-        .expect("adapter");
+        .ok()?;
         // Subgroups, where the adapter has them (Vulkan, DX12, Metal): the
         // 3D shaders walk their lights once per subgroup (`shader_3d`).
         let subgroups = adapter.features().contains(wgpu::Features::SUBGROUP);
@@ -2026,16 +1984,47 @@ impl Gfx {
             ..Default::default()
         }))
         .expect("device");
+        Some(Card { instance, adapter, device, queue })
+    }
+
+    /// `surface`, that of `window`, ready to be drawn to.
+    pub fn configure(&self, surface: &wgpu::Surface<'_>, window: &Window) -> wgpu::SurfaceConfiguration {
+        let size = window.inner_size();
         let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .get_default_config(&self.adapter, size.width.max(1), size.height.max(1))
             .expect("surface config");
         // egui wants a gamma-space (non-sRGB) target.
-        let caps = surface.get_capabilities(&adapter);
+        let caps = surface.get_capabilities(&self.adapter);
         if let Some(f) = caps.formats.iter().find(|f| !f.is_srgb()) {
             config.format = *f;
         }
         config.usage |= wgpu::TextureUsages::COPY_SRC;
-        surface.configure(&device, &config);
+        surface.configure(&self.device, &config);
+        config
+    }
+}
+
+impl Gfx {
+    /// The card, and all that is drawn with, for `window`.
+    pub fn new(window: Arc<Window>) -> Self {
+        let instance = wgpu::Instance::default();
+        let surface = instance.create_surface(window.clone()).expect("surface");
+        let card = Card::open(instance, Some(&surface)).expect("adapter");
+        let config = card.configure(&surface, &window);
+        Self::make(card, |_| Some((surface, config))).expect("its window is here")
+    }
+
+    /// All that is drawn with. Only the last of it needs the window, and
+    /// asks for it: `seat` gives its surface, configured, or None if there
+    /// will be none (gfx_start.rs has the rest made before there is a window).
+    pub fn make(
+        card: Card,
+        seat: impl FnOnce(&crate::later::Device) -> Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
+    ) -> Option<Self> {
+        let Card { instance, adapter, device, queue } = card;
+        let subgroups = device.features().contains(wgpu::Features::SUBGROUP);
+        let depth_clamp = device.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let later = crate::later::Device::new(&device);
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -2147,7 +2136,7 @@ impl Gfx {
         let hd_env = crate::hd_env::HdEnv::new(&device, &queue);
         let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
-        let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
+        let shadows = crate::passes::shadows::Shadows::new(&later, &queue);
         let frame_stand_in = {
             let tex = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
             FrameStandIn {
@@ -2177,19 +2166,20 @@ impl Gfx {
             bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let prelude = shader_3d(subgroups);
+        let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
-            source: wgpu::ShaderSource::Wgsl((shader_3d(subgroups) + crate::gui_gfx::GUI_WGSL).into()),
+            source: wgpu::ShaderSource::Wgsl((prelude.clone() + crate::gui_gfx::GUI_WGSL).into()),
         });
-        let shader2 = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader2 = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("2d"),
             source: wgpu::ShaderSource::Wgsl(SHADER_2D.into()),
         });
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("map"),
             layout: Some(&layout3d),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
@@ -2199,7 +2189,7 @@ impl Gfx {
                     attributes: &attrs,
                 })],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
@@ -2228,10 +2218,10 @@ impl Gfx {
             immediate_size: 0,
         });
         let attrs_hd = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32x3];
-        let pipeline_hd = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_hd = later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("map hd"),
             layout: Some(&layout_hd),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &shader,
                 entry_point: Some("vs_hd"),
                 compilation_options: Default::default(),
@@ -2241,7 +2231,7 @@ impl Gfx {
                     attributes: &attrs_hd,
                 })],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_hd"),
                 compilation_options: Default::default(),
@@ -2265,10 +2255,10 @@ impl Gfx {
         // wins against its own surface.
         let line_pipes = device.features().contains(wgpu::Features::POLYGON_MODE_LINE).then(|| {
             [("lines_fs", SCENE_FORMAT), ("lines_fs_hd", HDR_FORMAT)].map(|(fs, format)| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("triangle overlay"),
                     layout: Some(&layout3d),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &shader,
                         entry_point: Some("lines_vs"),
                         compilation_options: Default::default(),
@@ -2278,7 +2268,7 @@ impl Gfx {
                             attributes: &attrs,
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &shader,
                         entry_point: Some(fs),
                         compilation_options: Default::default(),
@@ -2298,7 +2288,7 @@ impl Gfx {
                 })
             })
         });
-        let tint_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let tint_shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("classic tint"),
             source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
         });
@@ -2307,16 +2297,16 @@ impl Gfx {
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let tint_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let tint_pipe = later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("classic tint"),
             layout: Some(&tint_layout),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &tint_shader,
                 entry_point: Some("tint_vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &tint_shader,
                 entry_point: Some("tint_fs"),
                 compilation_options: Default::default(),
@@ -2351,7 +2341,7 @@ impl Gfx {
             cache: None,
         });
         let gui = crate::gui_gfx::GuiPass::new(
-            &device,
+            &later,
             &shader,
             [&bgl, &tex_layout, &light_layout],
             SCENE_FORMAT,
@@ -2359,9 +2349,8 @@ impl Gfx {
             DEPTH_FORMAT,
         );
         // The scene passes (passes.rs), built on the same groups and prelude.
-        let prelude = shader_3d(subgroups);
         let passes = crate::passes::all(&crate::passes::Build {
-            device: &device,
+            device: &later,
             queue: &queue,
             groups: [&bgl, &tex_layout, &light_layout],
             prelude: &prelude,
@@ -2371,8 +2360,8 @@ impl Gfx {
             depth_format: DEPTH_FORMAT,
         });
         let portal = crate::portal_gfx::PortalPass::new(
-            &device,
-            &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            &later,
+            &later.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("portals"),
                 source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", prelude, crate::portal_gfx::PORTAL_WGSL).into()),
             }),
@@ -2382,8 +2371,8 @@ impl Gfx {
             depth_clamp,
         );
         let mirror = crate::mirror_gfx::MirrorPass::new(
-            &device,
-            &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            &later,
+            &later.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("mirrors"),
                 source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", prelude, crate::mirror_gfx::MIRROR_WGSL).into()),
             }),
@@ -2392,23 +2381,23 @@ impl Gfx {
             DEPTH_FORMAT,
             depth_clamp,
         );
-        let post = crate::hd_post::Post::new(&device, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone(), hd_env.noise.clone());
+        let post = crate::hd_post::Post::new(&later, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone(), hd_env.noise.clone());
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let pipe2 = |label: &str, vs: &str, buffers: &[Option<wgpu::VertexBufferLayout>]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &shader2,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers,
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &shader2,
                     entry_point: Some(if vs == "grid_vs" {
                         "grid_fs"
@@ -2447,7 +2436,8 @@ impl Gfx {
             })],
         );
         let grid_pipe = pipe2("grid2d", "grid_vs", &[]);
-        let marks = crate::marks_gfx::Marks2D::new(&device, [&bgl, &tex_layout], SCENE_FORMAT);
+        let marks = crate::marks_gfx::Marks2D::new(&later, [&bgl, &tex_layout], SCENE_FORMAT);
+        let (surface, config) = seat(&later)?;
         let egui = egui_wgpu::Renderer::new(
             &device,
             config.format,
@@ -2467,6 +2457,7 @@ impl Gfx {
             adapter_info: adapter.get_info(),
             adapter,
             device,
+            later,
             queue,
             config,
             egui,
@@ -2561,7 +2552,7 @@ impl Gfx {
         for slot in 0..UI_VIEWS {
             g.view_texture(slot, 1, 1);
         }
-        g
+        Some(g)
     }
 
     /// The egui texture of each view target (0: 3D; 1..=3: the 2D views;
@@ -2691,8 +2682,11 @@ impl Gfx {
             self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
         scene.sync_caustics();
-        self.sky_time = if self.playing { self.clock } else { 0.0 };
-        scene.sky_time = self.sky_time;
+        self.sky_time = scene.sky_time;
+        if let Some(noise) = scene.sky.noise.take(scene.sky.panoramas.wait) {
+            self.hd_env.set_clouds(&self.device, &self.queue, &noise);
+            self.rebind_lights();
+        }
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2700,6 +2694,9 @@ impl Gfx {
         if let Some(t) = scene.textures.as_mut() {
             // Pixels decoded in the background since the last frame.
             t.poll();
+            if self.renderer == fio_app::renderers::Renderer::Advanced {
+                t.share_with_maps();
+            }
             n += self.textures.sync(d, q, &self.tex_layout, t);
             // Advanced's material maps: resolved and uploaded only while it
             // draws.
@@ -2824,7 +2821,7 @@ impl Gfx {
         self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, uploaded: 0 };
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, clouds: &self.hd_env.clouds, uploaded: 0 };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -3004,7 +3001,7 @@ impl Gfx {
         if t.anisotropy != a {
             t.anisotropy = a;
             t.sampler = TexArray::sampler(&self.device, a);
-            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets, &t.placeholder, &t.sampler, &t.map_buf);
+            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets.of, &t.placeholder, &t.sampler, &t.map_buf);
             // The 3D view is drawn again with it.
             self.draw_again();
         }
@@ -3033,6 +3030,11 @@ impl Gfx {
     /// Advanced's texture LOD bias (`r_lodbias`), live.
     pub fn set_lod_bias(&mut self, bias: f32) {
         self.hd_materials.set_lod_bias(bias);
+    }
+
+    /// Bytes allocated for the brush textures and for their material maps.
+    pub fn texture_bytes(&self) -> [u64; 2] {
+        [self.textures.buckets.bytes(1), self.hd_materials.allocated()]
     }
 
     /// Scripted runs: decode and upload every material map before drawing.
@@ -3537,7 +3539,8 @@ impl Gfx {
         let (_, own) = env.split_at_mut(7 * 4);
         let (sun, clouds) = own.split_at_mut(28);
         sun.copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
-        clouds.copy_from_slice(&crate::passes::atmosphere::shadow_rows(self.look.atmosphere.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
+        let drawn = self.look.clouds.filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
+        clouds.copy_from_slice(&crate::passes::atmosphere::cloud_rows(drawn.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
         u.extend(env);
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK

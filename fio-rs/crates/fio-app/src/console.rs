@@ -431,7 +431,7 @@ pub const ACCEPTED: &[&str] = &[
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
-    "bind", "missing", "pos", "r_presentation", "r_nativekiosk", "r_vsync", "vsync", "r_waterquality", "waterquality",
+    "bind", "missing", "pos", "r_presentation", "r_vsync", "vsync", "r_waterquality", "waterquality",
     "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
     // The players.
     "ss",
@@ -473,7 +473,7 @@ pub const PYTHON_COMMANDS: &[&str] = &[
     "phys_mode", "phys", "setpos", "pos", "teleport", "ss", "hudstyle", "hudtext", "hudopacity",
     "hudfade", "message", "tip", "message2", "message3", "cam", "camera", "noclip", "god", "buddha", "clear",
     "condump", "quit", "fps", "map", "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload",
-    "ql", "saves", "listsaves", "r_list", "r_renderer", "r_presentation", "r_nativekiosk", "r_wireframe",
+    "ql", "saves", "listsaves", "r_list", "r_renderer", "r_presentation", "r_wireframe",
     "r_shadows", "r_waterquality", "r_vsync", "r_clearcolor", "r_info", "r_viewdistance", "r_culldistance",
     "r_cullfogdist", "r_cullfogdistance", "r_distancefog", "r_fogdistance", "r_fogstart", "r_fogend",
     "r_fogdensity", "r_fogcolor", "r_fogcolour", "r_ambient", "skycycle", "r_skycycle", "wireframe", "shadows",
@@ -571,7 +571,6 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
         (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
-        (&["r_nativekiosk"], "[on|off|toggle] - Python Fio's kiosk window of its own ([Kiosk] native_surface); this Fio always presents directly"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (View > Display); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
         (&["r_waterquality", "waterquality"], "[cheap|expensive] - Debug cap: cheap forces all water cheap; expensive lets each brush's High quality decide"),
