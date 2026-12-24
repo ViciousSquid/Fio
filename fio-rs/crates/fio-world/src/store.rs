@@ -292,7 +292,8 @@ impl BrushStore {
 /// object, the editor's, a session's or an input's, ends here.
 fn hold_id(held: &mut Box<str>, rec: &mut Map) {
     if held.is_empty() {
-        return mirror_str(held, rec.get("id"));
+        mirror_str(held, rec.get("id"));
+        return;
     }
     if rec.get("id").and_then(Value::as_str) != Some(held) {
         rec.insert("id", Value::Str(held.to_string()));
@@ -300,12 +301,14 @@ fn hold_id(held: &mut Box<str>, rec: &mut Map) {
 }
 
 /// Mirror a string property into its column, allocating only when it
-/// changed (most commits change neither the id nor the name).
-fn mirror_str(col: &mut Box<str>, v: Option<&Value>) {
+/// changed (most commits change neither the id nor the name). Whether it did.
+fn mirror_str(col: &mut Box<str>, v: Option<&Value>) -> bool {
     let now = v.and_then(Value::as_str).unwrap_or("");
-    if &**col != now {
+    let changed = &**col != now;
+    if changed {
         *col = now.into();
     }
+    changed
 }
 
 /// Entity flags mirrored from properties.
@@ -387,6 +390,8 @@ pub struct ThingStore {
     pub io: Vec<Vec<Value>>,
     pub ids: Vec<Box<str>>,
     pub names: Vec<Box<str>>,
+    /// Bumped when a thing that has a row is given another name.
+    pub renamed: u64,
     /// `thing_flags`. `HIDDEN` and `DISABLED` are whether it is out of the
     /// running world, or off: by its record, or parked. The record says only
     /// what the map (or the session) made of it, so whoever asks whether a
@@ -675,7 +680,7 @@ impl ThingStore {
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, self.written(r, flags));
@@ -705,7 +710,7 @@ impl ThingStore {
         self.props[r].insert(key, value);
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, self.written(r, change_kind(key)));
@@ -727,7 +732,7 @@ impl ThingStore {
         }
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, self.written(r, change_kind(key)));

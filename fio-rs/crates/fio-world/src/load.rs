@@ -205,7 +205,7 @@ pub fn load_map_owned(
     }
     loaded.things = things;
 
-    let canonical = loaded.to_level_data(now);
+    let canonical = loaded.into_level_data(now);
     let world = World::from_level_owned(Value::Object(canonical)).map_err(MapLoadError::World)?;
     Ok((world, report))
 }

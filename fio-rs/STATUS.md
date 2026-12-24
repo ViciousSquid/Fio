@@ -1460,7 +1460,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   the one `primary` flag moves, the sky cycle moves when the new start has
   none, and the sky image and HD sky (`hd_graphics.KEYS`, recovered and
   canonicalised as `canonicalize_hd_sky_ownership`) go to it), Starting
-  Weapon, and on the primary only Sky image (None, Clouds, Space or a
+  Weapon, and on the primary only Sky image (None, Cloudy sky, Space or a
   custom panorama from `assets/backgrounds`, Clear for a custom one) and
   Sky cycle (its summary, Clear, and Edit... as a JSON dialog that will not
   store text with a problem).

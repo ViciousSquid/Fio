@@ -1386,6 +1386,7 @@ impl PlaySession {
             self.portals.rebuild_links(world);
         }
         let (at, n) = self.players.positions();
+        tally::rows(self.portals.rows.len());
         if !self.portals.begin_update(world, &at[..n], TICK_DT) {
             if !self.monsters.ai.portal_sight.is_empty() {
                 self.monsters.ai.portal_sight.rebuild([]);
@@ -1861,6 +1862,7 @@ impl PlaySession {
         self.tell_game_keys(world);
         tally::stage("io, gravity volumes, timers, fades");
         // The I/O system's delayed events, the logic timers, light fades.
+        tally::rows(self.gameplay.state.gravity.volumes.len());
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.run_requests(world, now);
         tally::stage("sky cycle");

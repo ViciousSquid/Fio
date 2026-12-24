@@ -591,7 +591,8 @@ the rest at most 12 Rotates, 7 timers, 6 lights on movers, 4 by a picture):
 With 8 of each the two are alike to within the noise (1.5 to 4). So the plain
 loops over timers and path lights were as quick as the lists up to about 75,
 more than any map has; the timers' went for the records it opened, and the
-paths' could be put back at no loss. At 2,000 the times of doors and movers vary
+paths' could be put back at no loss. An empty map's tick is 0.2 us longer
+with the lists than without (1.7 against 1.5). At 2,000 the times of doors and movers vary
 by up to twice from run to run: they are nearly all `Player::canonical`, below,
 which callgrind counts at the same instructions with and without.
 
@@ -602,7 +603,6 @@ middle of three runs).
 | Loop | Goes over | Cost | Why it is still there |
 |---|---|---|---|
 | `Player::canonical` (`fio-physics/player.rs`) | every mover and door, each against all before it, a player a tick | 1,000 us and up for 2,000 shut doors, 4 us for the office's 75 | It makes the player's list of what moves. The physics' to mend, as are `gravity_frame.rs`'s and the grid's walk over all movers when one moves |
-| `GravityVolumes::update` (`fio-physics`) | every gravity volume, a tick | 0.3 us for 256 | Its blends want a list of those that run. The physics' |
 | `OnScreen::read` | the revision of each on-screen GUI's carrier, a tick and a frame a player | 1.1 us a tick for 64 | Which carriers were written is `gui_runtime.rs`'s to keep; no record is opened |
 | `Explosions::blast` | every monster; every explosive Prop | 91 us; 346 us | In a blast, not a tick. Wants the monsters and the Props' boxes by cell, which their own tables are to have |
 | `Explosions::listen_for_impacts` | every explosive Prop | not measured apart | When a body is made or taken away: `PropPhysics` does not say which |
@@ -614,6 +614,66 @@ middle of three runs).
 What a tick does go over because each row changes in it: doors opening, open
 (their time runs) and closing, movers under way, timers that run, light fades,
 burning barrels, motions that turn, the actors of a cutscene that plays.
+
+## Loops that remain in a tick
+
+Found by running, not by reading: `bench/loops_that_grow.sh` plays 60 ticks at
+rest under callgrind, on a Big World map (800 monsters, 5,000 props, 20 of
+each thing that moves, tells or can be used) and on `Office_1970s`, each as it
+is and with twice as much in it, and names every line that costs more on the
+larger. What a loop costs is that growth: about what the smaller map's share
+of it is, in instructions a tick. With `FIO_COMES=1` a light comes or goes
+before every tick. On commit 3c0d3f27 with the two loops mended below; the
+lines are that tree's. The loops that "The stages between the player and the
+physics" has mended since are out of the table.
+
+`fio-sim/tests/no_reaching_back.rs` holds the stages to it: one that looks at
+more on the larger map has to be in its list `STAYS`, within a limit, and a
+mended one has to leave it. The test sees records, `FastMap` keys and handles
+by itself, but a loop over a plain column only where `tally::rows` counts it:
+the script is what finds a new one of those.
+
+### At rest
+
+| Loop | Goes over | How often | Big World | Office | Stays, or who mends it |
+|---|---|---|---|---|---|
+| `Player::canonical` player.rs:453 | every mover, for each it gathers | a player's move | 35,900 | **776,700** | the physics', not mended yet. Half the office's tick, and it grows with the square |
+| `Player::update_in`, `collider_of`, `SpatialGrid::collider` player.rs:709, 461; grid.rs:1524 | every mover | the same | 12,900 | 60,900 | the physics', not mended yet |
+| `Pace::choose`, `pace::seen` pace.rs:135, 43 | every monster | an AI step | 37,300 | 0 | agent/sweep-ai |
+| `Monsters::left_behind`, `takers` monsters.rs:511, 487; `Pickups::monsters_take` pickups.rs:1118 | every monster that drops or takes things, its record opened | a tick | 4,100 and the records | 0 | agent/sweep-ai |
+| `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
+| `Triggers::sample_use_prompt` triggers.rs:720 | the triggers that wait for the use key, a dense row | a tick, a player | 0 | 1,480 | stays: under 0.5 us for the office's 123. The other way, by cell, not timed |
+| `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
+| `GuiRuntime::near` gui_runtime.rs:834 | every GUI carrier, a dense row (its record until now) | a tick, a player | under 1,000 | 1,230 | for now: 0.09 us for 50, and the office has 48. By cell it is 0.009, faster at every number, but for the carriers that move. To be filed in `reach.rs`, as the doors are |
+| `Soma::rows_in_box` | the kept boxes | a player's move | under 1,000 | 2,340 | stays, up to some 1,000 bodies: "Loops over every body that remain" above |
+| `GravityVolumes::update` gravity_volumes.rs | every volume's blend, a dense row | a tick | 150 | 0 | stays: 0.019 us for 40, 0.007 for 2. No shipped map has more than one |
+
+### When a thing comes or goes, besides
+
+| Loop | Goes over | Big World | Office | Stays, or who mends it |
+|---|---|---|---|---|
+| `monster_handles` host.rs:547 | every thing's kind | 31,300 | 34,400 | agent/sweep-ai |
+| `Monsters::relist`, `takers`, `left_behind` monsters.rs:487, 511 | every monster's record | about 140,000 | 0 | agent/sweep-ai |
+| `Portals::keep_links` | every portal, read again | 4,200 | 0 | stays: a row a portal, when things come or go |
+
+`Portals::rebuild_links` went over every thing for the portals, again for each
+group that opens by itself, and over every name for the ones they lead to,
+whatever had come or gone: 423,000 of a tick on the Big World map. The links
+are kept now while nothing that came, went or was written to is a portal, or
+has or had a name one leads to (`ThingStore::renamed` tells of a new name).
+
+### Not in these tables
+
+* **What runs only while something happens** (a shot, a blast, a door on its
+  way, a fight, a cell crossed, a brush hidden) is not played by the script.
+  `fio-sim/src/loop_cost.rs` times the shots, the grid and the lists.
+* `BrushTable::sync` goes over every brush; no tick and no frame calls it, only
+  the debug tables and the parity harness.
+* `EntityTable`, with the renderer's own loops, is in "The renderer's rows".
+* Terrain, saves and links have no loop that grows in a tick at rest.
+
+The times are the best of 200 (`cargo test --release -p fio-sim --lib
+loops_that_stay -- --ignored --nocapture`), cloud container.
 
 ## Left, in the order they look worth doing
 
