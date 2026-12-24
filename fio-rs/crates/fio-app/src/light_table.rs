@@ -15,6 +15,9 @@ pub struct Light {
     pub row: LightRow,
     /// Its shadow (`shadow_maps::light_shadow`), if it casts any.
     pub shadow: Option<[f32; 3]>,
+    /// It is a Light's or a LightVolume's, not another thing's that shines
+    /// (an emissive decal, an Effect).
+    pub lamp: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -27,9 +30,14 @@ pub struct LightTable {
 impl LightTable {
     /// The light of `slot` is `now` (None: it is none, or not lit). Whether
     /// that is news.
-    pub fn set(&mut self, slot: u32, now: Option<(LightRow, Option<[f32; 3]>)>) -> bool {
+    pub fn set(&mut self, slot: u32, now: Option<(LightRow, Option<[f32; 3]>, bool)>) -> bool {
         let at = self.lights.binary_search_by_key(&slot, |l| l.slot);
-        let now = now.map(|(row, shadow)| Light { slot, row, shadow });
+        let now = now.map(|(row, shadow, lamp)| Light {
+            slot,
+            row,
+            shadow,
+            lamp,
+        });
         match (at, now) {
             (Ok(i), Some(l)) if self.lights[i] == l => return false,
             (Ok(i), Some(l)) => self.lights[i] = l,
@@ -73,6 +81,7 @@ impl LightTable {
                     slot: *slot,
                     row: *row,
                     shadow: None,
+                    lamp: false,
                 });
             }
             own.next()
@@ -102,11 +111,11 @@ mod tests {
     fn the_lit_lights_stand_in_slot_order() {
         let row = |v: f32| [v; 16];
         let mut t = LightTable::default();
-        assert!(t.set(9, Some((row(9.0), None))));
-        assert!(t.set(2, Some((row(2.0), Some([0.0; 3])))));
-        assert!(!t.set(2, Some((row(2.0), Some([0.0; 3])))));
+        assert!(t.set(9, Some((row(9.0), None, true))));
+        assert!(t.set(2, Some((row(2.0), Some([0.0; 3]), true))));
+        assert!(!t.set(2, Some((row(2.0), Some([0.0; 3]), true))));
         assert!(!t.set(5, None));
-        assert!(t.set(5, Some((row(5.0), None))));
+        assert!(t.set(5, Some((row(5.0), None, true))));
         let slots = |t: &LightTable| t.iter().map(|l| l.slot).collect::<Vec<_>>();
         assert_eq!(slots(&t), [2, 5, 9]);
         let fx = [(1, row(1.0)), (6, row(6.0)), (12, row(12.0))];

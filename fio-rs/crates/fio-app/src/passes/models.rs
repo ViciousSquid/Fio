@@ -613,6 +613,15 @@ impl ScenePass for Models {
         }
     }
 
+    fn sun_casters(&self) -> usize {
+        let drawn = |r: &&Run| {
+            let mesh = self.meshes.get(r.model as usize);
+            r.class != FADING && !r.opaque.is_empty() && mesh.is_some_and(Option::is_some)
+        };
+        let runs = self.runs.iter().filter(drawn);
+        runs.map(|r| r.instances.len()).sum()
+    }
+
     fn sun_casters_key(&self) -> u64 {
         self.sun.version()
     }

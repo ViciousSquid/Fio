@@ -1442,7 +1442,8 @@ impl Scene {
             let sh = l
                 .and(live)
                 .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
-            if self.lights.set(s, l.map(|l| (l, sh))) {
+            let lamp = live.is_some_and(|(row, _)| &*world.things.kind[row] != "decal");
+            if self.lights.set(s, l.map(|l| (l, sh, lamp))) {
                 self.lights_version += 1;
             }
             let s = s as usize;
@@ -2112,12 +2113,12 @@ impl Scene {
                 row[k] += d.shift[k] as f32;
                 row[8 + k] += d.shift[k] as f32;
             }
-            changed |= self.lights.set(h.slot, Some((row, of.shadow)));
+            changed |= self.lights.set(h.slot, Some((row, of.shadow, of.lamp)));
             self.lights_placed.insert(h.slot, (row, of));
         }
         for (slot, (drawn, of)) in was {
             if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
-                changed |= self.lights.set(slot, Some((of.row, of.shadow)));
+                changed |= self.lights.set(slot, Some((of.row, of.shadow, of.lamp)));
             }
         }
         self.lights_version += u64::from(changed);

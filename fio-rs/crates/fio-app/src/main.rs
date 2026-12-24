@@ -1591,11 +1591,11 @@ impl App {
                 if let Some(t) = &self.scene.textures {
                     let ([_, small], [made, maps_made]) =
                         (<[usize; 2]>::from(t.how_many()), g.texture_bytes());
-                    let (maps, maps_small) = t.maps_use;
+                    let ([textures, maps], maps_small) = (t.held(), t.maps_use.1);
                     let mb = |b: u64| b as f64 / fio_app::texture_budget::MB as f64;
                     println!(
                         "fio-app: textures: {:.1} MB used, {:.1} allocated, {small} of {} shrunk, {:.1} at their own sizes; material maps: {:.1} used, {:.1} allocated, {maps_small} shrunk",
-                        mb(t.places.held()), mb(made), t.how_many().0, mb(t.places.wanted()), mb(maps), mb(maps_made)
+                        mb(textures), mb(made), t.how_many().0, mb(t.places.wanted()), mb(maps), mb(maps_made)
                     );
                 }
             }
@@ -1726,7 +1726,7 @@ impl ApplicationHandler for App {
         gfx.marks.show_links = self.ui.settings.prefs.show_connections;
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
-        self.sysmon.memory = gfx.device.generate_allocator_report().is_some();
+        self.sysmon.memory = gfx.memory.source();
         self.view_ids = gfx.view_ids();
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(

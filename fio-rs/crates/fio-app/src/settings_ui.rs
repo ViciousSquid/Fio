@@ -1055,7 +1055,7 @@ impl TextureUse {
         let (count, smaller) = t.how_many();
         TextureUse {
             budget: t.budget.clone(),
-            held: [t.places.held(), t.maps_use.0],
+            held: t.held(),
             count,
             smaller: [smaller, t.maps_use.1],
         }

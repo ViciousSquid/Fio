@@ -371,6 +371,30 @@ impl Shadows {
         true
     }
 
+    /// How many shadows show in the view prepared last: one for each light
+    /// that has a map and whose packed row `lit` says is in view, and each
+    /// caster in its reach. The sun shines on all there is: one for each
+    /// object that its map is given, brushes and `sun_models`, where the view
+    /// shows the sun's shadows at all.
+    pub fn shown(&self, lit: impl Fn(usize) -> bool, sun_models: Option<usize>) -> u32 {
+        if !self.enabled {
+            return 0;
+        }
+        let mut n = 0;
+        if !self.lights.is_empty() {
+            for l in &self.picked.lights {
+                let slot = self.owners.owner.iter().position(|o| *o == Some(l.key));
+                if let (true, Some(s)) = (l.packed.is_some_and(&lit), slot) {
+                    n += self.drawn[s].as_ref().map_or(0, |(d, _)| d.shadows);
+                }
+            }
+        }
+        if let (Some(models), Some(_), Some(_)) = (sun_models, self.sun.want, self.sun.frame) {
+            n += (self.pools[0].entries.len() + models) as u32;
+        }
+        n
+    }
+
     fn upload_pools(&mut self) -> usize {
         let mut n = 0;
         for (pool, buf) in self.pools.iter_mut().zip(&mut self.pool_bufs) {

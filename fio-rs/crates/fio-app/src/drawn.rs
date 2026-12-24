@@ -34,10 +34,14 @@ pub struct Drawn {
     /// Brushes that the scene's passes drew (glass, water, fog, tools), each
     /// in one pass only; those of the world's surfaces are the culling's.
     pub brushes: u32,
+    /// Lights whose reach comes into the first 3D view, and the shadows that
+    /// show there (ARCHITECTURE.md): the renderer's answer, not counted here.
+    pub lights: u32,
+    pub shadows: u32,
 }
 
 thread_local! {
-    static COUNT: Cell<Drawn> = const { Cell::new(Drawn { passes: 0, draws: 0, tris: 0, culled: 0, brushes: 0 }) };
+    static COUNT: Cell<Drawn> = const { Cell::new(Drawn { passes: 0, draws: 0, tris: 0, culled: 0, brushes: 0, lights: 0, shadows: 0 }) };
 }
 
 /// All that this thread has recorded so far.
@@ -74,6 +78,8 @@ impl Drawn {
             tris: self.tris.wrapping_sub(before.tris),
             culled: self.culled.wrapping_sub(before.culled),
             brushes: self.brushes.wrapping_sub(before.brushes),
+            lights: self.lights.wrapping_sub(before.lights),
+            shadows: self.shadows.wrapping_sub(before.shadows),
         }
     }
 }
@@ -87,6 +93,8 @@ impl Add for Drawn {
             tris: self.tris.wrapping_add(o.tris),
             culled: self.culled.wrapping_add(o.culled),
             brushes: self.brushes.wrapping_add(o.brushes),
+            lights: self.lights.wrapping_add(o.lights),
+            shadows: self.shadows.wrapping_add(o.shadows),
         }
     }
 }

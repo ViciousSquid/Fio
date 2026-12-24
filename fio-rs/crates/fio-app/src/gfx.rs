@@ -1512,6 +1512,12 @@ pub struct Gfx {
     pub views_drawn_last: usize,
     /// The last drawn 3D view's pass work (kept while nothing is drawn).
     pub view_work: ViewWork,
+    /// The lights as they were packed last, 16 floats each, and which of
+    /// them are Lights' and LightVolumes' (a bit each).
+    light_rows: Vec<f32>,
+    lamps: u128,
+    /// How much graphics memory is in use.
+    pub memory: fio_app::gpu_memory::Meter,
     /// What each view's picture and the frame took (frame_figures.rs).
     pub figures: crate::frame_figures::FrameFigures,
     /// The adapter in use (`--bench` reports it).
@@ -2034,7 +2040,7 @@ impl Gfx {
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: Vec::new(),
         };
-        let mut g = Self::make(card, |_| Some((None, config)))?;
+        let g = Self::make(card, |_| Some((None, config)))?;
         g.later.make_all(4);
         Some(g)
     }
@@ -2463,6 +2469,7 @@ impl Gfx {
         let grid_pipe = pipe2("grid2d", "grid_vs", &[]);
         let marks = crate::marks_gfx::Marks2D::new(&later, [&bgl, &tex_layout], SCENE_FORMAT);
         let (surface, config) = seat(&later)?;
+        let memory = fio_app::gpu_memory::Meter::new(&device, &adapter.get_info());
         let egui = egui_wgpu::Renderer::new(
             &device,
             config.format,
@@ -2570,6 +2577,9 @@ impl Gfx {
             uploaded_last: 0,
             views_drawn_last: 0,
             view_work: ViewWork::default(),
+            light_rows: Vec::new(),
+            lamps: 0,
+            memory,
             figures: Default::default(),
         };
         // Every view target has its egui texture id from the start, so the
@@ -2787,6 +2797,7 @@ impl Gfx {
             sizes.extend(screen_sizes);
             let packed: Vec<f32> = rows.iter().take(MAX_LIGHTS).flat_map(|r| r.iter()).copied().collect();
             self.light_count = packed.len() / 16;
+            self.lamps = (own.iter().enumerate()).fold(0, |m, (k, l)| m | u128::from(l.lamp) << k);
             if lamps_moved {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
@@ -2844,6 +2855,7 @@ impl Gfx {
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;
             }
+            self.light_rows = packed;
         }
         for v in 0..3 {
             n += self.fills[v].sync(d, q, &mut p.fills[v]);
@@ -3141,13 +3153,29 @@ impl Gfx {
         t0.elapsed().as_secs_f64() * 1000.0
     }
 
+    /// The lights and the shadows in the 3D view just drawn, from the packed
+    /// lights and what the shadow pass holds.
+    fn count_lit(&mut self, cam: &Camera, size: [u32; 2], hd: bool) {
+        let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
+        let seen = fio_app::in_view::Seen::new(&vp, cam.pos, self.fog.far);
+        let rows = self.light_rows.as_chunks::<16>().0.iter().enumerate();
+        let lit = rows.fold(0u128, |m, (k, r)| m | u128::from(seen.lit_by(r)) << k);
+        let models = hd.then(|| self.passes.iter().map(|p| p.sun_casters()).sum());
+        let shadows = match self.display {
+            // Nothing is lit in it.
+            Display::Wireframe => 0,
+            _ => self.shadows.shown(|k| lit >> k & 1 == 1, models),
+        };
+        self.figures.lit((lit & self.lamps).count_ones(), shadows);
+    }
+
     /// The figures of `views` drawn now into their targets, and waited for
     /// (an export, the tests; never a frame).
     pub(crate) fn figures_now(&mut self, views: &[ViewJob], chunks: &fio_app::cull::BrushChunks) -> Option<crate::frame_figures::Figures> {
         self.figures.drop_reading();
         self.figures.ask(0, chunks);
         self.bench_views(views);
-        self.figures.sent(&self.device, views.iter().map(ViewJob::slot), Default::default());
+        self.figures.sent(&self.device, &self.memory, views.iter().map(ViewJob::slot), Default::default());
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         self.figures.read(&self.device)
     }
@@ -3308,6 +3336,9 @@ impl Gfx {
             let hd = is_3d(slot) && self.shows_hd();
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 self.draw_3d(enc, slot, cam, clear, hd);
+                if slot == 0 && self.figures.asked() {
+                    self.count_lit(cam, size, hd);
+                }
                 let drops = &self.lens_drops[usize::from(slot == SECOND_SLOT)];
                 if is_3d(slot) && !drops.is_empty() {
                     let t = self.targets[slot].as_ref().expect("target");
@@ -4115,7 +4146,7 @@ impl Gfx {
         // Only now: freeing destroys the texture, and this frame may have
         // drawn one it lets go of (the pause menu's backdrop, on Exit).
         self.draw_panels(&panels);
-        self.figures.sent(&self.device, views.iter().map(ViewJob::slot), drawn::now().since(after));
+        self.figures.sent(&self.device, &self.memory, views.iter().map(ViewJob::slot), drawn::now().since(after));
         self.free_textures(textures);
         panels.drain(..).for_each(|p| self.free_textures(p.textures));
         if let Some(buf) = readback {

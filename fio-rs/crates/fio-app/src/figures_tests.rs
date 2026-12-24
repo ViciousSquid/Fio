@@ -237,7 +237,8 @@ fn the_card_is_asked_and_not_waited_for() {
     let chunks = s.app.scene.pools.brush_chunks.clone();
     let g = s.app.gfx.as_mut().unwrap();
     g.bench_views(&views);
-    g.figures.sent(&g.device, [0].into_iter(), Drawn::default());
+    g.figures
+        .sent(&g.device, &g.memory, [0].into_iter(), Drawn::default());
     assert_eq!(g.figures.read(&g.device), None, "nobody asked");
     // The picture stands, but nobody read what the culling left of it.
     assert!(!g.figures.wants(0));
@@ -250,7 +251,7 @@ fn the_card_is_asked_and_not_waited_for() {
         tris: 100,
         ..Default::default()
     };
-    g.figures.sent(&g.device, [0].into_iter(), ui);
+    g.figures.sent(&g.device, &g.memory, [0].into_iter(), ui);
     let began = std::time::Instant::now();
     let f = loop {
         if let Some(f) = g.figures.read(&g.device) {
@@ -264,13 +265,189 @@ fn the_card_is_asked_and_not_waited_for() {
     // Kept with the picture: a frame that draws the interface alone.
     g.figures.ask(8, &chunks);
     assert!(!g.figures.wants(0));
-    g.figures.sent(&g.device, [0].into_iter(), ui);
+    g.figures.sent(&g.device, &g.memory, [0].into_iter(), ui);
     let f = g.figures.read(&g.device).expect("nothing to wait for");
     assert_eq!((f.frame, f.drawn.tris, f.drawn.brushes), (8, ROW + 100, 32));
     // One not wanted any more does not come.
     g.figures.ask(9, &chunks);
     g.bench_views(&views);
-    g.figures.sent(&g.device, [0].into_iter(), ui);
+    g.figures.sent(&g.device, &g.memory, [0].into_iter(), ui);
     g.figures.drop_reading();
     assert_eq!(g.figures.read(&g.device), None);
+}
+
+fn thing(kind: &str, id: &str, at: [i32; 3], more: &str) -> String {
+    let [x, y, z] = at;
+    format!(
+        r#"{{"type": "{kind}", "pos": [{x}, {y}, {z}], "properties": {{"type": "{kind}", "name": "{id}", "id": "{id}"{more}}}}}"#
+    )
+}
+
+/// A light; `on`, reaching `radius`, with shadows or not.
+fn light(id: &str, at: [i32; 3], radius: i32, on: bool, shadows: bool) -> String {
+    let state = if on { "on" } else { "off" };
+    thing(
+        "light",
+        id,
+        at,
+        &format!(r#", "radius": {radius}, "state": "{state}", "casts_shadows": {shadows}"#),
+    )
+}
+
+const BALL: &str = r#", "render_mode": "model", "model_path": "assets/models/ball.obj""#;
+
+impl Stage {
+    /// `[lights in view, shadows in view, lights, things]`, as the opened
+    /// panel has them.
+    fn lit(&mut self) -> [usize; 4] {
+        (self.app.sysmon.on, self.app.sysmon.expanded) = (true, true);
+        let d = self.drawn();
+        self.app.count_for_sysmon();
+        let w = self.app.sysmon.world;
+        [d.lights as usize, d.shadows as usize, w.lights, w.things]
+    }
+}
+
+#[test]
+fn lights_shadows_and_things_are_those_counted_by_hand() {
+    let Some(mut s) = Stage::new("lit") else {
+        return;
+    };
+    for r in BOTH {
+        let name = r.name();
+        let about = |s: &mut Stage| s.app.cam.yaw += std::f32::consts::PI;
+        // Over a row of 32 before the eye: one that shines on all of it and
+        // on the ball; one that casts nothing; one that is off; a volume;
+        // one behind the eye, over a row of its own, whose reach (z 300 to
+        // 700) does not come to the eye.
+        let lights = [
+            light("over", [0, 60, -400], 1000, true, true),
+            light("bare", [0, 0, -300], 100, true, false),
+            light("off", [0, 0, -300], 500, false, true),
+            thing(
+                "lightvolume",
+                "volume",
+                [0, 0, -200],
+                r#", "volume_size": [64, 64, 64], "state": "on""#,
+            ),
+            light("behind", [0, 0, 500], 200, true, true),
+        ];
+        let ball = thing("prop", "ball", [0, 60, -300], BALL);
+        let sprite = thing("prop", "sprite", [40, 60, -300], "");
+        let things = [&lights[..], &[ball.clone(), sprite]].concat();
+        let rows = [row(-500), row(500)].concat();
+        s.show(r, &map(&rows, &things, ""));
+        // (Behind: "over" reaches 600 past the eye and its z = 500 row, at
+        // 902 and more from it.)
+        assert_eq!(s.lit(), [3, 64 - out_of_reach() + 1, 5, 2], "{name}");
+        about(&mut s);
+        // Both that cast, of which "behind" has the cubes within 200 of it.
+        let near = (0..32).filter(|i| ((i * 20 - 310i32).abs() - 8) < 200);
+        let near = near.count();
+        let [seen, shadows, ..] = s.lit();
+        assert_eq!(seen, 2, "{name}: over and behind");
+        assert_eq!(shadows, 64 - out_of_reach() + 1 + near, "{name}");
+        about(&mut s);
+
+        // Its map holds what is within twice its reach; what is out of its
+        // reach casts no shadow in it.
+        let small = light("small", [0, 0, -490], 100, true, true);
+        let far = thing("prop", "far", [0, 0, -340], BALL);
+        s.show(r, &map(&row(-500), &[small.clone(), far], ""));
+        let near = |i: &i32| ((i * 20 - 310).abs() - 8) < 100;
+        let cubes = (0..32).filter(near).count();
+        assert_eq!(cubes, 10);
+        assert_eq!(s.lit(), [1, cubes, 1, 1], "{name}: a small one");
+        // Out of view, shadows off, nothing lit.
+        about(&mut s);
+        assert_eq!(s.lit(), [0, 0, 1, 1], "{name}: out of view");
+        about(&mut s);
+        let g = s.app.gfx.as_mut().unwrap();
+        g.set_shadows(false, 1024);
+        assert_eq!(s.lit(), [1, 0, 1, 1], "{name}: shadows off");
+        s.app.gfx.as_mut().unwrap().set_shadows(true, 1024);
+        assert_eq!(s.lit(), [1, cubes, 1, 1], "{name}: and on");
+        s.app.gfx.as_mut().unwrap().display = fio_app::brush_shapes::Display::Wireframe;
+        assert_eq!(s.lit(), [1, 0, 1, 1], "{name}: nothing is lit in lines");
+        s.app.gfx.as_mut().unwrap().display = Default::default();
+
+        // Ten, each in a gap with a cube on either side: eight have a map.
+        let ten: Vec<_> = (0..10)
+            .map(|k| light(&format!("l{k}"), [k * 40 - 180, 0, -500], 5, true, true))
+            .collect();
+        s.show(r, &map(&row(-500), &ten, ""));
+        assert_eq!(s.lit(), [10, 16, 10, 0], "{name}: more than have maps");
+    }
+}
+
+/// The cubes at z = 500 that the light at (0, 60, -400) does not reach with
+/// 1000: from their nearest corner, 892 along z and 52 down.
+fn out_of_reach() -> usize {
+    let out = |i: &i32| {
+        let x = (i * 20 - 310).abs() - 8;
+        x * x + 892 * 892 + 52 * 52 >= 1000 * 1000
+    };
+    (0..32).filter(out).count()
+}
+
+/// The sun's: Advanced's alone, one for each brush and model its map draws.
+#[test]
+fn the_suns_shadows_are_counted_where_they_show() {
+    let Some(mut s) = Stage::new("sun") else {
+        return;
+    };
+    let sky = thing(
+        "playerstart",
+        "start",
+        [0, 0, 0],
+        r#", "hd_sky": "procedural", "hd_sun": true"#,
+    );
+    let ball = thing("prop", "ball", [0, 60, -300], BALL);
+    let small = light("small", [0, 0, -490], 100, true, true);
+    let glass = cube("glass", [0, 40, -200], r#", "shader": "Glass""#);
+    let brushes = [row(-500), row(500), vec![glass]].concat();
+    for r in BOTH {
+        s.show(r, &map(&brushes, &[sky.clone(), ball.clone()], ""));
+        let sun = if r == Renderer::Advanced { 64 + 1 } else { 0 };
+        assert_eq!(s.lit(), [0, sun, 0, 2], "{}", r.name());
+        let things = [sky.clone(), ball.clone(), small.clone()];
+        s.show(r, &map(&brushes, &things, ""));
+        assert_eq!(s.lit(), [1, sun + 10, 1, 2], "{}: and a light", r.name());
+    }
+}
+
+/// Things that are brought and taken away, and one made a light: the counts
+/// follow, and nothing is asked for while the panel is closed.
+#[test]
+fn a_closed_monitor_asks_for_nothing() {
+    let Some(mut s) = Stage::new("closed") else {
+        return;
+    };
+    let small = light("small", [0, 0, -490], 100, true, true);
+    s.show(Renderer::Classic, &map(&row(-500), &[small], ""));
+    s.app.sync_scene();
+    let views = [ViewJob::D3(s.app.cam)];
+    for on in [false, true] {
+        (s.app.sysmon.on, s.app.sysmon.expanded) = (on, false);
+        s.app.count_for_sysmon();
+        assert_eq!(s.app.sysmon.world, Default::default(), "nothing counted");
+        let mut g = s.app.gfx.take().unwrap();
+        s.app.ask_figures(&mut g);
+        assert!(!g.figures.asked() && !g.figures.wants(0));
+        g.bench_views(&views);
+        let d = g.figures.picture(0);
+        assert_eq!([d.lights, d.shadows], [0; 2], "nothing looked for");
+        s.app.gfx = Some(g);
+        assert_eq!(s.app.sysmon_wait(), std::time::Duration::MAX);
+    }
+    // Opened: the picture that stands is drawn once more, to be told of.
+    s.app.sysmon.expanded = true;
+    s.app.count_for_sysmon();
+    let mut g = s.app.gfx.take().unwrap();
+    s.app.ask_figures(&mut g);
+    assert!(g.figures.wants(0));
+    g.bench_views(&views);
+    let d = g.figures.picture(0);
+    assert_eq!([d.lights, d.shadows], [1, 10]);
+    s.app.gfx = Some(g);
 }

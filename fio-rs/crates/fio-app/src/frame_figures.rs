@@ -16,6 +16,7 @@
 
 use fio_app::cull::{triangles_drawn, BrushChunks};
 use fio_app::drawn::{self, Drawn};
+use fio_app::gpu_memory::{Memory, Meter};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -29,9 +30,8 @@ pub struct Figures {
     /// Triangles: the CPU's and what the culling left. Brushes: those drawn
     /// in the first 3D view itself, not in its mirrors and portals.
     pub drawn: Drawn,
-    /// GPU memory: what Fio's buffers and textures have, and what was taken
-    /// from the driver for them. `None`: the driver's API does not say.
-    pub memory: Option<[u64; 2]>,
+    /// GPU memory. `None`: nobody tells (`gpu_memory.rs`).
+    pub memory: Option<Memory>,
 }
 
 /// What the culling left of the world's surfaces in one view, with the views
@@ -55,6 +55,8 @@ struct Picture {
     drawn: Drawn,
     /// `None`: nobody asked when it was drawn, or it is not read yet.
     left: Option<Left>,
+    /// The lights and shadows in view are known (the first 3D view's alone).
+    lit: bool,
     /// The asking it was drawn under.
     frame: Option<u64>,
 }
@@ -92,6 +94,8 @@ pub struct FrameFigures {
     /// culling was recorded, how often one had been drawn.
     brushes_from: u32,
     culled_from: u32,
+    /// The lights and shadows in the view being drawn.
+    lit: Option<[u32; 2]>,
     asked: Option<(u64, BrushChunks)>,
     copies: Vec<Copy>,
     reading: Option<Reading>,
@@ -129,9 +133,10 @@ impl FrameFigures {
     }
 
     /// Whether view `slot` must be drawn again though its picture stands: it
-    /// was made when nobody asked what the culling left.
+    /// was made when nobody asked what the culling left, and what is lit.
     pub fn wants(&self, slot: usize) -> bool {
-        self.asked.is_some() && self.pictures[slot].is_some_and(|p| p.left.is_none())
+        self.asked.is_some()
+            && self.pictures[slot].is_some_and(|p| p.left.is_none() || (slot == 0 && !p.lit))
     }
 
     pub fn begin_view(&mut self, slot: usize) {
@@ -179,6 +184,11 @@ impl FrameFigures {
         });
     }
 
+    /// The lights and the shadows in the first 3D view, being drawn.
+    pub fn lit(&mut self, lights: u32, shadows: u32) {
+        self.lit = Some([lights, shadows]);
+    }
+
     /// How often the last culling was drawn is known: another, or the end.
     fn end_culling(&mut self) {
         let now = drawn::now().culled;
@@ -199,10 +209,17 @@ impl FrameFigures {
             drawn.brushes = drawn::now().brushes.wrapping_sub(self.brushes_from);
             drawn += std::mem::take(&mut self.before);
         }
+        let lit = self.lit.take();
+        [drawn.lights, drawn.shadows] = lit.unwrap_or_default();
         // Nothing culled was drawn: nothing to be read.
         let left = (drawn.culled == 0).then(Left::default);
         let frame = self.asked.as_ref().map(|a| a.0);
-        self.pictures[slot] = Some(Picture { drawn, left, frame });
+        self.pictures[slot] = Some(Picture {
+            drawn,
+            left,
+            lit: lit.is_some(),
+            frame,
+        });
     }
 
     /// What view `slot`'s picture took, without what the culling left.
@@ -212,7 +229,13 @@ impl FrameFigures {
 
     /// The frame that shows `views` is submitted; `rest`: what it drew
     /// besides them. If it was asked for, its figures are on their way.
-    pub fn sent(&mut self, device: &wgpu::Device, views: impl Iterator<Item = usize>, rest: Drawn) {
+    pub fn sent(
+        &mut self,
+        device: &wgpu::Device,
+        meter: &Meter,
+        views: impl Iterator<Item = usize>,
+        rest: Drawn,
+    ) {
         let Some((frame, chunks)) = self.asked.take() else {
             return;
         };
@@ -226,9 +249,7 @@ impl FrameFigures {
                 drawn.brushes += left.brushes;
             }
         }
-        let memory = device
-            .generate_allocator_report()
-            .map(|m| [m.total_allocated_bytes, m.total_reserved_bytes]);
+        let memory = meter.read(device);
         let copies = self.copies.drain(..).map(|c| {
             let state = Arc::new(AtomicU8::new(WAITING));
             let done = state.clone();

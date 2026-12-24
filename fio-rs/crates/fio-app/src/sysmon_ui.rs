@@ -8,22 +8,26 @@ use crate::gfx::Gfx;
 use crate::hud_text::{self, Face, Font};
 use crate::App;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, StrokeKind};
-use fio_app::sysmon::{self, height, Monitor, GAP, GRAPH, HEADER, LINE, MARGIN, POINTS, WIDTH};
+use fio_app::gpu_memory::Source;
+use fio_app::sysmon::{
+    self, height, Line, Monitor, World, GAP, GRAPH, HEADER, LINE, MARGIN, POINTS, WIDTH,
+};
+use fio_world::kind::Kind;
 use std::time::Duration;
 
 #[derive(Default)]
 pub(crate) struct SysMon {
     pub(crate) on: bool,
-    expanded: bool,
+    pub(crate) expanded: bool,
     /// Its place in the view, once it was moved.
     at: Option<[f32; 2]>,
     pub(crate) monitor: Monitor,
     /// Debug > Debug Tables is open, which shows some of the figures too.
     tables: bool,
-    /// The brushes and things of the World, as it was last synced.
-    world: [usize; 2],
-    /// The driver's API says how much GPU memory there is in use.
-    pub(crate) memory: bool,
+    /// What the World has, as it was last synced.
+    pub(crate) world: World,
+    /// Who tells how much GPU memory is in use.
+    pub(crate) memory: Source,
 }
 
 /// The room of the names, left of the figures.
@@ -84,7 +88,16 @@ impl App {
             renderer,
         );
         self.sysmon.monitor.of(of);
-        self.sysmon.world = [w.brushes.len(), w.things.len()];
+        // (The lists by kind know how many each has.)
+        let lights = [Kind::Light, Kind::LightVolume].map(|k| w.things.count_of(k));
+        let lights = lights.iter().sum();
+        let textures = self.scene.textures.as_ref().map_or([0; 2], |t| t.held());
+        self.sysmon.world = World {
+            brushes: w.brushes.len(),
+            things: w.things.len() - lights,
+            lights,
+            textures: textures.iter().sum(),
+        };
     }
 
     /// A frame is about to go to the renderer: is it measured?
@@ -129,12 +142,19 @@ impl App {
             .map_or(Duration::MAX, Duration::from_secs_f64)
     }
 
+    /// Whether the FPS counter is over the 3D view, as it is drawn now: the
+    /// panel then says no FPS.
+    pub(crate) fn fps_counter_shows(&self) -> bool {
+        self.play_hud.look.show_fps && (!self.playing() || self.play_cam.is_some())
+    }
+
     /// The panel over the view's `rect`; in the editor it takes the mouse.
     pub(crate) fn draw_sysmon(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if !self.sysmon.on {
             return;
         }
         let playing = self.playing();
+        let counter = self.fps_counter_shows();
         let [r, g, b] = self.ui.settings.colours.header;
         let header = Color32::from_rgb(r, g, b);
         let m = &mut self.sysmon;
@@ -182,13 +202,31 @@ impl App {
             header,
             times,
             self.play_hud.fps,
+            counter,
         );
         m.monitor.painted();
+        if m.expanded && !playing {
+            for (k, line) in m.lines().iter().enumerate() {
+                let foot = under_graph(panel) + (k + 1) as f32 * LINE;
+                let row = Rect::from_min_size(pos2(panel.min.x, foot), vec2(WIDTH, LINE));
+                let id = ui.scope_id().with(("sysmon line", k));
+                ui.interact(row, id, Sense::hover()).on_hover_text(line.tip);
+            }
+        }
+        // Moved over the counter, the panel does not hide it.
+        if counter && crate::hud::fps_box(rect).intersects(panel) {
+            self.play_hud.edit_fps(&ui.painter_at(rect), rect);
+        }
     }
 }
 
+/// Where the lines begin.
+fn under_graph(panel: Rect) -> f32 {
+    panel.min.y + HEADER + GAP + GRAPH[1] + GAP
+}
+
 impl SysMon {
-    fn lines(&self) -> Vec<(&'static str, String)> {
+    fn lines(&self) -> Vec<Line> {
         sysmon::lines(self.monitor.shown(), self.memory)
     }
 
@@ -199,6 +237,7 @@ impl SysMon {
         header: Color32,
         times: impl Iterator<Item = f64>,
         fps: Option<f64>,
+        counter: bool,
     ) {
         let rgb = Color32::from_rgb;
         let edge = Stroke::new(1.0, rgb(80, 80, 90));
@@ -275,11 +314,14 @@ impl SysMon {
             return;
         }
         let x = panel.min.x + MARGIN;
-        let y = |line: usize| graph.max.y + GAP + (line + 1) as f32 * LINE - 3.0;
+        let y = |line: usize| under_graph(panel) + (line + 1) as f32 * LINE - 3.0;
         let shown = self.monitor.shown();
         let fps = shown.and_then(|c| c.fps);
         text(x, y(0), &ms(fps), white);
-        text(x + NAMES, y(0), &sysmon::said(fps, 0, "FPS"), white);
+        // Never in two places.
+        if !counter {
+            text(x + NAMES, y(0), &sysmon::said(fps, 0, "FPS"), white);
+        }
         let tps = sysmon::said(shown.and_then(|c| c.tps), 0, "TPS");
         text(
             panel.max.x - MARGIN - hud_text::advance(p, font, &tps),
@@ -287,9 +329,113 @@ impl SysMon {
             &tps,
             white,
         );
-        for (k, (name, value)) in self.lines().iter().enumerate() {
-            text(x, y(k + 1), name, rgb(150, 156, 168));
-            text(x + NAMES, y(k + 1), value, rgb(220, 220, 220));
+        for (k, line) in self.lines().iter().enumerate() {
+            text(x, y(k + 1), line.name, rgb(150, 156, 168));
+            text(x + NAMES, y(k + 1), &line.value, rgb(220, 220, 220));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(tag: &str) -> App {
+        let root = std::env::temp_dir().join(format!("fio-sysmon-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("maps")).unwrap();
+        let file = root.join("maps/m.json");
+        let map = r#"{"version": 5, "brushes": [], "things": [{"type": "playerstart", "pos": [0, 0, 0], "properties": {"type": "playerstart", "name": "p", "id": "p"}}]}"#;
+        std::fs::write(&file, map).unwrap();
+        let registry = fio_editor::default_registry(Some(&fio_sim::assets::default_project_root()));
+        let ed = fio_editor::Editor::open(&file, registry, crate::new_context()).unwrap();
+        crate::headless_app(ed, root)
+    }
+
+    /// Every text of a frame of the whole window.
+    fn texts(a: &mut App, ctx: &egui::Context) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            ..Default::default()
+        };
+        a.sync_scene();
+        let mut out = ctx.run_ui(input, |ui| a.draw_ui(ui));
+        out.textures_delta.clear();
+        a.sim_home();
+        fn read(s: &egui::Shape, to: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => to.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| read(s, to)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        out.shapes.iter().for_each(|s| read(&s.shape, &mut found));
+        found
+    }
+
+    /// `[by the 3D view's counter, in the panel]`: how often the FPS is said.
+    fn said(a: &mut App, ctx: &egui::Context) -> [usize; 2] {
+        let all = texts(a, ctx);
+        let n = |f: &dyn Fn(&str) -> bool| all.iter().filter(|t| f(t)).count();
+        [n(&|t| t.starts_with("FPS: ")), n(&|t| t.ends_with(" FPS"))]
+    }
+
+    #[test]
+    fn the_fps_is_said_in_one_place() {
+        let mut a = app("fps");
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+        a.egui_ctx = ctx.clone();
+        a.sysmon.expanded = true;
+        // (The first frame places the views.)
+        texts(&mut a, &ctx);
+        for playing in [false, true] {
+            if playing {
+                a.toggle_play();
+                assert!(a.playing());
+            }
+            for camera in [true, false] {
+                if playing {
+                    // Before Play's first tick is home there is no camera,
+                    // and then no counter.
+                    let cam = a.cam;
+                    a.play_cam = camera.then_some(cam);
+                }
+                let there = !playing || camera;
+                for (counter, panel) in [(false, true), (true, true), (true, false), (false, false)]
+                {
+                    a.play_hud.look.show_fps = counter;
+                    a.sysmon.on = panel;
+                    let by_counter = counter && there;
+                    let want = [by_counter, panel && !by_counter].map(usize::from);
+                    let what = format!(
+                        "play {playing}, camera {camera}, counter {counter}, panel {panel}"
+                    );
+                    assert_eq!(said(&mut a, &ctx), want, "{what}");
+                }
+            }
+        }
+        // `fps` in the console, the panel open.
+        a.play_cam = Some(a.cam);
+        a.sysmon.on = true;
+        assert_eq!(said(&mut a, &ctx), [0, 1]);
+        a.console_submit("fps");
+        assert_eq!(said(&mut a, &ctx), [1, 0]);
+    }
+
+    /// The panel moved over the counter: that is painted after it.
+    #[test]
+    fn the_panel_does_not_hide_the_counter() {
+        let mut a = app("over");
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+        a.egui_ctx = ctx.clone();
+        (a.sysmon.on, a.sysmon.expanded) = (true, true);
+        a.play_hud.look.show_fps = true;
+        a.sysmon.at = Some([1e5, 5.0]);
+        texts(&mut a, &ctx);
+        let all = texts(&mut a, &ctx);
+        let last = |s: &str| all.iter().rposition(|t| t.starts_with(s)).unwrap();
+        assert!(last("FPS: ") > last("Passes"), "{all:?}");
     }
 }

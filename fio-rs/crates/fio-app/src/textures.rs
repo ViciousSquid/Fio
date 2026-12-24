@@ -809,6 +809,12 @@ impl Textures {
         self.share();
     }
 
+    /// Bytes: what the map's textures take, and Advanced's material maps. The
+    /// one count of textures' memory, by the budget's places.
+    pub fn held(&self) -> [u64; 2] {
+        [self.places.held(), self.maps_use.0]
+    }
+
     /// How many there are, and how many are kept smaller than they are.
     pub fn how_many(&self) -> (usize, usize) {
         // (Less the white and the question mark.)

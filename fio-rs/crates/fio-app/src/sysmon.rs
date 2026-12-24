@@ -10,6 +10,7 @@
 //! frame.
 
 use crate::drawn::Drawn;
+use crate::gpu_memory::{Memory, Source};
 pub use crate::present_stats::REFRESH;
 
 /// `GRAPH_POINTS`.
@@ -64,44 +65,114 @@ pub struct Counts {
     pub tps: Option<f64>,
     /// What the frame recorded and the card drew of it.
     pub drawn: Drawn,
-    /// The rows of the World's stores.
+    pub world: World,
+    /// GPU memory, where somebody tells ([`Source`]).
+    pub memory: Option<Memory>,
+}
+
+/// What there is to draw, as the frame has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct World {
     pub brushes: usize,
+    /// All but the lights...
     pub things: usize,
-    /// Bytes of GPU memory in use and taken, where the driver's API says.
-    pub memory: Option<[u64; 2]>,
+    /// ... which are Lights and LightVolumes.
+    pub lights: usize,
+    /// Bytes: what Fio's textures take (`Textures::held`).
+    pub textures: u64,
 }
 
 impl Counts {
     /// How many of the brushes the main view did not draw, in a hundred.
     pub fn culled(&self) -> f64 {
-        let (all, drawn) = (self.brushes, self.drawn.brushes as usize);
+        let (all, drawn) = (self.world.brushes, self.drawn.brushes as usize);
         100.0 * all.saturating_sub(drawn) as f64 / all.max(1) as f64
     }
 }
 
-/// The lines under the first, as name and value; `memory`: there is a line
-/// for it (the driver's API says how much).
-pub fn lines(shown: Option<&Counts>, memory: bool) -> Vec<(&'static str, String)> {
-    let say = |of: &dyn Fn(&Counts) -> String| shown.map_or_else(|| "-".to_string(), of);
-    let mut lines = vec![
-        (
+/// A line under the first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub name: &'static str,
+    pub value: String,
+    /// What it says exactly, for whoever holds the mouse over it.
+    pub tip: &'static str,
+}
+
+const MB: f64 = 1024.0 * 1024.0;
+
+/// The lines under the first; `memory`: who tells of the GPU's.
+pub fn lines(shown: Option<&Counts>, memory: Source) -> Vec<Line> {
+    let line = |name, tip, of: &dyn Fn(&Counts) -> String| Line {
+        name,
+        value: shown.map_or_else(|| "-".to_string(), of),
+        tip,
+    };
+    let mb = |b: u64| format!("{:.0}", b as f64 / MB);
+    let told = |c: &Counts, more: &str| match c.memory {
+        None => "-".to_string(),
+        Some(Memory { used, taken: None }) => format!("{} MB{more}", mb(used)),
+        Some(Memory {
+            used,
+            taken: Some(taken),
+        }) => format!("{} / {} MB{more}", mb(used), mb(taken)),
+    };
+    vec![
+        line(
             "Brushes",
-            say(&|c| format!("{} / {}", c.drawn.brushes, c.brushes)),
+            "Brushes drawn in the view / all in the map.",
+            &|c| format!("{} / {}", c.drawn.brushes, c.world.brushes),
         ),
-        ("Culled", say(&|c| format!("{:.0}%", c.culled()))),
-        ("Tris", say(&|c| c.drawn.tris.to_string())),
-        ("Things", say(&|c| c.things.to_string())),
-        ("Passes", say(&|c| c.drawn.passes.to_string())),
-    ];
-    if memory {
-        let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
-        let of = |c: &Counts| {
-            c.memory
-                .map(|[a, b]| format!("{:.0} / {:.0} MB", mb(a), mb(b)))
-        };
-        lines.push(("GPU mem", say(&|c| of(c).unwrap_or("-".into()))));
-    }
-    lines
+        line("Culled", "Brushes not drawn, in a hundred.", &|c| {
+            format!("{:.0}%", c.culled())
+        }),
+        line("Tris", "Triangles given to the graphics card.", &|c| {
+            c.drawn.tris.to_string()
+        }),
+        line("Things", "Things in the map, without the lights.", &|c| {
+            c.world.things.to_string()
+        }),
+        line(
+            "Lights",
+            "Lights that are on and whose reach comes into the view / all lights in the map. \
+             Walls between are not looked at.",
+            &|c| format!("{} / {}", c.drawn.lights, c.world.lights),
+        ),
+        line(
+            "Shadows",
+            "Shadows in view: one for each light in view that has a shadow map and each object \
+             within its reach, and in Advanced one for each object the sun's shadow map draws.",
+            &|c| c.drawn.shadows.to_string(),
+        ),
+        line("Passes", "Render passes of the frame.", &|c| {
+            c.drawn.passes.to_string()
+        }),
+        match memory {
+            Source::Allocator => line(
+                "GPU mem",
+                "Used by Fio's buffers and textures / taken from the driver to hold them. \
+                 Fio's own count, not the driver's.",
+                &|c| told(c, ""),
+            ),
+            Source::Metal { shared: true } => line(
+                "GPU mem",
+                "All the graphics memory that Fio has, as Metal counts it. This card has none of \
+                 its own: it is part of the computer's memory, shared with everything else.",
+                &|c| told(c, " shared"),
+            ),
+            Source::Metal { shared: false } => line(
+                "GPU mem",
+                "All the graphics memory that Fio has, as Metal counts it.",
+                &|c| told(c, ""),
+            ),
+            Source::Textures => line(
+                "Textures",
+                "Graphics memory that textures take. Fio's own count, and of textures alone: \
+                 this driver does not tell how much is in use.",
+                &|c| format!("{} MB", mb(c.world.textures)),
+            ),
+        },
+    ]
 }
 
 /// The frame whose figures are on their way.
@@ -170,9 +241,9 @@ impl Monitor {
         self.asked.is_none() && self.last.is_none_or(|t| now - t >= REFRESH)
     }
 
-    /// The frame sent `now` is measured, if it is time; the World has so many
-    /// brushes and things as it shows it. Its name.
-    pub fn ask(&mut self, now: f64, [brushes, things]: [usize; 2]) -> Option<u64> {
+    /// The frame sent `now` is measured, if it is time; `world`: what there is
+    /// as it shows it. Its name.
+    pub fn ask(&mut self, now: f64, world: World) -> Option<u64> {
         if !self.due(now) {
             return None;
         }
@@ -182,8 +253,7 @@ impl Monitor {
             frame: self.frame,
             at: now,
             counts: Counts {
-                brushes,
-                things,
+                world,
                 ..Default::default()
             },
             presented: false,
@@ -212,7 +282,7 @@ impl Monitor {
     }
 
     /// The card has told of `frame`.
-    pub fn arrived(&mut self, frame: u64, drawn: Drawn, memory: Option<[u64; 2]>) {
+    pub fn arrived(&mut self, frame: u64, drawn: Drawn, memory: Option<Memory>) {
         let Some(a) = self.asked.take_if(|a| a.presented && a.frame == frame) else {
             return;
         };
@@ -281,46 +351,82 @@ mod tests {
     #[test]
     fn what_is_not_known_is_a_dash() {
         let mut c = Counts {
-            brushes: 200,
-            things: 3,
-            drawn: some(50),
+            world: World {
+                brushes: 200,
+                things: 3,
+                lights: 7,
+                textures: 5 << 20,
+            },
+            drawn: Drawn {
+                lights: 2,
+                shadows: 11,
+                ..some(50)
+            },
             ..Default::default()
         };
         let all = |c: Option<&Counts>, memory| {
             let lines = lines(c, memory);
-            let lines = lines.iter().map(|(n, v)| format!("{n} {v}"));
+            assert!(lines.iter().all(|l| l.tip.ends_with('.')));
+            let lines = lines.iter().map(|l| format!("{} {}", l.name, l.value));
             lines.collect::<Vec<_>>()
         };
         assert_eq!(
-            all(Some(&c), false),
+            all(Some(&c), Source::Allocator),
             [
                 "Brushes 50 / 200",
                 "Culled 75%",
                 "Tris 4",
                 "Things 3",
-                "Passes 2"
+                "Lights 2 / 7",
+                "Shadows 11",
+                "Passes 2",
+                "GPU mem -"
             ]
         );
         assert_eq!(
-            all(None, true),
+            all(None, Source::Allocator),
             [
                 "Brushes -",
                 "Culled -",
                 "Tris -",
                 "Things -",
+                "Lights -",
+                "Shadows -",
                 "Passes -",
                 "GPU mem -"
             ]
         );
         assert_eq!(Counts::default().culled(), 0.0);
-        c.memory = Some([10 << 20, 64 << 20]);
-        assert_eq!(all(Some(&c), true)[5], "GPU mem 10 / 64 MB");
-        assert!(height(lines(None, true).len() + 1) < 150.0 && height(0) < 50.0);
+        // Whoever tells of the memory, the line says no more than they do.
+        assert_eq!(all(Some(&c), Source::Textures)[7], "Textures 5 MB");
+        c.memory = Some(Memory {
+            used: 10 << 20,
+            taken: Some(64 << 20),
+        });
+        assert_eq!(all(Some(&c), Source::Allocator)[7], "GPU mem 10 / 64 MB");
+        c.memory = Some(Memory {
+            used: 312 << 20,
+            taken: None,
+        });
+        let metal = |shared| all(Some(&c), Source::Metal { shared })[7].clone();
+        assert_eq!(metal(true), "GPU mem 312 MB shared");
+        assert_eq!(metal(false), "GPU mem 312 MB");
+        // (Two lines more than when it was made this small.)
+        let high = height(lines(None, Source::Allocator).len() + 1);
+        assert!(high < 150.0 + 2.0 * LINE && height(0) < 50.0);
         assert_eq!(said(None, 1, "ms"), "- ms");
         assert_eq!(said(Some(1000.0 / 60.0), 1, "ms"), "16.7 ms");
     }
 
     const OF: Of = (1, false, false, 0);
+
+    fn of_two(brushes: usize, things: usize) -> World {
+        World {
+            brushes,
+            things,
+            ..Default::default()
+        }
+    }
 
     /// Frames 10 ms apart, the card two behind: a new set five times a
     /// second, each wholly of the frame that was asked about.
@@ -342,7 +448,7 @@ mod tests {
             if let Some(c) = m.shown() {
                 let of = c.fps.unwrap() as usize;
                 assert_eq!(
-                    (c.drawn.brushes, c.brushes, c.things),
+                    (c.drawn.brushes, c.world.brushes, c.world.things),
                     (of as u32, of, of + 7)
                 );
                 assert!(i - of < 24, "{i}: {of}");
@@ -350,7 +456,7 @@ mod tests {
                     sets.push(of);
                 }
             }
-            if let Some(frame) = m.ask(now, [i, i + 7]) {
+            if let Some(frame) = m.ask(now, of_two(i, i + 7)) {
                 assert!(on_way.is_none(), "one at a time");
                 on_way = Some((i, frame));
             }
@@ -370,18 +476,18 @@ mod tests {
         ] {
             let mut m = Monitor::default();
             m.of(OF);
-            let a = m.ask(0.0, [1, 1]).unwrap();
+            let a = m.ask(0.0, of_two(1, 1)).unwrap();
             m.presented(true, None, None);
             m.arrived(a, some(1), None);
             assert!(m.shown().is_some());
-            let late = m.ask(0.3, [1, 1]).unwrap();
+            let late = m.ask(0.3, of_two(1, 1)).unwrap();
             m.presented(true, None, None);
             m.of(OF);
             assert!(m.shown().is_some(), "the same still");
             m.of(of);
             assert!(m.shown().is_none());
             // Asked at once; the old frame's answer is not taken for it.
-            let b = m.ask(0.31, [2, 2]).unwrap();
+            let b = m.ask(0.31, of_two(2, 2)).unwrap();
             m.arrived(late, some(9), None);
             m.presented(true, None, None);
             m.arrived(late, some(9), None);
@@ -406,7 +512,7 @@ mod tests {
                 frames += 1;
                 assert!(frames < 20, "it rests");
                 m.painted();
-                if let Some(f) = m.ask(now, [5, 5]) {
+                if let Some(f) = m.ask(now, of_two(5, 5)) {
                     sent = Some((f, frames));
                     // (A view without its figures is drawn again.)
                     drew = true;
@@ -435,15 +541,15 @@ mod tests {
     fn a_frame_the_window_refused_has_no_figures() {
         let mut m = Monitor::default();
         m.of(OF);
-        let a = m.ask(0.0, [1, 1]).unwrap();
+        let a = m.ask(0.0, of_two(1, 1)).unwrap();
         assert!(m.refused() && !m.refused());
         m.arrived(a, some(1), None);
         assert!(m.shown().is_none());
         assert!((m.wait(0.05).unwrap() - 0.15).abs() < 1e-9, "tried again");
         // A card that never answers is asked again.
-        let b = m.ask(0.2, [1, 1]).unwrap();
+        let b = m.ask(0.2, of_two(1, 1)).unwrap();
         m.presented(true, None, None);
-        assert_eq!(m.ask(0.9, [1, 1]), None);
-        assert!(m.ask(1.3, [1, 1]).is_some_and(|c| c > b));
+        assert_eq!(m.ask(0.9, of_two(1, 1)), None);
+        assert!(m.ask(1.3, of_two(1, 1)).is_some_and(|c| c > b));
     }
 }

@@ -450,6 +450,14 @@ pub fn faces_touched(boxes: &[([f32; 3], [f32; 3])], l: [f64; 3], far: f64) -> [
     faces
 }
 
+/// Whether what is in `lo..hi` casts a shadow in the light of `l`: some of it
+/// is within the light's reach. (Its map is given more: a model within twice
+/// the reach, a brush by the ball about it.)
+fn casts(lo: [f32; 3], hi: [f32; 3], l: &ShadowLight) -> bool {
+    let gap = |a: usize| f64::from((lo[a] - l.pos[a]).max(l.pos[a] - hi[a]).max(0.0));
+    (0..3).map(|a| gap(a).powi(2)).sum::<f64>() < f64::from(l.far()).powi(2)
+}
+
 /// The view-projection of cube face `face` of a light at `l` with far
 /// plane `far`, in wgpu's clip space: Python's
 /// `perspective(90, 1, max(far * 0.002, 1), far) * lookAt(l, l + dir, up)`
@@ -854,6 +862,9 @@ pub struct Drawn {
     pub light: [u32; 4],
     pub size: u32,
     pub casters: Vec<(CasterKey, u64, [f32; 3], [f32; 3])>,
+    /// How many of them are in the light's reach, and so cast a shadow in it:
+    /// kept as they come and go, for the System Monitor.
+    pub shadows: u32,
 }
 
 impl Drawn {
@@ -863,7 +874,9 @@ impl Drawn {
         let mut now = Drawn::of(pools[0], l, size, &[]);
         for pool in pools {
             let keys = pool.in_reach(at, l.far() as f64);
-            now.casters.extend(Drawn::of(pool, l, size, &keys).casters);
+            let its = Drawn::of(pool, l, size, &keys);
+            now.casters.extend(its.casters);
+            now.shadows += its.shadows;
         }
         now
     }
@@ -885,6 +898,10 @@ impl Drawn {
             let held = self.casters.binary_search_by_key(&m.key, |c| c.0);
             let now = pool.entries.get(&m.key);
             let now = now.filter(|e| e.in_reach(at, l.far() as f64));
+            if let Ok(i) = held {
+                self.shadows -= u32::from(casts(self.casters[i].2, self.casters[i].3, l));
+            }
+            self.shadows += u32::from(now.is_some_and(|e| casts(e.lo, e.hi, l)));
             match (held, now) {
                 (Ok(i), Some(e)) if self.casters[i].1 != e.stamp => {
                     boxes.push((self.casters[i].2, self.casters[i].3));
@@ -906,10 +923,11 @@ impl Drawn {
     }
 
     pub fn of(pool: &CasterPool, l: &ShadowLight, size: u32, keys: &[CasterKey]) -> Drawn {
-        let casters = keys
+        let casters: Vec<_> = keys
             .iter()
             .filter_map(|k| pool.entries.get(k).map(|e| (*k, e.stamp, e.lo, e.hi)))
             .collect();
+        let shadows = casters.iter().filter(|c| casts(c.2, c.3, l)).count() as u32;
         Drawn {
             light: [
                 l.pos[0].to_bits(),
@@ -919,6 +937,7 @@ impl Drawn {
             ],
             size,
             casters,
+            shadows,
         }
     }
 
