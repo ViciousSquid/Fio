@@ -4,6 +4,7 @@
 //! small and out of focus. Under the HUD. Nothing is made or drawn while
 //! the glass is dry.
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::lens_water::MAX_DROPS;
 
 const SHADER: &str = r#"
@@ -219,7 +220,7 @@ impl Lens {
         data.extend(rows.iter().flatten());
         q.write_buffer(&self.drops, 0, bytemuck::cast_slice(&data));
         enc.copy_texture_to_texture(target.as_image_copy(), copy.as_image_copy(), size);
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("lens water"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -234,6 +235,6 @@ impl Lens {
         });
         pass.set_pipeline(&self.pipe);
         pass.set_bind_group(0, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }

@@ -12,6 +12,7 @@
 //! the sun or the frame changes, which is the same depth. Idle frames draw
 //! nothing.
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::hd::SunFrame;
 use fio_app::shadow_maps::{CasterPool, Moved};
 
@@ -289,7 +290,7 @@ impl SunMap {
         self.version += 1;
         self.queue
             .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -309,7 +310,7 @@ impl SunMap {
         pass.set_vertex_buffer(0, pool_buf.slice(..));
         pass.set_pipeline(&self.brush_pipe);
         // (Every caster; the spans none has are triangles of no size.)
-        pass.draw(0..pool.data.len() as u32, 0..1);
+        pass.draw_list(0..pool.data.len() as u32, 0..1);
         true
     }
 

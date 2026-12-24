@@ -13,6 +13,7 @@
 //! projectiles (blended billboards), each list uploaded only when the
 //! simulation changed it.
 
+use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
 
 pub struct Sprites {
@@ -297,7 +298,7 @@ impl ScenePass for Sprites {
         if !rows.is_empty() {
             pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(0..4, rows);
+            pass.draw_strip(0..4, rows);
         }
         if self.mark_vertices > 0 {
             pass.set_pipeline(if view.hd {
@@ -306,7 +307,7 @@ impl ScenePass for Sprites {
                 &self.mark_classic
             });
             pass.set_vertex_buffer(0, self.mark_buf.slice(..));
-            pass.draw(0..self.mark_vertices, 0..1);
+            pass.draw_list(0..self.mark_vertices, 0..1);
         }
         if self.play_count > 0 {
             pass.set_vertex_buffer(0, self.play_buf.slice(..));
@@ -316,11 +317,11 @@ impl ScenePass for Sprites {
                 } else {
                     &self.add_classic
                 });
-                pass.draw(0..4, 0..self.rockets);
+                pass.draw_strip(0..4, 0..self.rockets);
             }
             if self.play_count > self.rockets {
                 pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
-                pass.draw(0..4, self.rockets..self.play_count);
+                pass.draw_strip(0..4, self.rockets..self.play_count);
             }
         }
     }

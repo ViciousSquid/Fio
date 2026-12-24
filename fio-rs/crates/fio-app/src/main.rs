@@ -72,6 +72,8 @@ mod files_ui;
 mod focus_ui;
 mod forms_ui;
 #[cfg(test)]
+mod figures_tests;
+#[cfg(test)]
 mod frame_rate_tests;
 #[cfg(test)]
 mod game_code_tests;
@@ -82,6 +84,7 @@ mod game_input_tests;
 mod game_saves;
 #[cfg(test)]
 mod game_saves_tests;
+mod frame_figures;
 mod gfx;
 mod gui_editor_canvas;
 mod gui_editor_form;
@@ -1461,7 +1464,7 @@ impl App {
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
-            self.sysmon.ask_renderer(&g, &cam);
+            self.ask_figures(&mut g);
             let frame = render_thread::FrameJob {
                 views,
                 sizes: std::mem::take(&mut self.view_sizes),
@@ -1545,10 +1548,10 @@ impl App {
                 }
             }
             if let Some(g) = &self.gfx {
-                let w = g.view_work;
+                let (w, drawn) = (g.view_work, g.figures.picture(0));
                 println!(
-                    "fio-app: last 3D view: {} render passes, {} colour copies, {} depth copies, {} hooks",
-                    w.passes, w.colour_copies, w.depth_copies, w.hooks
+                    "fio-app: last 3D view: {} render passes, {} draws, {} colour copies, {} depth copies, {} hooks",
+                    drawn.passes, drawn.draws, w.colour_copies, w.depth_copies, w.hooks
                 );
             }
             println!("fio-app: rendered {} frames, exiting", self.frames);
@@ -1558,6 +1561,7 @@ impl App {
         if self.audit_frame(el, now) {
             return;
         }
+        let sysmon_wait = self.sysmon_wait();
         let again = self.playing()
             || self.links_travel().is_some()
             || self.looking()
@@ -1583,6 +1587,7 @@ impl App {
             || self.opts.max_frames.is_some()
             || self.ui.flying
             || panels_wait.is_zero()
+            || sysmon_wait.is_zero()
             || full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
@@ -1590,12 +1595,13 @@ impl App {
         if again {
             window.request_redraw();
         } else {
+            self.tools.rest = true;
             // What to wake for (`new_events`), rather than draw every display
             // refresh: the UI's own time (a console toast about to fade).
             let ui = full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
-                .map(|v| v.repaint_delay.min(panels_wait))
+                .map(|v| v.repaint_delay.min(panels_wait).min(sysmon_wait))
                 .filter(|d| *d < std::time::Duration::from_secs(3600));
             if let Some(next) = ui {
                 el.set_control_flow(ControlFlow::WaitUntil(now + next));
@@ -1667,6 +1673,7 @@ impl ApplicationHandler for App {
         gfx.marks.show_links = self.ui.settings.prefs.show_connections;
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
+        self.sysmon.memory = gfx.device.generate_allocator_report().is_some();
         self.view_ids = gfx.view_ids();
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(

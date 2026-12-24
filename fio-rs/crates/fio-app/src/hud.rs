@@ -764,7 +764,7 @@ pub(crate) struct PlayHud {
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
     /// Frames shown in the last second (`PresentStats::fps`).
-    pub(crate) fps: f64,
+    pub(crate) fps: Option<f64>,
     /// `_level_complete_btn_rect`, for the click.
     pub(crate) level_button: Option<Rect>,
     /// The Play view's middle (where the taken mouse is).
@@ -793,7 +793,7 @@ impl Default for PlayHud {
             messages: Messages::default(),
             images: Default::default(),
             pick_label: None,
-            fps: 0.0,
+            fps: None,
             level_button: None,
             view_centre: None,
         }
@@ -1115,7 +1115,7 @@ impl PlayHud {
             painter,
             x + 5.0,
             rect.top() + 20.0,
-            &format!("FPS: {:.0}", self.fps),
+            &self.fps.map_or("FPS: -".into(), |n| format!("FPS: {n:.0}")),
             Font::pt(Face::Ui, 10.0),
             Color32::WHITE,
         );

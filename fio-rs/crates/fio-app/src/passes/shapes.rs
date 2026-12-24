@@ -13,6 +13,7 @@
 //! Buffers are written only when a brush they hold, the selection or the
 //! view's filters changed.
 
+use fio_app::drawn::{self, Draw as _};
 use fio_app::brush_shapes::{clip_uv, Display, Kind, GRAVITY_COLOUR, TRIGGER_COLOUR};
 use fio_world::ObjectRef;
 
@@ -101,7 +102,16 @@ impl Verts {
         if let (Some(b), true) = (&self.buf, self.count > 0) {
             pass.set_pipeline(pipe);
             pass.set_vertex_buffer(0, b.slice(..));
-            pass.draw(0..self.count, 0..1);
+            pass.draw_list(0..self.count, 0..1);
+        }
+    }
+
+    /// The same of lines.
+    fn draw_lines(&self, pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline) {
+        if let (Some(b), true) = (&self.buf, self.count > 0) {
+            pass.set_pipeline(pipe);
+            pass.set_vertex_buffer(0, b.slice(..));
+            pass.draw_lines(0..self.count, 0..1);
         }
     }
 }
@@ -121,6 +131,8 @@ pub struct Tools {
     clips: Verts,
     /// The clip brushes' boxes: whether the eye is in one.
     boxes: Vec<([f32; 3], [f32; 3])>,
+    /// How many trigger and gravity brushes there are.
+    others: usize,
     /// The clip texture's id and the opacity (group 3).
     own: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -208,6 +220,7 @@ impl Tools {
             edges: Verts::default(),
             clips: Verts::default(),
             boxes: Vec::new(),
+            others: 0,
             own,
             bind,
             own_seen: None,
@@ -251,12 +264,14 @@ impl ScenePass for Tools {
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.boxes.clear();
+            self.others = 0;
             let (mut faces, mut edges, mut clips) = (Vec::new(), Vec::new(), Vec::new());
             for r in s.scene.tools.shapes.rows.values() {
                 let o = ObjectRef::Brush(r.handle);
                 if s.scene.filtered.contains(&o) {
                     continue;
                 }
+                self.others += usize::from(r.kind != Kind::Clip);
                 let picked = s.scene.is_selected(&o);
                 let vert = |v: &[f32; 6], c: [f32; 3], lit: f32, uv: [f32; 2]| -> Vert {
                     [
@@ -325,9 +340,11 @@ impl ScenePass for Tools {
         let hd = usize::from(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
         if stage == Stage::Blended {
+            drawn::brushes(self.others);
             self.faces.draw(pass, &self.volumes[hd]);
-            self.edges.draw(pass, &self.lines[hd]);
+            self.edges.draw_lines(pass, &self.lines[hd]);
         } else {
+            drawn::brushes(self.boxes.len());
             let e = view.cam.pos;
             let inside = self
                 .boxes
@@ -345,6 +362,8 @@ pub struct Wire {
     /// itself (`Features::POLYGON_MODE_LINE`); else the edges stand in.
     lines: bool,
     edges: Verts,
+    /// How many brushes those are of.
+    brushes: usize,
     seen: Option<Seen>,
     version: u64,
 }
@@ -381,6 +400,7 @@ impl Wire {
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
             edges: Verts::default(),
+            brushes: 0,
             seen: None,
             version: 0,
         }
@@ -415,11 +435,13 @@ impl ScenePass for Wire {
         self.seen = Some(key);
         self.version += 1;
         let mut data: Vec<Vert> = Vec::new();
+        self.brushes = 0;
         for r in s.scene.edges.rows.values() {
             let o = ObjectRef::Brush(r.handle);
             if s.scene.filtered.contains(&o) {
                 continue;
             }
+            self.brushes += 1;
             // A selected brush in its colour, the rest by distance.
             let own = f32::from(u8::from(s.scene.is_selected(&o)));
             let [r0, g0, b0] = SELECTED;
@@ -443,8 +465,12 @@ impl ScenePass for Wire {
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let [distance, white] = &self.pipes[usize::from(view.hd)];
         match view.display {
-            Display::Wireframe => self.edges.draw(pass, distance),
-            Display::Overlay if !self.lines => self.edges.draw(pass, white),
+            Display::Wireframe => {
+                drawn::brushes(self.brushes);
+                self.edges.draw_lines(pass, distance);
+            }
+            // (The same brushes again.)
+            Display::Overlay if !self.lines => self.edges.draw_lines(pass, white),
             _ => {}
         }
     }

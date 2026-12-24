@@ -14,6 +14,7 @@
 //! opacity (`sky_blend._sky_blend_on`). Advanced writes the display colour
 //! as the scene light the tone curve brings back (`hdr.classic_source`).
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use std::collections::HashMap;
 
 use super::{Build, ScenePass, SkyShare, Stage, Sync, View};
@@ -297,7 +298,7 @@ impl Sky {
                 array_layer_count: Some(1),
                 ..Default::default()
             });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: Some("sky cube face"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -312,7 +313,7 @@ impl Sky {
             });
             pass.set_pipeline(&self.face_pipe);
             pass.set_bind_group(0, &bind, &[]);
-            pass.draw(0..3, face..face + 1);
+            pass.draw_list(0..3, face..face + 1);
         }
         queue.submit([enc.finish()]);
         let cube = cube.create_view(&wgpu::TextureViewDescriptor {
@@ -434,7 +435,7 @@ impl ScenePass for Sky {
             a: o,
         });
         pass.set_bind_group(3, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

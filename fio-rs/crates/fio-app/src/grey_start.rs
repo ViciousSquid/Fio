@@ -4,6 +4,7 @@
 //! into a picture, and one pass puts that on the window in greys; nothing is
 //! made for it, or drawn, once the colour is in.
 
+use crate::drawn::{Begin as _, Draw as _};
 use std::time::{Duration, Instant};
 
 /// How long it stays grey, and how long the colour takes to come in.
@@ -236,7 +237,7 @@ impl GreyPass {
             .flat_map(|v| v.to_le_bytes())
             .collect();
         q.write_buffer(&self.ubuf, 0, &bytes);
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("grey start"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: to,
@@ -251,7 +252,7 @@ impl GreyPass {
         });
         pass.set_pipeline(&self.pipe);
         pass.set_bind_group(0, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

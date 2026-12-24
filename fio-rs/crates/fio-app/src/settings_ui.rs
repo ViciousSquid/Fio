@@ -328,7 +328,8 @@ impl App {
                 self.split.read_turn(&text);
                 let sysmon = SysMon::from_ini(&text);
                 if sysmon.on != sysmon_was {
-                    self.sysmon = sysmon;
+                    let was = std::mem::replace(&mut self.sysmon, sysmon);
+                    self.sysmon.memory = was.memory;
                 }
             }
             Err(e) => self.ui.status = format!("Settings not saved: {e}"),

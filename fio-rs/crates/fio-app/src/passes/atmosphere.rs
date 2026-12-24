@@ -8,6 +8,7 @@
 //! The clouds drift in Play and stand still in the editor, so that an idle
 //! view stays idle.
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::atmosphere::{Atmosphere, CLOUD_HEIGHT, CLOUD_SIZE, SUN_DISC};
 
 use super::{Build, ScenePass, Stage, Sync, View};
@@ -275,7 +276,7 @@ impl ScenePass for Atmo {
         }
         pass.set_pipeline(&self.pipe);
         pass.set_bind_group(3, &self.bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 
@@ -483,7 +484,7 @@ fn full(
     pipe: &wgpu::RenderPipeline,
     bind: &wgpu::BindGroup,
 ) {
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+    let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
         label: Some("environment map"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: to,
@@ -498,7 +499,7 @@ fn full(
     });
     pass.set_pipeline(pipe);
     pass.set_bind_group(0, bind, &[]);
-    pass.draw(0..3, 0..1);
+    pass.draw_list(0..3, 0..1);
 }
 
 const FULL_VS: &str = r#"

@@ -3,6 +3,7 @@
 //! selected brushes' outlines, light volumes). Uploaded when they change;
 //! nothing while there are none.
 
+use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
 use fio_app::view_marks::Line3;
 
@@ -216,18 +217,18 @@ impl ScenePass for Aids {
         pass.set_bind_group(3, &self.bind, &[]);
         if self.grid_at[0] > 0.0 {
             pass.set_pipeline(&self.grid[hd]);
-            pass.draw(0..6, 0..1);
+            pass.draw_list(0..6, 0..1);
         }
         if self.corners > 0 {
             pass.set_pipeline(&self.face[hd]);
             pass.set_vertex_buffer(0, self.faces.slice(..));
-            pass.draw(0..self.corners, 0..1);
+            pass.draw_list(0..self.corners, 0..1);
         }
         pass.set_vertex_buffer(0, self.lines.slice(..));
         for (pipe, rows) in [(&self.line, 0..hidden), (&self.over, hidden..hidden + over)] {
             if !rows.is_empty() {
                 pass.set_pipeline(&pipe[hd]);
-                pass.draw(0..9, rows);
+                pass.draw_list(0..9, rows);
             }
         }
     }

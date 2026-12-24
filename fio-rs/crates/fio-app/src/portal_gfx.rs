@@ -40,6 +40,7 @@
 //! The shader is appended to the 3D view's prelude: `u` (group 0) is the
 //! view's, group 3 holds the portal's uniform (dynamic offset) and its view.
 
+use fio_app::drawn::Draw as _;
 use fio_app::portal_views::{PortalRow, View, SHIMMER_FEATHER, SHIMMER_RIM};
 
 pub const PORTAL_WGSL: &str = r#"
@@ -461,7 +462,7 @@ impl PortalPass {
                 a: d.fade,
             });
             pass.set_bind_group(3, &d.bind, &[d.offset]);
-            pass.draw(0..if d.straddle { 3 } else { 6 }, 0..1);
+            pass.draw_list(0..if d.straddle { 3 } else { 6 }, 0..1);
         }
     }
 
@@ -470,7 +471,7 @@ impl PortalPass {
         for d in self.drawn.iter().filter(|d| d.shimmer) {
             pass.set_pipeline(&self.shimmer[hd as usize]);
             pass.set_bind_group(3, &d.bind, &[d.offset]);
-            pass.draw(0..6, 0..1);
+            pass.draw_list(0..6, 0..1);
         }
     }
 

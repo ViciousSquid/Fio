@@ -28,6 +28,7 @@
 //! smooth one is reflected by the resolve as Python's surface programs
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
+use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -360,7 +361,7 @@ impl Models {
                     bound = Some(p);
                 }
                 for n in &near.ranges[ranges.clone()] {
-                    pass.draw(range.clone(), n.clone());
+                    pass.draw_list(range.clone(), n.clone());
                 }
             }
         }
@@ -602,7 +603,7 @@ impl ScenePass for Models {
                 continue;
             };
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(run.opaque.clone(), run.instances.clone());
+            pass.draw_list(run.opaque.clone(), run.instances.clone());
         }
     }
 
