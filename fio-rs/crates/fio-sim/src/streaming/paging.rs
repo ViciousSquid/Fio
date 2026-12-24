@@ -83,6 +83,8 @@ const TELEPORT: f64 = 12_000.0;
 /// Objects looked at to be taken out a tick: the world empties over the
 /// first seconds of Play, not in one long tick.
 const OUT_PER_TICK: usize = 512;
+/// Objects whose strings are read a tick when `names` is gathered again.
+const NAMED_PER_TICK: usize = 2048;
 /// Objects asked for in one request.
 const ASK: usize = 1024;
 
@@ -144,6 +146,10 @@ pub(crate) struct Paging {
     /// The World has been edited from outside: `names` is gathered again
     /// before anything more goes.
     stale: bool,
+    /// That, some objects a tick: the names so far, how many objects have
+    /// been read, and the World's epoch, in which their rows stay theirs.
+    /// (What the simulation writes meanwhile it might write after, too.)
+    gathering: Option<(Names, usize, u64)>,
     /// Objects someone outside the simulation holds (the editor's
     /// selection), and names it has used: they stay.
     held: FastSet<ObjectRef>,
@@ -428,6 +434,7 @@ impl Paging {
             map: options.map.clone(),
             names: Names::default(),
             stale: false,
+            gathering: None,
             held: FastSet::default(),
             kept: Vec::new(),
             lights_stay: false,
@@ -454,30 +461,39 @@ impl Paging {
         };
         p.near = cells.deactivation_radius.max(0.0) + AHEAD;
         p.far = p.near + SLACK;
-        p.gather_names(world, root);
+        p.gather_names(world, root, usize::MAX);
         p.look(cells, players);
         p.queue_all(cells);
         Ok(p)
     }
 
-    /// Everything the map's strings may mean, with the whole World here.
-    fn gather_names(&mut self, world: &World, root: &Path) {
+    /// Everything the map's strings may mean, with the whole World here:
+    /// the strings of the next `most` objects. Whether that was all of them.
+    fn gather_names(&mut self, world: &World, root: &Path, most: usize) -> bool {
         fio_prof::scope!("paging names");
-        let mut names = Names::default();
-        // What any record says, but a thing's own name, id and kind. A
-        // brush that may go names nothing.
-        let mut found = Vec::new();
-        for v in world.level_values() {
-            strings(v, &mut found);
-        }
-        // Read on every core, a run of rows at a time.
-        const RUN: usize = 2048;
-        let (nt, nb) = (world.things.len(), world.brushes.len());
-        let runs = |n: usize| n.div_ceil(RUN);
-        let read = fio_par::map_range(runs(nt) + runs(nb), 2, |i| {
+        let begun = self.gathering.take().filter(|g| g.2 == world.epoch);
+        let (mut names, from, epoch) = begun.unwrap_or_else(|| {
+            let mut names = Names::default();
+            // What any record says, but a thing's own name, id and kind. A
+            // brush that may go names nothing.
             let mut found = Vec::new();
-            if let Some(i) = i.checked_sub(runs(nt)) {
-                for rec in &world.brushes.records[i * RUN..nb.min((i + 1) * RUN)] {
+            for v in world.level_values() {
+                strings(v, &mut found);
+            }
+            found.into_iter().for_each(|s| names.add(s));
+            (names, 0, world.epoch)
+        });
+        // Read on every core, a run of objects at a time: the things, then
+        // the brushes.
+        const RUN: usize = 512;
+        let (nt, nb) = (world.things.len(), world.brushes.len());
+        let to = from.saturating_add(most).min(nt + nb);
+        let read = fio_par::map_range((to - from).div_ceil(RUN), 2, |i| {
+            let mut found = Vec::new();
+            let first = from + i * RUN;
+            for o in first..to.min(first + RUN) {
+                if let Some(r) = o.checked_sub(nt) {
+                    let rec = &world.brushes.records[r];
                     if plain_brush(rec) {
                         continue;
                     }
@@ -486,15 +502,13 @@ impl Paging {
                             strings(v, &mut found);
                         }
                     }
-                }
-            } else {
-                for r in i * RUN..nt.min((i + 1) * RUN) {
-                    for (k, v) in world.things.props[r].iter() {
+                } else {
+                    for (k, v) in world.things.props[o].iter() {
                         if !matches!(k.as_str(), "name" | "id" | "type") {
                             strings(v, &mut found);
                         }
                     }
-                    let io = world.things.io[r].iter();
+                    let io = world.things.io[o].iter();
                     io.for_each(|v| strings(v, &mut found));
                 }
             }
@@ -502,16 +516,18 @@ impl Paging {
             found.dedup();
             found
         });
-        found.extend(read.into_iter().flatten());
-        found.sort_unstable();
-        found.dedup();
-        found.into_iter().for_each(|s| names.add(s));
+        read.into_iter().flatten().for_each(|s| names.add(s));
+        if to < nt + nb {
+            self.gathering = Some((names, to, epoch));
+            return false;
+        }
         add_cutscenes(&mut names, root);
         let sky = |r: usize| world.things.props[r].contains_key(crate::sky_cycle::PROPERTY);
         self.lights_stay = (0..world.things.len()).any(sky);
         self.kept.iter().for_each(|k| names.add(k));
         self.names = names;
         self.stale = false;
+        true
     }
 
     /// Queue every object no wanted cell holds, a cell's objects together
@@ -788,6 +804,7 @@ impl Paging {
     /// simulation, all of it here.
     pub fn edited(&mut self) {
         self.stale = true;
+        self.gathering = None;
     }
 
     /// The streaming has parked `o`, wherever it went.
@@ -882,7 +899,9 @@ impl Paging {
             if world.away() > 0 {
                 return; // the next change from outside brings them back
             }
-            self.gather_names(world, root);
+            if !self.gather_names(world, root, NAMED_PER_TICK) {
+                return;
+            }
         }
         fio_prof::scope!("page out");
         let mut batch = Vec::new();

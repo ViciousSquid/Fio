@@ -750,7 +750,7 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
         put: Some(put),
         ..Default::default()
     };
-    let mut rest = |a: &mut Play, b: &mut Play, at: &str| {
+    let rest = |a: &mut Play, b: &mut Play, at: &str| {
         for t in 0..400 {
             a.step(&Step::default());
             b.step(&Step::default());
@@ -762,7 +762,7 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
         }
         panic!("{at}: never settled");
     };
-    let mut put = |a: &mut Play, b: &mut Play, at: &str, step: &Step, waits: bool| {
+    let put = |a: &mut Play, b: &mut Play, at: &str, step: &Step, waits: bool| {
         let (was, x) = (b.counts(), a.session.players.body.pos.x);
         // (A trigger looks who is in it a few times a second.)
         for _ in 0..30 {
@@ -783,7 +783,7 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
         );
         rest(a, b, at);
     };
-    let mut at_first = |a: &mut Play, b: &mut Play| {
+    let at_first = |a: &mut Play, b: &mut Play| {
         for _ in 0..60 {
             a.step(&Step::default());
             b.step(&Step::default());
