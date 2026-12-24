@@ -501,6 +501,24 @@ DATA_LAYOUT.md, "Bodies at rest".
 
 Not measured: whole-program memory, file loading, and anything drawn.
 
+### Streaming flags in columns (2026-12-24)
+
+Who is parked, hidden by streaming and in which tier is in typed columns, no
+longer keys in every object's record (`5d52a81a`). The state is the same after
+every tick in six scenes, with 1 and 4 workers, in memory and from the disk
+(`fio-diff/tests/monster_scale.rs`: `TRACE`, `DUMP`; one drawn x is `-0.0` for
+`0.0`). Medians of 7 runs, ms a tick, 1 worker, cloud container, before → now:
+
+| | Mean | p99 | Worst |
+|---|---|---|---|
+| Office map | 3.09 → 2.01 | 28.9 → 7.3 | 76.8 → 10.9 |
+| Office map, far cells on the disk | 3.28 → 2.93 | 32.6 → 12.5 | 105.8 → 26.9 |
+| `spread` | 0.117 → 0.108 | 0.505 → 0.259 | 0.85 → 0.43 |
+| `spread`, on the disk | 0.172 → 0.178 | 0.761 → 0.522 | 1.21 → 0.94 |
+
+The office scene's worst ticks are teleports: the player falls out of the map
+and starts again. An ordinary cell crossing there went from 6.99 to 3.07.
+
 ### 800 monsters (2026-12-24)
 
 `crates/fio-diff/tests/monster_scale.rs`: 800 monsters in six scenes, a whole
