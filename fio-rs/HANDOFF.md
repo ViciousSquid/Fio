@@ -1,6 +1,7 @@
 # Handoff: Fio 4.0 Rust rewrite
 
-Last updated 2026-12-21. Start a new session here. The other docs hold the
+Last updated 2026-12-24. **The code is frozen** (owner, 2026-12-24): change
+none of it unless the owner asks. Start a new session here. The other docs hold the
 detail:
 
 * `ARCHITECTURE.md`: crate layout and design rules.
@@ -10,6 +11,10 @@ detail:
   tested (newest at the end).
 * `THREADING.md`: the multithreading audit, F5 (Play start) costs, and the
   caches.
+* `DATA_LAYOUT.md`: what each table holds and why it is shaped so, every loop
+  that remains with its cost and reason, and what was looked at and turned down.
+* `PERFORMANCE.md`: what was measured, where and how.
+* `GRAPHICS.md`: the renderers.
 
 * Say "world", not "level", in anything a person reads; stored names stay
   (`levelchanger`, `ChangeLevel`).
@@ -35,7 +40,21 @@ Fio 4.0 is the Rust program under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 * **Rust improvements are pre-approved** (2026-12-21): "Python will
   eventually be totally deprecated so any Rust optimisations I will
   approve." Record each deviation in PARITY.md (and STATUS.md) as Rust-only.
-* **Do not run CI yet.** Every commit subject ends with `[skip ci]`.
+* **Do less work, rather than the same work faster**, and **no reaching back**
+  (2026-12-24, engine-wide): what a tick or a frame needs is in dense tables,
+  written once when the thing changes; nothing goes over what has not changed to
+  find out whether there is something to do. ARCHITECTURE.md has the rule.
+  `fio-sim/tests/no_reaching_back.rs` counts the tick; a loop that has to stay
+  is listed in DATA_LAYOUT.md with its cost.
+* **No two objects share a UUID**, ever; a terrain and its paint, and a
+  cutscene's list of actors, are the only things that carry another's.
+* **Shadows never go off by themselves**, on any machine. Fio recognises the
+  machine it is on; what it chooses can be overruled on the Advanced tab.
+* **Checks:** `[skip ci]` on a commit that is one of several to come, not on
+  the last. rust-workspace.yml tests on Linux and Windows, and on the owner's Mac when run by hand
+  with `own_mac` (never for a pull request); FULL BUILD ALL PLATFORMS makes the
+  packages. Windows draws by Direct3D: a WGSL function with a result has to end
+  in a `return` for its compiler, not in a `discard` or a `switch`.
 * **Never load something and throw the result away to load it again.**
   Cache and reuse instead (see the model cache, placed-mesh cache and the
   editor-kept collision grid in THREADING.md).
