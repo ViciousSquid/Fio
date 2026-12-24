@@ -9,15 +9,18 @@
 //!
 //! Parking writes to no record ([`World::park_brushes`]), so what is saved,
 //! exported, copied and undone is the map whether its objects are parked or
-//! not, and nothing is taken out of the world the editor holds.
+//! not, and nothing is taken out of the world the editor holds. What is
+//! selected stays drawn wherever it is dragged ([`EditorStream::select`]).
 //!
 //! A map with no `BigWorldSettings` has none of it: a compare a frame.
 
 use fio_geometry::Solver;
+use fio_world::fasthash::FastSet;
 use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
-use fio_world::{Handle, World};
+use fio_world::store::Parked;
+use fio_world::{Handle, ObjectRef, World};
 
-use super::{switch_row, Config, Streaming};
+use super::{switch_row, switch_rows, Config, Streaming};
 use crate::writes::WriteLog;
 
 /// What an edit may change of where an object is filed: parking is not one.
@@ -31,11 +34,15 @@ pub struct EditorStream {
     /// The world, its epoch and whether streaming is switched off for it,
     /// when the switch entity was last looked for.
     looked: Option<(u64, u64, bool)>,
-    /// The switch entity, and its revision when `config` was read.
-    switch: Option<(Handle, u32)>,
+    /// The switch entities, and their revisions when `config` was read.
+    switches: Vec<(Handle, u32)>,
     /// The map's streaming, when it has one and it is enabled.
     config: Option<Config>,
     run: Option<Run>,
+    /// What is selected, in the world of this [`World::identity`].
+    selected: (u64, Vec<ObjectRef>),
+    /// Those of it that were drawn when they were selected: they stay so.
+    held: FastSet<ObjectRef>,
 }
 
 /// While it streams.
@@ -77,6 +84,41 @@ impl EditorStream {
         self.run.as_ref().map(|r| &r.streaming)
     }
 
+    /// What is selected now. An object that is drawn when it is selected is
+    /// drawn until it no longer is, however far it is dragged.
+    pub fn select(&mut self, world: &mut World, selected: &[ObjectRef]) {
+        let id = world.identity();
+        if self.selected.0 == id && self.selected.1 == selected {
+            return;
+        }
+        let was = std::mem::take(&mut self.held);
+        let was = if self.selected.0 == id {
+            was
+        } else {
+            FastSet::default()
+        };
+        self.selected = (id, selected.to_vec());
+        let held = selected
+            .iter()
+            .filter(|o| was.contains(o) || !is_parked(world, **o));
+        self.held = held.copied().collect();
+        if let Some(run) = self.run.as_ref().filter(|r| r.world == id) {
+            for o in was.difference(&self.held) {
+                run.streaming.park_as_filed(world, *o);
+            }
+        }
+    }
+
+    /// What is held is live, wherever the streaming has just put it.
+    fn hold(&self, world: &mut World) {
+        for &o in &self.held {
+            match o {
+                ObjectRef::Brush(h) => world.park_brushes(world.brushes.row(h), false),
+                ObjectRef::Thing(h) => world.park_things(world.things.row(h), Parked::No),
+            }
+        }
+    }
+
     /// A frame of the editor, its camera at `eye`: what was edited is filed,
     /// and what the camera nears or leaves switched on or off. Returns
     /// whether anything was.
@@ -90,6 +132,9 @@ impl EditorStream {
         if self.run.as_ref().is_some_and(same) {
             let run = self.run.as_mut().expect("looked at above");
             if let Some(changed) = run.frame(world, solver, at) {
+                if changed {
+                    self.hold(world);
+                }
                 return changed;
             }
         }
@@ -104,6 +149,7 @@ impl EditorStream {
             things: world.subscribe_things(WATCH),
             log: WriteLog::default(),
         });
+        self.hold(world);
         true
     }
 
@@ -135,24 +181,42 @@ impl EditorStream {
     /// whatever was chosen before.
     fn look(&mut self, world: &World) {
         let now = (world.identity(), world.epoch, world.streaming_off);
-        let revised = |(h, revision): (Handle, u32)| {
+        let revised = |&(h, revision): &(Handle, u32)| {
             let row = world.things.row(h);
             row.is_none_or(|r| world.things.revision[r] != revision)
         };
-        if self.looked == Some(now) && !self.switch.is_some_and(revised) {
+        if self.looked == Some(now) && !self.switches.iter().any(revised) {
             return;
         }
         let another = self.looked.is_none_or(|l| l.0 != now.0);
         self.looked = Some(now);
-        let had = self.switch.is_some() && !another;
-        let row = switch_row(world);
-        self.switch = row.map(|r| (world.things.handle(r), world.things.revision[r]));
-        self.config = row
+        let had = !self.switches.is_empty() && !another;
+        // The chosen one, and those before it that are switched off: what
+        // comes after them says nothing while these stay as they are.
+        let chosen = switch_row(world);
+        self.switches.clear();
+        if let Some(chosen) = chosen {
+            let off = |r: usize| !Config::from_props(&world.things.props[r]).enabled;
+            // (All of them when none is on: any may be the next.)
+            let last = if off(chosen) { usize::MAX } else { chosen };
+            for r in switch_rows(world, last) {
+                let seen = (world.things.handle(r), world.things.revision[r]);
+                self.switches.push(seen);
+            }
+        }
+        self.config = chosen
             .map(|r| Config::from_props(&world.things.props[r]))
             .filter(|c| c.enabled && !world.streaming_off);
         if !had {
             self.whole = false;
         }
+    }
+}
+
+fn is_parked(world: &World, o: ObjectRef) -> bool {
+    match o {
+        ObjectRef::Brush(h) => (world.brushes.row(h)).is_some_and(|r| world.brushes.is_parked(r)),
+        ObjectRef::Thing(h) => (world.things.row(h)).is_some_and(|r| world.things.is_parked(r)),
     }
 }
 
@@ -327,5 +391,52 @@ mod tests {
         other.set_thing_property(switch, "enabled", Value::Bool(false));
         s.frame(&mut other, &solver, [0.0; 3]);
         assert!(!s.available() && !other.brushes.is_parked(23));
+        // A second one that is on, switched off, and on again.
+        let on = SWITCH.replace(r#""s""#, r#""s2""#);
+        let on = other.add_thing_record(fio_json::parse(&on).unwrap().as_object().unwrap());
+        s.frame(&mut other, &solver, [0.0; 3]);
+        assert!(s.on() && other.brushes.is_parked(23));
+        for enabled in [false, true] {
+            other.set_thing_property(on, "enabled", Value::Bool(enabled));
+            s.frame(&mut other, &solver, [0.0; 3]);
+            assert_eq!(s.available() && other.brushes.is_parked(23), enabled);
+        }
+    }
+
+    #[test]
+    fn what_is_selected_stays_drawn_while_it_is_dragged_away() {
+        let (mut w, solver, eye) = (world(true), GeoCache::new(), [0.0; 3]);
+        let mut s = EditorStream::default();
+        s.frame(&mut w, &solver, eye);
+        let (b, t) = (w.brushes.handle(0), w.things.handle(0));
+        let far = (w.brushes.handle(23), w.things.handle(23));
+        let of = |w: &World| {
+            let (b, t) = (
+                |h| w.brushes.is_parked(w.brushes.row(h).unwrap()),
+                |h| w.things.is_parked(w.things.row(h).unwrap()),
+            );
+            [b(far.0), t(far.1)]
+        };
+        let picked = [
+            ObjectRef::Brush(b),
+            ObjectRef::Thing(t),
+            ObjectRef::Brush(far.0),
+            ObjectRef::Thing(far.1),
+        ];
+        for step in 1..20 {
+            s.select(&mut w, &picked);
+            let x = f64::from(step) * 900.0;
+            w.set_brush_field(b, "pos", Value::vec3([x, 0.0, 0.0]));
+            w.set_thing_pos(t, fio_math::DVec3::new(x, 8.0, 40.0));
+            s.frame(&mut w, &solver, eye);
+            assert!(!w.brushes.is_parked(0) && !w.things.is_parked(0), "{x}");
+            assert_eq!(of(&w), [true; 2], "one that was not drawn is not now");
+        }
+        s.select(&mut w, &picked[..1]);
+        s.frame(&mut w, &solver, eye);
+        assert!(!w.brushes.is_parked(0) && w.things.is_parked(0));
+        s.select(&mut w, &[]);
+        s.frame(&mut w, &solver, eye);
+        assert_eq!(parked(&w), as_play(&w, eye));
     }
 }

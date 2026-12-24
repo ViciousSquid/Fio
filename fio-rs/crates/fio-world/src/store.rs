@@ -642,6 +642,14 @@ impl ThingStore {
         true
     }
 
+    /// `flags`, and that the row is parked if it is.
+    fn written(&self, row: usize, flags: u8) -> u8 {
+        match self.is_parked(row) {
+            true => flags | crate::journal::WHILE_PARKED,
+            false => flags,
+        }
+    }
+
     /// False, and it stays where it is: gone, or `pos` is out of the world.
     pub(crate) fn set_pos(&mut self, h: Handle, pos: DVec3, journal: &mut Journal) -> bool {
         let Some(r) = self.slots.row(h).filter(|_| in_world(pos.to_array())) else {
@@ -654,7 +662,7 @@ impl ThingStore {
                 was: Was::Pos(was),
             });
         }
-        journal.record(h.slot, MOVED);
+        journal.record(h.slot, self.written(r, MOVED));
         true
     }
 
@@ -670,7 +678,7 @@ impl ThingStore {
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, flags);
+        journal.record(h.slot, self.written(r, flags));
         true
     }
 
@@ -700,7 +708,7 @@ impl ThingStore {
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         true
     }
 
@@ -722,7 +730,7 @@ impl ThingStore {
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         Some(old)
     }
 }

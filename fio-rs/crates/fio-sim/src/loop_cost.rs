@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use fio_json::Value;
-use fio_math::Vec3;
+use fio_math::{det, Vec3};
 use fio_world::{Handle, World};
 
 use crate::brush_bodies::PlayRuntime;
@@ -163,7 +163,7 @@ pub(crate) fn walls<'a>(s: &'a PlaySession, w: &'a World) -> Walls<'a> {
 fn way(d: &mut Dice) -> [f64; 3] {
     let (a, y) = (d.within(0.0, std::f64::consts::TAU), d.within(-0.2, 0.2));
     let flat = (1.0 - y * y).sqrt();
-    [a.cos() * flat, y, a.sin() * flat]
+    [det::cos(a) * flat, y, det::sin(a) * flat]
 }
 
 /// A thing of `kind` comes, as a session's do.

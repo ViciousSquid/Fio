@@ -36,6 +36,9 @@ pub const SHAPE: u8 = 32;
 /// A thing's simulation tier changed: nothing it is drawn or told by, so not
 /// in [`ALL`].
 pub const TIER: u8 = 64;
+/// The thing was parked when it was written (beside [`MOVED`], [`STATE`],
+/// ...): the streaming looks where it belongs now. Not in [`ALL`].
+pub const WHILE_PARKED: u8 = 128;
 pub const ALL: u8 = MOVED | STATE | VISIBILITY | FACING | TURNED | SHAPE;
 
 /// A lagging consumer is capped at this many pending entries, then refreshed.
