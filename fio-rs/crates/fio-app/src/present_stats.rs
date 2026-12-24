@@ -74,7 +74,8 @@ impl Rate {
     fn a_second(&self) -> Option<f64> {
         let (first, &(last, total)) = (self.first?, self.at.back()?);
         let before = self.at[0];
-        let whole = last - first.0 >= 1.0;
+        // (As the window over them is cut, to the last bit.)
+        let whole = first.0 <= last - 1.0;
         let (since, before) = if whole { before } else { first };
         let n = (total - before) as f64;
         match last - since {
@@ -231,6 +232,7 @@ mod tests {
                 present_ms: 1.0,
                 latency_ms: 8.0,
                 serial,
+                ..Default::default()
             });
         }
         assert_eq!(
@@ -274,7 +276,7 @@ mod tests {
                     ..Default::default()
                 });
                 assert!(s.fps_shown() == shown || s.fps_shown() == s.fps());
-                if at - times[0] >= 1.0 {
+                if times[0] <= at - 1.0 {
                     let counted = times[..=i].iter().filter(|&&t| t > at - 1.0).count();
                     assert_eq!(s.fps(), Some(counted as f64), "run {run}, frame {i}");
                 }

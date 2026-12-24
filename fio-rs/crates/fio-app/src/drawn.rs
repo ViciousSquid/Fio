@@ -176,15 +176,17 @@ impl Draw for wgpu::RenderPass<'_> {
 
 /// egui's own draws of `prims`, counted as its renderer makes them: one a
 /// mesh whose clip has a pixel (`egui_wgpu::Renderer::render`; Fio paints
-/// with no callback).
+/// with no callback). `wanted`: the frame is measured; the count goes over the
+/// meshes, which the others are spared.
 pub fn draw_ui(
     egui: &egui_wgpu::Renderer,
     pass: &mut wgpu::RenderPass<'static>,
     prims: &[egui::ClippedPrimitive],
     screen: &egui_wgpu::ScreenDescriptor,
+    wanted: bool,
 ) {
     let (mut draws, mut tris) = (0, 0);
-    for p in prims {
+    for p in if wanted { prims } else { &[] } {
         if let egui::epaint::Primitive::Mesh(m) = &p.primitive {
             if clip_has_a_pixel(p.clip_rect, screen) {
                 draws += 1;
@@ -215,20 +217,21 @@ fn clip_has_a_pixel(clip: egui::Rect, screen: &egui_wgpu::ScreenDescriptor) -> b
 mod tests {
     use std::path::Path;
 
-    /// The arguments of the call that starts `text` (after its bracket).
-    fn arguments(text: &str) -> &str {
-        let mut deep = 1;
-        for (i, c) in text.char_indices() {
-            match c {
-                '(' | '[' | '{' => deep += 1,
-                ')' | ']' | '}' => deep -= 1,
-                _ => {}
-            }
+    /// The arguments of the call that starts `text` (after its bracket), what
+    /// is in brackets of their own left out.
+    fn arguments(text: &str) -> String {
+        let (mut deep, mut own) = (1, String::new());
+        for c in text.chars() {
+            deep -= i32::from(matches!(c, ')' | ']' | '}'));
             if deep == 0 {
-                return &text[..i];
+                break;
             }
+            if deep == 1 {
+                own.push(c);
+            }
+            deep += i32::from(matches!(c, '(' | '[' | '{'));
         }
-        text
+        own
     }
 
     /// The passes and draws in `source` that nobody counts, as written there.
@@ -283,6 +286,7 @@ mod tests {
             "pass.draw_list(0..3, 0..1)",
             "self.marks.draw(&d, &q, &mut pass)",
             "// pass.draw(0..3, 0..1)",
+            "s.draw(|x, y| { a[0..3].fill(x) })",
         ] {
             assert_eq!(uncounted(fine), [""; 0], "{fine}");
         }

@@ -296,8 +296,9 @@ with every frame.
 **The picture in the window.** A frame draws a view again only when it changed,
 and shows the picture it has of the others. Passes, draws, triangles and brushes
 are those that made the pictures the frame shows, and of the interface over
-them: in Play all of it was drawn in that very frame; in the editor at rest the
-panel tells of the last drawing of each view, not of the repainted panel.
+them. Where the view moves or anything in it does, all of it was drawn in that
+very frame; while nothing does, in the editor or in Play, the panel tells of the
+last drawing of each view, not of a frame that only repaints the interface.
 
 | Figure | What it is | Where it is counted |
 |---|---|---|
@@ -320,8 +321,12 @@ FPS and the graph anew; until the next one the FPS is not known.
 `drawn::Draw` (`begin_counted`, `draw_list`, `draw_strip`, `draw_lines`,
 `draw_list_indexed`, `draw_written`, `draw_culled`), egui's through
 `drawn::draw_ui`; a test reads the source for one that does not. The count is a
-few additions and always on. Only a frame that is measured copies the culling's
-draws (16 bytes a chunk) for reading.
+few additions and always on (about 20 ns a draw), but for the interface's
+meshes, which only a measured frame goes over; and only that copies the
+culling's draws (16 bytes a chunk) for reading. Measured on a map of 20,001
+brushes (lavapipe, 2026-12-24): 0.19 ms a measured frame, 0.12 of them the
+allocator's report; 1 ms a second with the panel open, about 1 us a frame with
+it shut.
 
 **Nothing is gone over to be counted.** `BrushChunks` is kept as the triangle
 table is written: for each chunk how many brushes begin in it and whether one

@@ -2663,7 +2663,7 @@ impl Gfx {
                     })],
                     ..Default::default()
                 });
-                drawn::draw_ui(&self.egui, &mut pass.forget_lifetime(), &f.prims, &sd);
+                drawn::draw_ui(&self.egui, &mut pass.forget_lifetime(), &f.prims, &sd, self.figures.asked());
             }
             self.queue.submit(user.into_iter().chain([enc.finish()]));
             self.queue.present(frame);
@@ -4070,7 +4070,7 @@ impl Gfx {
                 })],
                 ..Default::default()
             });
-            drawn::draw_ui(&self.egui, &mut pass.forget_lifetime(), jobs, &sd);
+            drawn::draw_ui(&self.egui, &mut pass.forget_lifetime(), jobs, &sd, self.figures.asked());
         }
         if let (Some(g), Some(p)) = (grey, &self.grey) {
             p.draw(&self.queue, &mut enc, &window, g);

@@ -6,7 +6,7 @@
 //! A frame draws a view again only when it changed, and shows the picture it
 //! has of the others. So the work of each view is kept with its picture, and
 //! a frame's figures are those of the pictures it shows and of the interface
-//! over them. In Play every view is drawn in every frame.
+//! over them.
 //!
 //! The CPU counts as it records, always (a few additions). How much of the
 //! world's surfaces the card's culling left (`Cull`, gfx.rs) the card alone
@@ -104,6 +104,11 @@ impl FrameFigures {
     /// surfaces are of, as that frame draws them.
     pub fn ask(&mut self, frame: u64, chunks: &BrushChunks) {
         self.asked = Some((frame, chunks.clone()));
+    }
+
+    /// Whether the frame being drawn is measured.
+    pub fn asked(&self) -> bool {
+        self.asked.is_some()
     }
 
     /// What was asked for is not wanted, or its frame did not reach the window.
