@@ -1048,9 +1048,12 @@ follows its entity by UUID through Stop.
   someone chooses (`Look::of_player`), Player 2 the Marine (`<None>` as stored; so called in the Property Editor too).
 * **Rust only** (owner): the pictures a map can want in Play (every way each of
   its monsters, those its spawners make and the players may be seen, their
-  shots) and its models are loaded before it can be played: at start-up behind
-  the splash, later behind the "Loading" panel, for a minute at most (not with
-  `[Editor] preload_assets` off). Both say
+  shots) and its models are loaded before it can be played. First, behind the
+  splash at start-up and later behind the "Loading" panel, for a minute at most,
+  those the map shows as it opens; then, once it is on the screen, the rest in
+  the background (THREADING.md, "Start-up"). Play pressed before those have
+  come waits for them behind the panel. With `[Editor] preload_assets` off
+  nothing is waited for. Both say
   the step under way, with the count and the last file's name. A picture first
   asked for later (`spawn`, an edit) is a question mark until it has come
   (`textures::LOADING`; it was a white box, and Python draws nothing); a player

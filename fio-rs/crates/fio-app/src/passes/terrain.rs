@@ -414,14 +414,14 @@ struct Seen {
 
 /// Ground, weld passes, walls, grass.
 struct Pipes {
-    ground: wgpu::RenderPipeline,
-    blocks: wgpu::RenderPipeline,
-    walls: wgpu::RenderPipeline,
-    block_walls: wgpu::RenderPipeline,
+    ground: crate::later::RenderPipeline,
+    blocks: crate::later::RenderPipeline,
+    walls: crate::later::RenderPipeline,
+    block_walls: crate::later::RenderPipeline,
     /// Drawn over or among filled ground alone.
-    ground_weld: Option<wgpu::RenderPipeline>,
-    blocks_weld: Option<wgpu::RenderPipeline>,
-    grass: Option<wgpu::RenderPipeline>,
+    ground_weld: Option<crate::later::RenderPipeline>,
+    blocks_weld: Option<crate::later::RenderPipeline>,
+    grass: Option<crate::later::RenderPipeline>,
 }
 
 /// How the ground is drawn.
@@ -448,7 +448,7 @@ const KEPT_VIEWS: usize = 8;
 
 /// What the pipelines are made from.
 struct Maker {
-    module: wgpu::ShaderModule,
+    module: crate::later::ShaderModule,
     layout: wgpu::PipelineLayout,
     /// Classic's target's, Advanced's.
     formats: [wgpu::TextureFormat; 2],
@@ -457,7 +457,7 @@ struct Maker {
 }
 
 impl Maker {
-    fn pipes(&self, device: &wgpu::Device, hd: bool, style: Style) -> Pipes {
+    fn pipes(&self, device: &crate::later::Device, hd: bool, style: Style) -> Pipes {
         let distance = style == Style::Distance;
         // Lines where the adapter draws them, else filled.
         let lines = style != Style::Filled
@@ -497,16 +497,16 @@ impl Maker {
                 (true, _) => "ground_wire_fs",
                 (false, fs) => fs,
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("terrain"),
                 layout: Some(&self.layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &self.module,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers,
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &self.module,
                     entry_point: Some(&(fs.to_owned() + if hd { "_hd" } else { "" })),
                     compilation_options: Default::default(),
@@ -1048,7 +1048,7 @@ impl Terrain {
             .filter(|(_, i)| of_style(i))
             .collect();
         let p = self.pipes[style as usize][usize::from(view.hd)]
-            .get_or_init(|| self.maker.pipes(view.device, view.hd, style));
+            .get_or_init(|| self.maker.pipes(&crate::later::Device::new(view.device), view.hd, style));
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
         let field = |pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline, weld: bool| {

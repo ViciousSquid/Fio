@@ -236,6 +236,9 @@ struct Item {
     /// A brush whose drawn faces are all nodraw: Filter > Nodraw hides it
     /// everywhere (it has nothing else to show).
     all_nodraw: bool,
+    /// Made while it was parked, without what only the 3D view shows of it
+    /// (`tris`, `caster`): derived again when it is switched on.
+    flat: bool,
     /// The object's UUID (a visgroup holds these) and where it is: a
     /// brush's derived bounds, an entity's position twice (the cordon).
     id: Box<str>,
@@ -523,6 +526,11 @@ pub struct Scene {
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
     things_full: bool,
+    /// [`Scene::ask`] has asked for the brushes' pictures and read the things
+    /// for the first `sync`.
+    asked: bool,
+    /// Told of every picture and model that comes, from [`Scene::ask`] on.
+    heard: Option<std::sync::mpsc::Receiver<()>>,
     /// Whether the table was last refreshed for Play.
     entities_play: Option<bool>,
     /// The finish the 3D view is drawn with (the map's HD look, or in Play
@@ -663,6 +671,8 @@ impl Scene {
             no_reflections: false,
             thing_changes: Vec::new(),
             things_full: true,
+            asked: false,
+            heard: None,
             entities_play: None,
             look: Default::default(),
             look_version: 0,
@@ -980,7 +990,8 @@ impl Scene {
             );
         }
         if rebuild {
-            self.things_full = true;
+            // (What `ask` read a moment ago is not read again.)
+            self.things_full = !self.asked;
         } else {
             self.thing_changes
                 .extend(touched.iter().filter_map(|(k, _)| match k {
@@ -1083,6 +1094,102 @@ impl Scene {
             .count();
     }
 
+    /// Every texture the brushes name, decoded together on every core. While
+    /// a map opens, those only parked brushes have wait.
+    fn ask_brush_pictures(&mut self, world: &World) {
+        let Some(t) = self.textures.as_mut() else {
+            return;
+        };
+        let b = &world.brushes;
+        let names: Vec<(String, bool)> = (0..b.len())
+            .filter(|&r| fio_geometry::faces::is_textured(&b.records[r]))
+            .flat_map(|r| {
+                let now = !t.shown_first || !b.is_parked(r);
+                let names = fio_geometry::faces::face_textures(&b.records[r]);
+                names.into_iter().map(move |n| (n, now))
+            })
+            .collect();
+        let now = names.iter().filter(|n| n.1).map(|n| n.0.as_str());
+        let now: HashSet<&str> = now.collect();
+        t.preload_some_now(names.iter().map(|n| n.0.as_str()), |n| now.contains(n));
+    }
+
+    /// Of a scene that has shown nothing yet: start loading what it will want
+    /// of `world`, before the work of building it ([`Scene::sync`], the next
+    /// thing asked of it). What `world` shows now comes first, the rest at
+    /// [`Scene::load_rest`].
+    pub fn ask(&mut self, world: &World, eye: [f64; 3]) {
+        let (wake, heard) = std::sync::mpsc::channel();
+        self.heard = Some(heard);
+        if let Some(t) = self.textures.as_mut() {
+            (t.shown_first, t.wake) = (true, Some(wake.clone()));
+        }
+        if let Some(m) = self.models.as_mut() {
+            (m.shown_first, m.cache.wake) = (true, Some(wake));
+        }
+        self.ask_brush_pictures(world);
+        self.sync_entities(world, None, eye);
+        self.asked = true;
+    }
+
+    /// The map is on the screen: load what waited for that, and with
+    /// `precache` what Play will want at any moment.
+    pub fn load_rest(&mut self, world: &World, precache: bool) {
+        // The models first: they have pictures of their own to ask for, which
+        // then load among the others and not after them.
+        if let Some(m) = self.models.as_mut() {
+            m.shown_first = false;
+            m.cache.load_rest();
+        }
+        if precache {
+            self.precache(world);
+        }
+        self.heard = None;
+        if let Some(t) = self.textures.as_mut() {
+            (t.shown_first, t.wake) = (false, None);
+            t.load_rest();
+        }
+    }
+
+    /// Until every picture and model asked for is here, or `longest` has
+    /// gone by: take what has come (a model asks for its own pictures then),
+    /// `say` what is still on its way, and sleep until more comes.
+    pub fn wait_for_loads(
+        &mut self,
+        world: &World,
+        eye: [f64; 3],
+        longest: std::time::Duration,
+        mut say: impl FnMut(&str, f32),
+    ) {
+        use std::sync::mpsc::RecvTimeoutError::Disconnected;
+        use std::time::Duration;
+        let began = std::time::Instant::now();
+        loop {
+            // (Emptied first: what comes from here on is told again.)
+            while self.heard.as_ref().is_some_and(|h| h.try_recv().is_ok()) {}
+            self.sync_entities(world, None, eye);
+            if let Some(t) = self.textures.as_mut() {
+                t.poll();
+            }
+            let Some((what, part)) = self.waiting() else {
+                return;
+            };
+            if began.elapsed() >= longest {
+                return;
+            }
+            say(&what, part);
+            let told =
+                |h: &std::sync::mpsc::Receiver<()>| h.recv_timeout(Duration::from_millis(100));
+            if self
+                .heard
+                .as_ref()
+                .is_none_or(|h| told(h) == Err(Disconnected))
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
         self.epoch += 1;
         self.posed.clear();
@@ -1097,17 +1204,9 @@ impl Scene {
             self.filtered.clear();
             self.filtered_version += 1;
         }
-        // Every texture the brushes name, decoded together on every core
-        // before the brushes are built (they then only look them up).
-        if let Some(t) = self.textures.as_mut() {
-            let names: Vec<String> = world
-                .brushes
-                .records
-                .iter()
-                .filter(|r| fio_geometry::faces::is_textured(r))
-                .flat_map(fio_geometry::faces::face_textures)
-                .collect();
-            t.preload(names.iter().map(String::as_str));
+        // Before the brushes are built (they then only look them up).
+        if !std::mem::take(&mut self.asked) {
+            self.ask_brush_pictures(world);
         }
         // Every brush's mesh and 2D outlines are derived on every core, each
         // from its own record (textures are looked up: all loaded above),
@@ -1169,6 +1268,7 @@ impl Scene {
                 texf,
                 seam,
                 solid,
+                editing && world.brushes.is_parked(row),
             );
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
@@ -1201,11 +1301,14 @@ impl Scene {
             world.brushes.revision[row],
             drawn_flags(world, row, self.editing),
         ));
-        if it.made_of == now {
+        // One made without its 3D part will do while it is parked.
+        let parked = self.editing && world.brushes.is_parked(row);
+        let right = |it: &Item| it.made_of == now && (parked || !it.flat);
+        if right(it) {
             return Some(Held::Drawn);
         }
         let shown = it.shown.as_ref()?;
-        (shown.made_of == now).then_some(Held::Shown)
+        right(shown).then_some(Held::Shown)
     }
 
     /// Re-derive one object (or drop it when its slot is free) and write
@@ -1368,6 +1471,7 @@ impl Scene {
                         tex,
                         seam,
                         self.display == crate::brush_shapes::Display::SolidLit,
+                        parked,
                     );
                     it.group = crate::filters::brush_group(rec);
                     it
@@ -1625,7 +1729,12 @@ impl Scene {
         if let Some(t) = textures.as_mut() {
             let images = self.sprites.pending_images(&self.entities);
             if !images.is_empty() {
-                t.preload_paths(images.iter().map(String::as_str));
+                let shown = t
+                    .shown_first
+                    .then(|| crate::sprites::Sprites::shown_images(&self.entities));
+                t.preload_paths_some_now(images.iter().map(String::as_str), |p| {
+                    shown.as_ref().is_none_or(|s| s.contains(p))
+                });
             }
         }
         let sight = session.map(|s| {
@@ -1855,6 +1964,19 @@ impl Scene {
                 }
                 (Err(_), None) => {}
             }
+        }
+    }
+
+    /// Whether models are still on their way.
+    pub fn models_coming(&self) -> bool {
+        self.models.as_ref().is_some_and(|m| m.cache.loading())
+    }
+
+    /// Between two frames: the models that have come ask for their pictures.
+    /// (They are drawn from the next `sync_entities`.)
+    pub fn take_models(&mut self) {
+        if let Some(m) = self.models.as_mut() {
+            m.take(&self.entities, self.textures.as_mut());
         }
     }
 
@@ -2486,6 +2608,7 @@ fn empty_item() -> Item {
         filtered: false,
         parked: false,
         all_nodraw: false,
+        flat: false,
         mirror: None,
         id: Box::from(""),
         lo: [0.0; 3],
@@ -2505,6 +2628,33 @@ fn empty_item() -> Item {
     }
 }
 
+/// The solved shape of a brush whose 3D part can wait until it is switched
+/// on, and into `bounds` the box that part would have given it. `None`: a
+/// curve, or one with a face that is not simply drawn (a tool's texture says
+/// how the 2D views show it, and which corners count).
+fn flat_shape(
+    rec: &Map,
+    bounds: &mut ([f64; 3], [f64; 3]),
+) -> Option<std::sync::Arc<fio_geometry::convex::ConvexGeometry>> {
+    use fio_geometry::faces;
+    let tool = |n: &String| faces::is_tool_texture(n) || faces::texture_stem(n) == "caulk";
+    if brush::is_curve(rec) || faces::face_textures(rec).iter().any(tool) {
+        return None;
+    }
+    let shape = brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())?;
+    for face in shape.faces().filter(|f| f.indices.len() >= 3) {
+        for &i in face.indices {
+            let v = shape.mesh.verts[i as usize];
+            for (a, v) in [v.x, v.y, v.z].into_iter().enumerate() {
+                // (The vertices drawn are of single precision.)
+                bounds.0[a] = bounds.0[a].min(f64::from(v as f32));
+                bounds.1[a] = bounds.1[a].max(f64::from(v as f32));
+            }
+        }
+    }
+    Some(shape)
+}
+
 fn derive_brush(
     rec: &Map,
     flags: u16,
@@ -2512,17 +2662,26 @@ fn derive_brush(
     tex: Option<crate::mapview::TextureOf>,
     seam: Option<&fio_geometry::patch_mesh::Seam>,
     solid: bool,
+    parked: bool,
 ) -> Item {
     let mut it = empty_item();
     let shown = crate::mapview::brush_drawn(rec, flags);
+    let flat = (parked && shown && !solid)
+        .then(|| flat_shape(rec, bounds))
+        .flatten();
+    it.flat = flat.is_some();
+    let shown = shown && !it.flat;
     let curve = if shown {
         crate::curve_mesh::mesh(rec, seam)
     } else {
         None
     };
-    it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
+    if shown {
+        it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
+    }
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     let drawn = match &curve {
+        _ if !shown && !solid => false,
         Some(m) => {
             crate::curve_mesh::emit(rec, m, &mut local, &mut idx, if solid { None } else { tex })
         }
@@ -2585,7 +2744,7 @@ fn derive_brush(
         })
     });
     let shape = if brush::brush_has_geometry(rec) {
-        brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())
+        flat.or_else(|| brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid()))
     } else {
         None
     };

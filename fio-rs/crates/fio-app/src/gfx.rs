@@ -1350,12 +1350,14 @@ pub struct Gfx {
     /// The start's grey ([`Gfx::frame`]).
     grey: Option<fio_app::grey_start::GreyPass>,
     pub device: wgpu::Device,
+    /// The pipelines not made yet, and the threads making them.
+    pub later: crate::later::Device,
     pub queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pub egui: egui_wgpu::Renderer,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: crate::later::RenderPipeline,
     /// Advanced: its surface pipeline and its finishing passes.
-    pipeline_hd: wgpu::RenderPipeline,
+    pipeline_hd: crate::later::RenderPipeline,
     /// Advanced's material maps (normal, height, ORM), the parallax scale
     /// and the LOD bias: the surface pipeline's group 3.
     hd_materials: crate::hd_material_gpu::HdMaterials,
@@ -1409,12 +1411,12 @@ pub struct Gfx {
     look: fio_app::hd::Look,
     look_seen: Option<u64>,
     /// Classic's sky-cycle tint pass.
-    tint_pipe: wgpu::RenderPipeline,
+    tint_pipe: crate::later::RenderPipeline,
     /// `[Renderer] anisotropy` as set (0: the renderer's default).
     anisotropy_setting: u16,
-    fill_pipe: wgpu::RenderPipeline,
-    seg_pipe: wgpu::RenderPipeline,
-    grid_pipe: wgpu::RenderPipeline,
+    fill_pipe: crate::later::RenderPipeline,
+    seg_pipe: crate::later::RenderPipeline,
+    grid_pipe: crate::later::RenderPipeline,
     /// Uniforms, one for each target slot.
     ubufs: Vec<wgpu::Buffer>,
     binds: Vec<wgpu::BindGroup>,
@@ -1499,7 +1501,7 @@ pub struct Gfx {
     /// View > Display's mode, as Play shows it while playing.
     pub display: Display,
     /// The Overlay display's pipelines, Classic's and Advanced's.
-    line_pipes: Option<[wgpu::RenderPipeline; 2]>,
+    line_pipes: Option<[crate::later::RenderPipeline; 2]>,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
@@ -1991,16 +1993,23 @@ fn hash_f32(h: &mut std::collections::hash_map::DefaultHasher, f: &[f32]) {
     }
 }
 
-impl Gfx {
-    pub fn new(window: Arc<Window>) -> Self {
-        let size = window.inner_size();
-        let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(window).expect("surface");
+/// The graphics card, before anything is made on it.
+#[derive(Clone)]
+pub struct Card {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+impl Card {
+    /// The first adapter that can draw to `surface`, or the first of all.
+    pub fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Option<Card> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
+            compatible_surface: surface,
             ..Default::default()
         }))
-        .expect("adapter");
+        .ok()?;
         // Subgroups, where the adapter has them (Vulkan, DX12, Metal): the
         // 3D shaders walk their lights once per subgroup (`shader_3d`).
         let subgroups = adapter.features().contains(wgpu::Features::SUBGROUP);
@@ -2026,16 +2035,47 @@ impl Gfx {
             ..Default::default()
         }))
         .expect("device");
+        Some(Card { instance, adapter, device, queue })
+    }
+
+    /// `surface`, that of `window`, ready to be drawn to.
+    pub fn configure(&self, surface: &wgpu::Surface<'_>, window: &Window) -> wgpu::SurfaceConfiguration {
+        let size = window.inner_size();
         let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .get_default_config(&self.adapter, size.width.max(1), size.height.max(1))
             .expect("surface config");
         // egui wants a gamma-space (non-sRGB) target.
-        let caps = surface.get_capabilities(&adapter);
+        let caps = surface.get_capabilities(&self.adapter);
         if let Some(f) = caps.formats.iter().find(|f| !f.is_srgb()) {
             config.format = *f;
         }
         config.usage |= wgpu::TextureUsages::COPY_SRC;
-        surface.configure(&device, &config);
+        surface.configure(&self.device, &config);
+        config
+    }
+}
+
+impl Gfx {
+    /// The card, and all that is drawn with, for `window`.
+    pub fn new(window: Arc<Window>) -> Self {
+        let instance = wgpu::Instance::default();
+        let surface = instance.create_surface(window.clone()).expect("surface");
+        let card = Card::open(instance, Some(&surface)).expect("adapter");
+        let config = card.configure(&surface, &window);
+        Self::make(card, |_| Some((surface, config))).expect("its window is here")
+    }
+
+    /// All that is drawn with. Only the last of it needs the window, and
+    /// asks for it: `seat` gives its surface, configured, or None if there
+    /// will be none (gfx_start.rs has the rest made before there is a window).
+    pub fn make(
+        card: Card,
+        seat: impl FnOnce(&crate::later::Device) -> Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
+    ) -> Option<Self> {
+        let Card { instance, adapter, device, queue } = card;
+        let subgroups = device.features().contains(wgpu::Features::SUBGROUP);
+        let depth_clamp = device.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let later = crate::later::Device::new(&device);
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -2147,7 +2187,7 @@ impl Gfx {
         let hd_env = crate::hd_env::HdEnv::new(&device, &queue);
         let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
-        let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
+        let shadows = crate::passes::shadows::Shadows::new(&later, &queue);
         let frame_stand_in = {
             let tex = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
             FrameStandIn {
@@ -2177,19 +2217,20 @@ impl Gfx {
             bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let prelude = shader_3d(subgroups);
+        let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
-            source: wgpu::ShaderSource::Wgsl((shader_3d(subgroups) + crate::gui_gfx::GUI_WGSL).into()),
+            source: wgpu::ShaderSource::Wgsl((prelude.clone() + crate::gui_gfx::GUI_WGSL).into()),
         });
-        let shader2 = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader2 = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("2d"),
             source: wgpu::ShaderSource::Wgsl(SHADER_2D.into()),
         });
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("map"),
             layout: Some(&layout3d),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
@@ -2199,7 +2240,7 @@ impl Gfx {
                     attributes: &attrs,
                 })],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
@@ -2228,10 +2269,10 @@ impl Gfx {
             immediate_size: 0,
         });
         let attrs_hd = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32x3];
-        let pipeline_hd = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_hd = later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("map hd"),
             layout: Some(&layout_hd),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &shader,
                 entry_point: Some("vs_hd"),
                 compilation_options: Default::default(),
@@ -2241,7 +2282,7 @@ impl Gfx {
                     attributes: &attrs_hd,
                 })],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_hd"),
                 compilation_options: Default::default(),
@@ -2265,10 +2306,10 @@ impl Gfx {
         // wins against its own surface.
         let line_pipes = device.features().contains(wgpu::Features::POLYGON_MODE_LINE).then(|| {
             [("lines_fs", SCENE_FORMAT), ("lines_fs_hd", HDR_FORMAT)].map(|(fs, format)| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("triangle overlay"),
                     layout: Some(&layout3d),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &shader,
                         entry_point: Some("lines_vs"),
                         compilation_options: Default::default(),
@@ -2278,7 +2319,7 @@ impl Gfx {
                             attributes: &attrs,
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &shader,
                         entry_point: Some(fs),
                         compilation_options: Default::default(),
@@ -2298,7 +2339,7 @@ impl Gfx {
                 })
             })
         });
-        let tint_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let tint_shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("classic tint"),
             source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
         });
@@ -2307,16 +2348,16 @@ impl Gfx {
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let tint_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let tint_pipe = later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("classic tint"),
             layout: Some(&tint_layout),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &tint_shader,
                 entry_point: Some("tint_vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &tint_shader,
                 entry_point: Some("tint_fs"),
                 compilation_options: Default::default(),
@@ -2351,7 +2392,7 @@ impl Gfx {
             cache: None,
         });
         let gui = crate::gui_gfx::GuiPass::new(
-            &device,
+            &later,
             &shader,
             [&bgl, &tex_layout, &light_layout],
             SCENE_FORMAT,
@@ -2359,9 +2400,8 @@ impl Gfx {
             DEPTH_FORMAT,
         );
         // The scene passes (passes.rs), built on the same groups and prelude.
-        let prelude = shader_3d(subgroups);
         let passes = crate::passes::all(&crate::passes::Build {
-            device: &device,
+            device: &later,
             queue: &queue,
             groups: [&bgl, &tex_layout, &light_layout],
             prelude: &prelude,
@@ -2371,8 +2411,8 @@ impl Gfx {
             depth_format: DEPTH_FORMAT,
         });
         let portal = crate::portal_gfx::PortalPass::new(
-            &device,
-            &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            &later,
+            &later.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("portals"),
                 source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", prelude, crate::portal_gfx::PORTAL_WGSL).into()),
             }),
@@ -2382,8 +2422,8 @@ impl Gfx {
             depth_clamp,
         );
         let mirror = crate::mirror_gfx::MirrorPass::new(
-            &device,
-            &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            &later,
+            &later.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("mirrors"),
                 source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", prelude, crate::mirror_gfx::MIRROR_WGSL).into()),
             }),
@@ -2392,23 +2432,23 @@ impl Gfx {
             DEPTH_FORMAT,
             depth_clamp,
         );
-        let post = crate::hd_post::Post::new(&device, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone(), hd_env.noise.clone());
+        let post = crate::hd_post::Post::new(&later, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone(), hd_env.noise.clone());
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let pipe2 = |label: &str, vs: &str, buffers: &[Option<wgpu::VertexBufferLayout>]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &shader2,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers,
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &shader2,
                     entry_point: Some(if vs == "grid_vs" {
                         "grid_fs"
@@ -2447,7 +2487,8 @@ impl Gfx {
             })],
         );
         let grid_pipe = pipe2("grid2d", "grid_vs", &[]);
-        let marks = crate::marks_gfx::Marks2D::new(&device, [&bgl, &tex_layout], SCENE_FORMAT);
+        let marks = crate::marks_gfx::Marks2D::new(&later, [&bgl, &tex_layout], SCENE_FORMAT);
+        let (surface, config) = seat(&later)?;
         let egui = egui_wgpu::Renderer::new(
             &device,
             config.format,
@@ -2467,6 +2508,7 @@ impl Gfx {
             adapter_info: adapter.get_info(),
             adapter,
             device,
+            later,
             queue,
             config,
             egui,
@@ -2561,7 +2603,7 @@ impl Gfx {
         for slot in 0..UI_VIEWS {
             g.view_texture(slot, 1, 1);
         }
-        g
+        Some(g)
     }
 
     /// The egui texture of each view target (0: 3D; 1..=3: the 2D views;
