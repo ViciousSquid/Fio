@@ -653,66 +653,105 @@ impl Cells {
 
     /// `sync_things(things, player_pos)`: the things no longer in `world`
     /// unfiled, and those not filed yet filed, each with the references its
-    /// cells hold for it (an empty cell in reach is activated). Returns the
-    /// slots filed; what they switched on is in `delta`.
+    /// cells hold for it (an empty cell in reach is activated). `only`: the
+    /// slots that may have changed (`None`: any). Returns the slots filed;
+    /// what they switched on is in `delta`.
     pub fn sync_things(
         &mut self,
         world: &World,
         persistent_types: &[&str],
         players: Players,
+        only: Option<&[u32]>,
         delta: &mut Delta,
     ) -> Vec<u32> {
         delta.clear();
-        for s in 0..self.thing_handles.len() {
-            if self.thing_handles[s].is_some_and(|h| world.things.row(h).is_none()) {
-                self.unfile(s as u32);
-                delta.changed = true;
-            }
-        }
-        let cs = self.cell_size;
         let mut registered = Vec::new();
-        for r in 0..world.things.len() {
-            let h = world.things.handle(r);
-            let slot = h.slot;
-            if self.thing_handle(slot) == Some(h)
-                || world.things.props[r]
-                    .get("_cutscene_runtime")
-                    .is_some_and(Value::truthy)
-            {
-                continue;
+        match only {
+            Some(slots) => {
+                fio_prof::count::rows(slots.len());
+                slots.iter().for_each(|&s| self.drop_gone(world, s, delta));
+                // (In the map's order, as when all are looked at.)
+                let rows = slots.iter().filter_map(|&s| world.things.slot_row(s));
+                let mut rows: Vec<usize> = rows.collect();
+                rows.sort_unstable();
+                rows.dedup();
+                for r in rows {
+                    self.admit(world, r, persistent_types, players, delta, &mut registered);
+                }
             }
-            let filed = Self::filing_of(world, r, persistent_types, cs);
-            self.file(world, r, filed);
-            registered.push(slot);
-            delta.changed = true;
-            // `_admit`.
-            let coords = match filed.0 {
-                Filing::Persistent => continue,
-                Filing::Light => self.light_cells[&slot].0.clone(),
-                _ => vec![self.coords[self.thing_cell[slot as usize] as usize]],
-            };
-            for c in coords {
-                if self.active.contains(&c) {
-                    let (refs, live, entering) = match filed.0 {
-                        Filing::Light => (
-                            &mut self.light_ref,
-                            &mut self.active_lights,
-                            &mut delta.lights_entering,
-                        ),
-                        _ => (
-                            &mut self.thing_ref,
-                            &mut self.active_things,
-                            &mut delta.things_entering,
-                        ),
-                    };
-                    Self::ref_up(&[slot], refs, Some(live), entering);
-                } else if self.in_reach(c, players) {
-                    self.activate_cell(c, delta);
-                    delta.entering_cells.push(c);
+            None => {
+                fio_prof::count::rows(self.thing_handles.len() + world.things.len());
+                for s in 0..self.thing_handles.len() {
+                    self.drop_gone(world, s as u32, delta);
+                }
+                for r in 0..world.things.len() {
+                    self.admit(world, r, persistent_types, players, delta, &mut registered);
                 }
             }
         }
         registered
+    }
+
+    /// The thing filed for `slot` unfiled, if it is no longer in `world`.
+    fn drop_gone(&mut self, world: &World, slot: u32, delta: &mut Delta) {
+        let filed = self.thing_handle(slot);
+        if filed.is_some_and(|h| world.things.row(h).is_none()) {
+            self.unfile(slot);
+            delta.changed = true;
+        }
+    }
+
+    /// The thing in row `r` filed, if it is not yet, with the references its
+    /// cells hold for it.
+    fn admit(
+        &mut self,
+        world: &World,
+        r: usize,
+        persistent_types: &[&str],
+        players: Players,
+        delta: &mut Delta,
+        registered: &mut Vec<u32>,
+    ) {
+        let cs = self.cell_size;
+        let h = world.things.handle(r);
+        let slot = h.slot;
+        if self.thing_handle(slot) == Some(h)
+            || world.things.props[r]
+                .get("_cutscene_runtime")
+                .is_some_and(Value::truthy)
+        {
+            return;
+        }
+        let filed = Self::filing_of(world, r, persistent_types, cs);
+        self.file(world, r, filed);
+        registered.push(slot);
+        delta.changed = true;
+        // `_admit`.
+        let coords = match filed.0 {
+            Filing::Persistent => return,
+            Filing::Light => self.light_cells[&slot].0.clone(),
+            _ => vec![self.coords[self.thing_cell[slot as usize] as usize]],
+        };
+        for c in coords {
+            if self.active.contains(&c) {
+                let (refs, live, entering) = match filed.0 {
+                    Filing::Light => (
+                        &mut self.light_ref,
+                        &mut self.active_lights,
+                        &mut delta.lights_entering,
+                    ),
+                    _ => (
+                        &mut self.thing_ref,
+                        &mut self.active_things,
+                        &mut delta.things_entering,
+                    ),
+                };
+                Self::ref_up(&[slot], refs, Some(live), entering);
+            } else if self.in_reach(c, players) {
+                self.activate_cell(c, delta);
+                delta.entering_cells.push(c);
+            }
+        }
     }
 
     /// `_light_coords(pos, radius)`.
@@ -1510,16 +1549,23 @@ impl Streaming {
         if self.epoch == world.epoch {
             return false;
         }
-        self.sync_all(world, log, players)
+        self.sync_all(world, log, None, players)
     }
 
-    /// [`Streaming::sync_world`], whether or not anything came or went.
-    fn sync_all(&mut self, world: &mut World, log: &mut WriteLog, players: Players) -> bool {
+    /// [`Streaming::sync_world`], whether or not anything came or went:
+    /// among `only` where they are known.
+    fn sync_all(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        only: Option<&[u32]>,
+        players: Players,
+    ) -> bool {
         self.epoch = world.epoch;
         let mut delta = std::mem::take(&mut self.moved);
-        let registered = self
-            .cells
-            .sync_things(world, &PERSISTENT_TYPES, players, &mut delta);
+        let registered =
+            self.cells
+                .sync_things(world, &PERSISTENT_TYPES, players, only, &mut delta);
         let changed = delta.changed;
         for &slot in &registered {
             let Some(h) = self.cells.thing_handle(slot) else {
@@ -1582,7 +1628,7 @@ impl Streaming {
                     self.cells.unfile(s);
                 }
             }
-            self.sync_all(world, log, players);
+            self.sync_all(world, log, Some(things), players);
         }
         !(brushes.is_empty() && things.is_empty())
     }
