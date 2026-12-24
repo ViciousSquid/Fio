@@ -771,7 +771,7 @@ warm; the processor time of all threads until then:
 
 (Before the start-up work under "Start-up" above came in. With it in both, start
 to first picture is 1.13 s and 1.16 s in Classic on _SHOWCASE, no difference;
-with Advanced saved it is 1.2 s and 1.3 s, and 0.6 s and 0.6 s on
+with Advanced saved it is 1.2 s and 1.4 s, and 0.6 s and 0.6 s on
 Simple_Map_Test, for 0.2 to 0.4 s more of the processor: Advanced has all its
 pipelines before it draws.)
 
