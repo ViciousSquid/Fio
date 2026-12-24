@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_sim::gui::{self, ElementView, FaceFrame};
 use fio_sim::gui_edit;
 use fio_sim::gui_models::{self, ModelScreens};
@@ -217,8 +218,8 @@ pub struct GuiScreens {
     thing_cursor: Option<Cursor>,
     /// Whether the faces were derived for Play (bare model screens dark).
     play: bool,
-    /// The Play movers' generation the brush faces were placed for.
-    moved: Option<u64>,
+    /// How far the brush faces have followed Play's movers.
+    moved: Following,
     solver: fio_geometry::brush::GeoCache,
     assets: fio_sim::assets::Assets,
     models: ModelScreens,
@@ -230,6 +231,8 @@ pub struct GuiScreens {
     poses_seen: Option<u64>,
     /// Draw order of the carriers (stable between rebuilds).
     order: Vec<Slot>,
+    /// Where each one's triangles are in `verts`.
+    laid: HashMap<Slot, std::ops::Range<usize>>,
     /// Every screen's triangles; `verts_version` moves when they change.
     pub verts: Vec<GuiVertex>,
     pub verts_version: u64,
@@ -282,7 +285,7 @@ impl GuiScreens {
             brush_cursor: None,
             thing_cursor: None,
             play: false,
-            moved: None,
+            moved: Following::default(),
             solver: Default::default(),
             assets: fio_sim::assets::Assets::new(root),
             models: ModelScreens::default(),
@@ -291,6 +294,7 @@ impl GuiScreens {
             posed: Vec::new(),
             poses_seen: None,
             order: Vec::new(),
+            laid: HashMap::new(),
             verts: Vec::new(),
             verts_version: 0,
             flap_verts: Vec::new(),
@@ -520,17 +524,15 @@ impl GuiScreens {
         let mut full = play != self.play;
         self.play = play;
         let mut touched: Vec<Slot> = std::mem::take(&mut self.posed);
-        // Play moved a brush: every brush carrier placed again (a lift's
-        // panel is drawn on its face where the lift is now).
-        let moved = runtime.map(|r| r.generation());
-        if moved != self.moved {
-            self.moved = moved;
-            touched.extend(
-                self.carriers
-                    .keys()
-                    .filter(|s| matches!(s, Slot::Brush(_)))
-                    .copied(),
-            );
+        // Play moved a brush: a carrier that is drawn elsewhere now is placed
+        // again (a lift's panel is drawn on its face where the lift is).
+        let brushes = |s: &Slot| matches!(s, Slot::Brush(_));
+        match self.moved.look(runtime) {
+            Moved::These(moved) => {
+                let slots = moved.iter().map(|h| Slot::Brush(h.slot));
+                touched.extend(slots.filter(|s| self.carriers.contains_key(s)));
+            }
+            Moved::Any => touched.extend(self.carriers.keys().filter(|s| brushes(s))),
         }
         // (These screens outlive a map: the cursor of the last one's World
         // is none on this one, which would answer "everything" for ever.)
@@ -587,7 +589,7 @@ impl GuiScreens {
         } else if touched.is_empty() {
             return false;
         } else {
-            let mut changed = false;
+            let (mut changed, mut again) = (false, false);
             touched.sort_unstable_by_key(|s| match *s {
                 Slot::Brush(i) => (0, i),
                 Slot::Thing(i) => (1, i),
@@ -595,17 +597,33 @@ impl GuiScreens {
             touched.dedup();
             for slot in touched {
                 let before = self.carriers.remove(&slot);
-                let faces = match refs(world, slot) {
+                let mut faces = match refs(world, slot) {
                     Some(carrier) => self.derive(world, carrier, runtime),
                     None => Vec::new(),
                 };
                 changed |= before.is_some() || !faces.is_empty();
+                // (One that moved has as many triangles as it had: in their
+                // place. Else all are laid out again.)
+                if let Some(at) = self.laid.get(&slot).filter(|_| !again) {
+                    let mut verts = Vec::with_capacity(at.len());
+                    lay(&mut verts, at.start, &mut faces);
+                    again = verts.len() != at.len();
+                    if !again {
+                        self.verts[at.clone()].copy_from_slice(&verts);
+                    }
+                } else {
+                    again |= !faces.is_empty();
+                }
                 if !faces.is_empty() {
                     self.carriers.insert(slot, faces);
                 }
             }
             if !changed {
                 return false;
+            }
+            if !again {
+                self.verts_version += 1;
+                return true;
             }
         }
         // The triangles, carriers in a stable order.
@@ -616,27 +634,13 @@ impl GuiScreens {
             }
         }
         self.verts.clear();
+        self.laid.clear();
         for slot in &self.order {
-            for f in self.carriers.get_mut(slot).into_iter().flatten() {
-                let first = self.verts.len() as u32;
-                push_fan(&mut self.verts, &f.frame, LIFT);
-                let count = self.verts.len() as u32 - first;
-                f.range = (first, count);
-                if f.over.is_empty() {
-                    continue;
-                }
-                let layout = f.layout.as_deref();
-                for (i, range) in &mut f.over.moving {
-                    let e = layout
-                        .and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
-                    if let Some((l, e)) = e {
-                        *range = (self.verts.len() as u32, 6);
-                        push_quad(&mut self.verts, &f.frame, element_uv(l, e));
-                    }
-                }
-                f.over.front = (self.verts.len() as u32, count);
-                push_fan(&mut self.verts, &f.frame, LIFT * 4.0);
+            let first = self.verts.len();
+            if let Some(faces) = self.carriers.get_mut(slot) {
+                lay(&mut self.verts, 0, faces);
             }
+            self.laid.insert(*slot, first..self.verts.len());
         }
         self.verts_version += 1;
         true
@@ -686,7 +690,7 @@ impl GuiScreens {
     ) {
         let play = session.is_some();
         let changed = {
-            let runtime = session.as_deref().map(|s| s.brush_runtime());
+            let runtime = session.as_deref().map(|s| s.drawn_runtime());
             self.follow(
                 world,
                 play,
@@ -1214,6 +1218,30 @@ fn push_quad(out: &mut Vec<GuiVertex>, frame: &FaceFrame, [u0, v0, u1, v1]: [f64
         corner(u0, v1, [0.0, 1.0]),
     ];
     out.extend([c[0], c[1], c[2], c[0], c[2], c[3]]);
+}
+
+/// Lay a carrier's `faces` onto `verts`, whose first is vertex `base`.
+fn lay(verts: &mut Vec<GuiVertex>, base: usize, faces: &mut [Face]) {
+    let next = |verts: &Vec<GuiVertex>| (base + verts.len()) as u32;
+    for f in faces {
+        let first = next(verts);
+        push_fan(verts, &f.frame, LIFT);
+        let count = next(verts) - first;
+        f.range = (first, count);
+        if f.over.is_empty() {
+            continue;
+        }
+        let layout = f.layout.as_deref();
+        for (i, range) in &mut f.over.moving {
+            let e = layout.and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
+            if let Some((l, e)) = e {
+                *range = (next(verts), 6);
+                push_quad(verts, &f.frame, element_uv(l, e));
+            }
+        }
+        f.over.front = (next(verts), count);
+        push_fan(verts, &f.frame, LIFT * 4.0);
+    }
 }
 
 /// `_polygon(frame)` as triangles: the face's fan, `by` off it.

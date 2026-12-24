@@ -1563,6 +1563,7 @@ impl PlaySession {
             .effects
             .project(world, &mut self.monsters.combat.rng);
         // Drawn where it is, not on its way there.
+        self.motion.reset();
         for p in self.players.iter_mut() {
             p.prev_eye_pos = crate::session::eye_of(&p.body).pos;
             p.last = Default::default();
