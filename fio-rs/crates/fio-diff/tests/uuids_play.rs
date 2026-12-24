@@ -256,7 +256,8 @@ fn groups_and_new_things_are_found_as_by_a_walk() {
 /// reaches one far away, late; and every object has the UUID it had.
 #[test]
 fn streaming_keeps_every_uuid_and_wires_reach_what_is_far() {
-    let text = std::fs::read(root().join("maps/BigWorld_streaming_test.json")).expect("the map");
+    let text =
+        fio_format::pack_maps::read(&root().join("maps/Office_1970s.json")).expect("the map");
     let mut doc = fio_json::parse_bytes(&text).expect("JSON");
     let far = fio_json::parse(&format!(
         r#"{{"type": "light", "pos": [9000, 64, 9000], "properties": {{"id": "{FAR}", "name": "far lamp", "state": "off"}}, "io_connections": []}}"#

@@ -12,14 +12,6 @@
    }
   }
  },
- "BigWorld_streaming_test.json": {
-  "brushes": 3604,
-  "digest": "d87a76f7e0c968661dae283a121553abc0c2abe77aefc57c32e7494a7f65bfa9",
-  "encodings": {
-   "box": 3604
-  },
-  "inconsistencies": {}
- },
  "DevTest.json": {
   "brushes": 6,
   "digest": "ff7926fc58533bf6c58dd71a22e8f61741bcad5a61fd965cd9b8d9c7eb073571",

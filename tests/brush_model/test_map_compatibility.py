@@ -141,7 +141,7 @@ def test_the_export_tool_writes_a_version_3_copy(tmp_path):
 def test_a_streamed_legacy_world_is_migrated_record_by_record():
     """Resident or not, every record of a streamed Big World map is migrated
     at load, so saving writes no legacy record into a version 4 file."""
-    with open(repo_path('maps', 'BigWorld_streaming_test.json')) as handle:
+    with open(repo_path('fio-rs', 'diff', 'fixtures', 'maps', 'BigWorld_streaming_test.json')) as handle:
         world = json.load(handle)
     settings = [t for t in world['things'] if 'bigworldsettings' in json.dumps(t).lower()]
     settings = copy.deepcopy(settings)

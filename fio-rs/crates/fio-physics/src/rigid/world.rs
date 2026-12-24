@@ -243,6 +243,8 @@ pub struct WorldContacts {
     side_normal: Vec<[f64; 3]>,
     lo: Vec<[f64; 3]>,
     hi: Vec<[f64; 3]>,
+    /// `(point, row)` of the boxes a point is in, or just off.
+    pairs: Vec<(u32, u32)>,
     batch: Vec<Found>,
     snapshot: Vec<f64>,
     pub(crate) curve: super::curves::CurveScratch,
@@ -398,23 +400,34 @@ fn contacts_of(
             .iter()
             .map(|p| [p[0] + eps + 0.0, p[1] + eps + UNDER, p[2] + eps + 0.0]),
     );
-    let (pair_q, pair_r) = grid.box_pairs(&out.lo, &out.hi, PASS_PROPS);
+    // Those whose box the point is in, or just off: all that a solid box or
+    // column is met by.
+    out.pairs.clear();
+    let near = &mut out.pairs;
+    grid.visit_box_pairs(&out.lo, &out.hi, PASS_PROPS, |q, r| {
+        let (p, b) = (&points[q as usize], grid.row_bounds(r));
+        if p[0] > b[0] - EDGE
+            && p[0] < b[3] + EDGE
+            && p[2] > b[2] - EDGE
+            && p[2] < b[5] + EDGE
+            && p[1] > b[1] - EDGE - UNDER
+            && p[1] < b[4] + EDGE
+        {
+            near.push((q, r));
+        }
+    });
 
     // -- boxes (`_box_contacts_small`; the NumPy path meets the same faces
     // with the same subtractions) --
     let inf = f64::INFINITY;
-    for (&q, &r) in pair_q.iter().zip(pair_r.iter()) {
+    for &(q, r) in &out.pairs {
+        if grid.row_kind(r) & row_kind::SHAPED != 0 {
+            continue;
+        }
         let q = q as usize;
         let b = grid.row_bounds(r);
         let (l, h) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
         let (p, pb) = (points[q], before[q]);
-        let reach = [0.0, UNDER, 0.0];
-        if !(0..3).all(|k| p[k] > l[k] - EDGE - reach[k] && p[k] < h[k] + EDGE) {
-            continue;
-        }
-        if grid.row_kind(r) & row_kind::SHAPED != 0 {
-            continue;
-        }
         let mut gaps = [
             p[0] - l[0],
             p[1] - l[1],
@@ -473,7 +486,7 @@ fn contacts_of(
 
     // -- shaped brushes: their solid columns (a curve's mesh is a surface
     // with no inside: met triangle by triangle) --
-    for (&q, &r) in pair_q.iter().zip(pair_r.iter()) {
+    for &(q, r) in &out.pairs {
         if grid.row_kind(r) & row_kind::SHAPED == 0 || grid.row_curve(r) {
             continue;
         }
@@ -481,12 +494,6 @@ fn contacts_of(
         let b = grid.row_bounds(r);
         let (l, h) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
         let (p, pb) = (points[q], before[q]);
-        if !(p[0] > l[0] - EDGE && p[0] < h[0] + EDGE)
-            || !(p[1] > l[1] - EDGE - UNDER && p[1] < h[1] + EDGE)
-            || !(p[2] > l[2] - EDGE && p[2] < h[2] + EDGE)
-        {
-            continue;
-        }
         let [x, y, z] = p;
         let step = 2.0;
         let (low, top) = grid.column(r, x, z);

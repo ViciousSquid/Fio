@@ -50,7 +50,7 @@ def _budget(value):
 
 @pytest.fixture(scope='module')
 def boxes():
-    with open(repo_path('maps', 'BigWorld_streaming_test.json')) as handle:
+    with open(repo_path('fio-rs', 'diff', 'fixtures', 'maps', 'BigWorld_streaming_test.json')) as handle:
         raw = json.load(handle)['brushes']
     out = [b for b in raw if not b.get('geometry')]
     assert len(out) == 3604
@@ -87,7 +87,7 @@ def measured():
     import subprocess
     out = subprocess.run(
         [sys.executable, '-c', _MEASURE, repo_path(),
-         repo_path('maps', 'BigWorld_streaming_test.json')],
+         repo_path('fio-rs', 'diff', 'fixtures', 'maps', 'BigWorld_streaming_test.json')],
         check=True, capture_output=True, text=True).stdout
     return json.loads(out.strip().splitlines()[-1])
 

@@ -288,7 +288,9 @@ impl MonsterPhysics {
                     continue;
                 }
                 let s = self.step[row];
-                let mvel = [s[0] / elapsed, s[1] / elapsed, s[2] / elapsed];
+                // (One far away takes a long step now and then.)
+                let time = elapsed * ai.strides(row);
+                let mvel = [s[0] / time, s[1] / time, s[2] / time];
                 let (mass, flying, extent) =
                     (ai.table.mass[row], ai.table.flying[row], self.extent[row]);
                 let up = (framed && ai.table.g[row].active).then(|| SPRITE_UPS[axis[row] as usize]);

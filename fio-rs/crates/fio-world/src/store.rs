@@ -28,6 +28,21 @@ fn flag(rec: &Map, key: &str) -> bool {
     rec.get(key).map(Value::truthy).unwrap_or(false)
 }
 
+/// Whether `key` only says if an object is live: hidden, disabled, or
+/// parked by the streaming. A brush's geometry and look do not depend on it.
+pub fn is_live_key(key: &str) -> bool {
+    use crate::spatial::{PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY, SIM_TIER_KEY};
+    matches!(
+        key,
+        "hidden"
+            | "disabled"
+            | "bw_active"
+            | PARKED_HIDDEN_KEY
+            | PARKED_DISABLED_KEY
+            | SIM_TIER_KEY
+    )
+}
+
 /// [`BrushStore::flags`] of a record.
 pub fn brush_flags_of(rec: &Map) -> u16 {
     use brush_flags::*;
@@ -85,6 +100,9 @@ pub struct BrushStore {
     pub flags: Vec<u16>,
     /// Bumped on every write; caches key on `(handle, revision)`.
     pub revision: Vec<u32>,
+    /// How many of those writes were of live flags alone
+    /// ([`is_live_key`]): see [`BrushStore::content`].
+    pub(crate) live_writes: Vec<u32>,
     /// The record is away (`World::page_out_brush`): `records[row]` is a
     /// stand-in, and the columns still say what the whole record says.
     pub(crate) away: Vec<bool>,
@@ -128,6 +146,7 @@ impl BrushStore {
         self.size.push(hold(&mut record, "size", None));
         self.flags.push(brush_flags_of(&record));
         self.revision.push(0);
+        self.live_writes.push(0);
         self.away.push(false);
         self.records.push(record);
         journal.record(h.slot, STATE | MOVED);
@@ -148,6 +167,7 @@ impl BrushStore {
         self.size.pop();
         self.flags.pop();
         self.revision.pop();
+        self.live_writes.pop();
         self.away.pop();
         journal.record(h.slot, STATE);
         self.records.pop()
@@ -171,6 +191,7 @@ impl BrushStore {
         self.size.swap(a, b);
         self.flags.swap(a, b);
         self.revision.swap(a, b);
+        self.live_writes.swap(a, b);
         self.away.swap(a, b);
     }
 
@@ -207,6 +228,14 @@ impl BrushStore {
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         old
+    }
+
+    /// Moves with every write of row `r`'s record but those of its live
+    /// flags alone: what is made from the rest of the record (its geometry,
+    /// its colours) is still right while this and the [`flags`](Self::flags)
+    /// it was made with are the same.
+    pub fn content(&self, r: usize) -> u32 {
+        self.revision[r].wrapping_sub(self.live_writes[r])
     }
 
     /// After the record at `h` was mutated in place (a caller holding

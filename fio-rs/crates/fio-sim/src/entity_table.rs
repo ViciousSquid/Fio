@@ -1,18 +1,33 @@
-//! Entity-table publication: the dense projection of `world.things` the
-//! renderer borrows, as exactly the bytes `tools/trace_play.py::_digest`
-//! hashes.
+//! The entity table: the dense projection of `world.things` the renderer
+//! draws from.
 //!
-//! Python reference: `engine/entity_table.py::EntityTable` (`_COLUMNS`,
-//! `begin_frame`, `_reconcile`, `_apply_changes`, `refresh_rows`,
-//! `_resolve_row`, `_resolve_pickup`, `intern_sprite`,
-//! `_intern_fight_frames`, `intern_model_recipe`), fed by
+//! Python reference: `engine/entity_table.py::EntityTable` (`begin_frame`,
+//! `_reconcile`, `_apply_changes`, `refresh_rows`, `_resolve_row`,
+//! `_resolve_pickup`, `intern_sprite`, `_intern_fight_frames`,
+//! `intern_model_recipe`), fed by
 //! `engine/logic_render.py::LogicRender.prepare_render_state` (which also
 //! derives `visible_thing_slots`: every row, less the collected Props while
 //! playing). The per-row resolvers are in [`crate::entity_rows`].
 //!
-//! Published: `pos`, `hidden`, `class_bits`, `sprite_key_id`, `sprite_size`,
-//! `monster_angle`, `model_base_matrix`, `render_alpha`, `sprite_fixed_yaw`,
-//! `model_recipe_id`, `visible`, and `Frame::entity_count`.
+//! ## Layout
+//!
+//! Python's table is what NumPy asks for: one array per field. This one is
+//! laid out for who reads it (`DATA_LAYOUT.md`):
+//!
+//! * a dense column for each field that every row is filtered by
+//!   (`class_bits`, `hidden`, `model_recipe`), and for each that both the
+//!   sprites and the models draw with (`pos`, `alpha`);
+//! * `matrix` on its own: 64 bytes, read for the models alone;
+//! * one [`SpriteRow`] of 32 bytes for what only a sprite's row is built
+//!   from, all of it read together;
+//! * [`RowState`] for what only resolving a row reads, which no reader of
+//!   the table pays for.
+//!
+//! What follows from a row's class and [`SPRITE_INPUTS`] alone is a
+//! [`Look`], held once for all the rows that share it.
+//!
+//! The bytes the Python oracle hashes are made from these rows by the parity
+//! harness (`fio_diff::numpy`), and only there.
 //!
 //! ## How it follows Python
 //!
@@ -70,35 +85,7 @@ use crate::entity_rows::{
     self as rows, ClassFacts, ModelRecipe, ModelTurn, MonsterState, SpriteRecipe, ENT_MONSTER,
     ENT_PROP, SPRITE_NONE,
 };
-use crate::publish::Frame;
 use crate::session::PlaySession;
-
-/// The published columns, in `tools/trace_play.py::COLUMNS` order, with the
-/// bytes one row takes (`_COLUMNS` dtype and trailing shape).
-const COLUMNS: [(&str, usize); 10] = [
-    ("pos", 24),               // float64 x3
-    ("hidden", 1),             // bool
-    ("class_bits", 2),         // uint16
-    ("sprite_key_id", 4),      // int32
-    ("sprite_size", 8),        // float32 x2
-    ("monster_angle", 8),      // float64
-    ("model_base_matrix", 64), // float32 x16
-    ("render_alpha", 4),       // float32
-    ("sprite_fixed_yaw", 4),   // float32
-    ("model_recipe_id", 4),    // int32
-];
-const POS: usize = 0;
-const HIDDEN: usize = 1;
-const CLASS_BITS: usize = 2;
-const SPRITE_KEY_ID: usize = 3;
-const SPRITE_SIZE: usize = 4;
-const MONSTER_ANGLE: usize = 5;
-const MODEL_BASE_MATRIX: usize = 6;
-const RENDER_ALPHA: usize = 7;
-const SPRITE_FIXED_YAW: usize = 8;
-const MODEL_RECIPE_ID: usize = 9;
-/// The dirty bit of `visible` (after the table columns).
-const VISIBLE: usize = COLUMNS.len();
 
 /// Every property a row's sprite recipes are a function of
 /// (`sprite_candidates`, `_monster_sprite_candidates`, `icon_of`), with its
@@ -121,11 +108,168 @@ pub(crate) const SPRITE_INPUTS: [&str; 15] = [
     "collect_item",
 ];
 
-/// One column: `count` rows of little-endian bytes, as `ndarray.tobytes()`.
-#[derive(Clone, Debug, Default)]
-struct Column {
-    bytes: Vec<u8>,
+/// What only a sprite's row is built from.
+#[derive(Clone, Copy, Debug)]
+struct SpriteRow {
+    /// `monster_angle` (degrees, 0 = +Z, 90 = +X).
+    angle: f64,
+    /// `sprite_size` (width, height).
+    size: [f32; 2],
+    /// `sprite_key_id` ([`SPRITE_NONE`]: none).
+    key: i32,
+    /// `sprite_fixed_yaw` ([`FACES_CAMERA`]: faces the camera).
+    fixed_yaw: f32,
+    /// Packed actor-wound amount and pattern for the sprite shader (Rust
+    /// only).
+    wound: f32,
+    /// The row's [`Look`], for a live monster's eight views.
+    look: u32,
 }
+
+/// `sprite_fixed_yaw` of a sprite that faces the camera.
+const FACES_CAMERA: f32 = -10000.0;
+
+/// `model_base_matrix` of a row without a model.
+const NO_MODEL: [f32; 16] = {
+    let mut m = [0.0; 16];
+    m[15] = 1.0;
+    m
+};
+
+impl SpriteRow {
+    const NEW: SpriteRow = SpriteRow {
+        angle: 0.0,
+        size: [0.0; 2],
+        key: 0,
+        fixed_yaw: 0.0,
+        wound: 0.0,
+        look: NO_LOOK,
+    };
+}
+
+/// What only resolving a row reads.
+#[derive(Clone, Copy, Debug, Default)]
+struct RowState {
+    /// Index into [`Classes::facts`].
+    class: u32,
+    /// `Prop._rotate_angle` / `_rotate_axis` as last drawn.
+    turn: ModelTurn,
+    light_offset: [f64; 3],
+    /// A Prop row whose `collect_collected` is set.
+    collected: bool,
+    /// The flag was already set in the editor's frame. Python un-collects
+    /// every Prop when Play starts (`Prop.reset_collection`, then
+    /// `PropSession.start` rebuilds `collected_ids` from the properties);
+    /// until the Prop session is ported a flag authored into the map is
+    /// still set in Play here, and such a row is not in `collected_ids`.
+    authored_collected: bool,
+}
+
+/// A row's sprites as its class and [`SPRITE_INPUTS`] give them. Rows of the
+/// same class and inputs share one, so a row that goes back to a look it (or
+/// another) had -- a monster that fires, then does not -- makes no recipe.
+#[derive(Clone, Debug)]
+struct Look {
+    class: u32,
+    inputs: [Option<Value>; SPRITE_INPUTS.len()],
+    key: i32,
+    /// A live monster's eight view recipes (`sprite_direction_ids`).
+    views: Option<[i32; 8]>,
+}
+
+/// The look of a row not resolved yet.
+const NO_LOOK: u32 = u32::MAX;
+
+impl Look {
+    fn is_of(&self, class: u32, props: &Map) -> bool {
+        self.class == class
+            && SPRITE_INPUTS.iter().zip(&self.inputs).all(|(key, was)| {
+                match (props.get(key), was) {
+                    (Some(now), Some(was)) => same_value(now, was),
+                    (now, was) => now.is_none() && was.is_none(),
+                }
+            })
+    }
+}
+
+/// Whether two property values are the same one, numbers by their bits: a
+/// NaN is itself, or a row that holds one would have a new look every frame.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Float(a), Value::Float(b)) => a.same_bits(b),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_value(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|((k, a), (l, b))| k == l && same_value(a, b))
+        }
+        _ => a == b,
+    }
+}
+
+/// The looks seen so far, found by a hash of what they are made from.
+#[derive(Clone, Debug, Default)]
+struct Looks {
+    list: Vec<Look>,
+    by_hash: HashMap<u64, Vec<u32>>,
+}
+
+impl Looks {
+    fn hash(class: u32, props: &Map) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        class.hash(&mut h);
+        for key in SPRITE_INPUTS {
+            // Enough to tell most apart: what is found is compared whole.
+            match props.get(key) {
+                None => 0u8.hash(&mut h),
+                Some(Value::Str(s)) => s.hash(&mut h),
+                Some(Value::Bool(b)) => b.hash(&mut h),
+                Some(Value::Int(i)) => i.hash(&mut h),
+                Some(_) => 1u8.hash(&mut h),
+            }
+        }
+        h.finish()
+    }
+}
+
+/// Whether two values have the same bits, so that a NaN is itself and
+/// `-0.0` is not `0.0`: what is drawn changes when the bits do.
+trait SameBits {
+    fn same_bits(&self, other: &Self) -> bool;
+}
+impl SameBits for f32 {
+    #[inline]
+    fn same_bits(&self, other: &Self) -> bool {
+        self.to_bits() == other.to_bits()
+    }
+}
+impl SameBits for f64 {
+    #[inline]
+    fn same_bits(&self, other: &Self) -> bool {
+        self.to_bits() == other.to_bits()
+    }
+}
+impl<T: SameBits, const N: usize> SameBits for [T; N] {
+    #[inline]
+    fn same_bits(&self, other: &Self) -> bool {
+        self.iter()
+            .zip(other)
+            .fold(true, |same, (a, b)| same & a.same_bits(b))
+    }
+}
+macro_rules! same_bits_by_eq {
+    ($($t:ty),*) => {$(impl SameBits for $t {
+        #[inline]
+        fn same_bits(&self, other: &Self) -> bool {
+            self == other
+        }
+    })*};
+}
+same_bits_by_eq!(bool, u8, u16, u32, i32);
 
 /// Dense ids in first-sight order (`dict` + `list` in Python).
 #[derive(Clone, Debug)]
@@ -163,7 +307,7 @@ impl<K: Eq + std::hash::Hash + Clone> Interner<K> {
 }
 
 /// Per-class facts, resolved once per (type token, adopted?) pair.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Classes {
     registry: Option<Arc<Registry>>,
     facts: Vec<Arc<ClassFacts>>,
@@ -211,54 +355,42 @@ struct Source {
     pos: [u64; 3],
 }
 
-/// The entity table and its change-detection state. Lives in the
-/// [`Frame`] it publishes into (Python: the `RenderState`'s persistent
-/// `entity_table`).
-#[derive(Default)]
+/// The entity table and its change-detection state.
+#[derive(Clone, Default)]
 pub struct EntityTable {
     count: usize,
-    columns: [Column; COLUMNS.len()],
-    visible: Vec<u8>,
-    /// Bit per column (and [`VISIBLE`]) written since the last publication.
-    dirty: u16,
-    /// Bumped by every change to a column or the visible slots: a reader
-    /// that is not a `Frame` (the renderer) knows an unchanged table by it.
-    version: u64,
-    /// Per row, a live monster's eight view recipes
-    /// (`sprite_direction_ids`), or -1s.
-    directions: Vec<[i32; 8]>,
-    /// Packed actor-wound amount/pattern for the sprite shader. Kept outside
-    /// the oracle columns: this is a renderer-only derived attribute.
-    sprite_wound: Vec<f32>,
+    // -- what the renderer reads, by row --
+    class_bits: Vec<u16>,
+    hidden: Vec<bool>,
+    /// `model_recipe_id` (-1: none).
+    model_recipe: Vec<i32>,
+    pos: Vec<[f64; 3]>,
+    alpha: Vec<f32>,
+    /// `model_base_matrix`, column-major.
+    matrix: Vec<[f32; 16]>,
+    sprite: Vec<SpriteRow>,
     /// `monster_alert`: the icon over each row's head (0: none), and how
     /// many rows have one.
     alert: Vec<u8>,
     alerted: usize,
+    /// `visible_thing_slots`.
+    visible: Vec<u32>,
+    /// `visible` is to be made again.
+    visible_stale: bool,
+    /// Bumped by every change to a row or the visible slots: a reader knows
+    /// an unchanged table by it.
+    version: u64,
+    // -- what resolving a row reads --
     sources: Vec<Source>,
-    /// Typed mirrors of what later frames read back per row.
-    class_bits: Vec<u16>,
-    class_index: Vec<u32>,
-    light_offset: Vec<[f64; 3]>,
-    /// A Prop row whose `collect_collected` is set.
-    collected: Vec<bool>,
-    /// The flag was already set in the editor's frame. Python un-collects
-    /// every Prop when Play starts (`Prop.reset_collection`, then
-    /// `PropSession.start` rebuilds `collected_ids` from the properties);
-    /// until the Prop session is ported a flag authored into the map is
-    /// still set in Play here, and such a row is not in `collected_ids`.
-    authored_collected: Vec<bool>,
-    /// The values of [`SPRITE_INPUTS`] the row's sprite was resolved from
-    /// (empty: never resolved).
-    sprite_inputs: Vec<Vec<Option<Value>>>,
-    /// `Prop._rotate_angle` / `_rotate_axis` as last drawn, per row.
-    turns: Vec<ModelTurn>,
+    state: Vec<RowState>,
+    looks: Looks,
     /// Whether any row is drawn turned (so leaving Play can put them back).
     any_turned: bool,
     /// A model turned while editing: the panel's Rotate preview.
     preview: Option<(Handle, ModelTurn)>,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
     prop_states: Vec<fio_world::Handle>,
-    /// The things drawn at a blended body pose last frame
+    /// The things drawn at a blended body pose last frame, by handle order
     /// (`overlay_body_positions`' `records`).
     blended: Vec<Handle>,
     /// Scratch for [`EntityTable::overlay_bodies`].
@@ -274,11 +406,8 @@ pub struct EntityTable {
     /// Rows whose thing the last [`EntityTable::begin_frame`] read
     /// (`EntityTable.rows_read`): 0 on a frame in which nothing changed.
     rows_read: usize,
-    /// Whether the last publication was of a Play frame.
+    /// Whether the last frame was of Play.
     play: bool,
-    published: bool,
-    /// Reconcile scratch, kept to avoid reallocating.
-    scratch: Vec<u8>,
     old_slots: HashMap<Handle, u32>,
     /// The rows written since the current refresh began, for readers that
     /// patch what they built rather than rebuild it (the model pass): see
@@ -307,57 +436,8 @@ impl std::fmt::Debug for EntityTable {
     }
 }
 
-impl Clone for EntityTable {
-    /// A copy of the table's rows and intern tables (`EntityTable.adopt`).
-    fn clone(&self) -> Self {
-        EntityTable {
-            count: self.count,
-            columns: self.columns.clone(),
-            visible: self.visible.clone(),
-            dirty: u16::MAX,
-            version: self.version,
-            directions: self.directions.clone(),
-            sprite_wound: self.sprite_wound.clone(),
-            alert: self.alert.clone(),
-            alerted: self.alerted,
-            sources: self.sources.clone(),
-            class_bits: self.class_bits.clone(),
-            class_index: self.class_index.clone(),
-            light_offset: self.light_offset.clone(),
-            collected: self.collected.clone(),
-            authored_collected: self.authored_collected.clone(),
-            sprite_inputs: self.sprite_inputs.clone(),
-            turns: self.turns.clone(),
-            any_turned: self.any_turned,
-            preview: self.preview,
-            prop_states: self.prop_states.clone(),
-            blended: self.blended.clone(),
-            poses: Poses::default(),
-            any_collected: self.any_collected,
-            light_offsets: self.light_offsets,
-            sprites: self.sprites.clone(),
-            models: self.models.clone(),
-            neon_keys: self.neon_keys,
-            classes: Classes {
-                registry: self.classes.registry.clone(),
-                facts: self.classes.facts.clone(),
-                by_kind: self.classes.by_kind.clone(),
-            },
-            rows_read: self.rows_read,
-            play: self.play,
-            published: false,
-            scratch: Vec::new(),
-            old_slots: HashMap::new(),
-            changes: Changes {
-                all: true,
-                ..Changes::default()
-            },
-        }
-    }
-}
-
 /// Scratch of [`EntityTable::overlay_bodies`].
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Poses {
     rows: Vec<usize>,
     origins: Vec<[f64; 3]>,
@@ -370,21 +450,21 @@ fn pos_bits(world: &World, row: usize) -> [u64; 3] {
     world.things.pos[row].to_array().map(f64::to_bits)
 }
 
+/// Write a value of `row`, noting the row when its bits change.
+macro_rules! put {
+    ($table:ident, $row:expr, $at:expr, $value:expr) => {{
+        let value = $value;
+        if !$at.same_bits(&value) {
+            $at = value;
+            $table.wrote($row);
+        }
+    }};
+}
+
 impl EntityTable {
     /// `EntityTable.count`.
     pub fn count(&self) -> usize {
         self.count
-    }
-
-    /// A published column's bytes for the first `count` rows.
-    pub fn column(&self, name: &str) -> Option<&[u8]> {
-        if name == "visible" {
-            return Some(&self.visible);
-        }
-        COLUMNS
-            .iter()
-            .position(|(n, _)| *n == name)
-            .map(|i| self.columns[i].bytes.as_slice())
     }
 
     /// Rows read from their things by the last frame.
@@ -421,57 +501,59 @@ impl EntityTable {
     /// A live monster's eight view recipes (`sprite_direction_ids[slot]`),
     /// or None.
     pub fn sprite_directions(&self, slot: usize) -> Option<[i32; 8]> {
-        self.directions.get(slot).copied().filter(|d| d[0] >= 0)
-    }
-
-    fn f32s<const N: usize>(&self, col: usize, slot: usize) -> [f32; N] {
-        let b = &self.columns[col].bytes[slot * N * 4..(slot + 1) * N * 4];
-        std::array::from_fn(|i| {
-            f32::from_le_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]])
-        })
+        let look = self.sprite.get(slot)?.look;
+        self.looks.list.get(look as usize)?.views
     }
 
     /// `pos[slot]`.
+    #[inline]
     pub fn pos(&self, slot: usize) -> [f64; 3] {
-        let b = &self.columns[POS].bytes[slot * 24..slot * 24 + 24];
-        std::array::from_fn(|i| f64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()))
+        self.pos[slot]
     }
     /// `hidden[slot]`.
+    #[inline]
     pub fn hidden(&self, slot: usize) -> bool {
-        self.columns[HIDDEN].bytes[slot] != 0
+        self.hidden[slot]
     }
     /// `class_bits[slot]`.
+    #[inline]
     pub fn class_bits(&self, slot: usize) -> u16 {
         self.class_bits[slot]
     }
     /// `sprite_key_id[slot]` (-1: none).
+    #[inline]
     pub fn sprite_key(&self, slot: usize) -> i32 {
-        self.column_i32(SPRITE_KEY_ID, slot)
+        self.sprite[slot].key
     }
     /// `sprite_size[slot]` (width, height).
+    #[inline]
     pub fn sprite_size(&self, slot: usize) -> [f32; 2] {
-        self.f32s::<2>(SPRITE_SIZE, slot)
+        self.sprite[slot].size
     }
     /// `monster_angle[slot]` (degrees, 0 = +Z, 90 = +X).
+    #[inline]
     pub fn monster_angle(&self, slot: usize) -> f64 {
-        let b = &self.columns[MONSTER_ANGLE].bytes[slot * 8..slot * 8 + 8];
-        f64::from_le_bytes(b.try_into().unwrap())
+        self.sprite[slot].angle
     }
     /// `model_base_matrix[slot]` (column-major).
+    #[inline]
     pub fn model_base_matrix(&self, slot: usize) -> [f32; 16] {
-        self.f32s::<16>(MODEL_BASE_MATRIX, slot)
+        self.matrix[slot]
     }
     /// `render_alpha[slot]`.
+    #[inline]
     pub fn render_alpha(&self, slot: usize) -> f32 {
-        self.f32s::<1>(RENDER_ALPHA, slot)[0]
+        self.alpha[slot]
     }
     /// `sprite_fixed_yaw[slot]` (-10000: faces the camera).
+    #[inline]
     pub fn sprite_fixed_yaw(&self, slot: usize) -> f32 {
-        self.f32s::<1>(SPRITE_FIXED_YAW, slot)[0]
+        self.sprite[slot].fixed_yaw
     }
     /// Packed actor-wound amount and per-actor pattern.
+    #[inline]
     pub fn sprite_wound(&self, slot: usize) -> f32 {
-        self.sprite_wound[slot]
+        self.sprite[slot].wound
     }
     /// `alert_slots()` with `monster_alert`: the monsters with an icon over
     /// their heads (1 heard, 2 seen, 3 investigating, 4 lost). Nothing is
@@ -486,27 +568,20 @@ impl EntityTable {
         shown.map(|(row, &a)| (row, a))
     }
     /// `model_recipe_id[slot]` (-1: none).
+    #[inline]
     pub fn model_recipe_id(&self, slot: usize) -> i32 {
-        self.column_i32(MODEL_RECIPE_ID, slot)
+        self.model_recipe[slot]
     }
     /// The visible slots (`visible_thing_slots`).
     pub fn visible_slots(&self) -> impl Iterator<Item = usize> + '_ {
-        self.visible
-            .chunks_exact(8)
-            .map(|b| i64::from_le_bytes(b.try_into().unwrap()) as usize)
+        self.visible.iter().map(|&slot| slot as usize)
     }
 
-    /// Write `bytes` at `slot` of column `col`, marking it dirty on change.
+    /// Note that `row` was written.
     #[inline]
-    fn put<const N: usize>(&mut self, col: usize, slot: usize, bytes: [u8; N]) {
-        debug_assert_eq!(COLUMNS[col].1, N);
-        let at = &mut self.columns[col].bytes[slot * N..slot * N + N];
-        if at != bytes {
-            at.copy_from_slice(&bytes);
-            self.dirty |= 1 << col;
-            self.version += 1;
-            self.note_row(slot);
-        }
+    fn wrote(&mut self, row: usize) {
+        self.version += 1;
+        self.note_row(row);
     }
 
     /// Log a written row (see [`EntityTable::changes_since`]).
@@ -545,52 +620,50 @@ impl EntityTable {
     fn write_pos(&mut self, world: &World, row: usize) {
         let mut pos = world.things.pos[row].to_array();
         if self.light_offsets {
-            let offset = self.light_offset[row];
+            let offset = self.state[row].light_offset;
             for (p, o) in pos.iter_mut().zip(offset) {
                 *p += o;
             }
         }
-        let mut bytes = [0u8; 24];
-        for (chunk, v) in bytes.chunks_exact_mut(8).zip(pos) {
-            chunk.copy_from_slice(&v.to_le_bytes());
-        }
-        self.put(POS, row, bytes);
+        put!(self, row, self.pos[row], pos);
     }
 
     /// `refresh_rows` for one slot: `_resolve_row`, then the position.
     fn resolve_row(&mut self, world: &World, row: usize) {
         let props = &world.things.props[row];
         let class_index = self.classes.index(&world.things.kind[row], props);
-        let sprite_inputs_same =
-            self.class_index[row] == class_index && self.same_sprite_inputs(row, props);
-        self.class_index[row] = class_index;
+        self.state[row].class = class_index;
         let class = Arc::clone(&self.classes.facts[class_index as usize]);
         let class = &*class;
 
         let bits = rows::class_bits(class, props);
-        self.class_bits[row] = bits;
-        self.put(CLASS_BITS, row, bits.to_le_bytes());
-        let hidden = props.get("hidden").is_some_and(Value::truthy);
-        self.put(HIDDEN, row, [u8::from(hidden)]);
-
-        let size = rows::sprite_size(class, bits, props);
-        let mut bytes = [0u8; 8];
-        bytes[..4].copy_from_slice(&size[0].to_le_bytes());
-        bytes[4..].copy_from_slice(&size[1].to_le_bytes());
-        self.put(SPRITE_SIZE, row, bytes);
+        put!(self, row, self.class_bits[row], bits);
+        put!(
+            self,
+            row,
+            self.hidden[row],
+            props.get("hidden").is_some_and(Value::truthy)
+        );
+        put!(
+            self,
+            row,
+            self.sprite[row].size,
+            rows::sprite_size(class, bits, props)
+        );
         // `_render_alpha` / `_carry_sprite_yaw`: runtime Prop state, at rest
         // (a Prop's are put over these in `update`). A monster stood along
         // another up in a gravity volume (`fio_ai::gravity`): a code no
         // fixed yaw can be, which the sprite shader turns into that up.
-        self.put(RENDER_ALPHA, row, 1.0f32.to_le_bytes());
+        put!(self, row, self.alpha[row], 1.0);
         let fixed_yaw = match bits & ENT_MONSTER {
             0 => None,
             _ => fio_ai::gravity::sprite_up_code(props),
         };
-        self.put(
-            SPRITE_FIXED_YAW,
+        put!(
+            self,
             row,
-            fixed_yaw.map_or(-10000.0f32, |c| c as f32).to_le_bytes(),
+            self.sprite[row].fixed_yaw,
+            fixed_yaw.map_or(FACES_CAMERA, |c| c as f32)
         );
         let truthy = |k: &str| props.get(k).is_some_and(Value::truthy);
         let alert = match bits & ENT_MONSTER {
@@ -613,172 +686,161 @@ impl EntityTable {
         } else {
             0.0
         };
-        if self.sprite_wound[row].to_bits() != packed_wound.to_bits() {
-            self.sprite_wound[row] = packed_wound;
-            self.version += 1;
-            self.note_row(row);
-        }
+        put!(self, row, self.sprite[row].wound, packed_wound);
 
         // -- sprite identity, in Python's interning order --
-        // A row re-resolved with the properties its sprite is chosen from
-        // unchanged (a monster turning, a prop collected) keeps its id: the
-        // recipes are a pure function of those, and are interned already.
-        let is_prop = bits & ENT_PROP != 0;
-        if !sprite_inputs_same {
-            let mut sprite = match rows::sprite_candidates(class, props) {
-                Some(recipe) if !recipe.is_empty() => self.sprites.intern(recipe),
-                _ => SPRITE_NONE,
-            };
-            // `_resolve_pickup`: the default look is Neon, so a weapon
-            // pickup shows its Neon face.
-            if is_prop {
-                if let Some(icon) = rows::icon_of(props) {
-                    let keys = match self.neon_keys {
-                        Some(keys) => keys,
-                        None => {
-                            let mut keys = [0; 5];
-                            for (icon, key) in keys.iter_mut().enumerate() {
-                                *key = self.sprites.intern(rows::neon_recipe(icon));
-                            }
-                            self.neon_keys = Some(keys);
-                            keys
-                        }
-                    };
-                    sprite = keys[icon];
-                }
-            }
-            self.put(SPRITE_KEY_ID, row, sprite.to_le_bytes());
-            let live_monster =
-                bits & ENT_MONSTER != 0 && !props.get("dead").is_some_and(Value::truthy);
-            if !live_monster && self.directions[row] != [-1; 8] {
-                self.directions[row] = [-1; 8];
-                self.version += 1;
-                self.note_row(row);
-            }
-            if live_monster {
-                // `sprite_direction_ids`, then `_intern_fight_frames`.
-                let mut ids = [-1; 8];
-                for rotation in 1..=8u8 {
-                    ids[usize::from(rotation - 1)] = self.sprites.intern(
-                        rows::monster_sprite_candidates(props, MonsterState::Live, Some(rotation)),
-                    );
-                }
-                if self.directions[row] != ids {
-                    self.directions[row] = ids;
-                    self.version += 1;
-                    self.note_row(row);
-                }
-                let last = rows::monster_sprite_candidates(props, MonsterState::Shooting, Some(8));
-                let dead = rows::monster_sprite_candidates(props, MonsterState::Dead, None);
-                if self.sprites.get(&last).is_none() || self.sprites.get(&dead).is_none() {
-                    self.sprites.intern(rows::monster_sprite_candidates(
-                        props,
-                        MonsterState::Shooting,
-                        None,
-                    ));
-                    for rotation in 1..=8 {
-                        self.sprites.intern(rows::monster_sprite_candidates(
-                            props,
-                            MonsterState::Shooting,
-                            Some(rotation),
-                        ));
-                    }
-                    self.sprites.intern(dead);
-                }
-            }
-            self.remember_sprite_inputs(row, props);
+        let look = self.look_of(row, class_index, class, bits, props);
+        let views =
+            |table: &Self, look: u32| table.looks.list.get(look as usize).and_then(|l| l.views);
+        if views(self, self.sprite[row].look) != views(self, look) {
+            self.wrote(row);
         }
-        self.put(
-            MONSTER_ANGLE,
+        self.sprite[row].look = look;
+        put!(
+            self,
             row,
-            rows::float_property(props, "angle", 0.0).to_le_bytes(),
+            self.sprite[row].key,
+            self.looks.list[look as usize].key
+        );
+        put!(
+            self,
+            row,
+            self.sprite[row].angle,
+            rows::float_property(props, "angle", 0.0)
         );
 
         // -- model --
-        let (recipe_id, matrix) = match rows::model_recipe(class, props) {
+        let (recipe, matrix) = match rows::model_recipe(class, props) {
             Some(recipe) => (
                 self.models.intern(recipe),
-                rows::model_matrix(class, props, self.turns[row]),
+                rows::model_matrix(class, props, self.state[row].turn),
             ),
-            None => {
-                let mut cleared = [0.0f32; 16];
-                cleared[15] = 1.0;
-                (-1, cleared)
-            }
+            None => (-1, NO_MODEL),
         };
-        self.put(MODEL_RECIPE_ID, row, recipe_id.to_le_bytes());
-        let mut bytes = [0u8; 64];
-        for (chunk, v) in bytes.chunks_exact_mut(4).zip(matrix) {
-            chunk.copy_from_slice(&v.to_le_bytes());
-        }
-        self.put(MODEL_BASE_MATRIX, row, bytes);
+        put!(self, row, self.model_recipe[row], recipe);
+        put!(self, row, self.matrix[row], matrix);
 
         // -- light offset, then the position --
-        match rows::light_offset(class, bits, props) {
-            Some(offset) => {
-                self.light_offset[row] = offset;
-                self.light_offsets = true;
-            }
-            None => self.light_offset[row] = [0.0; 3],
-        }
+        let offset = rows::light_offset(class, bits, props);
+        self.light_offsets |= offset.is_some();
+        self.state[row].light_offset = offset.unwrap_or([0.0; 3]);
         self.write_pos(world, row);
 
-        let collected = is_prop && props.get("collect_collected").is_some_and(Value::truthy);
+        let collected =
+            bits & ENT_PROP != 0 && props.get("collect_collected").is_some_and(Value::truthy);
+        let state = &mut self.state[row];
         if !self.play {
-            self.authored_collected[row] = collected;
+            state.authored_collected = collected;
         } else if !collected {
-            self.authored_collected[row] = false;
+            state.authored_collected = false;
         }
-        if collected != self.collected[row] {
-            self.collected[row] = collected;
-            self.dirty |= 1 << VISIBLE;
-            self.version += 1;
-            self.changes.all = true;
+        if collected != state.collected {
+            state.collected = collected;
+            self.visible_changed();
         }
     }
 
-    /// Whether the properties the row's sprite recipes read are the ones it
-    /// last resolved them from.
-    fn same_sprite_inputs(&self, row: usize, props: &Map) -> bool {
-        let seen = &self.sprite_inputs[row];
-        seen.len() == SPRITE_INPUTS.len()
-            && SPRITE_INPUTS
-                .iter()
-                .zip(seen)
-                .all(|(key, was)| props.get(key) == was.as_ref())
+    /// The visible slots are to be made again, and every row looked at.
+    fn visible_changed(&mut self) {
+        self.visible_stale = true;
+        self.version += 1;
+        self.changes.all = true;
     }
 
-    fn remember_sprite_inputs(&mut self, row: usize, props: &Map) {
-        let seen = &mut self.sprite_inputs[row];
-        seen.clear();
-        seen.extend(SPRITE_INPUTS.iter().map(|key| props.get(key).cloned()));
+    /// The [`Look`] of `row`: the one it has while its class and inputs
+    /// stand, else the one of its new inputs, whose recipes are interned the
+    /// first time it is seen.
+    fn look_of(
+        &mut self,
+        row: usize,
+        class_index: u32,
+        class: &ClassFacts,
+        bits: u16,
+        props: &Map,
+    ) -> u32 {
+        let now = self.sprite[row].look;
+        if self
+            .looks
+            .list
+            .get(now as usize)
+            .is_some_and(|l| l.is_of(class_index, props))
+        {
+            return now;
+        }
+        let hash = Looks::hash(class_index, props);
+        let seen = self.looks.by_hash.get(&hash).into_iter().flatten();
+        if let Some(&look) = seen
+            .into_iter()
+            .find(|&&l| self.looks.list[l as usize].is_of(class_index, props))
+        {
+            return look;
+        }
+        let mut key = match rows::sprite_candidates(class, props) {
+            Some(recipe) if !recipe.is_empty() => self.sprites.intern(recipe),
+            _ => SPRITE_NONE,
+        };
+        // `_resolve_pickup`: the default look is Neon, so a weapon pickup
+        // shows its Neon face.
+        if bits & ENT_PROP != 0 {
+            if let Some(icon) = rows::icon_of(props) {
+                let sprites = &mut self.sprites;
+                let keys = self.neon_keys.get_or_insert_with(|| {
+                    std::array::from_fn(|icon| sprites.intern(rows::neon_recipe(icon)))
+                });
+                key = keys[icon];
+            }
+        }
+        let live_monster = bits & ENT_MONSTER != 0 && !props.get("dead").is_some_and(Value::truthy);
+        let views = live_monster.then(|| {
+            // `sprite_direction_ids`, then `_intern_fight_frames`.
+            let recipe = |state, rotation| rows::monster_sprite_candidates(props, state, rotation);
+            let views = std::array::from_fn(|i| {
+                self.sprites
+                    .intern(recipe(MonsterState::Live, Some(i as u8 + 1)))
+            });
+            let last = recipe(MonsterState::Shooting, Some(8));
+            let dead = recipe(MonsterState::Dead, None);
+            if self.sprites.get(&last).is_none() || self.sprites.get(&dead).is_none() {
+                self.sprites.intern(recipe(MonsterState::Shooting, None));
+                for rotation in 1..=8 {
+                    self.sprites
+                        .intern(recipe(MonsterState::Shooting, Some(rotation)));
+                }
+                self.sprites.intern(dead);
+            }
+            views
+        });
+        let look = self.looks.list.len() as u32;
+        self.looks.list.push(Look {
+            class: class_index,
+            inputs: SPRITE_INPUTS.map(|key| props.get(key).cloned()),
+            key,
+            views,
+        });
+        self.looks.by_hash.entry(hash).or_default().push(look);
+        look
+    }
+
+    /// The model matrix of a row as its thing has it.
+    fn placed_matrix(&self, world: &World, row: usize) -> [f32; 16] {
+        let state = &self.state[row];
+        rows::model_matrix(
+            &self.classes.facts[state.class as usize],
+            &world.things.props[row],
+            state.turn,
+        )
     }
 
     /// A model whose Rotate turn moved: its matrix alone
     /// (`_model_transform_columns` with the new `_rotate_angle`).
     fn turn_row(&mut self, world: &World, row: usize, turn: ModelTurn) {
-        if self.turns[row] == turn {
+        if self.state[row].turn == turn {
             return;
         }
-        self.turns[row] = turn;
-        if self.column_i32(MODEL_RECIPE_ID, row) < 0 {
-            return;
+        self.state[row].turn = turn;
+        if self.model_recipe[row] >= 0 {
+            put!(self, row, self.matrix[row], self.placed_matrix(world, row));
         }
-        let matrix = rows::model_matrix(
-            &self.classes.facts[self.class_index[row] as usize],
-            &world.things.props[row],
-            turn,
-        );
-        let mut bytes = [0u8; 64];
-        for (chunk, v) in bytes.chunks_exact_mut(4).zip(matrix) {
-            chunk.copy_from_slice(&v.to_le_bytes());
-        }
-        self.put(MODEL_BASE_MATRIX, row, bytes);
-    }
-
-    fn column_i32(&self, col: usize, row: usize) -> i32 {
-        let at = &self.columns[col].bytes[row * 4..row * 4 + 4];
-        i32::from_le_bytes([at[0], at[1], at[2], at[3]])
     }
 
     /// Resize every per-row buffer to `n` rows, carrying the rows whose
@@ -787,36 +849,30 @@ impl EntityTable {
     /// not survive are left with a source no thing matches.
     fn reconcile(&mut self, world: &World) {
         let n = world.things.len();
-        let old_n = self.count;
         self.old_slots.clear();
         for (slot, source) in self.sources.iter().enumerate() {
             self.old_slots.insert(source.handle, slot as u32);
         }
-        const GONE: u32 = u32::MAX;
-        // new slot -> old slot (or GONE)
-        let from: Vec<u32> = (0..n)
-            .map(|row| {
-                self.old_slots
-                    .get(&world.things.handle(row))
-                    .copied()
-                    .unwrap_or(GONE)
-            })
+        // new slot -> old slot
+        let from: Vec<Option<u32>> = (0..n)
+            .map(|row| self.old_slots.get(&world.things.handle(row)).copied())
             .collect();
-
-        for (col, (_, width)) in COLUMNS.iter().enumerate() {
-            let width = *width;
-            self.scratch.clear();
-            self.scratch.resize(n * width, 0);
-            let old = &self.columns[col].bytes;
-            for (slot, &src) in from.iter().enumerate() {
-                if src != GONE {
-                    let src = src as usize;
-                    self.scratch[slot * width..(slot + 1) * width]
-                        .copy_from_slice(&old[src * width..(src + 1) * width]);
-                }
-            }
-            std::mem::swap(&mut self.columns[col].bytes, &mut self.scratch);
+        fn carry<T: Copy>(rows: &mut Vec<T>, from: &[Option<u32>], new: T) {
+            *rows = from
+                .iter()
+                .map(|src| src.map_or(new, |src| rows[src as usize]))
+                .collect();
         }
+        carry(&mut self.class_bits, &from, 0);
+        carry(&mut self.hidden, &from, false);
+        carry(&mut self.model_recipe, &from, 0);
+        carry(&mut self.pos, &from, [0.0; 3]);
+        carry(&mut self.alpha, &from, 0.0);
+        carry(&mut self.matrix, &from, [0.0; 16]);
+        carry(&mut self.sprite, &from, SpriteRow::NEW);
+        carry(&mut self.alert, &from, 0);
+        self.alerted = self.alert.iter().filter(|&&a| a != 0).count();
+        carry(&mut self.state, &from, RowState::default());
         let no_source = Source {
             handle: Handle {
                 slot: u32::MAX,
@@ -825,63 +881,9 @@ impl EntityTable {
             revision: 0,
             pos: [0; 3],
         };
-        let carry = |from: &[u32], old: &[Source]| -> Vec<Source> {
-            from.iter()
-                .map(|&src| {
-                    if src == GONE {
-                        no_source
-                    } else {
-                        old[src as usize]
-                    }
-                })
-                .collect()
-        };
-        self.sources = carry(&from, &self.sources);
-        macro_rules! carry_typed {
-            ($field:ident, $fill:expr) => {{
-                let old = std::mem::take(&mut self.$field);
-                self.$field = from
-                    .iter()
-                    .map(|&src| {
-                        if src == GONE {
-                            $fill
-                        } else {
-                            old[src as usize]
-                        }
-                    })
-                    .collect();
-            }};
-        }
-        carry_typed!(class_bits, 0);
-        carry_typed!(class_index, 0);
-        carry_typed!(light_offset, [0.0; 3]);
-        carry_typed!(collected, false);
-        carry_typed!(authored_collected, false);
-        carry_typed!(turns, ModelTurn::default());
-        carry_typed!(directions, [-1; 8]);
-        carry_typed!(sprite_wound, 0.0);
-        carry_typed!(alert, 0);
-        self.alerted = self.alert.iter().filter(|&&a| a != 0).count();
-        {
-            let mut old = std::mem::take(&mut self.sprite_inputs);
-            self.sprite_inputs = from
-                .iter()
-                .map(|&src| {
-                    if src == GONE {
-                        Vec::new()
-                    } else {
-                        std::mem::take(&mut old[src as usize])
-                    }
-                })
-                .collect();
-        }
+        carry(&mut self.sources, &from, no_source);
         self.count = n;
-        // The row set changed: every column's published length or order may
-        // have, and so may the visible slots.
-        let _ = old_n;
-        self.dirty = u16::MAX;
-        self.version += 1;
-        self.changes.all = true;
+        self.visible_changed();
     }
 
     /// `EntityTable.begin_frame` for this frame's things, then the visible
@@ -943,9 +945,7 @@ impl EntityTable {
         if play != self.play {
             self.play = play;
             if self.any_collected {
-                self.dirty |= 1 << VISIBLE;
-                self.version += 1;
-                self.changes.all = true;
+                self.visible_changed();
             }
         }
     }
@@ -998,59 +998,35 @@ impl EntityTable {
                         continue;
                     };
                     poses.now.push(handle);
-                    let mut bytes = [0u8; 24];
-                    for (chunk, v) in bytes.chunks_exact_mut(8).zip(poses.origins[k]) {
-                        chunk.copy_from_slice(&v.to_le_bytes());
-                    }
-                    self.put(POS, row, bytes);
-                    let facts = &self.classes.facts[self.class_index[row] as usize];
-                    let scale = rows::turnable_scale(facts, &things.props[row], self.turns[row]);
+                    put!(self, row, self.pos[row], poses.origins[k]);
+                    let state = &self.state[row];
+                    let facts = &self.classes.facts[state.class as usize];
+                    let scale = rows::turnable_scale(facts, &things.props[row], state.turn);
                     let matrix = rows::body_matrix(poses.turns[k], scale.unwrap_or([1.0; 3]));
-                    let mut bytes = [0u8; 64];
-                    for (chunk, v) in bytes.chunks_exact_mut(4).zip(matrix) {
-                        chunk.copy_from_slice(&v.to_le_bytes());
-                    }
-                    self.put(MODEL_BASE_MATRIX, row, bytes);
+                    put!(self, row, self.matrix[row], matrix);
                 }
             }
             None => {
                 poses.rows.clear();
             }
         }
+        poses.now.sort_unstable();
         for i in 0..self.blended.len() {
             let handle = self.blended[i];
-            if poses.now.contains(&handle) {
+            if poses.now.binary_search(&handle).is_ok() {
                 continue;
             }
             let Some(row) = things.row(handle) else {
                 continue;
             };
             // `pos[slot] = entity.pos`, then `_model_transform_columns`.
-            let mut bytes = [0u8; 24];
-            for (chunk, v) in bytes.chunks_exact_mut(8).zip(things.pos[row].to_array()) {
-                chunk.copy_from_slice(&v.to_le_bytes());
-            }
-            self.put(POS, row, bytes);
-            let matrix = match rows::model_recipe(
-                &self.classes.facts[self.class_index[row] as usize],
-                &things.props[row],
-            ) {
-                Some(_) => rows::model_matrix(
-                    &self.classes.facts[self.class_index[row] as usize],
-                    &things.props[row],
-                    self.turns[row],
-                ),
-                None => {
-                    let mut cleared = [0.0f32; 16];
-                    cleared[15] = 1.0;
-                    cleared
-                }
+            put!(self, row, self.pos[row], things.pos[row].to_array());
+            let facts = &self.classes.facts[self.state[row].class as usize];
+            let matrix = match rows::model_recipe(facts, &things.props[row]) {
+                Some(_) => self.placed_matrix(world, row),
+                None => NO_MODEL,
             };
-            let mut bytes = [0u8; 64];
-            for (chunk, v) in bytes.chunks_exact_mut(4).zip(matrix) {
-                chunk.copy_from_slice(&v.to_le_bytes());
-            }
-            self.put(MODEL_BASE_MATRIX, row, bytes);
+            put!(self, row, self.matrix[row], matrix);
         }
         std::mem::swap(&mut self.blended, &mut poses.now);
         self.poses = poses;
@@ -1124,57 +1100,29 @@ impl EntityTable {
                     continue;
                 }
                 if let Some(row) = things.row(handle) {
-                    self.put(RENDER_ALPHA, row, 1.0f32.to_le_bytes());
-                    self.put(SPRITE_FIXED_YAW, row, (-10000.0f32).to_le_bytes());
+                    put!(self, row, self.alpha[row], 1.0);
+                    put!(self, row, self.sprite[row].fixed_yaw, FACES_CAMERA);
                 }
             }
             self.prop_states.clear();
             for state in states {
                 if let Some(row) = things.row(state.handle) {
-                    self.put(RENDER_ALPHA, row, state.alpha.to_le_bytes());
-                    self.put(SPRITE_FIXED_YAW, row, state.fixed_yaw.to_le_bytes());
+                    put!(self, row, self.alpha[row], state.alpha);
+                    put!(self, row, self.sprite[row].fixed_yaw, state.fixed_yaw);
                 }
                 self.prop_states.push(state.handle);
             }
         }
         self.overlay_bodies(world, session);
-        if self.dirty & (1 << VISIBLE) != 0 {
+        if std::mem::take(&mut self.visible_stale) {
             // `etable.all_slots`, or `things_without_collected` in Play.
-            self.any_collected = self.collected.iter().any(|&c| c);
+            self.any_collected = self.state.iter().any(|s| s.collected);
             self.visible.clear();
-            for slot in 0..n {
-                if !(play && self.collected[slot] && !self.authored_collected[slot]) {
-                    self.visible.extend_from_slice(&(slot as i64).to_le_bytes());
-                }
-            }
+            let shown = self.state.iter().zip(0u32..);
+            let shown = shown.filter(|(s, _)| !(play && s.collected && !s.authored_collected));
+            self.visible.extend(shown.map(|(_, slot)| slot));
         }
     }
-
-    /// Hand the columns written since the last publication to `frame`.
-    fn write(&mut self, frame: &mut Frame) {
-        frame.entity_count = self.count;
-        let dirty = if self.published { self.dirty } else { u16::MAX };
-        for (col, (name, _)) in COLUMNS.iter().enumerate() {
-            if dirty & (1 << col) != 0 {
-                frame.set(name, self.columns[col].bytes.clone());
-            }
-        }
-        if dirty & (1 << VISIBLE) != 0 {
-            frame.set("visible", self.visible.clone());
-        }
-        self.dirty = 0;
-        self.published = true;
-    }
-}
-
-/// Publish the entity table for the frame just simulated (or, with no
-/// session, the editor's frame) into `frame`, whose persistent table it
-/// updates in place.
-pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
-    let mut table = std::mem::take(&mut frame.entity_table);
-    table.begin_frame(world, session);
-    table.write(frame);
-    frame.entity_table = table;
 }
 
 #[cfg(test)]
@@ -1198,31 +1146,56 @@ mod tests {
     const MONSTER: &str =
         r#"{"type":"monster","pos":[0,0,0],"properties":{"name":"M","id":"m","angle":45.0}}"#;
 
-    fn i32s(table: &EntityTable, name: &str) -> Vec<i32> {
-        table
-            .column(name)
-            .unwrap()
-            .chunks_exact(4)
-            .map(|c| i32::from_le_bytes(c.try_into().unwrap()))
-            .collect()
+    fn each<T>(t: &EntityTable, of: impl Fn(&EntityTable, usize) -> T) -> Vec<T> {
+        (0..t.count()).map(|row| of(t, row)).collect()
     }
 
-    fn f64s(table: &EntityTable, name: &str) -> Vec<f64> {
-        table
-            .column(name)
-            .unwrap()
-            .chunks_exact(8)
-            .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
-            .collect()
+    fn sprite_keys(t: &EntityTable) -> Vec<i32> {
+        each(t, EntityTable::sprite_key)
     }
 
-    fn visible(table: &EntityTable) -> Vec<i64> {
-        table
-            .column("visible")
-            .unwrap()
-            .chunks_exact(8)
-            .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
-            .collect()
+    fn visible(t: &EntityTable) -> Vec<usize> {
+        t.visible_slots().collect()
+    }
+
+    fn of(w: &World, session: Option<&PlaySession>) -> EntityTable {
+        let mut t = EntityTable::default();
+        t.begin_frame(w, session);
+        t
+    }
+
+    /// What a row draws, by name (`{:?}` tells `-0.0` from `0.0`): the names
+    /// of the fields in which two tables differ, over all rows.
+    fn differs(a: &EntityTable, b: &EntityTable) -> Vec<&'static str> {
+        let fields = |t: &EntityTable, r: usize| {
+            [
+                ("pos", format!("{:?}", t.pos(r))),
+                ("hidden", format!("{:?}", t.hidden(r))),
+                ("class_bits", format!("{:?}", t.class_bits(r))),
+                ("sprite_key", format!("{:?}", t.sprite_key(r))),
+                ("sprite_size", format!("{:?}", t.sprite_size(r))),
+                ("monster_angle", format!("{:?}", t.monster_angle(r))),
+                ("matrix", format!("{:?}", t.model_base_matrix(r))),
+                ("alpha", format!("{:?}", t.render_alpha(r))),
+                ("fixed_yaw", format!("{:?}", t.sprite_fixed_yaw(r))),
+                ("model_recipe", format!("{:?}", t.model_recipe_id(r))),
+                ("directions", format!("{:?}", t.sprite_directions(r))),
+                ("wound", format!("{:?}", t.sprite_wound(r))),
+            ]
+        };
+        assert_eq!(a.count(), b.count());
+        let mut names = Vec::new();
+        for r in 0..a.count() {
+            for (x, y) in fields(a, r).into_iter().zip(fields(b, r)) {
+                if x.1 != y.1 && !names.contains(&x.0) {
+                    names.push(x.0);
+                }
+            }
+        }
+        if visible(a) != visible(b) {
+            names.push("visible");
+        }
+        names
     }
 
     /// The row layout and intern order the oracle shows for Key_Test:
@@ -1231,25 +1204,14 @@ mod tests {
     #[test]
     fn publishes_rows_in_thing_order_with_first_sight_ids() {
         let w = world(&[LIGHT, KEY, START, LIGHT].join(","));
-        let mut frame = Frame::default();
-        publish(&w, None, &mut frame);
-        assert_eq!(frame.entity_count, 4);
-        for (name, width) in COLUMNS {
-            assert_eq!(frame.get(name).unwrap().len(), 4 * width, "{name}");
-        }
-        let table = &frame.entity_table;
-        assert_eq!(i32s(table, "sprite_key_id"), [0, 1, -1, 0]);
-        assert_eq!(i32s(table, "model_recipe_id"), [-1, -1, 0, -1]);
-        assert_eq!(visible(table), [0, 1, 2, 3]);
-        assert_eq!(f64s(table, "pos")[3..6], [4.0, 5.0, 6.0]);
-        assert_eq!(f64s(table, "monster_angle"), [0.0, 0.0, 270.0, 0.0]);
-        assert_eq!(frame.get("hidden").unwrap(), [0, 0, 0, 0]);
-        let bits: Vec<u16> = frame
-            .get("class_bits")
-            .unwrap()
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
+        let t = of(&w, None);
+        assert_eq!(sprite_keys(&t), [0, 1, -1, 0]);
+        assert_eq!(each(&t, EntityTable::model_recipe_id), [-1, -1, 0, -1]);
+        assert_eq!(visible(&t), [0, 1, 2, 3]);
+        assert_eq!(t.pos(1), [4.0, 5.0, 6.0]);
+        assert_eq!(each(&t, EntityTable::monster_angle), [0.0, 0.0, 270.0, 0.0]);
+        assert_eq!(each(&t, EntityTable::hidden), [false; 4]);
+        let bits = each(&t, EntityTable::class_bits);
         assert_eq!(bits, [520, 304, 76, 520], "as the oracle's Key_Test dump");
     }
 
@@ -1260,7 +1222,7 @@ mod tests {
         let w = world(&[LIGHT, GUN].join(","));
         let mut table = EntityTable::default();
         table.begin_frame(&w, None);
-        assert_eq!(i32s(&table, "sprite_key_id"), [0, 3]);
+        assert_eq!(sprite_keys(&table), [0, 3]);
         assert_eq!(table.interned().0, 7);
     }
 
@@ -1272,14 +1234,8 @@ mod tests {
         let mut table = EntityTable::default();
         table.begin_frame(&w, None);
         assert_eq!(table.interned().0, 19);
-        assert_eq!(i32s(&table, "sprite_key_id"), [0]);
-        let size: Vec<f32> = table
-            .column("sprite_size")
-            .unwrap()
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-            .collect();
-        assert_eq!(size, [128.0, 128.0]);
+        assert_eq!(sprite_keys(&table), [0]);
+        assert_eq!(table.sprite_size(0), [128.0, 128.0]);
     }
 
     #[test]
@@ -1300,12 +1256,7 @@ mod tests {
         assert_eq!(changes.monster_angle(1), 90.0);
         assert_eq!(changes.pos(1), [10.0, 0.0, -5.0]);
         // The same table as a full refresh gives.
-        let mut full = EntityTable::default();
-        full.begin_frame(&w, None);
-        for (name, _) in COLUMNS {
-            assert_eq!(changes.column(name), full.column(name), "{name}");
-        }
-        assert_eq!(changes.sprite_directions(1), full.sprite_directions(1));
+        assert_eq!(differs(&changes, &of(&w, None)), [""; 0]);
         assert!(
             changes.sprite_directions(1).is_some(),
             "a live monster has eight views"
@@ -1379,40 +1330,75 @@ mod tests {
     #[test]
     fn unchanged_rows_are_not_read_again() {
         let mut w = world(&[LIGHT, MONSTER, START].join(","));
-        let mut frame = Frame::default();
-        publish(&w, None, &mut frame);
-        assert_eq!(frame.entity_table.rows_read(), 3);
-        publish(&w, None, &mut frame);
-        assert_eq!(frame.entity_table.rows_read(), 0);
-        assert_eq!(frame.entity_table.dirty, 0);
+        let mut table = of(&w, None);
+        assert_eq!(table.rows_read(), 3);
+        let was = table.clone();
+        table.begin_frame(&w, None);
+        assert_eq!((table.rows_read(), table.version()), (0, was.version()));
 
         // A move rewrites `pos` alone.
         let monster = w.things.handle(1);
         w.set_thing_pos(monster, DVec3::from_array([10.0, 0.0, -5.0]));
-        let mut table = std::mem::take(&mut frame.entity_table);
         table.begin_frame(&w, None);
         assert_eq!(table.rows_read(), 1);
-        assert_eq!(table.dirty, 1 << POS);
-        assert_eq!(f64s(&table, "pos")[3..6], [10.0, 0.0, -5.0]);
-        table.dirty = 0;
+        assert_eq!(differs(&was, &table), ["pos"]);
+        assert_eq!(table.pos(1), [10.0, 0.0, -5.0]);
 
-        // A property write re-resolves the row; only what changed is dirty.
+        // A property write re-resolves the row; only what changed is written.
+        let was = table.clone();
         w.set_thing_property(monster, "angle", Value::Float(90.0));
         table.begin_frame(&w, None);
         assert_eq!(table.rows_read(), 1);
-        assert_eq!(table.dirty, 1 << MONSTER_ANGLE);
-        assert_eq!(f64s(&table, "monster_angle")[1], 90.0);
-        table.dirty = 0;
+        assert_eq!(table.version(), was.version() + 1);
+        assert_eq!(differs(&was, &table), ["monster_angle"]);
+        assert_eq!(table.monster_angle(1), 90.0);
 
+        let was = table.clone();
         w.set_thing_property(monster, "is_shooting", Value::Bool(true));
         table.begin_frame(&w, None);
-        assert_eq!(table.dirty, 1 << SPRITE_KEY_ID);
+        assert_eq!(differs(&was, &table), ["sprite_key", "directions"]);
         assert_eq!(
-            i32s(&table, "sprite_key_id")[1],
+            table.sprite_key(1),
             10,
             "the shooting frame interned with the fight frames"
         );
         assert_eq!(table.interned().0, 20, "nothing new is interned in a fight");
+        assert_eq!(table.looks.list.len(), 4);
+
+        // Not shooting again: the look it had, whose recipes are not made
+        // again.
+        w.set_thing_property(monster, "is_shooting", Value::Bool(false));
+        table.begin_frame(&w, None);
+        w.set_thing_property(monster, "is_shooting", Value::Bool(true));
+        table.begin_frame(&w, None);
+        assert_eq!(
+            table.looks.list.len(),
+            5,
+            "told no, which it was not before"
+        );
+        assert_eq!(table.sprite_key(1), 10);
+    }
+
+    /// Rows of the same class and inputs share one look, and one whose
+    /// inputs hold a NaN does not have a new one each time it is read.
+    #[test]
+    fn looks_are_shared_and_a_nan_is_itself() {
+        let mut w = world(&[LIGHT, LIGHT, MONSTER, MONSTER].join(","));
+        let mut t = of(&w, None);
+        assert_eq!(t.looks.list.len(), 2);
+        let monster = w.things.handle(3);
+        w.set_thing_property(
+            monster,
+            "tint",
+            Value::Array(vec![Value::Float(f64::NAN); 3]),
+        );
+        t.begin_frame(&w, None);
+        assert_eq!(t.looks.list.len(), 3);
+        for angle in [1.0, 2.0, 3.0] {
+            w.set_thing_property(monster, "angle", Value::Float(angle));
+            t.begin_frame(&w, None);
+        }
+        assert_eq!(t.looks.list.len(), 3);
     }
 
     /// `_reconcile`: a surviving row keeps its columns; a new thing takes a
@@ -1427,7 +1413,7 @@ mod tests {
         table.begin_frame(&w, None);
         assert_eq!(table.count(), 3);
         assert_eq!(table.rows_read(), 1, "the survivors are not resolved again");
-        assert_eq!(i32s(&table, "sprite_key_id"), [0, -1, 1]);
+        assert_eq!(sprite_keys(&table), [0, -1, 1]);
         assert_eq!(visible(&table), [0, 1, 2]);
     }
 
@@ -1443,13 +1429,15 @@ mod tests {
         let w = world(&[before, volume, after].join(","));
         let mut table = EntityTable::default();
         table.begin_frame(&w, None);
-        let pos = f64s(&table, "pos");
-        assert_eq!(pos[3..6], [11.0, 22.0, 33.0]);
+        assert_eq!(table.pos(1), [11.0, 22.0, 33.0]);
         assert!(
-            pos[0].is_sign_negative(),
+            table.pos(0)[0].is_sign_negative(),
             "resolved before any offset: as authored"
         );
-        assert!(pos[6].is_sign_positive(), "resolved after: -0.0 + 0.0");
+        assert!(
+            table.pos(2)[0].is_sign_positive(),
+            "resolved after: -0.0 + 0.0"
+        );
     }
 
     /// `things_without_collected`: in Play a collected Prop is not drawn. A
@@ -1461,22 +1449,17 @@ mod tests {
             r#""collect_type":"key","collect_collected":true"#,
         );
         let mut w = world(&[START, KEY, &stale].join(","));
-        let mut frame = Frame::default();
-        publish(&w, None, &mut frame);
+        let mut t = of(&w, None);
         let session = PlaySession::start(&mut w).unwrap();
-        publish(&w, Some(&session), &mut frame);
-        assert_eq!(visible(&frame.entity_table), [0, 1, 2]);
+        t.begin_frame(&w, Some(&session));
+        assert_eq!(visible(&t), [0, 1, 2]);
         let key = w.things.handle(1);
         w.set_thing_property(key, "collect_collected", Value::Bool(true));
-        publish(&w, Some(&session), &mut frame);
-        assert_eq!(visible(&frame.entity_table), [0, 2]);
-        assert_eq!(frame.entity_count, 3);
-        publish(&w, None, &mut frame);
-        assert_eq!(
-            visible(&frame.entity_table),
-            [0, 1, 2],
-            "the editor draws every row"
-        );
+        t.begin_frame(&w, Some(&session));
+        assert_eq!(visible(&t), [0, 2]);
+        assert_eq!(t.count(), 3);
+        t.begin_frame(&w, None);
+        assert_eq!(visible(&t), [0, 1, 2], "the editor draws every row");
     }
 
     /// The Rotate animation turns the model matrix each tick and leaves the
@@ -1485,20 +1468,15 @@ mod tests {
     fn rotating_model_turns_its_matrix() {
         let reel = r#"{"type":"prop","pos":[0,0,0],"properties":{"name":"R","id":"r","model_path":"assets/models/none.glb","rotate_enabled":true,"rotate_autostart":true,"rotate_axis":"z","rotate_speed":90.0}}"#;
         let mut w = world(&[START, reel].join(","));
-        let mut frame = Frame::default();
-        publish(&w, None, &mut frame);
-        let placed = frame.get("model_base_matrix").unwrap().to_vec();
+        let mut table = of(&w, None);
+        let placed = table.model_base_matrix(1);
         let mut session = PlaySession::start(&mut w).unwrap();
         assert_eq!(session.gameplay.state.rotations.items().len(), 1);
         session.tick(&mut w, Default::default());
-        let mut table = std::mem::take(&mut frame.entity_table);
-        table.dirty = 0;
+        let was = table.clone();
         table.begin_frame(&w, Some(&session));
-        assert_eq!(table.dirty, 1 << MODEL_BASE_MATRIX);
-        let turned: Vec<f32> = table.column("model_base_matrix").unwrap()[64..]
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-            .collect();
+        assert_eq!(differs(&was, &table), ["matrix"]);
+        let turned = table.model_base_matrix(1);
         // glm.rotate(mat4(1), radians(1.5), z): 90 degrees a second, one tick.
         let a = (1.5f64 * (std::f64::consts::PI / 180.0)) as f32;
         assert_eq!(turned[0], det::cos(a));
@@ -1506,6 +1484,6 @@ mod tests {
         assert_eq!(turned[4], -det::sin(a));
         // Leaving Play puts it back as placed.
         table.begin_frame(&w, None);
-        assert_eq!(table.column("model_base_matrix").unwrap(), placed);
+        assert_eq!(table.model_base_matrix(1), placed);
     }
 }

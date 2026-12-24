@@ -744,7 +744,7 @@ fn stop_after_a_load_gives_the_map_back() {
         "Elevator_Test",
         "MonsterTest",
         "gravity_test",
-        "BigWorld_streaming_test",
+        "Office_1970s",
         "conference_room",
     ]);
     names.extend([
@@ -1286,11 +1286,7 @@ fn how_long_a_save_holds_the_world() {
     use std::time::Instant;
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
     let dir = std::env::temp_dir().join(format!("fio-save-time-{}", std::process::id()));
-    for map in [
-        "Office_1970s",
-        "BigWorld_streaming_test",
-        "Email_Terminals_Test",
-    ] {
+    for map in ["Office_1970s", "Email_Terminals_Test"] {
         let mut w = load_world(&root().join(format!("maps/{map}.json"))).expect("the map loads");
         let base = base_of(&w);
         let mut s = PlaySession::start(&mut w).expect("a player start");

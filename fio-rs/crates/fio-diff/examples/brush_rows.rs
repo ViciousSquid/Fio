@@ -29,22 +29,8 @@ fn main() {
     }
     let mut frame = Frame::default();
     PlaySession::publish(&world, session.as_ref(), &mut frame);
-    let bounds = frame.get("brush_bounds").unwrap_or(&[]);
-    let rot = frame.get("brush_rot").unwrap_or(&[]);
-    let hidden = frame.get("brush_hidden").unwrap_or(&[]);
-    for i in 0..frame.brush_count {
-        let b: Vec<f64> = bounds[i * 48..(i + 1) * 48]
-            .chunks(8)
-            .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
-            .collect();
-        let r: Vec<f32> = rot[i * 16..(i + 1) * 16]
-            .chunks(4)
-            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-            .collect();
-        println!(
-            "{i} {} {b:?} {r:?} {}",
-            world.brushes.ids[i],
-            hidden[i] != 0
-        );
+    for (i, row) in frame.brushes.rows().iter().enumerate() {
+        let (b, r) = (row.bounds, row.rot);
+        println!("{i} {} {b:?} {r:?} {}", world.brushes.ids[i], row.hidden);
     }
 }

@@ -62,7 +62,7 @@ Dependency direction is strictly downward in the table above; no cycles.
   the workspace. Expected later: `miniz_oxide` (deflate for `.fiopak`), a GPU
   API (`wgpu`) and a windowing layer (`winit`) for rendering/apps. Anything
   else needs a stated reason in the crate's `Cargo.toml`.
-* **Parallelism.** `std::thread::scope` over row chunks for bulk table work;
+* **Parallelism.** `fio_par`'s pool over rows for bulk table work;
   the simulation tick is deterministic regardless of thread count.
 * **Target engine (owner, 2026-12-15).** Not Python turned into Rust: an
   engine where the **editor, the simulation and the renderer operate
@@ -113,6 +113,13 @@ Dependency direction is strictly downward in the table above; no cycles.
   texture ids; render thread; on the pool: brush meshes and outlines,
   model bounds at Play start, texture headers, monster AI (nearest enemy,
   write log), ground rays and wall-overlap batches.
+* **Do less work, rather than the same work faster (owner, 2026-12-24).**
+  Fio's first rule of optimisation: do not revisit what has not changed, work
+  out twice what is still right, or copy what can be read in place. Measure
+  the cost first, make the smallest change that removes it, and keep results
+  the same to the last bit. No change of layout or structure on speculation.
+  What each store holds, why it is shaped as it is and what is left to do, in
+  order, is in DATA_LAYOUT.md.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
   be deprecated entirely. Any optimisation or correction that makes the
   Rust version better is approved in advance, including ones that change
@@ -209,6 +216,10 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   radius and the objects in them. Every write goes through the session's
   `WriteLog` (so Stop restores the authored map) and `World::commit_brush` /
   `commit_thing` (so the published tables and the collision grid see it).
+  Each resident thing carries its cell's tier (`_sim_tier`: near, active,
+  distant, dormant), and the monsters go by it (`fio-ai::pace`): near ones
+  step every AI step, active ones every second, distant ones every sixth,
+  with the time they are owed; dormant ones are not read.
 * **Edit** (`streaming::edit_view`, after
   `plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`). With
   `editor_streaming` on, the editor only holds the records resident around

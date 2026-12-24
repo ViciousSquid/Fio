@@ -28,7 +28,7 @@ def main():
     out = {'perm': {}, 'cases': []}
     for seed in (0, 1, 42, 1042, 2042, 123456789, 4294965295):
         out['perm'][str(seed)] = [int(v) for v in PerlinNoise(seed).perm[:256]]
-    with open(os.path.join(REPO, 'maps', 'BigWorld_streaming_test.json'), encoding='utf-8') as handle:
+    with open(os.path.join(REPO, 'fio-rs', 'diff', 'fixtures', 'maps', 'BigWorld_streaming_test.json'), encoding='utf-8') as handle:
         shipped = json.load(handle)['terrain_data']
     cases = [('BigWorld_streaming_test', shipped, None),
              ('BigWorld_streaming_test filled', shipped, (-1.0e7, -1.0e7, 1.0e7, 1.0e7)),
@@ -70,7 +70,7 @@ def main():
         out['cases'].append({
             'name': name, 'extent': extent,
             # The shipped map's own record is read from the map, not copied.
-            **({'map': 'maps/BigWorld_streaming_test.json'} if data is shipped else {'terrain_data': data}),
+            **({'map': 'fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json'} if data is shipped else {'terrain_data': data}),
             'solid': bool(terrain.is_solid()),
             'bounds': [terrain.min_chunk_x, terrain.max_chunk_x, terrain.min_chunk_z, terrain.max_chunk_z],
             'points': [[x, z] for x, z in points],

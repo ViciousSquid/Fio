@@ -1894,6 +1894,7 @@ impl PlaySession {
         self.run_requests(world, now);
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
+            fio_prof::scope!("props");
             let mut cx = crate::pickups::Cx {
                 parts: parts!(self, world),
                 gameplay: &mut self.gameplay,
@@ -1985,7 +1986,7 @@ impl PlaySession {
             let _span = fio_prof::Scope::new("monster physics");
             let mut handles = std::mem::take(&mut self.meet_monsters);
             handles.clear();
-            handles.extend_from_slice(self.monsters.handles());
+            handles.extend_from_slice(self.monsters.ai.about(self.monsters.handles()));
             let (meet, physics) = (&mut self.meet, &mut self.props);
             let now = self.clock;
             judged!(
@@ -2061,6 +2062,7 @@ impl PlaySession {
             }
         }
         self.fit_streaming();
+        let _span = fio_prof::Scope::new("streaming");
         if let Some(streaming) = self.streaming.as_mut() {
             let (at, n) = self.players.positions();
             let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
@@ -2072,6 +2074,7 @@ impl PlaySession {
                     .sync(world, &self.gameplay.state.movers, &self.solver);
             }
         }
+        drop(_span);
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         let _span = fio_prof::Scope::new("portals");
         self.portals_phase(world);
@@ -2779,9 +2782,9 @@ impl PlaySession {
                 Some(rt) => rt as &dyn fio_physics::MoverRuntime,
                 None => &Still,
             },
-            frame,
+            &mut frame.brushes,
         );
-        crate::entity_table::publish(world, session, frame);
+        frame.entities.begin_frame(world, session);
     }
 
     /// `LogicPlayer.player_health`.

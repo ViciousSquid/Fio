@@ -35,7 +35,7 @@ FAR = (-5060.4, 260.0, 5131.9)      # grunt_1's cell
 
 
 def level(kind):
-    with open(os.path.join(REPO, 'maps', MAP), encoding='utf-8') as handle:
+    with open(os.path.join(REPO, 'fio-rs', 'diff', 'fixtures', 'maps', MAP), encoding='utf-8') as handle:
         data = json.load(handle)
     for thing in data['things']:
         if thing['type'] == 'bigworldsettings':

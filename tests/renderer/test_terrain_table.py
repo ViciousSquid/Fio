@@ -179,7 +179,7 @@ def test_sculpt_marking_and_a_bounds_prune_match_the_old_loops():
 def terrain():
     import engine.terrain as T
     t = T.Terrain()                                 # GL-free since M5
-    with open(os.path.join(ROOT, "maps", "BigWorld_streaming_test.json")) as f:
+    with open(os.path.join(ROOT, "fio-rs", "diff", "fixtures", "maps", "BigWorld_streaming_test.json")) as f:
         t.from_dict(json.load(f)["terrain_data"])
     return t
 

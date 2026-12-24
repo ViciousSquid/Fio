@@ -947,7 +947,7 @@ fn odd_values_on_shipped_maps_for_long() {
         "Terrain_Test_small.json",
     ];
     maps.extend([
-        "BigWorld_streaming_test.json",
+        "Office_1970s.json",
         "gravity_test.json",
         "physics_test.json",
         "portal_test_moving.json",

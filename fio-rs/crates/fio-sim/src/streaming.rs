@@ -1312,9 +1312,11 @@ impl Streaming {
         let slots: Vec<u32> = (0..world.brushes.len())
             .map(|r| world.brushes.handle(r).slot)
             .collect();
+        let rows: Vec<usize> = (0..slots.len()).collect();
         log.write_rows(
             world,
             Store::Brushes,
+            &rows,
             &Self::BRUSH_KEYS,
             false,
             |r, step, b| {
@@ -1329,9 +1331,11 @@ impl Streaming {
         let slots: Vec<u32> = (0..world.things.len())
             .map(|r| world.things.handle(r).slot)
             .collect();
+        let rows: Vec<usize> = (0..slots.len()).collect();
         log.write_rows(
             world,
             Store::Things,
+            &rows,
             &Self::THING_KEYS,
             false,
             |r, step, p| {
@@ -1405,6 +1409,7 @@ impl Streaming {
         SIM_TIER_KEY,
     ];
 
+    #[cfg(test)]
     fn write_brush(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
         log.write_keys(world, ObjectRef::Brush(h), &Self::BRUSH_KEYS, false, f);
     }
@@ -1414,6 +1419,7 @@ impl Streaming {
     }
 
     /// `_set_brush_active(brush, active)`.
+    #[cfg(test)]
     fn set_brush_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
         Self::write_brush(
             world,
@@ -1446,6 +1452,7 @@ impl Streaming {
 
     /// `_apply_delta(delta)`: switch the world on and off for one delta.
     fn apply(&mut self, world: &mut World, log: &mut WriteLog, delta: &Delta) {
+        fio_prof::scope!("cells switched");
         // What is switched on is back in memory first.
         if let Some(paging) = self.paging.as_mut() {
             let cells = &self.cells;
@@ -1461,35 +1468,29 @@ impl Streaming {
                 .collect();
             paging.bring(world, log, cells, &coming);
         }
-        for &slot in &delta.brushes_leaving {
-            if let Some(h) = self.cells.brush_handle(slot) {
-                self.set_brush_active(world, log, h, false);
-            }
+        let brushes: [(_, fn(&mut Map)); 2] = [
+            (&delta.brushes_leaving, park_brush),
+            (&delta.brushes_entering, unpark_brush),
+        ];
+        for (slots, write) in brushes {
+            let handles = slots.iter().filter_map(|&s| self.cells.brush_handle(s));
+            let rows: Vec<usize> = handles.filter_map(|h| world.brushes.row(h)).collect();
+            log.write_each(world, Store::Brushes, &rows, &Self::BRUSH_KEYS, |_, b| {
+                write(b)
+            });
         }
-        for &slot in &delta.brushes_entering {
-            if let Some(h) = self.cells.brush_handle(slot) {
-                self.set_brush_active(world, log, h, true);
-            }
-        }
-        for &slot in &delta.things_leaving {
-            if let Some(h) = self.cells.thing_handle(slot) {
-                self.set_thing_active(world, log, h, false);
-            }
-        }
-        for &slot in &delta.things_entering {
-            if let Some(h) = self.cells.thing_handle(slot) {
-                self.set_thing_active(world, log, h, true);
-            }
-        }
-        for &slot in &delta.lights_leaving {
-            if let Some(h) = self.cells.thing_handle(slot) {
-                self.set_light_active(world, log, h, false);
-            }
-        }
-        for &slot in &delta.lights_entering {
-            if let Some(h) = self.cells.thing_handle(slot) {
-                self.set_light_active(world, log, h, true);
-            }
+        let things: [(_, fn(&mut Map)); 4] = [
+            (&delta.things_leaving, park_thing),
+            (&delta.things_entering, unpark_thing),
+            (&delta.lights_leaving, park_light),
+            (&delta.lights_entering, restore_thing),
+        ];
+        for (slots, write) in things {
+            let handles = slots.iter().filter_map(|&s| self.cells.thing_handle(s));
+            let rows: Vec<usize> = handles.filter_map(|h| world.things.row(h)).collect();
+            log.write_each(world, Store::Things, &rows, &Self::THING_KEYS, |_, p| {
+                write(p)
+            });
         }
         if let Some(paging) = self.paging.as_mut() {
             for &slot in &delta.brushes_leaving {
@@ -1507,11 +1508,24 @@ impl Streaming {
 
     /// `tiers.update(manager, px, pz)`, the stamps written.
     fn retier(&mut self, world: &mut World, log: &mut WriteLog, players: Players) {
+        fio_prof::scope!("tiers");
         self.tiers.update(&self.cells, players);
-        for i in 0..self.tiers.stamps.len() {
-            let (slot, tier) = self.tiers.stamps[i];
-            self.stamp(world, log, slot, tier);
-        }
+        let row = |slot| {
+            self.cells
+                .thing_handle(slot)
+                .and_then(|h| world.things.row(h))
+        };
+        let stamps = self
+            .tiers
+            .stamps
+            .iter()
+            .filter_map(|&(slot, tier)| Some((row(slot)?, Value::Int(tier.into()))));
+        let (rows, tiers): (Vec<usize>, Vec<Value>) = stamps
+            .filter(|(r, tier)| world.things.props[*r].get(SIM_TIER_KEY) != Some(tier))
+            .unzip();
+        log.write_each(world, Store::Things, &rows, &[SIM_TIER_KEY], |n, p| {
+            p.insert(SIM_TIER_KEY, tiers[n].clone());
+        });
     }
 
     /// `_stamp(obj, tier)`.
@@ -1739,7 +1753,7 @@ mod tests {
     //! The whole system is held against the oracle tick by tick in
     //! `fio-diff` (`tests/trace.rs`, `tests/streaming.rs`).
     use super::*;
-    use crate::writes::StopPolicy;
+    use crate::writes::{StopPolicy, ROWS_PARALLEL_MIN};
     use fio_geometry::GeoCache;
 
     fn obj(pairs: &[(&str, Value)]) -> Map {
@@ -2188,6 +2202,29 @@ mod tests {
         )
     }
 
+    /// Objects with `hidden` / `disabled` authored either way, lights, globals,
+    /// and enough rows for the workers.
+    fn made() -> World {
+        let mut w = world("bigworld");
+        for i in 0..1400i64 {
+            let at = [(i * 37 % 9000) as f64, 0.0, (i * 91 % 5000) as f64 - 2500.0];
+            let mut b = brush(&format!("x{i}"), at[0], at[2]);
+            let kind = ["monster", "light", "logic_relay", "speaker"][(i % 4) as usize];
+            let mut extra: Vec<(&str, Value)> = vec![("radius", Value::Int(i % 700))];
+            if i % 3 == 0 {
+                b.insert("hidden", Value::Bool(i % 2 == 0));
+                extra.push(("hidden", Value::Bool(i % 2 == 0)));
+            }
+            if i % 5 == 0 {
+                extra.push(("disabled", Value::Bool(i % 2 == 1)));
+            }
+            b.insert("last", Value::Int(i));
+            w.add_brush(b);
+            w.add_thing_record(&thing(kind, &format!("y{i}"), at, &extra));
+        }
+        w
+    }
+
     /// Play start parks and brings in all objects at once, on 1 core or 4,
     /// exactly as one write after another would: records (key order
     /// included), columns, journals, the log and what Stop gives back.
@@ -2199,34 +2236,9 @@ mod tests {
             let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).unwrap()).unwrap();
             World::from_level_owned(doc).unwrap()
         };
-        // Beside the shipped map: objects with `hidden` / `disabled`
-        // authored either way, lights, globals, and enough rows for the
-        // workers.
-        let made = || {
-            let mut w = world("bigworld");
-            for i in 0..1400i64 {
-                let at = [(i * 37 % 9000) as f64, 0.0, (i * 91 % 5000) as f64 - 2500.0];
-                let mut b = brush(&format!("x{i}"), at[0], at[2]);
-                let kind = ["monster", "light", "logic_relay", "speaker"][(i % 4) as usize];
-                let mut extra: Vec<(&str, Value)> = vec![("radius", Value::Int(i % 700))];
-                if i % 3 == 0 {
-                    b.insert("hidden", Value::Bool(i % 2 == 0));
-                    extra.push(("hidden", Value::Bool(i % 2 == 0)));
-                }
-                if i % 5 == 0 {
-                    extra.push(("disabled", Value::Bool(i % 2 == 1)));
-                }
-                b.insert("last", Value::Int(i));
-                w.add_brush(b);
-                w.add_thing_record(&thing(kind, &format!("y{i}"), at, &extra));
-            }
-            w
-        };
         let maps: [(&str, &(dyn Fn() -> World + Sync)); 2] = [
             ("made", &made),
-            ("BigWorld_streaming_test", &|| {
-                shipped("BigWorld_streaming_test")
-            }),
+            ("Office_1970s", &|| shipped("Office_1970s")),
         ];
         for (name, load) in maps {
             let at = crate::session::pick_start(&load()).unwrap().pos;
@@ -2274,6 +2286,105 @@ mod tests {
                 assert!(got.2 == want.2, "{name}, {threads} threads: the walk");
                 assert!(got.3 == want.3, "{name}, {threads} threads: after Stop");
             }
+        }
+    }
+
+    /// [`Streaming::apply`] with every write made on its own.
+    fn apply_one_by_one(s: &mut Streaming, world: &mut World, log: &mut WriteLog, d: &Delta) {
+        for (slots, active) in [(&d.brushes_leaving, false), (&d.brushes_entering, true)] {
+            for h in slots
+                .iter()
+                .map(|&b| s.cells.brush_handle(b).unwrap())
+                .collect::<Vec<_>>()
+            {
+                s.set_brush_active(world, log, h, active);
+            }
+        }
+        for (slots, active) in [(&d.things_leaving, false), (&d.things_entering, true)] {
+            for h in slots
+                .iter()
+                .map(|&t| s.cells.thing_handle(t).unwrap())
+                .collect::<Vec<_>>()
+            {
+                s.set_thing_active(world, log, h, active);
+            }
+        }
+        for (slots, active) in [(&d.lights_leaving, false), (&d.lights_entering, true)] {
+            for h in slots
+                .iter()
+                .map(|&t| s.cells.thing_handle(t).unwrap())
+                .collect::<Vec<_>>()
+            {
+                s.set_light_active(world, log, h, active);
+            }
+        }
+    }
+
+    /// The cells a player walks into and out of are switched as one write
+    /// after another would, on 1 core or 4: some objects the session has
+    /// written before, most it has not.
+    #[test]
+    fn cells_are_switched_as_python_switches_one_by_one() {
+        let run = |all_at_once: bool| {
+            let mut w = made();
+            // A cell full enough for the workers.
+            for i in 0..900i64 {
+                let at = [4000.0 + (i % 30) as f64, 0.0, (i / 30) as f64];
+                w.add_brush(brush(&format!("full{i}"), at[0], at[2]));
+                w.add_thing_record(&thing("monster", &format!("crowd{i}"), at, &[]));
+            }
+            let authored = w.to_level();
+            let mut log = WriteLog::default();
+            let config = Config::of(&w).unwrap();
+            let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
+            // As if this session had not written them: a log that is new to
+            // two objects in three.
+            let mut log = WriteLog::default();
+            for r in (0..w.brushes.len()).step_by(3) {
+                let o = ObjectRef::Brush(w.brushes.handle(r));
+                log.write_keys(&mut w, o, &["bw_active"], true, |m| {
+                    m.insert("bw_active", Value::Int(r as i64));
+                });
+            }
+            let cursors = (
+                w.subscribe_brushes(fio_world::journal::ALL),
+                w.subscribe_things(fio_world::journal::ALL),
+            );
+            let (mut walked, mut switched) = (Vec::new(), 0);
+            for x in [600.0, 9000.0, 4000.0, -9000.0, 100.0] {
+                let mut d = Delta::default();
+                s.cells.update(&[[x, 0.0, 0.0]], false, &mut d);
+                switched = switched
+                    .max(d.brushes_entering.len())
+                    .max(d.brushes_leaving.len());
+                if all_at_once {
+                    s.apply(&mut w, &mut log, &d);
+                } else {
+                    apply_one_by_one(&mut s, &mut w, &mut log, &d);
+                }
+                let content: Vec<u32> =
+                    (0..w.brushes.len()).map(|r| w.brushes.content(r)).collect();
+                walked.push((
+                    state(&mut w, cursors),
+                    log.dump(),
+                    w.brushes.revision.clone(),
+                    content,
+                ));
+            }
+            assert!(config.enabled && authored != w.to_level());
+            (walked, switched)
+        };
+        let want = fio_par::with_threads(1, || run(false));
+        assert!(
+            want.1 > ROWS_PARALLEL_MIN,
+            "enough for the workers: {}",
+            want.1
+        );
+        for threads in [1, 4] {
+            assert!(
+                fio_par::with_threads(threads, || run(true)) == want,
+                "{threads} threads"
+            );
         }
     }
 }

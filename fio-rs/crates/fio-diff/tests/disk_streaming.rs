@@ -200,10 +200,9 @@ fn same_tables(at: &str, a: &mut Play, b: &mut Play) {
     for p in [&mut *a, &mut *b] {
         PlaySession::publish(&p.world, Some(&p.session), &mut p.frame);
     }
-    let names: Vec<&str> = a.frame.names().collect();
-    assert!(names.len() > 10 && names == b.frame.names().collect::<Vec<_>>());
-    for n in names {
-        assert!(a.frame.get(n) == b.frame.get(n), "{at}: published {n}");
+    for n in fio_diff::numpy::names() {
+        let column = |p: &Play| fio_diff::numpy::column(&p.frame, n).unwrap();
+        assert!(column(a) == column(b), "{at}: published {n}");
     }
 }
 
@@ -823,8 +822,8 @@ fn the_shipped_streamed_maps_play_the_same_from_the_disk() {
         [0.0, 260.0, 0.0],
     ];
     let c = alike(
-        "BigWorld_streaming_test",
-        &load("BigWorld_streaming_test"),
+        "Office_1970s",
+        &load("Office_1970s"),
         &options(|_| {}),
         1400,
         &along(path, 2000.0),

@@ -415,6 +415,10 @@ pub struct Monsters {
     thing_epoch: u64,
     /// Each monster's record and position as the write log last saw them.
     shadow: Vec<Map>,
+    /// The record's revision when it was last compared with its shadow
+    /// (`None`: compare it whatever it is). Every write moves it, so a
+    /// monster nothing has written is not read again.
+    shadow_rev: Vec<Option<u32>>,
     /// Where in `handles` each monster is.
     places: fio_world::fasthash::FastMap<Handle, u32>,
     shadow_pos: Vec<DVec3>,
@@ -453,6 +457,7 @@ impl Monsters {
             thing_count: 0,
             thing_epoch: 0,
             shadow: Vec::new(),
+            shadow_rev: Vec::new(),
             places: Default::default(),
             shadow_pos: Vec::new(),
             takers: None,
@@ -485,7 +490,7 @@ impl Monsters {
         }
         for (h, rec) in paged {
             if let Some(i) = self.place(h) {
-                self.shadow[i] = rec;
+                (self.shadow[i], self.shadow_rev[i]) = (rec, None);
             }
         }
     }
@@ -571,6 +576,7 @@ impl Monsters {
     }
 
     fn reshadow(&mut self, world: &World) {
+        fio_prof::scope!("monsters listed");
         self.thing_count = world.things.len();
         self.thing_epoch = world.thing_epoch;
         (self.takers, self.droppers) = (None, None);
@@ -578,9 +584,11 @@ impl Monsters {
         let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
         self.places.extend(places);
         self.shadow.clear();
+        self.shadow_rev.clear();
         self.shadow_pos.clear();
         for &h in &self.handles {
             let r = world.things.row(h);
+            self.shadow_rev.push(r.map(|r| world.things.revision[r]));
             self.shadow
                 .push(r.map(|r| world.things.props[r].clone()).unwrap_or_default());
             self.shadow_pos
@@ -722,17 +730,28 @@ impl Monsters {
         out
     }
 
-    /// Record what the AI changed since the last step. Comparing each
-    /// monster's record with its shadow is read-only and independent, so it
-    /// runs across cores from [`LOG_PARALLEL_MIN`] monsters; the changes are
-    /// then logged in monster order (exactly as one pass would), and the
-    /// shadows brought up to date, again in parallel.
+    /// Record what the AI changed since the last step: only a record whose
+    /// revision has moved is looked at. Comparing one with its shadow is
+    /// read-only and independent, so it runs across cores from
+    /// [`LOG_PARALLEL_MIN`] monsters; the changes are then logged in monster
+    /// order (exactly as one pass would), and the shadows brought up to date,
+    /// again in parallel.
     fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
+        fio_prof::scope!("ai writes logged");
         let rows: Vec<Option<usize>> = self.handles.iter().map(|&h| world.things.row(h)).collect();
         let changed: Vec<bool> = {
             let (props, shadow) = (&world.things.props, &self.shadow);
+            let (revision, seen) = (&world.things.revision, &self.shadow_rev);
             let diffs = fio_par::map_range(rows.len(), LOG_PARALLEL_MIN, |i| {
-                rows[i].and_then(|r| diff_records(&shadow[i], &props[r]))
+                let r = rows[i]?;
+                if seen[i] == Some(revision[r]) {
+                    debug_assert!(
+                        diff_records(&shadow[i], &props[r]).is_none(),
+                        "a write that was not committed"
+                    );
+                    return None;
+                }
+                diff_records(&shadow[i], &props[r])
             });
             let mut changed = vec![false; rows.len()];
             for (i, d) in diffs.iter().enumerate() {
@@ -768,6 +787,7 @@ impl Monsters {
                 log.set_thing_pos(world, h, at, false);
                 self.shadow_pos[i] = at;
             }
+            self.shadow_rev[i] = Some(world.things.revision[r]);
         }
     }
 }

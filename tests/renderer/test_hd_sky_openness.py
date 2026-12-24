@@ -87,7 +87,7 @@ def test_boxes_whose_faces_and_edges_the_rays_graze_give_the_reference_share():
 
 
 @pytest.mark.parametrize("name", ["_SHOWCASE", "Office_Floor", "MonsterTest",
-                                  "BigWorld_streaming_test"])
+                                  "../fio-rs/diff/fixtures/maps/BigWorld_streaming_test"])
 def test_stock_maps_give_the_reference_share_from_many_view_points(name):
     centre, half = _map_boxes(name)
     rng = np.random.default_rng(11)

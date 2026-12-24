@@ -31,7 +31,12 @@ fn groups_match_the_oracle_for_every_map() {
     let registry = fio_editor::default_registry(None);
     let mut checked = 0;
     for (name, want) in fixture.get("maps").unwrap().as_object().unwrap().iter() {
-        let world = fio_app::mapview::load_world(&format!("{root}/../maps/{name}")).unwrap();
+        let world = fio_app::mapview::load_world(
+            fio_diff::map_file(format!("{root}/../maps/{name}").as_ref())
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap();
         // One letter per object: 'a' + group index; '-' = not loaded.
         let letters = |k: &str| {
             want.get(k)

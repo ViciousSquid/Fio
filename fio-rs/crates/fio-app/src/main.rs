@@ -1270,7 +1270,7 @@ impl App {
         let pick = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
         println!(
             "fio-app: bench {n} frames at {w}x{h}, {} triangles, {} lights: min {:.2} ms, median {:.2} ms, p95 {:.2} ms, mean {:.2} ms, p99 {:.2} ms, worst {:.2} ms",
-            self.scene.triangles().len(),
+            self.scene.triangle_count(),
             self.scene.lights.iter().flatten().count().min(gfx::MAX_LIGHTS),
             pick(0.0),
             pick(0.5),
@@ -2592,7 +2592,7 @@ fn main() {
         ed.world.brushes.len(),
         scene.brushes_drawn,
         ed.world.things.len(),
-        scene.triangles().len()
+        scene.triangle_count()
     );
 
     if let Some(n) = ticks {

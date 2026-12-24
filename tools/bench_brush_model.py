@@ -39,7 +39,7 @@ import time
 import tracemalloc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MAPS = ('BigWorld_streaming_test.json', '_SHOWCASE.json')
+MAPS = ('../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json', '_SHOWCASE.json')
 OPS = ('move', 'resize', 'retexture', 'uv_edit', 'create', 'delete', 'undo', 'redo')
 
 

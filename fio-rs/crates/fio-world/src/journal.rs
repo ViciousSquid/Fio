@@ -8,11 +8,14 @@
 //!
 //! The log is a single append-only `Vec` of `(row, flags)` shared by every
 //! consumer (no per-subscriber copies). It is trimmed up to the slowest live
-//! cursor. A consumer that falls more than [`PENDING_LIMIT`] entries behind is
-//! told to refresh everything ([`Drained::Overflow`]), exactly as the Python
-//! journal caps a subscriber that stops draining.
+//! cursor, when that is at least half of it. A consumer that falls more than
+//! [`PENDING_LIMIT`] entries behind is told to refresh everything
+//! ([`Drained::Overflow`]), exactly as the Python journal caps a subscriber
+//! that stops draining.
 
 use std::collections::HashMap;
+
+use crate::fasthash::FastMap;
 
 /// The object's transform changed.
 pub const MOVED: u8 = 1;
@@ -148,7 +151,7 @@ impl Journal {
             Drained::Overflow
         } else {
             let start = (next - self.base) as usize;
-            let mut seen: HashMap<Row, usize> = HashMap::new();
+            let mut seen: FastMap<Row, usize> = FastMap::default();
             let mut out: Vec<(Row, u8)> = Vec::new();
             for &(row, flags) in &self.log[start..] {
                 let f = flags & watch;
@@ -183,7 +186,10 @@ impl Journal {
         let floor = head.saturating_sub(PENDING_LIMIT as u64 + 1);
         let keep_from = min.max(floor).max(self.base);
         let cut = (keep_from - self.base) as usize;
-        if cut > 0 {
+        // What is left is moved down: only once it is less than what goes.
+        // Behind a consumer that never drains, every other's drain would
+        // move the whole log a few rows.
+        if cut > 0 && cut >= self.log.len() / 2 {
             self.log.drain(..cut);
             self.base = keep_from;
         }
@@ -230,7 +236,7 @@ mod tests {
             }
         }
         let _ = j.drain(busy);
-        assert!(j.pending_len() <= PENDING_LIMIT + 1);
+        assert!(j.pending_len() <= 2 * (PENDING_LIMIT + 1));
         assert_eq!(j.drain(lazy), Drained::Overflow);
         j.record(1, MOVED);
         assert_eq!(j.drain(lazy), Drained::Rows(vec![(1, MOVED)]));

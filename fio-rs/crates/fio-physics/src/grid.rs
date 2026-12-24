@@ -30,9 +30,11 @@
 //! [`SpatialGrid::sync`] drains the journal and re-derives exactly the rows
 //! that changed, so the grid's columns cannot go stale and no query reads a
 //! record. Flag changes refresh the row's live bits (Python's per-tick
-//! predicates) without refiling it, as the Python grid never refiles on
-//! them; a placement or shape change, or a brush added or removed,
-//! repopulates (Python's `authored_generation` path).
+//! predicates). They do not refile it, but for a brush hidden or shown by
+//! the map (an I/O Hide, not the streaming's parking): that repopulates when
+//! the tick ends (Python's `mark_collision_dirty`). A placement or shape
+//! change, or a brush added or removed, repopulates at once (Python's
+//! `authored_generation` path). A thing that comes or goes does nothing.
 //!
 //! # Not ported
 //!
@@ -410,10 +412,11 @@ enum Change {
     /// The same, for a brush I/O showed (or a gravity volume it hid): in
     /// Python the tick that did it ends first (`rebuild_if_dirty`).
     RepopulateAfter,
-    /// A filed row's live bits.
-    Live(usize, u8),
-    /// A water volume's `hidden` and tint.
-    Water(usize, bool, Option<Vec<f64>>),
+    /// A filed row's live bits, and whether the map itself now hides it
+    /// (then it is refiled without it, as for `RepopulateAfter`).
+    Live(usize, u8, bool),
+    /// A water volume's `hidden` and tint, and as for `Live`.
+    Water(usize, bool, Option<Vec<f64>>, bool),
 }
 
 #[derive(Default)]
@@ -428,6 +431,10 @@ pub struct SpatialGrid {
     kinds: Vec<u8>,
     passes: Vec<u8>,
     live: Vec<u8>,
+    /// The first cell each row is filed in and its place there
+    /// ([`cell_order`](SpatialGrid::cell_order)): what is filed stays where
+    /// it is until everything is filed again.
+    filed_at: Vec<(i64, i64, usize)>,
     row_of_slot: HashMap<u32, u32>,
     // -- cells --------------------------------------------------------------
     index: CellIndex<u32>,
@@ -489,6 +496,7 @@ pub struct SpatialGrid {
     /// What each brush's record gives the grid, kept between populations
     /// (and, handed over, between the editor and Play): `crate::grid_prep`.
     prep: Option<BrushPrep>,
+    /// `World::brush_epoch` when the brushes were last filed.
     world_epoch: u64,
 }
 
@@ -539,6 +547,7 @@ impl SpatialGrid {
         self.kinds.clear();
         self.passes.clear();
         self.live.clear();
+        self.filed_at.clear();
         self.row_of_slot.clear();
         self.index.clear();
         self.los.clear();
@@ -577,6 +586,22 @@ impl SpatialGrid {
         });
         self.row_of_slot.insert(h.slot, row);
         row
+    }
+
+    /// File `row`, the newest, under every cell `b` touches.
+    fn file_row(&mut self, row: u32, b: &Bounds) {
+        debug_assert_eq!(
+            row as usize,
+            self.filed_at.len(),
+            "a row is filed once, as it is made"
+        );
+        let (cx0, cz0, cx1, cz1) = cell_range(b[0], b[2], b[3], b[5], self.cell_size);
+        self.filed_at.push(if cx0 <= cx1 && cz0 <= cz1 {
+            (cx0, cz0, self.index.cell((cx0, cz0)).len())
+        } else {
+            (i64::MAX, i64::MAX, row as usize)
+        });
+        self.index.insert(row, b[0], b[2], b[3], b[5]);
     }
 
     /// Keep `prep` with the grid: every population from now on files from
@@ -651,6 +676,7 @@ impl SpatialGrid {
         solver: &dyn Solver,
         prep: Option<&BrushPrep>,
     ) {
+        fio_prof::scope!("grid filed");
         self.clear();
         self.refile_after = false;
         self.gravity_handles.clear();
@@ -747,7 +773,7 @@ impl SpatialGrid {
                     }
                     let b = c.bounds;
                     let row = self.push_row(h, c, passes);
-                    self.index.insert(row, b[0], b[2], b[3], b[5]);
+                    self.file_row(row, &b);
                 }
                 Filing::Moving => {
                     let rt = movers.runtime(h);
@@ -760,7 +786,7 @@ impl SpatialGrid {
         self.mover_generation = Some(movers.generation());
         self.recompute_off_range();
         self.build_los();
-        self.world_epoch = world.epoch;
+        self.world_epoch = world.brush_epoch();
     }
 
     /// File a mover or door (`populate`'s moving branch): a row where it is
@@ -818,8 +844,7 @@ impl SpatialGrid {
             always_off,
             shift,
         });
-        self.index
-            .insert(row, filed[0], filed[2], filed[3], filed[5]);
+        self.file_row(row, &filed);
     }
 
     /// File the scenery boxes after the brushes (`populate`'s list goes on
@@ -890,7 +915,7 @@ impl SpatialGrid {
                 0
             });
             self.row_of_slot.insert(c.handle.slot, row);
-            self.index.insert(row, b[0], b[2], b[3], b[5]);
+            self.file_row(row, &b);
         }
     }
 
@@ -1028,7 +1053,7 @@ impl SpatialGrid {
             }
             let b = c.bounds;
             let row = self.push_row(h, c, passes);
-            self.index.insert(row, b[0], b[2], b[3], b[5]);
+            self.file_row(row, &b);
             let (cx0, cz0, cx1, cz1) = cell_range(b[0], b[2], b[3], b[5], cs);
             for cx in cx0..=cx1 {
                 for cz in cz0..=cz1 {
@@ -1039,7 +1064,7 @@ impl SpatialGrid {
         for coord in touched {
             self.build_los_cell(coord);
         }
-        self.world_epoch = world.epoch;
+        self.world_epoch = world.brush_epoch();
         true
     }
 
@@ -1138,7 +1163,9 @@ impl SpatialGrid {
             self.populate(world, movers, solver);
             return;
         };
-        if world.epoch != self.world_epoch {
+        // (A thing that comes or goes, a shot's light, a dropped weapon, is
+        // nothing to a grid of brushes.)
+        if world.brush_epoch() != self.world_epoch {
             self.populate(world, movers, solver);
             return;
         }
@@ -1161,10 +1188,14 @@ impl SpatialGrid {
                             break;
                         }
                         Change::RepopulateAfter => self.refile_after = true,
-                        Change::Live(r, bits) => self.live[r] = bits,
-                        Change::Water(w, hidden, tint) => {
+                        Change::Live(r, bits, gone) => {
+                            self.live[r] = bits;
+                            self.refile_after |= gone;
+                        }
+                        Change::Water(w, hidden, tint, gone) => {
                             self.water[w].hidden = hidden;
                             self.water[w].tint = tint;
+                            self.refile_after |= gone;
                         }
                     }
                 }
@@ -1189,22 +1220,29 @@ impl SpatialGrid {
             };
             // A placement or shape edit (the journal's SHAPE flag) moves the
             // box: refile. So does a brush becoming a mover or door, or
-            // ceasing to be one (its travel is filed, or no longer). Other
-            // flag flips (hidden, disabled, water) only refresh the live
-            // bits, as the Python grid never refiles on them.
+            // ceasing to be one (its travel is filed, or no longer). One
+            // hidden by the map's own flag leaves the grid when the tick
+            // ends (Python's `mark_collision_dirty`), for the player at
+            // once; one the streaming has parked stays filed, as do those
+            // otherwise switched off, and only its live bits change.
             if refile
                 || (kind_of(rec) ^ self.kinds[r]) & (kind::MOVING | kind::MOVER | kind::DOOR) != 0
             {
                 return Change::Repopulate;
             }
             let blocks = classify::blocks_player(rec, self.passes[r] as u32);
-            Change::Live(r, if blocks { live::BLOCKS_PLAYER } else { 0 })
+            Change::Live(
+                r,
+                if blocks { live::BLOCKS_PLAYER } else { 0 },
+                classify::authored_hidden(rec),
+            )
         } else if let Some(&w) = self.water_of_slot.get(&slot) {
             match world.brushes.record(self.water[w].handle) {
                 Some(rec) if !refile => Change::Water(
                     w,
                     rec.get("hidden").is_some_and(Value::truthy),
                     water_tint(rec),
+                    classify::authored_hidden(rec),
                 ),
                 _ => Change::Repopulate,
             }
@@ -1434,20 +1472,7 @@ impl SpatialGrid {
     /// Rows added by `add_static` are numbered after the others in Python;
     /// this does not know them apart.
     pub fn cell_order(&self, row: u32) -> (i64, i64, usize) {
-        let filed = match self.mover_of_row.get(&row) {
-            Some(&m) => &self.movers[m].filed,
-            None => &self.bounds[row as usize],
-        };
-        let (cx0, cz0, cx1, cz1) =
-            cell_range(filed[0], filed[2], filed[3], filed[5], self.cell_size);
-        for cx in cx0..=cx1 {
-            for cz in cz0..=cz1 {
-                if let Some(at) = self.index.cell((cx, cz)).iter().position(|&r| r == row) {
-                    return (cx, cz, at);
-                }
-            }
-        }
-        (i64::MAX, i64::MAX, row as usize)
+        self.filed_at[row as usize]
     }
     /// `LogicCollision.prepare_angled_brush_collision` (with
     /// `angled_brush_is_solid` and `build_collision_mesh`), as Play starts:
@@ -1869,104 +1894,114 @@ impl SpatialGrid {
         }
     }
 
-    fn pairs_filed(&self, cx: f64, cz: f64, q: u32, query: &mut Vec<u32>, rows: &mut Vec<u32>) {
-        if !cx.is_finite() || !cz.is_finite() {
-            return;
-        }
-        for &row in self.index.cell((cx as i64, cz as i64)) {
-            query.push(q);
-            rows.push(row);
-        }
-    }
-
     /// `box_pairs(lo, hi, passes)`: for each box, every row filed in a cell
     /// its XZ footprint touches (a row sharing two cells with a box comes
-    /// twice), then the off-range rows for each; the broad phase only. In
-    /// Python's order: each box's own cell, the off-range rows, the
-    /// spanning scan for boxes too wide to walk, then the walk offset by
-    /// offset.
+    /// twice), then the off-range rows for each; the broad phase only.
     pub fn box_pairs(&self, lo: &[[f64; 3]], hi: &[[f64; 3]], passes: u32) -> (Vec<u32>, Vec<u32>) {
+        let mut pairs = Vec::new();
+        self.visit_box_pairs(lo, hi, passes, |q, row| pairs.push((q, row)));
+        pairs.into_iter().unzip()
+    }
+
+    /// Hands each pair of [`box_pairs`](Self::box_pairs) to `each`, in
+    /// Python's order: each box's own cell, the off-range rows, the spanning
+    /// scan for boxes too wide to walk, then the walk offset by offset.
+    ///
+    /// Python makes the whole list and then masks it. Of a furnished room's
+    /// pairs, hundreds for a point, a few are near enough to matter: whoever
+    /// asks tests each as it comes and keeps those.
+    #[inline]
+    pub fn visit_box_pairs(
+        &self,
+        lo: &[[f64; 3]],
+        hi: &[[f64; 3]],
+        passes: u32,
+        mut each: impl FnMut(u32, u32),
+    ) {
+        if self.index.cells.is_empty() {
+            return;
+        }
         let cs = self.cell_size;
-        let n = lo.len();
-        let mut query = Vec::new();
-        let mut rows = Vec::new();
-        if n == 0 {
-            return (query, rows);
-        }
-        let cx0: Vec<f64> = lo.iter().map(|l| (l[0] / cs).floor()).collect();
-        let cz0: Vec<f64> = lo.iter().map(|l| (l[2] / cs).floor()).collect();
-        for q in 0..n {
-            self.pairs_filed(cx0[q], cz0[q], q as u32, &mut query, &mut rows);
-        }
-        if !self.index.cells.is_empty() {
-            for q in 0..n {
-                for &row in &self.off_range {
-                    query.push(q as u32);
-                    rows.push(row);
+        let mut give = |q: u32, rows: &[u32]| {
+            for &row in rows {
+                if passes == 0 || self.passes[row as usize] as u32 & passes == 0 {
+                    each(q, row);
                 }
             }
+        };
+        // The points of one body follow each other and are mostly in one
+        // cell.
+        let (mut at, mut here): (Option<[f64; 2]>, &[u32]) = (None, &[]);
+        let mut cell = |cx: f64, cz: f64| {
+            if at != Some([cx, cz]) {
+                at = Some([cx, cz]);
+                here = if cx.is_finite() && cz.is_finite() {
+                    self.index.cell((cx as i64, cz as i64))
+                } else {
+                    &[]
+                };
+            }
+            here
+        };
+        // A box that reaches out of its own cell: that cell, and how many
+        // further it goes.
+        struct Wider {
+            q: u32,
+            cell: [f64; 2],
+            more: [f64; 2],
         }
-        let mut more_x: Vec<f64> = (0..n).map(|q| (hi[q][0] / cs).floor() - cx0[q]).collect();
-        let mut more_z: Vec<f64> = (0..n).map(|q| (hi[q][2] / cs).floor() - cz0[q]).collect();
-        let wide: Vec<bool> = (0..n)
-            .map(|q| {
-                let side = more_x[q].max(more_z[q]) + 1.0;
-                side * side > MAX_WALK_CELLS || !side.is_finite()
-            })
-            .collect();
-        if wide.iter().any(|&w| w) {
+        let mut wider: Vec<Wider> = Vec::new();
+        for (q, (l, h)) in lo.iter().zip(hi).enumerate() {
+            let own = [(l[0] / cs).floor(), (l[2] / cs).floor()];
+            let more = [(h[0] / cs).floor() - own[0], (h[2] / cs).floor() - own[1]];
+            give(q as u32, cell(own[0], own[1]));
+            if more != [0.0; 2] {
+                wider.push(Wider {
+                    q: q as u32,
+                    cell: own,
+                    more,
+                });
+            }
+        }
+        if !self.off_range.is_empty() {
+            for q in 0..lo.len() as u32 {
+                give(q, &self.off_range);
+            }
+        }
+        if wider.is_empty() {
+            return;
+        }
+        let too_wide = |w: &Wider| {
+            let side = w.more[0].max(w.more[1]) + 1.0;
+            side * side > MAX_WALK_CELLS || !side.is_finite()
+        };
+        if wider.iter().any(too_wide) {
             let mut coords: Vec<Cell> = self.index.cells.keys().copied().collect();
             coords.sort_unstable();
-            for q in 0..n {
-                if !wide[q] {
-                    continue;
-                }
-                let (x0, z0) = (cx0[q], cz0[q]);
-                let (x1, z1) = (x0 + more_x[q], z0 + more_z[q]);
+            for w in wider.iter_mut().filter(|w| too_wide(w)) {
+                let [x0, z0] = w.cell;
+                let (x1, z1) = (x0 + w.more[0], z0 + w.more[1]);
                 for &(cx, cz) in &coords {
                     let (fx, fz) = (cx as f64, cz as f64);
                     if fx >= x0 && fx <= x1 && fz >= z0 && fz <= z1 && !(fx == x0 && fz == z0) {
-                        for &row in self.index.cell((cx, cz)) {
-                            query.push(q as u32);
-                            rows.push(row);
-                        }
+                        give(w.q, self.index.cell((cx, cz)));
                     }
                 }
-                more_x[q] = 0.0;
-                more_z[q] = 0.0;
+                w.more = [0.0; 2];
             }
         }
-        let span_x = more_x.iter().fold(0.0f64, |m, v| m.max(*v)) as i64;
-        let span_z = more_z.iter().fold(0.0f64, |m, v| m.max(*v)) as i64;
-        for dx in 0..=span_x {
-            for dz in 0..=span_z {
+        let span = |axis: usize| wider.iter().fold(0.0f64, |m, w| m.max(w.more[axis])) as i64;
+        for dx in 0..=span(0) {
+            for dz in 0..=span(1) {
                 if dx == 0 && dz == 0 {
                     continue;
                 }
-                for q in 0..n {
-                    if more_x[q] >= dx as f64 && more_z[q] >= dz as f64 {
-                        self.pairs_filed(
-                            cx0[q] + dx as f64,
-                            cz0[q] + dz as f64,
-                            q as u32,
-                            &mut query,
-                            &mut rows,
-                        );
-                    }
+                let (dx, dz) = (dx as f64, dz as f64);
+                for w in wider.iter().filter(|w| w.more[0] >= dx && w.more[1] >= dz) {
+                    give(w.q, cell(w.cell[0] + dx, w.cell[1] + dz));
                 }
             }
         }
-        if passes != 0 {
-            let keep: Vec<bool> = rows
-                .iter()
-                .map(|&r| self.passes[r as usize] as u32 & passes == 0)
-                .collect();
-            let mut k = keep.iter();
-            query.retain(|_| *k.next().unwrap());
-            let mut k = keep.iter();
-            rows.retain(|_| *k.next().unwrap());
-        }
-        (query, rows)
     }
 
     /// `columns(rows, row, x, z)` for one point: `(bottom, top)` of the

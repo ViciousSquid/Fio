@@ -390,11 +390,76 @@ What a mapper or player sees differently after the fixes is listed in
 
 ## Kept changes
 
-None yet.
+### Data layout, and monsters by tier (2026-12-24)
+
+What was changed and why: [DATA_LAYOUT.md](DATA_LAYOUT.md). Same container as
+above (4 cores, no graphics card), release builds with LTO, old and new turn
+about. "Before" is the branch with the review's fixes in. `Office_1970s` is
+the **Big World demonstration map**, and so the streaming's worst case, not an
+ordinary map. `BigWorld_streaming_test` is no longer shipped; it is kept with
+the test recordings in `diff/fixtures/maps/`.
+
+**A tick on the office map** (3,600 ticks, middle of 3 runs, ms):
+
+| Script, workers | Median | Mean | p99 | Worst |
+|---|---|---|---|---|
+| rove, 1 | 0.194 → 0.192 | 0.80 → 0.59 | 17.0 → 9.6 | 48 → 35 |
+| rove, 4 | 0.163 → 0.221 | 0.72 → 0.61 | 15.9 → 7.9 | 48 → 27 |
+| pair, 1 | 0.582 → 0.473 | 1.35 → 0.93 | 12.2 → 7.4 | 22 → 19 |
+| pair, 4 | 0.591 → 0.472 | 1.47 → 0.91 | 11.9 → 6.8 | 29 → 17 |
+
+The roving median is not shown to have moved: its runs spread from 0.16 to
+0.27 on either side. **The worst ticks still miss a 60 Hz frame**; what is left
+in them is mostly the switching of cells (DATA_LAYOUT.md, "Left", 3).
+
+**A tick on the old streaming map**, bare but with monsters (1 worker, middle
+of 15 runs, ms):
+
+| Script | Median | Mean | p99 | Worst |
+|---|---|---|---|---|
+| rove | 0.0142 → 0.0052 | 0.035 → 0.030 | 0.41 → 0.57 | 5.2 → 3.8 |
+| pair | 0.0263 → 0.0105 | 0.058 → 0.046 | 0.60 → 0.66 | 7.4 → 5.5 |
+
+The median is the monsters by tier and the comparisons not made. **p99 is
+worse.** The old engine with nothing but the two faults put right (hidden
+brushes leaving the grid, which has it filed again) has it at 0.83 and 1.30, so
+it is most likely the price of being right; that build had no LTO, so this is
+a pointer and not a measurement.
+
+**The Scene** (what the renderer is fed, office map, 1,200 frames): sync mean
+0.63–0.79 → 0.17 ms, p99 13–19 → 3 ms, worst 127–162 → 25–28 ms. The table is
+in DATA_LAYOUT.md, "Measured". Buffer writes went up from 2.6 to 5.5 a frame
+while the bytes went down; what that does on a graphics card is not known.
+
+**Loose bodies** (`soma_cost`, 300 ticks, two runs): 1,000 props 5.85 and 6.86
+→ 4.21 and 5.23 ms a tick. 200 props: 0.080 and 0.082 → 0.068 and 0.104, no
+change shown.
+
+**Monsters all near** (`ai_crowd`, one thread, two runs): 512, 0.35 → 0.27–0.28
+ms an AI tick; 1,024, 1.02–1.05 → 0.85–0.87; 2,048, 2.68 → 2.43 and 3.56, no
+change shown. On four threads nothing is shown either way.
+
+**Is play unchanged?** 38 maps, 3 scripts, on 1 and 8 workers: all 228 digests
+are those of the old engine with the two faults put right, and 1 worker agrees
+with 8. The two faults themselves change 50 of the old engine's 234 (that count
+has the old streaming map in it). On that map the slower steps of far monsters
+change play, on purpose; with every tier stepping each time, play there was the
+same but for the harness's dump of a table's insides.
+
+Commands: `PLAY_TIME=1 PLAY_MAPS=... PLAY_SCRIPTS=rove,pair PLAY_WORKERS=1,4`
+with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
+`cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
+
+Not measured: whole-program memory, file loading, and anything drawn.
 
 ## Tried and dropped
 
-Nothing yet.
+* **Switching cells in bulk on one core.** 324–340 ms over the run against
+  255–282 one by one, so one core keeps the plain loop. On four cores bulk is
+  quicker (185–217 against 279) and is what runs.
+* **A stash of parked bodies in slots that never move.** Designed, not built:
+  once a batch costs one repack the stash is not in the worst ticks
+  (DATA_LAYOUT.md, "The stash of parked bodies").
 
 ## What to look at first in Part 3
 

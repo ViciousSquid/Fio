@@ -1,0 +1,283 @@
+//! How often each monster thinks, by the tier the streaming gave it.
+//!
+//! On a streaming map every monster carries a tier (`_sim_tier`):
+//!
+//! | tier | its step |
+//! |---|---|
+//! | near | every AI step (30 a second) |
+//! | active | one in [`EVERY`]`[1]` (15 a second) |
+//! | distant | one in [`EVERY`]`[2]` (5 a second) |
+//! | dormant | none: it is parked |
+//!
+//! A monster that sits a step out is owed its time and gets it all with its
+//! next one, so its timers, its walk and its fall take as long as ever. It
+//! stays in the table meanwhile: the others see it. Near reaches as far as a
+//! monster sees (1024 units), so whatever can fight the player is near.
+//!
+//! A parked monster is not even read: it leaves the pass once it has been
+//! looked at as it now stands (its shot and its icon are taken down then),
+//! and is looked at again only when its record is written to.
+//!
+//! Who steps when hangs on the count of steps and the monster's place in the
+//! map's order alone. A map that does not stream has no tiers: every monster
+//! is near.
+//!
+//! Python does this only under an overhead camera (`_offscreen_rows`, and
+//! `_tick_monsters` without the dormant); here it is always so (PARITY.md).
+
+use std::collections::HashMap;
+
+use fio_json::Value;
+use fio_world::spatial::{SIM_TIER_KEY, TIER_DORMANT, TIER_NEAR};
+use fio_world::{Handle, World};
+
+/// AI steps to each step of a monster: near, active, distant. (Six is
+/// Python's `OFFSCREEN_INTERVAL`, a fifth of a second.)
+pub const EVERY: [u64; 3] = [1, 2, 6];
+
+#[derive(Clone, Copy, Debug, Default)]
+struct One {
+    /// Its record's revision, and whether the record was away, when `tier`
+    /// was read.
+    seen: Option<(u32, bool)>,
+    tier: u8,
+    /// Seconds it has sat out.
+    owed: f64,
+}
+
+/// The pace of each monster, and this step's rows.
+#[derive(Debug, Default)]
+pub(crate) struct Pace {
+    /// Every monster of the map, and what is known of it.
+    monsters: Vec<Handle>,
+    of: Vec<One>,
+    /// By row of the pass: its monster's place in the map's order, which the
+    /// others' being parked does not change.
+    pub place: Vec<u32>,
+    /// By row of the pass: the time its step covers.
+    pub delta: Vec<f64>,
+    /// By row of the pass: it does not step.
+    pub sits: Vec<bool>,
+    /// Whether any row sits.
+    pub any_sits: bool,
+    /// All that are not parked step every time (`MonsterAi::same_pace`).
+    pub same: bool,
+    /// The time of one AI step, and whether any row's covers more.
+    step: f64,
+    any_strides: bool,
+}
+
+impl crate::MonsterAi {
+    /// Those of `monsters` (every monster of the map, in its order) that the
+    /// last pass was about, and its table holds: not the parked ones. All of
+    /// them, if they are not the monsters it was given.
+    pub fn about<'a>(&'a self, monsters: &'a [Handle]) -> &'a [Handle] {
+        match self.pace.monsters == monsters {
+            true => &self.tick_monsters,
+            false => monsters,
+        }
+    }
+
+    /// How many AI steps' time the last step of the table's `row` covered: 1
+    /// for a near monster. What it walked, it walked in that.
+    pub fn strides(&self, row: usize) -> f64 {
+        match self.pace.delta.get(row) {
+            Some(delta) if self.pace.any_strides => delta / self.pace.step,
+            _ => 1.0,
+        }
+    }
+}
+
+impl Pace {
+    /// This step's monsters into `out`, of `monsters` (the map's order).
+    /// `all`: the parked ones too, whatever is known of them.
+    pub fn choose(
+        &mut self,
+        world: &World,
+        monsters: &[Handle],
+        tick: u64,
+        delta: f64,
+        all: bool,
+        out: &mut Vec<Handle>,
+    ) {
+        if self.monsters != monsters {
+            self.follow(monsters);
+        }
+        out.clear();
+        self.place.clear();
+        self.delta.clear();
+        self.sits.clear();
+        (self.any_sits, self.any_strides, self.step) = (false, false, delta);
+        for (i, (one, &h)) in self.of.iter_mut().zip(monsters).enumerate() {
+            let row = world.things.row(h);
+            let now = row.map(|r| (world.things.revision[r], world.things.is_away(r)));
+            let known = one.seen == now && now.is_some();
+            if !known {
+                one.seen = now;
+                one.tier = match now {
+                    Some((_, true)) => TIER_DORMANT,
+                    _ => row.map_or(TIER_NEAR, |r| tier_of(&world.things.props[r])),
+                };
+            }
+            let sits = if one.tier >= TIER_DORMANT {
+                if known && !all {
+                    continue;
+                }
+                // Its last look: hidden, it is only tidied up.
+                !row.is_some_and(|r| {
+                    world.things.props[r]
+                        .get("hidden")
+                        .is_some_and(Value::truthy)
+                })
+            } else {
+                !self.same && (tick + i as u64) % EVERY[usize::from(one.tier)] != 0
+            };
+            let owed = if one.tier < TIER_DORMANT {
+                one.owed
+            } else {
+                0.0
+            };
+            let time = owed + delta;
+            one.owed = if sits && one.tier < TIER_DORMANT {
+                time
+            } else {
+                0.0
+            };
+            out.push(h);
+            self.place.push(i as u32);
+            self.delta.push(time);
+            self.sits.push(sits);
+            self.any_sits |= sits;
+            self.any_strides |= owed > 0.0;
+        }
+    }
+
+    /// Monsters came or went: what is known of the others goes with them.
+    fn follow(&mut self, monsters: &[Handle]) {
+        let had: HashMap<Handle, One> = self.monsters.drain(..).zip(self.of.drain(..)).collect();
+        self.of.extend(
+            monsters
+                .iter()
+                .map(|h| had.get(h).copied().unwrap_or_default()),
+        );
+        self.monsters.extend_from_slice(monsters);
+    }
+}
+
+fn tier_of(props: &fio_json::Map) -> u8 {
+    match props.get(SIM_TIER_KEY).and_then(Value::as_i64) {
+        Some(tier) => tier.clamp(i64::from(TIER_NEAR), i64::from(TIER_DORMANT)) as u8,
+        None => TIER_NEAR,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STEP: f64 = 1.0 / 30.0;
+
+    fn world(tiers: &[Option<i64>]) -> (World, Vec<Handle>) {
+        let thing = |(i, tier): (usize, &Option<i64>)| {
+            let stamp = tier.map_or(String::new(), |t| {
+                format!(r#", "_sim_tier": {t}, "hidden": {}"#, t == 3)
+            });
+            format!(
+                r#"{{"type": "monster", "pos": [{i}, 0, 0], "properties": {{"id": "m{i}"{stamp}}}}}"#
+            )
+        };
+        let things: Vec<String> = tiers.iter().enumerate().map(thing).collect();
+        let level = format!(r#"{{"brushes": [], "things": [{}]}}"#, things.join(","));
+        let world = World::from_level(&fio_json::parse(&level).unwrap()).unwrap();
+        let monsters = (0..tiers.len()).map(|r| world.things.handle(r)).collect();
+        (world, monsters)
+    }
+
+    /// Steps taken and time given, by monster, over `ticks` AI steps.
+    fn run(
+        pace: &mut Pace,
+        world: &World,
+        monsters: &[Handle],
+        ticks: std::ops::Range<u64>,
+    ) -> Vec<(u32, f64)> {
+        let mut out = Vec::new();
+        let mut had = vec![(0, 0.0); monsters.len()];
+        for tick in ticks {
+            pace.choose(world, monsters, tick, STEP, tick == 0, &mut out);
+            assert_eq!((out.len(), out.len()), (pace.delta.len(), pace.sits.len()));
+            assert_eq!(pace.any_sits, pace.sits.contains(&true));
+            for (row, h) in out.iter().enumerate().filter(|(row, _)| !pace.sits[*row]) {
+                let i = monsters.iter().position(|m| m == h).unwrap();
+                had[i].0 += 1;
+                had[i].1 += pace.delta[row];
+            }
+        }
+        had
+    }
+
+    #[test]
+    fn each_tier_has_its_pace_and_loses_no_time() {
+        let (world, monsters) =
+            world(&[None, Some(0), Some(1), Some(1), Some(2), Some(2), Some(3)]);
+        let had = run(&mut Pace::default(), &world, &monsters, 0..600);
+        let steps: Vec<u32> = had.iter().map(|m| m.0).collect();
+        assert_eq!(steps, [600, 600, 300, 300, 100, 100, 1]);
+        for m in &had[..6] {
+            assert!((m.1 - 20.0).abs() <= 6.0 * STEP, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn with_no_tiers_nobody_sits_and_the_time_is_the_steps_own() {
+        let (world, monsters) = world(&[None; 5]);
+        let (mut pace, mut out) = (Pace::default(), Vec::new());
+        for tick in 0..20 {
+            pace.choose(&world, &monsters, tick, STEP, false, &mut out);
+            assert_eq!(out, monsters);
+            assert!(!pace.any_sits && pace.delta.iter().all(|&d| d == STEP));
+        }
+    }
+
+    #[test]
+    fn a_parked_monster_is_looked_at_again_only_when_it_is_written_to() {
+        let (mut world, monsters) = world(&[Some(3), Some(0)]);
+        let (mut pace, mut out) = (Pace::default(), Vec::new());
+        let mut rows = |world: &World, tick| {
+            pace.choose(world, &monsters, tick, STEP, false, &mut out);
+            (out.len(), pace.sits.contains(&true))
+        };
+        assert_eq!(rows(&world, 0), (2, false), "a last look");
+        assert_eq!(rows(&world, 1), (1, false));
+        world.set_thing_property(monsters[0], "is_shooting", Value::Bool(true));
+        assert_eq!(rows(&world, 2), (2, false));
+        assert_eq!(rows(&world, 3), (1, false));
+        // Shown while it is parked: still it does nothing.
+        world.set_thing_property(monsters[0], "hidden", Value::Bool(false));
+        assert_eq!(rows(&world, 4), (2, true));
+        assert_eq!(rows(&world, 5), (1, false));
+        // Unparked, and near: at once, with no time owed.
+        world.set_thing_property(monsters[0], SIM_TIER_KEY, Value::Int(0));
+        assert_eq!(rows(&world, 6), (2, false));
+        assert!(pace.delta.iter().all(|&d| d == STEP));
+    }
+
+    #[test]
+    fn one_that_comes_near_steps_at_once_with_what_it_is_owed() {
+        let (mut world, monsters) = world(&[Some(2)]);
+        let (mut pace, mut out) = (Pace::default(), Vec::new());
+        for tick in 1..4 {
+            pace.choose(&world, &monsters, tick, STEP, false, &mut out);
+            assert!(pace.sits[0]);
+        }
+        world.set_thing_property(monsters[0], SIM_TIER_KEY, Value::Int(0));
+        // (Another monster comes meanwhile: what this one is owed stays.)
+        let other =
+            fio_json::parse(r#"{"type": "monster", "pos": [9, 0, 0], "properties": {}}"#).unwrap();
+        let more = [
+            monsters[0],
+            world.add_thing_record(other.as_object().unwrap()),
+        ];
+        pace.choose(&world, &more, 4, STEP, false, &mut out);
+        assert!(!pace.sits[0] && (pace.delta[0] - 4.0 * STEP).abs() < 1e-12);
+    }
+}

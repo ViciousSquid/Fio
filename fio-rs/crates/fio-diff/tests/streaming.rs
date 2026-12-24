@@ -1,7 +1,7 @@
 //! World streaming over a long walk, against the Python oracle.
 //!
 //! `diff/fixtures/streaming/BigWorld_far_walk.json` is a 900-tick trace of
-//! `maps/BigWorld_streaming_test.json` in which the player walks about 2500
+//! `diff/fixtures/maps/BigWorld_streaming_test.json` in which the player walks about 2500
 //! units from the start, turning on the way
 //! (`diff/python/emit_portal_transit.py --ticks 900 <map> 1-900:W
 //! 200-500:A:0.6`): eight changes of the parked brush set and five of the
@@ -32,13 +32,13 @@ fn a_long_walk_streams_as_python_does() {
 }
 
 /// The switch entity is `BigWorld` here and `BigWorldSettings` in maps
-/// saved by Python (the one deliberate type-name deviation): the shipped
-/// map, which carries the old name, loads and streams; what is saved says
+/// saved by Python (the one deliberate type-name deviation): a map
+/// Python saved, which carries the old name, loads and streams; what is saved says
 /// `bigworld`; and that saved map reloads to a fixed point.
 #[test]
 fn a_map_saved_by_python_loads_streams_and_saves_as_bigworld() {
     use fio_json::Value;
-    let shipped = workspace_root().join("../maps/BigWorld_streaming_test.json");
+    let shipped = workspace_root().join("diff/fixtures/maps/BigWorld_streaming_test.json");
     let raw = fio_json::parse_bytes(&std::fs::read(&shipped).unwrap()).unwrap();
     let type_of = |doc: &Value| -> Vec<String> {
         doc.get("things")
@@ -53,7 +53,7 @@ fn a_map_saved_by_python_loads_streams_and_saves_as_bigworld() {
     assert_eq!(
         type_of(&raw),
         ["bigworldsettings"],
-        "the shipped map is as Python saved it"
+        "the map is as Python saved it"
     );
 
     let world = fio_diff::load_world(&shipped).unwrap();

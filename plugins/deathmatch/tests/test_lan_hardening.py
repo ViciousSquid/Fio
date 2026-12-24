@@ -300,7 +300,7 @@ def test_slow_link_still_receives_a_large_welcome(arena):
     logic, session = arena()
     transport = LanHost("Slow", "deathmatch", address="127.0.0.1", port=0, discovery_port=0)
     arena.cleanup.append(transport.close)
-    # 900 KiB: a real "Current map" (maps/BigWorld_streaming_test.json is larger).
+    # 900 KiB: a real "Current map" (fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json is larger).
     host = HostGame(session, transport, dict(session.map_data, padding="x" * (900 * 1024)), "Host")
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)

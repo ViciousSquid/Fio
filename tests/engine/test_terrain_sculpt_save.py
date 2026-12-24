@@ -107,7 +107,7 @@ def test_a_legacy_map_loads_to_the_same_sculpt_and_heights():
 
 
 def test_the_shipped_legacy_map_survives_a_save_in_the_new_format():
-    with open(os.path.join(ROOT, "maps", "BigWorld_streaming_test.json")) as f:
+    with open(os.path.join(ROOT, "fio-rs", "diff", "fixtures", "maps", "BigWorld_streaming_test.json")) as f:
         saved = json.load(f)["terrain_data"]
     assert "sculpt_offsets" in saved
     legacy = _reloaded(saved)

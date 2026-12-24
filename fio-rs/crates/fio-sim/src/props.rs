@@ -42,7 +42,7 @@ use fio_physics::player::Player;
 use fio_physics::soma::player::SteppedPlayer;
 use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, SpatialGrid};
-use fio_world::journal::{Cursor, Drained, STATE, TURNED, VISIBILITY};
+use fio_world::journal::{Cursor, Drained, STATE, VISIBILITY};
 use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
 use fio_world::{Handle, ObjectRef, World};
 
@@ -415,17 +415,7 @@ impl PropPhysics {
                 self.written[w.row].0 = Some(pos);
             }
             if let Some(turn) = w.turn {
-                let o = ObjectRef::Thing(h);
-                log.begin(world, o, false);
-                if let Some(props) = world.thing_props_mut(h) {
-                    props.insert(
-                        "rotation",
-                        Value::Array(turn.iter().map(|v| Value::Float(*v)).collect()),
-                    );
-                }
-                if log.flush_one(world, o) {
-                    world.commit_thing(h, TURNED);
-                }
+                log.set_thing_turn(world, h, turn);
                 self.written[w.row].1 = Some(turn);
             }
         }
@@ -712,17 +702,7 @@ impl PropPhysics {
         let Some(row) = self.row_of(h) else { return };
         let (origin, rotation) = Self::placement(world, h);
         if let Some(turn) = self.soma.set_kinematic(row, value, origin, rotation) {
-            let o = ObjectRef::Thing(h);
-            log.begin(world, o, false);
-            if let Some(props) = world.thing_props_mut(h) {
-                props.insert(
-                    "rotation",
-                    Value::Array(turn.iter().map(|v| Value::Float(*v)).collect()),
-                );
-            }
-            if log.flush_one(world, o) {
-                world.commit_thing(h, TURNED);
-            }
+            log.set_thing_turn(world, h, turn);
         }
     }
 
@@ -776,6 +756,7 @@ impl PropPhysics {
     /// back, last -- each in the order the journal saw them change.
     pub fn refresh_flags(&mut self, world: &mut World) {
         let Some(cursor) = self.cursor else { return };
+        fio_prof::scope!("body flags");
         let mut changed = std::mem::take(&mut self.changed);
         changed.clear();
         let all = match world.drain_things(cursor) {
@@ -832,19 +813,26 @@ impl PropPhysics {
             changed.clear();
             changed.extend_from_slice(&self.stowed);
         }
-        for &h in &changed {
-            let Some(at) = self.stowed.iter().position(|t| *t == h) else {
-                continue;
-            };
-            match flags_of(world, h) {
-                Some((inactive, tier)) if !stow::parked(inactive, tier) => {
-                    self.soma.unstow(at, inactive, tier);
-                    self.things.push(self.stowed.remove(at));
-                    self.brushes.push(None);
-                    self.written.push((None, None));
+        if !self.stowed.is_empty() && !changed.is_empty() {
+            // Thing row -> stash row + 1 (0: none).
+            body.clear();
+            body.resize(world.things.len(), 0);
+            for (k, h) in self.stowed.iter().enumerate() {
+                if let Some(r) = world.things.row(*h) {
+                    body[r] = k as u32 + 1;
                 }
-                _ => {}
             }
+            let mut back = Vec::new();
+            for &h in &changed {
+                let place = world.things.row(h).and_then(|r| body[r].checked_sub(1));
+                let (Some(k), Some((inactive, tier))) = (place, flags_of(world, h)) else {
+                    continue;
+                };
+                if !stow::parked(inactive, tier) {
+                    back.push((k as usize, inactive, tier));
+                }
+            }
+            self.unstow(&back);
         }
         if !parked.is_empty() {
             self.soma.stow(&parked);
@@ -858,6 +846,24 @@ impl PropPhysics {
         self.parked = parked;
         self.changed = changed;
         self.body_of_thing = body;
+    }
+
+    /// The parked bodies at `back` ([`stow`]'s `unstow`) and their things
+    /// back among the rows, in that order.
+    fn unstow(&mut self, back: &[(usize, bool, i8)]) {
+        if back.is_empty() {
+            return;
+        }
+        self.soma.unstow(back);
+        let mut stays = vec![true; self.stowed.len()];
+        for &(k, ..) in back {
+            self.things.push(self.stowed[k]);
+            self.brushes.push(None);
+            self.written.push((None, None));
+            stays[k] = false;
+        }
+        let mut stays = stays.into_iter();
+        self.stowed.retain(|_| stays.next().unwrap_or(true));
     }
 
     /// Whether each row's entity is as `_sync` last wrote it: `(pos, rotation)`
@@ -1093,15 +1099,14 @@ impl PropPhysics {
         let parked_from = self.things.len();
         if !self.stowed.is_empty() {
             let wanted: std::collections::HashSet<Handle> = hs.iter().copied().collect();
-            for at in (0..self.stowed.len()).rev() {
-                let h = self.stowed[at];
-                if let (true, Some((inactive, tier))) = (wanted.contains(&h), flags_of(world, h)) {
-                    self.soma.unstow(at, inactive, tier);
-                    self.things.push(self.stowed.remove(at));
-                    self.brushes.push(None);
-                    self.written.push((None, None));
-                }
-            }
+            let out: Vec<_> = (0..self.stowed.len())
+                .rev()
+                .filter(|&k| wanted.contains(&self.stowed[k]))
+                .filter_map(|k| {
+                    flags_of(world, self.stowed[k]).map(|(inactive, tier)| (k, inactive, tier))
+                })
+                .collect();
+            self.unstow(&out);
         }
         let mut rows = std::mem::take(&mut self.rows);
         rows.clear();

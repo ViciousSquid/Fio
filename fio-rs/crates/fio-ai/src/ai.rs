@@ -237,8 +237,14 @@ pub struct MonsterAi {
     enemy_range: f64,
     enemy_ready: bool,
     enemy_signature: Option<Signature>,
-    /// This tick's monsters (`world_runtime.monster_things`).
+    /// This tick's monsters: `world_runtime.monster_things` without the
+    /// parked ones.
     pub(crate) tick_monsters: Vec<Handle>,
+    /// Which of them step, and for how long (`crate::pace`).
+    pub(crate) pace: crate::pace::Pace,
+    /// Every monster that is not parked steps every time, whatever its tier:
+    /// for the tests that compare with Python, whose monsters do.
+    pub same_pace: bool,
     /// With several players: the one each monster is after, by id.
     quarry: HashMap<Handle, u32>,
     /// `_knockback`: monster, vx, vz (insertion order).
@@ -302,7 +308,10 @@ impl MonsterAi {
 
     /// `forget_monsters()`: drop everything a finished session left.
     pub fn forget_monsters(&mut self) {
-        *self = MonsterAi::new();
+        *self = MonsterAi {
+            same_pace: self.same_pace,
+            ..MonsterAi::new()
+        };
     }
 
     /// `knock_back(monster, dx, dz, speed)`.
@@ -411,8 +420,16 @@ impl MonsterAi {
             self.walked.clear();
             return;
         }
-        self.tick_monsters.clear();
-        self.tick_monsters.extend_from_slice(monsters);
+        let (tick, all) = (self.alerts.tick, self.alerts.rebuild);
+        self.pace.same = self.same_pace;
+        self.pace.choose(
+            cx.world,
+            monsters,
+            tick,
+            delta,
+            all,
+            &mut self.tick_monsters,
+        );
         self.settle_new(cx, monsters);
         if self.nav.is_some() {
             self.nav_tick(cx);
@@ -444,21 +461,16 @@ impl MonsterAi {
         if self.gravity.wanted(cx.host.gravity_volumes()) {
             // Monsters under a gravity volume's gravity, chosen over the
             // table's columns: gathered here, once, for the whole tick.
-            self.table.gather(cx.world, monsters);
+            self.table.gather(cx.world, &self.tick_monsters);
             gathered = true;
             gravity_rows = self.gravity_select(cx, delta);
         }
         if let Some(rows) = gravity_rows {
-            self.update_with_gravity(cx, delta, dense, &rows, gathered);
-        } else if !self.walked.is_empty() {
-            self.update_with_gravity(cx, delta, dense, &[], gathered);
-        } else if dense {
-            self.update_dense(cx, delta, gathered, None);
+            self.update_with_gravity(cx, dense, &rows, gathered);
+        } else if !dense || self.pace.any_sits || !self.walked.is_empty() {
+            self.update_with_gravity(cx, dense, &[], gathered);
         } else {
-            self.table.rows_read = 0;
-            for &h in monsters {
-                self.update_monster(cx, h, delta);
-            }
+            self.update_dense(cx, gathered, None);
         }
         self.walked.clear();
 
@@ -499,7 +511,7 @@ impl MonsterAi {
         for (row, &h) in self.tick_monsters.iter().enumerate() {
             let has = self.quarry.get(&h).copied();
             let had = has.and_then(|id| cx.players.iter().filter(fair).find(|p| p.id == id));
-            if had.is_some() && (tick + row as u64) % QUARRY_TICKS != 0 {
+            if had.is_some() && (tick + u64::from(self.pace.place[row])) % QUARRY_TICKS != 0 {
                 continue;
             }
             let p = props(cx.world, h);
@@ -572,43 +584,41 @@ impl MonsterAi {
     fn update_with_gravity(
         &mut self,
         cx: &mut Cx,
-        delta: f64,
         dense: bool,
         gravity_rows: &[usize],
         gathered: bool,
     ) {
-        // (Those a game's code walked sit it out too.)
+        // (Those a game's code walked sit it out too, and those whose turn it
+        // is not.)
         let walked = |ai: &Self, h: Handle| !ai.walked.is_empty() && ai.walked.contains(&h);
-        let mut held: Vec<bool> = self
-            .tick_monsters
-            .iter()
-            .map(|&h| walked(self, h))
-            .collect();
+        let turns = self.tick_monsters.iter().zip(&self.pace.sits);
+        let mut held: Vec<bool> = turns.map(|(&h, &sits)| sits || walked(self, h)).collect();
         for &row in gravity_rows {
             held[row] = true;
         }
         if dense {
-            self.update_dense(cx, delta, gathered, Some(&held));
+            self.update_dense(cx, gathered, Some(&held));
         } else {
             self.table.rows_read = 0;
             let monsters = std::mem::take(&mut self.tick_monsters);
             for (i, &thing) in monsters.iter().enumerate() {
                 if !held[i] {
-                    self.update_monster(cx, thing, delta);
+                    self.update_monster(cx, thing, self.pace.delta[i]);
                 }
             }
             self.tick_monsters = monsters;
         }
         for &row in gravity_rows {
-            if !walked(self, self.table.monsters[row]) {
-                self.gravity_update_row(cx, row, delta);
+            if !self.pace.sits[row] && !walked(self, self.table.monsters[row]) {
+                self.gravity_update_row(cx, row, self.pace.delta[row]);
             }
         }
     }
 
-    /// `_update_dense(monsters, delta, player_pos, sit_out, gathered)`:
+    /// `_update_dense(monsters, delta, player_pos, sit_out, gathered)`, each
+    /// row for its own time (`crate::pace`):
     /// `sit_out` marks rows that skip this tick altogether.
-    fn update_dense(&mut self, cx: &mut Cx, delta: f64, gathered: bool, sit_out: Option<&[bool]>) {
+    fn update_dense(&mut self, cx: &mut Cx, gathered: bool, sit_out: Option<&[bool]>) {
         if !gathered {
             // (the gravity rows' tick gathered it already)
             self.table.gather(cx.world, &self.tick_monsters);
@@ -654,10 +664,9 @@ impl MonsterAi {
                 continue;
             }
             let h = self.table.monsters[row];
+            // (Asked first: a far monster's record may be on the disk.)
             if props(cx.world, h).contains_key("is_shooting") {
-                if let Some(p) = cx.world.thing_props_mut(h) {
-                    p.remove("is_shooting");
-                }
+                cx.world.remove_thing_property(h, "is_shooting");
             }
             if truthy(props(cx.world, h), "alert_icon") {
                 self.alerts_clear(cx, h);
@@ -665,7 +674,7 @@ impl MonsterAi {
         }
         // ---- Dead monsters fall, as one batch ----
         if !dead_rows.is_empty() {
-            self.fall_dead(cx, &dead_rows, delta);
+            self.fall_dead(cx, &dead_rows);
         }
 
         let pos32: Vec<[f32; 3]> = self.table.pos[..n]
@@ -777,15 +786,7 @@ impl MonsterAi {
             }
         }
         if !rows.is_empty() {
-            self.chase(
-                cx,
-                &rows,
-                &aggro_row,
-                &pos32,
-                &mut nearest,
-                nearest_asked,
-                delta,
-            );
+            self.chase(cx, &rows, &aggro_row, &pos32, &mut nearest, nearest_asked);
         }
 
         // ---- Irregular rows, events, search: in row order ----
@@ -812,7 +813,7 @@ impl MonsterAi {
             python_rows += 1;
             let thing = self.table.monsters[row];
             if scalar[row] {
-                self.update_monster(cx, thing, delta);
+                self.update_monster(cx, thing, self.pace.delta[row]);
                 continue;
             }
             if truthy(props(cx.world, thing), "dead") {
@@ -880,7 +881,7 @@ impl MonsterAi {
                     pop_prop(cx.world, thing, "_aggro_target");
                 }
                 let flying = monster_type(props(cx.world, thing)) == "flying";
-                self.search(cx, thing, flying, delta);
+                self.search(cx, thing, flying, self.pace.delta[row]);
             }
         }
         self.shot_legs.clear();
@@ -888,8 +889,8 @@ impl MonsterAi {
         self.sight_changed = sight_changed;
     }
 
-    /// `_fall_dead(t, rows, delta)`.
-    fn fall_dead(&mut self, cx: &mut Cx, rows: &[usize], delta: f64) {
+    /// `_fall_dead(t, rows, delta)`, each row for its own time.
+    fn fall_dead(&mut self, cx: &mut Cx, rows: &[usize]) {
         let s = &mut self.scratch;
         s.x.clear();
         s.y.clear();
@@ -914,6 +915,7 @@ impl MonsterAi {
             let mut new_vel = 0.0;
             let mut out_y = pos[1];
             if falling {
+                let delta = self.pace.delta[row];
                 let fv = (vel + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
                 let mut new_y = pos[1] + fv * delta;
                 new_vel = fv;
@@ -949,7 +951,6 @@ impl MonsterAi {
         pos32: &[[f32; 3]],
         nearest: &mut Option<Vec<i32>>,
         mut nearest_asked: bool,
-        delta: f64,
     ) {
         let k = rows.len();
         let n = self.table.count;
@@ -999,6 +1000,7 @@ impl MonsterAi {
                     let foot = y - half;
                     let (stands, rest) = terrain::stands(foot, vel[i], g, hill);
                     if !stands {
+                        let delta = self.pace.delta[row];
                         let mut fv = (vel[i] + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
                         let mut new_foot = foot + fv * delta;
                         if new_foot <= g {
@@ -1209,7 +1211,6 @@ impl MonsterAi {
                     };
                 }
             }
-            let d32 = delta as f32;
             let paces: Vec<f64> = m
                 .iter()
                 .map(|&i| crate::props::pace(props(cx.world, self.table.monsters[rows[i]])))
@@ -1222,6 +1223,7 @@ impl MonsterAi {
             for (j, &i) in m.iter().enumerate() {
                 let d = direction[j];
                 let speed = (MONSTER_MOVE_SPEED * paces[j]) as f32;
+                let d32 = self.pace.delta[rows[i]] as f32;
                 let step = [d[0] * speed * d32, d[1] * speed * d32, d[2] * speed * d32];
                 let start = p32[i];
                 let full = [start[0] + step[0], start[1] + step[1], start[2] + step[2]];
@@ -1310,6 +1312,7 @@ impl MonsterAi {
                 ];
                 let progress =
                     (disp[0] * way[0] as f64 + disp[1] * way[1] as f64) + disp[2] * way[2] as f64;
+                let delta = self.pace.delta[rows[i]];
                 progressed[j] = moved
                     && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * paces[j] * delta;
                 // Held on a portal, or pressed against a mouth that refuses
@@ -1384,6 +1387,7 @@ impl MonsterAi {
         for (i, &row) in rows.iter().enumerate() {
             let mut shoot = self.table.shoot_timer[row];
             let mut anim = self.table.anim_timer[row];
+            let delta = self.pace.delta[row];
             let mut fired = false;
             if in_sight[i] {
                 shoot -= delta;

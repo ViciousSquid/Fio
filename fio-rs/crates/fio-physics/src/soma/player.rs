@@ -1708,10 +1708,11 @@ impl Soma {
         let ui = self.player_axes.up;
         lo[ui] += 8.0;
         hi[ui] -= 8.0;
-        let (_query, rows) = grid.box_pairs(&[lo], &[hi], PASS_PLAYER);
-        rows.iter().any(|&r| {
+        let mut met = false;
+        grid.visit_box_pairs(&[lo], &[hi], PASS_PLAYER, |_, r| {
             let b = grid.row_bounds(r);
-            (0..3).all(|k| b[3 + k] > lo[k] && b[k] < hi[k])
-        })
+            met |= (0..3).all(|k| b[3 + k] > lo[k] && b[k] < hi[k]);
+        });
+        met
     }
 }

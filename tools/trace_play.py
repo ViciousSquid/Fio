@@ -26,7 +26,7 @@ import sys
 
 MAPS = ('maps/_SHOWCASE.json', 'maps/MonsterTest.json', 'maps/Office_Floor.json',
         'maps/Portal_Test.json', 'maps/Spawner_Test.json', 'maps/Key_Test.json',
-        'maps/BigWorld_streaming_test.json', 'maps/Simple_Map_Test_Extended.json')
+        'fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json', 'maps/Simple_Map_Test_Extended.json')
 COLUMNS = ('pos', 'hidden', 'class_bits', 'sprite_key_id', 'sprite_size',
            'monster_angle', 'model_base_matrix', 'render_alpha',
            'sprite_fixed_yaw', 'model_recipe_id')

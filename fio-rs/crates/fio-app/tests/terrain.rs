@@ -19,7 +19,7 @@ fn root() -> PathBuf {
 fn open(map: &str) -> Editor {
     let root = root();
     let registry = fio_editor::default_registry(Some(&root));
-    let map = root.join(format!("maps/{map}.json"));
+    let map = fio_diff::map_file(&root.join(format!("maps/{map}.json")));
     Editor::open(
         map.to_str().unwrap(),
         registry,

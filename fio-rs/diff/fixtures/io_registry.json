@@ -9819,7 +9819,7 @@
  },
  "maps": {
   "maps/Angled_Brush_Test.json": "0 of 0 connection(s) have problems:\n\n",
-  "maps/BigWorld_streaming_test.json": "0 of 0 connection(s) have problems:\n\n",
+  "fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json": "0 of 0 connection(s) have problems:\n\n",
   "maps/Blood_Decal_Demo.json": "0 of 0 connection(s) have problems:\n\n",
   "maps/DevTest.json": "0 of 0 connection(s) have problems:\n\n",
   "maps/Elevator_Test.json": "0 of 60 connection(s) have problems:\n\n",

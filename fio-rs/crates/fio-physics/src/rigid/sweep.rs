@@ -29,6 +29,8 @@ pub struct Sweep {
     fast_points: Vec<[f64; 3]>,
     fast_before: Vec<[f64; 3]>,
     least: Vec<f64>,
+    /// `(fast point, row)` of the boxes a move's bounds meet.
+    pairs: Vec<(u32, u32)>,
 }
 
 /// `sweep(grid, points, before, seam)`: into `out.times`. A move that
@@ -67,8 +69,22 @@ pub fn sweep(
         out.hi
             .push([p[0].max(b[0]), p[1].max(b[1]), p[2].max(b[2])]);
     }
-    let (query, row) = grid.box_pairs(&out.lo, &out.hi, PASS_PROPS);
-    if query.is_empty() {
+    // Only a box its move's bounds meet (down to UNDER under it).
+    out.pairs.clear();
+    let mut any = false;
+    let (from, to, near) = (&out.lo, &out.hi, &mut out.pairs);
+    grid.visit_box_pairs(from, to, PASS_PROPS, |k, r| {
+        any = true;
+        if grid.row_kind(r) & row_kind::SHAPED != 0 {
+            return;
+        }
+        let (lo, hi, b) = (&from[k as usize], &to[k as usize], grid.row_bounds(r));
+        let band = [0.0, UNDER, 0.0];
+        if (0..3).all(|i| lo[i] <= b[3 + i] && hi[i] >= b[i] - band[i]) {
+            near.push((k, r));
+        }
+    });
+    if !any {
         return;
     }
     if grid.any_curves() {
@@ -89,18 +105,9 @@ pub fn sweep(
     // where less than what the point holds.
     out.least.clear();
     out.least.resize(m, 1.0);
-    for (&k, &r) in query.iter().zip(row.iter()) {
-        if grid.row_kind(r) & row_kind::SHAPED != 0 {
-            continue;
-        }
+    for &(k, r) in &out.pairs {
         let b = grid.row_bounds(r);
         let (l, h) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
-        let (lo, hi) = (out.lo[k as usize], out.hi[k as usize]);
-        // Only a box its move's bounds meet (down to UNDER under it).
-        let band = [0.0, UNDER, 0.0];
-        if !(0..3).all(|i| lo[i] <= h[i] && hi[i] >= l[i] - band[i]) {
-            continue;
-        }
         let q = out.fast[k as usize];
         let s = before[q];
         let p = points[q];

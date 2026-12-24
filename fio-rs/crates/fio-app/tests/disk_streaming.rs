@@ -106,7 +106,7 @@ fn same(at: &str, a: &Side, b: &Side, x: &Scene, y: &Scene) {
 
 #[test]
 fn the_scene_is_the_same_from_the_disk() {
-    let map = root().join("maps/BigWorld_streaming_test.json");
+    let map = root().join("maps/Office_1970s.json");
     let (mut a, mut b) = (play(&map, false), play(&map, true));
     let mut away = 0;
     for t in 1..=400u64 {

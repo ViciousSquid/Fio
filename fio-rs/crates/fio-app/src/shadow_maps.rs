@@ -469,11 +469,23 @@ pub struct Entry {
     source: Source,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 enum Source {
-    /// The caster's address: an identity, never dereferenced.
-    Brush(usize),
+    /// The caster itself, told from others by where it is: held, so that
+    /// no later one can be made in its place and pass for it (a pool does
+    /// not follow the scene while no light casts shadows).
+    Brush(Arc<Caster>),
     Model([u64; 4], i32, [u32; 16]),
+}
+
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Source::Brush(a), Source::Brush(b)) => Arc::ptr_eq(a, b),
+            (Source::Model(p, r, m), Source::Model(q, s, n)) => (p, r, m) == (q, s, n),
+            _ => false,
+        }
+    }
 }
 
 /// A caster's key: a brush slot, or a model's thing slot with the high bit.
@@ -568,11 +580,18 @@ impl CasterPool {
         for (slot, c) in casters {
             let key = slot as u64;
             self.seen.push(key);
-            let src = Source::Brush(Arc::as_ptr(c) as usize);
-            if self.entries.get(&key).is_some_and(|e| e.source == src) {
+            let held = |e: &Entry| matches!(&e.source, Source::Brush(h) if Arc::ptr_eq(h, c));
+            if self.entries.get(&key).is_some_and(held) {
                 continue;
             }
-            self.place(key, c.center, c.reach, false, &c.tris, src);
+            self.place(
+                key,
+                c.center,
+                c.reach,
+                false,
+                &c.tris,
+                Source::Brush(Arc::clone(c)),
+            );
         }
         self.sweep(false);
     }
@@ -997,5 +1016,30 @@ mod tests {
         pool.sync_models(std::iter::empty());
         assert_eq!(pool.entries.len(), 2);
         assert_eq!(pool.runs(&[0, 1]), vec![0..72]);
+    }
+
+    /// While no light casts shadows the pool does not follow the scene: the
+    /// caster it placed may be gone, and the one there is now have been made
+    /// where that one was in memory. It is another all the same.
+    #[test]
+    fn a_caster_made_where_a_dropped_one_was_is_another() {
+        let at = |x: f64| {
+            let tris = box_tris([x, 0.0, 0.0], [5.0; 3]);
+            let (lo, hi) = bounds(&tris);
+            Arc::new(Caster {
+                center: [x, 0.0, 0.0],
+                reach: 5.0,
+                lo,
+                hi,
+                tris,
+            })
+        };
+        let mut pool = CasterPool::default();
+        for step in 0..50 {
+            let caster = at(f64::from(step));
+            pool.sync_brushes([(0, &caster)].into_iter());
+            assert_eq!(pool.entries[&0].center[0], f64::from(step));
+            // (`caster` goes here, and the next takes its memory.)
+        }
     }
 }

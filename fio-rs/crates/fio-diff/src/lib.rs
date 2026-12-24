@@ -16,6 +16,7 @@
 //! to reach. `tests/trace.rs` fails when a component regresses below it and
 //! tells you to raise it when one improves.
 
+pub mod numpy;
 pub mod tables;
 
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ use fio_entities::{EntityContext, EntityEnv, Registry};
 use fio_format::ids::OsUuids;
 use fio_json::Value;
 use fio_sim::input::{Keys, TickInput};
-use fio_sim::publish::{Frame, BRUSH_COLUMNS, ENTITY_COLUMNS};
+use fio_sim::publish::Frame;
 use fio_sim::sha256::Sha256;
 use fio_sim::PlaySession;
 use fio_world::World;
@@ -102,6 +103,17 @@ pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The file of the map `path`: where it says, or, for a map that is shipped
+/// no more, where it is kept because Python's recordings are of it
+/// (`diff/fixtures/maps`).
+pub fn map_file(path: &Path) -> PathBuf {
+    let kept = path
+        .file_name()
+        .map(|name| workspace_root().join("diff/fixtures/maps").join(name));
+    kept.filter(|kept| kept.is_file())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 /// Every trace fixture present, sorted by file name.
 pub fn fixtures() -> Vec<PathBuf> {
     let dir = workspace_root().join("diff/fixtures/trace");
@@ -118,8 +130,8 @@ pub fn fixtures() -> Vec<PathBuf> {
 
 /// Load a map as the editor does: core classes plus the shipped plugins.
 pub fn load_world(path: &Path) -> Result<World, String> {
-    let bytes =
-        fio_format::pack_maps::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = fio_format::pack_maps::read(&map_file(path))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let doc = fio_json::parse_bytes(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
     load_world_doc(&doc)
 }
@@ -238,6 +250,8 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                 // Python's monsters do not see the terrain; Rust's stand on
                 // it, a deliberate deviation (`monster_terrain.rs`).
                 s.grid.monsters_miss_terrain = true;
+                // Nor do they go by the streaming's tiers (`fio_ai::pace`).
+                s.monsters.ai.same_pace = true;
             }
             if session.is_none() && fixture.get("play").is_some_and(Value::truthy) {
                 track.fail("player_pos", 1, || "Rust did not start Play".into());
@@ -310,7 +324,6 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                 _ => &world,
             };
             PlaySession::publish(shown, session.as_ref(), &mut published);
-            hang_the_globe(shown, &mut published);
         }
         // `tests/helpers/session.py::step`: the frame is projected inside
         // the logic tick, then the monster AI runs (every other tick).
@@ -356,23 +369,21 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                 }
             }
         }
-        if published.brush_count > 0 {
-            for name in BRUSH_COLUMNS {
-                digest.update(published.get(name).unwrap_or(&[]));
-            }
-        }
-        if published.entity_count > 0 {
-            for name in ENTITY_COLUMNS {
-                digest.update(published.get(name).unwrap_or(&[]));
-            }
+        let columns: Vec<(&str, Vec<u8>)> = numpy::names()
+            .map(|name| (name, numpy::column(&published, name).unwrap_or_default()))
+            .map(|(name, bytes)| (name, hang_the_globe(shown, name, bytes)))
+            .collect();
+        // (A table of no rows has nothing to digest.)
+        for (_, bytes) in &columns {
+            digest.update(bytes);
         }
 
         // -- compare --
         for (k, name) in [(1, "brushes"), (2, "entities")] {
             let got = if k == 1 {
-                published.brush_count
+                published.brushes.count()
             } else {
-                published.entity_count
+                published.entities.count()
             };
             if got != want_count[k] {
                 track.fail("counts", t, || {
@@ -384,7 +395,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
             let Some(component) = COMPONENTS.iter().find(|c| **c == name.as_str()) else {
                 continue;
             };
-            match published.get(name) {
+            match columns.iter().find(|c| c.0 == name.as_str()).map(|c| &c.1) {
                 None => track.fail(component, t, || "not published by rust".into()),
                 Some(bytes) => {
                     let got = &fio_sim::sha256::sha256_hex(bytes)[..16];
@@ -477,8 +488,10 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
 /// Python hangs Big World's marker, a globe, in the played map; this port
 /// leaves it out (PARITY.md, "The shipped plugins"). Put back for the
 /// comparison, so that everything else about those maps is still compared.
-fn hang_the_globe(world: &World, published: &mut Frame) {
-    let bits = published.column_mut("class_bits");
+fn hang_the_globe(world: &World, name: &str, mut bits: Vec<u8>) -> Vec<u8> {
+    if name != "class_bits" {
+        return bits;
+    }
     for (row, kind) in world.things.kind.iter().enumerate() {
         if kind.eq_ignore_ascii_case("bigworld") {
             if let Some(b) = bits.get_mut(row * 2) {
@@ -486,6 +499,7 @@ fn hang_the_globe(world: &World, published: &mut Frame) {
             }
         }
     }
+    bits
 }
 
 /// Replay a fixture file.

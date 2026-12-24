@@ -411,7 +411,7 @@ def _play(state, ticks=240):
 
 @pytest.mark.parametrize("map_name", [
     "_SHOWCASE.json", "MonsterTest.json", "Portal_Test.json",
-    "Spawner_Test.json", "BigWorld_streaming_test.json",
+    "Spawner_Test.json", "../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json",
 ])
 @pytest.mark.parametrize("restore", [False, True], ids=["keep", "restore"])
 def test_no_runtime_cache_outlives_its_session_or_map(map_name, restore):

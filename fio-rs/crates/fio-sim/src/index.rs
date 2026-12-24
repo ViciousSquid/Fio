@@ -222,6 +222,7 @@ impl EntityIndex {
         self.thing_order
             .extend((0..nt).map(|r| world.things.handle(r)));
         self.of.reserve((nb + nt).saturating_sub(self.of.len()));
+        fio_prof::scope!("index rebuilt");
         let mut refs = Vec::with_capacity(nb + nt);
         for r in 0..nb {
             refs.push(self.brush(self.brush_order[r]));

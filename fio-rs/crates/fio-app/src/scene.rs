@@ -11,8 +11,10 @@
 //! Pool layout: each object owns a fixed span per pool; when it changes and
 //! still fits, it is rewritten in place (the unused tail becomes null
 //! elements: degenerate triangles, zero-width segments); otherwise its span
-//! is retired (nulled) and it is appended. When retired elements exceed
-//! half the pools, everything is laid out again tightly (a full upload).
+//! is retired (nulled) and it takes a retired span of just its length, or is
+//! appended. When retired elements exceed half the pools, everything is laid
+//! out again tightly (a full upload). What is stored here and why:
+//! DATA_LAYOUT.md, "The Scene's storage".
 
 use crate::mapview::brush_mesh;
 use crate::sprites::Figure;
@@ -52,6 +54,9 @@ pub struct Pool<T> {
     dirty: Vec<Range<usize>>,
     full: bool,
     retired: usize,
+    /// Where the retired spans of each length are, to be used again: most
+    /// brushes are boxes, whose spans are all of one length.
+    free: std::collections::HashMap<u32, Vec<u32>>,
     null: T,
 }
 
@@ -70,6 +75,7 @@ impl<T: Copy> Pool<T> {
             dirty: Vec::new(),
             full: true,
             retired: 0,
+            free: Default::default(),
             null,
         }
     }
@@ -78,6 +84,7 @@ impl<T: Copy> Pool<T> {
         self.data.clear();
         self.dirty.clear();
         self.retired = 0;
+        self.free.clear();
         self.full = true;
     }
 
@@ -92,10 +99,12 @@ impl<T: Copy> Pool<T> {
         let null = self.null;
         self.data[r.clone()].fill(null);
         self.retired += s.cap as usize;
+        self.free.entry(s.cap).or_default().push(s.start);
         self.mark(r);
     }
 
-    /// Write `src` (mapped) into `span` if it fits, else into a new span.
+    /// Write `src` (mapped) into `span` if it fits, else into a retired span
+    /// of just its length, else into a new one.
     pub(crate) fn place<S>(
         &mut self,
         span: Option<Span>,
@@ -115,13 +124,18 @@ impl<T: Copy> Pool<T> {
                 if let Some(o) = old {
                     self.retire(o);
                 }
-                let s = Span {
-                    start: self.data.len() as u32,
-                    cap: n as u32,
-                };
-                let null = self.null;
-                self.data.resize(self.data.len() + n, null);
-                s
+                let cap = n as u32;
+                match self.free.get_mut(&cap).and_then(Vec::pop) {
+                    Some(start) => {
+                        self.retired -= n;
+                        Span { start, cap }
+                    }
+                    None => {
+                        let start = self.data.len() as u32;
+                        self.data.resize(self.data.len() + n, self.null);
+                        Span { start, cap }
+                    }
+                }
             }
         };
         let (a, cap) = (s.start as usize, s.cap as usize);
@@ -155,6 +169,19 @@ impl<T: Copy> Pool<T> {
         Uploads::Ranges(out)
     }
 }
+
+/// A brush's item derived apart from the scene, and its geometry's bounds.
+type Derived = (Item, ([f64; 3], [f64; 3]));
+
+/// Which of a brush's items is right as it is ([`Scene::held`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Drawn,
+    Shown,
+}
+
+/// Brushes from which they are derived on every core.
+const DERIVE_PARALLEL_MIN: usize = 64;
 
 /// How a cached 2D segment reacts to selection.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -232,6 +259,16 @@ struct Item {
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
     /// In Play, `caster` where the brush's runtime transform has carried it.
     posed_caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
+    /// The runtime transform `spans[0]` and `posed_caster` are at (`None`:
+    /// as authored, as [`Pools::write`] leaves them).
+    posed_at: Option<fio_geometry::placement::Runtime>,
+    /// What a brush's item was derived from: `BrushStore::content` and its
+    /// flags. `None`: derive it again whatever they are.
+    made_of: Option<(u32, u16)>,
+    /// A hidden brush's item as it was while it showed, writing nothing:
+    /// streaming hides and shows a cell's brushes as a player walks by, and
+    /// their geometry is what it was.
+    shown: Option<Box<Item>>,
 }
 
 /// The pools, apart from the item tables so an item can be written while
@@ -314,6 +351,7 @@ impl Pools {
     }
     /// Write `it` (tinted for its selection) into its spans.
     fn write(&mut self, it: &mut Item) {
+        it.posed_at = None;
         let sel = it.selected;
         let lit = sel && !self.plain;
         // A filtered item keeps its derived data and writes nothing: its
@@ -941,6 +979,11 @@ impl Scene {
             _ => None,
         });
         let joined = self.seams.update(world, brushes);
+        for &s in &joined {
+            if let Some(Some(it)) = self.brushes.get_mut(s as usize) {
+                (it.made_of, it.shown) = (None, None);
+            }
+        }
         touched.extend(joined.into_iter().map(|s| (Key::Brush(s), true)));
         touched.sort_by_key(|&(k, g)| {
             let k = match k {
@@ -950,14 +993,44 @@ impl Scene {
             (k, !g) // geometry first, so dedup keeps it
         });
         touched.dedup_by_key(|(k, _)| *k);
+        // Many brushes to derive (a cell the player had not been near, a
+        // large paste): on every core, as when all are.
+        let stale: Vec<usize> = touched
+            .iter()
+            .filter_map(|&(k, geometry)| match k {
+                Key::Brush(s) if geometry => world.brushes.slot_row(s),
+                _ => None,
+            })
+            .filter(|&row| self.held(world, row).is_none())
+            .collect();
+        let mut made: Vec<Option<Derived>> = Vec::new();
+        if stale.len() >= DERIVE_PARALLEL_MIN {
+            made = self.derive(world, &stale);
+        }
+        let mut made = stale.into_iter().zip(made).peekable();
         for (k, geometry) in touched {
-            self.update(world, k, geometry);
+            let row = match k {
+                Key::Brush(s) if geometry => world.brushes.slot_row(s),
+                _ => None,
+            };
+            // Both in the touched brushes' order.
+            let pre = made.next_if(|(r, _)| Some(*r) == row).and_then(|(_, d)| d);
+            let pre = pre.map(|d| self.take_bounds(d));
+            self.update_with(world, k, geometry, pre);
+        }
+        if world.away() > 0 {
+            // What is on the disk is parked far away: its geometry goes too.
+            for (slot, it) in self.brushes.iter_mut().enumerate() {
+                if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
+                    let row = world.brushes.slot_row(slot as u32);
+                    if row.is_none_or(|r| world.brushes.is_away(r)) {
+                        it.shown = None;
+                    }
+                }
+            }
         }
         self.rebuilt_total += self.rebuilt_last;
-        let (retired, len) = self.pools.retired_and_len();
-        if retired > 4096 && retired * 2 > len {
-            self.compact();
-        }
+        self.tidy();
         self.recount();
         self.generation += 1;
         true
@@ -1006,11 +1079,35 @@ impl Scene {
             world,
             (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot),
         );
+        let rows: Vec<usize> = (0..world.brushes.len()).collect();
+        let derived = self.derive(world, &rows);
+        // Held as long as they are: no more room than there are slots.
+        let slots = |n: usize, slot: u32| n.max(slot as usize + 1);
+        let n = rows
+            .iter()
+            .fold(0, |n, &r| slots(n, world.brushes.handle(r).slot));
+        self.brushes.reserve_exact(n);
+        let n = (0..world.things.len()).fold(0, |n, r| slots(n, world.things.handle(r).slot));
+        self.things.reserve_exact(n);
+        for (row, d) in derived.into_iter().enumerate() {
+            let pre = d.map(|d| self.take_bounds(d));
+            self.update_with(world, Key::Brush(world.brushes.handle(row).slot), true, pre);
+        }
+        for row in 0..world.things.len() {
+            self.update(world, Key::Thing(world.things.handle(row).slot), true);
+        }
+        self.rebuilt_total += self.rebuilt_last;
+        self.recount();
+    }
+
+    /// The items of the brushes in `rows`, each derived from its own record,
+    /// on every core. `None`: it names a texture that is not loaded yet,
+    /// which only [`Scene::update_with`] can load.
+    fn derive(&self, world: &World, rows: &[usize]) -> Vec<Option<Derived>> {
         let seams = &self.seams;
         let tex = self.textures.as_ref();
         let solid = self.display == crate::brush_shapes::Display::SolidLit;
-        let rows: Vec<usize> = (0..world.brushes.len()).collect();
-        let derived = fio_par::map(&rows, 64, |&row| {
+        fio_par::map(rows, DERIVE_PARALLEL_MIN, |&row| {
             let rec = &world.brushes.records[row];
             let mut bounds = ([f64::MAX; 3], [f64::MIN; 3]);
             let mut missed = false;
@@ -1036,22 +1133,34 @@ impl Scene {
                 it.group = crate::filters::brush_group(rec);
                 (it, bounds)
             })
-        });
-        for (row, d) in derived.into_iter().enumerate() {
-            let pre = d.map(|(it, b)| {
-                for a in 0..3 {
-                    self.bounds.0[a] = self.bounds.0[a].min(b.0[a]);
-                    self.bounds.1[a] = self.bounds.1[a].max(b.1[a]);
-                }
-                it
-            });
-            self.update_with(world, Key::Brush(world.brushes.handle(row).slot), true, pre);
+        })
+    }
+
+    /// The item of a brush derived apart, its bounds taken into the scene's.
+    fn take_bounds(&mut self, (it, b): Derived) -> Item {
+        for a in 0..3 {
+            self.bounds.0[a] = self.bounds.0[a].min(b.0[a]);
+            self.bounds.1[a] = self.bounds.1[a].max(b.1[a]);
         }
-        for row in 0..world.things.len() {
-            self.update(world, Key::Thing(world.things.handle(row).slot), true);
+        it
+    }
+
+    /// What the brush in `row` would be derived from now, when an item it
+    /// has is derived from just that: whether it is the one it shows, or
+    /// the one it showed before it was hidden.
+    fn held(&self, world: &World, row: usize) -> Option<Held> {
+        let h = world.brushes.handle(row);
+        let it = self
+            .brushes
+            .get(h.slot as usize)?
+            .as_ref()
+            .filter(|it| it.gen == h.gen)?;
+        let now = Some((world.brushes.content(row), world.brushes.flags[row]));
+        if it.made_of == now {
+            return Some(Held::Drawn);
         }
-        self.rebuilt_total += self.rebuilt_last;
-        self.recount();
+        let shown = it.shown.as_ref()?;
+        (shown.made_of == now).then_some(Held::Shown)
     }
 
     /// Re-derive one object (or drop it when its slot is free) and write
@@ -1151,11 +1260,23 @@ impl Scene {
             Key::Brush(_) => ObjectRef::Brush(h),
             Key::Thing(_) => ObjectRef::Thing(h),
         };
+        let held = match k {
+            Key::Brush(_) if geometry => self.held(world, row),
+            _ => None,
+        };
+        let (table, i) = self.table(k);
+        let geometry = geometry && held != Some(Held::Drawn);
         let reuse = !geometry && matches!(&table[i], Some(it) if it.gen == h.gen);
+        let mut placed = reuse;
         let mut it = if reuse {
             table[i].take().unwrap()
         } else {
+            let mut old = table[i].take();
             let mut fresh = match k {
+                // Shown again: as it was.
+                Key::Brush(_) if held == Some(Held::Shown) => {
+                    *old.as_mut().and_then(|o| o.shown.take()).unwrap()
+                }
                 Key::Brush(_) if pre.is_some() => {
                     self.rebuilt_last += 1;
                     pre.unwrap()
@@ -1209,10 +1330,33 @@ impl Scene {
                     it
                 }
             };
-            let (table, i) = self.table(k);
-            match table[i].take() {
+            if matches!(k, Key::Brush(_)) {
+                fresh.made_of = Some((world.brushes.content(row), world.brushes.flags[row]));
+            }
+            match old {
                 // The same object: keep its spans (rewritten in place if it fits).
-                Some(old) if old.gen == h.gen => fresh.spans = old.spans,
+                Some(mut old) if old.gen == h.gen => {
+                    fresh.spans = old.spans;
+                    // Hidden, by nothing but its flags: kept for when it
+                    // shows again. Hidden still, what was kept is.
+                    let content = |it: &Item| it.made_of.map(|(content, _)| content);
+                    if content(&fresh).is_some() && content(&old) == content(&fresh) {
+                        // Where it is and what it is called, no less.
+                        placed = true;
+                        fresh.id = std::mem::take(&mut old.id);
+                        (fresh.lo, fresh.hi, fresh.home) = (old.lo, old.hi, old.home);
+                    }
+                    let hidden = |it: &Item| it.made_of.is_some_and(|(_, f)| f & bf::HIDDEN != 0);
+                    if hidden(&fresh) && content(&old) == content(&fresh) {
+                        if hidden(&old) {
+                            fresh.shown = old.shown.take();
+                        } else {
+                            old.spans = [None; SPANS];
+                            (old.posed_caster, old.posed_at, old.shown) = (None, None, None);
+                            fresh.shown = Some(Box::new(old));
+                        }
+                    }
+                }
                 // A different object held this slot: retire its spans.
                 Some(old) => {
                     self.pools.drop_item(&old);
@@ -1234,14 +1378,14 @@ impl Scene {
             fresh
         };
         it.selected = self.selected.contains(&obj);
-        if !reuse {
+        if matches!(k, Key::Brush(_)) && it.mirror.is_some() {
+            self.mirror_slots.insert(h.slot);
+        }
+        if !placed {
             // What the visgroups and the cordon go by.
             match k {
                 Key::Brush(_) => {
                     it.id = world.brushes.ids[row].clone();
-                    if it.mirror.is_some() {
-                        self.mirror_slots.insert(h.slot);
-                    }
                     let rec = &world.brushes.records[row];
                     (it.lo, it.hi) = if world.brushes.is_away(row) {
                         // Parked and on the disk (disk streaming): its box.
@@ -1710,8 +1854,8 @@ impl Scene {
     /// runtime transform (`runtime`: `None` while editing), as Python's
     /// renderer draws a render-table row from its `bounds` centre and `rot`
     /// (`model_matrices`: `centre + R (p - home)`). Only when the runtime's
-    /// generation or the scene moved; only the dynamic brushes are looked
-    /// at, and a brush back home (Stop) is drawn as authored again. Returns
+    /// generation or the scene moved; of the dynamic brushes only those
+    /// whose transform changed are written, and a brush back home (Stop) is drawn as authored again. Returns
     /// whether anything was written. Call after [`Scene::sync`].
     pub fn sync_brush_poses(
         &mut self,
@@ -1750,6 +1894,12 @@ impl Scene {
                 }
                 continue;
             };
+            // A door that stands open, a body come to rest: as it was drawn
+            // last, its shadow too (a new caster would have every light that
+            // sees it draw its faces again).
+            if it.posed_at == Some(rt) {
+                continue;
+            }
             let pose = crate::see_through::Pose::new(home, &rt);
             let n = if it.filtered { 0 } else { it.tris.len() };
             moved.clear();
@@ -1766,6 +1916,7 @@ impl Scene {
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
+            it.posed_at = Some(rt);
             self.posed.insert(slot);
             wrote = true;
         }
@@ -1784,6 +1935,15 @@ impl Scene {
             self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
         }
         self.sky.sync(world, session, &self.sky_map.1);
+    }
+
+    /// [`compact`](Self::compact) once more than half of what the pools
+    /// hold is retired: after every write that may retire spans.
+    fn tidy(&mut self) {
+        let (retired, len) = self.pools.retired_and_len();
+        if retired > 4096 && retired * 2 > len {
+            self.compact();
+        }
     }
 
     /// Lay every object out again tightly (drops retired spans).
@@ -1832,10 +1992,67 @@ impl Scene {
         })
     }
 
+    /// [`Pools::stats`], then what the objects themselves keep to write the
+    /// pools from: (table, elements, bytes, retired elements).
+    pub fn stats(&self) -> Vec<(String, usize, usize, usize)> {
+        let mut out = self.pools.stats();
+        let vec = |v: usize, size: usize| v * size;
+        for (name, table) in [("brush", &self.brushes), ("thing", &self.things)] {
+            let items = || table.iter().flatten();
+            let mut row = |what: &str, n: usize, bytes: usize| {
+                out.push((format!("{name}.{what}"), n, bytes, 0));
+            };
+            let kept = || items().filter_map(|i| i.shown.as_deref());
+            let bytes = |i: &Item| {
+                std::mem::size_of::<Item>()
+                    + i.tris.capacity() * std::mem::size_of::<Vertex>()
+                    + i.fill
+                        .iter()
+                        .map(|f| f.capacity() * std::mem::size_of::<Fill>())
+                        .sum::<usize>()
+                    + i.segs
+                        .iter()
+                        .map(|f| f.capacity() * std::mem::size_of::<Seg>())
+                        .sum::<usize>()
+                    + i.caster.as_ref().map_or(0, |c| c.tris.capacity() * 12)
+            };
+            row("kept while hidden", kept().count(), kept().map(bytes).sum());
+            row(
+                "items",
+                items().count(),
+                vec(table.capacity(), std::mem::size_of::<Option<Item>>()),
+            );
+            let n = items().map(|i| i.tris.capacity()).sum();
+            row("triangles", n, vec(n, std::mem::size_of::<Vertex>()));
+            let n = items().flat_map(|i| &i.fill).map(Vec::capacity).sum();
+            row("fills", n, vec(n, std::mem::size_of::<Fill>()));
+            let n = items().flat_map(|i| &i.segs).map(Vec::capacity).sum();
+            row("segments", n, vec(n, std::mem::size_of::<(Seg, Role)>()));
+            let casters = || items().flat_map(|i| [&i.caster, &i.posed_caster]).flatten();
+            let n = casters().map(|c| c.tris.capacity()).sum();
+            row(
+                "casters",
+                n,
+                vec(n, 12) + casters().count() * std::mem::size_of::<crate::shadow_maps::Caster>(),
+            );
+        }
+        out
+    }
+
     /// The drawn 3D triangles (degenerate ones dropped), for
     /// layout-independent comparison in tests.
     pub fn triangles(&self) -> Vec<[Vertex; 3]> {
         live_triangles(&self.pools.tris.data)
+    }
+
+    /// How many [`Scene::triangles`] there are.
+    pub fn triangle_count(&self) -> usize {
+        self.pools
+            .tris
+            .data
+            .chunks_exact(3)
+            .filter(|t| live(t))
+            .count()
     }
 
     /// The drawn brushes' 2D descriptions (the filters' hidden left out),
@@ -1893,9 +2110,14 @@ impl Scene {
     }
 }
 
+/// Whether `t` is a triangle, not the filler a retired span holds.
+fn live<T: PartialEq>(t: &[T]) -> bool {
+    !(t[0] == t[1] && t[1] == t[2])
+}
+
 fn live_triangles<T: Copy + PartialEq>(data: &[T]) -> Vec<[T; 3]> {
     data.chunks_exact(3)
-        .filter(|t| !(t[0] == t[1] && t[1] == t[2]))
+        .filter(|t| live(t))
         .map(|t| [t[0], t[1], t[2]])
         .collect()
 }
@@ -2149,6 +2371,9 @@ fn empty_item() -> Item {
         spans: [None; SPANS],
         caster: None,
         posed_caster: None,
+        posed_at: None,
+        made_of: None,
+        shown: None,
     }
 }
 

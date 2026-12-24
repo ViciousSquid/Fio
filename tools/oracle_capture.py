@@ -27,7 +27,7 @@ then streams what it needs and the result no longer depends on timing.
 Needs a display with OpenGL (``xvfb-run -a``)::
 
     xvfb-run -a python tools/oracle_capture.py --out before.npz \\
-        --unbudgeted-terrain maps/_SHOWCASE.json maps/BigWorld_streaming_test.json
+        --unbudgeted-terrain maps/_SHOWCASE.json fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json
 
 ``--tree`` captures another checkout (a ``git worktree`` at another commit).
 The checkout's ``settings.ini`` is restored afterwards.

@@ -50,7 +50,7 @@ fn keys(v: &Value) -> Vec<String> {
 }
 
 /// A saved BigWorldSettings that predates `editor_streaming` and
-/// `terrain_stream` (the shape shipped in `maps/BigWorld_streaming_test.json`).
+/// `terrain_stream` (the shape shipped in `diff/fixtures/maps/BigWorld_streaming_test.json`).
 const OLD_RECORD: &str = r#"{"type": "bigworldsettings", "pos": [0, 32, 0],
   "properties": {"type": "bigworldsettings", "name": "BigWorldSettings_1",
     "id": "8e4e9246-3521-46ce-9dab-c23c437c120a", "enabled": true,
@@ -144,7 +144,9 @@ fn the_streaming_switch_is_core_and_a_saved_bigworld_reloads_to_a_fixed_point() 
 
 #[test]
 fn shipped_bigworld_map_record_resolves_with_plugins() {
-    let bytes = std::fs::read(repo().join("maps/BigWorld_streaming_test.json")).unwrap();
+    let bytes =
+        std::fs::read(repo().join("fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json"))
+            .unwrap();
     let map = parse_bytes(&bytes).unwrap();
     let things = map.get("things").and_then(Value::as_array).unwrap();
     let rec = things

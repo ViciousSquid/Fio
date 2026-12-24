@@ -98,7 +98,7 @@ def terrain_with_grass():
     from engine.terrain import Terrain
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     t = Terrain()
-    with open(os.path.join(root, "maps", "BigWorld_streaming_test.json")) as f:
+    with open(os.path.join(root, "fio-rs", "diff", "fixtures", "maps", "BigWorld_streaming_test.json")) as f:
         t.from_dict(json.load(f)["terrain_data"])
     t.set_grass(True, 0.02)
     return t

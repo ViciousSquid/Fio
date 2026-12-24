@@ -19,7 +19,12 @@ fn root() -> std::path::PathBuf {
 }
 
 fn map(name: &str) -> World {
-    load_world(root().join("maps").join(name).to_str().unwrap()).unwrap()
+    load_world(
+        fio_diff::map_file(&root().join("maps").join(name))
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap()
 }
 
 fn text(v: &Value) -> &str {

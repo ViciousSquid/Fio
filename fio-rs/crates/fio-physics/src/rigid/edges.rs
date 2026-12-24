@@ -175,15 +175,15 @@ pub fn world_edges(
         out.lo.push([c[0] - r, c[1] - r, c[2] - r]);
         out.hi.push([c[0] + r, c[1] + r, c[2] + r]);
     }
-    let (query, row) = grid.box_pairs(&out.lo, &out.hi, PASS_PROPS);
     // An edge can be in a body only where the body's bounds take in a face
     // of the box on two axes.
     out.pairs.clear();
-    for (&q, &r) in query.iter().zip(row.iter()) {
+    let (reach, pairs) = (&out.reach, &mut out.pairs);
+    grid.visit_box_pairs(&out.lo, &out.hi, PASS_PROPS, |q, r| {
         if grid.row_kind(r) & row_kind::SHAPED != 0 {
-            continue;
+            return;
         }
-        let (c, rr) = (x[bodies_in[q as usize]], out.reach[q as usize]);
+        let (c, rr) = (x[bodies_in[q as usize]], reach[q as usize]);
         let bnd = grid.row_bounds(r);
         let faces = (0..3)
             .filter(|&i| {
@@ -192,9 +192,9 @@ pub fn world_edges(
             })
             .count();
         if faces >= 2 {
-            out.pairs.push((q, (0, 0, 0), r));
+            pairs.push((q, (0, 0, 0), r));
         }
-    }
+    });
     if out.pairs.is_empty() {
         return;
     }

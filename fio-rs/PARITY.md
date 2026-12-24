@@ -96,7 +96,7 @@ keep running after Python is gone.
 | Player movement | `player.py` (3k) | `fio-physics::player` | done | trace parity, 8 maps × 600 ticks |
 | Spatial grid, LOS | `spatial_grid.py` (2k) | `fio-physics::grid` | done | ported tests |
 | Movers, doors, rotate | `mover_table.py` | `fio-sim` | done | trace parity; group followers enter the table as movers placed by `restore_placement` (`fio-sim::groups`, fixture `groups`). **Owner deviation (2026-12-16):** a player standing on a turning brush (rotating mover, swinging door, turning group follower, Rotate / carried model proxy) is orbited round its centre and their view yaw turns by the spin's vertical component (`fio-sim::ride_spin`, `fio-diff/tests/ride_spin.rs`); Python only translates the rider |
-| Monsters | `monster_*.py` (5.7k) | `fio-ai` | done | seeing, aiming, shooting (two legs), chasing, walking and knocked through open portal pairs, the mouth's hold and a portal-aware patrol's route (`fio-ai::{portal_sight, portals}`), crossfire and infighting (12 monsters and 48), flyers and knockback bit-exact on fixture `monster_play` (12 maps, `fio-diff/tests/monster_play.rs`, every monster and projectile each tick; `platform-libm` for the last place of a heading). Deviation: `PortalSight.aim` is its scalar rule at every count (Python: NumPy from 64 agents x pairs). F7 shows what each monster sees (`ai_debug_ui.rs`). Not ported: the Big World overhead throttle (Python thins far monsters under an overhead camera; a cost, not a difference in what is seen) |
+| Monsters | `monster_*.py` (5.7k) | `fio-ai` | done | seeing, aiming, shooting (two legs), chasing, walking and knocked through open portal pairs, the mouth's hold and a portal-aware patrol's route (`fio-ai::{portal_sight, portals}`), crossfire and infighting (12 monsters and 48), flyers and knockback bit-exact on fixture `monster_play` (12 maps, `fio-diff/tests/monster_play.rs`, every monster and projectile each tick; `platform-libm` for the last place of a heading). Deviation: `PortalSight.aim` is its scalar rule at every count (Python: NumPy from 64 agents x pairs). F7 shows what each monster sees (`ai_debug_ui.rs`). Far monsters on a streaming map think less often and parked ones not at all, under any camera (Python: only under an overhead one): "Monsters by tier" below |
 | Monsters meet bodies | `monster_physics.py` | `fio-sim::monster_physics` | done | `MonsterPhysics.after_step` after each Soma step, only with monsters (impact damage, crush against world or heavy body, heavy shove incl. flyers, shared momentum and knockback, walked-into pushes, blame); exact on fixture `monster_physics` (`monster_bodies`, `monster_bodies_wall`: per tick bodies, monster pos/health/dead/awake, pass counters). Monsters under gravity volumes too (framed axis, `walked_by` off the up, extent along the up, `_knock`, `_slide`, `_shove_along`, walked-into pushes in the floor plane), exact on `monster_gravity` and on `soma_step`'s gravity_test (the Flyer under the chamber's up gravity meets Drum_3 and the brush Crate_1). Not ported: registered actors (plugin bots) |
 | Combat | `logic_combat.py` (1.8k) | `fio-sim` | done | armed fixture; barrels in the hitscan, projectile hits and blasts (`_spend_armed`, `_set_off_blasts`) held by the explosions fixtures; `_jolt` is `Soma::impulse` through the seam (its impulse is replayed against Python's Soma in `monster_physics`); models' collision stops hitscan, projectiles, rockets, blasts and monsters' sight (fixtures `play_inputs/{behind_props, stands_on_meshes}`). **Deviations (better):** a physics Prop stops shots and the GUI aim where it is now (Python: where it stood at Play start until it is moved by hand); hitscan meets a Mesh / Simplified Prop's triangles, not its box |
 | Portals | `logic_portals.py` (1.4k) | `fio-sim` | done | I/O inputs done (`io_world_inputs.rs`); physics bodies (Props and brushes made `prop_physics`: every body is an `ObjectRef`) through open pairs once per Soma step (`portals/bodies.rs`) and the exit push of bodies, exact on fixture `soma_portal`; the event drain (outputs, plugin `portal_transit` / `portal_exit_push`, sounds, monster noise, monsters' exit push), the view carried through (`carry_view_through`, `take_player`, frame-aware exit push), projectiles through (`transit_projectile`, float32 like NumPy) and the held body (`hands_through_portal`, `take_held_through`, `_carry_held_through`) exact on six cases (`fio-diff/tests/portal_cases.rs`, `diff/python/emit_portal_cases.py`; `gravity_exit` needs `platform-libm`). Deviations: scalar projectile path only (same answers); a held body is taken through until it is wholly behind the plane (Python only while its centre is in front, and at a walk the body, up to a step ahead of the hands, is often already past it and is left behind); no plugin event for the portal noise. PortalSight for the monsters: `Portals::update_sight` (Monsters row) |
@@ -431,8 +431,8 @@ keeps the property and ignores it. It is stored only when set.
 Play is the same as with everything in memory, on every tick:
 `fio-diff/tests/disk_streaming.rs` compares all of the World, player, monsters,
 sounds, published tables, saves and the authored map after Stop, over three
-rooms of everything six thousand units apart, BigWorld_streaming_test and (by
-hand) Office_1970s and a generated map; on 1 and 4 threads, with a slow, a full
+rooms of everything six thousand units apart, Office_1970s and (by
+hand) a generated map; on 1 and 4 threads, with a slow, a full
 and a damaged disk. `fio-app/tests/disk_streaming.rs` does so for the scene.
 
 **What leaves memory:** the record, write-log entry and AI shadow copy of
@@ -522,6 +522,35 @@ the player does: `top_idle`, `top_shoot`, `top_dead` and, for the soldiers,
 toward the camera. A monster with pictures of the mapper's own keeps those, as
 does one standing along another up (a gravity volume). A picture is as wide as
 the sprite is tall. They load when Overhead first shows them.
+
+## Monsters by tier (Rust-only; owner, 2026-12-24)
+
+Big World gives every object near the players one of four tiers, and the
+monsters' AI goes by them (`fio-ai::pace`). Without a Big World entity every
+monster is near and nothing here applies.
+
+| Tier | Python | Here |
+|---|---|---|
+| near (within 1024, as far as a monster sees) | every AI step, 30 a second | the same, to the last bit |
+| active (to the activation radius) | every AI step | every second one, 15 a second |
+| distant (resident, on its way out) | every AI step | every sixth, 5 a second |
+| dormant (parked) | read every step, found hidden, left | not read at all |
+
+* A monster that sits a step out gets its time with the next: it walks as far,
+  falls as long and shoots as often. It is still seen, heard and shot at, and
+  one that comes near steps at once. Because its steps are longer, where an
+  active or distant monster stands can differ from Python's by one step (6 or
+  18 units of walking).
+* Python paces monsters only under an overhead camera, the ones off the
+  screen, five steps a second. That is not ported apart: under an overhead
+  camera the tiers themselves are fitted to the screen.
+* Which monster steps when follows from its place in the map and the count of
+  steps, so play is the same on any number of cores and with the far cells on
+  the disk. The time a monster is owed (at most a fifth of a second) is not in
+  a save.
+* A parked monster shown by the map stays where it is until its cell is in.
+* The trace fixtures are compared with every resident monster stepping every
+  time (`MonsterAi::same_pace`), and are then Python's still.
 
 ## Monsters and pickups (Rust-only; owner, 2026-12-22)
 

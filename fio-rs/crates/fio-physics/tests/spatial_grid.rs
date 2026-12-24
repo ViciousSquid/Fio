@@ -14,7 +14,7 @@ use fio_geometry::placement::Runtime;
 use fio_geometry::Solve;
 use fio_json::Value;
 use fio_math::Vec3;
-use fio_physics::grid::{aabb_of, MAX_TRAVEL_CELLS};
+use fio_physics::grid::{aabb_of, MAX_TRAVEL_CELLS, MAX_WALK_CELLS};
 use fio_physics::{FlatTerrain, RuntimeTable, SpatialGrid, Still};
 use fio_world::spatial::CELL_SIZE;
 
@@ -125,6 +125,50 @@ fn parked_brushes_follow_their_authored_flag() {
     )]);
     let g = grid_of(&mut w);
     assert!(g.cells().is_empty());
+}
+
+/// An I/O Hide takes a brush out of the way of the player at once, and out
+/// of the grid when the tick ends (Python's `mark_collision_dirty` and
+/// `rebuild_if_dirty`); Show puts it back. One the streaming parks stays.
+#[test]
+fn a_brush_hidden_in_play_leaves_the_grid_and_a_parked_one_stays() {
+    let mut w = world_of(vec![
+        box_brush("wall", [0.0; 3], [64.0; 3], &[]),
+        box_brush("pool", [200.0, 0.0, 0.0], [64.0; 3], &[("is_water", t())]),
+        box_brush("floor", [100.0, 0.0, 0.0], [64.0; 3], &[]),
+    ]);
+    let mut g = grid_of(&mut w);
+    let (wall, pool) = (handle(&w, "wall"), handle(&w, "pool"));
+    let filed = g.filing_dump();
+    let hide = |w: &mut fio_world::World, hidden: bool| {
+        w.set_brush_field(wall, "hidden", Value::Bool(hidden));
+        w.set_brush_field(pool, "hidden", Value::Bool(hidden));
+    };
+    hide(&mut w, true);
+    g.sync_in_tick(&mut w, &Still, &Solve);
+    assert_eq!(filed_names(&w, &g).len(), 2, "filed until the tick ends");
+    assert!(g.water()[0].hidden);
+    g.sync(&mut w, &Still, &Solve);
+    assert_eq!(filed_names(&w, &g), BTreeSet::from(["floor".to_string()]));
+    assert!(g.water().is_empty());
+    hide(&mut w, false);
+    g.sync(&mut w, &Still, &Solve);
+    assert!(g.filing_dump() == filed, "back as it was");
+    // Parked: still filed, whatever comes and goes meanwhile.
+    for h in [wall, pool] {
+        w.set_brush_field(h, "_bw_parked_hidden", Value::Bool(false));
+    }
+    hide(&mut w, true);
+    let times = g.populations;
+    g.sync(&mut w, &Still, &Solve);
+    assert_eq!(filed_names(&w, &g).len(), 2);
+    let light =
+        fio_json::parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {}}"#).unwrap();
+    let light = w.add_thing_record(light.as_object().unwrap());
+    g.sync(&mut w, &Still, &Solve);
+    w.remove_thing(light);
+    g.sync(&mut w, &Still, &Solve);
+    assert_eq!(g.populations, times, "a thing is nothing to the grid");
 }
 
 // test_mesh_collision_brushes_are_indexed_by_their_mesh_bounds
@@ -1317,4 +1361,143 @@ fn box_pairs_cover_every_touched_cell() {
     let (q2, r2) = g.box_pairs(&[[-5000.0, 0.0, -10.0]], &[[5000.0, 10.0, 10.0]], 0);
     assert!(q2.iter().all(|&x| x == 0));
     assert!(r2.contains(&wide) && r2.contains(&small));
+}
+
+/// `box_pairs` as Python has it (whole lists, masked at the end): what the
+/// visitor must hand over, pair for pair and in this order.
+fn pairs_listed(g: &SpatialGrid, lo: &[[f64; 3]], hi: &[[f64; 3]], passes: u32) -> Vec<(u32, u32)> {
+    let cs = g.cell_size;
+    let mut out = Vec::new();
+    let filed = |cx: f64, cz: f64| match cx.is_finite() && cz.is_finite() {
+        true => g
+            .cells()
+            .get(&(cx as i64, cz as i64))
+            .cloned()
+            .unwrap_or_default(),
+        false => Vec::new(),
+    };
+    let n = lo.len();
+    let own: Vec<[f64; 2]> = lo
+        .iter()
+        .map(|l| [(l[0] / cs).floor(), (l[2] / cs).floor()])
+        .collect();
+    let mut more: Vec<[f64; 2]> = (0..n)
+        .map(|q| {
+            [
+                (hi[q][0] / cs).floor() - own[q][0],
+                (hi[q][2] / cs).floor() - own[q][1],
+            ]
+        })
+        .collect();
+    for q in 0..n {
+        out.extend(
+            filed(own[q][0], own[q][1])
+                .into_iter()
+                .map(|r| (q as u32, r)),
+        );
+    }
+    if !g.cells().is_empty() {
+        for q in 0..n {
+            out.extend(g.off_range().iter().map(|&r| (q as u32, r)));
+        }
+    }
+    let mut coords: Vec<_> = g.cells().keys().copied().collect();
+    coords.sort_unstable();
+    for q in 0..n {
+        let side = more[q][0].max(more[q][1]) + 1.0;
+        if side * side <= MAX_WALK_CELLS && side.is_finite() {
+            continue;
+        }
+        let ([x0, z0], [mx, mz]) = (own[q], more[q]);
+        for &(cx, cz) in &coords {
+            let (fx, fz) = (cx as f64, cz as f64);
+            if fx >= x0 && fx <= x0 + mx && fz >= z0 && fz <= z0 + mz && !(fx == x0 && fz == z0) {
+                out.extend(filed(fx, fz).into_iter().map(|r| (q as u32, r)));
+            }
+        }
+        more[q] = [0.0; 2];
+    }
+    let span = |a: usize| more.iter().fold(0.0f64, |m, v| m.max(v[a])) as i64;
+    for dx in 0..=span(0) {
+        for dz in 0..=span(1) {
+            for q in 0..n {
+                let (fx, fz) = (dx as f64, dz as f64);
+                if (dx, dz) != (0, 0) && more[q][0] >= fx && more[q][1] >= fz {
+                    out.extend(
+                        filed(own[q][0] + fx, own[q][1] + fz)
+                            .into_iter()
+                            .map(|r| (q as u32, r)),
+                    );
+                }
+            }
+        }
+    }
+    out.retain(|&(_, r)| passes == 0 || g.row_passes(r) & passes == 0);
+    out
+}
+
+#[test]
+fn the_broad_phase_hands_over_pythons_pairs_in_pythons_order() {
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut random = move |span: f64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        ((seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * span
+    };
+    let mut brushes = Vec::new();
+    for i in 0..300 {
+        let size = [random(900.0).abs() + 1.0, 64.0, random(300.0).abs() + 1.0];
+        // Every fifth a clip brush that stops the player alone.
+        let faces = fio_geometry::faces::FACE_TAGS.map(|f| (f, Value::from("tools/clip.png")));
+        let clip = [
+            ("textures", Value::Object(faces.into_iter().collect())),
+            ("clip_filters", "player".into()),
+        ];
+        let extra = if i % 5 == 0 { &clip[..] } else { &[] };
+        brushes.push(box_brush(
+            &format!("b{i}"),
+            [random(6000.0), random(200.0), random(6000.0)],
+            size,
+            extra,
+        ));
+    }
+    let mut w = world_of(brushes);
+    let g = grid_of(&mut w);
+    let (mut lo, mut hi) = (Vec::new(), Vec::new());
+    for i in 0..400 {
+        let at = [random(7000.0), random(200.0), random(7000.0)];
+        let reach = match i % 20 {
+            0 => 700.0,
+            1 => 20_000.0,
+            4 => 2500.0,
+            2 => f64::NAN,
+            3 => f64::INFINITY,
+            _ => random(120.0).abs(),
+        };
+        lo.push(at.map(|v| v - reach));
+        hi.push(at.map(|v| v + reach));
+    }
+    let masks = [0, 1, 2, 4, 8, 16];
+    for mask in masks {
+        let mut got = Vec::new();
+        g.visit_box_pairs(&lo, &hi, mask, |q, r| got.push((q, r)));
+        assert!(got == pairs_listed(&g, &lo, &hi, mask), "mask {mask}");
+        assert!(got.len() > 1000);
+    }
+    assert!(
+        masks
+            .iter()
+            .any(|&m| g.box_pairs(&lo, &hi, m).0.len() != g.box_pairs(&lo, &hi, 0).0.len()),
+        "a mask left some out"
+    );
+    // Where a row is filed first is where a search for it finds it.
+    for r in 0..g.len() as u32 {
+        let first = g
+            .cells()
+            .iter()
+            .filter_map(|(&(x, z), rows)| Some((x, z, rows.iter().position(|&o| o == r)?)))
+            .min();
+        assert_eq!(Some(g.cell_order(r)), first);
+    }
 }

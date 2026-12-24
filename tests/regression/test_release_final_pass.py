@@ -412,7 +412,7 @@ def test_the_big_world_map_is_big_and_playable():
 
     from tests.helpers.paths import REPO_ROOT
 
-    with open(os.path.join(REPO_ROOT, "maps", "BigWorld_streaming_test.json"),
+    with open(os.path.join(REPO_ROOT, "fio-rs", "diff", "fixtures", "maps", "BigWorld_streaming_test.json"),
               encoding="utf-8") as f:
         level = json.load(f)
     types = [t["type"].lower() for t in level["things"]]

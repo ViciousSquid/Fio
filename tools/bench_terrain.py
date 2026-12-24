@@ -33,7 +33,7 @@ import sys
 import time
 
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-ap.add_argument('map', nargs='?', default='BigWorld_streaming_test.json')
+ap.add_argument('map', nargs='?', default='../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json')
 ap.add_argument('--frames', type=int, default=40)
 ap.add_argument('--walk', type=int, default=240, help='frames walked before holding still')
 ap.add_argument('--json')

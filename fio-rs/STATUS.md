@@ -445,6 +445,12 @@ tested; `portal_gfx.rs`: the aperture quad, rim, shimmer;
 
 ## World streaming and terrain (BigWorld_streaming_test)
 
+(The map is no longer shipped: `Office_1970s`, in the 1970s pack, is the Big
+World demonstration (owner, 2026-12-24). Python's recordings of the old one,
+of terrain, cell saves and a long walk, are still what those parts are tested
+by, so it is kept with them in `diff/fixtures/maps/`; `fio_diff::map_file`
+finds it.)
+
 Design: `ARCHITECTURE.md`, "World streaming is core; BigWorld is the switch".
 
 `maps/BigWorld_streaming_test.json`, 600 ticks: `player_pos`, `player_angle`,
@@ -1906,12 +1912,16 @@ volume's look.
 
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
+* Since 2026-12-24 a typed `Row` a brush; `fio_diff::numpy` makes Python's byte columns of it for the oracle (DATA_LAYOUT.md).
 * Publishes `Frame::brush_count` and `brush_bounds` / `brush_rot` / `brush_hidden` (`RenderTable.bounds/rot/hidden[:count]`) from the live `World` plus a `fio_physics::MoverRuntime`; incremental (per-row `(handle, revision)` keys + the runtime generation; unchanged frames write and allocate nothing). `cargo run -p fio-diff --example brush_rows -- MAP [TICKS]` prints the rows.
 * `fio-geometry/src/kernel.rs` now reproduces NumPy's BLAS dot products in `compute_windings` (`dot_ddot`, `dot_gemv_row`: fused multiply-adds, as OpenBLAS computes `a @ b` and `verts @ n` on an FMA x86-64). **The oracle itself is machine-dependent here**: the forms are checked by `diff/python/blas_dot_model.py` and hold for the NumPy/OpenBLAS build the fixtures were generated with; other `@` sites in the port still use the plain sequential `dot`.
 * Done since: `PlaySession::publish` passes the session's `MoverTable` (below) as the runtime source. Was open: `PlaySession::publish` passed `&Still` as the runtime source until the mover/door table implemented `MoverRuntime` (maps with an auto-started mover diverge in `brush_bounds` from tick 1-2; Office_Floor from the first door at tick 123). BigWorld: Python's editor holds only the records resident around the PlayerStart (`plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`, 276 of 3604 brushes, file order) before Play, and in Play parks the rest through `hidden`; neither is ported, so that map differs from frame 0 (bounds/rot of all 3604 rows do match at tick 1).
 
 ## Entity-table publication (`fio-sim::entity_table`)
 
+* Since 2026-12-24 the table is Rust's own: typed columns and one 32-byte row
+  a sprite. The columns named below are Python's, made of it by
+  `fio_diff::numpy` where the oracle's digests need them (DATA_LAYOUT.md).
 * `fio-sim/src/entity_table.rs` + `entity_rows.rs`: the `EntityTable` columns
   `tools/trace_play.py` digests (`pos`, `hidden`, `class_bits`,
   `sprite_key_id`, `sprite_size`, `monster_angle`, `model_base_matrix`,
@@ -3336,3 +3346,17 @@ Tests and tools that name `maps/Office_1970s.json` and the like read it through 
 ones, never `std::fs`. Without the pack those tests fail, Fio does not (`files_tests.rs`, `a_theme_packs_maps_come_and_go_with_it`).
 Python's fixture emitters (`diff/python`) need the maps as files: unzip `maps/` first. The owner kept out of it: `models_plants`,
 the white and orange chairs, the filing cabinet, the desk and the rest of `models_office`.
+
+## Data layout, and monsters by tier (2026-12-24)
+
+`DATA_LAYOUT.md` is the audit: what each store holds, who reads it, what was changed and what was turned down, and what is left in
+order of worth. Its rule is Fio's own: do less work, rather than the same work faster. Figures: `PERFORMANCE.md`, "Kept changes".
+
+**Monsters by tier (owner):** `fio-ai::pace`. Parked monsters are not read, active ones step every second AI step and distant ones
+every sixth, with the time they are owed (`PARITY.md`, "Monsters by tier"). Anything that walks the AI's table beside the list of
+all monsters must ask `MonsterAi::about` which are in it, and `strides` how much time a row's last step covered. Tests: in
+`pace.rs`, and `fio-sim/tests/monster_pace.rs` (walkers of each tier get equally far). With every tier's step set to one, play is
+the same to the last bit as with the parked ones read (3 scripts, 1 and 8 workers).
+
+**A brush an input hides** leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
+a thing came or went.

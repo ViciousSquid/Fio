@@ -162,24 +162,10 @@ fn thing_name(world: &World, h: Handle) -> String {
         .unwrap_or_else(|| "?".into())
 }
 
-/// A published column as an array of `rows` rows.
-fn published(
-    frame: &Frame,
-    name: &str,
-    dtype: Dtype,
-    rows: usize,
-    trailing: &[usize],
-) -> Option<Array> {
-    let bytes = frame.get(name)?;
-    let mut shape = vec![rows];
-    shape.extend_from_slice(trailing);
-    let want = shape.iter().product::<usize>() * dtype.size();
-    (bytes.len() == want).then(|| Array::from_bytes(dtype, shape, bytes.to_vec()))
-}
-
 /// `RenderTable`: the published brush columns Rust has.
 fn render_table(world: &World, frame: &Frame) -> Table {
-    let n = frame.brush_count;
+    let rows = frame.brushes.rows();
+    let n = rows.len();
     let mut t = Table {
         label: "RenderTable",
         count: n,
@@ -188,29 +174,31 @@ fn render_table(world: &World, frame: &Frame) -> Table {
     let mut ids = ids_of(&world.brushes.ids);
     ids.resize(n, None);
     t.ids = ids;
-    for (name, col, dtype, trailing) in [
-        ("bounds", "brush_bounds", Dtype::F64, &[6usize][..]),
-        ("rot", "brush_rot", Dtype::F32, &[4][..]),
-        ("hidden", "brush_hidden", Dtype::Bool, &[][..]),
-    ] {
-        if let Some(a) = published(frame, col, dtype, n, trailing) {
-            t.push(name, a);
-        }
-    }
+    t.push(
+        "bounds",
+        Array::from_rows(&rows.iter().map(|r| r.bounds).collect::<Vec<_>>(), &[6]),
+    );
+    t.push(
+        "rot",
+        Array::from_rows(&rows.iter().map(|r| r.rot).collect::<Vec<_>>(), &[4]),
+    );
+    t.push(
+        "hidden",
+        Array::from_slice(&rows.iter().map(|r| r.hidden).collect::<Vec<_>>()),
+    );
     // `shown()`: the rows not hidden, as a mask and as slots.
-    if let Some(hidden) = frame.get("brush_hidden").filter(|h| h.len() == n) {
-        let mask: Vec<bool> = hidden.iter().map(|&h| h == 0).collect();
-        let slots: Vec<i64> = (0..n as i64).filter(|&r| mask[r as usize]).collect();
-        t.push("_shown_mask", Array::from_slice(&mask));
-        t.push("_shown_slots", Array::from_slice(&slots));
-    }
+    let mask: Vec<bool> = rows.iter().map(|r| !r.hidden).collect();
+    let slots: Vec<i64> = (0..n as i64).filter(|&r| mask[r as usize]).collect();
+    t.push("_shown_mask", Array::from_slice(&mask));
+    t.push("_shown_slots", Array::from_slice(&slots));
     t
 }
 
 /// `EntityTable`: the published thing columns Rust has, in Python's
 /// `_COLUMNS` order, then `all_slots`.
 fn entity_table(world: &World, frame: &Frame) -> Table {
-    let n = frame.entity_count;
+    let e = &frame.entities;
+    let n = e.count();
     let mut t = Table {
         label: "EntityTable",
         count: n,
@@ -219,22 +207,43 @@ fn entity_table(world: &World, frame: &Frame) -> Table {
     let mut ids = ids_of(&world.things.ids);
     ids.resize(n, None);
     t.ids = ids;
-    for (name, dtype, trailing) in [
-        ("pos", Dtype::F64, &[3usize][..]),
-        ("class_bits", Dtype::U16, &[][..]),
-        ("hidden", Dtype::Bool, &[][..]),
-        ("sprite_size", Dtype::F32, &[2][..]),
-        ("render_alpha", Dtype::F32, &[][..]),
-        ("sprite_fixed_yaw", Dtype::F32, &[][..]),
-        ("sprite_key_id", Dtype::I32, &[][..]),
-        ("monster_angle", Dtype::F64, &[][..]),
-        ("model_recipe_id", Dtype::I32, &[][..]),
-        ("model_base_matrix", Dtype::F32, &[16][..]),
-    ] {
-        if let Some(a) = published(frame, name, dtype, n, trailing) {
-            t.push(name, a);
-        }
+    fn column<T>(n: usize, of: impl Fn(usize) -> T) -> Vec<T> {
+        (0..n).map(of).collect()
     }
+    t.push("pos", Array::from_rows(&column(n, |r| e.pos(r)), &[3]));
+    t.push(
+        "class_bits",
+        Array::from_slice(&column(n, |r| e.class_bits(r))),
+    );
+    t.push("hidden", Array::from_slice(&column(n, |r| e.hidden(r))));
+    t.push(
+        "sprite_size",
+        Array::from_rows(&column(n, |r| e.sprite_size(r)), &[2]),
+    );
+    t.push(
+        "render_alpha",
+        Array::from_slice(&column(n, |r| e.render_alpha(r))),
+    );
+    t.push(
+        "sprite_fixed_yaw",
+        Array::from_slice(&column(n, |r| e.sprite_fixed_yaw(r))),
+    );
+    t.push(
+        "sprite_key_id",
+        Array::from_slice(&column(n, |r| e.sprite_key(r))),
+    );
+    t.push(
+        "monster_angle",
+        Array::from_slice(&column(n, |r| e.monster_angle(r))),
+    );
+    t.push(
+        "model_recipe_id",
+        Array::from_slice(&column(n, |r| e.model_recipe_id(r))),
+    );
+    t.push(
+        "model_base_matrix",
+        Array::from_rows(&column(n, |r| e.model_base_matrix(r)), &[16]),
+    );
     let all: Vec<i32> = (0..n as i32).collect();
     t.push("all_slots", Array::from_slice(&all));
     t

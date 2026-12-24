@@ -28,19 +28,17 @@
 //! remembers, per row, the brush's `(handle, revision)` — the store bumps a
 //! brush's revision on every write — plus the runtime source's generation.
 //! A frame is then one pass of integer compares over the rows; a row whose
-//! key moved is re-resolved from its record and its 65 bytes are patched in
-//! place in the frame's columns, and the dynamic rows (movers, doors,
-//! physics brushes) have their centre and spin re-read only when the runtime
-//! generation moves, from their cached authored centre (no shape is solved
-//! again). A frame in which nothing changed allocates nothing and writes
-//! nothing. The bytes are those of a full rebuild ([`rows`]), which the unit
-//! tests check.
+//! key moved is re-resolved from its record in place, and the dynamic rows
+//! (movers, doors, physics brushes) have their centre and spin re-read only
+//! when the runtime generation moves, from their cached authored centre (no
+//! shape is solved again). A frame in which nothing changed allocates nothing
+//! and writes nothing. The rows are those of a full rebuild ([`rows`]), which
+//! the unit tests check.
 //!
-//! `tools/trace_play.py::_digest` hashes `table.<column>[:table.count]` as
-//! C-contiguous little-endian bytes; [`publish`] keeps exactly those bytes
-//! under `brush_bounds`, `brush_rot` and `brush_hidden`.
+//! The fields of a [`Row`] are always written and read together, so a row is
+//! one struct, not a column for each; what the oracle hashes is made of them
+//! by the parity harness (`fio_diff::numpy`).
 
-use crate::publish::Frame;
 use fio_geometry::brush::Solver;
 use fio_geometry::placement::{self, Runtime};
 use fio_geometry::GeoCache;
@@ -48,17 +46,27 @@ use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
 use fio_world::{Handle, World};
 
-const BOUNDS_ROW: usize = 6 * 8;
-const ROT_ROW: usize = 4 * 4;
-
-/// One brush's row of the three warm columns.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One brush's row: Python's three warm columns.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     /// `(cx, cy, cz, hx, hy, hz)`.
     pub bounds: [f64; 6],
     /// `(ax, ay, az, angle_degrees)`; all zeros when the brush is not turned.
     pub rot: [f32; 4],
     pub hidden: bool,
+}
+
+impl Row {
+    #[inline]
+    fn place(&mut self, centre: [f64; 3], rot: [f32; 4]) {
+        self.bounds[..3].copy_from_slice(&centre);
+        self.rot = rot;
+    }
+
+    #[inline]
+    fn set_half(&mut self, half: [f64; 3]) {
+        self.bounds[3..].copy_from_slice(&half);
+    }
 }
 
 fn seq3(rec: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
@@ -142,53 +150,6 @@ pub fn rows(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime) -> V
         .collect()
 }
 
-/// The three columns as `ndarray.tobytes()` gives them.
-pub fn column_bytes(rows: &[Row]) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let mut bounds = vec![0u8; rows.len() * BOUNDS_ROW];
-    let mut rot = vec![0u8; rows.len() * ROT_ROW];
-    let mut hidden = vec![0u8; rows.len()];
-    for (r, row) in rows.iter().enumerate() {
-        write_centre(
-            &mut bounds,
-            r,
-            [row.bounds[0], row.bounds[1], row.bounds[2]],
-        );
-        write_half(
-            &mut bounds,
-            r,
-            [row.bounds[3], row.bounds[4], row.bounds[5]],
-        );
-        write_rot(&mut rot, r, row.rot);
-        hidden[r] = row.hidden as u8;
-    }
-    (bounds, rot, hidden)
-}
-
-#[inline]
-fn write_f64x3(column: &mut [u8], at: usize, v: [f64; 3]) {
-    for (k, x) in v.iter().enumerate() {
-        column[at + k * 8..at + k * 8 + 8].copy_from_slice(&x.to_le_bytes());
-    }
-}
-
-#[inline]
-fn write_centre(bounds: &mut [u8], row: usize, v: [f64; 3]) {
-    write_f64x3(bounds, row * BOUNDS_ROW, v);
-}
-
-#[inline]
-fn write_half(bounds: &mut [u8], row: usize, v: [f64; 3]) {
-    write_f64x3(bounds, row * BOUNDS_ROW + 24, v);
-}
-
-#[inline]
-fn write_rot(rot: &mut [u8], row: usize, v: [f32; 4]) {
-    let at = row * ROT_ROW;
-    for (k, x) in v.iter().enumerate() {
-        rot[at + k * 4..at + k * 4 + 4].copy_from_slice(&x.to_le_bytes());
-    }
-}
-
 const NO_ROW: (Handle, u32) = (
     Handle {
         slot: u32::MAX,
@@ -200,11 +161,11 @@ const NO_ROW: (Handle, u32) = (
 /// The revision of a row written while its record was away.
 const UNSEEN: u32 = u32::MAX;
 
-/// What the published brush columns currently hold, so the next frame
-/// rewrites only what changed. Lives on the [`Frame`] whose columns it
-/// describes (`Frame::brush_table`); a fresh one rebuilds every row.
+/// The brushes' rows and what they were read from, so the next frame
+/// rewrites only what changed; a fresh one reads every brush.
 #[derive(Clone, Debug, Default)]
 pub struct BrushTable {
+    rows: Vec<Row>,
     /// Per row: the brush published there and its revision at the time.
     keys: Vec<(Handle, u32)>,
     /// Per row: the authored centre (where a dynamic brush stands when its
@@ -225,41 +186,27 @@ pub struct BrushTable {
 }
 
 impl BrushTable {
-    /// Bring the three column buffers into line with `world` and `runtime`.
+    /// Bring the rows into line with `world` and `runtime`.
     /// `playing` tells one runtime source from another across Play start and
     /// stop (their generations are unrelated counters).
-    #[allow(clippy::too_many_arguments)]
     pub fn sync(
         &mut self,
         world: &World,
         solver: &dyn Solver,
         runtime: &dyn MoverRuntime,
         playing: bool,
-        bounds: &mut Vec<u8>,
-        rot: &mut Vec<u8>,
-        hidden: &mut Vec<u8>,
     ) {
         let store = &world.brushes;
         let n = store.len();
         self.rows_resolved = 0;
         self.rows_moved = 0;
         let mut membership = false;
-        // A buffer that is not the one this table described (a fresh frame,
-        // a column someone replaced) is rebuilt whole.
-        if bounds.len() != self.keys.len() * BOUNDS_ROW
-            || rot.len() != self.keys.len() * ROT_ROW
-            || hidden.len() != self.keys.len()
-        {
-            self.keys.clear();
-        }
         if self.keys.len() != n {
             membership = true;
             self.keys.resize(n, NO_ROW);
             self.home.resize(n, [0.0; 3]);
             self.is_dynamic.resize(n, false);
-            bounds.resize(n * BOUNDS_ROW, 0);
-            rot.resize(n * ROT_ROW, 0);
-            hidden.resize(n, 0);
+            self.rows.resize(n, Row::default());
         }
         let stamp = (playing, runtime.generation());
         let moved = self.runtime_seen != Some(stamp);
@@ -278,16 +225,15 @@ impl BrushTable {
                     let (p, s) = (store.pos[r], store.size[r]);
                     self.home[r] = [p.x, p.y, p.z];
                     membership |= std::mem::take(&mut self.is_dynamic[r]);
-                    write_centre(bounds, r, self.home[r]);
-                    write_half(bounds, r, [s.x / 2.0, s.y / 2.0, s.z / 2.0]);
-                    write_rot(rot, r, [0.0; 4]);
+                    self.rows[r].place(self.home[r], [0.0; 4]);
+                    self.rows[r].set_half([s.x / 2.0, s.y / 2.0, s.z / 2.0]);
                 } else if self.keys[r].1 != UNSEEN {
                     self.keys[r] = key;
                 }
                 if self.keys[r] != key {
                     self.keys[r] = (key.0, UNSEEN);
                 }
-                hidden[r] = 1;
+                self.rows[r].hidden = true;
                 continue;
             }
             self.keys[r] = key;
@@ -300,8 +246,8 @@ impl BrushTable {
                 self.is_dynamic[r] = dynamic;
                 membership = true;
             }
-            write_half(bounds, r, [bx[3], bx[4], bx[5]]);
-            hidden[r] = rec.get("hidden").is_some_and(Value::truthy) as u8;
+            self.rows[r].set_half([bx[3], bx[4], bx[5]]);
+            self.rows[r].hidden = rec.get("hidden").is_some_and(Value::truthy);
             if !dynamic || !moved {
                 // A dynamic row is placed below when the runtime moved.
                 let rt = if dynamic {
@@ -310,8 +256,7 @@ impl BrushTable {
                     None
                 };
                 let (centre, spin) = placed(home, rt.as_ref());
-                write_centre(bounds, r, centre);
-                write_rot(rot, r, spin);
+                self.rows[r].place(centre, spin);
             }
         }
         if membership {
@@ -325,28 +270,31 @@ impl BrushTable {
                 let r = r as usize;
                 let rt = runtime.runtime(self.keys[r].0);
                 let (centre, spin) = placed(self.home[r], rt.as_ref());
-                write_centre(bounds, r, centre);
-                write_rot(rot, r, spin);
+                self.rows[r].place(centre, spin);
             }
             self.rows_moved = self.dynamic.len();
         }
     }
 
-    /// Published rows.
+    /// How many brushes there are.
     pub fn count(&self) -> usize {
-        self.keys.len()
+        self.rows.len()
+    }
+
+    /// Every brush's row, in store order.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
     }
 }
 
-/// Publish the brush table into `frame`: `brush_count` and the three
-/// digested columns, patched in place from what the frame already holds.
+/// Bring `table` into line with the frame just simulated (or the editor's).
 /// `solver` is the session's shape cache in Play; the editor's frame (no
 /// session) solves with a cache of its own.
 pub fn publish(
     world: &World,
     solver: Option<&dyn Solver>,
     runtime: &dyn MoverRuntime,
-    frame: &mut Frame,
+    table: &mut BrushTable,
 ) {
     let own;
     let playing = solver.is_some();
@@ -357,25 +305,7 @@ pub fn publish(
             &own
         }
     };
-    // The buffers are moved out and back, never copied.
-    let mut table = std::mem::take(&mut frame.brush_table);
-    let mut bounds = std::mem::take(frame.column_mut("brush_bounds"));
-    let mut rot = std::mem::take(frame.column_mut("brush_rot"));
-    let mut hidden = std::mem::take(frame.column_mut("brush_hidden"));
-    table.sync(
-        world,
-        solver,
-        runtime,
-        playing,
-        &mut bounds,
-        &mut rot,
-        &mut hidden,
-    );
-    frame.brush_count = table.count();
-    frame.set("brush_bounds", bounds);
-    frame.set("brush_rot", rot);
-    frame.set("brush_hidden", hidden);
-    frame.brush_table = table;
+    table.sync(world, solver, runtime, playing);
 }
 
 #[cfg(test)]
@@ -429,28 +359,13 @@ mod tests {
         assert_eq!(got[0].rot, [0.0; 4]);
     }
 
-    #[test]
-    fn bytes_are_numpy_tobytes() {
-        let w = world(r#"[{"id":"a","pos":[1,2,3],"size":[2,4,6],"hidden":true}]"#);
-        let mut frame = Frame::default();
-        publish(&w, None, &Still, &mut frame);
-        assert_eq!(frame.brush_count, 1);
-        let want: Vec<u8> = [1.0f64, 2.0, 3.0, 1.0, 2.0, 3.0]
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .collect();
-        assert_eq!(frame.get("brush_bounds"), Some(&want[..]));
-        assert_eq!(frame.get("brush_rot"), Some(&[0u8; 16][..]));
-        assert_eq!(frame.get("brush_hidden"), Some(&[1u8][..]));
-    }
-
-    /// The frame's columns against a full rebuild.
-    fn assert_full(w: &World, runtime: &dyn MoverRuntime, frame: &Frame) {
-        let (b, r, h) = column_bytes(&rows(w, &Solve, runtime));
-        assert_eq!(frame.brush_count, w.brushes.len());
-        assert_eq!(frame.get("brush_bounds"), Some(&b[..]));
-        assert_eq!(frame.get("brush_rot"), Some(&r[..]));
-        assert_eq!(frame.get("brush_hidden"), Some(&h[..]));
+    /// The table against a full rebuild, to the bit (`{:?}` tells `-0.0`).
+    fn assert_full(w: &World, runtime: &dyn MoverRuntime, table: &BrushTable) {
+        assert_eq!(table.count(), w.brushes.len());
+        assert_eq!(
+            format!("{:?}", table.rows()),
+            format!("{:?}", rows(w, &Solve, runtime))
+        );
     }
 
     #[test]
@@ -463,36 +378,36 @@ mod tests {
                 {"id":"c","pos":[7,0,0],"size":[2,2,2]}]"#,
         );
         let mut table = RuntimeTable::default();
-        let mut frame = Frame::default();
+        let mut frame = BrushTable::default();
         publish(&w, Some(&Solve), &table, &mut frame);
-        assert_eq!(frame.brush_table.rows_resolved, 3);
+        assert_eq!(frame.rows_resolved, 3);
         assert_full(&w, &table, &frame);
 
         // Nothing changed: nothing is read or written.
         publish(&w, Some(&Solve), &table, &mut frame);
-        assert_eq!(frame.brush_table.rows_resolved, 0);
-        assert_eq!(frame.brush_table.rows_moved, 0);
+        assert_eq!(frame.rows_resolved, 0);
+        assert_eq!(frame.rows_moved, 0);
 
         // The mover moves: only the dynamic row is re-read.
         let m = w.brushes.handle(1);
         table.set(m, Runtime::spun([1.0, 5.0, 3.0], [0.0, 1.0, 0.0], 30.0));
         publish(&w, Some(&Solve), &table, &mut frame);
-        assert_eq!(frame.brush_table.rows_resolved, 0);
-        assert_eq!(frame.brush_table.rows_moved, 1);
+        assert_eq!(frame.rows_resolved, 0);
+        assert_eq!(frame.rows_moved, 1);
         assert_full(&w, &table, &frame);
 
         // A journalled write (I/O Hide, Big World parking) re-resolves its row.
         let c = w.brushes.handle(2);
         w.set_brush_field(c, "hidden", Value::Bool(true));
         publish(&w, Some(&Solve), &table, &mut frame);
-        assert_eq!(frame.brush_table.rows_resolved, 1);
-        assert_eq!(frame.brush_table.rows_moved, 0);
+        assert_eq!(frame.rows_resolved, 1);
+        assert_eq!(frame.rows_moved, 0);
         assert_full(&w, &table, &frame);
 
         // An edited mover keeps its runtime centre and takes its new extent.
         w.set_brush_field(m, "size", fio_json::parse("[2,2,2]").unwrap());
         publish(&w, Some(&Solve), &table, &mut frame);
-        assert_eq!(frame.brush_table.rows_resolved, 1);
+        assert_eq!(frame.rows_resolved, 1);
         assert_full(&w, &table, &frame);
 
         // A brush becomes dynamic, one is removed, one is appended.

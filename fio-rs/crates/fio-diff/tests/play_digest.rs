@@ -18,7 +18,10 @@
 //! * `PLAY_MISS_TERRAIN`: monsters do not stand on terrain (they did not before
 //!   December 2026), so that what else there is can be compared;
 //! * `PLAY_TIME`: times only: the median, the mean, the 99th percentile and the
-//!   worst of the ticks.
+//!   worst of the ticks;
+//! * `PLAY_SPANS`: with `PLAY_TIME`, that many of the worst ticks stage by
+//!   stage, on the thread that ran them (a mean says nothing of a spike),
+//!   and then what each stage took over the whole run.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -459,6 +462,10 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
         (String::new(), String::new(), String::new(), Sha256::new());
     let (mut out, mut cost) = (String::new(), Vec::new());
     let timed = std::env::var_os("PLAY_TIME").is_some();
+    let spans: usize = std::env::var("PLAY_SPANS").map_or(0, |v| v.parse().unwrap());
+    fio_prof::set_enabled(timed && spans > 0);
+    let mut worst: Vec<(f64, u64, Vec<fio_prof::Span>)> = Vec::new();
+    let mut stages: std::collections::BTreeMap<&str, (f64, u32)> = Default::default();
     for t in 1..=ticks {
         let held = match script {
             Script::Walk => walk(&mut s, t),
@@ -483,11 +490,25 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
         cost.push(from.elapsed().as_secs_f64() * 1e3);
         assert!(ran > 0);
         if timed {
+            let took = *cost.last().unwrap();
+            if spans > 0 {
+                let mut threads = fio_prof::take();
+                // The scripts drive the session from this thread.
+                threads.retain(|t| t.spans.iter().any(|s| s.name == "tick"));
+                let ran = threads.pop().map(|t| t.spans).unwrap_or_default();
+                for s in &ran {
+                    let all = stages.entry(s.name).or_default();
+                    *all = (all.0 + (s.end_ns - s.start_ns) as f64 * 1e-6, all.1 + 1);
+                }
+                worst.push((took, t, ran));
+                worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+                worst.truncate(spans);
+            }
             continue;
         }
         PlaySession::publish(w, Some(&s), &mut frame);
-        for name in frame.names().collect::<Vec<_>>() {
-            drawn.update(frame.get(name).unwrap());
+        for name in fio_diff::numpy::names() {
+            drawn.update(&fio_diff::numpy::column(&frame, name).unwrap());
         }
         for sound in s.take_sounds() {
             let _ = writeln!(heard, "{t} {sound:?}");
@@ -543,12 +564,33 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
     if timed {
         let mean = cost.iter().sum::<f64>() / cost.len() as f64;
         cost.sort_by(f64::total_cmp);
-        return format!(
+        let mut out = format!(
             "median {:.4} mean {mean:.4} p99 {:.4} worst {:.4} ms",
             cost[cost.len() / 2],
             cost[cost.len() * 99 / 100],
             cost[cost.len() - 1]
         );
+        for (took, t, mut spans) in worst {
+            let _ = write!(out, "\n  tick {t}: {took:.3} ms");
+            spans.sort_by_key(|s| (s.start_ns, s.depth));
+            for s in spans {
+                let ms = (s.end_ns - s.start_ns) as f64 * 1e-6;
+                if ms >= 0.2 {
+                    let _ = write!(
+                        out,
+                        "\n  {}{} {ms:.3}",
+                        "  ".repeat(s.depth as usize + 1),
+                        s.name
+                    );
+                }
+            }
+        }
+        let mut stages: Vec<_> = stages.into_iter().collect();
+        stages.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+        for (name, (ms, times)) in stages {
+            let _ = write!(out, "\n  all {name}: {ms:.2} ms in {times}");
+        }
+        return out;
     }
     let mut left = ed.level_data();
     left.as_object_mut().unwrap().remove("created");

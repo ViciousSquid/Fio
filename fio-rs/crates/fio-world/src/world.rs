@@ -599,11 +599,30 @@ impl World {
         ok
     }
 
+    /// Bumped when a brush comes, goes or is put in another place: `epoch`
+    /// without the things'.
+    pub fn brush_epoch(&self) -> u64 {
+        self.epoch.wrapping_sub(self.thing_epoch)
+    }
+
+    /// [`World::commit_brush`] of a change to live flags alone
+    /// ([`crate::store::is_live_key`]): [`BrushStore::content`] stays.
+    ///
+    /// [`BrushStore::content`]: crate::store::BrushStore::content
+    pub fn commit_brush_live(&mut self, h: Handle, flags: u8) -> bool {
+        let ok = self.commit_brush(h, flags);
+        if let Some(r) = self.brushes.row(h) {
+            self.brushes.live_writes[r] = self.brushes.live_writes[r].wrapping_add(1);
+        }
+        ok
+    }
+
     /// [`World::commit_brush`] of row `r` for an in-place change that can only
     /// have moved the mirrored flags, given as `columns`
     /// ([`crate::store::brush_flags_of`] of the record, worked out by the
-    /// caller, perhaps on another core): no column is read again.
-    pub fn commit_brush_flags(&mut self, r: usize, columns: u16, flags: u8) {
+    /// caller, perhaps on another core): no column is read again. `live`: of
+    /// live flags alone, as [`World::commit_brush_live`].
+    pub fn commit_brush_flags(&mut self, r: usize, columns: u16, flags: u8, live: bool) {
         let b = &mut self.brushes;
         debug_assert_eq!(columns, crate::store::brush_flags_of(&b.records[r]));
         debug_assert_eq!(
@@ -612,6 +631,7 @@ impl World {
         );
         b.flags[r] = columns;
         b.revision[r] = b.revision[r].wrapping_add(1);
+        b.live_writes[r] = b.live_writes[r].wrapping_add(u32::from(live));
         self.brush_journal.record(b.handle(r).slot, flags);
     }
 

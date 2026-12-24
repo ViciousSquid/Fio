@@ -123,6 +123,8 @@ def main():
     # -- The shipped maps --------------------------------------------------
     for name in SHIPPED:
         path = 'maps/%s.json' % name
+        if not os.path.exists(os.path.join(REPO, path)):      # kept for these recordings alone
+            path = 'fio-rs/diff/fixtures/maps/%s.json' % name
         with open(path, encoding='utf-8') as handle:
             level = json.load(handle)
         terrains = terrain_set.build_terrains(terrain_set.level_terrains(level), Terrain)

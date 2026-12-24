@@ -204,7 +204,7 @@ def probe_static(out, reps=15):
     from engine.spatial_grid import SpatialGrid
     from engine.render_table import RenderTable
     from plugins.bigworld.manager import BigWorldManager
-    for label, name in (('big', 'BigWorld_streaming_test.json'), ('show', '_SHOWCASE.json')):
+    for label, name in (('big', '../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json'), ('show', '_SHOWCASE.json')):
         raw = _copy(_maps(name))
         if any('geometry' in b for b in raw):
             try:
@@ -235,7 +235,7 @@ def probe_static(out, reps=15):
 def probe_ai(out, batches=60):
     import numpy as np
     from engine.spatial_grid import SpatialGrid
-    for label, name in (('big', 'BigWorld_streaming_test.json'), ('show', '_SHOWCASE.json')):
+    for label, name in (('big', '../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json'), ('show', '_SHOWCASE.json')):
         raw = _copy(_maps(name))
         try:
             from engine import brush_placement as bp
@@ -376,7 +376,7 @@ def probe_frames(out, frames=150):
     from engine.renderer.forward import ForwardRenderer
     keep = passes._context(640, 360)
     source = _runtime_source()
-    for label, name in (('big', 'BigWorld_streaming_test.json'), ('show', '_SHOWCASE.json')):
+    for label, name in (('big', '../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json'), ('show', '_SHOWCASE.json')):
         renderer = ForwardRenderer(None)
         renderer.shadows_enabled = False
         renderer.set_grid(4096, 64)
@@ -441,7 +441,7 @@ def probe_frames(out, frames=150):
 # ---------------------------------------------------------------------------
 
 GAMEPLAY_MAPS = (('show', '_SHOWCASE.json'), ('monster', 'MonsterTest.json'),
-                 ('big', 'BigWorld_streaming_test.json'), ('office', 'Office_Floor.json'))
+                 ('big', '../fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json'), ('office', 'Office_Floor.json'))
 
 
 def probe_gameplay(out, frames=240):

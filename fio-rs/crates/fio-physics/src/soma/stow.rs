@@ -570,28 +570,34 @@ impl Soma {
         self.stash.as_ref().map_or(0, |s| s.len())
     }
 
-    /// `_unstow`: the parked body `k` (stash order) back as the last row,
-    /// as it was parked but for its flags and tier (`inactive`, `tier`, read
-    /// afresh), resting on nothing and to be settled at the next step.
-    /// Returns its row. The stash closes over the gap.
-    pub fn unstow(&mut self, k: usize, inactive: bool, tier: i8) -> Option<usize> {
-        let mut stash = self.stash.take()?;
-        if k >= stash.len() {
-            self.stash = Some(stash);
-            return None;
+    /// `_unstow`: the parked bodies `back` (`(k, inactive, tier)`: a place in
+    /// the stash as it is now, each once, and the flags and tier read
+    /// afresh) back as the last rows, in the order given: as they were
+    /// parked but for those flags, resting on nothing and to be settled at
+    /// the next step. The stash closes over the gaps, once for them all: a
+    /// cell of a big map brings back hundreds from among thousands.
+    pub fn unstow(&mut self, back: &[(usize, bool, i8)]) {
+        if back.is_empty() {
+            return;
         }
-        self.push_row(&stash, k);
+        let Some(mut stash) = self.stash.take() else {
+            return;
+        };
         stash.keep.clear();
         stash.keep.resize(stash.len(), true);
-        stash.keep[k] = false;
+        for &(k, inactive, tier) in back {
+            debug_assert!(stash.keep[k], "a parked body comes back once");
+            self.push_row(&stash, k);
+            stash.keep[k] = false;
+            let row = self.len() - 1;
+            self.pending_settle[row] = true;
+            self.support[row] = -1;
+            self.inactive[row] = inactive;
+            self.tier[row] = tier;
+            self.was_tipped[row] = self.tipped(row);
+        }
         stash.retain_rows();
         self.stash = Some(stash);
-        let row = self.len() - 1;
-        self.pending_settle[row] = true;
-        self.support[row] = -1;
-        self.inactive[row] = inactive;
-        self.tier[row] = tier;
-        self.was_tipped[row] = self.tipped(row);
         // `_pack`: the step's own columns afresh, the boxes and settle flag.
         let b = &mut self.rows;
         for v in [&mut b.moves, &mut b.solid, &mut b.fixed] {
@@ -602,7 +608,6 @@ impl Soma {
         }
         self.boxes_fresh = false;
         self.settle_due = true;
-        Some(row)
     }
 
     /// `remove_body` of a parked body `k` (stash order). Returns whether it
@@ -681,11 +686,50 @@ mod tests {
         s.follow_rows(&mut things);
         assert_eq!(things, ['a', 'c']);
         assert_eq!(s.stowed_len(), 1);
-        let row = s.unstow(0, false, 0).unwrap();
-        assert_eq!(row, 2);
+        s.unstow(&[(0, false, 0)]);
+        assert_eq!(s.len(), 3);
         assert_eq!(s.rows.velocity[2], [1.0, 2.0, 3.0]);
         assert!(s.pending_settle[2] && s.settle_due);
         assert_eq!(s.stowed_len(), 0);
+    }
+
+    /// Many brought back at once are what they are brought back one by one:
+    /// the same rows in the same order, the same left in the stash.
+    #[test]
+    fn many_come_back_as_one_by_one() {
+        let made = || {
+            let mut s = Soma::new();
+            for k in 0..12 {
+                s.register(&desc([40.0 * k as f64, 20.0, 0.0], [10.0 + k as f64; 3]));
+                s.rows.velocity[k] = [k as f64, 0.5, -1.0];
+                s.support[k] = k as i64 - 1;
+            }
+            s.stow(&[9, 2, 3, 11, 5, 0, 7]);
+            s
+        };
+        // Places in the stash as it was before any came back.
+        let back = [(4, false, 0), (0, true, 1), (6, false, 2), (3, false, 0)];
+        let (mut at_once, mut in_turn) = (made(), made());
+        at_once.unstow(&back);
+        let mut gone: Vec<usize> = Vec::new();
+        for (k, inactive, tier) in back {
+            let now = k - gone.iter().filter(|&&g| g < k).count();
+            in_turn.unstow(&[(now, inactive, tier)]);
+            gone.push(k);
+        }
+        let state = |s: &Soma| {
+            let of = |s: &Soma| {
+                format!(
+                    "{:?} {:?} {:?} {:?} {:?} {:?}",
+                    s.rows, s.support, s.inactive, s.tier, s.pending_settle, s.origin
+                )
+            };
+            (of(s), of(s.stash.as_ref().unwrap()))
+        };
+        assert_eq!(at_once.stowed_len(), 3);
+        assert_eq!(state(&at_once), state(&in_turn));
+        let sizes: Vec<f64> = at_once.rows.half[5..].iter().map(|h| h[0]).collect();
+        assert_eq!(sizes, [15.0, 19.0, 17.0, 21.0], "in the order asked");
     }
 
     /// The audit reports a row whose flags were changed behind its back,

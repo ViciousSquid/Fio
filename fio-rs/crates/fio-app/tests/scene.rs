@@ -678,6 +678,151 @@ fn glass_and_shadows_follow_the_runtime_transform() {
     assert!(!s.sync_brush_poses(&ed.world, None));
 }
 
+/// One brush moving has only itself written: the others Play has moved stay
+/// where they were drawn, shadow casters and all, however often the scene
+/// changes; and one the editor writes again meanwhile is posed again.
+#[test]
+fn a_brush_at_rest_is_not_posed_again() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[
+            {"id":"a","pos":[0,16,0],"size":[64,32,16],"is_physics":true},
+            {"id":"b","pos":[500,16,0],"size":[64,32,16],"is_physics":true}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let (a, b) = (ed.world.brushes.handle(0), ed.world.brushes.handle(1));
+    let caster = |s: &Scene, h: fio_world::Handle| {
+        s.shadow_casters()
+            .find(|(k, _)| *k == h.slot)
+            .map(|(_, c)| std::sync::Arc::clone(c))
+            .unwrap()
+    };
+    let mut rt = RuntimeTable::default();
+    rt.set(a, Runtime::moved([0.0, 116.0, 0.0]));
+    rt.set(b, Runtime::moved([500.0, 216.0, 0.0]));
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    let (rest, first) = (caster(&s, a), caster(&s, b));
+    for step in 1..4 {
+        rt.set(b, Runtime::moved([500.0, 216.0 - f64::from(step), 0.0]));
+        assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+        assert!(
+            std::sync::Arc::ptr_eq(&rest, &caster(&s, a)),
+            "at rest: the same caster"
+        );
+        assert!(!std::sync::Arc::ptr_eq(&first, &caster(&s, b)));
+    }
+    let (lo, hi) = drawn_bounds(&s);
+    assert_eq!((lo[1], hi[1]), (100.0, 229.0));
+    // Selected: its triangles are written again, and are where it is.
+    let picked = [fio_world::ObjectRef::Brush(a)];
+    s.sync(&mut ed.world, &picked);
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    assert_eq!(drawn_bounds(&s), (lo, hi));
+    // Stop: both where they were authored.
+    assert!(s.sync_brush_poses(&ed.world, None));
+    let (lo, hi) = drawn_bounds(&s);
+    assert_eq!((lo[1], hi[1]), (0.0, 32.0));
+}
+
+/// A filter put on and off writes what it shows again after what was there:
+/// the pools are laid out tightly when half of them is what it hid, with no
+/// edit in between, and what is drawn is what a scene made now draws.
+#[test]
+fn filters_put_on_and_off_do_not_grow_the_pools() {
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let (n, tris) = (s.pools.tris.data.len(), s.triangle_count());
+    assert!(n > 4096, "enough for it to matter: {n}");
+    assert_eq!(tris, s.triangles().len());
+    for _ in 0..12 {
+        assert!(s.set_filter_mask(!0));
+        assert_eq!(s.triangle_count(), 0);
+        assert!(s.set_filter_mask(0));
+        assert_eq!(s.triangle_count(), tris);
+        assert!(
+            s.pools.tris.data.len() <= 2 * n + 4096,
+            "{} of {n}",
+            s.pools.tris.data.len()
+        );
+    }
+    same_as_fresh(&s, &mut ed);
+}
+
+/// Brushes hidden and shown again by their live flags alone, as streaming
+/// parks them, are drawn from what was derived before: nothing is derived
+/// again, the pools do not grow, and what is drawn is what a scene made now
+/// draws. An edit while one is hidden is seen when it shows.
+#[test]
+fn a_brush_shown_again_is_not_derived_again() {
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let brushes: Vec<fio_world::Handle> = (0..ed.world.brushes.len())
+        .map(|r| ed.world.brushes.handle(r))
+        .collect();
+    let live = |ed: &mut Editor, h: fio_world::Handle, hidden: bool, disabled: bool| {
+        let rec = ed.world.brush_record_mut(h).unwrap();
+        rec.insert("hidden", fio_json::Value::Bool(hidden));
+        rec.insert("disabled", fio_json::Value::Bool(disabled));
+        ed.world.commit_brush_live(
+            h,
+            fio_world::journal::STATE | fio_world::journal::VISIBILITY,
+        );
+    };
+    let authored: Vec<(bool, bool)> = brushes
+        .iter()
+        .map(|&h| {
+            let rec = ed.world.brushes.record(h).unwrap();
+            let on = |k: &str| rec.get(k).is_some_and(fio_json::Value::truthy);
+            (on("hidden"), on("disabled"))
+        })
+        .collect();
+    let held = |s: &Scene| s.pools.stats().iter().map(|p| p.1).sum::<usize>();
+    let n = held(&s);
+    for round in 0..6 {
+        // Every third, or all of them (which is enough to derive in parallel).
+        let step = if round % 2 == 0 { 3 } else { 1 };
+        for &h in brushes.iter().step_by(step) {
+            live(&mut ed, h, true, round == 4);
+        }
+        s.sync(&mut ed.world, &ed.selection);
+        same_as_fresh(&s, &mut ed);
+        for (&h, &(hidden, disabled)) in brushes.iter().zip(&authored).step_by(step) {
+            live(&mut ed, h, hidden, disabled);
+        }
+        s.sync(&mut ed.world, &ed.selection);
+        assert_eq!(s.rebuilt_last, 0, "round {round}: nothing to derive again");
+        assert_eq!(held(&s), n, "round {round}: back where they were");
+        same_as_fresh(&s, &mut ed);
+    }
+    // Painted, moved and shown: as it is now.
+    let h = brushes[0];
+    live(&mut ed, h, true, false);
+    s.sync(&mut ed.world, &ed.selection);
+    let p = ed.world.brushes.pos[0];
+    ed.world
+        .brush_record_mut(h)
+        .unwrap()
+        .insert("pos", fio_json::Value::vec3([p.x + 64.0, p.y, p.z]));
+    ed.world.commit_brush(h, fio_world::journal::MOVED);
+    s.sync(&mut ed.world, &ed.selection);
+    live(&mut ed, h, false, false);
+    s.sync(&mut ed.world, &ed.selection);
+    assert_eq!(s.rebuilt_last, 1);
+    same_as_fresh(&s, &mut ed);
+}
+
 /// The Filter menu, the visgroups and Isolate leave entities out of the 3D
 /// view's sprites and models too, not of the 2D views alone.
 #[test]

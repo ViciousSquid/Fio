@@ -55,11 +55,12 @@ impl Soma {
         hi: [f64; 3],
         passes: Option<u32>,
     ) -> bool {
-        let (_query, rows) = grid.box_pairs(&[lo], &[hi], passes.unwrap_or(PASS_MONSTERS));
-        rows.iter().any(|&r| {
+        let mut met = false;
+        grid.visit_box_pairs(&[lo], &[hi], passes.unwrap_or(PASS_MONSTERS), |_, r| {
             let b = grid.row_bounds(r);
-            (0..3).all(|k| b[3 + k] > lo[k] && b[k] < hi[k])
-        })
+            met |= (0..3).all(|k| b[3 + k] > lo[k] && b[k] < hi[k]);
+        });
+        met
     }
 
     /// `heavy_in_box(lo, hi, exclude)`: whether a body a monster cannot

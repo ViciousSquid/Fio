@@ -1,7 +1,7 @@
 """Debug aid: what the terrain answers under the player, tick by tick.
 
     PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen \
-        python fio-rs/diff/python/debug_terrain.py maps/BigWorld_streaming_test.json 1 20
+        python fio-rs/diff/python/debug_terrain.py fio-rs/diff/fixtures/maps/BigWorld_streaming_test.json 1 20
 """
 import math
 import os

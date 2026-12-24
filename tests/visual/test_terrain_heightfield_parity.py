@@ -61,7 +61,7 @@ def context():
 def map_terrain():
     from engine.terrain import Terrain
     t = Terrain()
-    with open(os.path.join(ROOT, "maps", "BigWorld_streaming_test.json")) as f:
+    with open(os.path.join(ROOT, "fio-rs", "diff", "fixtures", "maps", "BigWorld_streaming_test.json")) as f:
         t.from_dict(json.load(f)["terrain_data"])
     # The ground's surface is under test: the strata walls at the terrain's
     # edge are not in the frozen reference meshes (tests/visual/

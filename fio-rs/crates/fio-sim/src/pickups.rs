@@ -77,6 +77,7 @@ use fio_math::DVec3;
 use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
 use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
+use fio_world::fasthash::FastSet;
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
 
@@ -673,6 +674,7 @@ impl Pickups {
     /// `adopt_things` / `release_things`: follow the thing list when things
     /// came or went (a spawner, a projectile's light).
     fn refresh(&mut self, world: &World, players: &mut Players) {
+        fio_prof::scope!("props listed");
         let t = &world.things;
         let same = t.len() == self.thing_count && world.thing_epoch == self.thing_epoch;
         if same && self.props.iter().all(|&h| t.row(h).is_some()) {
@@ -681,6 +683,7 @@ impl Pickups {
         self.thing_count = t.len();
         self.thing_epoch = world.thing_epoch;
         let before = std::mem::take(&mut self.props);
+        let known: FastSet<Handle> = before.iter().copied().collect();
         let mut shrink = false;
         for &h in &before {
             if t.row(h).is_none() {
@@ -696,7 +699,7 @@ impl Pickups {
             }
             let h = t.handle(r);
             self.props.push(h);
-            if !before.contains(&h) {
+            if !known.contains(&h) {
                 self.cells.file(h, t.pos[r].x, t.pos[r].z);
                 if truthy(&t.props[r], "collect_collected") && !self.collected.contains(&h) {
                     self.collected.push(h);

@@ -27,7 +27,9 @@ Fio, so they are left out (see "Not measured").
   loaded for drawing, model bounds and collision files read at Play start,
   monster AI (nearest enemy, write log) above a row threshold, ground-ray and
   wall-overlap batches, asset browser thumbnails, sky and fog fields, HD
-  material maps.
+  material maps, the records a Big World cell switch writes
+  (`WriteLog::write_each`: worked out on every core, committed and logged in
+  row order) and the brushes the scene derives again, from 64 of them.
 * Kept on one thread on purpose: the Play tick. On every shipped map it is
   microseconds, less than handing work to another thread costs.
 

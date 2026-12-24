@@ -101,7 +101,6 @@ impl App {
     pub(crate) fn debug_tables_extras(&self) -> Extras {
         let mut lines: Vec<String> = self
             .scene
-            .pools
             .stats()
             .into_iter()
             .map(|(name, n, b, r)| {
@@ -136,7 +135,7 @@ impl App {
         Extras {
             renderer: self.renderer.name().to_string(),
             draw_calls: 0,
-            visible_triangles: self.scene.triangles().len() as u64 / 3,
+            visible_triangles: self.scene.triangle_count() as u64,
             timings: vec![
                 ("tick".into(), self.ui.sim_ms),
                 ("paint".into(), self.ui.render_ms),
