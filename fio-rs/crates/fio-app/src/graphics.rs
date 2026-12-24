@@ -10,8 +10,8 @@ use winit::event_loop::ActiveEventLoop;
 use crate::gfx::Gfx;
 use crate::App;
 
-/// How often the graphics are made again before Fio gives up: a card that is
-/// lost each time will be lost again.
+/// How often the graphics are made again for Classic before Fio gives up: a
+/// card that is lost each time will be lost again.
 const TRIES: u32 = 3;
 
 impl App {
@@ -100,7 +100,8 @@ impl App {
         // (Lost to it, or while it drew.)
         let advanced = self.renderer == Renderer::Advanced
             || self.gfx.as_ref().is_some_and(|g| g.lost_to_advanced);
-        self.graphics_lost += 1;
+        // (Not by Classic: whoever picks Advanced again may have it stop again.)
+        self.graphics_lost += u32::from(!advanced);
         if self.graphics_lost > TRIES {
             return self.no_graphics(&format!("The graphics card failed again and again: {why}"));
         }

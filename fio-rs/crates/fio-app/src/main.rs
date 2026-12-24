@@ -345,7 +345,7 @@ pub(crate) struct App {
     splash: Option<splash::Splash>,
     /// Why there are no graphics (graphics.rs): Fio only says so now.
     ended: Option<String>,
-    /// How often the graphics card was lost.
+    /// How often the graphics card was lost to Classic.
     graphics_lost: u32,
     /// The start in greys, Play alone in colour.
     grey: fio_app::grey_start::GreyStart,

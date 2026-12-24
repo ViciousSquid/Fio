@@ -25,6 +25,11 @@ as for a text; `ElementView::level` is in thousandths, so a smaller change makes
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Classic is independent of Advanced (owner, 2026-12-24):** Advanced is made when it is picked, on a card that meets
+its needs, and any failure of it leaves Classic drawing with one message (`fio-app/src/advanced.rs`, `card.rs`; the rule
+is in ARCHITECTURE.md). Tried on the software driver alone, and on it held to the limits of smaller cards: **no real
+weak card has run this**, nor one whose own driver refuses a shader.
+
 **Looks, colours and loading (owner, 2026-12-22):** human monsters and the
 players are Default (any colour), Brute or Hazmat, with a helmet to
 choose (`monster_looks.rs`; eight looks); glasses are gone. One colour picker

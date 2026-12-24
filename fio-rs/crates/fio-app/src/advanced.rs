@@ -357,20 +357,11 @@ impl Gfx {
         let made = crate::later::asked(&device, || {
             let a = self.build_advanced();
             self.advanced = Some(Box::new(a));
-            // Room for the frames of the views as they are now.
+            // Room for the 3D view's frame, the most memory it takes at once.
+            // (A start does not know its size yet: `make_targets`.)
             let post = &self.advanced.as_ref().expect("just made").post;
-            for (slot, t) in self
-                .targets
-                .iter_mut()
-                .enumerate()
-                .filter(|(i, _)| is_3d(*i))
-            {
-                let Some(t) = t.as_mut().filter(|t| t.size != [1, 1]) else {
-                    continue;
-                };
-                if let (Some(depth), true) = (&t.depth, slot == 0) {
-                    t.hd = Some(post.target(&device, t.size, depth));
-                }
+            if let Some(t) = self.targets[0].as_mut().filter(|t| t.size != [1, 1]) {
+                t.hd = (t.depth.as_ref()).map(|depth| post.target(&device, t.size, depth));
             }
         });
         if let Err(why) = made {
