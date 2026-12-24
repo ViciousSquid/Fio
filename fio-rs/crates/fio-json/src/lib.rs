@@ -69,10 +69,14 @@ pub struct Map {
 
 impl Map {
     pub fn new() -> Self {
-        Self { entries: Vec::new() }
+        Self {
+            entries: Vec::new(),
+        }
     }
     pub fn with_capacity(n: usize) -> Self {
-        Self { entries: Vec::with_capacity(n) }
+        Self {
+            entries: Vec::with_capacity(n),
+        }
     }
     /// Room for `n` more keys and no more than that (`insert` alone doubles
     /// a full record).
@@ -91,7 +95,10 @@ impl Map {
         self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        self.entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.entries
+            .iter_mut()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
     }
     pub fn contains_key(&self, key: &str) -> bool {
         self.entries.iter().any(|(k, _)| k == key)
@@ -99,7 +106,12 @@ impl Map {
     /// Python `d[key] = value`: replaces in place, else appends.
     pub fn insert(&mut self, key: impl Into<Key>, value: Value) -> Option<Value> {
         let key = key.into();
-        if let Some(slot) = self.entries.iter_mut().find(|(k, _)| *k == key).map(|(_, v)| v) {
+        if let Some(slot) = self
+            .entries
+            .iter_mut()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+        {
             return Some(std::mem::replace(slot, value));
         }
         self.entries.push((key, value));
@@ -138,14 +150,21 @@ impl Map {
     }
     /// A map of `entries` whose keys are already unique (not checked).
     pub fn from_unique_entries(entries: Vec<(Key, Value)>) -> Map {
-        debug_assert!(entries.iter().enumerate().all(|(i, (k, _))| entries[..i].iter().all(|(o, _)| o != k)));
+        debug_assert!(entries
+            .iter()
+            .enumerate()
+            .all(|(i, (k, _))| entries[..i].iter().all(|(o, _)| o != k)));
         Map { entries }
     }
     /// Whether both maps hold the same keys in the same order (shared keys
     /// compare by pointer).
     pub fn same_keys(&self, other: &Map) -> bool {
         self.entries.len() == other.entries.len()
-            && self.entries.iter().zip(&other.entries).all(|((a, _), (b, _))| a == b)
+            && self
+                .entries
+                .iter()
+                .zip(&other.entries)
+                .all(|((a, _), (b, _))| a == b)
     }
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &Key> {
         self.entries.iter().map(|(k, _)| k)
@@ -194,7 +213,10 @@ impl IntoIterator for Map {
 
 impl<'a> IntoIterator for &'a Map {
     type Item = (&'a Key, &'a Value);
-    type IntoIter = std::iter::Map<std::slice::Iter<'a, (Key, Value)>, fn(&'a (Key, Value)) -> (&'a Key, &'a Value)>;
+    type IntoIter = std::iter::Map<
+        std::slice::Iter<'a, (Key, Value)>,
+        fn(&'a (Key, Value)) -> (&'a Key, &'a Value),
+    >;
     fn into_iter(self) -> Self::IntoIter {
         self.entries.iter().map(|(k, v)| (k, v))
     }

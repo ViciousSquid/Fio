@@ -46,8 +46,23 @@ pub struct LightFade {
 
 impl LightFade {
     /// A fade as a save describes it.
-    pub fn saved(entity: EntityRef, from: f64, to: f64, elapsed: f64, duration: f64, end_off: bool) -> Self {
-        LightFade { entity, from, to, elapsed, duration, end_off, serial: 0 }
+    pub fn saved(
+        entity: EntityRef,
+        from: f64,
+        to: f64,
+        elapsed: f64,
+        duration: f64,
+        end_off: bool,
+    ) -> Self {
+        LightFade {
+            entity,
+            from,
+            to,
+            elapsed,
+            duration,
+            end_off,
+            serial: 0,
+        }
     }
 }
 
@@ -106,14 +121,26 @@ impl LogicTiming {
 
     /// `new_timer_state(interval)`.
     pub fn new_timer_state(&mut self, interval: f64) -> TimerState {
-        TimerState { remaining: interval, interval, elapsed: 0.0, last_fire: -1.0, serial: self.next_serial() }
+        TimerState {
+            remaining: interval,
+            interval,
+            elapsed: 0.0,
+            last_fire: -1.0,
+            serial: self.next_serial(),
+        }
     }
 
     pub fn timer_state(&self, key: &str) -> Option<&TimerState> {
-        self.timer_states.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.timer_states
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
     }
     fn timer_state_mut(&mut self, key: &str) -> Option<&mut TimerState> {
-        self.timer_states.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.timer_states
+            .iter_mut()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
     }
     pub fn timer_keys(&self) -> impl Iterator<Item = &str> {
         self.timer_states.iter().map(|(k, _)| k.as_str())
@@ -131,7 +158,11 @@ impl LogicTiming {
     /// `new_timer_state` with a save's values.
     pub fn saved_timer_state(&mut self, saved: &Map) -> TimerState {
         let number = |key: &str, default: f64| {
-            saved.get(key).and_then(py_float_of).filter(|v| v.is_finite()).unwrap_or(default)
+            saved
+                .get(key)
+                .and_then(py_float_of)
+                .filter(|v| v.is_finite())
+                .unwrap_or(default)
         };
         let interval = number("interval", 1.0);
         TimerState {
@@ -172,7 +203,10 @@ impl LogicTiming {
     }
 
     pub fn light_fade(&self, e: EntityRef) -> Option<&LightFade> {
-        self.light_fades.iter().find(|(k, _)| *k == e).map(|(_, v)| v)
+        self.light_fades
+            .iter()
+            .find(|(k, _)| *k == e)
+            .map(|(_, v)| v)
     }
     pub fn light_fade_count(&self) -> usize {
         self.light_fades.len()
@@ -226,13 +260,24 @@ impl IoManager {
         if duration <= 0.0 {
             if let Some(p) = host.props_mut(e) {
                 p.insert("intensity", Value::Float(target));
-                p.insert("state", Value::Str(if end_off { "off" } else { "on" }.into()));
+                p.insert(
+                    "state",
+                    Value::Str(if end_off { "off" } else { "on" }.into()),
+                );
             }
             self.timing.light_fades.retain(|(k, _)| *k != e);
             return Ok(());
         }
         let serial = self.timing.next_serial();
-        let fade = LightFade { entity: e, from: start, to: target, elapsed: 0.0, duration, end_off, serial };
+        let fade = LightFade {
+            entity: e,
+            from: start,
+            to: target,
+            elapsed: 0.0,
+            duration,
+            end_off,
+            serial,
+        };
         match self.timing.light_fades.iter_mut().find(|(k, _)| *k == e) {
             Some(slot) => slot.1 = fade,
             None => self.timing.light_fades.push((e, fade)),
@@ -258,7 +303,12 @@ impl IoManager {
     }
 
     /// `update_logic_timers(delta)`.
-    pub fn update_logic_timers(&mut self, host: &mut dyn IoHost, timer_things: &[EntityRef], delta: f64) {
+    pub fn update_logic_timers(
+        &mut self,
+        host: &mut dyn IoHost,
+        timer_things: &[EntityRef],
+        delta: f64,
+    ) {
         for &t in timer_things {
             let Some(props) = host.props(t) else { continue };
             if !truthy(props, "timer_enabled") {
@@ -282,7 +332,10 @@ impl IoManager {
 
             self.fire_output(host, t, "OnTimer", None, None);
 
-            let one_shot = host.props(t).map(|p| truthy(p, "one_shot")).unwrap_or(false);
+            let one_shot = host
+                .props(t)
+                .map(|p| truthy(p, "one_shot"))
+                .unwrap_or(false);
             if one_shot {
                 if let Some(p) = host.props_mut(t) {
                     p.insert("timer_enabled", Value::Bool(false));
@@ -304,16 +357,29 @@ impl IoManager {
         if self.timing.light_fades.is_empty() {
             return;
         }
-        let snapshot: Vec<(EntityRef, u64)> =
-            self.timing.light_fades.iter().map(|(k, f)| (*k, f.serial)).collect();
+        let snapshot: Vec<(EntityRef, u64)> = self
+            .timing
+            .light_fades
+            .iter()
+            .map(|(k, f)| (*k, f.serial))
+            .collect();
         let mut finished: Vec<(EntityRef, LightFade)> = Vec::new();
         for (key, serial) in snapshot {
-            let Some(fade) = self.timing.light_fades.iter_mut().find(|(k, f)| *k == key && f.serial == serial) else {
+            let Some(fade) = self
+                .timing
+                .light_fades
+                .iter_mut()
+                .find(|(k, f)| *k == key && f.serial == serial)
+            else {
                 continue;
             };
             let fade = &mut fade.1;
             fade.elapsed += delta;
-            let t = if fade.duration <= 0.0 { 1.0 } else { (fade.elapsed / fade.duration).min(1.0) };
+            let t = if fade.duration <= 0.0 {
+                1.0
+            } else {
+                (fade.elapsed / fade.duration).min(1.0)
+            };
             let (from, to, end_off, entity) = (fade.from, fade.to, fade.end_off, fade.entity);
             let snapshot_state = fade.clone();
             if let Some(p) = host.props_mut(entity) {
@@ -331,7 +397,9 @@ impl IoManager {
             }
         }
         for (key, state) in &finished {
-            self.timing.light_fades.retain(|(k, f)| !(*k == *key && f.serial == state.serial));
+            self.timing
+                .light_fades
+                .retain(|(k, f)| !(*k == *key && f.serial == state.serial));
         }
         for (_, state) in finished {
             if state.end_off {
@@ -342,7 +410,11 @@ impl IoManager {
 
     /// `screen_timer()`: `(elapsed, last_fire, text)` of the first running
     /// timer with `show_on_screen`.
-    pub fn screen_timer(&self, host: &dyn IoHost, timer_things: &[EntityRef]) -> Option<(f64, f64, String)> {
+    pub fn screen_timer(
+        &self,
+        host: &dyn IoHost,
+        timer_things: &[EntityRef],
+    ) -> Option<(f64, f64, String)> {
         self.screen_timer_by(|t| host.props(t), timer_things)
     }
 
@@ -358,7 +430,9 @@ impl IoManager {
             if !truthy(props, "show_on_screen") || !truthy(props, "timer_enabled") {
                 continue;
             }
-            let Some(state) = self.timing.timer_state(&timer_key(props)) else { continue };
+            let Some(state) = self.timing.timer_state(&timer_key(props)) else {
+                continue;
+            };
             let text = match props.get("screen_text") {
                 Some(v) if v.truthy() => py_str(v),
                 _ => String::new(),

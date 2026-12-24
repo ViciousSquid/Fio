@@ -502,7 +502,12 @@ pub struct CarriedModels {
 impl CarriedModels {
     /// The things that left the world are carried no more; the mesh proxies
     /// now are `meshes`, the first of them at `base` in the mesh world.
-    pub fn forget(&mut self, gone: impl Fn(Handle) -> bool, meshes: &[fio_physics::MeshProxy], base: usize) {
+    pub fn forget(
+        &mut self,
+        gone: impl Fn(Handle) -> bool,
+        meshes: &[fio_physics::MeshProxy],
+        base: usize,
+    ) {
         self.items.retain(|i| !gone(i.thing));
         for item in &mut self.items {
             if let Some((at, _)) = &mut item.mesh {
@@ -587,8 +592,17 @@ impl CarriedModels {
                     )
                 }
             };
-            for rider in players.iter_mut().filter(|r| r.ground() == Some(item.handle)) {
-                carry_rider(&mut rider.body, was.0, item.was_turn.as_ref(), pos, turn.as_ref());
+            for rider in players
+                .iter_mut()
+                .filter(|r| r.ground() == Some(item.handle))
+            {
+                carry_rider(
+                    &mut rider.body,
+                    was.0,
+                    item.was_turn.as_ref(),
+                    pos,
+                    turn.as_ref(),
+                );
             }
             item.was_turn = turn;
             changed = true;

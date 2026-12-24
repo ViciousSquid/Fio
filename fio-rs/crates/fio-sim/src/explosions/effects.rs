@@ -220,7 +220,10 @@ impl EffectStore {
 
     /// The type an Effect's playing explosion returns to and when it ends.
     pub fn return_of(&self, h: Handle) -> Option<(&str, f64)> {
-        self.returns.iter().find(|e| e.0 == h).map(|e| (e.1.as_str(), e.2))
+        self.returns
+            .iter()
+            .find(|e| e.0 == h)
+            .map(|e| (e.1.as_str(), e.2))
     }
 
     /// Explosions still due to hand back.
@@ -230,7 +233,12 @@ impl EffectStore {
 
     /// `finish_explosions(now)`: every explosion that has played goes back
     /// to its type; `(thing, type)` for each, in insertion order.
-    pub fn finish_explosions(&mut self, world: &World, now: f64, rng: &mut PyRandom) -> Vec<(Handle, String)> {
+    pub fn finish_explosions(
+        &mut self,
+        world: &World,
+        now: f64,
+        rng: &mut PyRandom,
+    ) -> Vec<(Handle, String)> {
         if self.returns.is_empty() {
             return Vec::new();
         }

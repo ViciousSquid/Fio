@@ -93,7 +93,9 @@ impl LightPaths {
                 eprintln!(
                     "[Light] Warning: path node '{}' not found for light '{}'",
                     fio_format::user_files::said(&node),
-                    fio_format::user_files::said(&props.get("name").map(py_str).unwrap_or_default())
+                    fio_format::user_files::said(
+                        &props.get("name").map(py_str).unwrap_or_default()
+                    )
                 );
                 continue;
             }
