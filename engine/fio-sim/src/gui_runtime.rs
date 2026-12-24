@@ -1579,7 +1579,7 @@ pub fn blocked(
             return true;
         }
     }
-    for proxy in &scene.meshes.proxies {
+    for proxy in scene.meshes.there() {
         if own_proxy(proxy.source) {
             continue;
         }

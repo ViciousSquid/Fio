@@ -958,6 +958,20 @@ instead, and compare all the rest to the end:
   comes to rest (`OnRest`) sooner, and what that sets off comes as long after
   it as in Python.
 
+## Sections (Rust-only; owner, 2026-12-24)
+
+A section is a brush that is only a box round a part of the map (`is_section`; its name is the section's). What it touches is of it:
+brushes by their boxes, a door or a mover by all of its way, things by where they stand. While every section something is of is off,
+it is parked: not seen, not solid to players and shots, and at rest. It comes back as it was. Inputs TurnOff, TurnOn and Toggle;
+outputs OnTurnedOn and OnTurnedOff. `section_on` (true) is how Play starts. `section_auto` ("Only while a player is inside") switches
+it by where the players are, all of them counted, and a cutscene's camera; while nobody is in any such section they stay as they are.
+
+* Logic, player starts, PathNodes, settings and what is wired to a section, by way of logic too, are never parked.
+* It works on any map. With the Big World the streaming goes on as it does, and what it has away stays away.
+* What moves is of the section it is in: a monster that walks into one that is off is parked there.
+* No record is written, and Stop puts all back. A save keeps which sections are on.
+* As with what the streaming parks, a loose body that is not of the section still meets the brushes of one that is off.
+
 ## Small differences (Rust-only)
 
 * The asset browser's button strip has one size; Python's right-click menu

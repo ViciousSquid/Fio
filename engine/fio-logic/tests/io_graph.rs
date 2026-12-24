@@ -296,6 +296,7 @@ fn io_definitions() {
         [
             "trigger",
             "gravity",
+            "section",
             "door",
             "mover",
             "light",
@@ -355,8 +356,8 @@ fn every_declared_input_has_exactly_one_implementation() {
     // register_all_input_handlers registers 211 (type, input) pairs, counted
     // by hand from editor/io_handlers.py (the banner's "Registered N input
     // handlers"); and Rust's own GiveHealth, GiveAmmo, GiveItem,
-    // TakeItem and CheckItem.
-    assert_eq!(io.handler_count(), 211 + 5);
+    // TakeItem and CheckItem, and a section's three.
+    assert_eq!(io.handler_count(), 211 + 5 + 3);
 }
 
 #[test]
@@ -371,11 +372,12 @@ fn every_declared_input_is_demonstrable() {
     for ty in types {
         let mut host = MockHost::new();
         let e = match ty.as_str() {
-            "trigger" | "door" | "mover" | "gravity" => {
+            "trigger" | "door" | "mover" | "gravity" | "section" => {
                 let flag = match ty.as_str() {
                     "trigger" => "is_trigger",
                     "door" => "is_door",
                     "mover" => "is_mover",
+                    "section" => "is_section",
                     _ => "is_gravity_volume",
                 };
                 host.brush("probe", &[(flag, t())])

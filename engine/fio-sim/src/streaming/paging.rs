@@ -855,7 +855,7 @@ impl Paging {
                     return false;
                 };
                 let rec = &world.brushes.records[r];
-                world.brushes.is_parked(r)
+                world.brushes.is_streamed_away(r)
                     && plain_brush(rec)
                     && !self.names.holds(&world.brushes.ids[r])
                     && !rec
@@ -872,7 +872,7 @@ impl Paging {
                     fio_ai::host::MONSTER_KIND => true,
                     _ => false,
                 };
-                kind && t.is_parked(r)
+                kind && t.is_streamed_away(r)
                     && t.io[r].is_empty()
                     && !THING_STAYS.iter().any(|k| truthy(p, k))
                     && !self.names.holds(&t.ids[r])

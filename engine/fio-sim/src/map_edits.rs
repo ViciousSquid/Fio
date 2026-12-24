@@ -216,6 +216,7 @@ impl PlaySession {
             let curves = fio_physics::MeshWorld {
                 proxies: curves,
                 cell_size,
+                ..Default::default()
             };
             self.grid.set_curves(Some(std::sync::Arc::new(
                 fio_physics::rigid::curves::CurveRows::from_meshes(&curves),

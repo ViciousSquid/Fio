@@ -83,6 +83,8 @@ Good places to start are `session.rs` and `gameplay.rs`.
 ### Large maps and terrain
 
 - `approach.rs`: makes the collision and other details of distant things on a Big World map as the players come near.
+- `sections.rs`: parts of any map that are switched off and on as one, by triggers, by where the players are, or in the editor.
+- `sections/`: `play.rs`, what a playing session does with them.
 - `streaming.rs`: keeps only the part of a large map near the players live.
 - `streaming/`: parts of that; see its README.
 - `terrain.rs`: the height of the ground at any place.

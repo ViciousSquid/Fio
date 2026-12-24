@@ -295,3 +295,71 @@ fn what_moves_costs_no_more_on_a_larger_map() {
         .collect();
     assert!(wrong.is_empty(), "these reach back:\n{}", wrong.join("\n"));
 }
+
+/// `w` with two sections: a room round the player that wires switch, and the
+/// rest of the map in one that is there while a player is inside it.
+fn sectioned(mut w: World) -> World {
+    for (id, pos, size, auto) in [
+        ("Room", "[0,200,0]", "[900,900,900]", false),
+        ("Rest", "[0,200,201000]", "[400000,4000,400000]", true),
+    ] {
+        let rec = format!(
+            r#"{{"id":"{id}","name":"{id}","pos":{pos},"size":{size},"is_section":true,"section_auto":{auto}}}"#
+        );
+        w.add_brush(fio_json::parse(&rec).unwrap().as_object().unwrap().clone());
+    }
+    w
+}
+
+/// A section costs what is in it when it is switched, and nothing between:
+/// not what is of another, nor of none.
+#[test]
+fn a_section_costs_no_more_on_a_larger_map() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let switched = |s: &mut PlaySession, w: &mut World, cost: &AtomicU64| {
+        let room = w.lookup_id("Room");
+        let Some(fio_world::ObjectRef::Brush(room)) = room else {
+            panic!("no room");
+        };
+        let sections = s.sections().unwrap();
+        let members: Vec<usize> = sections.iter().map(|s| s.members().len()).collect();
+        println!("of each: {members:?}");
+        assert!(members[0] > 4, "{members:?}");
+        // (Nothing of a tick: counted by itself.)
+        tally::begin();
+        tally::stage("a section");
+        for on in [false, true] {
+            s.set_section(w, room, on);
+        }
+        let seen: u64 = tally::take().iter().map(|s| s.1.total()).sum();
+        cost.store(seen, Ordering::Relaxed);
+    };
+    let [small, large] = std::thread::scope(|s| {
+        [5, 10]
+            .map(|far| {
+                s.spawn(move || {
+                    let cost = AtomicU64::new(0);
+                    let w = sectioned(big_world(far));
+                    let seen = looked_at_after(w, |s, w| switched(s, w, &cost));
+                    (seen, cost.into_inner())
+                })
+            })
+            .map(|t| t.join().unwrap())
+    });
+    println!("off and on: {} and {}", small.1, large.1);
+    assert!(small.1 > 0);
+    assert!(large.1 <= small.1, "a switch looks at what it switches");
+    let found = growing("Big World in sections, at rest", 0, [small.0, large.0]);
+    let wrong: Vec<_> = found
+        .iter()
+        .filter(|f| {
+            let listed = STAYS.iter().find(|s| s.stage == f.stage);
+            listed.is_none_or(|s| f.total > s.most[f.map])
+        })
+        .map(|f| f.line.as_str())
+        .collect();
+    assert!(wrong.is_empty(), "these reach back:\n{}", wrong.join("\n"));
+}

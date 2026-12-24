@@ -19,6 +19,7 @@
 use fio_geometry::patch;
 use fio_json::Value;
 use fio_math::Vec3;
+use fio_world::fasthash::FastSet;
 use fio_world::spatial::cell_range;
 use fio_world::{Handle, World};
 use std::sync::Arc;
@@ -156,6 +157,9 @@ impl MeshProxy {
 pub struct MeshWorld {
     pub proxies: Vec<MeshProxy>,
     pub cell_size: f64,
+    /// The sources of those that are parked (`fio_sim::sections`): there for
+    /// no player and no shot. One yet to be filed may be among them.
+    pub away: FastSet<Handle>,
 }
 
 impl Default for MeshWorld {
@@ -163,6 +167,7 @@ impl Default for MeshWorld {
         MeshWorld {
             proxies: Vec::new(),
             cell_size: CELL_SIZE,
+            away: FastSet::default(),
         }
     }
 }
@@ -202,11 +207,25 @@ impl MeshWorld {
                 proxies.push(p);
             }
         }
-        MeshWorld { proxies, cell_size }
+        MeshWorld {
+            proxies,
+            cell_size,
+            ..MeshWorld::default()
+        }
     }
 
     pub fn is_empty(&self) -> bool {
         self.proxies.is_empty()
+    }
+
+    /// The proxies that are there: the parked ones are not.
+    pub fn there(&self) -> impl Iterator<Item = &MeshProxy> {
+        self.proxies.iter().filter(|p| self.is_there(p))
+    }
+
+    #[inline]
+    pub fn is_there(&self, p: &MeshProxy) -> bool {
+        self.away.is_empty() || !self.away.contains(&p.source)
     }
 
     /// File more proxies after those there are (the scenery models' meshes
@@ -229,7 +248,7 @@ impl MeshWorld {
         let start = out.len();
         for (i, p) in self.proxies.iter().enumerate() {
             let (cx0, cz0, cx1, cz1) = p.cells;
-            if cx0 <= max_x && cx1 >= min_x && cz0 <= max_z && cz1 >= min_z {
+            if cx0 <= max_x && cx1 >= min_x && cz0 <= max_z && cz1 >= min_z && self.is_there(p) {
                 out.push(i as u32);
             }
         }
@@ -290,6 +309,7 @@ mod tests {
         let w = MeshWorld {
             proxies: vec![mk(300.0, 10.0), mk(10.0, 300.0), mk(10.0, 10.0)],
             cell_size: 256.0,
+            ..MeshWorld::default()
         };
         let mut out = Vec::new();
         w.potential(
