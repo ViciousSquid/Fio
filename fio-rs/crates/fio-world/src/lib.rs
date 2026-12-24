@@ -11,6 +11,7 @@
 //! * [`kind`] — what a thing is, as a small number.
 //! * [`slots`] — stable handles over densely packed SoA rows.
 
+pub mod change_log;
 pub mod fasthash;
 pub mod ids;
 pub mod journal;
