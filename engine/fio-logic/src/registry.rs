@@ -426,6 +426,16 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("OnPlayerEnter", "Fired when the player comes under the volume", ""),
         ("OnPlayerLeave", "Fired when the player leaves the volume", ""),
      ]),
+    ("section",
+     &[
+        ("TurnOff", "Park and hide everything in this section (what another section that is on has too stays)", ""),
+        ("TurnOn", "Bring everything in this section back, as it was", ""),
+        ("Toggle", "Turn the section off if on, on if off", ""),
+     ],
+     &[
+        ("OnTurnedOn", "Fired when the section is turned on", ""),
+        ("OnTurnedOff", "Fired when the section is turned off", ""),
+     ]),
     ("door",
      &[
         ("Open", "Open the door", ""),

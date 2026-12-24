@@ -132,6 +132,8 @@ pub(crate) struct UiState {
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
+    /// Its Sections tab: which are hidden in the views.
+    pub sections: fio_app::sections::EditorSections,
     pub procedural: crate::procedural_ui::ProceduralWin,
     /// The newest undo step of a level the generator made, when it opened.
     pub generated: Option<u64>,
@@ -301,6 +303,7 @@ impl UiState {
             tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
+            sections: Default::default(),
             procedural: Default::default(),
             generated: None,
             surface: Default::default(),
@@ -1213,6 +1216,7 @@ impl App {
                     egui::FontId::proportional(13.0),
                 );
             }
+            self.section_names(&painter, rect);
             self.play_hud.edit_fps(&painter, below);
             self.draw_sysmon(ui, below);
         }
@@ -1361,6 +1365,31 @@ impl App {
             self.nav_menu(ui.ctx());
         } else if let Some(strip) = strip {
             self.view_strip(ui, strip);
+        }
+    }
+
+    /// Each section's name in the 3D view, over the middle of its box.
+    fn section_names(&self, painter: &egui::Painter, rect: Rect) {
+        for s in self.ui.sections.rows() {
+            let brush = fio_world::ObjectRef::Brush(s.brush);
+            if self.scene.filtered.contains(&brush) {
+                continue;
+            }
+            let Some(at) = self.project(rect, s.top.into()) else {
+                continue;
+            };
+            let name = match s.shown {
+                true => s.name.clone(),
+                false => format!("{} (hidden)", s.name),
+            };
+            let [r, g, b] = fio_app::brush_shapes::SECTION_COLOUR.map(|c| (c * 255.0) as u8);
+            painter.text(
+                at,
+                egui::Align2::CENTER_BOTTOM,
+                name,
+                egui::FontId::proportional(13.0),
+                egui::Color32::from_rgb(r, g, b),
+            );
         }
     }
 
@@ -1823,7 +1852,8 @@ impl App {
                 }
             };
             let brush_forward = t.brush.is_some() && !t.brush_physics;
-            let has_convert = t.brush.is_some() || (!t.gravity.is_empty() && !t.all_gravity) || t.any_plain || t.any_physics;
+            let volumes = !t.gravity.is_empty() && !t.all_gravity && !t.all_sections;
+            let has_convert = t.brush.is_some() || volumes || t.any_plain || t.any_physics;
             if has_convert {
                 ui.menu_button("Convert To:", |ui| {
                     crate::qt::menu(ui);
@@ -1845,12 +1875,18 @@ impl App {
                             );
                         }
                     }
-                    if !t.gravity.is_empty() && !t.all_gravity {
+                    if volumes {
                         conv(
                             ui,
                             "Gravity Volume",
                             Some(Command::ToggleGravityVolumes(t.gravity.clone())),
                             "Make the selected brushes gravity volumes: inside, the player, monsters and physics objects fall the way the volume says. Invisible and not solid in play; resize and nudge it like any brush.",
+                        );
+                        conv(
+                            ui,
+                            "Section",
+                            Some(Command::ToggleSections(t.gravity.clone())),
+                            "Make the selected brushes sections: everything a section touches can be hidden and switched off together, by a trigger or while no player is inside. Invisible and not solid in play; resize and nudge it like any brush.",
                         );
                     }
                     if t.any_plain {
@@ -1889,6 +1925,14 @@ impl App {
                     "Make the selected gravity volumes plain brushes again",
                 );
             }
+            if t.all_sections {
+                conv(
+                    ui,
+                    "Convert back to brush",
+                    Some(Command::ToggleSections(t.gravity.clone())),
+                    "Make the selected sections plain brushes again",
+                );
+            }
             if let Some(brush) = t.brush {
                 // The tool strip's Hollow.
                 let why = self.ed.hollow_refusal(brush, 0.0);
@@ -1900,7 +1944,7 @@ impl App {
                 }
                 conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
             }
-            if has_convert || t.brush.is_some() || t.all_gravity {
+            if has_convert || t.brush.is_some() || t.all_gravity || t.all_sections {
                 ui.separator();
             }
             if !t.on_object {

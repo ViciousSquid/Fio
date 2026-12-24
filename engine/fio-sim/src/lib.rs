@@ -72,6 +72,7 @@ pub mod ride_spin;
 pub mod runner;
 pub mod savegame;
 pub mod savegame_bodies;
+pub mod sections;
 pub mod session;
 pub use fio_format::sha256;
 pub mod pil_resize;

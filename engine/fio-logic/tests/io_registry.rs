@@ -50,6 +50,9 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "OnItemMissing"),
     ("playerstart", "OnKeyDown"),
     ("playerstart", "OnKeyUp"),
+    ("section", "TurnOff"),
+    ("section", "TurnOn"),
+    ("section", "Toggle"),
 ];
 
 fn rust_only(kind: &str, name: &str) -> bool {
@@ -102,7 +105,8 @@ fn every_types_inputs_and_outputs_are_pythons() {
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
     let theirs: BTreeSet<&str> = types.iter().map(|t| text(&list(t)[0])).collect();
-    assert_eq!(reg.types().collect::<BTreeSet<_>>(), theirs);
+    let ours: BTreeSet<&str> = reg.types().filter(|t| *t != "section").collect();
+    assert_eq!(ours, theirs, "but for the sections, which Rust alone has");
     for (from, to) in f.get("aliases").unwrap().as_object().unwrap().iter() {
         assert_eq!(io_type(from), text(to));
     }

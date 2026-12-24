@@ -114,7 +114,8 @@ pub fn face_maps(brush: &Map, size: TextureSize) -> Vec<FaceMap> {
 }
 
 fn could_be_wall(b: &Map) -> bool {
-    const NOT: [&str; 6] = ["is_trigger", "is_mover", "is_door", "is_physics", "is_gravity_volume", "hidden"];
+    const NOT: [&str; 7] =
+        ["is_trigger", "is_mover", "is_door", "is_physics", "is_gravity_volume", "is_section", "hidden"];
     !patch::is_curve(b)
         && b.get("operation").and_then(Value::as_str) != Some("subtract")
         && !NOT.iter().any(|k| py::truthy(b, k))

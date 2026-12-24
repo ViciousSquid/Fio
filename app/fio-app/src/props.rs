@@ -652,19 +652,21 @@ pub enum BrushTab {
     Door,
     Physics,
     Gravity,
+    Section,
     Shader,
     Appearance,
     Io,
 }
 
 impl BrushTab {
-    pub const ALL: [BrushTab; 9] = [
+    pub const ALL: [BrushTab; 10] = [
         BrushTab::General,
         BrushTab::Trigger,
         BrushTab::Mover,
         BrushTab::Door,
         BrushTab::Physics,
         BrushTab::Gravity,
+        BrushTab::Section,
         BrushTab::Shader,
         BrushTab::Appearance,
         BrushTab::Io,
@@ -677,6 +679,7 @@ impl BrushTab {
             BrushTab::Door => "Door",
             BrushTab::Physics => "Physics",
             BrushTab::Gravity => "Gravity",
+            BrushTab::Section => "Section",
             BrushTab::Shader => "Shader",
             BrushTab::Appearance => "Appearance",
             BrushTab::Io => "I/O",
@@ -705,7 +708,8 @@ pub fn shader_of(brush: &Map) -> String {
 
 /// Which tabs `populate_for_brush` shows (after `_sync_brush_kind_widgets`).
 pub fn brush_tabs(brush: &Map) -> Vec<BrushTab> {
-    let volume = kinds::is_gravity_volume(brush);
+    let section = kinds::is_section(brush);
+    let volume = section || kinds::is_gravity_volume(brush);
     let trigger_flag = truthy(brush, "is_trigger");
     let trigger = trigger_flag || kinds::is_clip(brush);
     let curve = fio_geometry::patch::is_curve(brush);
@@ -718,7 +722,8 @@ pub fn brush_tabs(brush: &Map) -> Vec<BrushTab> {
             BrushTab::Mover => truthy(brush, "is_mover"),
             BrushTab::Door => truthy(brush, "is_door"),
             BrushTab::Physics => kinds::is_physics(brush),
-            BrushTab::Gravity => volume,
+            BrushTab::Gravity => kinds::is_gravity_volume(brush),
+            BrushTab::Section => section,
             BrushTab::Shader => shader && !(trigger || volume) && !curve,
             BrushTab::Appearance => !(trigger || volume),
             BrushTab::Io => {
@@ -729,7 +734,7 @@ pub fn brush_tabs(brush: &Map) -> Vec<BrushTab> {
 }
 
 /// The General tab's behaviour boxes: key, label, tooltip.
-pub const BEHAVIOURS: [(&str, &str, &str); 6] = [
+pub const BEHAVIOURS: [(&str, &str, &str); 7] = [
     ("is_trigger", "Trigger", "Activates other objects"),
     ("is_mover", "Mover", "Moves back and forth"),
     ("is_door", "Door", "Opens when triggered"),
@@ -744,6 +749,11 @@ pub const BEHAVIOURS: [(&str, &str, &str); 6] = [
         "Changes gravity inside it in play",
     ),
     (
+        "is_section",
+        "Section",
+        "Everything it touches can be turned off and on together",
+    ),
+    (
         "is_light_volume",
         "Light volume",
         "Replaces this brush with a light that lights exactly its box",
@@ -756,6 +766,7 @@ fn kind_of_flag(key: &str) -> Kind<'static> {
         "is_mover" | "is_door" => Kind::Mover,
         "is_physics" => Kind::Physics,
         "is_gravity_volume" => Kind::Gravity,
+        "is_section" => Kind::Section,
         _ => Kind::LightVolume,
     }
 }
@@ -765,6 +776,7 @@ pub fn behaviour_on(brush: &Map, key: &str) -> bool {
     match key {
         "is_physics" => kinds::is_physics(brush),
         "is_gravity_volume" => kinds::is_gravity_volume(brush),
+        "is_section" => kinds::is_section(brush),
         "is_light_volume" => false,
         k => truthy(brush, k),
     }
@@ -776,10 +788,13 @@ pub fn behaviour_enabled(brush: &Map, key: &str) -> bool {
     behaviour_on(brush, key) || kinds::refusal(brush, kind_of_flag(key)).is_none()
 }
 
-/// Whether the shader combo is usable (not on a gravity volume, trigger,
+/// Whether the shader combo is usable (not on a gravity volume, section, trigger,
 /// clip or nodraw brush).
 pub fn shader_enabled(brush: &Map) -> bool {
-    !(kinds::is_gravity_volume(brush) || truthy(brush, "is_trigger") || kinds::is_clip(brush))
+    !(kinds::is_gravity_volume(brush)
+        || kinds::is_section(brush)
+        || truthy(brush, "is_trigger")
+        || kinds::is_clip(brush))
 }
 
 /// Ticking or unticking a behaviour box (`on_trigger_changed`,
@@ -788,7 +803,7 @@ pub fn set_behaviour(brush: &Map, key: &str, on: bool) -> Result<Map, String> {
     if on == behaviour_on(brush, key) {
         return Ok(brush.clone());
     }
-    if key == "is_gravity_volume" && truthy(brush, "lock") {
+    if matches!(key, "is_gravity_volume" | "is_section") && truthy(brush, "lock") {
         return Err("Cannot convert a locked brush".into());
     }
     if on {
@@ -834,6 +849,8 @@ pub fn set_behaviour(brush: &Map, key: &str, on: bool) -> Result<Map, String> {
         ("is_physics", false) => fio_physics::brush_body::unmake(&mut b),
         ("is_gravity_volume", true) => kinds::make_gravity_volume(&mut b),
         ("is_gravity_volume", false) => kinds::unmake_gravity_volume(&mut b),
+        ("is_section", true) => kinds::make_section(&mut b),
+        ("is_section", false) => kinds::unmake_section(&mut b),
         // The brush is replaced by an entity: `App::light_volume_from_brush`.
         _ => return Err("A light volume is not a brush".into()),
     }

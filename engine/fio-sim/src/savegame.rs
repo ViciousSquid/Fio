@@ -721,6 +721,9 @@ impl PlaySession {
             let all = self.players.iter().map(|p| Value::Array(down(p))).collect();
             out.insert("game_keys_down", Value::Array(all));
         }
+        if let Some(sections) = self.capture_sections(world) {
+            out.insert("sections", sections);
+        }
         // When each queued event is due, to the bit (`remaining` is a
         // difference, rounded, which can put one off by a tick).
         if !io.pending_events().is_empty() {
@@ -930,7 +933,10 @@ impl PlaySession {
         self.restore_runtime(world, &runtime, brush_ids.as_deref());
         self.restore_players(&players, &runtime);
         self.write_log.flush(world);
+        let sections = object(&runtime, RUST_KEY).and_then(|r| object(r, "sections"));
+        self.restore_sections(world, sections);
         self.settle_restored(world);
+        self.sections_switched(world);
         let game = object(&runtime, RUST_KEY).and_then(|r| r.get(crate::game_host::GAME_KEY));
         self.restore_game(world, game);
     }

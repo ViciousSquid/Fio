@@ -3543,3 +3543,11 @@ pipelines from outside Fio, and fails if a feature that is off costs any.
 **Radiosity** is a checkbox of Features in Advanced, kept as `[Renderer] radiosity`. Never touched, it follows the map's or the
 console's; set by hand it wins over the map's, its commands too, and the console's own word counts for the session. **Antialiasing** is a drop-down of Quality, the same key as the console's command. Whether the card can run Advanced is
 asked of `renderers::advanced_here`, which has the reason when it cannot.
+
+## Sections (2026-12-24)
+
+Parts of a map that are switched off and on as one (PARITY.md, "Sections"). `fio_sim::sections::Sections` holds each section's box and
+members; the World has a second reason to be parked beside the streaming's, in flags of its own, so neither undoes the other's, and a
+thing's tier is the streaming's again when it is back. Play and the editor use the same type. A switch looks at that section's members
+and at nothing else, a tick at the boxes of the automatic ones only, and a map without sections at none of it
+(`fio-sim/tests/no_reaching_back.rs`, `fio-sim/tests/sections.rs`, `fio-world/tests/park_reasons.rs`).

@@ -608,7 +608,7 @@ impl PlaySession {
         }
         let lo: [f64; 3] = std::array::from_fn(|k| from[k].min(end[k]));
         let hi: [f64; 3] = std::array::from_fn(|k| from[k].max(end[k]));
-        for proxy in &self.meshes.proxies {
+        for proxy in self.meshes.there() {
             let (l, h) = proxy.bounds;
             if (0..3).all(|k| l[k] <= hi[k] && h[k] >= lo[k]) {
                 let t = crate::combat::ray_mesh(&proxy.triangles, from, dir, best);

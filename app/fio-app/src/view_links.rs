@@ -24,7 +24,7 @@ use fio_world::{Handle, ObjectRef, World};
 /// What a link stands for; how it looks follows from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
-    /// An I/O connection of a trigger, mover, door, gravity volume or gate.
+    /// An I/O connection of a trigger, mover, door, gravity volume, section or gate.
     Logic,
     /// Any other I/O connection.
     Io,
@@ -133,7 +133,7 @@ fn brush_entry(rec: &Map, gen: u32, id: &str) -> Entry {
     let trigger = flag(rec, "is_trigger");
     if let Some(list) = rec.get("io_connections").and_then(Value::as_array) {
         let logic = trigger
-            || ["is_mover", "is_door", "is_gravity_volume"]
+            || ["is_mover", "is_door", "is_gravity_volume", "is_section"]
                 .iter()
                 .any(|k| flag(rec, k));
         io_wants(

@@ -1784,6 +1784,25 @@ pub const GRAVITY: &[Field] = &[
     },
 ];
 
+/// A section's own page.
+pub const SECTION: &[Field] = &[
+    Field::Check {
+        key: "section_on",
+        label: "On at start",
+        default: true,
+        invert: false,
+        tip: "Off, everything in it is hidden and switched off when Play starts, until its TurnOn (or Toggle) input turns it on.",
+    },
+    Field::Check {
+        key: "section_auto",
+        label: "Only while a player is inside",
+        default: false,
+        invert: false,
+        tip: "A player inside turns it on; with nobody inside it is off.",
+    },
+    Field::Hint("Everything the box touches belongs to it. Where sections overlap, a thing stays on while any of them is on."),
+];
+
 const fn slider(key: &'static str, label: &'static str, default: f64, tip: &'static str) -> Field {
     Field::Slider {
         key,
@@ -4369,6 +4388,7 @@ pub fn tab_fields(tab: crate::props::BrushTab, brush: &Map) -> Option<&'static [
         T::Door => DOOR,
         T::Physics => PHYSICS,
         T::Gravity => GRAVITY,
+        T::Section => SECTION,
         T::Appearance => APPEARANCE,
         T::Shader => match crate::props::shader_of(brush).as_str() {
             "Glass" => GLASS,

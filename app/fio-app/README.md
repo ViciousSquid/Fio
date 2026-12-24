@@ -197,6 +197,7 @@ most of the drawing steps.
 - `hierarchy_tree.rs`: its tree of groups and objects.
 - `hierarchy_tree_ui.rs`: draws the tree.
 - `hierarchy_ui.rs`: draws the menu, and does what is chosen.
+- `sections.rs`: which sections of the map the editor hides, and what its list says of each.
 - `visgroups_ui.rs`: the Visgroups & Cordon window.
 
 ### Property pages

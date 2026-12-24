@@ -91,7 +91,7 @@ pub fn prop_emits(props: &Map, material: bool) -> bool {
 fn glows(rec: &Map) -> Option<bool> {
     let on = |k: &str| rec.get(k).is_some_and(Value::truthy);
     let shader = rec.get("shader").and_then(Value::as_str);
-    if on("is_gravity_volume") {
+    if on("is_gravity_volume") || on("is_section") {
         None
     } else if fio_geometry::kinds::is_water_brush(rec) {
         Some(true)

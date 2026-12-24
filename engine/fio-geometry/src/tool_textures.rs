@@ -104,18 +104,30 @@ fn faces_of(brush: &Map) -> Vec<Value> {
     out
 }
 
+/// The texture every face of `brush` has for what it is: a gravity volume's,
+/// or a section's (Rust-only), which is drawn as a trigger is.
+fn volume_texture(brush: &Map) -> Option<&'static str> {
+    let on = |k: &str| brush.get(k).is_some_and(Value::truthy);
+    match (on("is_gravity_volume"), on("is_section")) {
+        (true, _) => Some(GRAVITY),
+        (_, true) => Some(TRIGGER),
+        _ => None,
+    }
+}
+
 /// `needs_migration(brush)`.
 pub fn needs_migration(brush: &Map) -> bool {
-    let gravity = brush.get("is_gravity_volume").is_some_and(Value::truthy);
     let faces = faces_of(brush);
-    if gravity && (faces.is_empty() || faces.iter().any(|v| v != &Value::Str(GRAVITY.into()))) {
-        return true;
+    if let Some(own) = volume_texture(brush) {
+        if faces.is_empty() || faces.iter().any(|v| v.as_str() != Some(own)) {
+            return true;
+        }
     }
     faces.iter().any(|v| &migrate_value(v) != v)
 }
 
 /// `migrate_brush(brush)`: rename the record's tool textures in place; a
-/// gravity volume's faces take [`GRAVITY`]. Returns whether anything changed.
+/// gravity volume's faces take [`GRAVITY`], a section's [`TRIGGER`]. Returns whether anything changed.
 pub fn migrate_brush(brush: &mut Map) -> bool {
     if !needs_migration(brush) {
         return false;
@@ -143,7 +155,7 @@ pub fn migrate_brush(brush: &mut Map) -> bool {
         let renamed: Map = stash.iter().map(|(k, v)| (k.clone(), migrate_value(v))).collect();
         brush.insert("plain_face_textures", Value::Object(renamed));
     }
-    if brush.get("is_gravity_volume").is_some_and(Value::truthy) {
+    if let Some(own) = volume_texture(brush) {
         let keys = faces::face_keys(brush);
         if !matches!(brush.get(crate::kinds::STASH_KEY), Some(Value::Object(_))) {
             let mut kept = Map::new();
@@ -156,7 +168,7 @@ pub fn migrate_brush(brush: &mut Map) -> bool {
             brush.insert(crate::kinds::STASH_KEY, Value::Object(kept));
         }
         for key in &keys {
-            faces::set_face_material(brush, key, &MaterialEdit::default().texture(GRAVITY));
+            faces::set_face_material(brush, key, &MaterialEdit::default().texture(own));
         }
     }
     true

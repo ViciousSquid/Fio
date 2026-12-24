@@ -738,7 +738,8 @@ impl Player {
             }
             None => {
                 if let Some(w) = ex.meshes {
-                    model_ids.extend(0..w.proxies.len() as u32);
+                    let there = (0u32..).zip(&w.proxies).filter(|(_, p)| w.is_there(p));
+                    model_ids.extend(there.map(|(i, _)| i));
                 }
                 let store = &scene.world.brushes;
                 (0..store.len())

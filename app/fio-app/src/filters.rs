@@ -7,7 +7,7 @@
 //! view, the 2D views and picking, without touching the map. Filters apply
 //! while editing only; Play shows the world as it is.
 //!
-//! Two filters are the native editor's own, not Python's:
+//! Three filters are the native editor's own, not Python's:
 //!
 //! * **Tool brushes** ([`group::TOOLS`]): would-be world brushes with clip,
 //!   trigger or GUI on any face, or nodraw on every face. A trigger, mover,
@@ -19,6 +19,9 @@
 //!   but nodraw faces then has nothing left to show and is hidden in every
 //!   view and from picking.
 //!
+//! * **Sections** ([`group::SECTIONS`]): the section boxes themselves. What
+//!   is in one is hidden by its switch ([`crate::sections`]).
+//!
 //! A group is derived once per object per edit (when its scene item is
 //! re-derived); a filter change only re-tests the cached groups against the
 //! mask, so nothing is re-solved.
@@ -28,14 +31,16 @@ use fio_json::{Map, Value};
 use fio_sim::entity_rows::{ClassFacts, ENT_EDITOR_MODEL, ENT_EFFECT, ENT_HAS_MODEL, ENT_LIGHT, ENT_MONSTER, ENT_PATH_NODE, ENT_PORTAL, ENT_PROP};
 
 /// `(key, menu label)` in menu order (`view_filters.FILTERS`, plus
-/// [`group::TOOLS`] and [`group::NODRAW`] after World brushes).
-pub const FILTERS: [(&str, &str); 20] = [
+/// [`group::TOOLS`] and [`group::NODRAW`] after World brushes, and
+/// [`group::SECTIONS`] after Gravity volumes).
+pub const FILTERS: [(&str, &str); 21] = [
     ("world", "World brushes"),
     ("tools", "Tool brushes"),
     ("nodraw", "Nodraw"),
     ("movers", "Movers & doors"),
     ("triggers", "Triggers"),
     ("gravity", "Gravity volumes"),
+    ("sections", "Sections"),
     ("water", "Water"),
     ("glass", "Glass"),
     ("fog", "Fog"),
@@ -65,20 +70,23 @@ pub mod group {
     pub const MOVERS: u8 = 3;
     pub const TRIGGERS: u8 = 4;
     pub const GRAVITY: u8 = 5;
-    pub const WATER: u8 = 6;
-    pub const GLASS: u8 = 7;
-    pub const FOG: u8 = 8;
-    pub const TERRAIN: u8 = 9;
-    pub const LIGHTS: u8 = 10;
-    pub const PATHNODES: u8 = 11;
-    pub const MONSTERS: u8 = 12;
-    pub const PROPS: u8 = 13;
-    pub const EFFECTS: u8 = 14;
-    pub const PORTALS: u8 = 15;
-    pub const LOGIC: u8 = 16;
-    pub const SOUNDS: u8 = 17;
-    pub const PLAYER: u8 = 18;
-    pub const ENTITIES: u8 = 19;
+    /// The native editor's own: the section boxes themselves, not what is in
+    /// them (the Sections tab hides that).
+    pub const SECTIONS: u8 = 6;
+    pub const WATER: u8 = 7;
+    pub const GLASS: u8 = 8;
+    pub const FOG: u8 = 9;
+    pub const TERRAIN: u8 = 10;
+    pub const LIGHTS: u8 = 11;
+    pub const PATHNODES: u8 = 12;
+    pub const MONSTERS: u8 = 13;
+    pub const PROPS: u8 = 14;
+    pub const EFFECTS: u8 = 15;
+    pub const PORTALS: u8 = 16;
+    pub const LOGIC: u8 = 17;
+    pub const SOUNDS: u8 = 18;
+    pub const PLAYER: u8 = 19;
+    pub const ENTITIES: u8 = 20;
 }
 
 /// The index of filter `key`.
@@ -104,6 +112,9 @@ fn truthy(rec: &Map, key: &str) -> bool {
 /// `brush_group(_brush_class_bits(brush))`.
 pub fn brush_group(rec: &Map) -> u8 {
     use group::*;
+    if fio_geometry::kinds::is_section(rec) {
+        return SECTIONS;
+    }
     let shader = rec.get("shader").and_then(Value::as_str);
     // The class-bits elif chain: one of these at most.
     let (mut gravity, mut trigger, mut water, mut fog, mut glass) = (false, false, false, false, false);
@@ -523,6 +534,7 @@ mod tests {
         let g = |v: &str| brush_group(&rec(v));
         assert_eq!(g(r#"{}"#), WORLD);
         assert_eq!(g(r#"{"is_gravity_volume": true, "is_mover": true}"#), GRAVITY);
+        assert_eq!(g(r#"{"is_section": true, "textures": {"top": "tools/trigger.jpg"}}"#), SECTIONS);
         assert_eq!(g(r#"{"is_trigger": true, "is_mover": true}"#), TRIGGERS);
         // Water wins the elif chain, so a watery trigger is water...
         assert_eq!(g(r#"{"is_water": true, "is_trigger": true}"#), WATER);

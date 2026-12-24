@@ -348,3 +348,36 @@ fn tool_opacity_from_settings() {
         assert!((tt::opacity(text) - want).abs() < 1e-12, "{text:?}");
     }
 }
+
+#[test]
+fn a_section_is_a_box_and_nothing_else() {
+    let mut s = b(&[
+        ("shader", "Glass".into()),
+        ("colour", Value::Array(vec![1.into(), 0.into(), 0.into()])),
+        ("textures", tex(&[("top", "water_a.png"), ("north", "bricks.png")])),
+    ]);
+    kinds::make_section(&mut s);
+    assert!(kinds::is_section(&s) && kinds::section_on(&s) && !kinds::section_auto(&s));
+    assert!(!s.contains_key("shader") && !s.contains_key("colour"));
+    for (k, val) in kinds::section_defaults() {
+        assert_eq!(s.get(k), Some(&val));
+    }
+    for k in [Kind::Trigger, Kind::Mover, Kind::Gravity, Kind::Shader(Some("Fog")), Kind::Colour] {
+        assert!(kinds::refusal(&s, k).is_some());
+    }
+    assert_eq!(kinds::refusal(&b(&[]), Kind::Section), None);
+    for p in [("is_trigger", Value::Bool(true)), ("is_mover", true.into()), ("is_physics", true.into()), ("is_gravity_volume", true.into()), ("shader", "Water".into())] {
+        assert_eq!(kinds::refusal(&b(&[p]), Kind::Section), Some(kinds::NOT_SECTION));
+    }
+    let before = s.clone();
+    assert!(kinds::sanitise(&mut s).is_empty());
+    assert_eq!(s, before);
+    // One from a map that says it is more is a section alone.
+    s.insert("is_trigger", Value::Bool(true));
+    s.insert("is_gravity_volume", Value::Bool(true));
+    assert!(!kinds::sanitise(&mut s).is_empty());
+    assert!(kinds::is_section(&s) && !s.contains_key("is_trigger") && !s.contains_key("is_gravity_volume"));
+    kinds::unmake_section(&mut s);
+    assert!(!kinds::is_section(&s) && !s.contains_key(kinds::SECTION_ON) && !s.contains_key(kinds::SECTION_AUTO));
+    assert_eq!(s.get("textures").unwrap().get("north"), Some(&Value::Str("bricks.png".into())));
+}

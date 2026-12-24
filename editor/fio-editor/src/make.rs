@@ -1,6 +1,6 @@
 //! What a 2D view's right-click makes of brushes and the ground under the
-//! cursor: a light volume or gravity volumes of brushes, a linked pair of
-//! portals; what a box drawn round things selects; and the wheel over a
+//! cursor: a light volume, gravity volumes or sections of brushes, a linked
+//! pair of portals; what a box drawn round things selects; and the wheel over a
 //! light (`View2D.contextMenuEvent`, `wheelEvent`). Each is one undo step.
 
 use fio_geometry::brush::Solve;
@@ -17,6 +17,35 @@ use crate::{placement, Editor, ViewKind};
 /// one light is one step.
 const RUN_RADIUS: u64 = 0x4c52_0000_0000_0000;
 const RUN_INTENSITY: u64 = 0x4c49_0000_0000_0000;
+
+/// A kind of volume brushes are made, and made plain again.
+struct Volume {
+    kind: Kind<'static>,
+    is: fn(&Map) -> bool,
+    unmake: fn(&mut Map),
+    /// The undo step's.
+    label: &'static str,
+    word: &'static str,
+    words: &'static str,
+}
+
+const GRAVITY: Volume = Volume {
+    kind: Kind::Gravity,
+    is: kinds::is_gravity_volume,
+    unmake: kinds::unmake_gravity_volume,
+    label: "Convert To Gravity Volume",
+    word: "gravity volume",
+    words: "gravity volumes",
+};
+
+const SECTION: Volume = Volume {
+    kind: Kind::Section,
+    is: kinds::is_section,
+    unmake: kinds::unmake_section,
+    label: "Convert To Section",
+    word: "section",
+    words: "sections",
+};
 
 impl Editor {
     /// `create_light_volume_from_brush(brush)`: the brush replaced by a
@@ -59,17 +88,53 @@ impl Editor {
     /// `set_brush_gravity_volume(brushes)`: the brushes made gravity
     /// volumes, or plain again when every one is one already.
     pub fn toggle_gravity_volumes(&mut self, brushes: &[Handle]) -> Result<String, String> {
+        let make = |ed: &mut Editor, h: Handle| {
+            ed.edit_brush(h, kinds::make_gravity_volume);
+        };
+        self.toggle_volumes(brushes, &GRAVITY, make)
+    }
+
+    /// The brushes made sections, each with a name of its own if it had
+    /// none, or plain again when every one is a section already.
+    pub fn toggle_sections(&mut self, brushes: &[Handle]) -> Result<String, String> {
+        let make = |ed: &mut Editor, h: Handle| {
+            let named = |r: &Map| r.get("name").is_some_and(Value::truthy);
+            let name = match ed.world.brushes.record(h).is_some_and(named) {
+                true => None,
+                false => Some(ed.free_section_name()),
+            };
+            ed.edit_brush(h, |rec| {
+                kinds::make_section(rec);
+                if let Some(name) = name {
+                    rec.insert("name", Value::Str(name));
+                }
+            });
+        };
+        self.toggle_volumes(brushes, &SECTION, make)
+    }
+
+    /// "Section 1", or the first number after it no object is called by.
+    pub fn free_section_name(&self) -> String {
+        (1..)
+            .map(|n| format!("Section {n}"))
+            .find(|n| !self.name_taken(n))
+            .unwrap()
+    }
+
+    /// The brushes made the volume `v` names by `make`, or plain again when
+    /// every one is one already: one undo step.
+    fn toggle_volumes(
+        &mut self,
+        brushes: &[Handle],
+        v: &Volume,
+        mut to_volume: impl FnMut(&mut Editor, Handle),
+    ) -> Result<String, String> {
         let live: Vec<Handle> = brushes
             .iter()
             .copied()
             .filter(|&h| self.world.brushes.row(h).is_some())
             .collect();
-        let is = |ed: &Editor, h: Handle| {
-            ed.world
-                .brushes
-                .record(h)
-                .is_some_and(kinds::is_gravity_volume)
-        };
+        let is = |ed: &Editor, h: Handle| ed.world.brushes.record(h).is_some_and(v.is);
         let make = !live.iter().all(|&h| is(self, h));
         let targets: Vec<Handle> = live
             .iter()
@@ -88,34 +153,33 @@ impl Editor {
                     .world
                     .brushes
                     .record(h)
-                    .and_then(|r| kinds::refusal(r, Kind::Gravity))
+                    .and_then(|r| kinds::refusal(r, v.kind))
                 {
                     return Err(why.into());
                 }
             }
         }
         self.begin(if make {
-            "Convert To Gravity Volume"
+            v.label
         } else {
             "Convert back to brush"
         });
         for &h in &targets {
-            self.edit_brush(
-                h,
-                if make {
-                    kinds::make_gravity_volume
-                } else {
-                    kinds::unmake_gravity_volume
-                },
-            );
+            if make {
+                to_volume(self, h);
+            } else {
+                self.edit_brush(h, v.unmake);
+            }
         }
         self.set_selection(live.into_iter().map(ObjectRef::Brush));
         self.commit();
+        let Volume { word, words, .. } = v;
+        let capital = word[..1].to_uppercase() + &word[1..];
         Ok(match (make, targets.len()) {
-            (true, 1) => "Brush made a gravity volume".into(),
-            (true, n) => format!("{n} brushes made gravity volumes"),
-            (false, 1) => "Gravity volume made a plain brush again".into(),
-            (false, n) => format!("{n} gravity volumes made plain brushes again"),
+            (true, 1) => format!("Brush made a {word}"),
+            (true, n) => format!("{n} brushes made {words}"),
+            (false, 1) => format!("{capital} made a plain brush again"),
+            (false, n) => format!("{n} {words} made plain brushes again"),
         })
     }
 

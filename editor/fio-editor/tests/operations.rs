@@ -509,3 +509,46 @@ fn a_move_carries_the_group_mates() {
     assert!(ed.nudge(ViewKind::Top, Arrow::Right, false));
     assert!(x(&ed, 0) > 0.0 && x(&ed, 1) > 100.0 && x(&ed, 2) == 200.0 && x(&ed, 3) == 300.0);
 }
+
+/// A box brush made a section and plain again, each one undo step; a floor's
+/// size of box does not take the clicks meant for what is in it.
+#[test]
+fn a_section_is_made_unmade_and_undone() {
+    use fio_editor::Command;
+    let mut ed = base();
+    let wall = ed.world.brushes.handle(0);
+    let h = ed
+        .draw_box(ViewKind::Top, [-256.0, -256.0], [256.0, 256.0])
+        .unwrap();
+    let plain = level(&ed);
+    ed.apply(&Command::ToggleSections(vec![h]));
+    let made = level(&ed);
+    let rec = ed.world.brushes.record(h).unwrap();
+    assert!(fio_geometry::kinds::is_section(rec));
+    assert_eq!(rec.get("name").and_then(Value::as_str), Some("Section 1"));
+    assert_eq!(ed.world.brushes.sections(), 1);
+    assert!(ed.undo());
+    assert_eq!(
+        (level(&ed), ed.world.brushes.sections()),
+        (plain.clone(), 0)
+    );
+    assert!(ed.redo());
+    assert_eq!((level(&ed), ed.world.brushes.sections()), (made, 1));
+
+    let (o, d) = (
+        fio_math::DVec3::new(0.0, 1000.0, 0.0),
+        fio_math::DVec3::new(0.0, -1.0, 0.0),
+    );
+    // (Beside the lamp, which stands over the wall.)
+    let o = o + fio_math::DVec3::new(30.0, 0.0, 30.0);
+    assert_eq!(ed.along(o, d).map(|x| x.0), Some(ObjectRef::Brush(wall)));
+    let beside = o + fio_math::DVec3::new(100.0, 0.0, 0.0);
+    assert_eq!(ed.along(beside, d).map(|x| x.0), Some(ObjectRef::Brush(h)));
+
+    ed.apply(&Command::ToggleSections(vec![h]));
+    let rec = ed.world.brushes.record(h).unwrap();
+    assert!(!fio_geometry::kinds::is_section(rec));
+    assert_eq!(ed.world.brushes.sections(), 0);
+    assert!(ed.undo());
+    assert_eq!(ed.world.brushes.sections(), 1);
+}

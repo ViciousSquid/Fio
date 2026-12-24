@@ -209,6 +209,8 @@ pub struct GameState {
     pub portal_relink: bool,
     /// Gravity volumes' live state (`logic.gravity_runtime`).
     pub gravity: fio_physics::GravityVolumes,
+    /// The map's sections, and which are on; `None`: it has none.
+    pub sections: Option<crate::sections::Sections>,
     /// `game_state.sound_queue`: the sounds asked for, in order, until the
     /// application takes them (`PlaySession::take_sounds`).
     pub sounds: Vec<crate::sounds::SoundRequest>,
@@ -1005,6 +1007,10 @@ impl<'a> IoHost for Host<'a> {
             }
             ("gravity", input) => {
                 self.gravity_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            ("section", input) => {
+                self.section_input(io, target, input);
                 Ok(())
             }
             ("logic_spawner", input) => {

@@ -208,6 +208,7 @@ impl PlaySession {
     /// (a script, the console), a cutscene's camera, and the players again
     /// when it is over, have what is round them live.
     pub(crate) fn stream_moved(&mut self, world: &mut World) {
+        self.follow_sections(world);
         let (at, n) = self.streamed_places();
         let at = &at[..n];
         let Some(streaming) = self.streaming.as_mut() else {
@@ -231,6 +232,7 @@ impl PlaySession {
     /// After something that can put a player elsewhere (a portal, a game's
     /// own code): the place is live before anything meets it, and drawn.
     pub(crate) fn stream_put(&mut self, world: &mut World) {
+        self.follow_sections(world);
         let (at, n) = self.streamed_places();
         let crossed = |s: &Streaming| s.cells.crossed(&at[..n]);
         if self.streaming.as_ref().is_some_and(crossed) {

@@ -609,6 +609,8 @@ impl App {
             let flag = |k: &str| b.get(k).is_some_and(Value::truthy);
             let typ = if flag("is_gravity_volume") {
                 "Gravity Volume"
+            } else if flag("is_section") {
+                "Section"
             } else if flag("is_trigger") {
                 "Trigger"
             } else if flag("is_mover") {

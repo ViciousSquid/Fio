@@ -982,6 +982,8 @@ impl App {
             self.rest_for_play();
             // Play streams the world itself, from all of it.
             self.editor_stream.stop(&mut self.ed.world);
+            // (And switches the sections itself.)
+            self.ui.sections.stop(&mut self.ed.world);
             self.session = PlaySession::start_with_stores(
                 &mut self.ed.world,
                 &self.root,
@@ -1110,6 +1112,9 @@ impl App {
                 &fio_geometry::GeoCache::new(),
                 self.cam.pos.map(f64::from),
             );
+            let sections = &mut self.ui.sections;
+            sections.frame(&mut self.ed.world, self.ed.revision);
+            sections.refresh(&self.ed.world);
         }
         let stage = fio_prof::tally::within("settings and filters");
         self.scene.set_editing(!self.playing());

@@ -146,6 +146,7 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
             "setblendtime",
         ],
     ),
+    ("section", &["turnon", "turnoff", "toggle"]),
     (
         "speaker",
         &["playsound", "stopsound", "toggle", "setvolume"],

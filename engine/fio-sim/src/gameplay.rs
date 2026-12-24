@@ -356,6 +356,14 @@ impl Gameplay {
         host.flush();
     }
 
+    /// Switch the section `h`, and fire what that sets off.
+    pub(crate) fn set_section(&mut self, parts: Parts<'_>, h: Handle, on: bool) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
+        host.set_section(io, h, on);
+        host.flush();
+    }
+
     /// Carry on with a chain of connections an explosions input held up
     /// (`IoManager::interrupt`).
     pub fn replay(&mut self, parts: Parts<'_>, rest: fio_logic::manager::Deferred) {

@@ -1,6 +1,6 @@
 //! The brushes drawn as volumes and as lines (`fio_app::brush_shapes`).
 //!
-//! [`Tools`]: the trigger and gravity volumes, see-through, while editing
+//! [`Tools`]: the trigger, gravity and section volumes, see-through, while editing
 //! (`draw_lit_brushes_optimized(is_transparent_pass=True)`: lit in their
 //! own colours at `[Display] ToolOpacity`, before the water) and the clip
 //! brushes over the finished scene (`draw_clip_faces`: the clip texture on
@@ -14,7 +14,9 @@
 //! view's filters changed.
 
 use crate::multisample::Sampled;
-use fio_app::brush_shapes::{clip_uv, Display, Kind, GRAVITY_COLOUR, TRIGGER_COLOUR};
+use fio_app::brush_shapes::{
+    clip_uv, Display, Kind, GRAVITY_COLOUR, SECTION_COLOUR, TRIGGER_COLOUR,
+};
 use fio_app::drawn::{self, Draw as _};
 use fio_world::ObjectRef;
 
@@ -160,7 +162,7 @@ pub struct Tools {
     clips: Verts,
     /// The clip brushes' boxes: whether the eye is in one.
     boxes: Vec<([f32; 3], [f32; 3])>,
-    /// How many trigger and gravity brushes there are.
+    /// How many trigger, gravity and section brushes there are.
     others: usize,
     /// The clip texture's id and the opacity (group 3).
     own: wgpu::Buffer,
@@ -275,6 +277,7 @@ impl ScenePass for Tools {
                 };
                 let colour = match r.kind {
                     Kind::Gravity => GRAVITY_COLOUR,
+                    Kind::Section => SECTION_COLOUR,
                     _ => TRIGGER_COLOUR,
                 };
                 if r.kind == Kind::Clip {

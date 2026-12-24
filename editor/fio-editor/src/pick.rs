@@ -505,7 +505,8 @@ fn thing_hit_2d(
 }
 
 /// [`pick_ray`] with a bounds broad phase: a brush whose cached bounds the
-/// ray misses cannot be entered, so its shape is not solved. Same result.
+/// ray misses cannot be entered, so its shape is not solved. Same result, but
+/// for a section, which gives way to anything else.
 /// `skip` leaves objects out of the search itself (the view filters), so
 /// an object behind a filtered one is still found.
 pub fn pick_ray_indexed(
@@ -517,11 +518,33 @@ pub fn pick_ray_indexed(
 ) -> Option<(ObjectRef, f64)> {
     let mut best: Option<(ObjectRef, f64)> = None;
     ray_hits(world, idx, o, d, None, skip, |obj, t| {
-        if best.is_none_or(|(_, bt)| t < bt) {
+        if best.is_none_or(|b| goes_first(world, (obj, t), b)) {
             best = Some((obj, t));
         }
     });
     best
+}
+
+/// Whether `o` is a section's box: it lies round a part of the map, so a
+/// click means what is in it, and the box only where there is nothing else.
+fn is_section(world: &World, o: ObjectRef) -> bool {
+    use fio_world::store::brush_flags::SECTION;
+    let b = &world.brushes;
+    match o {
+        ObjectRef::Brush(h) if b.sections() > 0 => {
+            b.row(h).is_some_and(|r| b.flags[r] & SECTION != 0)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a click takes the hit `a` rather than `b`: the nearer, a
+/// section's box after all the rest.
+pub fn goes_first(world: &World, a: (ObjectRef, f64), b: (ObjectRef, f64)) -> bool {
+    match (is_section(world, a.0), is_section(world, b.0)) {
+        (x, y) if x != y => y,
+        _ => a.1 < b.1,
+    }
 }
 
 /// Everything a click in the 3D view goes through, nearest first, then the
@@ -538,6 +561,8 @@ pub fn drill_ray(
     let mut hits = Vec::new();
     let around = ray_hits(world, idx, o, d, eye, skip, |obj, t| hits.push((t, obj)));
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // (Stable: the nearest first still.)
+    hits.sort_by_key(|h| is_section(world, h.1));
     hits.into_iter().map(|(_, o)| o).chain(around).collect()
 }
 
@@ -607,7 +632,8 @@ fn holds(rec: &fio_json::Map, p: DVec3) -> bool {
     })
 }
 
-/// [`candidates_2d`] through the bounds index (same candidates, same order).
+/// [`candidates_2d`] through the bounds index (same candidates, same order,
+/// but for the sections, which come last).
 pub fn candidates_2d_indexed(
     world: &World,
     shapes: &Shapes,
@@ -641,6 +667,7 @@ pub fn candidates_2d_indexed(
             out.push(ObjectRef::Brush(h));
         }
     }
+    out.sort_by_key(|&o| is_section(world, o));
     out
 }
 

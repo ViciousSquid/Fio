@@ -293,6 +293,7 @@ fn has_surface(world: &World, r: usize) -> bool {
         || py::truthy(rec, "is_trigger")
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
+        || kinds::is_section(rec)
         || faces::is_clip(rec)
         || rec.get("shader").and_then(Value::as_str) == Some("Glass"))
 }

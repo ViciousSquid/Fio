@@ -310,6 +310,40 @@ impl Host<'_> {
         }
     }
 
+    /// A section's inputs: it is switched at once, and says so when that was
+    /// a change. (What that brings back or parks reaches the grid and the
+    /// bodies when the phase is over: `PlaySession::run_requests`.)
+    pub(crate) fn section_input(&mut self, io: &mut IoManager, target: EntityRef, input: &str) {
+        let Some(h) = self.index.brush_handle(target) else {
+            return;
+        };
+        let was = self.state.sections.as_ref().and_then(|s| s.is_on(h));
+        let on = match input {
+            "turnon" => true,
+            "turnoff" => false,
+            "toggle" => was == Some(false),
+            _ => {
+                self.state.unported_inputs += 1;
+                return;
+            }
+        };
+        self.set_section(io, h, on);
+    }
+
+    /// Switch the section `h`, and fire what that sets off.
+    pub(crate) fn set_section(&mut self, io: &mut IoManager, h: Handle, on: bool) {
+        let sections = self.state.sections.as_mut();
+        if !sections.is_some_and(|s| s.set(self.world, h, on)) {
+            return;
+        }
+        let output = match on {
+            true => "OnTurnedOn",
+            false => "OnTurnedOff",
+        };
+        let e = self.brush_ref(h);
+        io.fire_output(self, e, output, None, None);
+    }
+
     /// The primary player went out of `left` and into `entered` this tick
     /// (`player_gravity`'s OnPlayerLeave, then OnPlayerEnter).
     pub(crate) fn gravity_player_outputs(
