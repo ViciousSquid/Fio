@@ -638,6 +638,61 @@ pub fn icon_of(props: &Map) -> Option<usize> {
     (WEAPON_ICONS[index].1 == sprite).then_some(index)
 }
 
+/// `_flag(properties.get('collect_lit'), True)`.
+fn lit_flag(v: Option<&Value>) -> bool {
+    match v {
+        None => true,
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
+pub fn is_lit_pickup(props: &Map) -> bool {
+    props.get("collect_enabled").is_some_and(Value::truthy)
+        && props
+            .get("render_mode")
+            .is_some_and(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
+        && lit_flag(props.get("collect_lit"))
+}
+
+/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
+pub fn spin_phase(id: &str) -> f32 {
+    let crc = fio_format::crc32::crc32(id.as_bytes());
+    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
+}
+
+/// A Prop row's pickup columns (`_resolve_pickup`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickupRow {
+    /// `pickup_icon`.
+    pub icon: Option<u8>,
+    pub lit: bool,
+    pub phase: f32,
+}
+
+impl PickupRow {
+    /// Of a Prop's properties: `None` when it has no icon and is not lit.
+    pub fn of(props: &Map) -> Option<PickupRow> {
+        let icon = icon_of(props).map(|i| i as u8);
+        let lit = is_lit_pickup(props);
+        (icon.is_some() || lit).then(|| {
+            let id = match props.get("id") {
+                Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
+                _ => String::new(),
+            };
+            PickupRow {
+                icon,
+                lit,
+                phase: spin_phase(&id),
+            }
+        })
+    }
+}
+
 /// `sprite_size(thing)`, then an Effect's `(width, height)` over it
 /// (`_resolve_row`), as the `float32` pair stored.
 pub fn sprite_size(class: &ClassFacts, bits: u16, props: &Map) -> [f32; 2] {
