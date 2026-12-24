@@ -61,6 +61,8 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
+| `fio_sim::watch::Watch` | which stages have a row for a thing, and which things were written | a word a slot, a list a stage | the stages of the tick | new: "The stages between the player and the physics" |
+| `fio_sim::movers::MoverTable`, `fio_logic::timing`, `fio_logic::manager`'s queue | movers and doors; timers; delayed inputs | rows, and the list of those awake or a heap of times | the tick | keep; what is idle is not gone over |
 | `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
@@ -294,6 +296,89 @@ It would turn a return from *all that are parked* into *those that return*. It
 is **not built**, because after the batched repack the stash does not show in
 the ticks that matter. It is the thing to build if a map parks many thousands
 of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
+
+## The stages between the player and the physics
+
+Movers and doors, timers and delayed inputs, what is carried, lights, sounds,
+Effects and explosives, cutscenes, the camera (2026-12-24). Each has a table of
+what is awake, written when something changes; `fio-sim/tests/idle.rs` counts
+what a second of Play looks at, with one and with 120 of everything idle, and
+wants the same number. (`looked` in each table is that count.)
+
+**How a stage hears of a change.** `fio_sim::watch::Watch` reads the thing
+journal once for all of them. It has a word for each thing's slot, saying which
+stages have a row for it, and leaves each stage the things of its own that
+were written, moved, came or went. It is the only reader; a stage whose list is
+empty is done. The mover table tells who goes with a mover that it moved
+(`MoverTable::take_stirred`). Debug builds compare the timers', the Effects',
+the explosives', the door sounds', the picture lights' and the on-screen GUIs'
+tables with the records.
+
+| Stage | Went over, each tick | Goes over now |
+|---|---|---|
+| Delayed inputs (`IoManager::update`) | every one waiting, copied | those due (`fio_logic::due`) |
+| Logic timers | every timer's record, by name | those that run |
+| Door sounds | every door | those whose state was written |
+| The use key's doors, level changers | every one, a player | those in the player's cell (`fio_sim::reach`) |
+| Doors and movers | those open or started | the same, less those a tick leaves as they were |
+| Path followers, the path camera | a PathNode by name, its record | the node as kept, until a PathNode is written |
+| Groups; parented lights and decals | every leader, light and decal | those whose mover moved, or that were moved |
+| Carried and turning models' collision | every one, twice, with a search for its Rotate | those that moved or turned |
+| Rotate | every motion | those a step still changes |
+| Lights on paths | every one | those under way |
+| Lights by a picture | every one | those whose next frame is due |
+| The sky's lights | every one, four times a second | none while the clock stands |
+| Effects, explosive Props | every thing, when any came or went | those that came, went or were written |
+| A cutscene's tracks and fights | every key and fight | the two keys about the moment; the fights on |
+| Third-person aim (a frame) | every thing, by its kind | the monsters |
+| Looping sounds (a frame) | every one | those heard in the listeners' cells, when one moves |
+
+Measured on made maps with 2,000 idle objects of one kind (`fio-diff`'s
+`idle_stages`, release, a cloud container of 4 cores, the median of three runs
+of 400 ticks, old and new in turn; microseconds a tick, an empty map 1.3 to
+1.7):
+
+| 2,000 of | Before | After |
+|---|---|---|
+| delayed inputs waiting | 588 | 2.8 |
+| models that could turn | 2,460 | 4.8 |
+| lights lit by a still picture | 1,185 | 1.7 |
+| timers that are off | 12.4 | 2.9 |
+| lights on paths, stopped | 5.7 | 1.7 |
+| Effects, one thing made a tick | 2,601 | 255 |
+| explosive Props, one thing made a tick | 243 | 207 |
+
+This container's times vary by up to twice. Shut doors (1.0 ms) and movers at
+rest (1.7 ms with lights on them, 4.0 ms with brushes) cost what they did to
+within that, for a loop that is not of these stages: `Player::canonical`, below.
+Counted instead, in instructions, by callgrind (300 of each kind, 460 ticks,
+million): the timers and delayed inputs 440 to 7.3, the picture lights 527 to
+2.9, the models' collision 223 to none, the Effects 162 to 0.7, the parented
+and travelling lights and Rotate 72 to 3.6, movers, doors and groups 55 to 9.2,
+the explosives 30 to 3.0; `Watch::sync` is new, at 17. All of it 3,053 to 1,587,
+of which `canonical` is 881 in both. On the shipped maps the difference is
+within the noise: they have few of anything idle.
+
+**Loops that remain.** The costs are over 4,000 of what each goes over, unless
+it says otherwise (`idle.rs`, `what_is_left_costs`; the same container, the
+middle of three runs).
+
+| Loop | Goes over | Cost | Why it is still there |
+|---|---|---|---|
+| `Player::canonical` (`fio-physics/player.rs`) | every mover and door, each against all before it, a player a tick | 1,000 us for 2,000 shut doors | It makes the player's list of what moves. The physics' to mend, as are `gravity_frame.rs`'s and the grid's walk over all movers when one moves |
+| `Portals::rebuild_links` (`portals.rs`) | every thing, when one comes or goes | 236 million instructions in 920 ticks over 300 things: the most of what a tick with a thing made in it still costs | The portals' branch |
+| `GravityVolumes::update` (`fio-physics`) | every gravity volume, a tick | 0.3 us for 256 | Its blends want a list of those that run. The physics' |
+| `OnScreen::read` | the revision of each on-screen GUI's carrier, a tick and a frame a player | 1.2 us a tick for 64 | Which carriers were written is `gui_runtime.rs`'s to keep; no record is opened |
+| `Explosions::blast` | every monster; every explosive Prop | 174 us; 333 us | In a blast, not a tick. Wants the monsters and the Props' boxes by cell, which their own tables are to have |
+| `Explosions::listen_for_impacts` | every explosive Prop | not measured apart | When a body is made or taken away: `PropPhysics` does not say which |
+| `Host::count`, `find`; `nearest:<kind>` | every thing's kind or place | 18, 139; 8 us | When a game or a wire asks. They want the World's lists by kind |
+| `PlaySession::first_met` (a game's ray) | every monster's place, every model's box | 21 us for the monsters | When a game asks. As the blast's |
+| `dolly_zoom::cast` | every brush's record | 356 us | As a player steps into a dolly trigger. It counts still, solid brushes by their authored box; the grid files movers and models as well, and has no ray with that rule yet |
+| `IoManager::cancel_pending` | the inputs waiting | 18 us | When a LogicRelay is told `CancelPending`. An index by sender would be written for every delayed input to serve it |
+
+What a tick does go over because each row changes in it: doors opening, open
+(their time runs) and closing, movers under way, timers that run, light fades,
+burning barrels, motions that turn, the actors of a cutscene that plays.
 
 ## Left, in the order they look worth doing
 
