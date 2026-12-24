@@ -31,6 +31,7 @@ use super::{Build, ScenePass, Stage, Sync, View};
 use std::sync::OnceLock;
 
 use fio_app::brush_shapes::Display;
+use fio_app::cells::{cell_of, Cells};
 use fio_app::models::{GpuMaterial, ModelInstance, Run, EDITOR, FADING};
 
 pub struct Models {
@@ -49,10 +50,12 @@ pub struct Models {
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
-    /// Each mesh's sphere ([`ball_of`]) and each instance's matrix: what is
-    /// within the view distance ([`near_runs`]).
+    /// Each mesh's sphere ([`ball_of`]); the instances by where theirs are
+    /// in the world; and by run, those within the view distance of the view
+    /// that is drawn now.
     balls: Vec<[f32; 4]>,
-    places: Vec<[[f32; 4]; 4]>,
+    placed: Placed,
+    near: Vec<Vec<std::ops::Range<u32>>>,
     /// `Models::monsters`.
     monsters: Vec<bool>,
     /// The runs as last taken (a copy: the pass draws from it).
@@ -244,7 +247,8 @@ impl Models {
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
             balls: Vec::new(),
-            places: Vec::new(),
+            placed: Placed::default(),
+            near: Vec::new(),
             monsters: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
@@ -264,8 +268,6 @@ impl Models {
         clear: bool,
     ) {
         let pipes = &self.pipes[usize::from(view.hd)];
-        let [x, y, z] = view.cam.pos;
-        let eye = [x, y, z, view.far];
         let mut bound: Option<usize> = None;
         // Wireframe: one pipeline for every group, writing depth.
         let wire = (view.display == Display::Wireframe).then(|| {
@@ -281,30 +283,20 @@ impl Models {
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
-        for run in self
-            .runs
-            .iter()
-            .filter(|r| (r.class == FADING) == fading && !(view.probe && r.class == EDITOR))
-        {
+        let runs = self.runs.iter().zip(&self.near);
+        for (run, near) in runs.filter(|(r, near)| {
+            !near.is_empty() && (r.class == FADING) == fading && !(view.probe && r.class == EDITOR)
+        }) {
             let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
                 continue;
             };
             pass.set_vertex_buffer(0, buf.slice(..));
             // The instances within the view distance, in runs.
-            let mut near = near_runs(
-                &self.places,
-                self.balls[run.model as usize],
-                run.instances.clone(),
-                eye,
-            );
+            let mut near = std::borrow::Cow::Borrowed(near);
             if view.probe {
                 let still = |i: &u32| !self.monsters.get(*i as usize).is_some_and(|m| *m);
-                near = near
-                    .into_iter()
-                    .flatten()
-                    .filter(still)
-                    .map(|i| i..i + 1)
-                    .collect();
+                let all = near.iter().cloned().flatten().filter(still);
+                near = std::borrow::Cow::Owned(all.map(|i| i..i + 1).collect());
             }
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
@@ -319,7 +311,7 @@ impl Models {
                     pass.set_pipeline(wire.unwrap_or(&pipes[p]));
                     bound = Some(p);
                 }
-                for n in &near {
+                for n in near.iter() {
                     pass.draw(range.clone(), n.clone());
                 }
             }
@@ -344,35 +336,92 @@ fn ball_of(v: &[fio_app::model_obj::ModelVertex]) -> [f32; 4] {
     [c[0], c[1], c[2], r2.sqrt()]
 }
 
-/// The parts of `instances` whose model (`ball`, placed by its matrix) has
-/// anything within the view distance `eye[3]` of the camera.
-fn near_runs(
-    places: &[[[f32; 4]; 4]],
-    ball: [f32; 4],
-    instances: std::ops::Range<u32>,
-    eye: [f32; 4],
-) -> Vec<std::ops::Range<u32>> {
-    let mut out: Vec<std::ops::Range<u32>> = Vec::new();
-    fio_prof::count::rows(instances.len());
-    for i in instances {
-        let m = &places[i as usize];
-        let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
-        // The most the matrix can stretch it (its columns' lengths, summed
-        // in squares: never less than the true stretch).
-        let grow = (0..3)
-            .map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>())
-            .sum::<f32>()
-            .sqrt();
-        let d = (0..3).map(|k| (at(k) - eye[k]).powi(2)).sum::<f32>().sqrt();
-        if d - ball[3] * grow > eye[3] {
-            continue;
+/// The sphere about an instance (centre, radius): its mesh's (`ball`) as its
+/// matrix `m` places it.
+fn sphere_of(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
+    let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
+    // The most the matrix can stretch it (its columns' lengths, summed
+    // in squares: never less than the true stretch).
+    let grow = (0..3)
+        .map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>())
+        .sum::<f32>()
+        .sqrt();
+    [at(0), at(1), at(2), ball[3] * grow]
+}
+
+/// The instances by where they are, so that a view goes over those near it
+/// alone.
+#[derive(Default)]
+struct Placed {
+    spheres: Vec<[f32; 4]>,
+    cells: Cells<u32>,
+    /// The widest sphere there has been since they were laid out.
+    widest: f32,
+}
+
+impl Placed {
+    fn clear(&mut self) {
+        self.spheres.clear();
+        self.cells.clear();
+        self.widest = 0.0;
+    }
+
+    fn cell(s: [f32; 4]) -> fio_app::cells::Cell {
+        cell_of(f64::from(s[0]), f64::from(s[2]))
+    }
+
+    /// Instance `i` (the next one, or one there is) is where `sphere` is.
+    fn set(&mut self, i: u32, sphere: [f32; 4]) {
+        let at = i as usize;
+        let was = self.spheres.get(at).map(|s| Self::cell(*s));
+        let cell = Self::cell(sphere);
+        if was.is_some() {
+            self.spheres[at] = sphere;
+        } else {
+            self.spheres.push(sphere);
         }
-        match out.last_mut() {
-            Some(r) if r.end == i => r.end = i + 1,
-            _ => out.push(i..i + 1),
+        if was != Some(cell) {
+            if let Some(c) = was {
+                self.cells.remove(c, i);
+            }
+            self.cells.insert(cell, i);
+        }
+        self.widest = self.widest.max(sphere[3]);
+    }
+
+    /// Of each of `runs` (one after the other), the parts with anything
+    /// within the view distance `eye[3]` of the camera.
+    fn near<'a>(
+        &self,
+        runs: impl Iterator<Item = &'a std::ops::Range<u32>>,
+        eye: [f32; 4],
+        out: &mut Vec<Vec<std::ops::Range<u32>>>,
+    ) {
+        let [x, _, z, far] = eye.map(f64::from);
+        let mut ids = Vec::new();
+        // (A little more, for what a distance in f32 is out by.)
+        let reach = far + f64::from(self.widest);
+        self.cells.near(x, z, reach * 1.0001 + 1.0, &mut ids);
+        ids.retain(|&i| {
+            let s = self.spheres[i as usize];
+            let d = (0..3).map(|k| (s[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
+            // (One that is nowhere is not left out.)
+            !(d - s[3] > eye[3])
+        });
+        ids.sort_unstable();
+        let mut ids = ids.into_iter().peekable();
+        out.clear();
+        for run in runs {
+            let mut parts: Vec<std::ops::Range<u32>> = Vec::new();
+            while let Some(i) = ids.next_if(|i| *i < run.end) {
+                match parts.last_mut() {
+                    Some(r) if r.end == i => r.end = i + 1,
+                    _ => parts.push(i..i + 1),
+                }
+            }
+            out.push(parts);
         }
     }
-    out
 }
 
 impl ScenePass for Models {
@@ -386,6 +435,7 @@ impl ScenePass for Models {
         };
         // Models loaded since: uploaded once each.
         fio_prof::count::rows(models.runs.len());
+        let mut came = false;
         for run in &models.runs {
             let id = run.model as usize;
             if self.meshes.len() <= id {
@@ -407,6 +457,7 @@ impl ScenePass for Models {
                 self.meshes[id] = Some(buf);
                 self.balls.resize(self.meshes.len(), [0.0; 4]);
                 self.balls[id] = ball_of(&v);
+                came = true;
                 self.key += 1;
             }
         }
@@ -440,8 +491,7 @@ impl ScenePass for Models {
             self.seen_plan = Some(models.plan_version);
             self.runs.clone_from(&models.runs);
             self.monsters.clone_from(&models.monsters);
-            self.places.clear();
-            self.places.extend(models.instances.iter().map(|i| i.model));
+            came = true;
             let data: &[u8] = bytemuck::cast_slice(&models.instances);
             if data.len() as u64 > self.inst_buf.size() {
                 self.inst_buf = instances(s.device, (data.len() as u64).next_power_of_two());
@@ -468,7 +518,10 @@ impl ScenePass for Models {
                 s.queue
                     .write_buffer(&self.inst_buf, (a * size) as u64, data);
                 for k in a..b {
-                    self.places[k] = models.instances[k].model;
+                    let run = self.runs.partition_point(|r| r.instances.end <= k as u32);
+                    let ball = self.balls[self.runs[run].model as usize];
+                    self.placed
+                        .set(k as u32, sphere_of(&models.instances[k].model, ball));
                 }
                 s.uploaded += data.len();
                 i = j;
@@ -477,10 +530,31 @@ impl ScenePass for Models {
             models.dirty = dirty;
             self.key += 1;
         }
+        if came {
+            // New runs, or a mesh that says how large its instances are.
+            fio_prof::count::rows(models.instances.len());
+            self.balls
+                .resize(self.meshes.len().max(self.balls.len()), [0.0; 4]);
+            self.placed.clear();
+            for run in &self.runs {
+                let ball = self.balls[run.model as usize];
+                for k in run.instances.clone() {
+                    let m = &models.instances[k as usize].model;
+                    self.placed.set(k, sphere_of(m, ball));
+                }
+            }
+        }
     }
 
     fn key(&self) -> u64 {
         self.key
+    }
+
+    /// The instances the view may show.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let [x, y, z] = view.cam.pos;
+        let runs = self.runs.iter().map(|r| &r.instances);
+        self.placed.near(runs, [x, y, z, view.far], &mut self.near);
     }
 
     /// The opaque groups of every row that does not fade, as Python's sun
@@ -817,14 +891,23 @@ mod tests {
                 [x, 0.0, 0.0, 1.0],
             ]
         };
-        let places: Vec<_> = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(at).to_vec();
         let ball = [10.0, 0.0, 0.0, 5.0];
+        let mut placed = Placed::default();
+        for (i, x) in (0..).zip([0.0, 100.0, 970.0, 0.0, 1200.0, 50.0]) {
+            placed.set(i, sphere_of(&at(x), ball));
+        }
+        placed.set(3, sphere_of(&at(985.0), ball));
+        let near = |runs: &[std::ops::Range<u32>], eye| {
+            let mut out = Vec::new();
+            placed.near(runs.iter(), eye, &mut out);
+            out
+        };
         let eye = [0.0, 0.0, 0.0, 1000.0];
-        assert_eq!(near_runs(&places, ball, 0..6, eye), [0..4, 5..6]);
-        assert_eq!(near_runs(&places, ball, 4..5, eye), []);
-        assert_eq!(
-            near_runs(&places, ball, 4..5, [1100.0, 0.0, 0.0, 1000.0]),
-            [4..5]
-        );
+        assert_eq!(near(&[0..6], eye), [vec![0..4, 5..6]]);
+        // Each run has its own.
+        let parts = near(&[0..2, 2..3, 3..5, 5..6], eye);
+        assert_eq!(parts, [vec![0..2], vec![2..3], vec![3..4], vec![5..6]]);
+        let parts = near(&[0..4, 4..6], [1100.0, 0.0, 0.0, 1000.0]);
+        assert_eq!(parts, [vec![1..4], vec![4..5]]);
     }
 }

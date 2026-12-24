@@ -497,7 +497,10 @@ pub struct Models {
     row_class: Vec<u8>,
     row_recipe: Vec<i32>,
     row_instance: Vec<u32>,
-    visible: Vec<bool>,
+    /// The rows of some class, in order: all a plan goes over.
+    live: Vec<u32>,
+    /// The row of each instance.
+    instance_row: Vec<u32>,
     pub runs: Vec<Run>,
     pub instances: Vec<ModelInstance>,
     /// Which instances are monsters (a reflection probe leaves them out).
@@ -530,7 +533,8 @@ impl Models {
             row_class: Vec::new(),
             row_recipe: Vec::new(),
             row_instance: Vec::new(),
-            visible: Vec::new(),
+            live: Vec::new(),
+            instance_row: Vec::new(),
             runs: Vec::new(),
             monsters: Vec::new(),
             instances: Vec::new(),
@@ -554,7 +558,8 @@ impl Models {
         self.row_class.clear();
         self.row_recipe.clear();
         self.row_instance.clear();
-        self.visible.clear();
+        self.live.clear();
+        self.instance_row.clear();
         self.runs.clear();
         self.instances.clear();
         self.dirty.clear();
@@ -606,40 +611,29 @@ impl Models {
         }
         self.cache.poll();
         let cache_version = self.cache.version;
-        let replan = match self.seen {
-            Some((_, p, c, picked)) => p != play || c != cache_version || picked != picked_slot,
-            None => true,
-        };
         let version = table.version();
-        let mut full = replan;
-        if !full {
-            let (seen_version, _, _, _) = self.seen.expect("seen");
-            match table.changes_since(seen_version) {
-                None => full = true,
-                Some(rows) => {
-                    fio_prof::count::rows(rows.len());
-                    for &row in rows {
-                        let row = row as usize;
-                        if row >= self.row_class.len() {
-                            full = true;
-                            break;
-                        }
-                        self.rows_read += 1;
-                        let class = self.classify(table, row, play);
-                        if class != self.row_class[row]
-                            || table.model_recipe_id(row) != self.row_recipe[row]
-                        {
-                            full = true;
-                            break;
-                        }
-                        let at = self.row_instance[row];
-                        if at != u32::MAX {
-                            let mat = self.instances[at as usize].mat;
-                            let inst = instance(table, row, mat, picked_slot == Some(row as u32));
-                            if self.instances[at as usize] != inst {
-                                self.instances[at as usize] = inst;
-                                self.dirty.push(at);
-                            }
+        // The rows written since the last plan; every one the first time, or
+        // when Play starts or ends (another set of kinds is drawn).
+        let seen = self.seen.filter(|s| s.1 == play);
+        let mut full = seen.is_none_or(|(_, _, c, picked)| c != cache_version || picked != picked_slot);
+        match seen.and_then(|s| table.changes_since(s.0)) {
+            None => {
+                self.find_rows(table, play);
+                full = true;
+            }
+            Some(rows) => {
+                fio_prof::count::rows(rows.len());
+                for &row in rows {
+                    let row = row as usize;
+                    self.rows_read += 1;
+                    full |= self.file_row(table, row, play);
+                    let at = self.row_instance[row];
+                    if at != u32::MAX && !full {
+                        let mat = self.instances[at as usize].mat;
+                        let inst = instance(table, row, mat, picked_slot == Some(row as u32));
+                        if self.instances[at as usize] != inst {
+                            self.instances[at as usize] = inst;
+                            self.dirty.push(at);
                         }
                     }
                 }
@@ -658,7 +652,7 @@ impl Models {
             // Recipes whose model has arrived (or that are new) get their
             // materials before the runs are made.
             self.resolve_recipes(table, textures.as_deref_mut());
-            self.plan(table, play, eye, picked_slot);
+            self.plan(table, eye, picked_slot);
             self.version += 1;
             return true;
         }
@@ -679,8 +673,68 @@ impl Models {
         }
     }
 
+    /// Every row's class and recipe, and the live ones.
+    fn find_rows(&mut self, table: &EntityTable, play: bool) {
+        let n = table.count();
+        fio_prof::count::rows(n);
+        self.live.clear();
+        self.instance_row.clear();
+        self.row_class.clear();
+        self.row_recipe.clear();
+        self.row_instance.clear();
+        self.row_instance.resize(n, u32::MAX);
+        for row in 0..n {
+            let class = self.classify(table, row, play);
+            self.row_class.push(class);
+            self.row_recipe.push(table.model_recipe_id(row));
+            if class != NONE {
+                self.live.push(row as u32);
+            }
+        }
+    }
+
+    /// The rows as filed, against every row gone over.
+    #[cfg(debug_assertions)]
+    pub(crate) fn check(&self, table: &EntityTable) {
+        let Some((version, play, _, _)) = self.seen.filter(|s| s.0 == table.version()) else {
+            return;
+        };
+        let mut live = Vec::new();
+        for row in 0..table.count() {
+            let class = self.classify(table, row, play);
+            assert_eq!(self.row_class[row], class, "row {row} at {version}");
+            assert_eq!(self.row_recipe[row], table.model_recipe_id(row));
+            if class != NONE {
+                live.push(row as u32);
+            }
+            let at = self.row_instance[row];
+            assert!(at == u32::MAX || self.instance_row[at as usize] == row as u32);
+        }
+        assert_eq!(self.live, live, "the model rows");
+        assert_eq!(self.instances.len(), self.instance_row.len());
+        for (i, &row) in self.instances.iter().zip(&self.instance_row) {
+            let row = row as usize;
+            assert_eq!(*i, instance(table, row, i.mat, i.pick != [0.0; 4]), "row {row}");
+        }
+    }
+
+    /// A written row's class and recipe; whether that is another run's.
+    fn file_row(&mut self, table: &EntityTable, row: usize, play: bool) -> bool {
+        let now = (self.classify(table, row, play), table.model_recipe_id(row));
+        if now == (self.row_class[row], self.row_recipe[row]) {
+            return false;
+        }
+        (self.row_class[row], self.row_recipe[row]) = now;
+        match self.live.binary_search(&(row as u32)) {
+            Ok(at) if now.0 == NONE => drop(self.live.remove(at)),
+            Err(at) if now.0 != NONE => self.live.insert(at, row as u32),
+            _ => {}
+        }
+        true
+    }
+
     fn classify(&self, table: &EntityTable, row: usize, play: bool) -> u8 {
-        if !self.visible.get(row).copied().unwrap_or(false) {
+        if !table.is_visible(row) || self.left_out.contains(&(row as u32)) {
             return NONE;
         }
         let bits = table.class_bits(row);
@@ -855,35 +909,23 @@ impl Models {
     /// The runs and every instance, from scratch (`_entity_visible` +
     /// `_model_plan`): each class's rows sorted into runs by recipe
     /// (stable: table order within a run), runs in recipe order.
-    fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3], picked_slot: Option<u32>) {
-        let n = table.count();
-        fio_prof::count::rows(n);
-        self.visible.clear();
-        self.visible.resize(n, false);
-        for slot in table.visible_slots() {
-            if slot < n && !self.left_out.contains(&(slot as u32)) {
-                self.visible[slot] = true;
-            }
+    fn plan(&mut self, table: &EntityTable, eye: [f64; 3], picked_slot: Option<u32>) {
+        fio_prof::count::rows(self.live.len());
+        for row in self.instance_row.drain(..) {
+            self.row_instance[row as usize] = u32::MAX;
         }
-        self.row_class.clear();
-        self.row_recipe.clear();
-        self.row_instance.clear();
-        self.row_instance.resize(n, u32::MAX);
         self.editor_rows.clear();
         let mut classes: [Vec<(i32, usize)>; 3] = Default::default();
-        for row in 0..n {
-            let class = self.classify(table, row, play);
-            self.row_class.push(class);
-            self.row_recipe.push(table.model_recipe_id(row));
+        for &row in &self.live {
+            let row = row as usize;
+            let class = self.row_class[row];
             if class == EDITOR {
                 self.editor_rows.push(row as u32);
                 if editor_model_around(table.pos(row), eye) {
                     continue;
                 }
             }
-            if class != NONE {
-                classes[class as usize].push((table.model_recipe_id(row), row));
-            }
+            classes[class as usize].push((self.row_recipe[row], row));
         }
         self.inside = self.editor_inside(table, eye);
         self.runs.clear();
@@ -903,6 +945,7 @@ impl Models {
                     let first = self.instances.len() as u32;
                     for &(_, row) in &rows[i..j] {
                         self.row_instance[row] = self.instances.len() as u32;
+                        self.instance_row.push(row as u32);
                         self.monsters.push(table.class_bits(row) & ENT_MONSTER != 0);
                         self.instances.push(instance(
                             table,
