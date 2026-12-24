@@ -500,10 +500,10 @@ Agreed 2026-12-22; nothing of it is built except where said.
 
 ## Next candidates
 
-1. **F5 (Play start), what is left** of about 120 ms warm: writing the
-   parked records ~21 ms (memory-bound), props ~17-20 ms (two serial passes
-   over every thing in `PropPhysics::start_with`), props prepare and gameplay
-   start ~7 ms each.
+1. **F5 (Play start), what is left** (quickest later press on the office map
+   30 ms; the stages are of a 55 ms one, on a busy machine): the live scenery ~11 ms, the entity index ~8.5 ms and the cell
+   index ~5 ms (one pass each over every record), gameplay start ~7 ms, the
+   grid ~5.5 ms, the live bodies ~5 ms.
 2. **Soma, what is left** at 1,000 bodies: writing the poses back
    (`PropPhysics::apply`, on the World's thread), separation, rest and the
    shapes' points, all still on one core.

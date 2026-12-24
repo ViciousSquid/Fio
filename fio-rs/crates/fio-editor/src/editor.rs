@@ -2683,7 +2683,7 @@ fn set_property(rec: &mut Map, key: &str, v: Value) {
 
 /// `engine.hd_graphics.KEYS`: the HD sky and look a map keeps on its
 /// primary PlayerStart.
-pub const HD_KEYS: [&str; 27] = [
+pub const HD_KEYS: [&str; 28] = [
     "hd_sky",
     "hd_sun",
     "hd_sun_azimuth",
@@ -2695,6 +2695,7 @@ pub const HD_KEYS: [&str; 27] = [
     "hd_rayleigh",
     "hd_mie",
     "hd_mie_g",
+    "hd_clouds",
     "hd_cloud_cover",
     "hd_cloud_softness",
     "hd_wind_x",

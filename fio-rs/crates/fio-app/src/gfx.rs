@@ -62,9 +62,9 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // its shadow's strength), world to its shadow map's clip
            // space, and 1 / the map's size, its size, the normal offset.
            sun_dir: vec4<f32>, sun_col: vec4<f32>, sun_m: mat4x4<f32>, sun_params: vec4<f32>,
-           // A procedural sky's clouds (passes/atmosphere.rs): cover,
-           // softness, height, 1 / size; how far they have drifted, how
-           // dark their shadows are (0: none).
+           // The clouds (passes/atmosphere.rs `CLOUD_WGSL`): cover (0:
+           // none), softness, height, 1 / size; how far they have drifted,
+           // how dark their shadows are (0: none).
            cloud: vec4<f32>, cloud_off: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
@@ -114,9 +114,9 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 // Advanced's sun shadow map (passes/sun_map.rs), compared through
 // `shadow_cmp`.
 @group(2) @binding(13) var sun_map: texture_depth_2d;
-// The clouds' noise (`hd_env::noise_texture`).
-@group(2) @binding(15) var noise_tex: texture_2d<f32>;
-fn cloud_texel(uv: vec2<f32>) -> f32 { return textureSampleLevel(noise_tex, samp, uv, 0.0).r; }
+// The clouds' noise (`fio_app::clouds::noise`), for their shadows.
+@group(2) @binding(15) var cloud_tex: texture_2d<f32>;
+fn cloud_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(cloud_tex, samp, uv, lod); }
 //#both
 // Light cookies (cookies.rs): one octahedral image a layer, read through
 // the environment's sampler (linear, mipped).
@@ -631,10 +631,10 @@ fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f3
     if (facing <= 0.0 || u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
     var lit = smoothstep(0.0, 0.08, facing) * sun_shadow(pos, ng);
     if (lit <= 0.0) { return vec3<f32>(0.0); }
-    // fioCloudShadow, only where the sun still reaches.
-    if (u.cloud_off.z > 0.0) {
+    // fioCloudShadow, only where the sun still reaches and under the clouds.
+    if (u.cloud_off.z > 0.0 && pos.y < u.cloud.z) {
         let q = pos.xz + u.sun_dir.xz * ((u.cloud.z - pos.y) / max(u.sun_dir.y, 0.15));
-        lit *= 1.0 - cloud_density_low(q, u.cloud, u.cloud_off.xy) * u.cloud_off.z;
+        lit *= 1.0 - cloud_shade(q, u.cloud, u.cloud_off) * u.cloud_off.z;
     }
     return fio_light(sf, u.sun_dir.xyz, u.sun_col.rgb) * lit * mix(1.0, occlusion, 0.5);
 }
@@ -883,6 +883,7 @@ pub(crate) fn shader_3d(subgroups: bool, advanced: bool) -> String {
     if advanced {
         all += crate::hd_material_gpu::WGSL;
         all += crate::passes::atmosphere::CLOUD_WGSL;
+        all += crate::passes::atmosphere::CLOUD_SHADE_WGSL;
     }
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
@@ -1435,6 +1436,9 @@ pub struct Gfx {
     /// it was copied at.
     look: fio_app::hd::Look,
     look_seen: Option<u64>,
+    /// The clouds' noise (`fio_app::clouds`): one clear texel until a map
+    /// has clouds and it is made.
+    clouds: wgpu::TextureView,
     /// Classic's sky-cycle tint pass.
     tint_pipe: crate::later::RenderPipeline,
     /// `[Renderer] anisotropy` as set (0: the renderer's default).
@@ -1953,7 +1957,7 @@ fn light_bind_group(
         own(10, &env.vol_view);
         own(11, env.reflections());
         own(13, &sun.view);
-        own(15, &env.noise);
+        own(15, &env.clouds);
     }
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("lights"), layout, entries: &entries })
 }
@@ -2272,6 +2276,7 @@ impl Gfx {
     /// tests have none.
     pub fn make(card: Card) -> Self {
         let Card { instance, adapter, device, queue, trouble } = card;
+        let clouds = crate::hd_env::no_clouds(&device, &queue);
         let later = crate::later::Device::new(&device);
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2541,6 +2546,7 @@ impl Gfx {
             last_cam: [0.0; 3],
             look: Default::default(),
             look_seen: None,
+            clouds,
             tint_pipe,
             anisotropy_setting: 0,
             fill_pipe,
@@ -2741,8 +2747,15 @@ impl Gfx {
             self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
         scene.sync_caustics();
-        self.sky_time = if self.playing { self.clock } else { 0.0 };
-        scene.sky_time = self.sky_time;
+        self.sky_time = scene.sky_time;
+        scene.want_clouds(self.wanted == fio_app::renderers::Renderer::Advanced);
+        if let Some(noise) = scene.sky.noise.take(scene.sky.panoramas.wait) {
+            self.clouds = crate::hd_env::cloud_noise(&self.device, &self.queue, &noise);
+            if let Some(a) = &mut self.advanced {
+                a.env.set_clouds(self.clouds.clone());
+                self.rebind_lights();
+            }
+        }
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2865,7 +2878,7 @@ impl Gfx {
         self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: self.advanced.as_ref().map(|a| &a.materials), advanced, probes: &self.probes, uploaded: 0 };
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: self.advanced.as_ref().map(|a| &a.materials), advanced, probes: &self.probes, clouds: &self.clouds, uploaded: 0 };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -3559,17 +3572,19 @@ impl Gfx {
         u.extend([up[0], up[1], up[2], if self.display == Display::SolidLit { 1.0 } else { 0.0 }]);
         // Advanced's environment: the sky's ambient, the sky
         // light volume, the reflections' fallbacks, the sun.
-        // (Nothing of it is Classic's, which has none.)
+        // (Classic has the clouds of it alone, where the map sets them.)
+        let drawn = self.look.clouds.filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
+        let clouds = crate::passes::atmosphere::cloud_rows(drawn.as_ref(), self.hd_preset.cloud_shadows, self.sky_time);
         if let (Some(a), Some(map)) = (&self.advanced, &self.shadows.sun) {
             let fx = self.hd_effects();
             let mut env = a.env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections, a.env.probe_gain(self.view_base_exposure));
             let (_, own) = env.split_at_mut(7 * 4);
-            let (sun, clouds) = own.split_at_mut(28);
-            sun.copy_from_slice(&map.rows(self.look.sun, self.look.shadow_strength));
-            clouds.copy_from_slice(&crate::passes::atmosphere::shadow_rows(self.look.atmosphere.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
+            own[..28].copy_from_slice(&map.rows(self.look.sun, self.look.shadow_strength));
+            own[28..].copy_from_slice(&clouds);
             u.extend(env);
         } else {
-            u.resize(u.len() + crate::hd_env::U_FLOATS, 0.0);
+            u.resize(u.len() + crate::hd_env::U_FLOATS - clouds.len(), 0.0);
+            u.extend(clouds);
         }
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK

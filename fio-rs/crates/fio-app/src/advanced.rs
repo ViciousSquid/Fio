@@ -413,7 +413,7 @@ impl Gfx {
         self.mirror.advanced(Some(&b));
         let sun = crate::passes::sun_map::SunMap::new(&later, &self.queue);
         self.shadows.sun_map(Some(sun));
-        let env = crate::hd_env::HdEnv::new(&later, &self.queue);
+        let env = crate::hd_env::HdEnv::new(&later, &self.queue, self.clouds.clone());
         let post = crate::hd_post::Post::new(
             &later,
             HDR_FORMAT,

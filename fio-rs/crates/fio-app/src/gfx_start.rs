@@ -40,6 +40,8 @@ const FIRST: [&str; 10] = [
 ];
 /// The ground's (passes/terrain.rs): by far the slowest to make.
 pub const TERRAIN: [&str; 3] = ["ground_fs", "skirt_fs", "grass_fs"];
+/// The clouds' (passes/sky.rs), over a panorama or the plain background.
+const CLOUDS: &str = "clouds_fs";
 /// The 2D views', whichever renderer the 3D view has.
 const FLAT: [&str; 4] = ["grid_fs", "colour_fs", "wire_fs", "mark_fs"];
 
@@ -62,11 +64,12 @@ fn first(later: &crate::later::Device, renderer: Renderer) {
 }
 
 /// The map is read, its pictures go to the card: the rest of Classic's, if
-/// it is what draws, the ground's only if the map has any.
-pub fn for_map(gfx: &Gfx, terrain: bool) {
+/// it is what draws, the ground's and the clouds' only if the map has any.
+pub fn for_map(gfx: &Gfx, terrain: bool, clouds: bool) {
     gfx.later.make(threads(), |name| {
         let ground = TERRAIN.contains(&name);
-        (of(gfx.wanted(), name) && (terrain || !ground)).then_some(ground.into())
+        let its = of(gfx.wanted(), name) && (clouds || name != CLOUDS);
+        (its && (terrain || !ground)).then_some(ground.into())
     });
 }
 
@@ -159,7 +162,7 @@ mod tests {
         };
         let gfx = Gfx::make(card);
         let names = gfx.later.names();
-        for name in FIRST.iter().chain(&TERRAIN).chain(&FLAT) {
+        for name in FIRST.iter().chain(&TERRAIN).chain(&FLAT).chain([&CLOUDS]) {
             assert!(names.iter().any(|n| n == name), "{name}");
         }
         // (Advanced's are made when it is picked: advanced_tests.rs.)

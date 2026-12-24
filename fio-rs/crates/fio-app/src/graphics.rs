@@ -34,7 +34,10 @@ impl App {
         if scripted || self.audit.is_some() {
             crate::gfx_start::all(gfx);
         } else {
-            crate::gfx_start::for_map(gfx, ground);
+            self.scene.sync_look(&self.ed.world, self.session.as_ref());
+            self.scene.want_clouds(gfx.wanted() == Renderer::Advanced);
+            let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
+            crate::gfx_start::for_map(gfx, ground, clouds);
         }
         gfx.finish_advanced(ground);
         let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());

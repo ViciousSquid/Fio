@@ -54,11 +54,13 @@
 //!   radius ([`Streaming::view_limit`]), so there is never anything to widen.
 //! * Monsters off an overhead screen thinking five times a second
 //!   (`MonsterAI._offscreen_rows`): here all that are live think as ever.
-//! * Deferred model collision (`on_play_prepare`, `_queue_builds`,
-//!   `_drain_builds`) and the debug overlay. Python's disk session (`streaming.py`) is replaced by
-//!   [`paging`], and its cell delta registry (`persistence.py`,
-//!   `commit_cell`) by the write log each record takes with it; savegames
-//!   have Python's per-cell shape (`crate::savegame`).
+//! * The debug overlay. Python's deferred model collision
+//!   (`on_play_prepare`, `_queue_builds`, `_drain_builds`) is
+//!   `crate::approach`, which makes the bodies as players come near too; its
+//!   disk session (`streaming.py`) is replaced by [`paging`], and its cell
+//!   delta registry (`persistence.py`, `commit_cell`) by the write log each
+//!   record takes with it; savegames have Python's per-cell shape
+//!   (`crate::savegame`).
 //! * Terrain chunk streaming (`terrain_stream`, `terrain_stream_radius`):
 //!   chunks are a renderer's; `terrain_fill` re-bounds the terrain
 //!   ([`Streaming::terrain_extent`]), which is what collision sees.
@@ -76,7 +78,7 @@ use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use fio_geometry::placement;
 use fio_geometry::Solver;
 use fio_json::{Map, Value};
-use fio_world::journal::Cursor;
+use fio_world::journal::{Cursor, Drained, ALL, FACING, MOVED, SHAPE, TURNED};
 use fio_world::spatial::{
     cell_distance_sq, cell_of_point, cell_range, cells_in, cells_within, Cell, Range, CELL_SIZE,
     MOST_CELLS, NO_TIER, TIER_ACTIVE, TIER_DISTANT, TIER_DORMANT, TIER_NEAR,
@@ -113,14 +115,20 @@ const INDEX_PARALLEL_MIN: usize = 512;
 
 const NONE: u32 = u32::MAX;
 
-/// `_normalise_type`: lower case, underscores dropped.
-fn normalise_type(t: &str) -> String {
-    t.replace('_', "").to_lowercase()
+/// Whether `t` is the type `normal`: `_normalise_type` (lower case,
+/// underscores dropped) and compare.
+fn is_type(t: &str, normal: &str) -> bool {
+    if !t.is_ascii() {
+        return t.replace('_', "").to_lowercase() == normal;
+    }
+    let mut letters = normal.bytes();
+    let of = |b: &u8| b.to_ascii_lowercase();
+    let alike = t.as_bytes().iter().filter(|&&b| b != b'_').map(of);
+    alike.into_iter().all(|b| letters.next() == Some(b)) && letters.next().is_none()
 }
 
 fn is_switch_type(t: &str) -> bool {
-    let t = normalise_type(t);
-    t == SWITCH_TYPE || t == LEGACY_SWITCH_TYPE
+    is_type(t, SWITCH_TYPE) || is_type(t, LEGACY_SWITCH_TYPE)
 }
 
 /// A thing's type as the index reads it: `properties["type"]`, else the
@@ -634,12 +642,12 @@ impl Cells {
     /// The thing at `r`'s filing, and a light's radius.
     fn filing_of(world: &World, r: usize, persistent_types: &[&str], cs: f64) -> (Filing, f64) {
         let props = &world.things.props[r];
-        let kind = normalise_type(type_of(world, r));
+        let kind = type_of(world, r);
         if props.get("bw_persistent").is_some_and(Value::truthy)
-            || persistent_types.contains(&kind.as_str())
+            || persistent_types.iter().any(|t| is_type(kind, t))
         {
             (Filing::Persistent, 0.0)
-        } else if kind == "light" {
+        } else if is_type(kind, "light") {
             let radius = light_radius(world, r, cs);
             // One that reaches most of any world is always live (Rust only):
             // filed in every cell it covers, it took all the memory there is.
@@ -650,6 +658,32 @@ impl Cells {
         } else {
             (Filing::Point, 0.0)
         }
+    }
+
+    /// Whether the thing in `slot` is filed as [`index_world`] would file it
+    /// now.
+    ///
+    /// [`index_world`]: Self::index_world
+    fn is_filed_there(&self, world: &World, slot: u32) -> bool {
+        let Some(row) = world.things.slot_row(slot) else {
+            return false;
+        };
+        if self.thing_handle(slot) != Some(world.things.handle(row)) {
+            return false;
+        }
+        let (filing, radius) = Self::filing_of(world, row, &PERSISTENT_TYPES, self.cell_size);
+        let pos = world.things.pos[row];
+        let cell = cell_of_point(pos.x, pos.z, self.cell_size);
+        self.filing[slot as usize] == filing
+            && match filing {
+                Filing::Persistent | Filing::None => true,
+                Filing::Point => self.coords[self.thing_cell[slot as usize] as usize] == cell,
+                Filing::Light => {
+                    let coords = self.light_coords(pos.x, pos.z, radius);
+                    let l = &self.light_cells[&slot];
+                    l.0 == coords && l.1 == cell && l.2 == radius
+                }
+            }
     }
 
     /// `add_thing(thing)`: the thing at `r` into its cells.
@@ -1421,10 +1455,15 @@ pub struct Streaming {
     resized: bool,
     /// What is parked far away is on the disk ([`paging`]).
     pub(crate) paging: Option<paging::Paging>,
-    /// Play: where the brush and the thing journal have been read to, for
-    /// what was moved without the streaming being told ([`play`]).
+    /// Where the brush and the thing journal have been read to. From
+    /// [`plan`](Self::plan) to [`park`](Self::park): what is written between
+    /// them. In Play after that: what was moved without the streaming being
+    /// told ([`play`]).
     watch: Option<(Cursor, Cursor)>,
     posed: Vec<Handle>,
+    /// The things switched on since [`take_entered`](Self::take_entered)
+    /// was last asked, while someone asks. Slots.
+    entered: Option<Vec<u32>>,
 }
 
 impl Streaming {
@@ -1433,6 +1472,17 @@ impl Streaming {
     /// the world, parks everything, then switches on the cells round the
     /// player. The one pass over the whole world.
     pub fn start(world: &mut World, solver: &dyn Solver, players: Players) -> Option<Streaming> {
+        let mut s = Self::plan(world, solver, players)?;
+        s.park(world, solver, players);
+        Some(s)
+    }
+
+    /// The first half of [`start`](Self::start): everything filed in its
+    /// cell and the cells round `players` found, nothing parked yet. Whoever
+    /// makes something of the world's objects asks it which of them are to
+    /// be live ([`Cells::is_thing_active`]) and leaves the others until
+    /// their cells come in.
+    pub fn plan(world: &mut World, solver: &dyn Solver, players: Players) -> Option<Streaming> {
         let config = Config::of(world)?;
         if !config.enabled || world.streaming_off {
             return None;
@@ -1442,8 +1492,7 @@ impl Streaming {
         } else {
             0.0
         };
-        let mut cells = Cells::new(authored, config.deactivation_radius);
-        cells.index_world(world, solver, &PERSISTENT_TYPES);
+        let cells = Cells::new(authored, config.deactivation_radius);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
         let mut s = Streaming {
             config,
@@ -1457,21 +1506,59 @@ impl Streaming {
             paging: None,
             watch: None,
             posed: Vec::new(),
+            entered: None,
         };
+        s.file(world, solver, players);
+        // (Hidden or shown is nothing to where a thing is filed.)
+        let watch = ALL & !(FACING | TURNED);
+        s.watch = Some((
+            world.subscribe_brushes(MOVED | SHAPE),
+            world.subscribe_things(watch),
+        ));
+        Some(s)
+    }
+
+    /// The whole world filed, and what is live round `players`.
+    fn file(&mut self, world: &World, solver: &dyn Solver, players: Players) {
+        self.epoch = world.epoch;
+        self.cells.index_world(world, solver, &PERSISTENT_TYPES);
+        self.tiers = Tiers::new(self.config.sim_near_radius, self.cells.activation_radius);
+        self.cells.update(players, true, &mut self.delta);
+        self.tiers.update(&self.cells, players);
+    }
+
+    /// The second half of [`start`](Self::start): what is not live parked,
+    /// what is given its tier. What came, went or moved since
+    /// [`plan`](Self::plan) (an output fired as Play starts) has the world
+    /// filed again first, as if it had been so then.
+    pub fn park(&mut self, world: &mut World, solver: &dyn Solver, players: Players) {
+        if let Some((brushes, things)) = self.watch.take() {
+            let moved = !matches!(world.drain_brushes(brushes), Drained::Rows(r) if r.is_empty());
+            let written = world.drain_things(things);
+            world.unsubscribe_brushes(brushes);
+            world.unsubscribe_things(things);
+            let filed_there = match written {
+                Drained::Overflow => false,
+                Drained::Rows(rows) => rows
+                    .iter()
+                    .all(|&(slot, _)| self.cells.is_filed_there(world, slot)),
+            };
+            if moved || !filed_there || self.epoch != world.epoch || self.cells.crossed(players) {
+                self.file(world, solver, players);
+                if let Some(entered) = self.entered.as_mut() {
+                    entered.clone_from(&self.delta.things_entering);
+                }
+            }
+        }
         // Python parks everything, switches on the cells round the player,
         // then stamps their tiers. Each object is given what that comes to.
-        let mut delta = std::mem::take(&mut s.delta);
-        s.cells.update(players, true, &mut delta);
-        s.tiers.update(&s.cells, players);
         for r in 0..world.brushes.len() {
-            let live = s.cells.is_brush_active(world.brushes.handle(r).slot);
+            let live = self.cells.is_brush_active(world.brushes.handle(r).slot);
             world.park_brushes([r], !live);
         }
         for r in 0..world.things.len() {
-            s.place(world, r);
+            self.place(world, r);
         }
-        s.delta = delta;
-        Some(s)
     }
 
     /// `_setup_terrain()` / `_world_extent()`: the world rectangle
@@ -1500,6 +1587,20 @@ impl Streaming {
             (hi.0 + 1) as f64 * cs,
             (hi.1 + 1) as f64 * cs,
         ])
+    }
+
+    /// The things switched on since the last call: whoever makes them as
+    /// they come in has no other to look at.
+    pub(crate) fn take_entered(&mut self) -> Vec<u32> {
+        self.entered
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// Whether someone will ask ([`take_entered`](Self::take_entered)).
+    pub(crate) fn note_entered(&mut self, on: bool) {
+        self.entered = on.then(Vec::new);
     }
 
     /// [`Streaming::place`], for a brush too.
@@ -1544,6 +1645,9 @@ impl Streaming {
     /// `_apply_delta(delta)`: switch the world on and off for one delta.
     fn apply(&mut self, world: &mut World, log: &mut WriteLog, delta: &Delta) {
         fio_prof::scope!("cells switched");
+        if let Some(entered) = self.entered.as_mut() {
+            entered.extend_from_slice(&delta.things_entering);
+        }
         // What is switched on is back in memory first.
         if let Some(paging) = self.paging.as_mut() {
             let cells = &self.cells;

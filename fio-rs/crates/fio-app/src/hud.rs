@@ -16,7 +16,7 @@
 //! damage fade; the cinematic fade of `hud_alpha`; `DAMAGE_MARK_TIME`),
 //! `engine/qt_game_view.py` (`_draw_frame`'s `_cached_*` reads, the
 //! muzzle flash's three frames, the overlay order) and `engine/sysmon.py`
-//! (the FPS: the mean of the last 60 frame intervals).
+//! (the FPS: frames shown in the last second).
 //!
 //! It is an egui overlay over the Play view, so it is the same in both
 //! renderers. The session's state comes in at each hand-off
@@ -64,8 +64,6 @@ const DAMAGE_MARK_TIME: f64 = 1.6;
 const MUZZLE_FLASH_FRAMES: u32 = 3;
 /// `hud_margin`.
 const HUD_MARGIN: f32 = 20.0;
-/// `GRAPH_POINTS`: frames the FPS is the mean of.
-const FPS_FRAMES: usize = 60;
 
 const ORANGE: Color32 = Color32::from_rgb(179, 75, 0);
 const AMMO_GREEN: Color32 = Color32::from_rgb(0x0b, 0x45, 0x19);
@@ -765,9 +763,8 @@ pub(crate) struct PlayHud {
     pub(crate) images: crate::cutscene_images_ui::CutsceneImages,
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
-    /// Frame intervals (ms) and when the last frame was drawn.
-    fps_ms: std::collections::VecDeque<f32>,
-    fps_at: Option<Instant>,
+    /// Frames shown in the last second (`PresentStats::fps`).
+    pub(crate) fps: f64,
     /// `_level_complete_btn_rect`, for the click.
     pub(crate) level_button: Option<Rect>,
     /// The Play view's middle (where the taken mouse is).
@@ -796,8 +793,7 @@ impl Default for PlayHud {
             messages: Messages::default(),
             images: Default::default(),
             pick_label: None,
-            fps_ms: Default::default(),
-            fps_at: None,
+            fps: 0.0,
             level_button: None,
             view_centre: None,
         }
@@ -952,7 +948,6 @@ impl PlayHud {
     ) {
         let now = self.now();
         self.view_centre = Some(rect.center());
-        self.count_frame();
         if self.look.show_fps {
             self.draw_fps(painter, rect);
         }
@@ -1130,34 +1125,14 @@ impl PlayHud {
 
     /// The FPS counter over the 3D view in Edit (Python draws it in
     /// every mode while `[Display] show_fps` is on).
-    pub(crate) fn edit_fps(&mut self, painter: &Painter, rect: Rect) {
+    pub(crate) fn edit_fps(&self, painter: &Painter, rect: Rect) {
         if self.look.show_fps {
-            self.count_frame();
             self.draw_fps(painter, rect);
-        }
-    }
-
-    fn count_frame(&mut self) {
-        let now = Instant::now();
-        if let Some(prev) = self.fps_at.replace(now) {
-            let ms = (now - prev).as_secs_f32() * 1000.0;
-            if ms > 0.0 {
-                if self.fps_ms.len() == FPS_FRAMES {
-                    self.fps_ms.pop_front();
-                }
-                self.fps_ms.push_back(ms);
-            }
         }
     }
 
     /// `_draw_fps_counter`.
     fn draw_fps(&self, painter: &Painter, rect: Rect) {
-        let sum: f32 = self.fps_ms.iter().sum();
-        let fps = if sum > 0.0 {
-            1000.0 * self.fps_ms.len() as f32 / sum
-        } else {
-            0.0
-        };
         let x = rect.left() + rect.width().floor() - 100.0 - 5.0;
         painter.rect_filled(
             Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0)),
@@ -1168,7 +1143,7 @@ impl PlayHud {
             painter,
             x + 5.0,
             rect.top() + 20.0,
-            &format!("FPS: {fps:.0}"),
+            &format!("FPS: {:.0}", self.fps),
             Font::pt(Face::Ui, 10.0),
             Color32::WHITE,
         );

@@ -19,6 +19,16 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**Moving things drawn smoothly (owner, 2026-12-24; Rust only):** "moving objects look wrong and weirdly juddery". Monsters
+went 30 times a second, loose bodies in 60ths, movers by the tick and held Props by the hands' tick, under a camera that
+glides. All of it is drawn at the camera's moment now (`fio_sim::motion`; PARITY.md, "Drawn between ticks"; DATA_LAYOUT.md for
+its cost). `fio-sim/tests/smooth_motion.rs` drives uneven frames at 60, 75, 120 and 144 Hz over each kind at a constant speed:
+a frame's step was off by up to 1.6 ticks of the thing's movement, and is by less than 0.02. `fio-app/tests/
+smooth_scene.rs` holds each pass to it. The passes that follow what changed look at what is drawn elsewhere than the frame before
+(`drawn_runtime().moved_since`) and at no other brush; `frame_rows.rs` counts it with things moving. Found on the way and **not** changed, being the simulation: a body that falls asleep on a
+rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
+steps it is put back.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
@@ -1465,7 +1475,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   the one `primary` flag moves, the sky cycle moves when the new start has
   none, and the sky image and HD sky (`hd_graphics.KEYS`, recovered and
   canonicalised as `canonicalize_hd_sky_ownership`) go to it), Starting
-  Weapon, and on the primary only Sky image (None, Clouds, Space or a
+  Weapon, and on the primary only Sky image (None, Cloudy sky, Space or a
   custom panorama from `assets/backgrounds`, Clear for a custom one) and
   Sky cycle (its summary, Clear, and Edit... as a JSON dialog that will not
   store text with a problem).

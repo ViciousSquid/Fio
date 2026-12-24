@@ -35,11 +35,71 @@ fn a_tick_at_rest() {
         ("Office_1970s, twice", office(1)),
     ] {
         let mut s = PlaySession::start(&mut w).unwrap();
-        (0..600).for_each(|_| s.tick_on(&mut w));
+        // What it takes to draw what moves between ticks (`fio_sim::motion`):
+        // where everything is is taken in once, at the first of them.
+        let mut motion = |s: &mut PlaySession, ticks: u32| {
+            fio_prof::set_enabled(true);
+            let _ = fio_prof::take();
+            (0..ticks).for_each(|_| s.tick_on(&mut w));
+            let spans = fio_prof::take().into_iter().flat_map(|t| t.spans);
+            let of = spans.filter(|s| s.name == "motion");
+            fio_prof::set_enabled(false);
+            of.map(|s| s.end_ns - s.start_ns).sum::<u64>() as f64 * 1e-3 / f64::from(ticks)
+        };
+        let first = motion(&mut s, 1);
+        let _ = motion(&mut s, 600);
+        let rest = motion(&mut s, 240);
         let (mid, least, most) = middle(15, 240, || s.tick_on(&mut w));
-        println!("{name:<24} {mid:>8.2} ({least:.2}, {most:.2})");
+        println!(
+            "{name:<24} {mid:>8.2} ({least:.2}, {most:.2}); of it motion {rest:.2}, in the first tick {first:.1}"
+        );
         s.stop(&mut w);
     }
+}
+
+/// Ticks at rest and nothing else, for a profiler that counts instructions
+/// (`bench/loops_that_grow.sh`); `FIO_REST` names the map. With `FIO_COMES`
+/// a light comes or goes before each, and nothing else changes.
+#[inline(never)]
+#[no_mangle]
+fn fio_ticks_at_rest(s: &mut PlaySession, w: &mut World, comes: bool) {
+    let mut lit = None;
+    for _ in 0..60 {
+        if comes {
+            lit = come_or_go(w, lit);
+        }
+        s.tick_on(w);
+    }
+}
+
+/// A light beside the start, or the one there taken away.
+fn come_or_go(w: &mut World, lit: Option<fio_world::Handle>) -> Option<fio_world::Handle> {
+    if let Some(h) = lit {
+        w.remove_thing(h);
+        return None;
+    }
+    let rec = r#"{"type":"light","pos":[0,90,0],"properties":{"name":"flash","radius":64}}"#;
+    let rec = fio_json::parse(rec).unwrap();
+    Some(w.add_thing_record(rec.as_object().unwrap()))
+}
+
+#[test]
+#[ignore]
+fn counted_by_a_profiler() {
+    let mut w = match std::env::var("FIO_REST").as_deref() {
+        Ok("big") => big_world(5),
+        Ok("bigger") => big_world(10),
+        Ok("office") => office(0),
+        Ok("offices") => office(1),
+        _ => return,
+    };
+    fio_par::with_threads(1, || {
+        let mut s = PlaySession::start(&mut w).unwrap();
+        (0..600).for_each(|_| s.tick_on(&mut w));
+        let comes = std::env::var_os("FIO_COMES").is_some();
+        fio_ticks_at_rest(&mut s, &mut w, comes);
+        s.stop(&mut w);
+    });
 }
 
 /// Everything that is written while playing: places, properties, tiers.

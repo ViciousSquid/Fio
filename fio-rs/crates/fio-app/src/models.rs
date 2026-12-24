@@ -6,8 +6,8 @@
 //! table's columns, its model loaded once per path in the background.
 //!
 //! * **Models** ([`ModelCache`]): a recipe's `model_path` is read, parsed
-//!   and laid out on a loader thread (its files read in turn, parsed on the
-//!   background pool), once per path for the session, as
+//!   and laid out on the background pool, each model by itself from its file
+//!   to its mesh, once per path for the session, as
 //!   `ResourcesMixin.load_model` caches them (OBJ by `model_obj`, glTF by
 //!   `model_glb`); the GPU copy is made once
 //!   (`passes/models.rs`), and the CPU vertices dropped with it.
@@ -153,8 +153,15 @@ pub struct ModelCache {
     /// Each model's edges for the 2D views (None: loading, or it has none
     /// to draw).
     pub wires: Vec<Option<std::sync::Arc<Wire>>>,
-    tx: Option<mpsc::Sender<(u32, String)>>,
+    tx: Option<mpsc::Sender<Vec<(u32, String)>>>,
     rx: Option<mpsc::Receiver<Loaded>>,
+    /// Asked for together, and not sent to the loader yet ([`Self::send`]).
+    batch: Vec<(u32, String)>,
+    /// Models with an id that may wait ([`Self::load_rest`]): nothing that
+    /// is seen when the map opens is drawn with them.
+    waiting: Vec<(u32, String)>,
+    /// As `Textures::wake`.
+    pub wake: Option<mpsc::Sender<()>>,
     loading: usize,
     /// Of those loading: how many were asked for, and the last that came.
     asked: usize,
@@ -175,6 +182,9 @@ impl ModelCache {
             wires: Vec::new(),
             tx: None,
             rx: None,
+            batch: Vec::new(),
+            waiting: Vec::new(),
+            wake: None,
             loading: 0,
             asked: 0,
             last: 0,
@@ -185,42 +195,76 @@ impl ModelCache {
 
     /// The id of the model at `path`, starting its load the first time.
     pub fn request(&mut self, path: &str) -> u32 {
+        let id = self.ask(path, true);
+        self.send();
+        id
+    }
+
+    /// The id of the model at `path`; if it is new, or was left waiting and
+    /// is wanted `now`, its load starts at the next [`Self::send`].
+    fn ask(&mut self, path: &str, now: bool) -> u32 {
         if let Some(&id) = self.ids.get(path) {
+            let at = self.waiting.iter().position(|w| now && w.0 == id);
+            self.batch.extend(at.map(|i| self.waiting.remove(i)));
             return id;
         }
         let id = self.models.len() as u32;
         self.ids.insert(path.to_string(), id);
         self.models.push(Model::Loading);
         self.wires.push(None);
+        let to = if now {
+            &mut self.batch
+        } else {
+            &mut self.waiting
+        };
+        to.push((id, path.to_string()));
+        id
+    }
+
+    /// Load what was left waiting.
+    pub fn load_rest(&mut self) {
+        self.batch.append(&mut self.waiting);
+        self.send();
+    }
+
+    /// Start the loads asked for.
+    fn send(&mut self) {
+        let batch = std::mem::take(&mut self.batch);
+        if batch.is_empty() {
+            return;
+        }
         if self.tx.is_none() {
             let (tx, jobs) = mpsc::channel();
             let (done, rx) = mpsc::channel();
             let root = self.root.clone();
             let missed = self.missed.clone();
+            let wake = self.wake.clone();
             std::thread::Builder::new()
                 .name("fio-models".into())
-                .spawn(move || loader(root, jobs, done, missed))
+                .spawn(move || loader(root, jobs, done, wake, missed))
                 .expect("spawn the model loader");
             self.tx = Some(tx);
             self.rx = Some(rx);
         }
-        let sent = self
-            .tx
-            .as_ref()
-            .is_some_and(|tx| tx.send((id, path.to_string())).is_ok());
-        if sent {
-            self.asked = if self.loading == 0 { 1 } else { self.asked + 1 };
-            self.loading += 1;
-        } else {
-            self.models[id as usize] = Model::Failed;
+        let n = batch.len();
+        match self.tx.as_ref().map(|tx| tx.send(batch)) {
+            Some(Err(mpsc::SendError(batch))) => {
+                for (id, _) in batch {
+                    self.models[id as usize] = Model::Failed;
+                }
+            }
+            _ => {
+                self.asked = if self.loading == 0 { n } else { self.asked + n };
+                self.loading += n;
+            }
         }
-        id
     }
 
     /// As `Textures::forget`: read again when next asked for.
     pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
         let models = &self.models;
-        self.ids.retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
+        self.ids
+            .retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
     }
 
     /// Take the models that finished; whether any did.
@@ -253,6 +297,7 @@ impl ModelCache {
     /// Wait for every model requested (scripted runs draw the same frame
     /// every time).
     pub fn wait(&mut self) {
+        self.load_rest();
         let mut got = Vec::new();
         if let Some(rx) = &self.rx {
             while self.loading > 0 {
@@ -284,14 +329,20 @@ impl ModelCache {
     /// As `Textures::progress`.
     pub fn progress(&self) -> Option<(usize, usize, &str)> {
         let come = self.asked - self.loading.min(self.asked);
-        let name = self.ids.iter().find(|(_, id)| come > 0 && **id == self.last);
-        self.loading().then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
+        let name = self
+            .ids
+            .iter()
+            .find(|(_, id)| come > 0 && **id == self.last);
+        self.loading()
+            .then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
     }
 
     /// Every model read: its path and, unless it has too much of one, its
     /// wireframe.
     pub fn paths(&self) -> impl Iterator<Item = (&str, Option<&std::sync::Arc<Wire>>)> {
-        self.ids.iter().map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
+        self.ids
+            .iter()
+            .map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
     }
 
     fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
@@ -327,128 +378,49 @@ impl Drop for ModelCache {
 /// What the loader sends back: the model, and its edges.
 type Loaded = (u32, Option<Mesh>, Option<std::sync::Arc<Wire>>);
 
-/// A model read on the loader thread, before its mesh is laid out.
-enum Staged {
-    /// An OBJ: its file, parsed text, materials and their textures.
-    Obj(
-        model_obj::ObjData,
-        Vec<(String, model_obj::MtlMaterial)>,
-        Vec<Option<TexRef>>,
-    ),
-    /// A glTF: parsed (its buffers read), its materials' textures resolved.
-    Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
-}
-
-/// The loader thread: takes the paths asked for in batches; reads each
-/// model's files in turn (the archives are indexed once, here), parses and
-/// lays out the batch on the background pool. A glTF is parsed as it is
-/// read (the buffers and images it names are read beside it); an OBJ's
-/// text is parsed on the pool, then its material library read.
+/// The loader thread: takes the paths asked for in batches, and hands each
+/// model to a core of the background pool, which takes it from its file to
+/// its mesh and sends it: none waits for another.
 fn loader(
     root: std::path::PathBuf,
-    jobs: mpsc::Receiver<(u32, String)>,
+    jobs: mpsc::Receiver<Vec<(u32, String)>>,
     done: mpsc::Sender<Loaded>,
+    wake: Option<mpsc::Sender<()>>,
     missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
-    enum Read {
-        Obj(String, String),
-        Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
-    }
     let mut assets = fio_sim::assets::Assets::new(&root);
-    while let Ok(first) = jobs.recv() {
-        let mut batch = vec![first];
-        batch.extend(jobs.try_iter());
-        // The files, read in turn.
-        let read: Vec<(u32, Option<Read>)> = batch
+    // One reader for each core that is reading, kept for the next model (it
+    // holds the archives open; their indexes are shared).
+    let readers = std::sync::Mutex::new(Vec::new());
+    while let Ok(batch) = jobs.recv() {
+        // Looked for in turn: the Missing list is in the order asked.
+        let files: Vec<(u32, Option<String>)> = batch
             .into_iter()
             .map(|(id, path)| {
                 let file = model_obj::model_file(&mut assets, &root, &path);
                 if file.is_none() {
-                    missed
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push(path.clone());
+                    missed.lock().unwrap_or_else(|e| e.into_inner()).push(path);
                 }
-                let read = file.and_then(|f| {
-                    let bytes = assets.bytes(&f)?;
-                    if model_glb::is_gltf(&f) {
-                        let g = model_glb::parse(&mut assets, &f, &bytes)?;
-                        let tex = model_glb::textures(&mut assets, &f, &g);
-                        return Some(Read::Gltf(g, tex));
-                    }
-                    (bytes.len() <= model_obj::MAX_OBJ_FILE_BYTES).then_some(())?;
-                    Some(Read::Obj(f, String::from_utf8(bytes).ok()?))
-                });
-                (id, read)
+                (id, file)
             })
             .collect();
-        // The OBJ text parsed on every core.
-        let parsed = fio_par::background(|| {
-            fio_par::map_owned(read, 1, |(id, read)| {
-                let parsed = read.and_then(|r| match r {
-                    Read::Obj(file, text) => Some(Ok((file, model_obj::parse_obj(&text)?))),
-                    Read::Gltf(g, tex) => Some(Err((g, tex))),
-                });
-                (id, parsed)
-            })
-        });
-        // The OBJ material libraries and textures, read in turn.
-        let staged: Vec<(u32, Option<Staged>)> = parsed
-            .into_iter()
-            .map(|(id, parsed)| {
-                let staged = parsed.map(|p| match p {
-                    Err((g, tex)) => Staged::Gltf(g, tex),
-                    Ok((file, d)) => {
-                        let materials = model_obj::load_materials(&mut assets, &file, &d);
-                        let refs: Vec<Option<TexRef>> = materials
-                            .iter()
-                            .map(|(_, m)| {
-                                m.texture
-                                    .as_deref()
-                                    .map(|t| model_obj::resolve_texture(&mut assets, &m.mtl_dir, t))
-                            })
-                            .collect();
-                        Staged::Obj(d, materials, refs)
-                    }
-                });
-                (id, staged)
-            })
-            .collect();
-        // Laid out on every core.
-        let meshes = fio_par::background(|| {
-            fio_par::map_owned(staged, 1, |(id, staged)| {
-                let mesh = staged.and_then(|staged| {
-                    let mesh = match staged {
-                        Staged::Gltf(g, tex) => model_glb::build_mesh(&g, &tex),
-                        Staged::Obj(d, materials, refs) => {
-                            model_obj::build_mesh(&d, &materials, |dir, name| {
-                                materials
-                                    .iter()
-                                    .zip(&refs)
-                                    .find_map(|((_, m), r)| {
-                                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name))
-                                            .then(|| r.clone())
-                                    })
-                                    .flatten()
-                                    .unwrap_or(TexRef {
-                                        direct: None,
-                                        name: name.to_string(),
-                                        embedded: None,
-                                    })
-                            })
-                        }
-                    };
-                    (!mesh.vertices.is_empty()).then_some(mesh)
+        fio_par::background(|| {
+            fio_par::map_owned(files, 1, |(id, file)| {
+                let mesh = file.and_then(|file| {
+                    let lock = || readers.lock().unwrap_or_else(|e| e.into_inner());
+                    let kept = lock().pop();
+                    let mut assets = kept.unwrap_or_else(|| fio_sim::assets::Assets::new(&root));
+                    let mesh = load_file(&mut assets, &file);
+                    lock().push(assets);
+                    mesh
                 });
                 let wire = mesh.as_ref().and_then(Wire::of).map(std::sync::Arc::new);
-                (id, mesh, wire)
+                let _ = done.send((id, mesh, wire));
+                if let Some(w) = &wake {
+                    let _ = w.send(());
+                }
             })
         });
-        for m in meshes {
-            if done.send(m).is_err() {
-                return;
-            }
-        }
     }
 }
 
@@ -459,10 +431,15 @@ pub fn load_now(
     path: &str,
 ) -> Option<Mesh> {
     let file = model_obj::model_file(assets, root, path)?;
-    if model_glb::is_gltf(&file) {
-        return model_glb::load_glb(assets, &file);
+    load_file(assets, &file)
+}
+
+/// The model in the project file `file`.
+fn load_file(assets: &mut fio_sim::assets::Assets, file: &str) -> Option<Mesh> {
+    if model_glb::is_gltf(file) {
+        return model_glb::load_glb(assets, file);
     }
-    model_obj::load_obj(assets as &mut dyn AssetSource, &file)
+    model_obj::load_obj(assets as &mut dyn AssetSource, file)
 }
 
 // -- the pass's data ------------------------------------------------------------
@@ -495,6 +472,10 @@ pub struct Models {
     /// Scripted runs: wait for every model (and its textures) as soon as
     /// it is asked for, so every run draws the same frame.
     pub blocking: bool,
+    /// Models only what is not shown is drawn with wait for
+    /// [`ModelCache::load_rest`] (a map being opened: what is parked by the
+    /// streaming, or hidden, is seen later or never).
+    pub shown_first: bool,
     /// Per model recipe: its model id (requested when first seen).
     recipe_model: Vec<u32>,
     /// Per recipe: how it draws, once its model is loaded and its
@@ -551,6 +532,7 @@ impl Models {
         Models {
             cache: ModelCache::new(root),
             blocking: false,
+            shown_first: false,
             recipe_model: Vec::new(),
             recipe_draw: Vec::new(),
             materials: Vec::new(),
@@ -604,7 +586,9 @@ impl Models {
 
     /// The model a recipe draws (`EntityTable::model_recipe_id`).
     pub fn model_of(&self, recipe: i32) -> Option<u32> {
-        self.recipe_model.get(usize::try_from(recipe).ok()?).copied()
+        self.recipe_model
+            .get(usize::try_from(recipe).ok()?)
+            .copied()
     }
 
     /// Bring the runs and instances up to date with `table` (Play or Edit)
@@ -634,11 +618,20 @@ impl Models {
         self.rows_read = 0;
         // Recipes seen for the first time: their models are asked for.
         let recipes = table.model_recipes();
-        while self.recipe_model.len() < recipes.len() {
-            let r = &recipes[self.recipe_model.len()];
-            let id = self.cache.request(&r.path);
-            self.recipe_model.push(id);
-            self.recipe_draw.push(None);
+        if self.recipe_model.len() < recipes.len() {
+            let mut shown = vec![!self.shown_first; recipes.len()];
+            let slots = table.visible_slots().take_while(|_| self.shown_first);
+            for row in slots.filter(|&row| !table.hidden(row)) {
+                if let Some(s) = shown.get_mut(table.model_recipe_id(row) as usize) {
+                    *s = true;
+                }
+            }
+            for r in self.recipe_model.len()..recipes.len() {
+                let id = self.cache.ask(&recipes[r].path, shown[r]);
+                self.recipe_model.push(id);
+                self.recipe_draw.push(None);
+            }
+            self.cache.send();
         }
         if self.blocking && self.cache.loading() {
             self.cache.wait();
@@ -740,6 +733,14 @@ impl Models {
             return true;
         }
         false
+    }
+
+    /// Take the models that have come since the last update, and have their
+    /// pictures loaded; the next update draws them. With none: a compare.
+    pub fn take(&mut self, table: &EntityTable, textures: Option<&mut crate::textures::Textures>) {
+        if self.cache.loading() && self.cache.poll() {
+            self.resolve_recipes(table, textures);
+        }
     }
 
     /// The runs and instances are what a plan would make them (but for where
@@ -855,8 +856,6 @@ impl Models {
         }
     }
 
-    /// `_entity_visible`'s class of one visible row: not a model row
-    /// (`classify_slots`), no recipe, or fading / editor / opaque.
     /// Draw none of `rows`: what the editor's view filters hide.
     pub fn leave_out(&mut self, rows: &std::collections::HashSet<u32>) {
         if self.left_out != *rows {
@@ -865,6 +864,8 @@ impl Models {
         }
     }
 
+    /// `_entity_visible`'s class of one visible row: not a model row
+    /// (`classify_slots`), no recipe, or fading / editor / opaque.
     fn classify(&self, table: &EntityTable, row: usize, play: bool) -> u8 {
         if !table.visible(row) || self.left_out.contains(&(row as u32)) {
             return NONE;

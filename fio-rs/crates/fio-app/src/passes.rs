@@ -474,6 +474,8 @@ pub struct Sync<'a> {
     pub advanced: bool,
     /// The reflection probes and their pictures.
     pub probes: &'a crate::probe_gfx::Probes,
+    /// The clouds' noise (one texel until a map has clouds).
+    pub clouds: &'a wgpu::TextureView,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
 }

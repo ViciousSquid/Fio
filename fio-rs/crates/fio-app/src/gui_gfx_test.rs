@@ -73,7 +73,8 @@ fn setup() -> Option<Setup> {
     let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
-    let env = crate::hd_env::HdEnv::new(&later, &queue);
+    let clouds = crate::hd_env::no_clouds(&device, &queue);
+    let env = crate::hd_env::HdEnv::new(&later, &queue, clouds);
     let cookies = crate::cookies::Cookies::new(&device);
     // Each renderer's: Classic's, then Advanced's.
     let layouts = [false, true].map(|hd| light_layout(&device, hd));

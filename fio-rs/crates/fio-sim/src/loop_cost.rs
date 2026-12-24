@@ -404,3 +404,136 @@ fn loop_cost() {
         cost(name, &doc);
     }
 }
+
+/// The nanoseconds of the best of many calls, each `n` times over.
+fn best(n: u32, mut f: impl FnMut()) -> f64 {
+    let once = (0..200).map(|_| {
+        let from = Instant::now();
+        (0..n).for_each(|_| f());
+        from.elapsed().as_secs_f64() * 1e9 / f64::from(n)
+    });
+    once.fold(f64::INFINITY, f64::min)
+}
+
+/// The loops over dense rows that stay in a tick (DATA_LAYOUT, "Loops that
+/// remain"), beside what would replace them, by how many rows there are.
+#[test]
+#[ignore]
+fn loops_that_stay() {
+    use fio_world::fasthash::FastMap;
+    use std::collections::BinaryHeap;
+    use std::hint::black_box;
+    println!("ns a call, the best of 200: the loop | the other way");
+    for n in [10usize, 50, 125, 500, 2000, 10_000] {
+        let mut dice = Dice(7 + n as u64);
+        let at: Vec<[f64; 3]> = (0..n)
+            .map(|_| [0; 3].map(|_| dice.within(-8000.0, 8000.0)))
+            .collect();
+        // Where a GUI's carrier stands, against the player.
+        let rows: Vec<([f64; 3], f64, u32, bool)> =
+            at.iter().map(|&p| (p, 80.0, 0, false)).collect();
+        let walk = best(20, || {
+            let me = black_box([10.0, 20.0, 30.0]);
+            let near = rows.iter().filter(|r| {
+                let d = [0, 1, 2].map(|k| r.0[k] - me[k]);
+                let limit = 128.0 + r.1;
+                r.2 == 0 && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= limit * limit
+            });
+            black_box(near.count());
+        });
+        let mut cells: FastMap<(i64, i64), Vec<u32>> = FastMap::default();
+        for (i, p) in at.iter().enumerate() {
+            let c = |v: f64| (v / 512.0).floor() as i64;
+            for x in -1..=1 {
+                for z in -1..=1 {
+                    let cell = (c(p[0]) + x, c(p[2]) + z);
+                    cells.entry(cell).or_default().push(i as u32);
+                }
+            }
+        }
+        let filed = best(20, || {
+            let me = black_box([10.0f64, 20.0, 30.0]);
+            let cell = (
+                (me[0] / 512.0).floor() as i64,
+                (me[2] / 512.0).floor() as i64,
+            );
+            let here = cells.get(&cell).map_or(&[][..], |c| c);
+            let near = here.iter().filter(|&&i| {
+                let d = [0, 1, 2].map(|k| rows[i as usize].0[k] - me[k]);
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= 208.0 * 208.0
+            });
+            black_box(near.count());
+        });
+        // A step of the triggers' schedule: polled every quarter second.
+        let mut left: Vec<(f64, bool)> = (0..n).map(|i| ((i % 3) as f64 * 0.1, false)).collect();
+        let advance = best(20, || {
+            for (elapsed, due) in &mut left {
+                *elapsed += 0.1;
+                *due = *elapsed + 1e-9 >= 0.25;
+                if *due {
+                    *elapsed %= 0.25;
+                }
+            }
+            black_box(&left);
+        });
+        let mut clock = 0u64;
+        let mut heap: BinaryHeap<std::cmp::Reverse<(u64, u32)>> = (0..n as u32)
+            .map(|i| std::cmp::Reverse((u64::from(i % 3), i)))
+            .collect();
+        let queued = best(20, || {
+            clock += 1;
+            while heap.peek().is_some_and(|d| d.0 .0 <= clock) {
+                let std::cmp::Reverse((_, i)) = heap.pop().expect("one is due");
+                heap.push(std::cmp::Reverse((clock + 2 + u64::from(i & 1), i)));
+            }
+            black_box(&heap);
+        });
+        println!(
+            "{n:>6}: GUI carriers {walk:>8.0} | by cell {filed:>6.0}    \
+             trigger schedule {advance:>8.0} | a queue {queued:>8.0}"
+        );
+    }
+    // The gravity volumes' blends and the portals' tick, as the session does
+    // them.
+    for n in [1usize, 2, 8, 40, 200] {
+        let mut brushes = vec![r#"{"name":"floor","pos":[0,-8,0],"size":[4096,16,4096]}"#.into()];
+        let mut things = vec![
+            r#"{"type":"playerstart","pos":[0,40,0],"properties":{"primary":true}}"#.to_string(),
+        ];
+        for i in 0..n {
+            let x = 3000 + 200 * i;
+            brushes.push(format!(r#"{{"name":"g{i}","pos":[{x},100,0],"size":[64,64,64],"is_gravity_volume":true,"gravity_enabled":true,"gravity_direction":"up"}}"#));
+            for (me, to, z) in [("a", "b", 0), ("b", "a", 900)] {
+                things.push(format!(r#"{{"type":"portal","pos":[{x},100,{z}],"properties":{{"name":"{me}{i}","portal_target":"{to}{i}","width":64,"height":96,"active":true}}}}"#));
+            }
+        }
+        let text = format!(
+            r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+            brushes.join(","),
+            things.join(",")
+        );
+        let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        (0..60).for_each(|_| s.tick_on(&mut w));
+        let blends = best(20, || {
+            let gravity = &mut s.gameplay.state.gravity;
+            gravity.update(1.0 / 60.0, &s.grid, &w, &s.solver);
+        });
+        fio_prof::set_enabled(true);
+        fio_prof::take();
+        (0..400).for_each(|_| s.tick_on(&mut w));
+        let spans = fio_prof::take();
+        fio_prof::set_enabled(false);
+        let of = spans
+            .iter()
+            .flat_map(|t| &t.spans)
+            .filter(|s| s.name == "portals");
+        let mut took: Vec<u64> = of.map(|s| s.end_ns - s.start_ns).collect();
+        took.sort_unstable();
+        println!(
+            "{n:>6} gravity volumes: {blends:>6.0} ns    {n:>4} pairs of portals, a tick: {:>7} ns",
+            took[took.len() / 2]
+        );
+        s.stop(&mut w);
+    }
+}

@@ -32,6 +32,10 @@ fn app(tag: &str, map: &str, gfx: Gfx) -> crate::App {
 
 /// The 3D view as the next frame has it.
 fn picture(a: &mut crate::App) -> Vec<u8> {
+    picture_from(a, |scene| crate::frame_camera(scene).0)
+}
+
+fn picture_from(a: &mut crate::App, cam: impl Fn(&fio_app::scene::Scene) -> Camera) -> Vec<u8> {
     a.sync_scene();
     a.scene.textures.as_mut().unwrap().wait();
     // (No film grain: it moves with the clock.)
@@ -40,7 +44,7 @@ fn picture(a: &mut crate::App) -> Vec<u8> {
         a.scene.look_version += 1;
     }
     a.sync_scene();
-    let (cam, _) = crate::frame_camera(&a.scene);
+    let cam = cam(&a.scene);
     let g = a.gfx.as_mut().unwrap();
     g.bench_3d(&[cam], 240, 160, true)
         .1
@@ -353,6 +357,24 @@ fn classic_draws_on_small_cards() {
                         p.chunks_exact(4).any(|c| c != first),
                         "{textures}, {layers}: a blank picture"
                     );
+                    // The sky over it, without clouds and with.
+                    let up = |scene: &fio_app::scene::Scene| Camera {
+                        pitch: 0.8,
+                        ..crate::frame_camera(scene).0
+                    };
+                    let clear = picture_from(&mut a, up);
+                    a.scene.look.clouds = Some(fio_app::clouds::Clouds {
+                        cover: 0.7,
+                        softness: 0.2,
+                        wind: [0.0; 2],
+                        shadows: 0.0,
+                        sun: [0.0, 1.0, 0.0],
+                        sun_set: false,
+                        set: true,
+                    });
+                    a.scene.look_version += 1;
+                    let clouds = picture_from(&mut a, up);
+                    assert!(clear != clouds, "{textures}, {layers}: no clouds");
                     assert!(a.gfx.as_ref().unwrap().trouble.said().is_none());
                 }
             });

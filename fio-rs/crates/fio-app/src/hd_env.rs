@@ -26,6 +26,7 @@
 use std::sync::Arc;
 
 use fio_app::atmosphere::Atmosphere;
+use fio_app::clouds::Clouds;
 use fio_app::hd::{Look, Sky, PANORAMA_SKY_GAIN, TYPICAL_ALBEDO};
 use fio_app::shadow_maps::Caster;
 use fio_app::skylight::{self, Grid};
@@ -86,6 +87,8 @@ enum EnvKey {
         base: String,
         next: String,
         step: u64,
+        /// The clouds over it, drifted this many `ENV_DRIFT`s.
+        clouds: Option<(Clouds, [i64; 2])>,
     },
     /// A procedural sky, its clouds drifted this many `ENV_DRIFT`s.
     Atmosphere {
@@ -98,7 +101,11 @@ pub struct HdEnv {
     pub env_tex: wgpu::Texture,
     pub env_view: wgpu::TextureView,
     pub noise: wgpu::TextureView,
-    /// Draws a procedural sky into the map.
+    /// The clouds' noise (`Gfx::clouds`).
+    pub clouds: wgpu::TextureView,
+    /// The panorama's map without the clouds that are drawn over it.
+    bare: Option<wgpu::Texture>,
+    /// Draws a procedural sky into the map, or clouds over a panorama's.
     pipes: crate::passes::atmosphere::EnvPipes,
     /// A probe's picture as linear light, half the map's size, and which
     /// one it holds (`_env_reflect_map`); read instead of the map while
@@ -160,8 +167,8 @@ fn texture3d(device: &wgpu::Device, size: [u32; 3]) -> wgpu::Texture {
     })
 }
 
-/// Python's noise texture, byte for byte (`_env_noise`): the film grain's,
-/// the occlusion's and the clouds'.
+/// Python's noise texture, byte for byte (`_env_noise`): the film grain's
+/// and the occlusion's.
 pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     let size = wgpu::Extent3d {
         width: 256,
@@ -191,8 +198,53 @@ pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textur
     noise_tex.create_view(&Default::default())
 }
 
+/// The clouds' noise, every level of it (`fio_app::clouds::noise`).
+pub fn cloud_noise(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    levels: &[Vec<[u8; 4]>],
+) -> wgpu::TextureView {
+    let size = 1u32 << (levels.len() - 1);
+    let extent = |k: u32| wgpu::Extent3d {
+        width: (size >> k).max(1),
+        height: (size >> k).max(1),
+        depth_or_array_layers: 1,
+    };
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("clouds"),
+        size: extent(0),
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (k, level) in levels.iter().enumerate() {
+        let mut to = tex.as_image_copy();
+        to.mip_level = k as u32;
+        let size = extent(k as u32);
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size.width * 4),
+            rows_per_image: Some(size.height),
+        };
+        queue.write_texture(to, level.as_flattened(), layout, size);
+    }
+    tex.create_view(&Default::default())
+}
+
+/// No clouds: one clear texel.
+pub fn no_clouds(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    cloud_noise(device, queue, &[vec![[0, 0, 128, 128]]])
+}
+
 impl HdEnv {
-    pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> HdEnv {
+    pub fn new(
+        device: &crate::later::Device,
+        queue: &wgpu::Queue,
+        clouds: wgpu::TextureView,
+    ) -> HdEnv {
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hd environment map"),
             size: wgpu::Extent3d {
@@ -218,6 +270,8 @@ impl HdEnv {
             env_tex,
             env_view,
             noise: noise_texture(device, queue),
+            clouds,
+            bare: None,
             reflect: None,
             reflect_key: None,
             probe: false,
@@ -243,6 +297,14 @@ impl HdEnv {
         };
         env.write_env_constant(queue, [0.0; 3]);
         env
+    }
+
+    /// The clouds' noise is made (the light group must be made again).
+    pub fn set_clouds(&mut self, noise: wgpu::TextureView) {
+        self.clouds = noise;
+        // The map drawn without it is drawn again.
+        self.env_key = None;
+        self.version += 1;
     }
 
     fn write_env_constant(&self, queue: &wgpu::Queue, c: [f64; 3]) {
@@ -364,18 +426,15 @@ impl HdEnv {
                     base: f.base.clone(),
                     next: if step > 0 { next } else { String::new() },
                     step,
+                    clouds: look
+                        .clouds
+                        .filter(|c| c.set && cloud_light(sky, &f.base, "", 0.0).is_some())
+                        .map(|c| (c, drifts(&c, time))),
                 }
             }
             _ => match &look.atmosphere {
                 Some(a) if mode == Sky::Procedural => {
-                    let drifts = a.cloud_cover > 0.0;
-                    let drift = a.drift(time).map(|d| {
-                        if drifts {
-                            (d / ENV_DRIFT).floor() as i64
-                        } else {
-                            0
-                        }
-                    });
+                    let drift = a.clouds.map_or([0; 2], |c| drifts(&c, time));
                     EnvKey::Atmosphere {
                         sky: Box::new(*a),
                         drift,
@@ -402,10 +461,15 @@ impl HdEnv {
             EnvKey::Atmosphere { sky, .. } => {
                 self.ambient = sky.light;
                 self.ground = sky.ground;
-                let pipes = &self.pipes;
-                pipes.draw(device, queue, &self.env_tex, &self.noise, sky, time, eye);
+                self.pipes
+                    .draw(device, queue, &self.env_tex, &self.clouds, sky, time, eye);
             }
-            EnvKey::Panorama { base, next, step } => {
+            EnvKey::Panorama {
+                base,
+                next,
+                step,
+                clouds,
+            } => {
                 let a = sky.panoramas.get(base).expect("decoded").clone();
                 let b = if next.is_empty() {
                     None
@@ -421,7 +485,36 @@ impl HdEnv {
                     std::array::from_fn(|k| mix(a.light[k], b.as_ref().map(|b| b.light[k])));
                 self.ambient = [light[0], light[1], light[2]].map(|c| c.map(|v| v * gain));
                 self.ground = light[2].map(|v| v * gain);
-                self.write_env_panorama(queue, &a, b.as_deref(), t as f32, gain as f32);
+                let lit = clouds.and_then(|(c, _)| {
+                    let light = cloud_light(sky, base, next, t)?;
+                    Some((c, light))
+                });
+                if let Some((c, light)) = lit {
+                    // The picture's own map is written when the picture
+                    // changes; the clouds are drawn over it as they drift.
+                    let same = matches!(&self.env_key, Some(EnvKey::Panorama { base: b, next: n, step: s, clouds: Some(_) })
+                        if (b, n, s) == (base, next, step));
+                    let bare = self.bare.get_or_insert_with(|| bare_map(device));
+                    if !same {
+                        let own = env_panorama(&a, b.as_deref(), t as f32, gain as f32);
+                        write_half(queue, bare, 0, ENV_SIZE[0], ENV_SIZE[1], &own);
+                    }
+                    let from = bare.create_view(&Default::default());
+                    let how = (&c, &light, gain);
+                    self.pipes.draw_over(
+                        device,
+                        queue,
+                        &self.env_tex,
+                        &self.clouds,
+                        &from,
+                        how,
+                        time,
+                        eye,
+                    );
+                } else {
+                    self.bare = None;
+                    self.write_env_panorama(queue, &a, b.as_deref(), t as f32, gain as f32);
+                }
             }
         }
         if !matches!(key, EnvKey::Panorama { .. }) || self.sky_up == [0.0; 3] {
@@ -442,24 +535,7 @@ impl HdEnv {
         gain: f32,
     ) {
         let [w, h] = ENV_SIZE;
-        let mut level: Vec<[f32; 4]> = Vec::with_capacity((w * h) as usize);
-        for y in 0..h {
-            let v = (y as f32 + 0.5) / h as f32;
-            for x in 0..w {
-                let u = (x as f32 + 0.5) / w as f32;
-                let mut c = bilinear(a, u, v);
-                if let Some(b) = b {
-                    let d = bilinear(b, u, v);
-                    c = [0, 1, 2].map(|i| c[i] + (d[i] - c[i]) * t);
-                }
-                level.push([
-                    c[0].max(0.0).powf(2.2) * gain,
-                    c[1].max(0.0).powf(2.2) * gain,
-                    c[2].max(0.0).powf(2.2) * gain,
-                    1.0,
-                ]);
-            }
-        }
+        let mut level = env_panorama(a, b, t, gain);
         let (mut lw, mut lh) = (w, h);
         for k in 0..ENV_LEVELS {
             if k > 0 {
@@ -484,8 +560,7 @@ impl HdEnv {
                 lw = nw;
                 lh = nh;
             }
-            let data: Vec<u16> = level.iter().flat_map(|p| p.map(f16_bits)).collect();
-            write_level(queue, &self.env_tex, k, lw, lh, &data);
+            write_half(queue, &self.env_tex, k, lw, lh, &level);
         }
     }
 
@@ -741,27 +816,101 @@ impl HdEnv {
     }
 }
 
-/// The panorama's colour (display, 0..1) at `u`, `v` (v down from the
+/// How many `ENV_DRIFT`s the clouds have drifted.
+fn drifts(c: &Clouds, time: f64) -> [i64; 2] {
+    c.drift(time).map(|d| (d / ENV_DRIFT).floor() as i64)
+}
+
+/// The light of the clouds over panorama `base`, `next` faded in by `t`;
+/// none until they are measured.
+fn cloud_light(
+    sky: &fio_app::sky::SkyView,
+    base: &str,
+    next: &str,
+    t: f64,
+) -> Option<fio_app::clouds::Light> {
+    let of = |path: &str| sky.panoramas.get(path).and_then(|p| p.clouds);
+    let base = of(base)?;
+    Some(of(next).map_or(base, |next| base.mix(&next, t)))
+}
+
+/// Level 0 of the environment map, to be read alone.
+fn bare_map(device: &wgpu::Device) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hd environment map without clouds"),
+        size: wgpu::Extent3d {
+            width: ENV_SIZE[0],
+            height: ENV_SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// `SKY_FRAG` mode 2 at every texel of level 0; alpha as the picture's (how
+/// much of it is sky, once clouds asked).
+fn env_panorama(
+    a: &fio_app::sky::Panorama,
+    b: Option<&fio_app::sky::Panorama>,
+    t: f32,
+    gain: f32,
+) -> Vec<[f32; 4]> {
+    let [w, h] = ENV_SIZE;
+    let mut level: Vec<[f32; 4]> = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / h as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let mut c = bilinear(a, u, v);
+            if let Some(b) = b {
+                let d = bilinear(b, u, v);
+                c = [0, 1, 2, 3].map(|i| c[i] + (d[i] - c[i]) * t);
+            }
+            let lin = |v: f32| v.max(0.0).powf(2.2) * gain;
+            level.push([lin(c[0]), lin(c[1]), lin(c[2]), c[3]]);
+        }
+    }
+    level
+}
+
+fn write_half(
+    queue: &wgpu::Queue,
+    tex: &wgpu::Texture,
+    level: u32,
+    w: u32,
+    h: u32,
+    texels: &[[f32; 4]],
+) {
+    let data: Vec<u16> = texels.iter().flat_map(|p| p.map(f16_bits)).collect();
+    write_level(queue, tex, level, w, h, &data);
+}
+
+/// The panorama's colour (display, 0..1) and alpha at `u`, `v` (v down from the
 /// top), read as a linear filter reads level 0: wrapping across, clamped
 /// at the poles.
-fn bilinear(p: &fio_app::sky::Panorama, u: f32, v: f32) -> [f32; 3] {
+fn bilinear(p: &fio_app::sky::Panorama, u: f32, v: f32) -> [f32; 4] {
     let (w, h) = (p.width as i64, p.height as i64);
     let x = u * w as f32 - 0.5;
     let y = v * h as f32 - 0.5;
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
-    let texel = |xi: i64, yi: i64| -> [f32; 3] {
+    let texel = |xi: i64, yi: i64| -> [f32; 4] {
         let xi = xi.rem_euclid(w);
         let yi = yi.clamp(0, h - 1);
         let i = ((yi * w + xi) * 4) as usize;
-        [0, 1, 2].map(|c| f32::from(p.rgba[i + c]) / 255.0)
+        [0, 1, 2, 3].map(|c| f32::from(p.rgba[i + c]) / 255.0)
     };
     let (x0, y0) = (x0 as i64, y0 as i64);
     let a = texel(x0, y0);
     let b = texel(x0 + 1, y0);
     let c = texel(x0, y0 + 1);
     let d = texel(x0 + 1, y0 + 1);
-    [0, 1, 2].map(|i| {
+    [0, 1, 2, 3].map(|i| {
         let top = a[i] + (b[i] - a[i]) * fx;
         let bottom = c[i] + (d[i] - c[i]) * fx;
         top + (bottom - top) * fy

@@ -31,6 +31,8 @@ Fio, so they are left out (see "Not measured").
   monster AI (nearest enemy) above a row threshold, ground-ray and
   wall-overlap batches, asset browser thumbnails, sky and fog fields, HD
   material maps and the brushes the scene derives again, from 64 of them.
+* A map being opened has what it shows first on the background pool, and the
+  rest once it is on the screen: see "Start-up", at the end.
 * Kept on one thread on purpose: the Play tick. On every shipped map it is
   microseconds, less than handing work to another thread costs.
 
@@ -94,7 +96,10 @@ median tick; the per-monster movement pass is serial.
 
 **Odd one:** Topdown_example (6 brushes, 10 things) spends 190-290 ms in
 `Scene::sync_entities`, on the UI thread. Its custom monster sprites are
-small (256 px), so decoding is not it. Not yet explained.
+small (256 px), so decoding is not it. *2026-12-24:* pictures put together from
+two files (humans) are no longer made twice over, and scaling is quicker: 303 ->
+226 ms. The rest is still not explained. An ordinary start no longer waits for
+the views nobody sees yet ("Start-up", at the end).
 
 ## Findings, by what a player or mapper feels
 
@@ -216,6 +221,9 @@ entered as movers) and the filing itself (cells and line-of-sight lists).
 The whole F5 is still 0.6-1.1 s, the models' share (next).
 
 ## Done: one model cache for the editor and Play (2026-12-21)
+
+(In a Big World F5 asks only for the models near the start; the rest are read
+ahead by a thread as the player comes nearer, `fio-sim/src/approach.rs`.)
 
 Every F5 used to make a new asset reader, new bounds and a new collision
 cache, and read, inflate, parse and simplify every model again; the
@@ -460,6 +468,88 @@ separation, rest and working out the shapes' points.
 As it is now (one helper from 500 bodies, same benchmark on a busier
 machine, mean / worst): 500 props 1.6 / 7.8 ms, on one core; 1,000 props
 5.6 / 13.5 ms with the helper, 6.5 / 16.7 without.
+
+## Start-up, and opening a map (2026-12-24)
+
+The rule: **what the map shows as it opens is loaded first and waited for; the
+rest is loaded once it is on the screen.** In order, on the main thread:
+
+1. The map is read, and the camera put where it will look from.
+2. A Big World map is streamed round that camera (`EditorStream::frame`)
+   *before* there is a scene of it, not after.
+3. `Scene::ask`: every texture the brushes name gets its id and size (their UVs
+   need no more), the entities are read, and the pictures and models of what is
+   shown start loading on the background pool. The GUI screens of the models
+   shown are read there too (`loading::warm_screens`).
+4. `Scene::sync` builds the scene while they load. A parked brush is made
+   *flat*: its outlines for the 2D views, its label and its share of
+   `Scene::bounds`, but no triangles and no shadow caster. Those are made when
+   it is switched on, on every core from 64 brushes. (One with a tool's texture
+   or a curve is made whole.)
+5. `Scene::wait_for_loads` sleeps on a channel (`Textures::wake`,
+   `ModelCache::wake`) that every picture and model that has come is told on. A
+   model asks for its own pictures the moment it is there.
+6. The window opens and is given the renderer, made meanwhile (below). After
+   its first picture `App::load_rest` lets go what waited: the models first,
+   for they have pictures of their own to ask for, then the pictures, with what
+   Play wants at any moment (`Sprites::precache`: the players, every pose of
+   the monsters); and it looks for missing files.
+7. While a frame is drawn the main thread has nothing to do but wait for the
+   renderer (`App::render_home`). As long as models are coming it takes them up
+   there (`Scene::take_models`) and has their pictures loaded. Left to the next
+   frame, each model's pictures were a whole frame later: over a second with
+   the software renderer on the office map.
+8. When the last of it has come (`App::rest_has_come`), the other models'
+   screens and collision are read ahead (`App::warm_rest`). They share the
+   background pool, so they are not begun before: nobody sees them.
+
+What counts as shown: all that is not parked or hidden; and the icon of every
+thing, for the 2D views have them all. So nothing near the camera appears late.
+Two things do, for a second or so, on a Big World map: in the 2D views the
+wireframes of models far away (a small box until then), and what is beyond
+the streaming's radius if someone flies there at once. View > Camera > Editor >
+Streaming at "Off" brings all of it, as ever.
+
+* **Play** needs the rest: pressed before it has come, it waits behind the
+  "Loading" panel and no tick runs (`App::rest_for_play`). The collision is
+  read ahead from then on; what is not read by the time it is needed is read as
+  Play starts, as before.
+* **Kiosk mode at start** (and `--play`) has everything loaded behind the
+  splash. **A game package** at start opens an empty Fio first and then the
+  package's map, whose rest is waited for behind the panel, for it is played.
+* **Nothing may wait on the background pool** (`fio_par::background`): it has
+  one thread less than there are cores. What measured the colours that screens
+  throw (`aux_lights`) waited there for its next job and so held a thread for
+  good, on two cores the only one; and since a thread that waits for the rest
+  of its batch takes up other work meanwhile, a batch of models could end up
+  under it and never be done. Work that comes one by one now goes to the pool
+  one by one.
+* **`[Editor] preload_assets` off:** the same order, and nothing is waited for.
+* **Scripts and tests** (`--frames`, `--bench`, no window) have everything at
+  once, in the order they always had, and wait for all of it.
+* **Which pictures are kept small.** Ids and layers are given when a picture is
+  *asked for*, not when it is decoded, so waiting changes neither. Only the
+  order of asking is another: the players and the monsters' poses now come
+  after the things' icons and the near models' pictures. It matters only past
+  4 GB of layers or 2,048 of one size; what is near is then the sharper.
+* **A model** goes from its file to its mesh on one core, and is sent as soon as
+  it is done. It went with its whole batch through four stages, each as slow as
+  its slowest.
+* **A human's picture** (`monster_looks`) is put together once, as it is
+  decoded. Its size is read from the two files' headers.
+* **Scaling** (`resample.rs`) is the image crate's own sum, byte for byte, taken
+  row by row.
+* **The splash** keeps its picture as the window shows it and draws a running
+  count at most 15 times a second. Its bar never goes back.
+
+`FIO_LOAD_TIMES=1` prints each stage, and how long after the first picture the
+rest had come. Figures: PERFORMANCE.md, "Start-up". Tests:
+`fio-app/tests/shown_first.rs` (every shipped map with every other brush parked:
+the same bounds and 2D views, and the same triangles once they are switched on;
+what is loaded before what; the same ids as when all is asked for at once; a
+model that comes between two frames), `fio-app/src/start_up_tests.rs` (Play
+pressed at once with `preload_assets` on and off, streaming switched off at
+once), `aux_lights` (no thread of the pool is kept), `resample`, `splash`.
 
 ## Done: the renderer made while the map is read (2026-12-24)
 

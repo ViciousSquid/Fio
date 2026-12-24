@@ -200,6 +200,18 @@ Dependency direction is strictly downward in the table above; no cycles.
   7. Input latency: mouse look is applied to the camera on the render
      thread at once; the tick only consumes the accumulated turn, so the
      view never lags a tick behind the mouse.
+  8. One moment is drawn. The camera is drawn between the last two ticks, by
+     the unspent part of a tick, and so is all that moves
+     (`fio_sim::motion`, the one table of it): brushes and what they carry,
+     monsters, physics bodies, projectiles, lights, decals, portals, fires.
+     What stands on a moving brush is drawn from where the brush is *drawn*,
+     and what a player holds from that player's drawn eye. The simulation
+     does not know of it; only what moved in its last step has a row. A new
+     pass that draws something that moves takes its place from there
+     (`PlaySession::drawn_runtime`, `Motion::things`), not from the World;
+     and which brushes are drawn elsewhere than at its last frame it is told
+     (`MoverRuntime::moved_since`, by `fio_physics::inputs::Following`), so
+     it asks no other.
 * **Errors.** Validation errors carry the Python's message text so tests can
   compare them.
 * **Tooling hazard.** When writing Rust test fixtures, do not put literal
@@ -239,6 +251,7 @@ What it comes to in `fio-app`:
   | GUI screens, mirrors, portals, placed decals | 11 | 15 | 15 |
   | terrain | 11 | 16 | 16 |
   | the sky | 12 | 16 | 16 |
+  | the sky with moving clouds (without the lights' group) | 9 | 9 | 9 |
   | lit fog | 13 | 17 | 17 |
   | fires, explosions, blood | 15 | 19 | 19 |
   | water | 16 | 20 | 20 |
@@ -270,7 +283,7 @@ Each line but the first and the last is there only when what it is for is.
 | Step | For | Reads | Writes |
 |---|---|---|---|
 | The view's pass: cleared, the world, the passes by stage | always | | colour, depth |
-| The sky (one triangle, where the depth is still clear) | a sky picture | its cube maps | colour |
+| The sky (one triangle, where the depth is still clear) | a sky picture, moving clouds | its cube maps, the clouds' noise | colour |
 | The pass ended and begun again, its depth kept (no copy) | decals, explosions, particles; fog volumes and water in view | | |
 | A copy of the colour before the decals | blood and scorches, a portal's shimmer | colour | the copy |
 | ... before the effects | wet patches | colour | the copy |
@@ -313,7 +326,13 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   activation radius of the player are activated; objects spanning several cells
   are reference counted. Afterwards a tick costs one cell comparison until the player
   crosses a cell border; a crossing costs the cells entering and leaving the
-  radius and the objects in them. Parked is a flag of the object's column
+  radius and the objects in them. What is parked at the start is not set up
+  either (`fio-sim/src/approach.rs`): physics bodies, and the collision of
+  scenery that is made from its model's file, wait in lists by cell and are
+  made as a player (or a cutscene's camera) comes near, a few a tick, before
+  their cell is switched on; what is brought in some other way (a portal's far
+  side, a thing put beside the player) is made on that tick. Which are made in
+  a tick follows from where everything is, never from time taken. Parked is a flag of the object's column
   (`World::park_brushes`, `park_things`; `BrushStore::hidden`,
   `ThingStore::is_off` say what comes of it), and its cell's tier (near,
   active, distant, dormant) is a column too: no record is written, so a
