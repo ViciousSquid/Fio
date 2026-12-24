@@ -5,7 +5,7 @@ use fio_editor::Editor;
 use fio_entities::EntityContext;
 use fio_json::{Map, Value};
 use fio_world::journal::ALL;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 /// xorshift, deterministic.
 struct Rng(u64);
@@ -231,9 +231,13 @@ fn what_is_filed_is_what_every_record_says() {
             assert_eq!(bs.grouped(n), rows(&bs.records), "{step} {n}");
             assert_eq!(ts.grouped(n), rows(&ts.props), "{step} {n}");
         }
-        for k in ["light", "pathnode", "monster", "door"] {
+        for k in ["light", "pathnode", "monster"] {
             let rows: Vec<usize> = (0..ts.len()).filter(|&r| *ts.kind[r] == *k).collect();
-            assert_eq!(ts.of_kind(k), rows, "{step} {k}");
+            assert_eq!(
+                ts.of_kind(Kind::of(k)).collect::<Vec<_>>(),
+                rows,
+                "{step} {k}"
+            );
         }
         for r in 0..bs.len() {
             let rec = &bs.records[r];

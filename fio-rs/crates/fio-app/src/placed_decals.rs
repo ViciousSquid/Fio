@@ -9,13 +9,13 @@
 //! changes. A decal with words has a layer of its own: its image with the
 //! words drawn over it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use fio_editor::decal_edit::{number, throw};
 use fio_json::{Map, Value};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::effects::{box_inverse, box_matrix, decode_image, Image};
 use crate::textures::Textures;
@@ -94,6 +94,9 @@ pub struct PlacedDecals {
     /// By the entity's slot; `None`: a decal that is not drawn (hidden, no
     /// size, an image that is not there).
     entries: BTreeMap<u32, (Handle, Option<Entry>)>,
+    /// Those drawn as selected, and the selection's version they are of.
+    picked: BTreeSet<u32>,
+    selection_seen: Option<(u64, bool)>,
     changes: Vec<u32>,
     full: bool,
     play: Option<bool>,
@@ -106,8 +109,11 @@ pub struct PlacedDecals {
     drawn: HashMap<(Layer, u32), Pixels>,
     keys: Vec<Layer>,
 
-    /// The rows, by [`Paint`], in the map's order within each.
+    /// The rows, by [`Paint`], in the map's order within each; where each
+    /// entity's is; and those written since the renderer took them.
     pub rows: Vec<Row>,
+    at: HashMap<u32, usize>,
+    changed: Option<std::ops::Range<usize>>,
     /// How many rows of each [`Paint`].
     pub counts: [u32; 3],
     pub version: u64,
@@ -115,7 +121,7 @@ pub struct PlacedDecals {
     pub side: u32,
     pub layers: Vec<Arc<Vec<u8>>>,
     pub layers_version: u64,
-    /// Rows made by the last sync (0 on an idle frame).
+    /// Rows looked at by the last sync (0 on an idle frame).
     pub rows_made: usize,
     /// The console's `decalfade`: how far the wet ones reflect.
     pub fade: Option<f32>,
@@ -195,13 +201,19 @@ impl PlacedDecals {
         }
     }
 
+    /// The rows written since the last call.
+    pub fn take_changed(&mut self) -> std::ops::Range<usize> {
+        self.changed.take().unwrap_or(0..0)
+    }
+
     /// Bring the rows and layers up to date. A selected decal is tinted
-    /// while editing (`show_selection`).
+    /// while editing (`show_selection`); `selection`: what is selected, with
+    /// its version.
     pub fn sync(
         &mut self,
         world: &World,
         play: bool,
-        selected: impl Fn(ObjectRef) -> bool,
+        (selection, version): (&HashSet<ObjectRef>, u64),
         shown: impl Fn(ObjectRef) -> bool,
         textures: Option<&mut Textures>,
     ) {
@@ -213,29 +225,31 @@ impl PlacedDecals {
         let Some(textures) = textures else { return };
         let mut touched: Vec<u32> = if full {
             self.entries.clear();
-            (world
+            self.picked.clear();
+            world
                 .things
-                .of_kind(fio_editor::decal_edit::KIND)
-                .into_iter())
-            .map(|r| world.things.handle(r).slot)
-            .collect()
+                .of_kind(Kind::Decal)
+                .map(|r| world.things.handle(r).slot)
+                .collect()
         } else {
             changes
         };
-        // The selection's tint: a handful of decals looked up.
-        for (slot, (h, e)) in &self.entries {
-            if let Some(e) = e {
-                if e.picked != (!play && selected(ObjectRef::Thing(*h))) {
-                    touched.push(*slot);
-                }
-            }
+        // The selection's tint, where that changed.
+        let selected = |o: ObjectRef| selection.contains(&o);
+        if self.selection_seen != Some((version, play)) {
+            self.selection_seen = Some((version, play));
+            touched.extend(&self.picked);
+            touched.extend(selection.iter().filter_map(|o| match o {
+                ObjectRef::Thing(h) if self.entries.contains_key(&h.slot) => Some(h.slot),
+                _ => None,
+            }));
         }
         let mut moved = full;
         for slot in touched {
             let row = world
                 .things
                 .slot_row(slot)
-                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND)
+                .filter(|&r| world.things.kinds[r] == Kind::Decal)
                 .filter(|&r| shown(ObjectRef::Thing(world.things.handle(r))));
             let new = row.map(|r| {
                 let h = world.things.handle(r);
@@ -255,7 +269,12 @@ impl PlacedDecals {
             if self.entries.get(&slot) == new.as_ref() {
                 continue;
             }
-            moved = true;
+            let picked = |e: &(Handle, Option<Entry>)| e.1.as_ref().is_some_and(|e| e.picked);
+            match new.as_ref().is_some_and(picked) {
+                true => self.picked.insert(slot),
+                false => self.picked.remove(&slot),
+            };
+            moved |= !self.rewrite(slot, new.as_ref().and_then(|n| n.1.as_ref()));
             match new {
                 Some(e) => self.entries.insert(slot, e),
                 None => self.entries.remove(&slot),
@@ -264,6 +283,28 @@ impl PlacedDecals {
         if moved {
             self.lay_out(world, textures);
         }
+    }
+
+    /// Write one decal's row where it is, if it is drawn there still: of the
+    /// same layer, painted the same way.
+    fn rewrite(&mut self, slot: u32, now: Option<&Entry>) -> bool {
+        let was = self.entries.get(&slot).and_then(|e| e.1.as_ref());
+        let (Some(was), Some(now), Some(&at)) = (was, now, self.at.get(&slot)) else {
+            return false;
+        };
+        if was.layer != now.layer || was.paint != now.paint {
+            return false;
+        }
+        let row = &mut self.rows[at];
+        let (layer, scale) = (row.params[0], row.scale);
+        *row = now.row;
+        (row.params[0], row.scale) = (layer, scale);
+        self.changed = Some(match self.changed.take() {
+            Some(c) => c.start.min(at)..c.end.max(at + 1),
+            None => at..at + 1,
+        });
+        self.version += 1;
+        true
     }
 
     /// `DecalTable._row`: one decal that is not hidden, or `None` when it is
@@ -372,7 +413,9 @@ impl PlacedDecals {
             rows.push(row);
             self.counts[e.paint as usize] += 1;
         }
+        self.at = order.iter().map(|o| o.2).zip(0..).collect();
         if rows != self.rows {
+            self.changed = Some(0..rows.len());
             self.rows = rows;
             self.version += 1;
         }

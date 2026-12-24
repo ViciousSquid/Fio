@@ -2311,7 +2311,9 @@ impl Editor {
 
     /// Rows of the PlayerStarts, in list order (`state.player_starts()`).
     fn start_rows(&self) -> Vec<usize> {
-        self.world.things.of_kind("playerstart")
+        (self.world.things)
+            .of_kind(fio_world::Kind::PlayerStart)
+            .collect()
     }
 
     /// `resolve_player_start()`: the primary start (`pick_start(..., None)`).

@@ -16,7 +16,7 @@ use fio_geometry::placement::{ray_box_entry, world_box};
 use fio_geometry::{faces, kinds, py};
 use fio_json::{Map, Value};
 use fio_math::{det, DVec3};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 /// The entity kind of a `Decal`.
 pub const KIND: &str = "decal";
@@ -130,7 +130,7 @@ pub fn keep_aspect(props: &Map, height_set: bool, value: f64) -> (f64, f64) {
 /// `decal_at`: the last decal whose box holds `p` (hidden and filtered ones
 /// passed over).
 pub fn decal_at(world: &World, p: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<Handle> {
-    world.things.of_kind(KIND).into_iter().rev().find_map(|r| {
+    world.things.of_kind(Kind::Decal).rev().find_map(|r| {
         let h = world.things.handle(r);
         let props = &world.things.props[r];
         let hit = !world.things.hidden_itself(r)

@@ -8,10 +8,11 @@
 
 use crate::filed::Filed;
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
+use crate::kind::Kind;
 use crate::reach::{hold, in_world, into_world};
 use crate::slots::{place_last, take_rows, Handle, Slots};
 use crate::spatial::NO_TIER;
-use fio_json::{Map, Value};
+use fio_json::{Key, Map, Value};
 use fio_math::DVec3;
 
 /// What a switch the streaming has thrown reads as.
@@ -93,6 +94,20 @@ pub fn brush_flags_of(rec: &Map) -> u16 {
     }
     f
 }
+
+/// The keys [`brush_flags_of`] reads.
+const FLAGGED: [&str; 10] = [
+    "hidden",
+    "lock",
+    "collision_of",
+    "disabled",
+    "is_trigger",
+    "is_water",
+    "geometry",
+    "is_mover",
+    "is_door",
+    "patch",
+];
 
 /// `flags`, parked or not.
 fn brush_parked(flags: u16, parked: bool) -> u16 {
@@ -303,7 +318,7 @@ impl BrushStore {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let rec = &mut self.records[r];
         rec.insert(key, value);
-        self.refresh_row(r);
+        self.refresh_key(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         true
@@ -318,7 +333,7 @@ impl BrushStore {
         let r = self.slots.row(h)?;
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let old = self.records[r].remove(key);
-        self.refresh_row(r);
+        self.refresh_key(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         old
@@ -337,6 +352,24 @@ impl BrushStore {
         true
     }
 
+    /// [`BrushStore::commit`] where only `keys` were written.
+    pub(crate) fn commit_keys(
+        &mut self,
+        h: Handle,
+        keys: &[&str],
+        flags: u8,
+        journal: &mut Journal,
+    ) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
+        debug_assert!(!self.away[r], "a write to a brush whose record is away");
+        keys.iter().for_each(|key| self.refresh_key(r, key));
+        self.revision[r] = self.revision[r].wrapping_add(1);
+        journal.record(h.slot, flags);
+        true
+    }
+
     fn refresh_row(&mut self, r: usize) {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         hold_id(&mut self.ids[r], &mut self.records[r]);
@@ -344,6 +377,21 @@ impl BrushStore {
         let parked = self.is_parked(r);
         self.flags[r] = brush_parked(brush_flags_of(&self.records[r]), parked);
         self.file(r);
+    }
+
+    /// [`BrushStore::refresh_row`] after a write of `key` alone: no look at
+    /// the record for what another key says.
+    fn refresh_key(&mut self, r: usize, key: &str) {
+        match key {
+            "id" => hold_id(&mut self.ids[r], &mut self.records[r]),
+            "pos" | "size" => self.hold_place(r),
+            _ if FLAGGED.contains(&key) => {
+                let parked = self.is_parked(r);
+                self.flags[r] = brush_parked(brush_flags_of(&self.records[r]), parked);
+            }
+            _ if key == "name" || key == GROUP => self.file(r),
+            _ => {}
+        }
     }
 
     /// Where the record puts row `r`; put out of the world, it stays where
@@ -449,6 +497,12 @@ pub struct ThingStore {
     pub(crate) slots: Slots,
     /// Normalised type token (`replace('_','').lower()`).
     pub kind: Vec<Box<str>>,
+    /// The same as a number, for whoever goes over many of them.
+    pub kinds: Vec<Kind>,
+    /// Counts the things that have been made another kind where they stand
+    /// (the editor's Convert): with `World::thing_epoch`, whether a list of
+    /// the things of one kind is still right.
+    pub rekinded: u64,
     pub pos: Vec<DVec3>,
     pub props: Vec<Map>,
     /// `io_connections` as authored (the logic crate parses them).
@@ -465,7 +519,6 @@ pub struct ThingStore {
     pub tier: Vec<u8>,
     /// Bumped on every write of the record; parking and tiers write none.
     pub revision: Vec<u32>,
-    kinds: Filed,
     named: Filed,
     groups: Filed,
     /// The record's own layout: its keys in file order with `properties` /
@@ -475,6 +528,24 @@ pub struct ThingStore {
     /// The properties and layout are away (`World::page_out_thing`):
     /// `props[row]` is a stand-in.
     pub(crate) away: Vec<bool>,
+    /// What the writes since [`ThingStore::note`] replaced; `None`: nobody
+    /// asked.
+    notes: Option<Vec<Note>>,
+}
+
+/// What one write of a thing replaced ([`ThingStore::note`]).
+#[derive(Clone, Debug)]
+pub struct Note {
+    pub thing: Handle,
+    pub was: Was,
+}
+
+#[derive(Clone, Debug)]
+pub enum Was {
+    /// A property: its value (`None`: it had none), and, where the write added
+    /// or removed it, the record's keys before that.
+    Value(Key, Option<Value>, Option<Vec<Key>>),
+    Pos(DVec3),
 }
 
 pub fn type_token(t: &str) -> String {
@@ -523,16 +594,19 @@ impl ThingStore {
         let (slot, rec) = (self.slots.handle(r).slot, &self.props[r]);
         self.named.note(slot, || word(rec, "name"));
         self.groups.note(slot, || word(rec, GROUP));
-        let kind = &self.kind[r];
-        self.kinds.note(slot, || kind);
     }
-    /// The rows of the type `kind` (as [`ThingStore::kind`] has it),
-    /// ascending.
-    pub fn of_kind(&self, kind: &str) -> Vec<usize> {
-        let all = self.kind.iter().enumerate();
-        let all = all.map(|(r, k)| (self.slots.handle(r).slot, &**k));
-        self.rows_of(self.kinds.under(kind, all))
+    /// From here to [`ThingStore::noted`], every write of one property and
+    /// every move notes what it replaced, in the order they are made: how who
+    /// lets the monsters' AI write to the World learns what to undo, without a
+    /// copy of what it might write to.
+    pub fn note(&mut self, mut room: Vec<Note>) {
+        room.clear();
+        self.notes = Some(room);
     }
+    pub fn noted(&mut self) -> Vec<Note> {
+        self.notes.take().unwrap_or_default()
+    }
+
     /// Out of the running world: hidden by its record, or parked.
     pub fn hidden(&self, row: usize) -> bool {
         self.flags[row] & thing_flags::HIDDEN != 0
@@ -598,6 +672,23 @@ impl ThingStore {
         };
         thing_parked(thing_flags_of(&self.props[row]), parked)
     }
+    /// The rows of the things of a kind the engine knows.
+    pub fn of_kind(&self, kind: Kind) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        let rows = self.kinds.iter().enumerate();
+        rows.filter(move |(_, k)| **k == kind).map(|(r, _)| r)
+    }
+    /// Whether `h` is there, and of that kind.
+    pub fn is_a(&self, h: Handle, kind: Kind) -> bool {
+        self.row(h).is_some_and(|r| self.kinds[r] == kind)
+    }
+    pub(crate) fn set_kind(&mut self, row: usize, kind: &str) {
+        let token = type_token(kind);
+        if *self.kind[row] != *token {
+            self.kinds[row] = Kind::of(&token);
+            self.kind[row] = token.into();
+            self.rekinded += 1;
+        }
+    }
     /// Whether the row's properties are away, a stand-in in their place.
     pub fn is_away(&self, row: usize) -> bool {
         self.away[row]
@@ -631,7 +722,9 @@ impl ThingStore {
         let h = self.slots.alloc();
         self.shape.push(shape);
         self.away.push(false);
-        self.kind.push(type_token(kind).into());
+        let kind = type_token(kind);
+        self.kinds.push(Kind::of(&kind));
+        self.kind.push(kind.into());
         self.pos.push(DVec3::from_array(into_world(pos.to_array())));
         self.ids
             .push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
@@ -658,6 +751,7 @@ impl ThingStore {
         place_last(&mut self.shape, to);
         place_last(&mut self.away, to);
         place_last(&mut self.kind, to);
+        place_last(&mut self.kinds, to);
         place_last(&mut self.pos, to);
         place_last(&mut self.props, to);
         place_last(&mut self.io, to);
@@ -672,7 +766,6 @@ impl ThingStore {
     /// it needs.
     pub(crate) fn remove_rows(&mut self, hs: &[Handle], rows: &[usize], journal: &mut Journal) {
         for h in hs {
-            self.kinds.note(h.slot, || "");
             self.named.note(h.slot, || "");
             self.groups.note(h.slot, || "");
         }
@@ -680,6 +773,7 @@ impl ThingStore {
         take_rows(&mut self.shape, rows);
         take_rows(&mut self.away, rows);
         take_rows(&mut self.kind, rows);
+        take_rows(&mut self.kinds, rows);
         take_rows(&mut self.pos, rows);
         take_rows(&mut self.props, rows);
         take_rows(&mut self.io, rows);
@@ -702,13 +796,59 @@ impl ThingStore {
         true
     }
 
+    /// [`ThingStore::commit`] where only `keys` were written.
+    pub(crate) fn commit_keys(
+        &mut self,
+        h: Handle,
+        keys: &[&str],
+        flags: u8,
+        journal: &mut Journal,
+    ) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
+        debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        keys.iter().for_each(|key| self.mirror(r, key));
+        self.revision[r] = self.revision[r].wrapping_add(1);
+        journal.record(h.slot, self.written(r, flags));
+        true
+    }
+
+    /// After `key` of row `r` was written: the columns that mirror it, and
+    /// no look at the record for any other key.
+    fn mirror(&mut self, r: usize, key: &str) {
+        match key {
+            "id" => hold_id(&mut self.ids[r], &mut self.props[r]),
+            "name" => mirror_str(&mut self.names[r], self.props[r].get(key)),
+            "hidden" | "disabled" | "lock" | "io_enabled" => self.flags[r] = self.flags_now(r),
+            _ => {}
+        }
+        if key == "name" || key == GROUP {
+            self.file(r);
+        }
+    }
+
+    /// `flags`, and that the row is parked if it is.
+    fn written(&self, row: usize, flags: u8) -> u8 {
+        match self.is_parked(row) {
+            true => flags | crate::journal::WHILE_PARKED,
+            false => flags,
+        }
+    }
+
     /// False, and it stays where it is: gone, or `pos` is out of the world.
     pub(crate) fn set_pos(&mut self, h: Handle, pos: DVec3, journal: &mut Journal) -> bool {
         let Some(r) = self.slots.row(h).filter(|_| in_world(pos.to_array())) else {
             return false;
         };
-        self.pos[r] = pos;
-        journal.record(h.slot, MOVED);
+        let was = std::mem::replace(&mut self.pos[r], pos);
+        if let Some(notes) = self.notes.as_mut().filter(|_| was != pos) {
+            notes.push(Note {
+                thing: h,
+                was: Was::Pos(was),
+            });
+        }
+        journal.record(h.slot, self.written(r, MOVED));
         true
     }
 
@@ -725,7 +865,7 @@ impl ThingStore {
         self.flags[r] = self.flags_now(r);
         self.file(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, flags);
+        journal.record(h.slot, self.written(r, flags));
         true
     }
 
@@ -740,14 +880,19 @@ impl ThingStore {
             return false;
         };
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        if let Some(notes) = &mut self.notes {
+            let p = &self.props[r];
+            let was = p.get(key);
+            if was != Some(&value) {
+                let keys = was.is_none().then(|| p.keys().cloned().collect());
+                let was = Was::Value(key.into(), was.cloned(), keys);
+                notes.push(Note { thing: h, was });
+            }
+        }
         self.props[r].insert(key, value);
-        hold_id(&mut self.ids[r], &mut self.props[r]);
-        let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = self.flags_now(r);
-        self.file(r);
+        self.mirror(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         true
     }
 
@@ -756,14 +901,17 @@ impl ThingStore {
     pub(crate) fn remove(&mut self, h: Handle, key: &str, journal: &mut Journal) -> Option<Value> {
         let r = self.slots.row(h)?;
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
-        let old = self.props[r].remove(key)?;
-        hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = self.flags_now(r);
-        self.file(r);
+        let noting = self.notes.is_some() && p.contains_key(key);
+        let keys: Option<Vec<Key>> = noting.then(|| p.keys().cloned().collect());
+        let old = self.props[r].remove(key)?;
+        if let Some(notes) = &mut self.notes {
+            let was = Was::Value(key.into(), Some(old.clone()), keys);
+            notes.push(Note { thing: h, was });
+        }
+        self.mirror(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         Some(old)
     }
 }

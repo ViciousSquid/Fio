@@ -22,7 +22,7 @@ use fio_app::cutscene_wizard::{
 };
 use fio_editor::Command;
 use fio_json::{DumpOptions, Map, Value};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 const W: f32 = 560.0;
 /// The tabs' height: the foot and the preview stay where they are.
@@ -355,7 +355,7 @@ impl App {
         };
         self.ui.cutscene.saved = self.cutscene_signature();
         let w = &self.ed.world;
-        let file = (w.things.of_kind("logiccamera").into_iter())
+        let file = (w.things.of_kind(Kind::LogicCamera))
             .map(|r| {
                 text(&w.things.props[r], "cutscene_file")
                     .replace('\\', "/")

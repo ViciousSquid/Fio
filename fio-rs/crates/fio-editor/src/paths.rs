@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_str, py_strip};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::editor::Editor;
 
@@ -87,17 +87,11 @@ fn walkers(w: &World) -> Vec<ObjectRef> {
     let mover = fio_world::store::brush_flags::MOVER;
     let brushes = (w.brushes.flags.iter().enumerate()).filter(|(_, f)| *f & mover != 0);
     let brushes = brushes.map(|(r, _)| ObjectRef::Brush(w.brushes.handle(r)));
-    let mut rows: Vec<usize> = ["monster", "light", "logiccamera", "pathnode"]
-        .iter()
-        .flat_map(|k| w.things.of_kind(k))
-        .collect();
-    rows.sort_unstable();
-    brushes
-        .chain(
-            rows.into_iter()
-                .map(|r| ObjectRef::Thing(w.things.handle(r))),
-        )
-        .collect()
+    use Kind::*;
+    let walks = |k: &Kind| matches!(k, Monster | Light | LogicCamera | PathNode);
+    let things = (w.things.kinds.iter().enumerate()).filter(|(_, k)| walks(k));
+    let things = things.map(|(r, _)| ObjectRef::Thing(w.things.handle(r)));
+    brushes.chain(things).collect()
 }
 
 /// The property by which `o` starts for a stop, if it is one to take a path.
@@ -143,7 +137,7 @@ struct Found {
 /// that leads nowhere and is led to by nothing (a teleport's end) is none.
 pub fn paths(w: &World) -> Vec<Path> {
     let t = &w.things;
-    let nodes: Vec<usize> = t.of_kind("pathnode");
+    let nodes: Vec<usize> = t.of_kind(Kind::PathNode).collect();
     if nodes.is_empty() {
         return Vec::new();
     }
@@ -281,7 +275,7 @@ impl PathEdit {
 impl Editor {
     fn stop(&self, id: &str) -> Option<Handle> {
         let t = &self.world.things;
-        t.of_kind("pathnode")
+        t.of_kind(Kind::PathNode)
             .into_iter()
             .find(|&r| &*t.ids[r] == id)
             .map(|r| t.handle(r))

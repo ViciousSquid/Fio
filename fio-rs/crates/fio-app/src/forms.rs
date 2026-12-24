@@ -625,7 +625,7 @@ pub fn colour_of(b: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
 /// The path node names (`_pathnode_combo`), `(none)` first.
 pub fn path_nodes(world: &fio_world::World) -> Vec<String> {
     let mut out = vec!["(none)".to_string()];
-    for r in world.things.of_kind("pathnode") {
+    for r in world.things.of_kind(fio_world::Kind::PathNode) {
         let n = world.things.props[r].get("name");
         let n = n.map(py_str).unwrap_or_default();
         if !n.is_empty() {
@@ -929,7 +929,7 @@ pub struct Lists {
 impl Lists {
     pub fn of(world: &fio_world::World, root: &std::path::Path, cutscenes: bool) -> Lists {
         let mut nodes = Vec::new();
-        for r in world.things.of_kind("pathnode") {
+        for r in world.things.of_kind(fio_world::Kind::PathNode) {
             let p = &world.things.props[r];
             let n = p.get("name").map(py_str).unwrap_or_default();
             if !n.is_empty() {
@@ -2907,7 +2907,7 @@ pub fn shimmer_of(p: &Map) -> usize {
 /// to be made): the rows of every portal linked to it, in things order.
 pub fn portal_group_with(world: &fio_world::World, row: usize, target: &str) -> Vec<usize> {
     let t = &world.things;
-    let portals: Vec<usize> = t.of_kind("portal");
+    let portals: Vec<usize> = t.of_kind(fio_world::Kind::Portal).collect();
     let Some(me) = portals.iter().position(|&r| r == row) else {
         return vec![row];
     };

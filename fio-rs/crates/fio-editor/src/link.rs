@@ -5,7 +5,7 @@
 use fio_json::{Map, Value};
 use fio_logic::manager::{entity_type_for_io, EntityKind};
 use fio_logic::registry::IoRegistry;
-use fio_world::{ObjectRef, World};
+use fio_world::{Kind, ObjectRef, World};
 
 use crate::Editor;
 
@@ -285,7 +285,7 @@ const NO_LINK: &str =
 /// linked to it, in things order.
 pub fn portal_group(w: &World, row: usize) -> Vec<usize> {
     let t = &w.things;
-    let portals: Vec<usize> = t.of_kind("portal");
+    let portals: Vec<usize> = t.of_kind(Kind::Portal).collect();
     let names: Vec<(String, String)> = portals
         .iter()
         .map(|&r| {

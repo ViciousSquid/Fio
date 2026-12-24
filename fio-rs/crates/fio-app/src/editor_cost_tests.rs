@@ -58,7 +58,10 @@ impl Bench {
             ("entities' 3D lines", scene.marks.lines().0.len()),
             ("brush labels", scene.labels_2d().0.len()),
             ("GUI screens", b.app.gui_screens.len()),
-            ("starts", w.things.of_kind("playerstart").len()),
+            (
+                "starts",
+                w.things.of_kind(fio_world::Kind::PlayerStart).count(),
+            ),
         ];
         println!("{kept:?}");
         b

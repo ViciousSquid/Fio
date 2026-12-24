@@ -5,7 +5,7 @@ use crate::slots::{Handle, Turns};
 use crate::store::{BrushStore, Parked, ThingStore};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// What an id names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -58,6 +58,11 @@ pub struct World {
     /// Bumped whenever a thing is added or removed. A count of things cannot
     /// tell that one left and another came in the same tick.
     pub thing_epoch: u64,
+    /// The last things that came (`true`) or went, one for each step of
+    /// `thing_epoch` ([`World::things_since`]).
+    passed: VecDeque<(Handle, bool)>,
+    /// `thing_epoch` at the last change those do not tell.
+    untold: u64,
     /// Records away ([`World::page_out_brush`]).
     away: usize,
 }
@@ -147,6 +152,10 @@ fn settled(len: usize, rows: impl ExactSizeIterator<Item = usize>) -> Vec<usize>
 
 const BRUSHES: &str = "brushes";
 const THINGS: &str = "things";
+/// How many comings and goings of things are remembered: more than a tick
+/// has, unless a map is put in or taken out, and then all are looked at.
+const PASSED_KEPT: usize = 256;
+
 /// The keys [`World::terrain_stamp`] names.
 const TERRAIN_KEYS: [&str; 2] = ["terrain_data", "additional_terrains"];
 
@@ -430,9 +439,31 @@ impl World {
         if let Some(id) = id {
             self.file_id(&id, ObjectRef::Thing(h));
         }
+        self.passed(h, true);
+        h
+    }
+
+    fn passed(&mut self, h: Handle, came: bool) {
         self.epoch += 1;
         self.thing_epoch += 1;
-        h
+        if self.passed.len() == PASSED_KEPT {
+            self.passed.pop_front();
+        }
+        self.passed.push_back((h, came));
+    }
+
+    /// The things that came (`true`: after all there were) or went, in
+    /// order, since `thing_epoch` was `epoch`: who keeps a list of some of
+    /// them brings it up to date by these, and need not look at every thing
+    /// there is. One that came may have gone again. `None`: they were too
+    /// many, or one was put in between others or made another kind.
+    pub fn things_since(&self, epoch: u64) -> Option<Vec<(Handle, bool)>> {
+        if epoch < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.thing_epoch.checked_sub(epoch)?).ok()?;
+        let from = self.passed.len().checked_sub(n)?;
+        Some(self.passed.range(from..).copied().collect())
     }
 
     pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
@@ -484,7 +515,7 @@ impl World {
     pub fn insert_thing_record_at(&mut self, row: usize, rec: &Map) -> Handle {
         let h = self.add_thing_record(rec);
         let row = row.min(self.things.len() - 1);
-        self.things.place_last(&[row]);
+        self.put_in(&[row]);
         h
     }
 
@@ -492,8 +523,18 @@ impl World {
     pub fn insert_thing_records_at(&mut self, records: &[(usize, &Map)]) -> Vec<Handle> {
         let rows = settled(self.things.len(), records.iter().map(|r| r.0));
         let hs = records.iter().map(|r| self.add_thing_record(r.1)).collect();
-        self.things.place_last(&rows);
+        self.put_in(&rows);
         hs
+    }
+
+    /// The last things there are, to `rows`. If that puts one before another
+    /// that was there, [`World::things_since`] cannot tell it.
+    fn put_in(&mut self, rows: &[usize]) {
+        self.things.place_last(rows);
+        let first = self.things.len() - rows.len();
+        if rows.iter().enumerate().any(|(i, &r)| r != first + i) {
+            self.untold = self.thing_epoch;
+        }
     }
 
     /// Remove an entity preserving authored order; returns its map record.
@@ -521,9 +562,8 @@ impl World {
             .remove_rows(&going.hs, &going.rows, &mut self.thing_journal);
         for (&h, id) in going.hs.iter().zip(&ids) {
             self.unfile_id(id, ObjectRef::Thing(h));
+            self.passed(h, false);
         }
-        self.epoch += recs.len() as u64;
-        self.thing_epoch += recs.len() as u64;
         recs
     }
 
@@ -553,11 +593,12 @@ impl World {
         let given = self.things.ids[r].is_empty();
         let (kind, pos, props, io, shape) = split_thing_record(rec);
         let t = &mut self.things;
-        t.kind[r] = crate::store::type_token(kind).into();
+        t.set_kind(r, kind);
         t.pos[r] = DVec3::from_array(crate::reach::into_world(pos.to_array()));
         t.props[r] = props;
         t.io[r] = io;
         t.shape[r] = shape;
+        self.untold = self.thing_epoch + 1;
         let ok = self
             .things
             .commit(h, crate::journal::ALL, &mut self.thing_journal);
@@ -728,6 +769,15 @@ impl World {
         ok
     }
 
+    /// [`World::commit_brush`] where only `keys` were written in place.
+    pub fn commit_brush_keys(&mut self, h: Handle, keys: &[&str], flags: u8) -> bool {
+        if keys.contains(&"id") {
+            return self.commit_brush(h, flags);
+        }
+        self.brushes
+            .commit_keys(h, keys, flags, &mut self.brush_journal)
+    }
+
     /// Bumped when a brush comes, goes or is put in another place: `epoch`
     /// without the things'.
     pub fn brush_epoch(&self) -> u64 {
@@ -797,6 +847,15 @@ impl World {
         ok
     }
 
+    /// [`World::commit_thing`] where only `keys` were written in place.
+    pub fn commit_thing_keys(&mut self, h: Handle, keys: &[&str], flags: u8) -> bool {
+        if keys.contains(&"id") {
+            return self.commit_thing(h, flags);
+        }
+        self.things
+            .commit_keys(h, keys, flags, &mut self.thing_journal)
+    }
+
     /// A top-level map key other than `brushes`/`things` (`visgroups`,
     /// `created`, ...), as loaded.
     pub fn level_value(&self, key: &str) -> Option<&Value> {
@@ -862,6 +921,10 @@ impl World {
     pub fn brush_cursor_caught_up(&self, c: Cursor) -> bool {
         self.brush_journal.caught_up(c)
     }
+    /// The brush changes `c` has yet to drain ([`Journal::pending`]).
+    pub fn pending_brushes(&self, c: Cursor) -> Option<&[(crate::journal::Row, u8)]> {
+        self.brush_journal.pending(c)
+    }
     pub fn unsubscribe_brushes(&mut self, c: Cursor) {
         self.brush_journal.unsubscribe(c)
     }
@@ -885,6 +948,116 @@ mod tests {
     use super::*;
     use crate::journal::{MOVED, STATE};
     use fio_json::parse;
+
+    #[test]
+    fn who_came_and_went_is_told_or_said_not_to_be_known() {
+        let lamp = || {
+            let rec =
+                r#"{"type": "light", "pos": [0, 0, 0], "properties": {}, "io_connections": []}"#;
+            parse(rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        let from = w.thing_epoch;
+        let (a, b) = (w.add_thing_record(&lamp()), w.add_thing_record(&lamp()));
+        w.remove_thing(a);
+        let told = w.things_since(from).unwrap();
+        assert_eq!(told, [(a, true), (b, true), (a, false)]);
+        assert_eq!(w.things_since(w.thing_epoch).unwrap(), []);
+        // Put in between the others: a list in their order is made anew.
+        let before = w.thing_epoch;
+        w.insert_thing_record_at(0, &lamp());
+        assert_eq!(w.things_since(before), None);
+        // Many at once: told if they are the last, in their order.
+        let lamp = lamp();
+        let (before, end) = (w.thing_epoch, w.things.len());
+        let hs = w.insert_thing_records_at(&[(end, &lamp), (end + 1, &lamp)]);
+        w.remove_things(&[hs[1], hs[0]]);
+        let told = [(hs[0], true), (hs[1], true), (hs[1], false), (hs[0], false)];
+        assert_eq!(w.things_since(before).unwrap(), told);
+        for rows in [[end, end], [0, 1]] {
+            let before = w.thing_epoch;
+            w.insert_thing_records_at(&[(rows[0], &lamp), (rows[1], &lamp)]);
+            assert_eq!(w.things_since(before), None);
+            assert_eq!(w.things_since(w.thing_epoch).unwrap(), []);
+        }
+        // More than are kept.
+        let before = w.thing_epoch;
+        for _ in 0..=PASSED_KEPT {
+            w.add_thing_record(&lamp);
+        }
+        assert_eq!(w.things_since(before), None);
+        assert_eq!(w.things_since(before + 1).unwrap().len(), PASSED_KEPT);
+    }
+
+    #[test]
+    fn a_write_of_one_key_keeps_every_column_in_step() {
+        let src = r#"{"brushes": [{"pos": [0, 0, 0], "size": [8, 8, 8], "id": "a"}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"id": "t"}, "io_connections": []}]}"#;
+        let mut w = World::from_level(&parse(src).unwrap()).unwrap();
+        let (b, t) = (w.brushes.handle(0), w.things.handle(0));
+        let some = |key: &str| match key {
+            "geometry" => parse("{}").unwrap(),
+            "pos" | "size" => Value::vec3([16.0, 24.0, 32.0]),
+            "name" | "brush_group" => Value::Str("hall".into()),
+            _ => Value::Bool(true),
+        };
+        let columns = |w: &World| {
+            let (b, t) = (&w.brushes, &w.things);
+            let brush = (b.flags[0], b.pos[0], b.size[0], b.ids[0].clone());
+            let brush = (brush, b.named("hall"), b.grouped("hall"));
+            let thing = (t.flags[0], t.names[0].clone(), t.ids[0].clone());
+            (brush, (thing, t.named("hall"), t.grouped("hall")))
+        };
+        columns(&w);
+        let keys = [
+            "hidden",
+            "lock",
+            "collision_of",
+            "disabled",
+            "is_trigger",
+            "is_water",
+            "geometry",
+            "is_mover",
+            "is_door",
+            "patch",
+            "pos",
+            "size",
+            "name",
+            "brush_group",
+            "io_enabled",
+            "id",
+            "speed",
+        ];
+        for round in 0..3 {
+            for key in keys {
+                match round {
+                    0 | 2 => {
+                        w.set_brush_field(b, key, some(key));
+                        w.set_thing_property(t, key, some(key));
+                    }
+                    _ => {
+                        w.remove_brush_field(b, key);
+                        w.remove_thing_property(t, key);
+                    }
+                }
+                if round == 2 {
+                    // Written in place.
+                    w.brush_record_mut(b).unwrap().remove(key);
+                    w.commit_brush_keys(b, &[key], crate::journal::ALL);
+                    w.thing_props_mut(t).unwrap().remove(key);
+                    w.commit_thing_keys(t, &[key], crate::journal::ALL);
+                }
+                let now = columns(&w);
+                assert_eq!(
+                    w.brushes.flags[0],
+                    crate::store::brush_flags_of(&w.brushes.records[0])
+                );
+                // Everything read again.
+                w.commit_brush(b, crate::journal::ALL);
+                w.commit_thing(t, crate::journal::ALL);
+                assert_eq!(now, columns(&w), "{key}");
+            }
+        }
+    }
 
     #[test]
     fn a_shared_id_passes_to_the_next_holder() {
@@ -1054,6 +1227,41 @@ mod tests {
             "its id stays"
         );
         assert_eq!(w.lookup_id("t9"), None);
+    }
+
+    /// Whatever comes, goes, moves or is made another, each row's number is
+    /// that of its token, and an unknown kind keeps its text.
+    #[test]
+    fn a_things_number_goes_with_its_kind() {
+        use crate::Kind;
+        let v = parse(r#"{"brushes": [], "things": [{"type": "Monster", "pos": [0,0,0]}, {"type": "prop_physics", "pos": [0,0,0]}, {"type": "Some_Bodys_Own", "pos": [0,0,0]}, {"type": "PathNode", "pos": [0,0,0]}]}"#).unwrap();
+        let mut w = World::from_level(&v).unwrap();
+        fn check(w: &World, want: &[Kind]) {
+            assert_eq!(w.things.kinds, want);
+            let of: Vec<Kind> = w.things.kind.iter().map(|k| Kind::of(k)).collect();
+            assert_eq!(of, want);
+        }
+        use Kind::{Monster, Other, PathNode, PropPhysics};
+        check(&w, &[Monster, PropPhysics, Other, PathNode]);
+        assert_eq!(&*w.things.kind[2], "somebodysown");
+        assert_eq!(w.things.of_kind(PathNode).collect::<Vec<_>>(), [3]);
+
+        let (monster, prop) = (w.things.handle(0), w.things.handle(1));
+        let rec = w.remove_thing(monster).unwrap();
+        check(&w, &[PropPhysics, Other, PathNode]);
+        assert!(!w.things.is_a(monster, Monster), "it is gone");
+        w.insert_thing_record_at(1, &rec);
+        check(&w, &[PropPhysics, Monster, Other, PathNode]);
+
+        // Made another where it stands: counted, and only then.
+        assert_eq!(w.things.rekinded, 0);
+        let same = w.thing_record(0);
+        w.replace_thing_record(prop, &same);
+        assert_eq!(w.things.rekinded, 0);
+        w.replace_thing_record(prop, &rec);
+        check(&w, &[Monster, Monster, Other, PathNode]);
+        assert_eq!(w.things.rekinded, 1);
+        assert!(w.things.is_a(prop, Monster));
     }
 
     /// Whatever writes to an object, by whichever way in, its id stays.

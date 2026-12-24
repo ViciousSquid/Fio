@@ -18,7 +18,7 @@ use fio_app::props::{self, BrushTab, Row};
 use fio_editor::Command;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
-use fio_world::ObjectRef;
+use fio_world::{Kind, ObjectRef};
 
 const NAME_BORDER: Color32 = Color32::from_rgb(0x8B, 0x5A, 0xC2);
 const NAME_FOCUS: Color32 = Color32::from_rgb(0xA8, 0x75, 0xD6);
@@ -339,7 +339,7 @@ impl App {
         // "Select ->": the portal of that name.
         if let Some(name) = self.page.form.select.take() {
             let w = &self.ed.world;
-            let found = w.things.of_kind("portal").into_iter().find(|&r| {
+            let found = w.things.of_kind(Kind::Portal).find(|&r| {
                 !name.is_empty()
                     && w.things.props[r].get("name").map(py_str).as_deref() == Some(name.as_str())
             });
@@ -572,7 +572,7 @@ impl App {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
                 if class == props::Class::Portal {
-                    page.form.portals = (w.things.of_kind("portal").into_iter())
+                    page.form.portals = (w.things.of_kind(Kind::Portal))
                         .filter(|&o| o != r)
                         .map(|o| {
                             w.things.props[o]

@@ -25,7 +25,7 @@ Fio, so they are left out (see "Not measured").
 * On the pools, in input order (the same result on any core count): map
   load (brush meshes and 2D outlines), texture decode and mips, models
   loaded for drawing, model bounds and collision files read at Play start,
-  monster AI (nearest enemy, write log) above a row threshold, ground-ray and
+  monster AI (nearest enemy) above a row threshold, ground-ray and
   wall-overlap batches, asset browser thumbnails, sky and fog fields, HD
   material maps and the brushes the scene derives again, from 64 of them.
 * Kept on one thread on purpose: the Play tick. On every shipped map it is

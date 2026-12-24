@@ -3,7 +3,7 @@
 //! an explosion's OnExplode, which scatters fires around it.
 
 use fio_json::{Map, Value};
-use fio_world::{Handle, ObjectRef};
+use fio_world::{Handle, Kind, ObjectRef};
 
 use crate::editor::{Editor, EditorError};
 use crate::pynum::float;
@@ -36,7 +36,7 @@ impl Editor {
         self.connections_of(ObjectRef::Thing(thing))
             .iter()
             .find_map(|c| {
-                t.of_kind("logicspawner")
+                t.of_kind(Kind::LogicSpawner)
                     .into_iter()
                     .find(|&r| leads_to(c, &t.props[r]))
                     .map(|r| t.handle(r))

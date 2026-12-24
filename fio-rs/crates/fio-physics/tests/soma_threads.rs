@@ -66,8 +66,16 @@ fn heap(n: usize) -> Bodies {
             14.0 + y as f64 * 25.0,
             z as f64 * 24.0 - 84.0 + r.within(-3.0, 3.0),
         ]);
-        b.velocity.push([r.within(-80.0, 80.0), r.within(-90.0, 0.0), r.within(-80.0, 80.0)]);
-        b.spin.push([r.within(-2.0, 2.0), r.within(-2.0, 2.0), r.within(-2.0, 2.0)]);
+        b.velocity.push([
+            r.within(-80.0, 80.0),
+            r.within(-90.0, 0.0),
+            r.within(-80.0, 80.0),
+        ]);
+        b.spin.push([
+            r.within(-2.0, 2.0),
+            r.within(-2.0, 2.0),
+            r.within(-2.0, 2.0),
+        ]);
     }
     b
 }
@@ -77,17 +85,40 @@ fn run(threads: usize, own_gravity: bool) -> (Vec<u64>, usize) {
     fio_par::with_threads(threads, || {
         // A pit with a step and a slope in it, the ground a little over its floor.
         let mut brushes = room(260.0, 16.0, 400.0, 0.0);
-        brushes.push(box_brush("step", [-60.0, 10.0, -60.0], [80.0, 20.0, 80.0], &[]));
-        brushes.push(angled_brush("slope", [60.0, 30.0, 40.0], [90.0, 60.0, 90.0], [-1.0, 1.0, 0.0], None));
+        brushes.push(box_brush(
+            "step",
+            [-60.0, 10.0, -60.0],
+            [80.0, 20.0, 80.0],
+            &[],
+        ));
+        brushes.push(angled_brush(
+            "slope",
+            [60.0, 30.0, 40.0],
+            [90.0, 60.0, 90.0],
+            [-1.0, 1.0, 0.0],
+            None,
+        ));
         let mut world = common::world_of(brushes);
         let mut grid = common::grid_of(&mut world);
-        grid.set_terrain(Some(Arc::new(FlatTerrain { height: 1.5, solid: true })));
+        grid.set_terrain(Some(Arc::new(FlatTerrain {
+            height: 1.5,
+            solid: true,
+        })));
         let mut b = heap(640);
         let own = vec![[40.0, -700.0, 0.0]; b.len()];
         let (mut s, mut c) = (StepScratch::default(), Contacts::default());
         let (mut bits, mut most) = (Vec::new(), 0);
         for _ in 0..35 {
-            step(&mut b, &grid, 1.0 / 30.0, -800.0, true, own_gravity.then_some(&own[..]), &mut c, &mut s);
+            step(
+                &mut b,
+                &grid,
+                1.0 / 30.0,
+                -800.0,
+                true,
+                own_gravity.then_some(&own[..]),
+                &mut c,
+                &mut s,
+            );
             most = most.max(c.len());
             bits.extend(c.body.iter().map(|&v| v as u64));
             bits.extend(c.other.iter().map(|&v| v as u64));
@@ -109,7 +140,10 @@ fn a_heap_steps_to_the_same_bits_on_any_number_of_threads() {
         let (one, most) = run(1, own);
         assert!(most > 1500, "enough to share out: {most} contacts");
         for threads in [2, 4] {
-            assert!(run(threads, own).0 == one, "{threads} threads, own gravity {own}");
+            assert!(
+                run(threads, own).0 == one,
+                "{threads} threads, own gravity {own}"
+            );
         }
     }
 }
@@ -121,7 +155,8 @@ fn every_pair(lo: &[[f64; 3]], hi: &[[f64; 3]], mine: &[bool], others: &[bool]) 
     let mut out = Vec::new();
     for (p, &i) in order.iter().enumerate() {
         for &j in &order[p + 1..] {
-            if (mine[i] || mine[j]) && (0..3).all(|k| lo[i][k] <= hi[j][k] && lo[j][k] <= hi[i][k]) {
+            if (mine[i] || mine[j]) && (0..3).all(|k| lo[i][k] <= hi[j][k] && lo[j][k] <= hi[i][k])
+            {
                 out.push((i.min(j) as u32, i.max(j) as u32));
             }
         }
@@ -145,7 +180,11 @@ fn the_broad_phase_finds_every_pair_in_the_sweeps_order() {
         let (mut lo, mut hi, mut mine, mut others) = (vec![], vec![], vec![], vec![]);
         for _ in 0..n {
             let big = r.unit() < 0.02;
-            let w = if big { r.within(100.0, 2000.0) } else { r.within(4.0, 30.0) };
+            let w = if big {
+                r.within(100.0, 2000.0)
+            } else {
+                r.within(4.0, 30.0)
+            };
             let mut at = [0.0; 3];
             for v in &mut at {
                 *v = far + r.within(-room, room);
@@ -164,6 +203,46 @@ fn the_broad_phase_finds_every_pair_in_the_sweeps_order() {
         }
         body_pairs(&lo, &hi, &mine, &others, &mut s, &mut a, &mut b);
         let got: Vec<_> = a.iter().copied().zip(b.iter().copied()).collect();
-        assert!(got == every_pair(&lo, &hi, &mine, &others), "case {case}, {n} bodies");
+        assert!(
+            got == every_pair(&lo, &hi, &mine, &others),
+            "case {case}, {n} bodies"
+        );
     }
+}
+
+/// One body moving among many at rest, or two far apart: those that rest
+/// away from it are left out before the sweep, and the pairs are the same.
+#[test]
+fn the_broad_phase_finds_what_one_mover_meets_among_many_at_rest() {
+    let mut r = Rng(7);
+    let mut s = PairScratch::default();
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    let mut met = 0;
+    for case in 0..300 {
+        let n = [2, 40, 400, 1500][case % 4];
+        let (mut lo, mut hi) = (vec![], vec![]);
+        for _ in 0..n {
+            // (On whole numbers, so that faces touch and starts are equal.)
+            let w = (r.within(1.0, 5.0)).round() * 8.0;
+            let at: [f64; 3] = std::array::from_fn(|k| {
+                let room = if k == 1 { 60.0 } else { 600.0 };
+                (r.within(-room, room) / 8.0).round() * 8.0
+            });
+            lo.push(at.map(|v| v - w));
+            hi.push(at.map(|v| v + w));
+        }
+        let mut mine = vec![false; n];
+        for _ in 0..1 + case % 2 {
+            mine[(r.unit() * n as f64) as usize % n] = true;
+        }
+        let others: Vec<bool> = (0..n).map(|k| mine[k] || r.unit() < 0.95).collect();
+        body_pairs(&lo, &hi, &mine, &others, &mut s, &mut a, &mut b);
+        let got: Vec<_> = a.iter().copied().zip(b.iter().copied()).collect();
+        assert!(
+            got == every_pair(&lo, &hi, &mine, &others),
+            "case {case}, {n} bodies"
+        );
+        met += got.len();
+    }
+    assert!(met > 1000, "{met}");
 }

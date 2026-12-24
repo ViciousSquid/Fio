@@ -189,6 +189,151 @@ fn crossing(tick: u64, (low, high): ([f64; 3], [f64; 3])) -> [f32; 2] {
     [there(0, 0.1), there(2, 0.6)]
 }
 
+/// What an object is in the running world, from the columns that hold it.
+mod view {
+    use super::*;
+    use fio_world::store::thing_flags::PARKED_OFF;
+    use fio_world::World;
+
+    fn says(m: &fio_json::Map, key: &str) -> bool {
+        m.get(key).is_some_and(Value::truthy)
+    }
+    /// Hidden, disabled, tier, parked, parked as a thing is.
+    pub fn thing(w: &World, r: usize) -> (bool, bool, u8, bool, bool) {
+        let t = &w.things;
+        let off = t.flags[r] & PARKED_OFF != 0;
+        (
+            t.hidden(r),
+            t.disabled(r),
+            t.tier_of(r),
+            t.is_parked(r),
+            off,
+        )
+    }
+    /// What the map or the session says of `hidden` and `disabled`.
+    pub fn thing_itself(w: &World, r: usize) -> (bool, bool) {
+        let p = &w.things.props[r];
+        (says(p, "hidden"), says(p, "disabled"))
+    }
+    pub fn brush(w: &World, r: usize) -> (bool, bool) {
+        (w.brushes.hidden(r), w.brushes.is_parked(r))
+    }
+    pub fn brush_itself(w: &World, r: usize) -> bool {
+        says(&w.brushes.records[r], "hidden")
+    }
+}
+
+/// The same facts of a world whichever tree it is of.
+mod facts {
+    use super::*;
+    use fio_world::World;
+    use std::fmt::Write;
+    use std::hash::{Hash, Hasher};
+
+    pub fn hash(of: &impl Hash) -> u64 {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        of.hash(&mut h);
+        h.finish()
+    }
+    fn own(m: &fio_json::Map) -> fio_json::Map {
+        let mut own = m.clone();
+        own.retain(|k, _| {
+            let streams = k.starts_with("_bw_") || matches!(k, "bw_active" | "_sim_tier");
+            !streams && !matches!(k, "hidden" | "disabled")
+        });
+        own
+    }
+    /// The test's own number (`Run::end`), as the newer tree defines it.
+    pub fn end(w: &World) -> u64 {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        for r in 0..w.things.len() {
+            format!("{:?}", own(&w.things.props[r])).hash(&mut hash);
+            let (hidden, disabled, tier, ..) = view::thing(w, r);
+            (hidden, disabled, tier).hash(&mut hash);
+            w.things.pos[r].to_array().map(f64::to_bits).hash(&mut hash);
+        }
+        hash.finish()
+    }
+    /// One line a thing. `records`: of the parked ones too (from the disk,
+    /// they may be away).
+    pub fn thing(w: &World, r: usize, records: bool) -> String {
+        let is = view::thing(w, r);
+        let mut s = format!("{} {is:?} {:?}", w.things.ids[r], w.things.pos[r]);
+        if records || !is.3 {
+            let p = own(&w.things.props[r]);
+            write!(
+                s,
+                " {:?} {p:?} {:?}",
+                view::thing_itself(w, r),
+                w.things.io[r]
+            )
+            .unwrap();
+        }
+        s
+    }
+    pub fn brush(w: &World, r: usize, records: bool) -> String {
+        let mut s = format!("{} {:?}", w.brushes.ids[r], view::brush(w, r));
+        if records {
+            let b = own(&w.brushes.records[r]);
+            write!(s, " {:?} {b:?}", view::brush_itself(w, r)).unwrap();
+        }
+        s
+    }
+    pub fn things(w: &World, records: bool) -> u64 {
+        let all: Vec<u64> = (0..w.things.len())
+            .map(|r| hash(&thing(w, r, records)))
+            .collect();
+        hash(&all)
+    }
+    pub fn brushes(w: &World, records: bool) -> u64 {
+        let all: Vec<u64> = (0..w.brushes.len())
+            .map(|r| hash(&brush(w, r, records)))
+            .collect();
+        hash(&all)
+    }
+    /// What a renderer is given.
+    pub fn drawn(f: &Frame) -> u64 {
+        let e = &f.entities;
+        let rows: Vec<_> = (0..e.count())
+            .map(|r| {
+                let look = (
+                    e.hidden(r),
+                    e.class_bits(r),
+                    e.sprite_key(r),
+                    e.model_recipe_id(r),
+                );
+                // (`+ 0.0`: a row whose light offset is nothing has that added
+                // when it is resolved, which makes `-0.0` a `0.0`.)
+                let at = e.pos(r).map(|v| (v + 0.0).to_bits());
+                let at = (at, e.monster_angle(r).to_bits());
+                let alpha = (e.render_alpha(r).to_bits(), e.sprite_wound(r).to_bits());
+                (look, at, alpha, e.model_base_matrix(r).map(f32::to_bits))
+            })
+            .collect();
+        let seen: Vec<usize> = e.visible_slots().collect();
+        let alerts: Vec<_> = e.alerts().collect();
+        hash(&(format!("{:?}", f.brushes.rows()), rows, seen, alerts))
+    }
+}
+
+/// A span's time less that of the spans inside it, by name.
+fn alone(spans: &[fio_prof::Span], into: &mut BTreeMap<&'static str, f64>) {
+    let mut order: Vec<_> = spans.iter().collect();
+    order.sort_by_key(|s| (s.start_ns, s.depth));
+    let mut open: Vec<&fio_prof::Span> = Vec::new();
+    for s in order {
+        while open.last().is_some_and(|o| o.depth >= s.depth) {
+            open.pop();
+        }
+        let ms = (s.end_ns - s.start_ns) as f64 * 1e-6;
+        *into.entry(s.name).or_default() += ms;
+        if let Some(o) = open.last() {
+            *into.entry(o.name).or_default() -= ms;
+        }
+        open.push(s);
+    }
+}
+
 struct Run {
     /// Milliseconds: the logic tick, the drawn tables, the AI.
     cost: Vec<[f64; 3]>,
@@ -198,6 +343,15 @@ struct Run {
     /// Every thing's record and place, as one number.
     end: u64,
     alive: usize,
+    /// Everything, the brushes and what the map says of the parked included.
+    facts: [u64; 2],
+    /// Tick, cost, stages, each stage less those inside it.
+    ticks: Vec<(
+        u64,
+        f64,
+        BTreeMap<&'static str, f64>,
+        BTreeMap<&'static str, f64>,
+    )>,
 }
 
 fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
@@ -227,10 +381,27 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
         worst: (0, 0.0, BTreeMap::new()),
         end: 0,
         alive: 0,
+        facts: [0; 2],
+        ticks: Vec::new(),
     };
+    // `TRACE`: a file of a line a tick, a hash a kind of fact. `DUMP`: the
+    // tick after which every object is written there whole.
+    let trace = std::env::var("TRACE").ok();
+    let dump: Option<u64> = std::env::var("DUMP").ok().map(|t| t.parse().unwrap());
+    let disk = std::env::var_os("DISK").is_some();
+    let pace = std::env::var_os("PACE").is_some();
+    let mut last = None;
+    let mut lines = String::new();
     fio_prof::set_enabled(stages);
     let _ = fio_prof::take();
     for i in 0..ticks {
+        // (`PACE`: a tick starts 1/60 s after the one before, as in Play: the
+        // disk has the time between them.)
+        if let (true, Some(at)) = (pace, last) {
+            let next: Instant = at + std::time::Duration::from_secs_f64(1.0 / 60.0);
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+        last = Some(Instant::now());
         let mut input = input(i);
         if crosses {
             input = TickInput::default();
@@ -241,6 +412,13 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
         let t = Instant::now();
         s.step(&mut w, &input);
         let logic = t.elapsed();
+        // (Fallen out of the map, the player starts again for one tick.)
+        if crosses && std::env::var_os("JUMPS").is_some() {
+            let ([x, z], at) = (crossing(i, ends), s.players[0].body.pos);
+            if (at.x - x).abs().max((at.z - z).abs()) > 100.0 {
+                eprintln!("JUMP {name} {i} {at:?}");
+            }
+        }
         PlaySession::publish(&w, Some(&s), &mut frame);
         let drawn = t.elapsed();
         s.step_monster_ai(&mut w);
@@ -248,12 +426,57 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
         let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
         out.cost
             .push([ms(logic), ms(drawn - logic), ms(all - drawn)]);
-        s.take_sounds();
+        let sounds = s.take_sounds();
+        if trace.is_some() && dump.is_none() {
+            let p = &s.players[0];
+            let player = facts::hash(&format!("{:?} {:?}", p.body, p.vitals));
+            let whole = i % 100 == 99 && !disk;
+            lines += &format!(
+                "{i} things {:016x} brushes {:016x} player {player:016x} drawn {:016x} sounds {:016x}\n",
+                facts::things(&w, !disk),
+                facts::brushes(&w, whole),
+                facts::drawn(&frame),
+                facts::hash(&format!("{sounds:?}")),
+            );
+        }
+        if dump == Some(i) {
+            for r in 0..w.things.len() {
+                lines += &format!("{}\n", facts::thing(&w, r, !disk));
+            }
+            for r in 0..w.brushes.len() {
+                lines += &format!("{}\n", facts::brush(&w, r, !disk));
+            }
+            let e = &frame.entities;
+            for r in 0..e.count() {
+                let look = (e.hidden(r), e.class_bits(r), e.pos(r), e.monster_angle(r));
+                let fine = (e.render_alpha(r), e.sprite_wound(r), e.model_base_matrix(r));
+                let id = |k: i32| usize::try_from(k).ok();
+                let sprite = id(e.sprite_key(r)).and_then(|k| e.sprite_recipes().get(k));
+                let model = id(e.model_recipe_id(r)).and_then(|k| e.model_recipes().get(k));
+                lines += &format!(
+                    "drawn {} {} {look:?} {fine:?} key {} {sprite:?} model {} {model:?}\n",
+                    w.things.ids[r],
+                    w.things.kind[r],
+                    e.sprite_key(r),
+                    e.model_recipe_id(r),
+                );
+            }
+            lines += &format!(
+                "seen {:?} {:?}\n",
+                e.visible_slots().collect::<Vec<_>>(),
+                e.alerts().collect::<Vec<_>>()
+            );
+            for (r, row) in frame.brushes.rows().iter().enumerate() {
+                lines += &format!("drawn brush {} {row:?}\n", w.brushes.ids[r]);
+            }
+        }
         if stages {
             let mut now = BTreeMap::new();
+            let mut own = BTreeMap::new();
             for t in fio_prof::take() {
                 // (This thread's: the others work inside its stages.)
                 if t.spans.iter().any(|s| s.name == "tick") {
+                    alone(&t.spans, &mut own);
                     for s in t.spans {
                         *now.entry(s.name).or_default() += (s.end_ns - s.start_ns) as f64 * 1e-6;
                     }
@@ -262,6 +485,9 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
             for (stage, ms) in &now {
                 *out.stages.entry(stage).or_default() += ms;
             }
+            if i >= 30 {
+                out.ticks.push((i, ms(all), now.clone(), own));
+            }
             if i >= 30 && ms(all) > out.worst.1 {
                 out.worst = (i, ms(all), now);
             }
@@ -269,23 +495,17 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
     }
     fio_prof::set_enabled(false);
     s.whole_world(&mut w);
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    use std::hash::{Hash, Hasher};
+    out.end = facts::end(&w);
+    out.facts = [facts::things(&w, true), facts::brushes(&w, true)];
     for r in 0..w.things.len() {
-        // (The streaming's keys and switches apart: by what they say.)
-        let mut own = w.things.props[r].clone();
-        own.retain(|k, _| {
-            let streams = k.starts_with("_bw_") || matches!(k, "bw_active" | "_sim_tier");
-            !streams && !matches!(k, "hidden" | "disabled")
-        });
-        format!("{own:?}").hash(&mut hash);
-        let t = &w.things;
-        (t.hidden(r), t.disabled(r), t.tier_of(r)).hash(&mut hash);
-        w.things.pos[r].to_array().map(f64::to_bits).hash(&mut hash);
         let dead = w.things.props[r].get("dead").is_some_and(Value::truthy);
         out.alive += usize::from(&*w.things.kind[r] == "monster" && !dead);
     }
-    out.end = hash.finish();
+    if let Some(path) = trace {
+        let [t, b] = out.facts;
+        lines += &format!("end {:016x} things {t:016x} brushes {b:016x}\n", out.end);
+        std::fs::write(path, lines).unwrap();
+    }
     out
 }
 
@@ -320,6 +540,52 @@ fn whole_tick_cost() {
                 "{name:<7} {n} x{k:<2} mean {:.3} = logic {:.3} + drawn {:.3} + ai {:.3}; median {:.3} p99 {:.3} worst {:.3} ms; {} alive; {:016x}",
                 mean(0) + mean(1) + mean(2), mean(0), mean(1), mean(2), at(0.5), at(0.99), at(1.0), r.alive, r.end
             );
+            let [t, b] = r.facts;
+            println!("    facts: things {t:016x} brushes {b:016x}");
+            // The ticks that switched cells, and the dearest of all.
+            let crossed = r
+                .ticks
+                .iter()
+                .filter(|t| t.2.contains_key("cells switched"));
+            let mut crossed: Vec<f64> = crossed.map(|t| t.1).collect();
+            crossed.sort_by(f64::total_cmp);
+            if !crossed.is_empty() {
+                let sum: f64 = crossed.iter().sum();
+                println!(
+                    "    crossing: {} ticks, mean {:.3} median {:.3} worst {:.3} ms",
+                    crossed.len(),
+                    sum / crossed.len() as f64,
+                    crossed[crossed.len() / 2],
+                    crossed[crossed.len() - 1]
+                );
+            }
+            // `RAW`: a folder of a file a scene, a line a tick: the tick, its
+            // cost, each stage and the stage less those inside it.
+            if let Ok(to) = std::env::var("RAW") {
+                let mut raw = String::new();
+                for (i, ms, all, own) in &r.ticks {
+                    raw += &format!("{i}\t{ms:.4}");
+                    for (stage, ms) in all {
+                        raw += &format!("\t{stage}={ms:.4}/{:.4}", own[stage]);
+                    }
+                    raw.push('\n');
+                }
+                std::fs::write(format!("{to}/{name}.tsv"), raw).unwrap();
+            }
+            let mut dearest: Vec<_> = r.ticks.iter().collect();
+            dearest.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (i, ms, all, own) in dearest.into_iter().take(8) {
+                let mut by: Vec<_> = all.iter().collect();
+                by.sort_by(|a, b| b.1.total_cmp(a.1));
+                let by = by
+                    .iter()
+                    .take(24)
+                    .map(|(s, ms)| format!("{s} {ms:.3}/{:.3}", own[*s]));
+                println!(
+                    "    dear {i}: {ms:.3} ms: {}",
+                    by.collect::<Vec<_>>().join(", ")
+                );
+            }
             let mut by: Vec<_> = r.stages.into_iter().collect();
             by.sort_by(|a, b| b.1.total_cmp(&a.1));
             for (stage, ms) in by.iter().take(22) {
@@ -339,4 +605,81 @@ fn whole_tick_cost() {
             }
         }
     }
+}
+
+/// The facts differ when one object's state does, and not for the
+/// streaming's own keys. (`--ignored`.)
+#[test]
+#[ignore]
+fn the_facts_tell_one_change() {
+    let mut w = load_world_doc(&scene("spread", 300)).unwrap();
+    let mut s = PlaySession::start_in(&mut w, &root()).unwrap();
+    for i in 0..60 {
+        s.step(&mut w, &input(i));
+        s.step_monster_ai(&mut w);
+    }
+    let all = |w: &fio_world::World| {
+        (
+            facts::end(w),
+            facts::things(w, true),
+            facts::brushes(w, true),
+        )
+    };
+    let was = all(&w);
+    let find = |w: &fio_world::World, parked: bool| {
+        let is = |&r: &usize| &*w.things.kind[r] == "monster" && view::thing(w, r).3 == parked;
+        w.things.handle((0..w.things.len()).find(is).unwrap())
+    };
+    let (live, parked) = (find(&w, false), find(&w, true));
+    let tell = |what: &str, w: &fio_world::World| {
+        let now = all(w);
+        println!(
+            "{what}: end {} things {} brushes {}",
+            now.0 != was.0,
+            now.1 != was.1,
+            now.2 != was.2
+        );
+    };
+    tell("nothing", &w);
+    for (h, name) in [(live, "live"), (parked, "parked")] {
+        for key in ["hidden", "disabled", "health", "bw_active"] {
+            let r = w.things.row(h).unwrap();
+            let (before, flags) = (w.things.props[r].clone(), w.things.flags[r]);
+            let to = if key == "health" {
+                Value::Int(7)
+            } else {
+                Value::Bool(true)
+            };
+            w.set_thing_property(h, key, to);
+            tell(&format!("{name} monster's record {key}"), &w);
+            w.things.props[r] = before;
+            w.things.flags[r] = flags;
+        }
+        let r = w.things.row(h).unwrap();
+        let at = w.things.pos[r];
+        w.things.pos[r].x = f64::from_bits(at.x.to_bits() + 1);
+        tell(&format!("{name} monster's place, by one bit"), &w);
+        w.things.pos[r] = at;
+        change_tier(&mut w, r);
+        tell(&format!("{name} monster's tier"), &w);
+        change_tier(&mut w, r);
+        tell(&format!("{name} monster's tier back"), &w);
+        change_parked(&mut w, r);
+        tell(&format!("{name} monster parked the other way"), &w);
+        change_parked(&mut w, r);
+        tell(&format!("{name} monster parked as it was"), &w);
+    }
+}
+
+fn change_tier(w: &mut fio_world::World, r: usize) {
+    w.things.tier[r] ^= 1;
+}
+fn change_parked(w: &mut fio_world::World, r: usize) {
+    use fio_world::store::Parked;
+    let to = if w.things.is_parked(r) {
+        Parked::No
+    } else {
+        Parked::Thing
+    };
+    w.park_things([r], to);
 }

@@ -22,6 +22,7 @@ use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
 use fio_sim::play_camera::Body;
+use fio_world::change_log::ChangeLog;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{ObjectRef, World};
@@ -398,12 +399,25 @@ enum Key {
     Thing(u32),
 }
 
+/// The versions the pickups' lights were last taken at: the entities' lights,
+/// the entity table (where each is asked whether it is hidden), the Effects',
+/// the armed projectiles' and the emissive brushes'.
+#[derive(Clone, PartialEq)]
+struct PickupSeen {
+    things: u64,
+    asked: Option<u64>,
+    effects: u64,
+    rockets: u64,
+    aux: u64,
+}
+
 pub struct Scene {
     brush_cursor: Option<Cursor>,
     thing_cursor: Option<Cursor>,
     brushes: Vec<Option<Item>>,
     things: Vec<Option<Item>>,
     selected: HashSet<ObjectRef>,
+    selected_version: u64,
     pub pools: Pools,
     /// Bumped whenever any pool changes: a view whose camera and this are
     /// unchanged is not drawn again.
@@ -431,19 +445,21 @@ pub struct Scene {
     /// set changes (the editor's picking copies it then, not per frame).
     pub filtered: HashSet<ObjectRef>,
     pub filtered_version: u64,
-    /// The versions of it and of the entity table that the sprites and models
-    /// last took.
+    /// The versions of it and of the entity table's rows that the sprites and
+    /// models last took.
     left_out_seen: (u64, u64),
     /// The same for the decals.
     placed_seen: u64,
-    /// Each thing slot's point light (`light_color`, `light_params` and
-    /// position) when it is an enabled Light; journalled by
-    /// `lights_version`, so the renderer packs them only on a change.
-    pub lights: Vec<Option<LightRow>>,
+    /// The entities' lights that are lit (`light_color`, `light_params` and
+    /// position, and their shadows); `lights_version` moves when one changes,
+    /// so the renderer packs them only then.
+    pub lights: crate::light_table::LightTable,
     pub lights_version: u64,
-    /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
-    /// lit light that casts shadows; journalled with `lights_version`.
-    pub light_shadows: Vec<Option<[f32; 3]>>,
+    /// The brush slots whose shadow caster ([`Scene::shadow_caster`]) changed,
+    /// and a version that moves when one that stands still did
+    /// ([`Scene::standing_shadow_casters`]).
+    pub caster_changes: ChangeLog<u32>,
+    pub standing_version: u64,
     /// The emissive brushes' and screens' lights, after all the others.
     pub aux_lights: crate::aux_lights::AuxLights,
     /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
@@ -465,11 +481,9 @@ pub struct Scene {
     /// writes the World, so it is journalled like an edit).
     pub entities: fio_sim::entity_table::EntityTable,
     pub sprites: crate::sprites::Sprites,
-    /// The lights the weapon pickups are lit by, the key they were gathered
-    /// under and a version bumped with it.
-    pickup_lights: Vec<crate::sprites::PickupLight>,
-    pickup_lights_key: Option<(u64, u64, (u64, u64), Option<u64>)>,
-    pickup_lights_version: u64,
+    /// The lights the pickups are lit by, and what they were last taken at.
+    pickup_lights: crate::pickup_lights::PickupLights,
+    pickup_lights_seen: Option<PickupSeen>,
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
     pub models: Option<crate::models::Models>,
@@ -541,13 +555,14 @@ pub struct Scene {
     pub caustics: crate::water_caustics::Caustics,
     /// The clock a procedural sky's clouds drift by.
     pub sky_time: f64,
-    /// The reflection probes, where they are now, and the entities' version
-    /// they were read at.
+    /// The reflection probes, where they are now, their rows of the entity
+    /// table and the version of those they were found at.
     pub probes: Vec<crate::water_joins::Probe>,
+    probe_rows: Vec<u32>,
     probes_seen: Option<u64>,
     /// Moves when every object is made anew (a map came).
     pub epoch: u64,
-    /// `(see_through.version, filtered_version)` it was worked out at.
+    /// The water's version and `filtered_version` it was worked out at.
     caustics_seen: Option<(u64, u64)>,
     /// The trigger, gravity and clip volumes the editor shows.
     pub tools: crate::brush_shapes::Tools,
@@ -608,6 +623,7 @@ impl Scene {
             brushes: Vec::new(),
             things: Vec::new(),
             selected: HashSet::new(),
+            selected_version: 0,
             pools: Pools::new(),
             generation: 0,
             rebuilt_last: 0,
@@ -626,9 +642,10 @@ impl Scene {
             left_out_seen: (0, 0),
             placed_seen: 0,
             textures: None,
-            lights: Vec::new(),
+            lights: Default::default(),
             lights_version: 0,
-            light_shadows: Vec::new(),
+            caster_changes: ChangeLog::default(),
+            standing_version: 0,
             aux_lights: Default::default(),
             cookies: Vec::new(),
             effects: Default::default(),
@@ -636,9 +653,8 @@ impl Scene {
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
-            pickup_lights: Vec::new(),
-            pickup_lights_key: None,
-            pickup_lights_version: 0,
+            pickup_lights: Default::default(),
+            pickup_lights_seen: None,
             models: None,
             terrain: Default::default(),
             objects_version: 0,
@@ -671,6 +687,7 @@ impl Scene {
             caustics: Default::default(),
             sky_time: 0.0,
             probes: Vec::new(),
+            probe_rows: Vec::new(),
             probes_seen: None,
             epoch: 0,
             caustics_seen: None,
@@ -697,6 +714,8 @@ impl Scene {
         static SCENES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
+        self.caster_changes.count_from(at);
+        self.see_through.versions = [at; 3];
         self.sprites.count_from(at);
         let (fx, placed, aux, marks) = (
             &mut self.effects,
@@ -708,7 +727,7 @@ impl Scene {
             &mut self.generation,
             &mut self.filtered_version,
             &mut self.lights_version,
-            &mut self.pickup_lights_version,
+            &mut self.standing_version,
             &mut self.objects_version,
             &mut self.portals_version,
             &mut self.look_version,
@@ -875,6 +894,8 @@ impl Scene {
             }
         }
         if flipped {
+            self.caster_changes.all();
+            self.standing_version += 1;
             self.filtered_version += 1;
             self.generation += 1;
         }
@@ -883,7 +904,8 @@ impl Scene {
     /// The lights of the water shown now; called before the lights are
     /// packed. Nothing where no water changed.
     pub fn sync_caustics(&mut self) {
-        let key = (self.see_through.version, self.filtered_version);
+        let water = self.see_through.versions[crate::see_through::Kind::Water as usize];
+        let key = (water, self.filtered_version);
         if self.caustics_seen == Some(key) {
             return;
         }
@@ -997,6 +1019,7 @@ impl Scene {
                 });
             }
             self.selected = now;
+            self.selected_version += 1;
         }
         if touched.is_empty() {
             return false;
@@ -1058,6 +1081,7 @@ impl Scene {
             }
         }
         self.rebuilt_total += self.rebuilt_last;
+        self.caster_changes.trim(0);
         self.tidy();
         self.generation += 1;
         true
@@ -1081,6 +1105,7 @@ impl Scene {
         self.things.clear();
         self.pools.clear();
         self.selected = selection.iter().copied().collect();
+        self.selected_version += 1;
         self.bounds = ([f64::MAX; 3], [f64::MIN; 3]);
         if !self.filtered.is_empty() {
             self.filtered.clear();
@@ -1125,6 +1150,8 @@ impl Scene {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
         self.rebuilt_total += self.rebuilt_last;
+        self.caster_changes.all();
+        self.standing_version += 1;
     }
 
     /// The items of the brushes in `rows`, each derived from its own record,
@@ -1201,7 +1228,8 @@ impl Scene {
     }
 
     /// `update`, with the brush's item already derived (`rebuild_all`
-    /// derives them on every core).
+    /// derives them on every core), noting whether its shadow caster is
+    /// another now.
     fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
         let had = match k {
             Key::Brush(s) => self.label_slots.contains(&s) || self.tag_slots[0].contains(&s),
@@ -1210,6 +1238,25 @@ impl Scene {
         if had {
             self.labels_seen = None;
         }
+        let Key::Brush(slot) = k else {
+            return self.update_item(world, k, geometry, pre);
+        };
+        let casters =
+            |s: &Scene| [s.shadow_caster(slot), s.standing_caster(slot)].map(|c| c.cloned());
+        let was = casters(self);
+        self.update_item(world, k, geometry, pre);
+        let now = casters(self);
+        let same = |i: usize| match (&was[i], &now[i]) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if !same(0) {
+            self.caster_changes.note(slot);
+        }
+        self.standing_version += u64::from(!same(1));
+    }
+
+    fn update_item(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
         let live = match k {
             Key::Brush(s) => world
                 .brushes
@@ -1252,21 +1299,13 @@ impl Scene {
                     }
                 }
             }
-            let s = s as usize;
-            if self.lights.len() <= s {
-                self.lights.resize(s + 1, None);
-            }
             let sh = l
                 .and(live)
                 .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
-            if self.light_shadows.len() <= s {
-                self.light_shadows.resize(s + 1, None);
-            }
-            if self.lights[s] != l || self.light_shadows[s] != sh {
-                self.lights[s] = l;
-                self.light_shadows[s] = sh;
+            if self.lights.set(s, l.map(|l| (l, sh))) {
                 self.lights_version += 1;
             }
+            let s = s as usize;
             // A PlayerStart changed, came or went: the map's look may have.
             let start = live.is_some_and(|(row, _)| &*world.things.kind[row] == "playerstart");
             if self.start_slots.len() <= s {
@@ -1596,71 +1635,29 @@ impl Scene {
             self.placed_seen = self.filtered_version;
             self.placed.note_changes(None);
         }
-        let (selected, filtered) = (&self.selected, &self.filtered);
+        let filtered = &self.filtered;
         self.placed.sync(
             world,
             play,
-            |o| selected.contains(&o),
+            (&self.selected, self.selected_version),
             |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
+        self.sync_probes(world);
         self.things_full = false;
         self.thing_changes.clear();
-        self.sync_probes(world);
         self.entities_play = Some(play);
         let picked_slot = match picked {
             Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
             _ => None,
         };
+        self.sync_pickup_lights(world, play);
         let textures = &mut self.textures;
         if let Some(t) = textures.as_mut() {
             let images = self.sprites.pending_images(&self.entities);
             if !images.is_empty() {
                 t.preload_paths(images.iter().map(String::as_str));
             }
-        }
-        // The weapon pickups' lights (`light_slots`: the entities' lights,
-        // less the hidden ones in Play, the Effects' and the armed
-        // projectiles'), gathered again only when one may have changed.
-        let key = (
-            self.lights_version,
-            self.effects.lights_version,
-            (self.sprites.rocket_lights_version, self.aux_lights.version),
-            if play {
-                Some(self.entities.version())
-            } else {
-                None
-            },
-        );
-        if self.pickup_lights_key != Some(key) {
-            self.pickup_lights_key = Some(key);
-            self.pickup_lights_version += 1;
-            let things = &world.things;
-            let hidden = |slot: usize| {
-                play && things
-                    .slot_row(slot as u32)
-                    .is_some_and(|r| things.hidden(r))
-            };
-            let mut fx = self.effects.lights.iter().peekable();
-            let mut lights = Vec::new();
-            for (slot, l) in self.lights.iter().enumerate() {
-                while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
-                    lights.push(crate::sprites::PickupLight::of_row(r, false));
-                }
-                if let Some(l) = l.as_ref().filter(|_| !hidden(slot)) {
-                    let shadows = self.light_shadows.get(slot).is_some_and(Option::is_some);
-                    lights.push(crate::sprites::PickupLight::of_row(l, shadows));
-                }
-            }
-            lights.extend(fx.map(|(_, r)| crate::sprites::PickupLight::of_row(r, false)));
-            lights.extend(
-                self.sprites
-                    .rocket_lights
-                    .iter()
-                    .chain(&self.aux_lights.rows)
-                    .map(|r| crate::sprites::PickupLight::of_row(r, false)),
-            );
-            self.pickup_lights = lights;
         }
         let sight = session.map(|s| {
             move |a: [f64; 3], b: [f64; 3]| {
@@ -1669,10 +1666,8 @@ impl Scene {
             }
         });
         let frame = crate::sprites::PickupFrame {
-            world,
             clock: session.map_or(0.0, |s| s.gameplay.state.rotations.pickup_clock),
             lights: &self.pickup_lights,
-            lights_key: self.pickup_lights_version,
             sight: sight
                 .as_ref()
                 .map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
@@ -1747,7 +1742,7 @@ impl Scene {
         }
         self.sprites.set_views(&views, now, textures.as_mut());
         // (By row, which another object's going changes.)
-        let key = (self.filtered_version, self.entities.version());
+        let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
             let row = |o: &ObjectRef| {
@@ -1791,26 +1786,106 @@ impl Scene {
         sprites
     }
 
-    /// The ReflectionProbes (`_probe_slots`), read again when the entities
-    /// changed; `get_radius`.
-    fn sync_probes(&mut self, world: &World) {
-        let t = &self.entities;
-        if self.probes_seen == Some(t.version()) {
+    /// The lights the pickups are lit by (`light_slots`: the entities'
+    /// lights, less the hidden ones in Play, the Effects', the armed
+    /// projectiles' and the emissive brushes'): those that changed.
+    fn sync_pickup_lights(&mut self, world: &World, play: bool) {
+        let things = &world.things;
+        let to = &mut self.pickup_lights;
+        let of = |l: &crate::light_table::Light| {
+            crate::sprites::PickupLight::of_row(&l.row, l.shadow.is_some())
+        };
+        // (Where the scene leaves the hidden lights out itself, that one was
+        // hidden is news of the lights'. Else each is asked.)
+        let ask = play && !self.hidden_out;
+        let seen = std::mem::replace(
+            &mut self.pickup_lights_seen,
+            Some(PickupSeen {
+                things: self.lights.changes.version(),
+                asked: ask.then(|| self.entities.version()),
+                effects: self.effects.lights_version,
+                rockets: self.sprites.rocket_lights_version,
+                aux: self.aux_lights.version,
+            }),
+        );
+        let now = self.pickup_lights_seen.as_ref().expect("just set");
+        if seen.as_ref() == Some(now) {
             return;
         }
-        self.probes_seen = Some(t.version());
-        self.probes.clear();
-        for slot in
-            (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0)
-        {
-            let radius = world.things.slot_row(slot as u32).and_then(|r| {
-                let v = world.things.props[r].get("radius")?;
-                v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
-            });
-            self.probes.push(crate::water_joins::Probe {
-                pos: t.pos(slot),
+        let changes = seen
+            .as_ref()
+            .filter(|s| s.asked.is_none() && !ask)
+            .and_then(|s| self.lights.changes.since(s.things));
+        let all = changes.is_none();
+        match changes {
+            Some(slots) => {
+                for &slot in slots {
+                    to.set_thing(slot, self.lights.get(slot).map(of));
+                }
+            }
+            None => {
+                to.clear();
+                for l in self.lights.iter() {
+                    let hidden = ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r));
+                    if !hidden {
+                        to.set_thing(l.slot, Some(of(l)));
+                    }
+                }
+            }
+        }
+        let same = |f: fn(&PickupSeen) -> u64| !all && seen.as_ref().map(f) == Some(f(now));
+        if !same(|s| s.effects) {
+            to.set_effects(&self.effects.lights);
+        }
+        if !same(|s| s.rockets) {
+            to.set_rockets(&self.sprites.rocket_lights);
+        }
+        if !same(|s| s.aux) {
+            to.set_aux(&self.aux_lights.ids, &self.aux_lights.rows);
+        }
+    }
+
+    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the things
+    /// journal named, or all when things came or went.
+    fn sync_probes(&mut self, world: &World) {
+        let t = &self.entities;
+        let things = &world.things;
+        let read = |row: usize| {
+            if t.class_bits(row) & fio_sim::entity_rows::ENT_PROBE == 0 {
+                return None;
+            }
+            let radius = things.props[row]
+                .get("radius")
+                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
+            Some(crate::water_joins::Probe {
+                pos: t.pos(row),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
-            });
+            })
+        };
+        let rows_version = t.rows_version();
+        if self.things_full || self.probes_seen != Some(rows_version) {
+            self.probes_seen = Some(rows_version);
+            let found = (0..t.count()).filter_map(|r| Some((r as u32, read(r)?)));
+            (self.probe_rows, self.probes) = found.unzip();
+            return;
+        }
+        for &slot in &self.thing_changes {
+            let Some(row) = things.slot_row(slot) else {
+                continue;
+            };
+            let at = self.probe_rows.binary_search(&(row as u32));
+            match (at, read(row)) {
+                (Ok(i), Some(p)) => self.probes[i] = p,
+                (Ok(i), None) => {
+                    self.probe_rows.remove(i);
+                    self.probes.remove(i);
+                }
+                (Err(i), Some(p)) => {
+                    self.probe_rows.insert(i, row as u32);
+                    self.probes.insert(i, p);
+                }
+                (Err(_), None) => {}
+            }
         }
     }
 
@@ -1956,6 +2031,7 @@ impl Scene {
                 if self.posed.remove(&slot) {
                     // Back where it was authored.
                     it.posed_caster = None;
+                    self.caster_changes.note(slot);
                     self.pools.write(it);
                     wrote = true;
                 }
@@ -1988,6 +2064,7 @@ impl Scene {
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             it.posed_at = Some(rt);
+            self.caster_changes.note(slot);
             self.posed.insert(slot);
             wrote = true;
         }
@@ -2037,16 +2114,16 @@ impl Scene {
     pub fn shadow_casters(
         &self,
     ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
-        self.brushes.iter().enumerate().filter_map(|(slot, it)| {
-            let it = it.as_ref()?;
-            if it.filtered || it.parked {
-                return None;
-            }
-            Some((
-                slot as u32,
-                it.posed_caster.as_ref().or(it.caster.as_ref())?,
-            ))
-        })
+        (0..self.brushes.len() as u32).filter_map(|slot| Some((slot, self.shadow_caster(slot)?)))
+    }
+
+    /// The one of the brush in `slot`, if it casts.
+    pub fn shadow_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        if it.filtered || it.parked {
+            return None;
+        }
+        it.posed_caster.as_ref().or(it.caster.as_ref())
     }
 
     /// [`Scene::shadow_casters`] that Play never moves (`_env_split_casters`'
@@ -2054,13 +2131,15 @@ impl Scene {
     pub fn standing_shadow_casters(
         &self,
     ) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
-        self.brushes.iter().filter_map(|it| {
-            let it = it.as_ref()?;
-            if it.filtered || it.parked || it.home.is_some() {
-                return None;
-            }
-            it.caster.as_ref()
-        })
+        (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
+    }
+
+    fn standing_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
+        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        if it.filtered || it.parked || it.home.is_some() {
+            return None;
+        }
+        it.caster.as_ref()
     }
 
     /// [`Pools::stats`], then what the objects themselves keep to write the

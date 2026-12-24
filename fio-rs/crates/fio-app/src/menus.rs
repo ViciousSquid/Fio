@@ -284,11 +284,11 @@ const fn camera(m: CameraMode) -> Item {
     check(m.name(), "", A::Camera(m), CAMERA_TIP)
 }
 const CAMERA: &[Item] = &[
+    Item::Sub("Editor", EDITOR_CAMERA),
+    Item::Sep,
     camera(CameraMode::ALL[0]),
     camera(CameraMode::ALL[1]),
     camera(CameraMode::ALL[2]),
-    Item::Sep,
-    Item::Sub("Editor", EDITOR_CAMERA),
 ];
 const EDITOR_CAMERA: &[Item] = &[Item::Sub("Streaming", EDITOR_STREAMING)];
 const STREAMING_TIP: &str =
@@ -1561,6 +1561,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {name}"))
         };
         let camera = sub(&menus[view], "Camera");
+        // The editor's own at the top, a line under it (owner).
+        assert!(matches!(&camera[0], Node::Sub(t, _) if t == "Editor"));
+        assert!(matches!(camera[1], Node::Sep));
         let lines = sub(&sub(&camera, "Editor"), "Streaming");
         ["On (Default)", "Off (Whole world)"].map(|name| match find(&lines, name) {
             Some(Node::Item { enabled, check, .. }) => (*enabled, *check == Some(true)),
@@ -1602,13 +1605,7 @@ mod tests {
             (far(&a), a.ui.view_distance.limit()),
             (vec![true; 3], Some(1024.0))
         );
-        assert_eq!(
-            (
-                a.scene.triangle_count(),
-                a.scene.lights.iter().flatten().count()
-            ),
-            (0, 0)
-        );
+        assert_eq!((a.scene.triangle_count(), a.scene.lights.len()), (0, 0));
         let whole = a.scene.view_2d(0);
         assert!(!whole.0.is_empty(), "the 2D views show it all");
         // The camera brings it in.
@@ -1617,7 +1614,7 @@ mod tests {
         let shown = a.scene.triangle_count();
         assert_eq!(far(&a), [false; 3]);
         assert!(shown > 0 && a.scene.view_2d(0) == whole);
-        assert_eq!(a.scene.lights.iter().flatten().count(), 3);
+        assert_eq!(a.scene.lights.len(), 3);
         // Off: all of it, from anywhere.
         a.cam.pos = [90_000.0, 100.0, 0.0];
         a.run(A::EditorStreaming(false));

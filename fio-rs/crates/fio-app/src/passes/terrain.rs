@@ -32,9 +32,9 @@ use fio_sim::terrain::frame::Frame;
 use fio_sim::terrain::grass::{Blade, MAX_DISTANCE};
 use fio_sim::terrain::look::{effective_layers, MAX_PALETTE, TILING_SCALE};
 use fio_sim::terrain::mesh::{grid_indices, BlockVertex};
-use fio_sim::terrain::TerraceMode;
 use fio_sim::terrain::paint::{Tile, MIP_LEVELS, SIDE};
 use fio_sim::terrain::table::{visible, Source};
+use fio_sim::terrain::TerraceMode;
 use fio_sim::terrain::{Terrain as Land, TerrainSet};
 
 use super::{Build, ScenePass, Stage, Sync, View};
@@ -141,7 +141,12 @@ fn look(t: &Land, f: &Frame) -> Look {
         soil: row([0.0, 0.0, l.grass.height, 0.0]),
         blocks: if t.shape.mode == TerraceMode::Blocks {
             let cell = t.block_cell();
-            row([cell, t.terrace_step(), t.offset_x.rem_euclid(cell), t.offset_z.rem_euclid(cell)])
+            row([
+                cell,
+                t.terrace_step(),
+                t.offset_x.rem_euclid(cell),
+                t.offset_z.rem_euclid(cell),
+            ])
         } else {
             [0.0; 4]
         },
@@ -429,6 +434,18 @@ enum Style {
     Distance,
 }
 
+/// What one view shows of the chunks: which view (its matrix, eye and view
+/// distance, and the chunks' version), and each chunk with how far it is.
+struct Shown {
+    of: ([u32; 16], [u32; 4], u64),
+    items: Vec<(f64, u32)>,
+    /// Those whose walls (where one terrain ends at another) show.
+    walls: Vec<u32>,
+}
+
+/// As many views as a frame draws, or thereabouts.
+const KEPT_VIEWS: usize = 8;
+
 /// What the pipelines are made from.
 struct Maker {
     module: wgpu::ShaderModule,
@@ -443,8 +460,10 @@ impl Maker {
     fn pipes(&self, device: &wgpu::Device, hd: bool, style: Style) -> Pipes {
         let distance = style == Style::Distance;
         // Lines where the adapter draws them, else filled.
-        let lines =
-            style != Style::Filled && device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        let lines = style != Style::Filled
+            && device
+                .features()
+                .contains(wgpu::Features::POLYGON_MODE_LINE);
         // The Wireframe display draws in the stage's pass, which has no
         // surfaces' data (`draw_surfaces`).
         let data_target = hd && !distance;
@@ -509,7 +528,11 @@ impl Maker {
                     // The ground and its walls are not seen from beneath or
                     // within (owner; Python shows the ground's underside).
                     // The walls' strip is wound the other way about.
-                    cull_mode: (!blades).then_some(if strip { wgpu::Face::Back } else { wgpu::Face::Front }),
+                    cull_mode: (!blades).then_some(if strip {
+                        wgpu::Face::Back
+                    } else {
+                        wgpu::Face::Front
+                    }),
                     polygon_mode: if lines {
                         wgpu::PolygonMode::Line
                     } else {
@@ -570,6 +593,9 @@ pub struct Terrain {
     blocks: HashMap<u64, (wgpu::Buffer, u32)>,
     grass: HashMap<u64, (wgpu::Buffer, u32)>,
     items: Vec<Item>,
+    /// Moves when `items` are made again, and what of them the last views show.
+    made: u64,
+    shown: Vec<Shown>,
     set: Option<Arc<TerrainSet>>,
     seen: Option<Seen>,
     started: std::time::Instant,
@@ -664,7 +690,8 @@ impl Terrain {
             formats: [b.scene_format, b.hdr_format],
             depth: [b.depth(true), b.depth(false)],
         };
-        let pipes = [Style::Filled, Style::Lines, Style::Distance].map(|_| [OnceLock::new(), OnceLock::new()]);
+        let pipes = [Style::Filled, Style::Lines, Style::Distance]
+            .map(|_| [OnceLock::new(), OnceLock::new()]);
         for (hd, p) in pipes[Style::Filled as usize].iter().enumerate() {
             let _ = p.set(maker.pipes(b.device, hd == 1, Style::Filled));
         }
@@ -729,6 +756,8 @@ impl Terrain {
             blocks: HashMap::new(),
             grass: HashMap::new(),
             items: Vec::new(),
+            made: 0,
+            shown: Vec::new(),
             set: None,
             seen: None,
             started: std::time::Instant::now(),
@@ -979,6 +1008,16 @@ impl Terrain {
         rebind
     }
 
+    fn view_of(&self, view: &View<'_>) -> ([u32; 16], [u32; 4], u64) {
+        let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
+        let [x, y, z] = view.cam.pos;
+        (
+            view.cam.view_proj(aspect, view.far).map(f32::to_bits),
+            [x, y, z, view.far].map(f32::to_bits),
+            self.made,
+        )
+    }
+
     fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         if view.display == Display::Wireframe {
             return self.draw_style(pass, view, Style::Distance);
@@ -995,34 +1034,19 @@ impl Terrain {
         if self.items.is_empty() {
             return;
         }
-        let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
-        let planes = fio_app::cull::planes_of(&view.cam.view_proj(aspect, view.far))
-            .map(|p| p.map(f64::from));
-        let at = view.cam.pos.map(f64::from);
-        let dist = |i: &Item| {
-            let dx = (i.origin[0] - at[0])
-                .max(at[0] - i.origin[0] - i.size)
-                .max(0.0);
-            let dz = (i.origin[1] - at[2])
-                .max(at[2] - i.origin[1] - i.size)
-                .max(0.0);
-            dx * dx + dz * dz
+        let of = self.view_of(view);
+        let Some(shown) = self.shown.iter().find(|s| s.of == of) else {
+            return;
         };
         let of_style = |i: &&Item| match style {
             Style::Distance => true,
             _ => i.lines == (style == Style::Lines),
         };
-        let mut seen: Vec<(f64, &Item)> = self
-            .items
-            .iter()
-            .filter(of_style)
-            .filter(|i| visible(i.origin, i.size, Some(i.y), &planes))
-            .map(|i| (dist(i), i))
-            // Nothing past the view distance.
-            .filter(|(d2, _)| *d2 <= f64::from(view.far).powi(2))
+        let items = shown.items.iter();
+        let seen: Vec<(f64, &Item)> = items
+            .map(|&(d2, i)| (d2, &self.items[i as usize]))
+            .filter(|(_, i)| of_style(i))
             .collect();
-        // Nearest first: what it hides is not shaded.
-        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
         let p = self.pipes[style as usize][usize::from(view.hd)]
             .get_or_init(|| self.maker.pipes(view.device, view.hd, style));
         pass.set_bind_group(3, &self.bind, &[]);
@@ -1081,15 +1105,9 @@ impl Terrain {
                 }
             }
         }
-        let stands = |i: &&Item| {
-            i.walls > 0
-                && planes.iter().all(|&[a, b, c, d]| {
-                    let k = |n: f64, axis: usize| n * i.wall_box[usize::from(n >= 0.0)][axis];
-                    k(a, 0) + k(b, 1) + k(c, 2) + d >= 0.0
-                })
-        };
         let mut set = false;
-        for i in self.items.iter().filter(of_style).filter(stands) {
+        let walls = shown.walls.iter().map(|&i| &self.items[i as usize]);
+        for i in walls.filter(of_style) {
             if !set {
                 pass.set_pipeline(&p.walls);
                 set = true;
@@ -1151,6 +1169,7 @@ impl ScenePass for Terrain {
                 s.scene.terrain.ground = ground;
             }
             self.seen = Some(seen);
+            self.made += 1;
             self.version += 1;
         }
         if hidden {
@@ -1216,6 +1235,51 @@ impl ScenePass for Terrain {
 
     fn stages(&self) -> &'static [Stage] {
         &[Stage::Opaque]
+    }
+
+    /// The chunks the view shows, nearest first: what they hide is not
+    /// shaded. Found again when the view or the chunks changed.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let of = self.view_of(view);
+        self.shown.retain(|s| s.of.2 == self.made);
+        if self.items.is_empty() || self.shown.iter().any(|s| s.of == of) {
+            return;
+        }
+        if self.shown.len() == KEPT_VIEWS {
+            self.shown.remove(0);
+        }
+        let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
+        let planes = fio_app::cull::planes_of(&view.cam.view_proj(aspect, view.far))
+            .map(|p| p.map(f64::from));
+        let at = view.cam.pos.map(f64::from);
+        let dist = |i: &Item| {
+            let dx = (i.origin[0] - at[0])
+                .max(at[0] - i.origin[0] - i.size)
+                .max(0.0);
+            let dz = (i.origin[1] - at[2])
+                .max(at[2] - i.origin[1] - i.size)
+                .max(0.0);
+            dx * dx + dz * dz
+        };
+        let there = |i: &Item| visible(i.origin, i.size, Some(i.y), &planes);
+        let mut items: Vec<(f64, u32)> = (0..)
+            .zip(&self.items)
+            .filter(|(_, i)| there(i))
+            .map(|(n, i)| (dist(i), n))
+            // Nothing past the view distance.
+            .filter(|(d2, _)| *d2 <= f64::from(view.far).powi(2))
+            .collect();
+        items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let stands = |i: &Item| {
+            i.walls > 0
+                && planes.iter().all(|&[a, b, c, d]| {
+                    let k = |n: f64, axis: usize| n * i.wall_box[usize::from(n >= 0.0)][axis];
+                    k(a, 0) + k(b, 1) + k(c, 2) + d >= 0.0
+                })
+        };
+        let walls = (0..).zip(&self.items).filter(|(_, i)| stands(i));
+        let walls = walls.map(|(n, _)| n).collect();
+        self.shown.push(Shown { of, items, walls });
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {

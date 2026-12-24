@@ -1799,11 +1799,12 @@ leaves the Prop untouched where Python keeps its new id/shape.
   it lasts (`runtime_pending`).
 * `Sprites::update` re-splits rows (`render_kind`, a port of
   `_render_kind_words`; fixture `diff/fixtures/entities/render_kind.json`
-  over all 65536 cases) when the table's version or Play changes, and
-  rebuilds the sorted instance list when the version or the eye moves.
+  over all 65536 cases) that the table wrote, and takes each out of the
+  sorted instance list and puts it back; the whole list is made again when
+  the eye moves or Play changes.
   Recipes are resolved once per recipe id (Python's candidate order;
   `assets/<subfolder>/<name>`), monsters pick one of 8 rotations by view.
-* The GPU buffer is rewritten only when the instance version changes; the
+* Only the instances that changed are written to the GPU buffer; the
   pass draws one instanced strip after the opaque world (Classic: `fog_col`;
   HD_High: `display_to_scene` and `hd_fog`).
 * Checked under Xvfb on MonsterTest: editor shows Light, LogicCommand and
@@ -2293,8 +2294,9 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
   Classic shades as `lit.frag`/`textured.frag` (same lamps, volumes, fog);
   Advanced through `fioShade` (MTL Pr/Pm, Ke emission). Lane H's material
   maps for models: hook in `model_hd`.
-* Journal: `EntityTable::changes_since(version)` lists the rows written by
-  the last refresh; the pass rewrites only those rows' instances (an idle
+* Journal: `EntityTable::changes_since(version)` lists the rows written
+  since; the pass rewrites only those rows' instances, and lays out again
+  only the runs a row left or joined (an idle
   frame reads no row and uploads nothing; test
   `idle_frames_do_nothing_and_a_move_rewrites_one_instance`).
 * Compared with Python captures (`diff/python/capture_editor.py`-style, both
@@ -2314,7 +2316,7 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
   vector. `[Renderer] shadows_enabled` / `shadow_map_size` from Settings,
   console `r_shadows` (session only, as Python).
 * Casters (brushes by `brush_drawn` and Python's class filter, model things
-  by the entity mask) live in one pooled vertex buffer; a light's map is
+  by the entity mask) live in two pooled vertex buffers; a light's map is
   redrawn only when the light, its size or a caster in its reach changed,
   and then only the cube faces a changed caster reaches. Quiet frames draw
   and upload nothing; the pass key changes only when the maps do.
@@ -2326,8 +2328,7 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
 
 ## Effects pass (`fio-sim::effect_render`, `fio-app::effects`, `passes/effects.rs`) — 2026-12-16
 * `EffectTable` holds the entity table's Effect columns: resolved from the
-  World where the things journal names an Effect (a full read when one
-  comes or goes), the execution state copied from `EffectStore` when its
+  World where the things journal names an Effect, the execution state copied from `EffectStore` when its
   generation moves, `advance(now)` per frame (alive, flash, flicker). Its
   instance rows (`explosion_rows`, `particle_rows`, `haze_rows`) and
   lights are exact against Python (fio-diff `effect_render`, 4 explosion
