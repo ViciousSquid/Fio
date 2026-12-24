@@ -181,6 +181,9 @@ impl PlaySession {
             boxes.retain(|c| !proxies.contains(&c.handle));
             self.grid.swap_scenery(boxes);
         }
+        if let Some(a) = self.approach.as_mut() {
+            a.forget(|i| self.scenery.get(i).is_some_and(|&h| is_gone(h)));
+        }
         let is_curve = |p: &fio_physics::MeshProxy| scenery_index(p.source).is_none();
         let had = self.meshes.proxies.iter().filter(|p| is_curve(p)).count();
         self.meshes

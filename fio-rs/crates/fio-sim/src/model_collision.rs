@@ -19,7 +19,9 @@
 //!
 //! [`scenery`] is `build_model_collision_brushes` for the models that are
 //! not bodies: the solid scenery the player (and the grid's other readers)
-//! collide with, built once at Play start.
+//! collide with, made at Play start. In a Big World a model far away whose
+//! file is needed for it is only noted there ([`Waiting`]) and built when
+//! its cell comes near ([`build`], `crate::approach`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -28,7 +30,9 @@ use fio_geometry::brush::Solver;
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::collision_file::{self as cf, PropFrame};
-use fio_physics::grid::{collider_from_record, scenery_handle, Collider};
+use fio_physics::grid::{
+    box_collider, collider_from_record, scenery_handle, scenery_index, Collider,
+};
 use fio_physics::mesh::MeshProxy;
 use fio_physics::model_mesh::{ModelMesh, PlacedMesh, SimpleCollision};
 use fio_world::{Handle, World};
@@ -134,11 +138,27 @@ impl ModelCollision {
         pos: [f64; 3],
         props: &Map,
     ) -> Option<Arc<crate::placed_cache::Entry>> {
-        use crate::placed_cache::{entry, Source};
         if shape == Shape::Aabb || model_file_path(model_path).is_empty() {
             return None;
         }
         let frame = PropFrame::of(pos, props);
+        self.placed_at(assets, model_path, shape, pos, &frame.basis)
+    }
+
+    /// [`placed_entry`](Self::placed_entry) with the Prop's turn and scale
+    /// read already.
+    fn placed_at(
+        &mut self,
+        assets: &mut Assets,
+        model_path: &str,
+        shape: Shape,
+        pos: [f64; 3],
+        basis: &cf::Mat3,
+    ) -> Option<Arc<crate::placed_cache::Entry>> {
+        use crate::placed_cache::{entry, Source};
+        if shape == Shape::Aabb || model_file_path(model_path).is_empty() {
+            return None;
+        }
         let mut source = None;
         if shape == Shape::Simple {
             source = self.simple(assets, model_path).mesh.map(Source::Simple);
@@ -147,7 +167,7 @@ impl ModelCollision {
             Some(s) => s,
             None => Source::Model(self.model(assets, model_path)?),
         };
-        Some(entry(source, pos, &frame.basis, self.keep_placed))
+        Some(entry(source, pos, basis, self.keep_placed))
     }
 
     /// The triangles of [`placed_entry`](Self::placed_entry), placed
@@ -175,10 +195,41 @@ pub struct Scenery {
     pub boxes: Vec<Collider>,
     /// The `'mesh'` proxies (Mesh and Simplified), as the player meets them.
     pub meshes: Vec<MeshProxy>,
-    /// Each `'aabb'` proxy's record, by its index (what a brush group or
-    /// Rotate turns into a mover: `logic_groups.CarriedModels.carry`, which
-    /// adds those of the `'mesh'` ones it carries).
+    /// The proxies a brush group or Rotate turns into movers, by index.
+    pub carried: Vec<usize>,
+    /// The record of each `'aabb'` one of them, by its index
+    /// (`logic_groups.CarriedModels.carry` adds those of the `'mesh'`
+    /// ones).
     pub records: Vec<(usize, Map)>,
+    /// The far ones that need their model's file: not built yet.
+    pub waiting: Vec<Waiting>,
+}
+
+/// A scenery model whose collision needs its model's file: all that is to
+/// be known of the thing, as it was when Play started.
+#[derive(Clone, Debug)]
+pub struct Waiting {
+    /// Its place among the proxies ([`scenery_handle`]).
+    pub index: usize,
+    /// Where it is authored.
+    pub pos: [f64; 3],
+    scale: [f64; 3],
+    rotation: Option<[f64; 3]>,
+    /// Its turn and scale as its triangles are placed (Mesh / Simplified).
+    basis: Option<cf::Mat3>,
+    shape: Shape,
+    model_path: String,
+}
+
+impl Waiting {
+    /// What is read of its model.
+    pub fn want(&self) -> crate::model_cache::Want {
+        crate::model_cache::Want {
+            path: self.model_path.clone(),
+            shape: self.shape,
+            body: false,
+        }
+    }
 }
 
 /// NumPy's `(3, 3) @ (3,)` (OpenBLAS `dgemv`) for one row of `m`.
@@ -249,17 +300,107 @@ pub(crate) fn proxy_record(pos: [f64; 3], size: Vec<Value>, mode: &str) -> Map {
 /// Rows from which [`scenery`] works on every core.
 const SCENERY_PARALLEL_MIN: usize = 512;
 
-/// `build_model_collision_brushes()` at Play start for the models that are
-/// not bodies (physics on: a `prop_physics` with `physics_enabled` is a
-/// body, `crate::props`). Left out as Python leaves them out: no model, no
-/// collision, a non-finite transform, a billboard without a
-/// `collision_size`, a Simplified Prop whose collision is being edited (its
-/// pieces' brushes collide). Models carried by a brush group or turning
-/// (Rotate) are built here too; `groups::Groups::carry_models` makes their
-/// proxies movers (Python's `CarriedModels`). Python defers the far models
-/// of a Big World (`on_play_prepare`); here every model is built at start.
-/// `bounds` and
-/// `collision` are read as needed (all at once first).
+/// A proxy that is known from its record alone, or a model to be read.
+enum Found {
+    Box(Collider, Option<Map>),
+    Model(Waiting),
+}
+
+/// The box of an `'aabb'` proxy, `size` round `centre` (no index yet).
+fn proxy_box(centre: [f64; 3], size: &[Value], solver: &dyn Solver) -> Collider {
+    // Python's rule for a plain box, without its record.
+    let plain = |v: &Value| match v {
+        Value::Float(f) => Some(*f),
+        Value::Int(i) => Some(*i as f64),
+        _ => None,
+    };
+    if let [a, b, c] = size {
+        if let (Some(a), Some(b), Some(c)) = (plain(a), plain(b), plain(c)) {
+            return box_collider(scenery_handle(0), centre, [a, b, c]);
+        }
+    }
+    let rec = proxy_record(centre, size.to_vec(), "aabb");
+    let passes = fio_geometry::kinds::passes_mask(&rec);
+    collider_from_record(scenery_handle(0), &rec, solver, None, passes)
+}
+
+/// Thing row `r`'s part in the scenery, if it has one.
+fn found(
+    world: &World,
+    r: usize,
+    edited: &HashSet<String>,
+    solver: &dyn Solver,
+    carried: &(dyn Fn(Handle, &Map) -> bool + Sync),
+) -> Option<(Found, bool)> {
+    let truthy = |props: &Map, k: &str, d: bool| props.get(k).map_or(d, Value::truthy);
+    let t = &world.things;
+    let props = &t.props[r];
+    if !props.get("model_path").is_some_and(Value::truthy) {
+        return None;
+    }
+    let physics = !world.physics_off;
+    if physics && &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
+        return None; // a body (crate::props)
+    }
+    if truthy(props, "no_collision", false) {
+        return None;
+    }
+    let pos = t.pos[r].to_array();
+    let scale = match props.get("scale") {
+        None => [1.0; 3],
+        Some(v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) => match py_float_of(v) {
+            Some(f) => [f; 3],
+            None => return None,
+        },
+        Some(v) => match floats3(v) {
+            Some(s) => s,
+            None => return None,
+        },
+    };
+    if !pos.iter().chain(scale.iter()).all(|v| v.is_finite()) {
+        return None;
+    }
+    let shape = Shape::of(props);
+    if shape == Shape::Simple
+        && edited.contains(
+            &props
+                .get("id")
+                .filter(|v| v.truthy())
+                .map(py_str)
+                .unwrap_or_default(),
+        )
+    {
+        return None;
+    }
+    let size = props
+        .get("collision_size")
+        .and_then(Value::as_array)
+        .filter(|a| a.len() == 3 && a.iter().any(|v| py_float_of(v).is_some_and(|f| f != 0.0)));
+    if let Some(size) = size {
+        let carried = carried(t.handle(r), props);
+        let rec = carried.then(|| proxy_record(pos, size.clone(), "aabb"));
+        return Some((Found::Box(proxy_box(pos, size, solver), rec), carried));
+    }
+    let mode = props
+        .get("render_mode")
+        .map(py_str)
+        .unwrap_or_else(|| "model".into());
+    if mode.to_lowercase() == "billboard" {
+        return None;
+    }
+    let model = Waiting {
+        index: 0,
+        pos,
+        scale,
+        rotation: rotation_of(props),
+        basis: (shape != Shape::Aabb).then(|| PropFrame::of(pos, props).basis),
+        shape,
+        model_path: model_file_path(&py_str(props.get("model_path").unwrap())),
+    };
+    Some((Found::Model(model), carried(t.handle(r), props)))
+}
+
+/// [`scenery_near`] with everything built, and nothing carried.
 pub fn scenery(
     world: &World,
     assets: &mut Assets,
@@ -268,6 +409,39 @@ pub fn scenery(
     solver: &dyn Solver,
     cell_size: f64,
 ) -> Scenery {
+    let (near, carried) = (|_: Handle| true, |_: Handle, _: &Map| false);
+    scenery_near(
+        world, assets, bounds, collision, solver, cell_size, &near, &carried,
+    )
+}
+
+/// `build_model_collision_brushes()` at Play start for the models that are
+/// not bodies (physics on: a `prop_physics` with `physics_enabled` is a
+/// body, `crate::props`). Left out as Python leaves them out: no model, no
+/// collision, a non-finite transform, a billboard without a
+/// `collision_size`, a Simplified Prop whose collision is being edited (its
+/// pieces' brushes collide). Models carried by a brush group or turning
+/// (Rotate; `carried` tells them) are built here too;
+/// `groups::Groups::carry_models` makes their proxies movers (Python's
+/// `CarriedModels`).
+///
+/// A Prop with a `collision_size` is its box, whatever its distance: its
+/// record says all there is to it, and what looks across the map (sight,
+/// sound, a blast) meets it there. The others need their model's file:
+/// those of the thing rows `near` says are built now, as are the carried
+/// ones, which move from afar; the rest are left in [`Scenery::waiting`]
+/// (Python defers them too, `on_play_prepare`).
+#[allow(clippy::too_many_arguments)]
+pub fn scenery_near(
+    world: &World,
+    assets: &mut Assets,
+    bounds: &mut ModelBounds,
+    collision: &mut ModelCollision,
+    solver: &dyn Solver,
+    cell_size: f64,
+    near: &dyn Fn(Handle) -> bool,
+    carried: &(dyn Fn(Handle, &Map) -> bool + Sync),
+) -> Scenery {
     let records = &world.brushes.records;
     let edited: HashSet<String> = fio_par::map(records, SCENERY_PARALLEL_MIN, |b| {
         b.get(cf::PIECE_KEY).filter(|v| v.truthy()).map(py_str)
@@ -275,170 +449,116 @@ pub fn scenery(
     .into_iter()
     .flatten()
     .collect();
-    let truthy = |props: &Map, k: &str, d: bool| props.get(k).map_or(d, Value::truthy);
-    // Which things build, and how (a first pass: every model is read at once).
-    struct Want {
-        row: usize,
-        pos: [f64; 3],
-        scale: [f64; 3],
-        shape: Shape,
-        model_path: String,
-        size: Option<Vec<Value>>,
-    }
     let t = &world.things;
-    let want = |r: usize| -> Option<Want> {
-        let props = &t.props[r];
-        if !props.get("model_path").is_some_and(Value::truthy) {
-            return None;
+    let all = fio_par::map_range(t.len(), SCENERY_PARALLEL_MIN, |r| {
+        found(world, r, &edited, solver, carried).map(|f| (t.handle(r), f))
+    });
+    let mut out = Scenery::default();
+    let mut now = Vec::new();
+    for (thing, (found, moves)) in all.into_iter().flatten() {
+        let index = out.things.len();
+        out.things.push(thing);
+        if moves {
+            out.carried.push(index);
         }
-        let physics = !world.physics_off;
-        if physics && &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
-            return None; // a body (crate::props)
-        }
-        if truthy(props, "no_collision", false) {
-            return None;
-        }
-        let pos = t.pos[r].to_array();
-        let scale = match props.get("scale") {
-            None => [1.0; 3],
-            Some(v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) => match py_float_of(v) {
-                Some(f) => [f; 3],
-                None => return None,
-            },
-            Some(v) => match floats3(v) {
-                Some(s) => s,
-                None => return None,
-            },
-        };
-        if !pos.iter().chain(scale.iter()).all(|v| v.is_finite()) {
-            return None;
-        }
-        let shape = Shape::of(props);
-        if shape == Shape::Simple
-            && edited.contains(
-                &props
-                    .get("id")
-                    .filter(|v| v.truthy())
-                    .map(py_str)
-                    .unwrap_or_default(),
-            )
-        {
-            return None;
-        }
-        let size = props
-            .get("collision_size")
-            .and_then(Value::as_array)
-            .filter(|a| a.len() == 3 && a.iter().any(|v| py_float_of(v).is_some_and(|f| f != 0.0)))
-            .cloned();
-        if size.is_none() {
-            let mode = props
-                .get("render_mode")
-                .map(py_str)
-                .unwrap_or_else(|| "model".into());
-            if mode.to_lowercase() == "billboard" {
-                return None;
+        match found {
+            Found::Box(mut c, rec) => {
+                c.handle = scenery_handle(index);
+                out.boxes.push(c);
+                out.records.extend(rec.map(|r| (index, r)));
+            }
+            Found::Model(mut m) => {
+                m.index = index;
+                if moves || near(thing) {
+                    now.push(m);
+                } else {
+                    out.waiting.push(m);
+                }
             }
         }
-        let model_path = model_file_path(&py_str(props.get("model_path").unwrap()));
-        Some(Want {
-            row: r,
-            pos,
-            scale,
-            shape,
-            model_path,
-            size,
-        })
-    };
-    let wants: Vec<Want> = fio_par::map_range(t.len(), SCENERY_PARALLEL_MIN, want)
-        .into_iter()
-        .flatten()
-        .collect();
+    }
+    let built = build(assets, bounds, collision, cell_size, &now, true);
+    for (c, centre, size) in built.boxes {
+        let index = scenery_index(c.handle).unwrap_or_default();
+        if out.carried.binary_search(&index).is_ok() {
+            let size = size.iter().map(|v| Value::Float(*v)).collect();
+            out.records
+                .push((index, proxy_record(centre, size, "aabb")));
+        }
+        out.boxes.push(c);
+    }
+    // (In things' order, those with a size of their own among the others.)
+    out.boxes.sort_by_key(|c| c.handle.slot);
+    out.meshes = built.meshes;
+    out
+}
+
+/// What [`build`] made.
+#[derive(Default)]
+pub struct Built {
+    /// The `'aabb'` proxies, each with its box's centre and size.
+    pub boxes: Vec<(Collider, [f64; 3], [f64; 3])>,
+    /// The `'mesh'` ones.
+    pub meshes: Vec<MeshProxy>,
+}
+
+/// The proxies of `models`, in their order: their files read (all at once,
+/// unless they are in the process's caches), their triangles placed on every
+/// core. `keep`: what is placed is kept for the next session
+/// (`crate::placed_cache`).
+pub fn build(
+    assets: &mut Assets,
+    bounds: &mut ModelBounds,
+    collision: &mut ModelCollision,
+    cell_size: f64,
+    models: &[Waiting],
+    keep: bool,
+) -> Built {
+    if models.is_empty() {
+        return Built::default();
+    }
     bounds.collect();
-    for w in &wants {
-        bounds.get(assets, &w.model_path);
+    for m in models {
+        bounds.get(assets, &m.model_path);
     }
     bounds.read_asked(assets);
-    let meshes: Vec<(String, Shape)> = wants
+    let meshes: Vec<(String, Shape)> = models
         .iter()
-        .filter(|w| w.size.is_none())
-        .map(|w| (w.model_path.clone(), w.shape))
+        .map(|m| (m.model_path.clone(), m.shape))
         .collect();
     collision.prefetch(assets, &meshes);
-
     // The Mesh / Simplified models placed (kept from the last session, or
-    // worked out now on every core), then the proxies in thing order.
-    collision.keep_placed = true;
-    let placed: Vec<Option<Arc<crate::placed_cache::Entry>>> = wants
+    // worked out now), then the proxies in order.
+    collision.keep_placed = keep;
+    let placed: Vec<Option<Arc<crate::placed_cache::Entry>>> = models
         .iter()
-        .map(|w| {
-            (w.size.is_none() && w.shape != Shape::Aabb)
-                .then(|| {
-                    collision.placed_entry(assets, &w.model_path, w.shape, w.pos, &t.props[w.row])
-                })
-                .flatten()
+        .map(|m| {
+            let basis = m.basis.as_ref()?;
+            collision.placed_at(assets, &m.model_path, m.shape, m.pos, basis)
         })
         .collect();
     collision.keep_placed = false;
     crate::placed_cache::fill(placed.iter().flatten(), crate::placed_cache::Form::Shape);
-
-    // Each proxy's place, worked out on every core; those that have one are
-    // numbered in thing order, then made (again on every core).
-    enum Place {
-        Box([f64; 3], Vec<Value>),
-        Mesh(Arc<fio_physics::mesh::MeshShape>),
-    }
     let bounds = &*bounds;
-    let jobs: Vec<(Want, Option<Arc<crate::placed_cache::Entry>>)> =
-        wants.into_iter().zip(placed).collect();
-    let places: Vec<(usize, Handle, Place)> =
-        fio_par::map_owned(jobs, SCENERY_PARALLEL_MIN, |(w, placed)| {
-            let place = if let Some(size) = w.size {
-                Place::Box(w.pos, size)
-            } else if let Some(shape) = placed.and_then(|e| e.shape()) {
-                Place::Mesh(shape)
-            } else {
-                let found = bounds.known(&w.model_path);
-                let rotation = rotation_of(&t.props[w.row]);
-                let (centre, size) = model_world_box(found.as_ref(), w.pos, rotation, w.scale);
-                if !centre.iter().chain(size.iter()).all(|v| v.is_finite()) {
-                    return None;
-                }
-                Place::Box(centre, size.iter().map(|v| Value::Float(*v)).collect())
-            };
-            Some((t.handle(w.row), place))
-        })
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(i, (thing, place))| (i, thing, place))
-        .collect();
-    let mut out = Scenery {
-        things: places.iter().map(|(_, thing, _)| *thing).collect(),
-        ..Scenery::default()
-    };
     enum Proxy {
-        Box(Map, Collider),
+        Box((Collider, [f64; 3], [f64; 3])),
         Mesh(MeshProxy),
     }
-    let proxies = fio_par::map_owned(places, SCENERY_PARALLEL_MIN, |(i, _, place)| {
-        let h = scenery_handle(i);
-        let proxy = match place {
-            Place::Box(centre, size) => {
-                let rec = proxy_record(centre, size, "aabb");
-                let passes = fio_geometry::kinds::passes_mask(&rec);
-                let c = collider_from_record(h, &rec, solver, None, passes);
-                Proxy::Box(rec, c)
-            }
-            Place::Mesh(shape) => Proxy::Mesh(MeshProxy::of_shape(h, shape, cell_size)),
-        };
-        (i, proxy)
+    let jobs: Vec<_> = models.iter().zip(placed).collect();
+    let proxies = fio_par::map_owned(jobs, SCENERY_PARALLEL_MIN, |(m, placed)| {
+        let h = scenery_handle(m.index);
+        if let Some(shape) = placed.and_then(|e| e.shape()) {
+            return Some(Proxy::Mesh(MeshProxy::of_shape(h, shape, cell_size)));
+        }
+        let found = bounds.known(&m.model_path);
+        let (centre, size) = model_world_box(found.as_ref(), m.pos, m.rotation, m.scale);
+        let finite = centre.iter().chain(size.iter()).all(|v| v.is_finite());
+        finite.then(|| Proxy::Box((box_collider(h, centre, size), centre, size)))
     });
-    for (i, proxy) in proxies {
+    let mut out = Built::default();
+    for proxy in proxies.into_iter().flatten() {
         match proxy {
-            Proxy::Box(rec, c) => {
-                out.records.push((i, rec));
-                out.boxes.push(c);
-            }
+            Proxy::Box(b) => out.boxes.push(b),
             Proxy::Mesh(m) => out.meshes.push(m),
         }
     }

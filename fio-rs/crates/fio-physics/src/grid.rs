@@ -1019,7 +1019,7 @@ impl SpatialGrid {
         let first = self.scenery.len();
         self.scenery.extend(boxes);
         self.keep_meshes(meshes);
-        self.scenery_added = self.scenery.len() > first;
+        self.scenery_added |= self.scenery.len() > first;
         for i in first..self.scenery.len() {
             let c = self.scenery[i].clone();
             let (slot, b) = (c.handle.slot, c.bounds);

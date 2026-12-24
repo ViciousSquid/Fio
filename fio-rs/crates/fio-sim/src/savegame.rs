@@ -1097,6 +1097,7 @@ impl PlaySession {
                 }
             }
         }
+        self.make_moved_bodies(world, &placed);
         self.restore_saved_placements(world, &placed);
         let live: HashMap<String, Handle> = world
             .brushes
@@ -1566,6 +1567,7 @@ impl PlaySession {
                 .collect();
             streaming.refile_things(world, &mut self.write_log, &all, &at[..n]);
             streaming.tick(world, &mut self.write_log, &at[..n]);
+            self.come_near(world, true);
             self.write_log.flush(world);
             self.grid
                 .sync(world, &self.gameplay.state.movers, &self.solver);

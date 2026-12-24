@@ -268,8 +268,14 @@ impl Groups {
         self.links.is_empty() && self.models.items.is_empty()
     }
 
+    /// The entities a leader carries.
+    pub fn carried_things(&self) -> std::collections::HashSet<Handle> {
+        self.leader_of.iter().map(|&(t, _)| t).collect()
+    }
+
     /// `carry_models(proxies)` (`CarriedModels.carry`): the solid scenery
-    /// proxies of a carried entity, or of a model turning by Rotate, become
+    /// proxies of a carried entity, or of a model turning by Rotate
+    /// (`scenery.carried`), become
     /// movers: their records (`scenery.records`) get `is_mover` and the
     /// `_carried_travel` the grid files them for. Before the grid takes them.
     pub fn carry_models(
@@ -280,7 +286,8 @@ impl Groups {
         solver: &dyn Solver,
     ) {
         self.models.items.clear();
-        for (i, &thing) in scenery.things.iter().enumerate() {
+        for &i in &scenery.carried {
+            let thing = scenery.things[i];
             let Some(row) = world.things.row(thing) else {
                 continue;
             };
@@ -401,10 +408,15 @@ impl Groups {
     }
 }
 
+/// Whether the thing's model turns by Rotate.
+pub(crate) fn turns(props: &Map) -> bool {
+    truthy(props, "rotate_enabled") && truthy(props, "model_path")
+}
+
 /// `_turn_basis(thing)`: the rows of a Rotate model's authored rotation, or
 /// `None` for one that does not turn.
 fn turn_basis(props: &Map) -> Option<Rot3> {
-    if !truthy(props, "rotate_enabled") || !truthy(props, "model_path") {
+    if !turns(props) {
         return None;
     }
     let rotation = props.get("rotation").and_then(Value::as_vec3);
